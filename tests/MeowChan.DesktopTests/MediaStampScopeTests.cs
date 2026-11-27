@@ -32,6 +32,7 @@ public sealed class MediaStampScopeTests
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
         await page.BuildTask;
         await page.PresentTask;
+        Assert.Contains("3 of 5", ById<Button>(page, "MediaStampTagAll").Content?.ToString());
         Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Favorite)));
         await page.PresentTask;
         ListBox grid = ById<ListBox>(page, "MediaGrid");
@@ -44,12 +45,29 @@ public sealed class MediaStampScopeTests
 
         PrivateTagStoreSnapshot before = Snapshot(session);
         MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(grid.SelectedItem);
-        MediaTagSubject target = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(selected.Entry));
-        Assert.True(grid.Focus());
-        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
-        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+        MediaTagSubject.Local target = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(selected.Entry));
+        TaskCompletionSource<LocalMediaObservation> validating = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.LocalMediaChecksForTests = async (observations, token) =>
+        {
+            validating.TrySetResult(Assert.Single(observations));
+            await release.Task.WaitAsync(token);
+            return await LocalMediaTagRevalidation.CheckAsync(observations, session.OpenArchiveReaderAsync,
+                MediaAssetReader.OpenAsync, verifyBytes: true, token, readBooru: session.ReadBooruCatalog);
+        };
+        try
+        {
+            Assert.True(grid.Focus());
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+            Assert.Equal(target.Observation, await validating.Task.WaitAsync(BooruComponentDispatcher.Cancellation));
+            grid.SelectedIndex = 1;
+            Assert.NotSame(selected, grid.SelectedItem);
+        }
+        finally { release.TrySetResult(); }
         Button undo = ById<Button>(page, "MediaStampUndo");
         await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after the selection stamp");
+        session.LocalMediaChecksForTests = null;
         Assert.Equal(2, Snapshot(session).TagsOf(target).Count);
         Assert.All(fixture.Subjects.Where(subject => subject != target),
             subject => Assert.Equal(before.TagsOf(subject).Select(tag => tag.Id), Snapshot(session).TagsOf(subject).Select(tag => tag.Id)));
@@ -59,11 +77,38 @@ public sealed class MediaStampScopeTests
     });
 
     [Fact]
+    public void MediaPageDisablesStampingAnUnavailableOriginal() => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(BooruMediaIdentity.Thread("105"))));
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Missing)));
+        await page.PresentTask;
+
+        ListBox grid = ById<ListBox>(page, "MediaGrid");
+        MediaLibraryTileRow row = Assert.IsType<MediaLibraryTileRow>(Assert.Single(grid.Items));
+        Assert.Equal(MediaLibraryPresence.Missing, row.Entry.Presence);
+        grid.SelectedIndex = 0;
+        Assert.False(ById<Button>(page, "MediaStampTagAll").IsEnabled);
+        Assert.False(ById<Button>(page, "MediaStampStampAll").IsEnabled);
+        Assert.False(ById<Button>(page, "MediaStampApply").IsEnabled);
+        Assert.True(grid.Focus());
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
+        AssertInitialTags(session, fixture);
+    });
+
+    [Fact]
     public void GalleryUsesOnlyAdmittedEntriesAndKeepsUndoAcrossPanelClose() => WithProfile(async (window, session, fixture) =>
     {
         GalleryEntry[] favorites = fixture.Entries[..3];
         await window.ArchivePage.OpenFavoritesGallery!(favorites, favorites[0].EntryKey, () => { });
         GalleryViewer viewer = Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
+        Assert.Equal(favorites[..2].Select(entry => entry.EntryKey),
+            Enumerable.Range(0, viewer.Filmstrip.Count).Select(index => viewer.Filmstrip.EntryAt(index)!.EntryKey));
         window.UpdateLayout();
         OpenGalleryTags(window, viewer);
         AssertTagAll(viewer, "GalleryStamp");
@@ -75,6 +120,7 @@ public sealed class MediaStampScopeTests
         Button undo = ById<Button>(viewer, "GalleryStampUndo");
         await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after stamping the marked media");
         viewer.CloseTagPanel();
+        Assert.False(viewer.IsTagPanelOpen);
         OpenGalleryTags(window, viewer);
         undo = ById<Button>(viewer, "GalleryStampUndo");
         Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
@@ -188,8 +234,7 @@ public sealed class MediaStampScopeTests
         }
         BooruCatalogStore catalog = new(path, lease);
         FavoriteStore favorites = new(path, lease);
-        GalleryEntry[] entries = new GalleryEntry[4];
-        for (int index = 0; index < entries.Length; index++)
+        for (int index = 0; index < 5; index++)
         {
             string id = (101 + index).ToString(System.Globalization.CultureInfo.InvariantCulture);
             string directory = Path.Combine(path, "downloads", id);
@@ -214,11 +259,25 @@ public sealed class MediaStampScopeTests
             catalog.UpsertPost(new BooruPostClaim("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: index == 2 ? "e" : "g"),
                 DateTimeOffset.UnixEpoch);
             catalog.LinkLocalAsset("danbooru", id, asset.AssetId, image);
-            var thread = BooruMediaIdentity.Thread(id);
-            if (index != 3) favorites.SetFavorite(new FavoriteEntry(FavoriteAssetKey.From(thread, asset), bytes.Length, name), true);
-            entries[index] = new GalleryEntry(new GalleryAssetKey(thread, directory, asset.AssetId), manifest, asset, null, null, false, true);
+            if (index < 3)
+                favorites.SetFavorite(new FavoriteEntry(FavoriteAssetKey.From(BooruMediaIdentity.Thread(id), asset), bytes.Length, name), true);
+            if (id == "105") Directory.Delete(directory, recursive: true);
         }
-        MediaTagSubject[] subjects = entries.Select(entry => Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry))).ToArray();
+        catalog.UpsertPost(new BooruPostClaim("danbooru", "106", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UnixEpoch);
+
+        BooruCatalogSnapshot saved = catalog.Read();
+        (IReadOnlyList<MediaLibraryEntry> projected, int unreadable) = await BooruMediaProjection.EntriesAsync(saved, MediaAssetReader.OpenAsync);
+        Assert.Equal(0, unreadable);
+        Assert.Equal(new[] { "101", "102", "103", "104", "105" }, projected.Select(entry => entry.BooruPostId));
+        MediaLibraryEntry unavailable = projected[4];
+        Assert.Equal(MediaLibraryPresence.Missing, unavailable.Presence);
+        Assert.Null(await BooruMediaGallery.ResolveAsync(unavailable, saved, MediaAssetReader.OpenAsync));
+
+        GalleryEntry[] entries = new GalleryEntry[4];
+        for (int index = 0; index < entries.Length; index++)
+            entries[index] = Assert.IsType<GalleryEntry>(await BooruMediaGallery.ResolveAsync(projected[index], saved, MediaAssetReader.OpenAsync));
+        MediaTagSubject[] subjects = entries.Select(entry => Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(entry))).ToArray();
         PrivateTagStore tags = new(path, lease);
         tags.DefineAndSetMediaSubjects("cat", [subjects[0]]);
         tags.Define("dog");
