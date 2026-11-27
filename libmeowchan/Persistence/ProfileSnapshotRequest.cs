@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Threading;
 using MeowChan.Archive;
 using Microsoft.Data.Sqlite;
 
@@ -31,6 +30,8 @@ internal static class ProfileSnapshotRequest
         || (name.StartsWith(RequestName + PendingSuffix, StringComparison.Ordinal)
             && Guid.TryParseExact(name.AsSpan(RequestName.Length + PendingSuffix.Length), "N", out _));
 
+    internal static bool HasPending(string profile) => File.Exists(Path.Combine(profile, RequestName));
+
     internal static void Schedule(ProfileLease lease, ProfileAdmissionToken admission) => lease.RunStoreWrite(admission, () =>
     {
         lease.EnsureDirectoryIdentity();
@@ -47,7 +48,7 @@ internal static class ProfileSnapshotRequest
             ArgumentOutOfRangeException.ThrowIfGreaterThan(retention, MaximumRetention);
             lease.EnsureDirectoryIdentity();
             string root = BackupRoot(lease.ProfileDirectory);
-            ProfileSnapshot.CreatePrivateDirectory(root);
+            if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root);
             string path = ProfileSnapshot.Child(root, RetentionName);
             ProfileSnapshot.PublishJson(path, retention, Json);
             return true;
@@ -64,12 +65,12 @@ internal static class ProfileSnapshotRequest
     }
 
     internal static void Process(ProfileLease lease, ProfileManifest? manifest, Func<string, long>? availableBytes,
-        Action? beforePublish, CancellationToken token)
+        Action? beforePublish, ProfileCopyOperation operation)
     {
         try
         {
             if (ReadRequest(lease.ProfileDirectory) is { } request)
-                Fulfill(lease, manifest, request, availableBytes, beforePublish, token);
+                Fulfill(lease, manifest, request, availableBytes, beforePublish, operation);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or OperationCanceledException or SqliteException)
@@ -79,61 +80,64 @@ internal static class ProfileSnapshotRequest
     }
 
     private static void Fulfill(ProfileLease lease, ProfileManifest? manifest, Guid request,
-        Func<string, long>? availableBytes, Action? beforePublish, CancellationToken token)
+        Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
-        token.ThrowIfCancellationRequested();
+        operation.Token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
         string profile = lease.ProfileDirectory;
         string root = BackupRoot(profile);
         int retention = ReadRetention(root);
-        ProfileSnapshot.CreatePrivateDirectory(root);
+        if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root);
         string name = request.ToString("N");
         string destination = ProfileSnapshot.Child(root, name);
         if (!Directory.Exists(destination))
-            Capture(lease, manifest, root, name, destination, availableBytes, beforePublish, token);
+            Capture(lease, manifest, root, name, destination, availableBytes, beforePublish, operation);
         else
-            ReadManual(profile, destination).VerifyData(destination, token);
+            ReadManual(profile, destination).VerifyData(destination, operation);
 
         // The published directory doubles as the receipt across an interrupted startup.
         // Prune only after publication and keep this receipt until the request is cleared.
         foreach (string retired in Directory.EnumerateDirectories(root, RetiredSuffix + "*"))
             if (Guid.TryParseExact(Path.GetFileName(retired).AsSpan(RetiredSuffix.Length), "N", out _))
+            {
+                operation.Token.ThrowIfCancellationRequested();
                 DeleteDirectory(retired);
+            }
 
         foreach (ProfileSnapshotEntry old in ManualSnapshots(profile, root)
             .Where(entry => !string.Equals(entry.Path, destination, PathComparison))
             .OrderByDescending(entry => entry.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
             .Skip(retention - 1).ToArray())
         {
-            token.ThrowIfCancellationRequested();
+            operation.Token.ThrowIfCancellationRequested();
             string retired = ProfileSnapshot.Child(root, RetiredSuffix + Path.GetFileName(old.Path));
             Directory.Move(old.Path, retired);
             DeleteDirectory(retired);
         }
-        token.ThrowIfCancellationRequested();
+        operation.Token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
         File.Delete(Path.Combine(profile, RequestName));
     }
 
     private static void Capture(ProfileLease lease, ProfileManifest? manifest, string root, string name,
-        string destination, Func<string, long>? availableBytes, Action? beforePublish, CancellationToken token)
+        string destination, Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = ProfileSnapshot.Child(root, PendingSuffix + name);
         DeleteDirectory(staging);
         try
         {
-            ProfileSnapshot.CreatePrivateDirectory(staging);
+            ProfileSnapshot.CreatePrivateDirectory(staging, lease.ProfileDirectory);
             ProfileManifest initial = manifest ?? ProfileManifest.New(
                 ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)?.Id ?? Guid.NewGuid(), ProfileManifest.Ready, new(), []);
-            ProfileSnapshot snapshot = ProfileSnapshot.Capture(lease, staging, initial, availableBytes, token);
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, staging, initial, availableBytes, operation);
             string trial = Path.Combine(staging, "trial-restore");
-            snapshot.RestoreData(staging, trial, token);
+            snapshot.RestoreData(staging, trial, operation);
             snapshot = snapshot with { Profile = initial with { Parts = ProfileManifest.Inspect(trial) } };
             Directory.Delete(trial, recursive: true);
             snapshot.Write(staging);
             beforePublish?.Invoke();
-            snapshot.VerifyData(staging, token);
-            token.ThrowIfCancellationRequested();
+            snapshot.VerifyData(staging, operation);
+            operation.Token.ThrowIfCancellationRequested();
             lease.EnsureDirectoryIdentity();
             Directory.Move(staging, destination);
         }
@@ -188,8 +192,8 @@ internal static class ProfileSnapshotRequest
     private static ProfileSnapshot ReadManual(string profile, string path)
     {
         ProfileSnapshot snapshot = ProfileSnapshot.Read(path);
-        if (!string.Equals(profile, snapshot.SourceDirectory, PathComparison))
-            throw new InvalidDataException("The manual backup belongs to another profile directory.");
+        if (snapshot.Version != ProfileSnapshot.ManualVersion || !string.Equals(profile, snapshot.SourceDirectory, PathComparison))
+            throw new InvalidDataException("The manual backup does not match the profile directory and format.");
         return snapshot;
     }
 

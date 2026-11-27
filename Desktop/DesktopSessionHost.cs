@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -11,6 +12,7 @@ using MeowChan.Persistence;
 using Serilog;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
+using MeowChan.Desktop.Localization;
 using MeowChan.Rules;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Sources;
@@ -74,6 +76,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         temporaryProfile: ProfileStartup.FolderSession != null) { }
 
     internal string? PreUpgradeSnapshot { get; }
+    internal bool OfferProfileReturnAtStartup { get; }
     private readonly bool _admitProfileUpgrade;
 
     // Injectable providers and storage keep lifecycle and admission tests independent of the network.
@@ -81,7 +84,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, ProfileLease, ISessionStore>? sessionStoreFactory = null, ILogger? logger = null,
         Func<string, Config, UpdateSession>? updateSessionFactory = null, Func<System.Net.Http.HttpClient>? pluginTransportFactory = null,
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
-        string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false)
+        string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
+        Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default)
     {
         _admitProfileUpgrade = admitProfileUpgrade;
         _logger = logger ?? Log.Logger;
@@ -90,12 +94,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         try
         {
             _profileLease = admitProfileUpgrade
-                ? OpenProfileForStartup(profileDirectory, temporaryProfile)
+                ? OpenProfileForStartup(profileDirectory, temporaryProfile, upgradeProgress, upgradeCancellation)
                 : ProfileLease.Acquire(profileDirectory);
-            if (admitProfileUpgrade && ProfileManifest.Read(ProfileDirectory)?.State == ProfileManifest.Preparing)
+            if (admitProfileUpgrade)
+            {
                 PreUpgradeSnapshot = ProfileUpgrade.SnapshotFor(ProfileDirectory);
+                OfferProfileReturnAtStartup = PreUpgradeSnapshot is not null
+                    && ProfileManifest.Read(ProfileDirectory)?.State == ProfileManifest.Preparing;
+            }
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "lease");
-            _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter();
+            _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter(upgradeCancellation);
             Config = global::MeowChan.Config.LoadConfig(_profileLease.ProfileDirectory, _profileLease);
             // Fail closed: nothing may write into a profile whose settings were not read as they are. The startup
             // window explains the files and the way out (SettingsRecoveryRequiredException.LocalizedMessage).
@@ -120,6 +128,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             {
                 Plugins = new PluginSession(_profileLease.ProfileDirectory, _profileLease, Config, queue, _logger,
                     pluginTransportFactory, GetOrCreateSourceMediaIntegrityPolicy, _commands);
+                Plugins.ConfigureBooruAccounts(_profileLease);
                 // The read-only plugin probe needs nothing the window or the catalog builds: it overlaps their
                 // construction and is awaited in StartCoreAsync where plugin startup ran before. Activation,
                 // provenance and adapters keep their place there. Shutdown's startup cancellation also ends it.
@@ -186,6 +195,25 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             try { cleanup(); }
             catch (Exception error) { _logger.Error(error, "Failed to release {Resource} after a failed session construction.", resource); }
+        }
+    }
+
+    private static ProfileLease OpenProfileForStartup(string profile, bool temporary,
+        Action<string, long>? progress, CancellationToken token)
+    {
+        if (progress is null && !token.CanBeCanceled) return OpenProfileForStartup(profile, temporary);
+
+        string legacyDownloads = Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan");
+        try { return ProfileUpgrade.Open(profile, legacyDownloads, temporary, progress: progress, token: token); }
+        catch (ProfileSnapshotRequestException error) when (error.InnerException is OperationCanceledException)
+        {
+            throw new OperationCanceledException(error.Message, error, token);
+        }
+        catch (ProfileSnapshotRequestException error)
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
+            throw new IOException(Texts.T("profile.backup.startupFailed"), error);
         }
     }
 

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
@@ -11,159 +10,239 @@ using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
 
-/// <summary>Rebinds managed paths on the staged working copy. The snapshot keeps the historical paths.</summary>
-internal sealed class ProfileMediaRelocation(string source, string downloads, string target, string newDownloads)
+/// <summary>Inventories legacy write destinations and rebinds them when materializing a snapshot.</summary>
+internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    private static readonly string[] PathDocuments =
-    [
-        "settings.json", "settings.json.bak", "saved_urls.json", "saved_urls.json.bak",
-        "booru-catalog.json", "booru-catalog.json.bak", "private-tags.json", "private-tags.json.bak",
-        "local-imports.json", "local-imports.json.bak"
-    ];
+    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly string[] Documents =
+        ["settings.json", "saved_urls.json", "booru-catalog.json", "private-tags.json", "local-imports.json"];
+    private static readonly string[] Suffixes = ["", ".bak"];
+    private static readonly string[] WorkDatabases = ["work-state.sqlite", "work-state.before-prune.sqlite"];
 
-    internal static (string[] Roots, ProfileExternalMedia? Media) Prepare(string source, string staged, string target, string legacyDownloads, CancellationToken token)
+    internal static ProfileMediaSelection[] ManagedRoots(string source, string legacyDownloads, CancellationToken token)
     {
-        string downloads = ReadDownloads(staged, legacyDownloads);
-        string? local = RelativeTo(source, downloads);
-        if (local is null && RelativeTo(downloads, source) is not null)
-            throw new InvalidDataException("The download root contains the source profile. It cannot be copied safely.");
-        string managed = local is null ? Path.Combine(target, "upgrade-downloads") : Path.Combine(target, local);
-        var relocation = new ProfileMediaRelocation(source, downloads, target, managed);
-
-        // An external managed directory is copied to a private destination for the new generation.
-        // Read-only folder sources keep their locations in both generations.
-        ProfileExternalMedia? media = local is null
-            ? CopyExternal(downloads, Path.Combine(staged, "upgrade-downloads"), token)
-            : null;
-        foreach (string name in PathDocuments)
+        HashSet<string> directories = new(PathComparer) { source };
+        HashSet<string> files = new(PathComparer);
+        VisitDocuments(source, (name, document) =>
         {
-            token.ThrowIfCancellationRequested();
-            relocation.RewriteDocument(Path.Combine(staged, name), name is "settings.json" or "settings.json.bak");
-        }
-        relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
-        relocation.RewriteWork(Path.Combine(staged, "work-state.sqlite"));
-        relocation.RewriteWork(Path.Combine(staged, "work-state.before-prune.sqlite"));
-        var roots = new HashSet<string>(StringComparer.Ordinal) { downloads };
-        roots.UnionWith(FolderRoots(staged));
-        return (roots.Where(root => RelativeTo(source, root) is null).Order(StringComparer.Ordinal).ToArray(), media);
+            if (name == "settings.json" && SettingsDownloadRoot(document, legacyDownloads) is { } root)
+                directories.Add(root);
+            foreach (var (row, field) in PathFields(name, document))
+            {
+                token.ThrowIfCancellationRequested();
+                string? value = ReadString(row[field]);
+                if (name == "booru-catalog.json" && value is not null && ReadString(row["localAssetId"]) is not null)
+                {
+                    if (!Path.IsPathFullyQualified(value) || !File.Exists(value))
+                        throw new InvalidDataException($"The linked original '{value}' is unavailable.");
+                }
+                if (name == "private-tags.json" && value is not null && ReadString(row["RequestedFile"]) is { } filename)
+                {
+                    if (Path.GetFileName(filename) != filename) throw new InvalidDataException("Invalid occurrence filename.");
+                    AddPath(files, Path.Combine(value, filename));
+                }
+                else AddPath(name == "booru-catalog.json" ? files : directories, value);
+            }
+            return false;
+        });
+        foreach (string name in WorkDatabases) ReadWorkPaths(Path.Combine(source, name), directories, files, token);
+        ReadArchivePaths(Path.Combine(source, "archive.db"), directories, files, token);
+        if (HasParentIn(directories, source) || directories.Any(root => Path.GetDirectoryName(root) is null))
+            throw new InvalidDataException("A managed media root contains the source profile or is a filesystem root.");
+
+        var trees = directories.Where(root => !PathComparer.Equals(root, source) && !HasParentIn(directories, root))
+            .Select(root => new ProfileMediaSelection(root));
+        var individual = files.Where(file => !HasParentIn(directories, file))
+            .GroupBy(file => Path.GetDirectoryName(file)!, PathComparer)
+            .Select(group => new ProfileMediaSelection(group.Key, group.Select(file => Path.GetFileName(file))
+                .Append(".meowchan-manifest.json").Append(".ochan-manifest.json")
+                .Distinct(PathComparer).Order(StringComparer.Ordinal).ToArray()));
+        return trees.Concat(individual).OrderBy(selection => selection.Root, StringComparer.Ordinal).ToArray();
     }
 
-    internal static string[] CurrentRoots(string directory, string downloads, string[] previous)
+    internal static void Apply(ProfileSnapshot snapshot, string snapshotDirectory, string staged, string target, ProfileCopyOperation operation)
     {
-        var roots = new HashSet<string>(previous, StringComparer.Ordinal) { downloads };
+        Dictionary<string, string> paths = new(PathComparer) { [snapshot.SourceDirectory] = target };
+        string container = "upgrade-downloads";
+        string candidate = Path.Combine(staged, container);
+        if (Directory.Exists(candidate) || File.Exists(candidate))
+            container += "-" + snapshot.Profile.Generation.ToString("N");
+        ProfileExternalMedia[] media = snapshot.ManagedMedia!;
+        for (int index = 0; index < media.Length; index++)
+        {
+            string relative = Path.Combine(container, (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            paths.Add(media[index].Root, Path.Combine(target, relative));
+            snapshot.CopyMedia(snapshotDirectory, index, Path.Combine(staged, relative), operation);
+        }
+        var relocation = new ProfileMediaRelocation(paths);
+        VisitDocuments(staged, (name, document) =>
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            if (name == "settings.json" && SettingsDownloadRoot(document, snapshot.LegacyDownloads!) is { } root)
+                return SetPath(document, "DownloadPath", relocation.Map(root));
+            bool changed = false;
+            foreach (var (row, field) in PathFields(name, document))
+            {
+                operation.Token.ThrowIfCancellationRequested();
+                if (ReadString(row[field]) is not { } path) continue;
+                string mapped = relocation.Map(path);
+                if (name == "booru-catalog.json" && ReadString(row["localAssetId"]) is not null)
+                {
+                    string? relative = RelativeTo(target, mapped);
+                    if (relative is null || !File.Exists(ProfileSnapshot.Child(staged, relative)))
+                        throw new InvalidDataException($"The linked original '{path}' is missing from the profile snapshot.");
+                }
+                changed |= SetPath(row, field, mapped);
+            }
+            return changed;
+        });
+        relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
+        foreach (string name in WorkDatabases) relocation.RewriteWork(Path.Combine(staged, name));
+    }
+
+    internal static string[] CurrentRoots(string directory, string? downloads, string[] previous)
+    {
+        var roots = new HashSet<string>(previous, PathComparer);
+        if (downloads is not null) roots.Add(downloads);
         roots.UnionWith(FolderRoots(directory));
         return roots.Where(root => RelativeTo(directory, root) is null).Order(StringComparer.Ordinal).ToArray();
     }
 
-    private static string ReadDownloads(string directory, string fallback)
+    private static bool HasParentIn(HashSet<string> roots, string path)
     {
-        foreach (string name in new[] { "settings.json", "settings.json.bak" })
-        {
-            if (ReadDocument(Path.Combine(directory, name)) is not JsonObject settings) continue;
-            if (settings["DownloadPath"] is JsonValue value && value.TryGetValue(out string? path)
-                && !string.IsNullOrWhiteSpace(path))
-                return ProfileLease.NormalizeDirectory(path);
-            return fallback;
-        }
-        return fallback;
+        for (string? parent = Path.GetDirectoryName(path); parent is not null; parent = Path.GetDirectoryName(parent))
+            if (roots.Contains(parent)) return true;
+        return false;
     }
 
-    private static JsonNode? ReadDocument(string path)
+    private static string? SettingsDownloadRoot(JsonObject settings, string fallback)
+    {
+        if (!settings.TryGetPropertyValue("DownloadPath", out JsonNode? value)) return fallback;
+        string? path = ReadString(value);
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try { return ProfileLease.NormalizeDirectory(path); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+    }
+
+    private static string? ReadString(JsonNode? value) =>
+        value is JsonValue scalar && scalar.TryGetValue(out string? path) ? path : null;
+
+    private static void AddPath(HashSet<string> paths, string? value)
+    {
+        if (value is not null && Path.IsPathFullyQualified(value)) paths.Add(ProfileLease.NormalizeDirectory(value));
+    }
+
+    private static JsonNode? ReadDocument(string path, bool detectEncoding)
     {
         try
         {
             using FileStream file = RegularProfileFile.OpenRead(path);
-            return JsonNode.Parse(file);
+            if (!detectEncoding) return JsonNode.Parse(file);
+            using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return JsonNode.Parse(reader.ReadToEnd());
         }
         catch (FileNotFoundException) { return null; }
         catch (JsonException) { return null; }
     }
 
-    private static ProfileExternalMedia? CopyExternal(string from, string to, CancellationToken token)
+    private static void ReadWorkPaths(string path, HashSet<string> directories, HashSet<string> files, CancellationToken token)
     {
-        ArchiveExportMetadataFile.RejectLinks(from);
-        if (!Directory.Exists(from)) return null;
-        if (Directory.Exists(to) || File.Exists(to))
-            throw new InvalidDataException("The staged profile already contains the designated download directory.");
-        var (directories, files) = ProfileSnapshot.Inventory(from);
-        long total = files.Aggregate(0L, (bytes, file) => checked(bytes + file.Length));
-        if (ProfileSnapshot.FreeSpace(Path.GetDirectoryName(to)!) < total)
-            throw new IOException("There is insufficient space for a separate copy of the profile downloads.");
-        Directory.CreateDirectory(to);
-        foreach (string directory in directories) Directory.CreateDirectory(ProfileSnapshot.Child(to, directory));
-        var copied = new List<ProfileSnapshotFile>(files.Count);
-        foreach (var file in files)
-        {
-            token.ThrowIfCancellationRequested();
-            string original = ProfileSnapshot.Child(from, file.Name);
-            string hash = ProfileSnapshot.CopyFile(original, ProfileSnapshot.Child(to, file.Name), file.Length);
-            using FileStream input = RegularProfileFile.OpenRead(original);
-            if (!string.Equals(hash, Convert.ToHexString(SHA256.HashData(input)), StringComparison.Ordinal))
-                throw new InvalidDataException("A download changed while it was being copied.");
-            copied.Add(new(file.Name, file.Length, hash));
-        }
-        var closing = ProfileSnapshot.Inventory(from);
-        if (!directories.SequenceEqual(closing.Directories) || !files.SequenceEqual(closing.Files))
-            throw new InvalidDataException("The original download inventory changed during the profile upgrade.");
-        return new(from, copied.ToArray());
+        if (!File.Exists(path)) return;
+        using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
+        ReadDatabasePaths(connection, directories, """
+            SELECT value FROM work_resources, json_each(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END)
+                WHERE lower(key)='outputroot';
+            """, token);
+        ReadDatabasePaths(connection, files, """
+            SELECT target FROM work_media;
+            SELECT value FROM work_media, json_each(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END)
+                WHERE lower(key) IN ('destinationpath','legacypath');
+            """, token);
     }
 
-    private void RewriteDocument(string path, bool settings)
+    private static void ReadArchivePaths(string path, HashSet<string> directories, HashSet<string> files, CancellationToken token)
     {
-        if (ReadDocument(path) is not JsonObject document) return;
-        bool changed = RewriteValues(document);
-        if (settings)
-        {
-            document["DownloadPath"] = newDownloads;
-            changed = true;
-        }
-        if (changed) ProfileSnapshot.PublishJson(path, document, Json);
+        if (!File.Exists(path)) return;
+        using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
+        ArchiveSql.ValidateSchema(connection);
+        ReadDatabasePaths(connection, directories, """
+            SELECT media_directory FROM archive_threads;
+            SELECT directory FROM archive_media_directories;
+            """, token);
+        ReadDatabasePaths(connection, files, """
+            SELECT planned_path FROM archive_attachments;
+            SELECT destination_path,legacy_path FROM media_decisions;
+            """, token);
+        int version = ArchiveSql.GetPragma(connection, "user_version");
+        if (version >= 7)
+            ReadDatabasePaths(connection, directories, "SELECT operations_parent,candidate_directory FROM archive_media_import_operations", token);
+        if (version >= 8)
+            ReadDatabasePaths(connection, directories, """
+                SELECT operations_parent,full_directory,safe_directory FROM archive_media_merge_operations;
+                SELECT json_extract(value,'$.Directory') FROM archive_media_merge_operations,json_each(roots_json);
+                """, token);
     }
 
-    private bool RewriteValues(JsonNode node)
+    private static void ReadDatabasePaths(SqliteConnection connection, HashSet<string> paths, string sql, CancellationToken token)
     {
-        bool changed = false;
-        if (node is JsonObject map)
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = sql;
+        using SqliteDataReader reader = command.ExecuteReader();
+        do
         {
-            foreach (var pair in map.ToArray())
+            while (reader.Read())
             {
-                if (TryMap(pair.Value, out string? mapped))
-                {
-                    map[pair.Key] = mapped;
-                    changed = true;
-                }
-                else if (pair.Value is not null) changed |= RewriteValues(pair.Value);
+                token.ThrowIfCancellationRequested();
+                for (int column = 0; column < reader.FieldCount; column++)
+                    if (reader.GetValue(column) is string value) AddPath(paths, value);
             }
-        }
-        else if (node is JsonArray array)
-        {
-            for (int index = 0; index < array.Count; index++)
-            {
-                if (TryMap(array[index], out string? mapped))
-                {
-                    array[index] = mapped;
-                    changed = true;
-                }
-                else if (array[index] is { } child) changed |= RewriteValues(child);
-            }
-        }
-        return changed;
+        } while (reader.NextResult());
     }
 
-    private bool TryMap(JsonNode? node, out string? mapped)
+    private static void VisitDocuments(string directory, Func<string, JsonObject, bool> visit)
     {
-        mapped = null;
-        if (node is not JsonValue value || !value.TryGetValue(out string? path) || path is null) return false;
-        mapped = Map(path);
-        return !string.Equals(mapped, path, StringComparison.Ordinal);
+        foreach (string name in Documents)
+            foreach (string suffix in Suffixes)
+            {
+                string path = Path.Combine(directory, name + suffix);
+                if (ReadDocument(path, name is "settings.json" or "saved_urls.json") is JsonObject document && visit(name, document))
+                    ProfileSnapshot.PublishJson(path, document, Json);
+            }
+    }
+
+    private static IEnumerable<(JsonObject Row, string Field)> PathFields(string name, JsonObject document)
+    {
+        if (name == "saved_urls.json" && (document["DownloadDirectories"] ?? document["downloadDirectories"]) is JsonObject assignments)
+        {
+            foreach (string key in assignments.Select(pair => pair.Key).ToArray()) yield return (assignments, key);
+        }
+        var (collection, field) = name switch
+        {
+            "booru-catalog.json" => ("posts", "localPath"),
+            "private-tags.json" => ("LocalOccurrences", "Directory"),
+            "local-imports.json" => ("Batches", "Directory"),
+            _ => (null, null)
+        };
+        if (collection is not null && document[collection] is JsonArray rows)
+            foreach (JsonObject row in rows.OfType<JsonObject>()) yield return (row, field!);
+    }
+
+    private static bool SetPath(JsonObject row, string field, string path)
+    {
+        if (ReadString(row[field]) == path) return false;
+        row[field] = path;
+        return true;
     }
 
     private string Map(string path)
     {
         if (!Path.IsPathFullyQualified(path)) return path;
-        if (RelativeTo(downloads, path) is { } download) return Path.Combine(newDownloads, download);
-        return RelativeTo(source, path) is { } profile ? Path.Combine(target, profile) : path;
+        string full = ProfileLease.NormalizeDirectory(path);
+        for (string? root = full; root is not null; root = Path.GetDirectoryName(root))
+            if (paths.TryGetValue(root, out string? mapped))
+                return PathComparer.Equals(root, full) ? mapped : Path.Combine(mapped, Path.GetRelativePath(root, full));
+        throw new InvalidDataException("A profile media path was not captured for relocation.");
     }
 
     private static string? RelativeTo(string root, string path)
@@ -180,7 +259,9 @@ internal sealed class ProfileMediaRelocation(string source, string downloads, st
         if (!File.Exists(path)) return;
         using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWrite);
         ArchiveSql.ValidateSchema(connection);
+        int version = ArchiveSql.GetPragma(connection, "user_version");
         connection.CreateFunction("upgrade_path", (string? value) => value is null ? null : Map(value));
+        connection.CreateFunction<string, string>("upgrade_payload", value => RewritePayload(value, "roots"));
         using SqliteTransaction transaction = connection.BeginTransaction();
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -195,6 +276,26 @@ internal sealed class ProfileMediaRelocation(string source, string downloads, st
                 WHERE destination_path IS NOT upgrade_path(destination_path) OR legacy_path IS NOT upgrade_path(legacy_path);
             """;
         command.ExecuteNonQuery();
+        if (version >= 7)
+        {
+            command.CommandText = """
+                UPDATE archive_media_import_operations SET operations_parent=upgrade_path(operations_parent),
+                    candidate_directory=upgrade_path(candidate_directory)
+                    WHERE operations_parent IS NOT upgrade_path(operations_parent)
+                    OR candidate_directory IS NOT upgrade_path(candidate_directory);
+                """;
+            command.ExecuteNonQuery();
+        }
+        if (version >= 8)
+        {
+            command.CommandText = """
+                UPDATE archive_media_merge_operations SET operations_parent=upgrade_path(operations_parent),
+                    full_directory=upgrade_path(full_directory),safe_directory=upgrade_path(safe_directory),roots_json=upgrade_payload(roots_json)
+                    WHERE operations_parent IS NOT upgrade_path(operations_parent) OR full_directory IS NOT upgrade_path(full_directory)
+                    OR safe_directory IS NOT upgrade_path(safe_directory) OR roots_json IS NOT upgrade_payload(roots_json);
+                """;
+            command.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
 
@@ -203,18 +304,41 @@ internal sealed class ProfileMediaRelocation(string source, string downloads, st
         if (!File.Exists(path)) return;
         using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadWrite);
         connection.CreateFunction("upgrade_path", (string value) => Map(value));
-        connection.CreateFunction("upgrade_payload", (string value) =>
-            JsonNode.Parse(value) is { } document && RewriteValues(document) ? document.ToJsonString() : value);
+        connection.CreateFunction<string, string>("upgrade_resource", value => RewritePayload(value, "resource"));
+        connection.CreateFunction<string, string>("upgrade_media", value => RewritePayload(value, "media"));
         using SqliteTransaction transaction = connection.BeginTransaction();
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            UPDATE work_resources SET payload=upgrade_payload(payload) WHERE payload IS NOT upgrade_payload(payload);
-            UPDATE work_media SET target=upgrade_path(target),payload=upgrade_payload(payload)
-                WHERE target IS NOT upgrade_path(target) OR payload IS NOT upgrade_payload(payload);
+            UPDATE work_resources SET payload=upgrade_resource(payload) WHERE payload IS NOT upgrade_resource(payload);
+            UPDATE work_media SET target=upgrade_path(target),payload=upgrade_media(payload)
+                WHERE target IS NOT upgrade_path(target) OR payload IS NOT upgrade_media(payload);
             """;
         command.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    private string RewritePayload(string value, string kind)
+    {
+        JsonNode? document;
+        try { document = JsonNode.Parse(value); }
+        catch (JsonException) { return value; } // The owners retain unreadable entries for recovery.
+        bool changed = false;
+        if (kind == "roots" && document is JsonArray roots)
+        {
+            foreach (JsonObject row in roots.OfType<JsonObject>())
+                if (ReadString(row["Directory"]) is { } path) changed |= SetPath(row, "Directory", Map(path));
+        }
+        else if (document is JsonObject payload)
+        {
+            foreach (string key in payload.Select(pair => pair.Key).ToArray())
+            {
+                bool isPath = kind == "resource" ? key.Equals("outputRoot", StringComparison.OrdinalIgnoreCase)
+                    : key.Equals("destinationPath", StringComparison.OrdinalIgnoreCase) || key.Equals("legacyPath", StringComparison.OrdinalIgnoreCase);
+                if (isPath && ReadString(payload[key]) is { } path) changed |= SetPath(payload, key, Map(path));
+            }
+        }
+        return changed ? document!.ToJsonString() : value;
     }
 
     private static string[] FolderRoots(string directory)

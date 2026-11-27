@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
@@ -80,6 +82,105 @@ public sealed class ProfileSnapshotRequestTests
         ProfileSnapshotStatus completed = ProfileSnapshotRequest.ReadStatus(retry.ProfileDirectory);
         Assert.False(completed.Pending);
         Assert.Single(completed.Entries);
+    }
+
+    [Fact]
+    public void AReadyProfileUsesTheCopyWindowOnlyWhenABackupIsScheduled()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        Assert.False(App.NeedsProfileCopyWindow(profile));
+        Schedule(profile);
+        Assert.True(App.NeedsProfileCopyWindow(profile));
+        using ProfileLease opened = ProfileUpgrade.Open(profile, root.Path);
+        Assert.False(App.NeedsProfileCopyWindow(profile));
+    }
+
+    [Fact]
+    public void ManualBackupUsesNativePathsAndProtectsThePublishedDirectory()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        const string name = "scan:01\\negative.png";
+        byte[] content = BooruUiFixtures.Png(7);
+        File.WriteAllBytes(Path.Combine(profile, name), content);
+        Schedule(profile);
+
+        using ProfileLease opened = ProfileUpgrade.Open(profile, root.Path);
+        ProfileSnapshotEntry backup = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries);
+        const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Assert.Equal(ownerOnly, File.GetUnixFileMode(backup.Path));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup.Path).Restore(backup.Path, restored);
+        Assert.Equal(ownerOnly, File.GetUnixFileMode(restored));
+        Assert.Equal(content, File.ReadAllBytes(Path.Combine(restored, name)));
+    }
+
+    [Fact]
+    public void HostCancellationDuringCopyKeepsTheRequestAndDoesNotOpenStores()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        string journal = Path.Combine(profile, "unfinished.journal");
+        File.WriteAllBytes(journal, new byte[1024 * 1024]);
+        Schedule(profile);
+        using CancellationTokenSource interruption = new();
+        int opened = 0;
+
+        Assert.Throws<OperationCanceledException>(() => new DesktopSessionHost(profile, providers: [],
+            admitProfileUpgrade: true, upgradeCancellation: interruption.Token,
+            upgradeProgress: (path, bytes) =>
+            {
+                if (path == journal && bytes > 0) interruption.Cancel();
+            },
+            sessionStoreFactory: (directory, lease) =>
+            {
+                opened++;
+                return new SessionStore(directory, lease);
+            }));
+
+        Assert.True(interruption.IsCancellationRequested);
+        Assert.Equal(0, opened);
+        Assert.Equal(1024 * 1024, new FileInfo(journal).Length);
+        ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(profile);
+        Assert.True(status.Pending);
+        Assert.Empty(status.Entries);
+        Assert.Empty(Directory.EnumerateDirectories(profile + ".backups"));
+    }
+
+    [Fact]
+    public void RetryAcceptsAPreviousVersionOneBackupAndRestoresItsPayload()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        Schedule(profile);
+        Guid request = JsonSerializer.Deserialize<Guid>(File.ReadAllText(Path.Combine(profile, ".meowchan-profile-backup-request")));
+        string backup = Path.Combine(profile + ".backups", request.ToString("N"));
+        string data = Directory.CreateDirectory(Path.Combine(backup, ProfileSnapshot.DataName)).FullName;
+        const string name = "unfinished.journal";
+        byte[] content = "data from X06 before the A inventory"u8.ToArray();
+        File.WriteAllBytes(Path.Combine(data, name), content);
+        File.WriteAllText(Path.Combine(backup, ProfileSnapshot.FileName), JsonSerializer.Serialize(new
+        {
+            Version = 1,
+            SourceDirectory = profile,
+            CreatedUtc = DateTimeOffset.UtcNow,
+            Profile = ProfileManifest.Read(profile),
+            Directories = Array.Empty<string>(),
+            Files = new[] { new ProfileSnapshotFile(name, content.Length, Convert.ToHexString(SHA256.HashData(content))) },
+            ExternalMedia = (object?)null
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        using ProfileLease retry = ProfileUpgrade.Open(profile, root.Path,
+            availableBytes: _ => throw new InvalidOperationException("A published backup must not be recaptured."));
+        ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(retry.ProfileDirectory);
+        Assert.False(status.Pending);
+        Assert.Equal(backup, Assert.Single(status.Entries).Path);
+
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        Assert.Equal(content, File.ReadAllBytes(Path.Combine(restored, name)));
     }
 
     [Fact]

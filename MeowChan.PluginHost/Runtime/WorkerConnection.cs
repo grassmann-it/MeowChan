@@ -5,6 +5,7 @@ using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginProtocol;
 using MeowChan.PluginSdk;
 using MeowChan.PluginHost.Filters;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.Diagnostics;
 
 namespace MeowChan.PluginHost.Runtime;
@@ -308,7 +309,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
                     using (Http.PluginHostHttp.MetadataHistory.Resume(parent.Context))
                         result = await _services.SendHttpAsync(http, parent.Context, parent.Token).ConfigureAwait(false);
                     SdkValidation.ThrowIfInvalid(SdkValidation.ValidateHttpResult(http, result, source));
-                    await ServiceReplyAsync<HostHttpResult>(request, result, parent.Token).ConfigureAwait(false);
+                    await WriteHttpServiceReplyAsync(_codec, request, result, parent.Context.BooruCall?.Account, parent.Token)
+                        .ConfigureAwait(false);
                     break;
                 case "image":
                     ImageReadRequest image = WireJson.Read<ImageReadRequest>(request.Payload);
@@ -335,11 +337,24 @@ internal sealed class WorkerConnection : IAsyncDisposable
         catch (OperationCanceledException) when (parent.Token.IsCancellationRequested) { }
         catch (Exception exception)
         {
-            _log.Add(exception.ToString());
+            _log.Add(parent.Context?.BooruCall?.Account is null
+                ? exception.ToString()
+                : "Account-bound Booru host service failed.");
             try { await _codec.WriteAsync(request with { Direction = "error", Payload = WireJson.Element(new WireFailure("host-service", "The host rejected the service request.")) }, _lifetime.Token).ConfigureAwait(false); }
             catch (Exception) when (_lifetime.IsCancellationRequested) { }
         }
     }
+
+    internal static async Task WriteHttpServiceReplyAsync(FrameCodec codec, WireEnvelope request, HostHttpResult response,
+        BooruAccountBinding.Operation? account, CancellationToken token)
+    {
+        WireEnvelope reply = request with { Direction = "serviceResult", Payload = WireJson.Element(response) };
+        if (await codec.TryWriteAsync(reply, account is null ? null : account.TryPublish, token).ConfigureAwait(false)) return;
+
+        reply = reply with { Payload = WireJson.Element<HostHttpResult>(Http.BooruHostHttp.StaleSource()) };
+        await codec.WriteAsync(reply, token).ConfigureAwait(false);
+    }
+
     private Task ServiceReplyAsync<T>(WireEnvelope request, T response, CancellationToken token) =>
         _codec.WriteAsync(request with { Direction = "serviceResult", Payload = WireJson.Element(response) }, token);
 

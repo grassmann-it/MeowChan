@@ -14,8 +14,9 @@ internal static class ProfileUpgrade
     private const string GenerationSuffix = ".1.2.0";
 
     internal static ProfileLease Open(string path, string legacyDownloads, bool temporary = false,
-        Func<string, long>? availableBytes = null, Action? beforePublish = null, CancellationToken token = default)
+        Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null, CancellationToken token = default)
     {
+        ProfileCopyOperation operation = new(progress, token);
         string directory = ProfileLease.NormalizeDirectory(path);
         if (Directory.GetParent(directory) is null)
             throw new InvalidDataException("A filesystem root cannot be used as an upgrade source.");
@@ -24,29 +25,25 @@ internal static class ProfileUpgrade
         try
         {
             source = ProfileLease.Acquire(directory);
-            ProfileManifest? existing = ProfileManifest.Read(directory);
-            if (existing is not null)
+            if (ProfileManifest.Read(directory) is { } existing)
             {
                 RequireIdentity(source, existing);
-                if (existing.State == ProfileManifest.Preparing)
+                if (SnapshotFor(directory) is { } backup)
                 {
-                    string backup = SnapshotFor(directory)
-                        ?? throw new InvalidDataException("The preparing profile has no pre-upgrade snapshot.");
                     ProfileSnapshot saved = ProfileSnapshot.Read(backup);
-                    if (saved.Profile.ProfileId != existing.ProfileId || saved.Profile.Generation != existing.Generation)
-                        throw new InvalidDataException("The pre-upgrade snapshot belongs to another generation.");
-                    saved.VerifyData(backup, token);
-                    saved.VerifyExternalMedia(token);
+                    VerifyUpgrade(saved, existing, backup, operation);
                 }
-                ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, token);
+                else if (existing.State == ProfileManifest.Preparing)
+                    throw new InvalidDataException("The preparing profile has no pre-upgrade snapshot.");
+                ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, operation);
                 ProfileManifest.Inspect(directory);
                 ProfileLease current = source;
                 source = null;
                 return current;
             }
 
-            ProfileSnapshotRequest.Process(source, null, availableBytes, beforePublish, token);
-            if (temporary || source.WasEmptyAtAcquisition || HasOnlyLeaseMetadata(directory))
+            ProfileSnapshotRequest.Process(source, null, availableBytes, beforePublish, operation);
+            if (temporary || !Directory.Exists(directory + GenerationSuffix) && (source.WasEmptyAtAcquisition || HasOnlyLeaseMetadata(directory)))
             {
                 ProfileLease current = source;
                 source = null;
@@ -56,8 +53,8 @@ internal static class ProfileUpgrade
             string generation = directory + GenerationSuffix;
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
-                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, token);
-            return OpenWorking(source, generation, availableBytes, beforePublish, token);
+                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
+            return OpenWorking(source, generation, availableBytes, beforePublish, operation);
         }
         finally
         {
@@ -82,16 +79,16 @@ internal static class ProfileUpgrade
 
     internal static string? SnapshotFor(string profile)
     {
-        if (Path.GetFileName(profile) != WorkingDirectoryName
+        if (!string.Equals(Path.GetFileName(profile), WorkingDirectoryName, PathComparison)
             || Directory.GetParent(profile) is not { } parent
-            || !parent.Name.EndsWith(GenerationSuffix, StringComparison.Ordinal))
+            || !parent.Name.EndsWith(GenerationSuffix, PathComparison))
             return null;
         string snapshot = Path.Combine(parent.FullName, SnapshotDirectoryName);
         return File.Exists(Path.Combine(snapshot, ProfileSnapshot.FileName)) ? snapshot : null;
     }
 
     private static void Prepare(ProfileLease source, string generation, string legacyDownloads,
-        Func<string, long>? availableBytes, Action? beforePublish, CancellationToken token)
+        Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = generation + ".pending-" + Guid.NewGuid().ToString("N");
         try
@@ -99,19 +96,21 @@ internal static class ProfileUpgrade
             string snapshotPath = Path.Combine(staging, SnapshotDirectoryName);
             string prepared = Path.Combine(staging, WorkingDirectoryName);
             string target = Path.Combine(generation, WorkingDirectoryName);
-            ProfileSnapshot.CreatePrivateDirectory(staging);
-            Directory.CreateDirectory(snapshotPath);
+            ProfileSnapshot.CreatePrivateDirectory(staging, source.ProfileDirectory);
+            ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source.ProfileDirectory);
+            string sourceIdentity = ProfileDirectoryIdentity.Capture(source.ProfileDirectory).DiscardToken;
             Guid id = ProfileInstanceIdentity.TryRead(source.ProfileDirectory)?.Id ?? Guid.NewGuid();
             var initial = ProfileManifest.New(id, ProfileManifest.Preparing, new(), []);
-            ProfileSnapshot snapshot = ProfileSnapshot.Capture(source, snapshotPath, initial, availableBytes, token);
-            snapshot.RestoreData(snapshotPath, prepared, token);
+            string defaultDownloads = ProfileLease.NormalizeDirectory(legacyDownloads);
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, snapshotPath, initial, defaultDownloads,
+                sourceIdentity, availableBytes, operation);
+            snapshot.RestoreData(snapshotPath, prepared, operation);
             var originalParts = ProfileManifest.Inspect(prepared);
-            var (roots, media) = ProfileMediaRelocation.Prepare(source.ProfileDirectory, prepared, target, legacyDownloads, token);
-            snapshot = snapshot with
-            {
-                Profile = initial with { Parts = originalParts, ExternalMediaRoots = roots },
-                ExternalMedia = media
-            };
+            string[] external = snapshot.ManagedMedia!.SelectMany(media => media.SelectedNames is null
+                ? new[] { media.Root } : media.Files.Select(file => Path.Combine(media.Root, file.Name))).ToArray();
+            string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, external);
+            snapshot = snapshot with { Profile = initial with { Parts = originalParts, ExternalMediaRoots = roots } };
+            ProfileMediaRelocation.Apply(snapshot, snapshotPath, prepared, target, operation);
             snapshot.Write(snapshotPath);
             using (ProfileLease lease = ProfileLease.Acquire(prepared))
             {
@@ -120,9 +119,9 @@ internal static class ProfileUpgrade
                 active.Write(prepared);
             }
             beforePublish?.Invoke();
-            snapshot.VerifyData(snapshotPath, token);
-            snapshot.VerifyExternalMedia(token);
-            token.ThrowIfCancellationRequested();
+            snapshot.VerifyData(snapshotPath, operation);
+            snapshot.VerifyExternalMedia(snapshotPath, operation);
+            operation.Token.ThrowIfCancellationRequested();
             source.EnsureDirectoryIdentity();
             Directory.Move(staging, generation);
         }
@@ -133,30 +132,31 @@ internal static class ProfileUpgrade
     }
 
     private static ProfileLease OpenWorking(ProfileLease source, string generation, Func<string, long>? availableBytes,
-        Action? beforePublish, CancellationToken token)
+        Action? beforePublish, ProfileCopyOperation operation)
     {
         string work = Path.Combine(generation, WorkingDirectoryName);
         if (!Directory.Exists(work))
             throw new InvalidDataException("The working profile is missing from the upgrade directory.");
         ArchiveExportMetadataFile.RejectLinks(work);
-        var snapshot = ProfileSnapshot.Read(Path.Combine(generation, SnapshotDirectoryName));
+        string backup = Path.Combine(generation, SnapshotDirectoryName);
+        var snapshot = ProfileSnapshot.Read(backup);
+        source.EnsureDirectoryIdentity();
+        if (snapshot.SourceIdentity != ProfileDirectoryIdentity.Capture(source.ProfileDirectory).DiscardToken)
+            throw new InvalidDataException("The source profile directory is no longer the one captured for this upgrade.");
         ProfileLease lease = ProfileLease.Acquire(work);
         try
         {
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
+            var original = ProfileInstanceIdentity.TryRead(source.ProfileDirectory);
             if (!string.Equals(snapshot.SourceDirectory, source.ProfileDirectory, PathComparison)
-                || manifest.ProfileId != snapshot.Profile.ProfileId
-                || manifest.Generation != snapshot.Profile.Generation
-                || (ProfileInstanceIdentity.TryRead(source.ProfileDirectory) is { } original && original.Id != manifest.ProfileId))
+                || (original is not null && original.Id != manifest.ProfileId))
                 throw new InvalidDataException("The working profile does not belong to this upgrade.");
+            if (original is null)
+                snapshot.VerifyLegacySource(operation);
             RequireIdentity(lease, manifest);
-            if (manifest.State == ProfileManifest.Preparing)
-            {
-                snapshot.VerifyData(Path.Combine(generation, SnapshotDirectoryName), token);
-                snapshot.VerifyExternalMedia(token);
-            }
-            ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, token);
+            VerifyUpgrade(snapshot, manifest, backup, operation);
+            ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, operation);
             ProfileManifest.Inspect(work);
             return lease;
         }
@@ -165,6 +165,16 @@ internal static class ProfileUpgrade
             lease.Dispose();
             throw;
         }
+    }
+
+    private static void VerifyUpgrade(ProfileSnapshot snapshot, ProfileManifest manifest, string backup, ProfileCopyOperation operation)
+    {
+        if (snapshot.Version != ProfileSnapshot.UpgradeVersion
+            || snapshot.Profile.ProfileId != manifest.ProfileId || snapshot.Profile.Generation != manifest.Generation)
+            throw new InvalidDataException("The pre-upgrade snapshot does not identify a supported working generation.");
+        if (manifest.State != ProfileManifest.Preparing) return;
+        snapshot.VerifyData(backup, operation);
+        snapshot.VerifyExternalMedia(backup, operation);
     }
 
     private static void RequireIdentity(ProfileLease lease, ProfileManifest manifest)

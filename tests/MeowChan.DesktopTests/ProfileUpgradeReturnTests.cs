@@ -1,5 +1,10 @@
 using System.Security.Cryptography;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Persistence;
@@ -11,6 +16,117 @@ namespace MeowChan.DesktopTests;
 public sealed class ProfileUpgradeReturnTests
 {
     [Fact]
+    public void ReplacingAnUnidentifiedLegacyDirectoryDoesNotOpenThePreviousWorkingCopy()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        using (ProfileLease lease = ProfileUpgrade.Open(source, root.Path))
+            ProfileUpgrade.Complete(lease, []);
+
+        Directory.Move(source, Path.Combine(root.Path, "detached"));
+        Assert.Equal(source, CreateSource(root.Path));
+        Assert.Null(ProfileInstanceIdentity.TryRead(source));
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            using ProfileLease unexpected = ProfileUpgrade.Open(source, root.Path);
+        });
+    }
+
+    [Fact]
+    public void ReplacingLegacyContentsInPlaceRejectsThePreviousWorkingCopy()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        using (ProfileLease lease = ProfileUpgrade.Open(source, root.Path))
+            ProfileUpgrade.Complete(lease, []);
+        // Keep the directory identity, filenames and lengths identical to the capture.
+        File.WriteAllText(Path.Combine(source, "unfinished.journal"), "another");
+        Assert.Null(ProfileInstanceIdentity.TryRead(source));
+        Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(source, root.Path));
+    }
+
+    [Fact]
+    public void NativeUnixNamesRoundTripThroughUpgradeAndRestore()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string downloads = Directory.CreateDirectory(Path.Combine(source, "downloads")).FullName;
+        const string name = "scan:01\\negative.png";
+        byte[] bytes = BooruUiFixtures.Png(7);
+        File.WriteAllBytes(Path.Combine(downloads, name), bytes);
+
+        using ProfileLease lease = ProfileUpgrade.Open(source, root.Path);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(lease.ProfileDirectory, "downloads", name)));
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(restored, "downloads", name)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResumedWatchUsesItsOwnCopiedDownloadTree(bool utf16Session)
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string current = Directory.CreateDirectory(Path.Combine(root.Path, "current-downloads")).FullName;
+        string previous = Directory.CreateDirectory(Path.Combine(root.Path, "previous-downloads")).FullName;
+        const string thread = "https://boards.4chan.org/g/thread/123";
+        await File.WriteAllTextAsync(Path.Combine(current, "current.txt"), "current marker");
+        await File.WriteAllTextAsync(Path.Combine(previous, "previous.txt"), "previous marker");
+        using (ProfileLease lease = ProfileLease.Acquire(source))
+        {
+            Config settings = Config.LoadConfig(source, lease);
+            settings.DownloadPath = current;
+            settings.AutomaticUpdateChecks = false;
+            settings.SaveConfig(source);
+            lease.Admission.CompleteStartup();
+            if (utf16Session)
+            {
+                var session = new SessionSnapshot { ThreadUrls = [thread], DownloadDirectories = new() { [thread] = previous } };
+                await File.WriteAllTextAsync(Path.Combine(source, "saved_urls.json"), JsonSerializer.Serialize(session), Encoding.Unicode);
+                string configFile = Path.Combine(source, "settings.json");
+                await File.WriteAllTextAsync(configFile, await File.ReadAllTextAsync(configFile), Encoding.BigEndianUnicode);
+            }
+            else new WorkStateStore(source, lease).CommitIntent(new WorkResource
+            {
+                Url = thread, OutputRoot = previous, Generation = 2, Intent = WorkIntent.Watching, IsThread = true
+            });
+        }
+
+        byte[] bytes = BooruUiFixtures.Png(6);
+        using HttpClient client = new(new WatchTransport(bytes));
+        await using DesktopSessionHost host = new(source, providers: [new FourChanImageBoard(client)], admitProfileUpgrade: true);
+        TaskCompletionSource<string> downloaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ReadSnapshot()
+        {
+            var watch = host.GetView().Threads.SingleOrDefault();
+            if (watch?.Snapshot.CompletedMedia == 1) downloaded.TrySetResult(watch.Snapshot.DownloadDirectory);
+        }
+        host.StateChanged += ReadSnapshot;
+        try
+        {
+            await host.StartAsync();
+            ReadSnapshot();
+            string directory = await downloaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.StartsWith(host.ProfileDirectory + Path.DirectorySeparatorChar, directory, StringComparison.Ordinal);
+            Assert.NotEqual(host.Config.DownloadPath, directory);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(directory, "777.png")));
+            Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(host.Config.DownloadPath, "current.txt")));
+            Assert.Equal("previous marker", await File.ReadAllTextAsync(Assert.Single(
+                Directory.EnumerateFiles(host.ProfileDirectory, "previous.txt", SearchOption.AllDirectories))));
+        }
+        finally { host.StateChanged -= ReadSnapshot; }
+        await host.StopAsync();
+        Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(current, "current.txt")));
+        Assert.Equal("previous marker", await File.ReadAllTextAsync(Path.Combine(previous, "previous.txt")));
+        Assert.Equal(Path.Combine(current, "current.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(current)));
+        Assert.Equal(Path.Combine(previous, "previous.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(previous)));
+    }
+
+    [Fact]
     public void InsufficientSpaceLeavesTheSourceGenerationUntouched()
     {
         using TempDirectory root = new();
@@ -20,6 +136,92 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Contains("insufficient space", failure.Message, StringComparison.Ordinal);
         Assert.Equal(settings, File.ReadAllBytes(Path.Combine(source, "settings.json")));
         Assert.False(Directory.Exists(source + ".1.2.0"));
+    }
+
+    [Fact]
+    public void CombinedSpaceIsCheckedBeforeCopyingTheFirstFile()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string current = Directory.CreateDirectory(Path.Combine(root.Path, "current")).FullName;
+        string previous = Directory.CreateDirectory(Path.Combine(root.Path, "previous")).FullName;
+        File.WriteAllBytes(Path.Combine(current, "first"), new byte[1024 * 1024]);
+        File.WriteAllBytes(Path.Combine(previous, "second"), new byte[1024 * 1024]);
+        new Config { DownloadPath = current }.SaveConfig(source);
+        File.WriteAllText(Path.Combine(source, "saved_urls.json"), JsonSerializer.Serialize(new SessionSnapshot
+        {
+            DownloadDirectories = new() { ["https://boards.4chan.org/g/thread/123"] = previous }
+        }));
+        bool copied = false;
+        Assert.Throws<IOException>(() => ProfileUpgrade.Open(source, root.Path,
+            availableBytes: _ => 3 * 1024 * 1024, progress: (_, bytes) => copied |= bytes > 0));
+        Assert.False(copied);
+        Assert.False(Directory.Exists(source + ".1.2.0"));
+    }
+
+    [Fact]
+    public void CancellationInsideOneLargeFileCleansUpThePartialCopy()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        const int length = 4 * 1024 * 1024;
+        File.WriteAllBytes(Path.Combine(source, "large.bin"), new byte[length]);
+        using CancellationTokenSource cancellation = new();
+        Assert.Throws<OperationCanceledException>(() => ProfileUpgrade.Open(source, root.Path,
+            progress: (path, bytes) =>
+            {
+                if (Path.GetFileName(path) == "large.bin" && bytes is > 0 and < length) cancellation.Cancel();
+            }, token: cancellation.Token));
+        Assert.False(Directory.Exists(source + ".1.2.0"));
+        Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
+    }
+
+    [Legacy113WriterFact]
+    public async Task AbsentLinkedOriginalStopsUpgradeUntilTheDriveReturns()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy");
+        string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
+        string offline = Path.Combine(root.Path, "offline");
+        File.WriteAllText(Path.Combine(drive, "original.png"), "original");
+        using Legacy113ProfileWriter writer = new();
+        await writer.WriteAsync(source, drive, "original.png");
+        Directory.Move(drive, offline);
+        Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(source, root.Path));
+        Assert.False(Directory.Exists(source + ".1.2.0"));
+        Assert.False(Directory.Exists(drive));
+        Directory.Move(offline, drive);
+        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+        Assert.Equal("original", File.ReadAllText(Assert.Single(Directory.GetFiles(
+            working.ProfileDirectory, "original.png", SearchOption.AllDirectories))));
+    }
+
+    [Legacy113WriterFact]
+    public async Task SingleLinkedFileCopiesOnlyItsOriginalAndManifestIntoBothCopies()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy");
+        string shared = Directory.CreateDirectory(Path.Combine(root.Path, "shared")).FullName;
+        string downloads = Path.Combine(source, "downloads");
+        using Legacy113ProfileWriter writer = new();
+        await writer.WriteAsync(source, downloads, "original.png", originalDirectory: shared);
+        File.WriteAllText(Path.Combine(shared, "original.png"), "kept");
+        File.WriteAllText(Path.Combine(shared, ".meowchan-manifest.json"), "{}");
+        File.WriteAllText(Path.Combine(shared, "unrelated.png"), "private");
+        if (!OperatingSystem.IsWindows())
+            File.CreateSymbolicLink(Path.Combine(shared, "unrelated-link"), Path.Combine(shared, "unrelated.png"));
+
+        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        foreach (string copy in new[] { backup, working.ProfileDirectory, restored })
+        {
+            string original = Assert.Single(Directory.GetFiles(copy, "original.png", SearchOption.AllDirectories));
+            Assert.Equal("kept", File.ReadAllText(original));
+            Assert.Equal("{}", File.ReadAllText(Path.Combine(Path.GetDirectoryName(original)!, ".meowchan-manifest.json")));
+            Assert.Empty(Directory.GetFiles(copy, "unrelated*", SearchOption.AllDirectories));
+        }
     }
 
     [Fact]
@@ -119,6 +321,10 @@ public sealed class ProfileUpgradeReturnTests
         await historical.WriteAsync(source, downloads, originalName);
         await historical.WriteTabsAsync(source, draft: false);
 
+        string tags = JsonSerializer.Serialize(new { Version = 1, Revision = 1,
+            Tags = new[] { new { Id = Guid.NewGuid(), Name = downloads } }, Threads = Array.Empty<object>(), Media = Array.Empty<object>() });
+        await File.WriteAllTextAsync(Path.Combine(source, PrivateTagStore.FileName), tags);
+
         string working;
         await using (DesktopSessionHost host = new(source, providers: [], admitProfileUpgrade: true))
         {
@@ -156,22 +362,115 @@ public sealed class ProfileUpgradeReturnTests
         ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
         Assert.Equal(1, snapshot.Profile.Parts[BooruSearchTabStore.FileName].Version);
         Assert.Contains(downloads, snapshot.Profile.ExternalMediaRoots);
-        var media = Assert.IsType<ProfileExternalMedia>(snapshot.ExternalMedia);
+        var media = Assert.Single(Assert.IsType<ProfileExternalMedia[]>(snapshot.ManagedMedia));
         Assert.Equal(downloads, media.Root);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(original)), Assert.Single(media.Files).Sha256);
+        string detached = Path.Combine(root.Path, "detached-downloads");
+        Directory.Move(downloads, detached);
         snapshot.Restore(backup, restored);
+        string restoredOriginal = Assert.Single(Directory.EnumerateFiles(restored, originalName, SearchOption.AllDirectories));
+        string restoredDownloads = Path.GetDirectoryName(restoredOriginal)!;
         foreach (ProfileSnapshotFile file in snapshot.Files)
         {
-            Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(restored, file.Name)))));
+            string destination = Path.Combine(restored, file.Name);
+            string sourceFile = Path.Combine(source, file.Name);
+            byte[] restoredBytes = await File.ReadAllBytesAsync(destination);
+            string primary = file.Name.EndsWith(".bak", StringComparison.Ordinal) ? file.Name[..^4] : file.Name;
+            if (primary is "settings.json" or "saved_urls.json" or "booru-catalog.json")
+            {
+                JsonObject expected = JsonNode.Parse(await File.ReadAllTextAsync(sourceFile))!.AsObject();
+                bool rebound = false;
+                void Rebind(JsonObject row, string field, string from, string to)
+                {
+                    if ((string?)row[field] != from) return;
+                    row[field] = to;
+                    rebound = true;
+                }
+                if (primary == "settings.json") Rebind(expected, "DownloadPath", downloads, restoredDownloads);
+                if (expected["DownloadDirectories"] is JsonObject assignments)
+                    foreach (string url in assignments.Select(pair => pair.Key).ToArray())
+                        Rebind(assignments, url, downloads, restoredDownloads);
+                if (expected["posts"] is JsonArray posts)
+                    foreach (JsonObject post in posts.OfType<JsonObject>())
+                        Rebind(post, "localPath", Path.Combine(downloads, originalName), restoredOriginal);
+                Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(restoredBytes)), file.Name);
+                if (!rebound) Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(restoredBytes)));
+            }
+            else Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(restoredBytes)));
+            Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(backup, ProfileSnapshot.DataName, file.Name)))));
             Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(source, file.Name)))));
         }
-        Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, originalName)));
-        Assert.Equal(SHA256.HashData(original), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(downloads, originalName))));
-        historical.CheckAndEdit(restored, downloads, originalName, edit: true);
-        historical.CheckAndEdit(restored, downloads, originalName, edit: false);
-        Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, originalName)));
+        Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(detached, originalName)));
+        Assert.Equal(SHA256.HashData(original), SHA256.HashData(await File.ReadAllBytesAsync(restoredOriginal)));
+        historical.CheckAndEdit(restored, restoredDownloads, originalName, edit: true);
+        historical.CheckAndEdit(restored, restoredDownloads, originalName, edit: false);
+        Assert.Equal(original, await File.ReadAllBytesAsync(restoredOriginal));
         Assert.True(File.Exists(Path.Combine(working, BooruCatalogStore.FileName)));
         Assert.Equal(1, ProfileManifest.Inspect(restored)[BooruCatalogStore.FileName].Version);
+    }
+
+    [Legacy113WriterFact]
+    public async Task ReleasedWriterReturnsWithProfileAndExternalTreesDetached()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "original");
+        string downloads = Path.Combine(source, "downloads");
+        string previous = Directory.CreateDirectory(Path.Combine(root.Path, "older-downloads")).FullName;
+        const string name = "original.png";
+        byte[] internalBytes = BooruUiFixtures.Png(5);
+        byte[] externalBytes = BooruUiFixtures.Png(6);
+        await File.WriteAllBytesAsync(Path.Combine(previous, name), externalBytes);
+        using Legacy113ProfileWriter historical = new();
+        await historical.WriteAsync(source, downloads, name, previous);
+        Directory.CreateDirectory(downloads);
+        await File.WriteAllBytesAsync(Path.Combine(downloads, name), internalBytes);
+        await historical.WriteTabsAsync(source, draft: false);
+
+        string working;
+        await using (DesktopSessionHost host = new(source, providers: [], admitProfileUpgrade: true))
+        {
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            working = host.ProfileDirectory;
+        }
+        string workingExternal = Assert.Single(Directory.EnumerateFiles(working, name, SearchOption.AllDirectories),
+            path => Path.GetDirectoryName(path) != Path.Combine(working, "downloads"));
+        await File.WriteAllBytesAsync(workingExternal, BooruUiFixtures.Png(9));
+        Directory.Move(source, Path.Combine(root.Path, "detached-profile"));
+        Directory.Move(previous, Path.Combine(root.Path, "detached-media"));
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+
+        string restoredDownloads = Path.Combine(restored, "downloads");
+        string restoredExternal = Assert.Single(Directory.EnumerateFiles(restored, name, SearchOption.AllDirectories),
+            path => Path.GetDirectoryName(path) != restoredDownloads);
+        Assert.Equal(internalBytes, await File.ReadAllBytesAsync(Path.Combine(restoredDownloads, name)));
+        Assert.Equal(externalBytes, await File.ReadAllBytesAsync(restoredExternal));
+        historical.CheckAndEdit(restored, restoredDownloads, name, edit: true, previous: Path.GetDirectoryName(restoredExternal));
+        historical.CheckAndEdit(restored, restoredDownloads, name, edit: false, previous: Path.GetDirectoryName(restoredExternal));
+        Assert.False(Directory.Exists(source));
+        Assert.False(Directory.Exists(previous));
+    }
+
+    private sealed class WatchTransport(byte[] bytes) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            HttpContent content = request.RequestUri!.AbsolutePath switch
+            {
+                "/g/777.png" => new ByteArrayContent(bytes),
+                "/boards.json" => new StringContent("""{"boards":[{"board":"g","title":"Technology"}]}"""),
+                "/g/thread/123.json" => new StringContent(JsonSerializer.Serialize(new
+                {
+                    posts = new[] { new { no = 123, sub = "Watch fixture", tim = 777, filename = "fixture", ext = ".png",
+                        fsize = bytes.Length, md5 = Convert.ToBase64String(MD5.HashData(bytes)) } }
+                })),
+                _ => throw new InvalidOperationException("Unexpected watch request: " + request.RequestUri)
+            };
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
     }
 
     private static string CreateSource(string parent)
