@@ -1,11 +1,69 @@
-# Danbooru-Suche und Suchbeobachtungen (MeowChan 1.1.1)
+# Booru in MeowChan und Danbooru-Suche in 1.1.1
+
+## Erste Schritte in MeowChan 1.2.0
+
+### Bestehendes Profil übernehmen
+
+1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
+   Sichere das Profil und seine Medienordner separat, insbesondere Medien
+   außerhalb des Profilordners. Starte 1.2.0 mit dem bisherigen Profil.
+2. Beim ersten Upgrade prüft MeowChan eine Sicherung des alten Profils, bevor
+   es eine getrennte Arbeitskopie öffnet. Heißt dein bisheriger Profilordner
+   `MeinProfil`, liegt die Sicherung unter `MeinProfil.1.2.0/before-upgrade`
+   und die aktive 1.2.0-Kopie unter `MeinProfil.1.2.0/profile`. Der Ordner
+   `MeinProfil.1.2.0` liegt neben `MeinProfil`.
+3. Im Dialog **Profil-Upgrade** siehst du Datum, Uhrzeit und Pfad der Sicherung.
+   Wähle **In 1.2.0 fortfahren**, um mit der Arbeitskopie weiterzuarbeiten.
+
+### Booru einrichten
+
+1. Öffne **Booru** in der Fußleiste, unter **Mehr** oder mit Strg+Umschalt+B
+   (⌘⇧B auf macOS). Bestätige beim ersten Öffnen die Inhaltsobergrenze für
+   dein Profil. Die Vorauswahl `g/s` erlaubt die Stufen General und Sensitive.
+   Bis zur Bestätigung lädt MeowChan keine Vorschauen oder Originale, auch im
+   Hintergrund. Die Obergrenze gilt auch nach einem Quellenwechsel.
+2. Wähle **e926**, gib einen Tag ein und klicke auf **Suchen**. Danbooru und
+   e926 sind standardmäßig verfügbar. Wenn du **e621** verwenden möchtest,
+   aktiviere die Quelle ausdrücklich in den Booru-Quelleneinstellungen und
+   wähle sie für die Suche. Wenn dein Build Safebooru.org oder Gelbooru.com anbietet,
+   umfasst das Angebot Suche und Vorschau. Safebooru.org ist von Anfang an
+   aktiv. Gelbooru.com musst du eigens aktivieren.
+3. Wenn eine Quelle API-Keys unterstützt, hinterlege den Key in den
+   Kontoeinstellungen für diese Quelle und Instanz. MeowChan speichert ihn im
+   Schlüsseldienst deines Betriebssystems (Windows-Anmeldeinformationsverwaltung,
+   macOS-Schlüsselbund oder Linux Secret Service). Im Profil steht nur eine
+   Referenz. Ist der Dienst gesperrt, fehlt er oder lehnst du ihn ab, kannst du
+   anonym weitersuchen. Nach dem Kopieren oder Verschieben eines Profils
+   verbindest du das Konto auf dieser Installation erneut.
+
+Die Blacklist blendet passende Treffer aus und zeigt ihre Anzahl.
+Suchbeobachtungen überspringen gefilterte Treffer. Bereits gespeicherte
+Originale bleiben bei Regeländerungen erhalten. Unter **Medien → Alle
+Fundstellen…** zeigt jede Booru-Fundstelle ihre Quelle, Instanz und Post-ID.
+Bytegleiche lokale Originale können eine Kachel teilen und behalten ihre
+einzelnen Fundstellen.
+
+### Zu 1.1.3 zurückkehren
+
+1. Wähle im Dialog **Profil-Upgrade** den Eintrag **Kopie wiederherstellen…**.
+   Wähle einen übergeordneten Ordner außerhalb des alten Profils und des
+   1.2.0-Ordners. MeowChan legt einen frischen Ordner an und zeigt dir dessen
+   Pfad. Das wiederhergestellte Profil entspricht dem im Dialog angezeigten
+   Sicherungszeitpunkt. Halte die ursprünglichen externen Medienordner an
+   ihren gespeicherten Pfaden verfügbar.
+2. Beende 1.2.0. Starte die Programmdatei von 1.1.3 mit
+   `--profile "<wiederhergestellter-ordner>"` und setze den angezeigten Pfad ein.
+   Spätere Änderungen aus 1.2.0 bleiben in der getrennten Arbeitskopie unter
+   `MeinProfil.1.2.0/profile`.
+
+## Danbooru in der 1.1-Linie
 
 MeowChan behandelt Danbooru in der 1.1-Linie als **öffentliche,
 schreibgeschützte Quelle**. Die Oberfläche zeigt Treffer und Provider-Metadaten;
 ein Original kommt erst durch **Original laden** oder einen anderen ausdrücklichen
 Downloadauftrag in die normale MeowChan-Downloadwarteschlange. Das Markieren eines
-Treffers allein startet keinen Download. Es gibt keine Provider-Anmeldung und keine
-Provider-Credentials in MeowChan. Für Änderungen an Tabs, gespeicherten Suchen und
+Treffers allein startet keinen Download. Die Danbooru-Suche in dieser Version
+läuft ohne Provider-Konto. Für Änderungen an Tabs, gespeicherten Suchen und
 Galerie siehe die [deutschen Release Notes für 1.1.1](../releases/v1.1.1.md#deutsch).
 
 Das mitgelieferte Danbooru-Plugin ist standardmäßig aktiv. Öffne **Booru** in der

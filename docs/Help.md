@@ -16,6 +16,9 @@ is not the same as [importing your own files](#importing-your-own-files).
 
 [Moving from GChan](#moving-from-gchan) · [Deutsche Anleitung](user-guide/gchan-umstieg.md)
 
+Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
+Booru setup and the profile restore procedure.
+
 The supplied payload contains **24 plugins**: **19 source-plugin entries**
 (including two blocked placeholders) and **5 image filters**. It includes
 **21 editable example/filter source files**; official plugins are prebuilt,
@@ -58,6 +61,56 @@ For testing, `MEOWCHAN_UPDATE_SIMULATE=<version>` makes
 every check answer as if that version were the latest release: nothing is requested
 and nothing is written to `update-state.json`; the next start without the variable
 behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
+
+## First steps in 1.2.0
+
+### Upgrade a 1.1.3 profile
+
+1. Close 1.1.3 and any other application writing to the profile. Keep a separate
+   backup of the profile and its media folders, especially media stored outside
+   the profile. Start 1.2.0 with the existing profile.
+2. On the first upgrade, MeowChan verifies a snapshot of the old profile before
+   opening a separate working copy. For an old folder named `MyProfile`, the
+   snapshot is in `MyProfile.1.2.0/before-upgrade` and the active 1.2.0 profile is
+   in `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
+   `MyProfile`.
+3. The **Profile upgrade** dialog shows the snapshot's date, time and location.
+   Choose **Continue in 1.2.0** to use the working copy.
+
+### Set up Booru
+
+1. Open **Booru** from the footer or **More**, or press Ctrl+Shift+B
+   (Command+Shift+B on macOS). On first opening, confirm the profile's content
+   ceiling. The preselected `g/s` allows General and Sensitive posts. MeowChan
+   waits for confirmation before loading previews or originals, including in the
+   background. The same ceiling applies when you switch sources.
+2. Select **e926**, enter a tag and choose **Search**. Danbooru and e926 are
+   available by default. To use **e621**, explicitly enable it in the Booru source
+   controls, then select it for the search. If the build offers Safebooru.org or
+   Gelbooru.com, their scope is search and preview. Safebooru.org starts enabled
+   and Gelbooru.com requires its own activation.
+3. For a source that offers API-key access, use the account controls for that
+   source and instance to save the key. MeowChan uses your operating system's
+   credential store (Windows Credential Manager, macOS Keychain or Linux Secret
+   Service). The profile keeps only a reference. If the store is unavailable,
+   locked or declined, you can continue anonymously. After copying or moving a
+   profile, connect the account again on that installation.
+
+The blacklist hides matching results and shows a count. Watchers skip filtered
+posts, and changing the rules preserves originals already on disk. In **Media →
+All occurrences…**, Booru rows identify the source, instance and post separately.
+Identical local originals can share one tile and keep separate occurrences.
+
+### Return to 1.1.3
+
+1. In the **Profile upgrade** dialog, choose **Restore a copy…** and select a
+   parent folder outside the old profile and the 1.2.0 folder. MeowChan creates a
+   fresh folder and shows its path. The restored profile reflects the snapshot
+   time shown in the dialog. Keep the original external media folders available
+   at their saved paths.
+2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
+   replacing the placeholder with the displayed path. Your later 1.2.0 changes
+   stay in the separate `MyProfile.1.2.0/profile` working copy.
 
 ## From a package to an offline picture
 
