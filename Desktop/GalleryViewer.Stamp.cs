@@ -54,7 +54,7 @@ internal sealed partial class GalleryViewer
 
     private readonly record struct GalleryStampItem(GalleryEntry Entry, MediaTagSubject Subject);
 
-    private IReadOnlyList<GalleryStampItem> GalleryStampItems(IGalleryTagPanelOwner owner, bool recheck = false)
+    private GalleryStampItem[] GalleryStampItems(IGalleryTagPanelOwner owner, bool recheck = false)
     {
         IReadOnlyList<GalleryEntry> entries = owner.Entries;
         if (recheck)
@@ -71,13 +71,13 @@ internal sealed partial class GalleryViewer
     private void UpdateGalleryStampBar()
     {
         if (_galleryStampBar is not { } bar || _tagOwner is not { } owner) return;
-        IReadOnlyList<GalleryStampItem> items = GalleryStampItems(owner);
-        var snapshot = _tagSurface?.Session.Snapshot ?? (items.Count == 0 ? null
+        GalleryStampItem[] items = GalleryStampItems(owner);
+        var snapshot = _tagSurface?.Session.Snapshot ?? (items.Length == 0 ? null
             : owner.OpenSelectionTarget([items[0].Subject], out _)?.Snapshot);
         string? reason = GalleryStampBlocked || snapshot == null ? Texts.T("tags.unavailable") : null;
-        string? allReason = reason ?? (items.Count == 0 ? Texts.T("media.selection.note.noneSaved") : null);
+        string? allReason = reason ?? (items.Length == 0 ? Texts.T("media.selection.note.noneSaved") : null);
         string? selectionReason = reason ?? (_marks is { Count: > 0 } ? null : Texts.T("media.selection.reason.none"));
-        bar.Show(MediaStampRun.ScopeLabel(items.Count, GalleryScopeTotal(owner)), owner.Stamp?.Resolve(snapshot).Count ?? 0,
+        bar.Show(MediaStampRun.ScopeLabel(items.Length, GalleryScopeTotal(owner)), owner.Stamp?.Resolve(snapshot).Count ?? 0,
             allReason, selectionReason, _galleryStampRun, GalleryStampBlocked);
 
         if (_galleryMarkAll is { } markAll && _marks is { } marks)
@@ -119,7 +119,7 @@ internal sealed partial class GalleryViewer
     private void StartGalleryStampCommand(string command, Control origin)
     {
         if (GalleryStampBlocked || _tagOwner is not { } owner) return;
-        IReadOnlyList<GalleryStampItem> items = GalleryStampItems(owner, recheck: true);
+        GalleryStampItem[] items = GalleryStampItems(owner, recheck: true);
         int total = GalleryScopeTotal(owner);
         if (command == QuickTagCommands.StampApply && _marks is { Count: > 0 } marks)
         {
@@ -128,8 +128,8 @@ internal sealed partial class GalleryViewer
         }
         else if (command == QuickTagCommands.StampApply) return;
 
-        if (items.Count == 0 || owner.OpenSelectionTarget(items.Select(item => item.Subject).Distinct().ToArray(), out _) is not { } target) return;
-        int files = items.Count;
+        if (items.Length == 0 || owner.OpenSelectionTarget(items.Select(item => item.Subject).Distinct().ToArray(), out _) is not { } target) return;
+        int files = items.Length;
         string CountLabel() => MediaStampRun.ScopeLabel(files, total);
         TagContext context = QuickTagPopoverContext.ContextOf(items[0].Entry, owner.Entries, threadTitle: null) with { Sha256 = null };
         QuickTagPopoverOptions options = new()

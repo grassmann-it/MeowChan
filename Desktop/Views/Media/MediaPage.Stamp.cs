@@ -21,7 +21,7 @@ public sealed partial class MediaPage
     private QuickTagStamp? _mediaStamp;
     private CancellationTokenSource? _mediaStampWrite;
     private IReadOnlyList<MediaLibraryTile>? _stampProjection;
-    private IReadOnlyList<MediaLibraryTile> _taggableTiles = [];
+    private MediaLibraryTile[] _taggableTiles = [];
     private int _stampOmittedTiles;
     internal int StampScopeTotal => _tiles.Count + _stampOmittedTiles;
 
@@ -51,11 +51,11 @@ public sealed partial class MediaPage
 
         PrivateTagLoadSnapshot? loaded = TagServices?.Load();
         string? reason = MediaStampBlocked(loaded);
-        string? allReason = reason ?? (_taggableTiles.Count == 0 ? Texts.T("media.selection.note.noneSaved") : null);
+        string? allReason = reason ?? (_taggableTiles.Length == 0 ? Texts.T("media.selection.note.noneSaved") : null);
         int selected = _grid.Selection.Count;
         string? selectionReason = reason ?? (selected == 0 ? Texts.T("media.selection.reason.none")
             : notSaved == selected ? Texts.T("media.selection.note.noneSaved") : null);
-        _mediaStampBar.Show(MediaStampRun.ScopeLabel(_taggableTiles.Count, StampScopeTotal),
+        _mediaStampBar.Show(MediaStampRun.ScopeLabel(_taggableTiles.Length, StampScopeTotal),
             _mediaStamp?.Resolve(loaded?.Snapshot).Count ?? 0, allReason, selectionReason, _mediaStampRun, _selectionBusy);
     }
 
@@ -87,15 +87,15 @@ public sealed partial class MediaPage
         if (TagServices is not { } services || MediaStampBlocked(services.Load()) != null) return;
         bool all = command != QuickTagCommands.StampApply;
         IReadOnlyList<MediaLibraryTile> scope = all ? _tiles : SelectedTiles;
-        IReadOnlyList<MediaLibraryTile> tiles = all && ReferenceEquals(_stampProjection, scope)
+        MediaLibraryTile[] tiles = all && ReferenceEquals(_stampProjection, scope)
             ? _taggableTiles : scope.Where(CanTagTile).ToArray();
-        if (tiles.Count == 0)
+        if (tiles.Length == 0)
         {
             ShowSelectionNote(Texts.T("media.selection.note.noneSaved"));
             return;
         }
         int total = all ? StampScopeTotal : scope.Count;
-        int files = tiles.Count;
+        int files = tiles.Length;
         string CountLabel() => MediaStampRun.ScopeLabel(files, total);
         if (command == MediaStampBar.TagAll)
         {
