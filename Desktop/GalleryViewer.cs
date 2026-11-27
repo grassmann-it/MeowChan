@@ -634,6 +634,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         RefreshGifTransport();
         RefreshAppearanceMenuText();
         RefreshTaggingTexts();
+        UpdateGalleryStampBar();
         PresentModeSwitch();
     }
 
@@ -2039,6 +2040,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal async Task StopAsync()
     {
         _terminalRetirement = true;
+        ReleaseGalleryStampBar();
+        _galleryStampRun?.Dispose();
         foreach (var reclaim in _pointerFocusReclaims) reclaim.Dispose();
         _pointerFocusReclaims.Clear();
         _favoriteConfirmKey = null; _favoriteGestureKey = null; _favoriteConfirmPanel.IsVisible = false;

@@ -34,8 +34,7 @@ public partial class ArchivePage
     private sealed record ThreadMediaTarget(ArchivedThreadView Thread, IReadOnlyList<ArchiveAssetRow> ShownRows,
         ArchiveAssetRow[] Rows, GalleryEntry[] Entries, ArchiveMediaSelection.MediaCount Count);
 
-    private sealed record ArchiveStampRun(ResourceId Thread, QuickTagSession Session, MediaSelectionTagSession Target,
-        ArchiveMediaSelection.MediaCount Count, string Names);
+    private sealed record ArchiveStampRun(ResourceId Thread, MediaStampRun Stamp);
 
     /// <summary>Own-tag access for "Tag together" in the Media tab; set when the private tags are attached, null disables the action.</summary>
     internal MediaSelectionTagServices? MediaTagServices { get; set; }
@@ -247,7 +246,7 @@ public partial class ArchivePage
         bool showActions = ArchiveMediaTab.IsSelected && count > 0;
         ArchiveMediaSelectionActions.IsVisible = showActions;
         ArchiveMediaSelectionBar.IsVisible = show;
-        ArchiveMediaStampResult.IsVisible = _archiveStampRun is { } result && result.Session.Status.Kind != QuickTagStatusKind.None;
+        ArchiveMediaStampResult.IsVisible = _archiveStampRun is { } result && result.Stamp.StatusText != null;
         ArchiveMediaSelectionStrip.IsVisible = showActions || ArchiveMediaStampResult.IsVisible;
         UpdateArchiveStampResult();
         if (showActions)
@@ -325,18 +324,9 @@ public partial class ArchivePage
     private void UpdateArchiveStampResult()
     {
         if (_archiveStampRun is not { } run) return;
-        QuickTagStatus status = run.Session.Status;
-        string summary = Texts.T("tags.quick.archive.stampResult", run.Names, run.Count.Text);
-        ArchiveMediaStampStatus.Text = status.Kind switch
-        {
-            QuickTagStatusKind.StampApplied => summary,
-            QuickTagStatusKind.StampComplete => summary + " · " + status.Text,
-            QuickTagStatusKind.Error when run.Session.UndoSteps.Count > 0 =>
-                Texts.T("tags.quick.archive.stampResult", status.Name, run.Count.Text) + " · " + status.Text,
-            _ => status.Text
-        };
-        ArchiveMediaStampUndo.IsVisible = run.Session.UndoSteps.Count > 0;
-        ArchiveMediaStampUndo.IsEnabled = _available && !_busy && !_mediaSelectionBusy && !IsReaderDialogOpen && run.Session.CanUndo;
+        ArchiveMediaStampStatus.Text = run.Stamp.StatusText;
+        ArchiveMediaStampUndo.IsVisible = run.Stamp.HasUndo;
+        ArchiveMediaStampUndo.IsEnabled = _available && !_busy && !_mediaSelectionBusy && !IsReaderDialogOpen && run.Stamp.CanUndo;
     }
 
     private async Task ApplyArchiveStampAsync(ArchivedThreadView thread, ArchiveAssetRow[] rows, GalleryEntry[] entries,
@@ -346,22 +336,16 @@ public partial class ArchivePage
             || MediaTagServices is not { } services || SelectionTagContext(thread, rows, entries) is not { } context) return;
         QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
         MediaSelectionTagSession target = NewMediaSelectionTagSession(thread, rows, entries, services);
-        QuickTagSession session = options.NewSession(QuickTagTarget.For(target));
         ClearArchiveStampRun();
-        string names = string.Join(", ", session.Stamp.Resolve(session.Snapshot).Select(tag => tag.Name.Display));
-        _archiveStampRun = new(thread.Summary.Id, session, target, count, names);
-        if (options.Recent is { } recent) session.Applied += change => recent.Touch(change.Tag);
-        await RunArchiveStampAsync(() => session.ApplyStampJoinedAsync(_lifetime.Token));
+        MediaStampRun stamp = new(options, QuickTagTarget.For(target), () => count.Text);
+        _archiveStampRun = new(thread.Summary.Id, stamp);
+        await RunArchiveStampAsync(() => stamp.ApplyAsync(_lifetime.Token));
     }
 
     private void OnMediaStampUndoClick(object? sender, RoutedEventArgs e)
     {
         if (!ArchiveMediaStampUndo.IsEnabled || _archiveStampRun is not { } run || run.Thread != _selectedThread) return;
-        OpenActions.Start(() => RunArchiveStampAsync(async () =>
-        {
-            run.Target.Reload();
-            await run.Session.UndoAsync(_lifetime.Token);
-        }), "archive.media-stamp.undo");
+        OpenActions.Start(() => RunArchiveStampAsync(() => run.Stamp.UndoAsync(_lifetime.Token)), "archive.media-stamp.undo");
     }
 
     private async Task RunArchiveStampAsync(Func<Task> action)
@@ -378,7 +362,7 @@ public partial class ArchivePage
 
     private void ClearArchiveStampRun()
     {
-        _archiveStampRun?.Session.Dispose();
+        _archiveStampRun?.Stamp.Dispose();
         _archiveStampRun = null;
     }
 

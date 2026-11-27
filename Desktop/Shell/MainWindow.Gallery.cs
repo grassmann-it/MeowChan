@@ -103,7 +103,7 @@ public partial class MainWindow
 
     internal async Task<IReadOnlyList<GalleryEntry>?> OpenMediaGalleryAsync(IReadOnlyList<GalleryEntry> entries, GalleryEntryKey start, Control? origin = null,
         Func<bool>? stillRequested = null, ThreadMediaPositions? threadMedia = null, ThreadGalleryPositions? threadPositions = null,
-        bool startAtFirstAllowed = false)
+        bool startAtFirstAllowed = false, int? stampScopeTotal = null)
     {
         stillRequested ??= _archivePage?.GallerySelectionGuard ?? ArchiveGalleryHandoffGuard();
         if (stillRequested?.Invoke() == false) return null;
@@ -121,7 +121,7 @@ public partial class MainWindow
         GalleryViewer? opened = await StartGalleryAsync(Array.Empty<ResourceId>(), origin, visible, start, stillRequested: stillRequested,
             threadPositions: visible.Count != entries.Count ? null
                 : threadPositions ?? (threadMedia == null ? null : ThreadGalleryPositions.Create(threadMedia, visible, capturedOrder: false)),
-            checkLocalContent: checkLocalContent);
+            checkLocalContent: checkLocalContent, stampOmittedEntries: entries.Count - visible.Count, stampScopeTotal: stampScopeTotal);
         return opened != null && ReferenceEquals(_gallery, opened) ? visible : null;
     }
 
@@ -167,7 +167,7 @@ public partial class MainWindow
     private async Task<GalleryViewer?> StartGalleryAsync(IReadOnlyList<ResourceId> ids, Control? origin,
         IReadOnlyList<GalleryEntry>? frozenEntries = null, GalleryEntryKey? entryStart = null,
         Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads = null, Func<bool>? stillRequested = null,
-        ThreadGalleryPositions? threadPositions = null, bool checkLocalContent = false)
+        ThreadGalleryPositions? threadPositions = null, bool checkLocalContent = false, int stampOmittedEntries = 0, int? stampScopeTotal = null)
     {
         if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return null;
         await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
@@ -226,7 +226,11 @@ public partial class MainWindow
             ReadMediaMenuBooruCatalog = _session.ReadBooruCatalog,
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),
             ThreadPositions = threadPositions,
-            AllowsMedia = checkLocalContent ? AllowsLocalGalleryEntry : null
+            AllowsMedia = checkLocalContent ? AllowsLocalGalleryEntry : null,
+            StampOmittedEntries = stampOmittedEntries,
+            StampScopeTotal = stampScopeTotal,
+            FilterStampEntries = checkLocalContent
+                ? entries => MediaLibraryView.VisibleGalleryEntries(entries, ReadLocalGalleryBoundary()) : null
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
         ConfigureGalleryScrubPreview();
