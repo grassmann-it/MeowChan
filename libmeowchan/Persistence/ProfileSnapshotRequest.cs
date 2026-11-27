@@ -155,6 +155,16 @@ internal static class ProfileSnapshotRequest
 
     private static int ReadRetention(string root)
     {
+        // The settings file is optional, and the backup directory itself is
+        // created only on the first change or capture.
+        try
+        {
+            if ((File.GetAttributes(root) & FileAttributes.Directory) == 0)
+                throw new InvalidDataException("The profile backup location is not a directory.");
+        }
+        catch (FileNotFoundException) { return DefaultRetention; }
+        catch (DirectoryNotFoundException) { return DefaultRetention; }
+
         int retention = ReadValue<int>(ProfileSnapshot.Child(root, RetentionName)) ?? DefaultRetention;
         return retention is >= MinimumRetention and <= MaximumRetention
             ? retention : throw new InvalidDataException("The profile backup retention is invalid.");
