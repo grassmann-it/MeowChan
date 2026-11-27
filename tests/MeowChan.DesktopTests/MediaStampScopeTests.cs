@@ -3,9 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Input;
-using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -57,9 +55,7 @@ public sealed class MediaStampScopeTests
         };
         try
         {
-            Assert.True(grid.Focus());
-            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
-            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+            PressMediaStamp(grid);
             Assert.Equal(target.Observation, await validating.Task.WaitAsync(BooruComponentDispatcher.Cancellation));
             grid.SelectedIndex = 1;
             Assert.NotSame(selected, grid.SelectedItem);
@@ -94,9 +90,7 @@ public sealed class MediaStampScopeTests
         Assert.False(ById<Button>(page, "MediaStampTagAll").IsEnabled);
         Assert.False(ById<Button>(page, "MediaStampStampAll").IsEnabled);
         Assert.False(ById<Button>(page, "MediaStampApply").IsEnabled);
-        Assert.True(grid.Focus());
-        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
-        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Control | RawInputModifiers.Shift);
+        PressMediaStamp(grid);
         Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
         AssertInitialTags(session, fixture);
     });
@@ -192,6 +186,17 @@ public sealed class MediaStampScopeTests
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void PressMediaStamp(ListBox grid)
+    {
+        KeyGesture gesture = ShortcutGesture.Parse("Primary+Shift+Enter").Resolve(EffectiveShortcutBindings.CurrentPlatform);
+        KeyEventArgs key = new()
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Source = grid, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers
+        };
+        grid.RaiseEvent(key);
+        Assert.True(key.Handled);
+    }
 
     private sealed record Fixture(GalleryEntry[] Entries, MediaTagSubject[] Subjects);
 
