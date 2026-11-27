@@ -162,7 +162,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                 }
                 else
                 {
-                    int read = stream.ReadAtLeast(free, free.Length, throwIfEndOfStream: false);
+                    int read = stream.ReadAtLeast(free, free.Length, throwOnEndOfStream: false);
                     final = read < free.Length;
                     buffered += read;
                 }
