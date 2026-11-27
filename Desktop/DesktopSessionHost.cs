@@ -90,7 +90,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         try
         {
             _profileLease = admitProfileUpgrade
-                ? ProfileUpgrade.Open(profileDirectory, Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan"), temporaryProfile)
+                ? OpenProfileForStartup(profileDirectory, temporaryProfile)
                 : ProfileLease.Acquire(profileDirectory);
             if (admitProfileUpgrade && ProfileManifest.Read(ProfileDirectory)?.State == ProfileManifest.Preparing)
                 PreUpgradeSnapshot = ProfileUpgrade.SnapshotFor(ProfileDirectory);
@@ -993,6 +993,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     ProjectionPublished = null;
                     _startupCancellation.Dispose();
                     _commands.Dispose();
+                    _profileStartupAdmission?.Dispose();
+                    _profileStartupAdmission = null;
                     lock (_ratingsSync)
                     {
                         _ratingsStore = null; _ratingEntries = null; _ratingValues = null; _ratingLoadError = null;

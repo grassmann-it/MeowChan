@@ -24,7 +24,8 @@ internal static class ProfileUpgrade
         try
         {
             source = ProfileLease.Acquire(directory);
-            if (ProfileManifest.Read(directory) is { } existing)
+            ProfileManifest? existing = ProfileManifest.Read(directory);
+            if (existing is not null)
             {
                 RequireIdentity(source, existing);
                 if (existing.State == ProfileManifest.Preparing)
@@ -37,12 +38,14 @@ internal static class ProfileUpgrade
                     saved.VerifyData(backup, token);
                     saved.VerifyExternalMedia(token);
                 }
+                ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, token);
                 ProfileManifest.Inspect(directory);
                 ProfileLease current = source;
                 source = null;
                 return current;
             }
 
+            ProfileSnapshotRequest.Process(source, null, availableBytes, beforePublish, token);
             if (temporary || source.WasEmptyAtAcquisition || HasOnlyLeaseMetadata(directory))
             {
                 ProfileLease current = source;
@@ -54,7 +57,7 @@ internal static class ProfileUpgrade
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
                 Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, token);
-            return OpenWorking(source, generation);
+            return OpenWorking(source, generation, availableBytes, beforePublish, token);
         }
         finally
         {
@@ -129,7 +132,8 @@ internal static class ProfileUpgrade
         }
     }
 
-    private static ProfileLease OpenWorking(ProfileLease source, string generation)
+    private static ProfileLease OpenWorking(ProfileLease source, string generation, Func<string, long>? availableBytes,
+        Action? beforePublish, CancellationToken token)
     {
         string work = Path.Combine(generation, WorkingDirectoryName);
         if (!Directory.Exists(work))
@@ -149,9 +153,10 @@ internal static class ProfileUpgrade
             RequireIdentity(lease, manifest);
             if (manifest.State == ProfileManifest.Preparing)
             {
-                snapshot.VerifyData(Path.Combine(generation, SnapshotDirectoryName));
-                snapshot.VerifyExternalMedia();
+                snapshot.VerifyData(Path.Combine(generation, SnapshotDirectoryName), token);
+                snapshot.VerifyExternalMedia(token);
             }
+            ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, token);
             ProfileManifest.Inspect(work);
             return lease;
         }
@@ -169,8 +174,9 @@ internal static class ProfileUpgrade
     }
 
     private static bool HasOnlyLeaseMetadata(string directory) =>
-        Directory.EnumerateFileSystemEntries(directory).All(path =>
-            Path.GetFileName(path) is ".meowchan-profile.lock" or ".meowchan-profile.protocol" or ".ochan-profile.lock");
+        Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).All(name =>
+            name is ".meowchan-profile.lock" or ".meowchan-profile.protocol" or ".ochan-profile.lock"
+            || name is not null && ProfileSnapshotRequest.IsRequestMetadata(name));
 
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

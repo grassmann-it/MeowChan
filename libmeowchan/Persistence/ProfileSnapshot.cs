@@ -170,7 +170,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
             {
                 string name = Path.GetRelativePath(root, entry);
-                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock") continue;
+                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock" || ProfileSnapshotRequest.IsRequestMetadata(name)) continue;
                 FileAttributes attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException($"The profile snapshot contains a linked entry '{name}'.");
