@@ -55,16 +55,7 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
 
         Type catalogType = _library.GetType("MeowChan.Archive.BooruCatalogStore", true)!;
         object catalog = New(catalogType, profile, lease);
-        Type claimType = _library.GetType("MeowChan.Archive.BooruPostClaim", true)!;
-        ConstructorInfo claimConstructor = claimType.GetConstructors().Single(item => item.GetParameters().Length == 14);
-        object claim = claimConstructor.Invoke(claimConstructor.GetParameters().Select((parameter, index) => index switch
-        {
-            0 => "danbooru",
-            1 => "123",
-            2 => Activator.CreateInstance(parameter.ParameterType),
-            _ => parameter.DefaultValue
-        }).ToArray());
-        Call(catalogType, catalog, "UpsertPost", claim, DateTimeOffset.UtcNow, CancellationToken.None);
+        UpsertPost(catalogType, catalog, "123");
         Call(catalogType, catalog, "LinkLocalAsset", "danbooru", "123", "fixture-asset",
             Path.Combine(downloads, originalName), CancellationToken.None);
     }
@@ -126,9 +117,73 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         Assert.Equal("fixture-asset", Get(post, "LocalAssetId"));
         Assert.Equal(Path.Combine(downloads, originalName), Get(post, "LocalPath"));
         Assert.Null(Call(catalogType, catalog, "TryGetPost", "e621", "123"));
-        if (!edit) return;
+        var findings = Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(post, "Findings")).Cast<object>();
+        if (!edit)
+        {
+            object finding = Assert.Single(findings);
+            Assert.Equal("Search", Get(finding, "Kind")!.ToString());
+            Assert.Null(Get(finding, "Query"));
+            return;
+        }
+
+        Assert.Empty(findings);
+        object search = Enum.Parse(_library.GetType("MeowChan.Archive.BooruFindingKind", true)!, "Search");
+        const string md5Query = "md5:0123456789abcdef0123456789abcdef";
+        string catalogPath = Path.Combine(profile, "booru-catalog.json");
+        byte[] before = File.ReadAllBytes(catalogPath);
+        var rejection = Assert.Throws<TargetInvocationException>(() => Call(catalogType, catalog, "AddFinding",
+            "danbooru", "123", search, null, md5Query, DateTimeOffset.UtcNow, CancellationToken.None));
+        Assert.IsType<ArgumentException>(rejection.InnerException);
+        Assert.Equal(before, File.ReadAllBytes(catalogPath));
+        Call(catalogType, catalog, "AddFinding", "danbooru", "123", search, null, null,
+            DateTimeOffset.UtcNow, CancellationToken.None);
+
         Set(settings, "Language", "de");
         Call(_config, settings, "SaveConfig", profile);
+    }
+
+    internal void CheckEmptyReturnAndEdit(string profile, string downloads, bool edit)
+    {
+        using var lease = (IDisposable)Call(_lease, null, "Acquire", profile)!;
+        object settings = Call(_config, null, "LoadConfig", profile, lease)!;
+        if (edit)
+        {
+            Set(settings, "DownloadPath", downloads);
+            Call(_config, settings, "SaveConfig", profile);
+            File.WriteAllText(Path.Combine(profile, "booru-catalog.json"), """{"schemaVersion":1,"posts":[],"watchers":[]}""");
+        }
+        Assert.Equal(downloads, Get(settings, "DownloadPath"));
+        Type catalogType = _library.GetType("MeowChan.Archive.BooruCatalogStore", true)!;
+        object catalog = New(catalogType, profile, lease);
+        object snapshot = Call(catalogType, catalog, "Read")!;
+        Assert.Equal(1, Get(snapshot, "SchemaVersion"));
+        Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(snapshot, "Watchers")));
+        var posts = Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(snapshot, "Posts")).Cast<object>();
+        if (edit)
+        {
+            Assert.Empty(posts);
+            UpsertPost(catalogType, catalog, "456");
+        }
+        else
+        {
+            object post = Assert.Single(posts);
+            Assert.Equal("456", Get(post, "PostId"));
+            Assert.Equal("None", Get(post, "OriginalIntent")!.ToString());
+        }
+    }
+
+    private void UpsertPost(Type catalogType, object catalog, string postId)
+    {
+        Type claimType = _library.GetType("MeowChan.Archive.BooruPostClaim", true)!;
+        ConstructorInfo constructor = claimType.GetConstructors().Single(item => item.GetParameters().Length == 14);
+        object claim = constructor.Invoke(constructor.GetParameters().Select((parameter, index) => index switch
+        {
+            0 => "danbooru",
+            1 => postId,
+            2 => Activator.CreateInstance(parameter.ParameterType),
+            _ => parameter.DefaultValue
+        }).ToArray());
+        Call(catalogType, catalog, "UpsertPost", claim, DateTimeOffset.UtcNow, CancellationToken.None);
     }
 
     private object LoadTabs(Type storeType, object store)

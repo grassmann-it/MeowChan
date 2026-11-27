@@ -39,7 +39,8 @@ internal sealed class ProfileMediaRelocation(string source, string downloads, st
         foreach (string name in PathDocuments)
         {
             token.ThrowIfCancellationRequested();
-            relocation.RewriteDocument(Path.Combine(staged, name), name is "settings.json" or "settings.json.bak");
+            relocation.RewriteDocument(Path.Combine(staged, name), name is "settings.json" or "settings.json.bak",
+                ProfileManifest.IsBooruCatalog(name));
         }
         relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
         relocation.RewriteWork(Path.Combine(staged, "work-state.sqlite"));
@@ -69,12 +70,14 @@ internal sealed class ProfileMediaRelocation(string source, string downloads, st
         return fallback;
     }
 
-    private static JsonNode? ReadDocument(string path)
+    private static JsonNode? ReadDocument(string path, bool booruCatalog = false)
     {
         try
         {
             using FileStream file = RegularProfileFile.OpenRead(path);
-            return JsonNode.Parse(file);
+            if (!booruCatalog) return JsonNode.Parse(file);
+            using var bounded = new ProfileBooruCatalogReadStream(file);
+            return JsonNode.Parse(bounded);
         }
         catch (FileNotFoundException) { return null; }
         catch (JsonException) { return null; }
@@ -109,16 +112,19 @@ internal sealed class ProfileMediaRelocation(string source, string downloads, st
         return new(from, copied.ToArray());
     }
 
-    private void RewriteDocument(string path, bool settings)
+    private void RewriteDocument(string path, bool settings, bool booruCatalog)
     {
-        if (ReadDocument(path) is not JsonObject document) return;
+        if (ReadDocument(path, booruCatalog) is not JsonObject document) return;
         bool changed = RewriteValues(document);
         if (settings)
         {
             document["DownloadPath"] = newDownloads;
             changed = true;
         }
-        if (changed) ProfileSnapshot.PublishJson(path, document, Json);
+        if (!changed) return;
+        ProfileSnapshot.PublishJson(path, document, Json);
+        // The rewritten file is still private to the staged generation.
+        if (booruCatalog) ProfileBooruCatalogReadStream.CheckLength(new FileInfo(path).Length);
     }
 
     private bool RewriteValues(JsonNode node)
