@@ -337,7 +337,8 @@ public partial class ArchivePage
         MediaSelectionTagSession target = NewMediaSelectionTagSession(thread, rows, entries, services);
         ClearArchiveStampRun();
         _archiveStampThread = thread.Summary.Id;
-        MediaStampRun stamp = _archiveStampRun = new(options, QuickTagTarget.For(target), () => count.Text);
+        _archiveStampRun = new(options, QuickTagTarget.For(target), () => count.Text);
+        MediaStampRun stamp = _archiveStampRun;
         await RunArchiveStampAsync(() => stamp.ApplyAsync(_lifetime.Token));
     }
 
