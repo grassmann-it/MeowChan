@@ -120,9 +120,9 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    private static bool NeedsProfileCopyWindow(string profile) =>
+    internal static bool NeedsProfileCopyWindow(string profile) =>
         ProfileUpgrade.HasPublishedGeneration(profile) || Directory.Exists(profile) && (!File.Exists(Path.Combine(profile, ProfileManifest.FileName))
-            || ProfileUpgrade.SnapshotFor(profile) is not null);
+            || ProfileUpgrade.SnapshotFor(profile) is not null || ProfileSnapshotRequest.HasPending(profile));
 
     private static void ShowProfileStartup(IClassicDesktopStyleApplicationLifetime desktop, string profile)
     {

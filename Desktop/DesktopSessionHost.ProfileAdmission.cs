@@ -9,6 +9,23 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class DesktopSessionHost
 {
+    internal Task<ProfileSnapshotStatus> ReadProfileBackupsAsync() =>
+        Task.Run(() => ProfileSnapshotRequest.ReadStatus(ProfileDirectory));
+
+    internal Task ScheduleProfileBackupAsync() => RunInteractiveWithAdmissionAsync("profile.backup.schedule", ProfileDirectory,
+        admission =>
+        {
+            ProfileSnapshotRequest.Schedule(_profileLease, admission);
+            return Task.CompletedTask;
+        }, captureAfter: false);
+
+    internal Task SetProfileBackupRetentionAsync(int retention) => RunInteractiveWithAdmissionAsync("profile.backup.retention", ProfileDirectory,
+        admission =>
+        {
+            ProfileSnapshotRequest.SetRetention(_profileLease, admission, retention);
+            return Task.CompletedTask;
+        }, captureAfter: false);
+
     // One startup lifetime per host/lease, acquired before constructing profile owners.
     // Access is serialized by _lifecycle (or by the not-yet-published constructor).
     private ProfileAdmissionToken? _profileStartupAdmission;

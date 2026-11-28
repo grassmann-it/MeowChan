@@ -935,6 +935,7 @@ namespace MeowChan
                 }
 
                 RefreshChoiceLabels();
+                RefreshProfileBackupText();
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {

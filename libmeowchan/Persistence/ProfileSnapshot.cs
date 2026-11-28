@@ -83,12 +83,30 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal const string FileName = "snapshot.json";
     internal const string DataName = "data";
     internal const int UpgradeVersion = 2;
-    private const int SnapshotVersion = 1;
+    internal const int ManualVersion = 1;
     private const string MediaName = "media";
     private static readonly char[] InvalidNameCharacters = Path.GetInvalidFileNameChars();
     private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     { RespectRequiredConstructorParameters = true, AllowDuplicateProperties = false };
+
+    internal static ProfileSnapshot CaptureManual(ProfileLease source, string destination, ProfileManifest profile,
+        Func<string, long>? availableBytes, ProfileCopyOperation operation)
+    {
+        return source.RunExclusive(() =>
+        {
+            source.EnsureDirectoryIdentity();
+            string root = source.ProfileDirectory;
+            var tree = Inventory(root, operation);
+            if ((availableBytes ?? FreeSpace)(destination) / 2 < tree.Files.Sum(file => file.Length))
+                throw new IOException("There is insufficient space for the profile snapshot and its trial restore.");
+
+            ProfileSnapshotFile[] copied = CaptureTree(root, Path.Combine(destination, DataName), tree, operation);
+            VerifyInventory(root, tree.Directories, copied, operation);
+            source.EnsureDirectoryIdentity();
+            return new ProfileSnapshot(ManualVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied);
+        });
+    }
 
     internal static ProfileSnapshot CaptureUpgrade(ProfileLease source, string destination, ProfileManifest profile,
         string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation)
@@ -190,7 +208,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ProfileSnapshot? snapshot;
         try { snapshot = JsonSerializer.Deserialize<ProfileSnapshot>(file, Json); }
         catch (JsonException error) { throw new InvalidDataException("The profile snapshot index is damaged.", error); }
-        if (snapshot is null || snapshot.Version is not (SnapshotVersion or UpgradeVersion) || string.IsNullOrWhiteSpace(snapshot.SourceDirectory)
+        if (snapshot is null || snapshot.Version is not (ManualVersion or UpgradeVersion) || string.IsNullOrWhiteSpace(snapshot.SourceDirectory)
             || !Path.IsPathFullyQualified(snapshot.SourceDirectory)
             || snapshot.Profile is null || snapshot.Profile.ProfileId == Guid.Empty || snapshot.Profile.Generation == Guid.Empty
             || snapshot.Directories is null || snapshot.Files is null
@@ -225,7 +243,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         foreach (var media in ManagedMedia ?? []) bytes = checked(bytes + media.Files.Sum(file => file.Length));
         if (FreeSpace(Path.GetDirectoryName(target)!) < bytes)
             throw new IOException("There is insufficient space to restore the profile snapshot.");
-        if (Version == SnapshotVersion) VerifyExternalMedia(snapshotDirectory, operation);
+        if (Version == ManualVersion) VerifyExternalMedia(snapshotDirectory, operation);
         RestoreData(snapshotDirectory, target, operation, rebindPaths: Version == UpgradeVersion);
     }
 
@@ -349,7 +367,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 operation.Report(entry);
                 string name = Path.GetRelativePath(root, entry);
-                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock") continue;
+                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock" || ProfileSnapshotRequest.IsRequestMetadata(name)) continue;
                 FileAttributes attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException($"The profile snapshot contains a linked entry '{name}'.");

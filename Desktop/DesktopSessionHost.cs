@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -11,6 +12,7 @@ using MeowChan.Persistence;
 using Serilog;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
+using MeowChan.Desktop.Localization;
 using MeowChan.Rules;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Sources;
@@ -94,9 +96,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             bool legacySourceChanged = false;
             _profileLease = admitProfileUpgrade
-                ? ProfileUpgrade.Open(profileDirectory, Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan"),
-                    out legacySourceChanged, temporaryProfile,
-                    progress: upgradeProgress, token: upgradeCancellation)
+                ? OpenProfileForStartup(profileDirectory, out legacySourceChanged, temporaryProfile, upgradeProgress, upgradeCancellation)
                 : ProfileLease.Acquire(profileDirectory);
             if (admitProfileUpgrade)
             {
@@ -200,6 +200,23 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         {
             try { cleanup(); }
             catch (Exception error) { _logger.Error(error, "Failed to release {Resource} after a failed session construction.", resource); }
+        }
+    }
+
+    private static ProfileLease OpenProfileForStartup(string profile, out bool legacySourceChanged, bool temporary,
+        Action<string, long>? progress, CancellationToken token)
+    {
+        string legacyDownloads = Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan");
+        try { return ProfileUpgrade.Open(profile, legacyDownloads, out legacySourceChanged, temporary, progress: progress, token: token); }
+        catch (ProfileSnapshotRequestException error) when (error.InnerException is OperationCanceledException)
+        {
+            throw new OperationCanceledException(error.Message, error, token);
+        }
+        catch (ProfileSnapshotRequestException error)
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
+            throw new IOException(Texts.T("profile.backup.startupFailed"), error);
         }
     }
 
@@ -1008,6 +1025,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     ProjectionPublished = null;
                     _startupCancellation.Dispose();
                     _commands.Dispose();
+                    _profileStartupAdmission?.Dispose();
+                    _profileStartupAdmission = null;
                     lock (_ratingsSync)
                     {
                         _ratingsStore = null; _ratingEntries = null; _ratingValues = null; _ratingLoadError = null;
