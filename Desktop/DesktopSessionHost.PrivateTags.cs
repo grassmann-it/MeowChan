@@ -103,12 +103,19 @@ internal sealed partial class DesktopSessionHost
     /// file: an orphaned assignment stays removable.
     /// </summary>
     internal Task<PrivateTagCommit> SetMediaSubjectTagsAsync(TagId tag, IReadOnlyList<MediaTagSubject> subjects, bool assigned,
-        long? expectedRevision = null, CancellationToken token = default)
+        long? expectedRevision = null, CancellationToken token = default) =>
+        SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, null, token);
+
+    private Task<PrivateTagCommit> SetMediaSubjectTagsAsync(TagId tag, IReadOnlyList<MediaTagSubject> subjects, bool assigned,
+        long? expectedRevision, Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, CancellationToken token)
     {
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(SetMediaSubjectTagsAsync), tag.Value.ToString("N") + " " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store => store.SetMediaSubjectsAdmitted(tag, frozen, assigned, admission, expectedRevision, token),
-                token, assigned ? ct => RevalidateLocalSubjectsAsync(frozen, ct) : null));
+            admission => MutatePrivateTagsAsync(store =>
+            {
+                RequireAllowedMediaSubjects(frozen, allowsWrite);
+                return store.SetMediaSubjectsAdmitted(tag, frozen, assigned, admission, expectedRevision, token);
+            }, token, assigned ? ct => RevalidateLocalSubjectsAsync(frozen, ct) : null));
     }
 
     internal Task<PrivateTagCommit> SetMediaSubjectTagAsync(TagId tag, MediaTagSubject subject, bool assigned,
@@ -132,12 +139,31 @@ internal sealed partial class DesktopSessionHost
 
     /// <summary>Create-or-get by name and assign to the subjects in ONE admitted write (no stray new tag on failure).</summary>
     internal Task<PrivateTagCommit> DefineAndSetMediaSubjectTagsAsync(string name, IReadOnlyList<MediaTagSubject> subjects,
-        long? expectedRevision = null, CancellationToken token = default)
+        long? expectedRevision = null, CancellationToken token = default) =>
+        DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, null, token);
+
+    private Task<PrivateTagCommit> DefineAndSetMediaSubjectTagsAsync(string name, IReadOnlyList<MediaTagSubject> subjects,
+        long? expectedRevision, Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, CancellationToken token)
     {
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(DefineAndSetMediaSubjectTagsAsync), "definition " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store => store.DefineAndSetMediaSubjectsAdmitted(name, frozen, admission, expectedRevision, token),
-                token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
+            admission => MutatePrivateTagsAsync(store =>
+            {
+                RequireAllowedMediaSubjects(frozen, allowsWrite);
+                return store.DefineAndSetMediaSubjectsAdmitted(name, frozen, admission, expectedRevision, token);
+            }, token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
+    }
+
+    internal MediaSelectionTagServices SelectionTagServices(Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
+        new(GetPublishedPrivateTagSnapshot,
+            (name, subjects, revision, token) => DefineAndSetMediaSubjectTagsAsync(name, subjects, revision, allowsWrite, token),
+            (tag, subjects, assigned, revision, token) => SetMediaSubjectTagsAsync(tag, subjects, assigned, revision, allowsWrite, token));
+
+    private static void RequireAllowedMediaSubjects(IReadOnlyList<MediaTagSubject> subjects,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite)
+    {
+        if (allowsWrite?.Invoke(subjects) == false)
+            throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
     }
 
     /// <summary>

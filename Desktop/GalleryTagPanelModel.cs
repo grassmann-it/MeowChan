@@ -31,7 +31,8 @@ internal interface IGalleryTagPanelOwner
     /// A target over exactly these subjects (the marked media): one session whose chips are tri-state and whose writes cover all of
     /// them at once. Null with the reason when the tag index is unavailable.
     /// </summary>
-    IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason);
+    IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null);
     /// <summary>The list the gallery walks (read on the UI thread only; the panel copies what it needs).</summary>
     IReadOnlyList<GalleryEntry> Entries { get; }
     GalleryTagPanelPosition? Position { get; }
@@ -235,18 +236,15 @@ internal sealed class GalleryTagPanelController : IDisposable
 
         // Keep complete undo steps in their original order. A grouped change is one undo step.
         Decisions?.RetainUndoEntries(entries.Select(entry => entry.EntryKey).ToHashSet());
-        HashSet<MediaTagSubject> subjects = new();
-        foreach (GalleryEntry entry in entries)
-        {
-            if (_owner.SubjectOf(entry, out _) is { } subject) subjects.Add(WithoutRegistration(subject));
-        }
+        HashSet<MediaTagSubject> subjects = TagSubjectsOfEntries(_owner, entries);
         // A local registration may have been created by the change itself. Match its observation here and
         // leave the recorded registration on the undo step for the tag store to verify.
-        Session.RetainUndoSubjects(subject => subjects.Contains(WithoutRegistration(subject)));
-
-        static MediaTagSubject WithoutRegistration(MediaTagSubject subject) =>
-            subject is MediaTagSubject.Local { Expected: not null } local ? local with { Expected = null } : subject;
+        Session.RetainUndoSubjects(subject => subjects.Contains(MediaTagSubjects.WithoutRegistration(subject)));
     }
+
+    internal static HashSet<MediaTagSubject> TagSubjectsOfEntries(IGalleryTagPanelOwner owner, IReadOnlyList<GalleryEntry> entries) =>
+        entries.Select(entry => owner.SubjectOf(entry, out _)).OfType<MediaTagSubject>()
+            .Select(MediaTagSubjects.WithoutRegistration).ToHashSet();
 
     private IQuickTagTarget Resolve(GalleryEntry entry, out string? reason)
     {

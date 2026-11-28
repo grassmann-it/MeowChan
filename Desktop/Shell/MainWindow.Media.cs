@@ -114,9 +114,8 @@ public partial class MainWindow
             HashFolderFilesAsync = HashFolderFilesForActionAsync,
             FolderVersions = new(entry => FolderSources.FolderSourceIdentity.TryParseId(entry.FolderItemId, out Guid item) ? _session.FindFolderFileSuccession(item) : null,
                 (item, token) => _session.CopyFolderFileTagsAsync(item, token), (copy, token) => _session.UndoFolderFileTagCopyAsync(copy, token)),
-            TagServices = new(_session.GetPublishedPrivateTagSnapshot,
-                (name, subjects, expectedRevision, token) => _session.DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, token),
-                (tag, subjects, assigned, expectedRevision, token) => _session.SetMediaSubjectTagsAsync(tag, subjects, assigned, expectedRevision, token)),
+            TagServices = _session.SelectionTagServices(),
+            ViewTagServices = _session.SelectionTagServices(_session.AllowsLocalMediaSubjects),
             ExportOriginals = ExportMediaLibraryOriginalsAsync,
             AddToTagQueue = AddMediaToTagQueueAsync,
             AddToTagQueueInGroup = AddMediaToTagQueueInGroupAsync,
@@ -292,7 +291,11 @@ public partial class MainWindow
             // A still pending second restore of an earlier "Back to media" must not move selection and focus under the gallery.
             page.EndPendingReturn();
             if (!Current()) return;
-            await OpenMediaGalleryAsync(entries, first.EntryKey, page.Grid, Current, threadPositions: threadPositions);
+            // A bounded gallery window owns its own scope. If it contains the full filtered view,
+            // keep that view's unavailable count alongside the saved entries it can open.
+            int stampTotal = useThreadCount && window.Count == page.PresentPositions.Length ? page.StampScopeTotal : window.Count;
+            await OpenMediaGalleryAsync(entries, first.EntryKey, page.Grid, Current, threadPositions: threadPositions,
+                stampScopeTotal: stampTotal);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {

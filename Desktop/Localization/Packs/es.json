@@ -4709,6 +4709,7 @@
     "tags.quick.archive.noSaved": "No se muestran archivos multimedia guardados para este hilo.",
     "tags.quick.archive.emptyStamp": "El sello está vacío. Haga clic derecho en una etiqueta para añadirla.",
     "tags.quick.archive.filesOfTotal": "{0} de {1} archivos multimedia",
+    "tags.quick.scope.filesOfTotal": "{0} de {1} archivos",
     "tags.quick.archive.filesAndPositions": "{0} · {1} de {2} apariciones de adjuntos",
     "tags.quick.archive.tagAll": "Etiquetar todos los archivos multimedia… ({0})",
     "tags.quick.archive.stampTags": "{0} etiquetas",

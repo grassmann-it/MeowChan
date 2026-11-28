@@ -56,4 +56,7 @@ internal static class MediaTagSubjects
         return snapshot.ResolveLocal(local.Observation) is { IsRegistered: true, Target: { } target }
             ? local with { Expected = target } : subject;
     }
+
+    internal static MediaTagSubject WithoutRegistration(MediaTagSubject subject) =>
+        subject is MediaTagSubject.Local { Expected: not null } local ? local with { Expected = null } : subject;
 }

@@ -4760,6 +4760,7 @@
     "tags.quick.archive.noSaved": "Dla tego wątku nie są wyświetlane żadne zapisane multimedia.",
     "tags.quick.archive.emptyStamp": "Stempel jest pusty. Kliknij tag prawym przyciskiem, aby go dodać.",
     "tags.quick.archive.filesOfTotal": "{0} z {1} w wątku",
+    "tags.quick.scope.filesOfTotal": "{0} z {1} plików multimedialnych",
     "tags.quick.archive.filesAndPositions": "{0} · Wystąpienia załączników: {1} z {2}",
     "tags.quick.archive.tagAll": "Oznacz wszystkie multimedia tagami… ({0})",
     "tags.quick.archive.stampTags": "{0} tagów ze stempla",

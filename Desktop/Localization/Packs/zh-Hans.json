@@ -4664,6 +4664,7 @@
     "tags.quick.archive.noSaved": "此主题没有显示已保存的媒体。",
     "tags.quick.archive.emptyStamp": "印章为空。右键单击标签即可添加。",
     "tags.quick.archive.filesOfTotal": "{0} / {1} 个媒体文件",
+    "tags.quick.scope.filesOfTotal": "{1} 个媒体文件中的 {0} 个",
     "tags.quick.archive.filesAndPositions": "{0} · {2} 处附件中有 {1} 处",
     "tags.quick.archive.tagAll": "为所有媒体添加标签…（{0}）",
     "tags.quick.archive.stampTags": "{0} 个标签",

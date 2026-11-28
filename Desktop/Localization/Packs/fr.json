@@ -4709,6 +4709,7 @@
     "tags.quick.archive.noSaved": "Aucun média enregistré ne s’affiche pour ce fil.",
     "tags.quick.archive.emptyStamp": "Le tampon est vide. Faites un clic droit sur une étiquette pour l’ajouter.",
     "tags.quick.archive.filesOfTotal": "{0} fichiers multimédias sur {1}",
+    "tags.quick.scope.filesOfTotal": "{0} fichiers sur {1}",
     "tags.quick.archive.filesAndPositions": "{0} · {1} emplacements de pièces jointes sur {2}",
     "tags.quick.archive.tagAll": "Étiqueter tous les médias… ({0})",
     "tags.quick.archive.stampTags": "{0} étiquettes",

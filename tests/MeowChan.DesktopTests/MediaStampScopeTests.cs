@@ -1,0 +1,427 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
+using MeowChan.Favorites;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using MeowChan.Tags;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class MediaStampScopeTests
+{
+    [Fact]
+    public void MediaPageUsesTheFilteredAndAdmittedTilesAndUndoesOneFrozenRun() => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Contains("3 of 5", ById<Button>(page, "MediaStampTagAll").Content?.ToString());
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Favorite)));
+        await page.PresentTask;
+        ListBox grid = ById<ListBox>(page, "MediaGrid");
+        Assert.Equal(2, grid.ItemCount);
+        grid.SelectedIndex = 0;
+
+        AssertTagAll(page, "MediaStamp");
+        Assert.Equal(0, grid.SelectedIndex);
+        await AssertStampAndUndoAsync(page, session, fixture, "MediaStamp");
+
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(grid.SelectedItem);
+        MediaTagSubject.Local target = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(selected.Entry));
+        TaskCompletionSource<LocalMediaObservation> validating = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.LocalMediaChecksForTests = async (observations, token) =>
+        {
+            validating.TrySetResult(Assert.Single(observations));
+            await release.Task.WaitAsync(token);
+            return await LocalMediaTagRevalidation.CheckAsync(observations, session.OpenArchiveReaderAsync,
+                MediaAssetReader.OpenAsync, verifyBytes: true, token, readBooru: session.ReadBooruCatalog);
+        };
+        try
+        {
+            PressMediaStamp(grid);
+            Assert.Equal(target.Observation, await validating.Task.WaitAsync(BooruComponentDispatcher.Cancellation));
+            grid.SelectedIndex = 1;
+            Assert.NotSame(selected, grid.SelectedItem);
+        }
+        finally { release.TrySetResult(); }
+        Button undo = ById<Button>(page, "MediaStampUndo");
+        await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after the selection stamp");
+        session.LocalMediaChecksForTests = null;
+        Assert.Equal(2, Snapshot(session).TagsOf(target).Count);
+        Assert.All(fixture.Subjects.Where(subject => subject != target),
+            subject => Assert.Equal(before.TagsOf(subject).Select(tag => tag.Id), Snapshot(session).TagsOf(subject).Select(tag => tag.Id)));
+        Click(undo);
+        await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the selection stamp to be undone");
+        Assert.Equal(before.TagsOf(target).Select(tag => tag.Id), Snapshot(session).TagsOf(target).Select(tag => tag.Id));
+    });
+
+    [Fact]
+    public void MediaPageDisablesStampingAnUnavailableOriginal() => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(BooruMediaIdentity.Thread("105"))));
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Missing)));
+        await page.PresentTask;
+
+        ListBox grid = ById<ListBox>(page, "MediaGrid");
+        MediaLibraryTileRow row = Assert.IsType<MediaLibraryTileRow>(Assert.Single(grid.Items));
+        Assert.Equal(MediaLibraryPresence.Missing, row.Entry.Presence);
+        grid.SelectedIndex = 0;
+        Assert.False(ById<Button>(page, "MediaStampTagAll").IsEnabled);
+        Assert.False(ById<Button>(page, "MediaStampStampAll").IsEnabled);
+        Assert.False(ById<Button>(page, "MediaStampApply").IsEnabled);
+        PressMediaStamp(grid);
+        Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
+        AssertInitialTags(session, fixture);
+    });
+
+    [Fact]
+    public void GalleryUsesOnlyAdmittedEntriesAndKeepsUndoAcrossPanelClose() => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryEntry[] favorites = fixture.Entries[..3];
+        await window.ArchivePage.OpenFavoritesGallery!(favorites, favorites[0].EntryKey, () => { });
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
+        Assert.Equal(favorites[..2].Select(entry => entry.EntryKey),
+            Enumerable.Range(0, viewer.Filmstrip.Count).Select(index => viewer.Filmstrip.EntryAt(index)!.EntryKey));
+        window.UpdateLayout();
+        OpenGalleryTags(window, viewer);
+        AssertTagAll(viewer, "GalleryStamp");
+        await AssertStampAndUndoAsync(viewer, session, fixture, "GalleryStamp");
+
+        Click(ById<Button>(viewer, "GalleryMarkAll"));
+        Assert.Equal(2, viewer.Marks?.Count);
+        Click(ById<Button>(viewer, "GalleryStampApply"));
+        Button undo = ById<Button>(viewer, "GalleryStampUndo");
+        await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after stamping the marked media");
+        viewer.CloseTagPanel();
+        Assert.False(viewer.IsTagPanelOpen);
+        OpenGalleryTags(window, viewer);
+        undo = ById<Button>(viewer, "GalleryStampUndo");
+        Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
+        Click(undo);
+        await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the stamp to be undone after reopening Tags");
+        AssertInitialTags(session, fixture);
+    });
+
+    [Fact]
+    public void GalleryStampClosesTheBulkPopoverWhenAnEntryBecomesBlocked() => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[0], fixture.Entries[1]);
+        Click(ById<Button>(viewer, "GalleryStampTagAll"));
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+        Assert.Equal(2, surface.Session.Target.Coverage().Total);
+
+        CorrectSecondGalleryRating(session);
+        await BooruTestSupport.WaitAsync(() => viewer.Filmstrip.Count == 1, "the gallery to remove the blocked entry");
+        Assert.Equal(QuickTagPopoverCloseReason.Stale, popover.Reason);
+        Assert.True(surface.WriteToken.IsCancellationRequested);
+        await surface.ApplyStampAsync();
+        AssertInitialTags(session, fixture);
+    });
+
+    [Fact]
+    public void GalleryStampCancelsAnInFlightWriteWhenAnEntryBecomesBlocked() => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[0], fixture.Entries[1]);
+        MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[1]);
+        var (entered, release) = HoldStampWrite(session, blocked);
+        Button stamp = ById<Button>(viewer, "GalleryStampStampAll");
+        try
+        {
+            Click(stamp);
+            CancellationToken write = await entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.False(stamp.IsEnabled);
+            Assert.False(write.IsCancellationRequested);
+            CorrectSecondGalleryRating(session);
+            await BooruTestSupport.WaitAsync(() => viewer.Filmstrip.Count == 1, "the gallery to remove the blocked entry");
+            Assert.True(write.IsCancellationRequested);
+        }
+        finally { release.TrySetResult(); }
+        await BooruTestSupport.WaitAsync(() => stamp.IsEnabled, "the cancelled gallery stamp to finish");
+        AssertInitialTags(session, fixture);
+    }, stamp: ["dog", "cat"]);
+
+    [Fact]
+    public void GalleryStampRechecksEveryTargetBeforeTheBatchIsWritten() => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[0], fixture.Entries[2]);
+        Click(ById<Button>(viewer, "GalleryStampTagAll"));
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+        Assert.Equal(2, surface.Session.Target.Coverage().Total);
+
+        SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+        Assert.Equal(2, viewer.Filmstrip.Count);
+        Assert.Equal(QuickTagStampOutcome.Refused, (await surface.ApplyStampAsync()).Outcome);
+        AssertInitialTags(session, fixture);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaPageWholeViewStampReadsTheCurrentCeilingAtWriteTime(bool direct) => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Favorite)));
+        await page.PresentTask;
+        Assert.Equal(3, ById<ListBox>(page, "MediaGrid").ItemCount);
+
+        if (direct)
+        {
+            MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]);
+            var (entered, release) = HoldStampWrite(session, blocked);
+            Button stamp = ById<Button>(page, "MediaStampStampAll");
+            try
+            {
+                Click(stamp);
+                CancellationToken write = await entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Assert.False(stamp.IsEnabled);
+                SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+                Assert.False(write.IsCancellationRequested);
+            }
+            finally { release.TrySetResult(); }
+            await BooruTestSupport.WaitAsync(() => stamp.IsEnabled, "the rejected media stamp to finish");
+            Assert.Equal(Texts.T("tags.media.error.unavailable"), ById<TextBlock>(page, "MediaStampStatus").Text);
+        }
+        else
+        {
+            Click(ById<Button>(page, "MediaStampTagAll"));
+            QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+            QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+            Assert.Equal(3, surface.Session.Target.Coverage().Total);
+            SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+            Assert.True(popover.IsOpen);
+            Assert.Equal(QuickTagStampOutcome.Refused, (await surface.ApplyStampAsync()).Outcome);
+        }
+        AssertInitialTags(session, fixture);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
+
+    [Fact]
+    public void MacStampGestureWorksInMediaAndGallery()
+    {
+        EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS);
+        KeyEventArgs stamp = new() { Key = Key.Enter, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift };
+        Assert.True(bindings.Matches(stamp, QuickTagCommands.StampApply, "media"));
+        Assert.True(bindings.Matches(stamp, QuickTagCommands.StampApply, "gallery"));
+        Assert.Empty(bindings.For(MediaStampBar.TagAll));
+        Assert.Empty(bindings.For(MediaStampBar.StampAll));
+    }
+
+    private static void AssertTagAll(Visual view, string prefix)
+    {
+        Button tagAll = ById<Button>(view, prefix + "TagAll");
+        Assert.True(tagAll.IsEnabled);
+        Assert.Contains("2 of 3", tagAll.Content?.ToString());
+        Click(tagAll);
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+        Assert.Equal(2, surface.Session.Target.Coverage().Total);
+        Assert.Contains("2 of 3", surface.TargetLabel);
+        popover.Close();
+    }
+
+    private static async Task AssertStampAndUndoAsync(Visual view, DesktopSessionHost session, Fixture fixture, string prefix)
+    {
+        Button stamp = ById<Button>(view, prefix + "StampAll");
+        Assert.True(stamp.IsEnabled);
+        Click(stamp);
+        Button undo = ById<Button>(view, prefix + "Undo");
+        await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "the joined Undo action");
+        Assert.Contains("2 of 3", ById<TextBlock>(view, prefix + "Status").Text);
+        PrivateTagStoreSnapshot stamped = Snapshot(session);
+        Assert.All(fixture.Subjects[..2], subject => Assert.Equal(2, stamped.TagsOf(subject).Count));
+        Assert.All(fixture.Subjects[2..], subject => Assert.Empty(stamped.TagsOf(subject)));
+        Click(undo);
+        await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the entire stamp to be undone");
+        AssertInitialTags(session, fixture);
+    }
+
+    private static void AssertInitialTags(DesktopSessionHost session, Fixture fixture)
+    {
+        PrivateTagStoreSnapshot restored = Snapshot(session);
+        Assert.Equal("cat", Assert.Single(restored.TagsOf(fixture.Subjects[0])).Name.Display);
+        Assert.All(fixture.Subjects[1..], subject => Assert.Empty(restored.TagsOf(subject)));
+    }
+
+    private static void OpenGalleryTags(Window window, GalleryViewer viewer)
+    {
+        string shortcut = "media.tags.edit";
+        Assert.True(viewer.Focus());
+        viewer.RouteKeyForTests(new KeyEventArgs { Key = Key.T, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = viewer });
+        Assert.True(viewer.IsTagPanelOpen, shortcut);
+        window.UpdateLayout();
+    }
+
+    private static async Task<GalleryViewer> OpenGalleryWithTwoEntriesAsync(MainWindow window, GalleryEntry first, GalleryEntry second)
+    {
+        await window.ArchivePage.OpenFavoritesGallery!([first, second], first.EntryKey, () => { });
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
+        Assert.Equal(2, viewer.Filmstrip.Count);
+        window.UpdateLayout();
+        OpenGalleryTags(window, viewer);
+        return viewer;
+    }
+
+    private static void CorrectSecondGalleryRating(DesktopSessionHost session) =>
+        new BooruCatalogStore(session.ProfileDirectory, session.ProfileLeaseForTests).UpsertPost(
+            new("danbooru", "102", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e"),
+            DateTimeOffset.UnixEpoch.AddDays(1));
+
+    private static (TaskCompletionSource<CancellationToken> Entered, TaskCompletionSource Release) HoldStampWrite(
+        DesktopSessionHost session, MediaTagSubject.Local blocked)
+    {
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        TaskCompletionSource<CancellationToken> entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.LocalMediaChecksForTests = async (observations, token) =>
+        {
+            if (observations.Contains(blocked.Observation))
+            {
+                entered.TrySetResult(token);
+                await release.Task.WaitAsync(deadline);
+            }
+            return await LocalMediaTagRevalidation.CheckAsync(observations, session.OpenArchiveReaderAsync,
+                MediaAssetReader.OpenAsync, verifyBytes: true, token, readBooru: session.ReadBooruCatalog);
+        };
+        return (entered, release);
+    }
+
+    private static PrivateTagStoreSnapshot Snapshot(DesktopSessionHost session) =>
+        Assert.IsType<PrivateTagStoreSnapshot>(session.GetPublishedPrivateTagSnapshot().Snapshot);
+
+    private static T ById<T>(Visual root, string id) where T : Control =>
+        Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private static void PressMediaStamp(ListBox grid)
+    {
+        KeyGesture gesture = ShortcutGesture.Parse("Primary+Shift+Enter").Resolve(EffectiveShortcutBindings.CurrentPlatform);
+        KeyEventArgs key = new()
+        {
+            RoutedEvent = InputElement.KeyDownEvent, Source = grid, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers
+        };
+        grid.RaiseEvent(key);
+        Assert.True(key.Handled);
+    }
+
+    private sealed record Fixture(GalleryEntry[] Entries, MediaTagSubject[] Subjects);
+
+    private static void WithProfile(Func<MainWindow, DesktopSessionHost, Fixture, Task> exercise,
+        BooruPostClaimRating ceiling = BooruPostClaimRating.General, string[]? stamp = null) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temporary = new();
+            new Config
+            {
+                FirstRunSetupVersion = 1,
+                DownloadsPaused = true,
+                DownloadPath = Path.Combine(temporary.Path, "downloads"),
+                Language = "en",
+                SaveUrlsOnExit = false,
+                TagStamp = stamp ?? ["cat", "dog"]
+            }.SaveConfig(temporary.Path);
+            Fixture fixture = await SeedProfileAsync(temporary.Path, ceiling);
+            await using DesktopSessionHost session = new(temporary.Path, [],
+                updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+            await using MainWindow window = new(session) { Width = 1500, Height = 900 };
+            try
+            {
+                window.Show();
+                await window.StartupTimingRestoreTask;
+                window.PlatformImpl!.Activated?.Invoke();
+                await exercise(window, session, fixture);
+            }
+            finally { QuickTagPopover.Current?.Close(); }
+        });
+
+    private static void SetCeiling(ProfileLease lease, BooruPostClaimRating ceiling)
+    {
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        BooruContentProfileStore profile = new(lease);
+        profile.SaveAdmitted(new BooruContentSettings(ceiling, string.Empty, []), profile.Load().Revision, writer);
+    }
+
+    private static async Task<Fixture> SeedProfileAsync(string path, BooruPostClaimRating ceiling)
+    {
+        using ProfileLease lease = ProfileLease.Acquire(path);
+        lease.Admission.CompleteStartup();
+        SetCeiling(lease, ceiling);
+        BooruCatalogStore catalog = new(path, lease);
+        FavoriteStore favorites = new(path, lease);
+        for (int index = 0; index < 5; index++)
+        {
+            string id = (101 + index).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string directory = Path.Combine(path, "downloads", id);
+            Directory.CreateDirectory(directory);
+            const string name = "fixture.png";
+            string image = Path.Combine(directory, name);
+            byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
+            byte[] bytes = [.. png, (byte)index];
+            await File.WriteAllBytesAsync(image, bytes);
+            string url = "https://offline.invalid/" + id;
+            var record = new
+            {
+                MediaIdentifier = BooruMediaIdentity.MediaIdentifier(id), Variant = "original", SourceUrl = url,
+                FileName = name, OriginalFileName = name, Length = bytes.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                Md5 = Convert.ToBase64String(MD5.HashData(bytes))
+            };
+            await File.WriteAllTextAsync(Path.Combine(directory, ".meowchan-manifest.json"),
+                JsonSerializer.Serialize(new { Version = 1, Entries = new Dictionary<string, object> { [name] = record } }));
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory);
+            MediaAssetReference asset = Assert.Single(manifest.GetPage());
+            BooruPostClaimRating rating = index == 2 ? BooruPostClaimRating.Explicit : BooruPostClaimRating.General;
+            catalog.UpsertPost(new BooruPostClaim("danbooru", id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: index == 2 ? "e" : "g"),
+                DateTimeOffset.UnixEpoch);
+            catalog.LinkLocalAsset("danbooru", id, asset.AssetId, image);
+            if (index < 3)
+                favorites.SetFavorite(new FavoriteEntry(FavoriteAssetKey.From(BooruMediaIdentity.Thread(id), asset), bytes.Length, name), true);
+            if (id == "105") Directory.Delete(directory, recursive: true);
+        }
+        catalog.UpsertPost(new BooruPostClaim("danbooru", "106", BooruPostClaimPresence.Rating,
+            Rating: BooruPostClaimRating.General, RawRating: "g"), DateTimeOffset.UnixEpoch);
+
+        BooruCatalogSnapshot saved = catalog.Read();
+        (IReadOnlyList<MediaLibraryEntry> projected, int unreadable) = await BooruMediaProjection.EntriesAsync(saved, MediaAssetReader.OpenAsync);
+        Assert.Equal(0, unreadable);
+        Assert.Equal(new[] { "101", "102", "103", "104", "105" }, projected.Select(entry => entry.BooruPostId));
+        MediaLibraryEntry unavailable = projected[4];
+        Assert.Equal(MediaLibraryPresence.Missing, unavailable.Presence);
+        Assert.Null(await BooruMediaGallery.ResolveAsync(unavailable, saved, MediaAssetReader.OpenAsync));
+
+        GalleryEntry[] entries = new GalleryEntry[4];
+        for (int index = 0; index < entries.Length; index++)
+            entries[index] = Assert.IsType<GalleryEntry>(await BooruMediaGallery.ResolveAsync(projected[index], saved, MediaAssetReader.OpenAsync));
+        MediaTagSubject[] subjects = entries.Select(entry => Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(entry))).ToArray();
+        PrivateTagStore tags = new(path, lease);
+        tags.DefineAndSetMediaSubjects("cat", [subjects[0]]);
+        tags.Define("dog");
+        return new(entries, subjects);
+    }
+}

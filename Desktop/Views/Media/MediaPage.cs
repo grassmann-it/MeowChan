@@ -436,7 +436,7 @@ public sealed partial class MediaPage : UserControl
 
     private sealed record PresentResult(IReadOnlyList<MediaLibraryTile> Tiles, MediaLibraryEntry[] Shown, int[] PresentPositions,
         MediaLibraryTileRow[] Rows, int ShownMissing, int Unfiltered, bool FilterActive, string? ErrorKey, int AudioUnknown,
-        int? UntaggedTiles, MediaLibraryUntagged? Untagged, IReadOnlyList<int> Restored, MediaLibraryUserOrder? UserOrder, int BoundaryHidden,
+        int? UntaggedTiles, MediaLibraryUntagged? Untagged, IReadOnlyList<int> Restored, MediaLibraryUserOrder? UserOrder, int BoundaryHidden, int StampOmittedTiles,
         MediaTextCounts? Breakdown = null);
 
     /// <param name="keepView">
@@ -464,6 +464,7 @@ public sealed partial class MediaPage : UserControl
         _presenting = presenting;
         _presentPending = true;
         _presentPendingKeepsView = keepView;
+        UpdateMediaStampBar();
         if (boundaryChanged && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog.
@@ -539,6 +540,8 @@ public sealed partial class MediaPage : UserControl
         IReadOnlyList<MediaLibraryEntry> passing;
         int audioUnknown = 0;
         int? untaggedTiles = null;
+        int? stampScopeCount = null;
+        int unsavedOmitted = 0;
         bool filterActive = false;
         IReadOnlyList<MediaTextTally>? tally = null; // where the words were found, for the media that pass every other filter
         MediaLibraryUntagged? untagged = input.Untagged;
@@ -565,6 +568,16 @@ public sealed partial class MediaPage : UserControl
                     // The row counts after the page-side terms too, so its numbers are exact with a queue or source tag term active.
                     if (tally != null) tally = KeepTallied(tally, pageTerms.Apply(tally.Select(item => item.Entry).ToArray(), input.Queue, sourceTags));
                 }
+                if (boundaryHidden > 0)
+                {
+                    // Count the same query before the content cap, while retaining only the admitted projection for actions.
+                    IReadOnlyList<MediaLibraryEntry> beforeCap = filterActive
+                        ? MediaLibraryFilterEngine.Evaluate(input.All, filter, input.UserData, input.Audio).Passing : input.All;
+                    if (input.PageTerms is { } terms) beforeCap = terms.Apply(beforeCap, input.Queue, input.SourceTags?.Invoke());
+                    stampScopeCount = MediaLibraryGrouping.CountTiles(beforeCap, includeMissing: true);
+                }
+                else if (!input.IncludeMissing)
+                    unsavedOmitted = passing.Count(entry => entry.Presence != MediaLibraryPresence.Present);
                 audioUnknown = result.UnknownSoundVideos;
                 if (!filter.WithoutMediaTags)
                 {
@@ -626,7 +639,8 @@ public sealed partial class MediaPage : UserControl
         MediaTextCounts? breakdown = tally == null || errorKey != null ? null
             : MediaTextCounts.Of(tally, input.IncludeMissing, input.Filter!.TextFields, shown.Length);
         return new PresentResult(tiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, unfiltered, filterActive, errorKey,
-            audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden, breakdown);
+            audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden,
+            stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, breakdown);
     }
 
     // The entries of the tally the page-side terms kept. Both lists follow the order of the index (the terms only remove), so one pass pairs them.
@@ -687,6 +701,7 @@ public sealed partial class MediaPage : UserControl
         PresentPositions = result.PresentPositions;
         _shownMissing = result.ShownMissing;
         _boundaryHidden = result.BoundaryHidden;
+        _stampOmittedTiles = result.StampOmittedTiles;
         _unfiltered = result.Unfiltered;
         _breakdownCounts = result.Breakdown;
         _breakdownText = input.SearchText ?? string.Empty;
@@ -1144,6 +1159,7 @@ public sealed partial class MediaPage : UserControl
 
     private void OnGridPageShortcut(object? sender, KeyEventArgs e)
     {
+        if (e.Handled || RouteMediaStampKey(e)) return;
         if (IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
     }
 
@@ -1610,6 +1626,7 @@ public sealed partial class MediaPage : UserControl
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();
         _lifetime.Cancel();
+        EndMediaStamp();
         _nameFilter.CancelPendingQuery();
         _building?.Cancel();
         EndBooruModeLifetime();
