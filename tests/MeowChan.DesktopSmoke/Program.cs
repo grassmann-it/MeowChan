@@ -239,11 +239,6 @@ internal static class Program
             if (_visualMode) ShowcaseData.SeedAsync(profile).GetAwaiter().GetResult();
             if (_videoContrastMode) VideoContrastChecks.SeedAsync(profile).GetAwaiter().GetResult();
             if (_archiveCleanupMode) ArchiveCleanupChecks.SeedAsync(profile).GetAwaiter().GetResult();
-            if (_aboutLinksMode)
-            {
-                using ProfileLease lease = ProfileLease.Acquire(profile);
-                ProfileUpgrade.Complete(lease, []);
-            }
             if (_selectionMode) ReaderUxChecks.SeedAsync(profile, deletionFixture: true).GetAwaiter().GetResult();
             if (_readerUxMode)
             {
@@ -252,6 +247,13 @@ internal static class Program
                     VideoGalleryChecks.SeedAsync(profile, fixture).GetAwaiter().GetResult();
             }
             if (_run?.Seed != null) _run.Seed(profile).GetAwaiter().GetResult();
+            // Seeded profiles contain current-format data. Publish the manifest so startup opens
+            // the fixture in place instead of treating it as a pre-1.2.0 profile.
+            if (!File.Exists(Path.Combine(profile, ProfileManifest.FileName)))
+            {
+                using ProfileLease lease = ProfileLease.Acquire(profile);
+                ProfileUpgrade.Complete(lease, []);
+            }
             using ProfileLease? conflictingLease = _lockedProfileMode && !_damagedSettingsCause ? ProfileLease.Acquire(profile) : null;
             Avalonia.Logging.Logger.Sink = sink;
             Console.WriteLine("SMOKE isolated profile: " + profile);
