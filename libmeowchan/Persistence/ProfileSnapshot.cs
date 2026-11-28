@@ -75,7 +75,7 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
 
 internal sealed record ProfileSnapshot(int Version, string SourceDirectory, DateTimeOffset CreatedUtc,
     ProfileManifest Profile, string[] Directories, ProfileSnapshotFile[] Files, ProfileExternalMedia? ExternalMedia = null,
-    string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null)
+    string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null, int MediaRelocationVersion = 0)
 {
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
@@ -118,7 +118,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             VerifyInventory(root, profileTree.Directories, copied, operation);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, profileTree.Directories,
-                copied, LegacyDownloads: legacyDownloads, ManagedMedia: media);
+                copied, LegacyDownloads: legacyDownloads, ManagedMedia: media, MediaRelocationVersion: 1);
         });
     }
 

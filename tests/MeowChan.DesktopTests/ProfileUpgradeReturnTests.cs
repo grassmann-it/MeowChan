@@ -12,6 +12,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
+using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Tags;
@@ -251,6 +252,184 @@ public sealed class ProfileUpgradeReturnTests
             var document = JsonNode.Parse(File.ReadAllText(Path.Combine(directory, TagQueueStore.FileName + ".bak")));
             Assert.Equal(entry.Directory, (string?)document!["Items"]![0]!["Directory"]);
         }
+    }
+
+    [Fact]
+    public void RelativeDownloadsUseTheOriginalProfileAfterTheWorkingDirectoryChanges()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string captureDirectory = Directory.CreateDirectory(Path.Combine(root.Path, "capture", "cwd")).FullName;
+        string restoreDirectory = Directory.CreateDirectory(Path.Combine(root.Path, "restore", "cwd")).FullName;
+        string restored = Path.Combine(root.Path, "restored");
+        (string Name, string Relative)[] settings =
+            [("settings.json", "downloads"), ("settings.json.bak", Path.Combine("..", "previous-downloads"))];
+        foreach (var (name, relative) in settings)
+        {
+            File.WriteAllText(Path.Combine(source, name), JsonSerializer.Serialize(new { DownloadPath = relative }));
+            string downloads = Directory.CreateDirectory(Path.GetFullPath(relative, source)).FullName;
+            File.WriteAllText(Path.Combine(downloads, "marker.txt"), name);
+        }
+
+        string originalDirectory = Environment.CurrentDirectory;
+        try
+        {
+            Environment.CurrentDirectory = captureDirectory;
+            using ProfileLease lease = ProfileUpgrade.Open(source, Path.Combine(source, "defaults"));
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
+            Environment.CurrentDirectory = restoreDirectory;
+            ProfileSnapshot.Read(backup).Restore(backup, restored);
+
+            foreach (var (name, relative) in settings)
+            {
+                foreach (string copy in new[] { lease.ProfileDirectory, restored })
+                {
+                    string downloads = ReadDownloadPath(copy, name);
+                    Assert.StartsWith(copy + Path.DirectorySeparatorChar, downloads, StringComparison.Ordinal);
+                    Assert.Equal(name, File.ReadAllText(Path.Combine(downloads, "marker.txt")));
+                }
+                Assert.Equal(relative, ReadDownloadPath(Path.Combine(backup, ProfileSnapshot.DataName), name));
+            }
+        }
+        finally { Environment.CurrentDirectory = originalDirectory; }
+
+        static string ReadDownloadPath(string directory, string name) =>
+            JsonNode.Parse(File.ReadAllText(Path.Combine(directory, name)))!["DownloadPath"]!.GetValue<string>();
+    }
+
+    [Fact]
+    public void SingleFileSelectionsCheckContainmentAndOnlyMapSelectedFilePaths()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string selected = Directory.CreateDirectory(Path.Combine(root.Path, "selected")).FullName;
+        string captured = Path.Combine(selected, "captured.png");
+        string defaults = Path.Combine(source, "downloads");
+
+        foreach (string parent in new[] { root.Path, Path.GetPathRoot(source)! })
+        {
+            WriteBooruPath(source, Path.Combine(parent, "planned.png"));
+            var error = Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(source, defaults));
+            Assert.Contains("contains the source profile or is a filesystem root", error.Message, StringComparison.Ordinal);
+        }
+
+        File.WriteAllText(captured, "captured original");
+        WriteBooruPath(source, captured);
+        using ProfileLease lease = ProfileUpgrade.Open(source, defaults);
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+        string mapped = JsonNode.Parse(File.ReadAllText(Path.Combine(lease.ProfileDirectory, BooruCatalogStore.FileName)))!
+            ["posts"]![0]!["localPath"]!.GetValue<string>();
+        Assert.Equal("captured original", File.ReadAllText(mapped));
+
+        string[] uncaptured = ["other.png", Path.Combine("child", "captured.png"), "."];
+        for (int index = 0; index < uncaptured.Length; index++)
+        {
+            string staged = Path.Combine(root.Path, $"staged-{index}");
+            snapshot.RestoreData(backup, staged, default);
+            WriteBooruPath(staged, Path.GetFullPath(uncaptured[index], selected));
+            var error = Assert.Throws<InvalidDataException>(() => ProfileMediaRelocation.Apply(snapshot, backup, staged, staged, default));
+            Assert.Contains("was not captured for relocation", error.Message, StringComparison.Ordinal);
+        }
+
+        static void WriteBooruPath(string directory, string path) =>
+            File.WriteAllText(Path.Combine(directory, BooruCatalogStore.FileName), JsonSerializer.Serialize(new
+            {
+                version = 1, posts = new[] { new { localPath = path } }
+            }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MediaDocumentsWithBomAreRelocatedAndInspectedOnlyForUtf8(bool utf8)
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string originals = Directory.CreateDirectory(Path.Combine(root.Path, "originals")).FullName;
+        string imports = Directory.CreateDirectory(Path.Combine(root.Path, "imports")).FullName;
+        const string filename = "original.png";
+        string original = Path.Combine(originals, filename);
+        File.WriteAllText(original, "original media");
+        File.WriteAllText(Path.Combine(imports, filename), "original media");
+        Encoding encoding = utf8 ? Encoding.UTF8 : Encoding.Unicode;
+        var documents = new[]
+        {
+            (PrivateTagStore.FileName, "LocalOccurrences", "Directory", JsonSerializer.Serialize(new
+            {
+                Version = 1, LocalOccurrences = new[] { new { Directory = originals, RequestedFile = filename } }, Note = "invalid-byte-marker"
+            })),
+            (BooruCatalogStore.FileName, "posts", "localPath", JsonSerializer.Serialize(new
+            {
+                version = 1, posts = new[] { new { localPath = original } }
+            })),
+            ("local-imports.json.bak", "Batches", "Directory", JsonSerializer.Serialize(new
+            {
+                Version = 1, Batches = new[] { new { Directory = imports } }
+            })),
+        };
+        foreach (var (name, _, _, json) in documents)
+        {
+            byte[] bytes = encoding.GetBytes(json);
+            if (utf8 && name == PrivateTagStore.FileName)
+                bytes[json.IndexOf("invalid-byte-marker", StringComparison.Ordinal)] = 0xff;
+            File.WriteAllBytes(Path.Combine(source, name), [.. encoding.GetPreamble(), .. bytes]);
+        }
+
+        using ProfileLease lease = ProfileUpgrade.Open(source, Path.Combine(source, "defaults"));
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+        snapshot.Restore(backup, restored);
+        foreach (var (name, collection, field, _) in documents)
+        {
+            byte[] before = File.ReadAllBytes(Path.Combine(source, name));
+            Assert.Equal(before, File.ReadAllBytes(Path.Combine(backup, ProfileSnapshot.DataName, name)));
+            foreach (string copy in new[] { lease.ProfileDirectory, restored })
+            {
+                string path = Path.Combine(copy, name);
+                if (utf8)
+                {
+                    Assert.Equal(1, snapshot.Profile.Parts[name].Version);
+                    string mapped = JsonNode.Parse(File.ReadAllText(path))![collection]![0]![field]!.GetValue<string>();
+                    Assert.StartsWith(copy + Path.DirectorySeparatorChar, mapped, StringComparison.Ordinal);
+                    Assert.Equal("original media", File.ReadAllText(field == "Directory" ? Path.Combine(mapped, filename) : mapped));
+                }
+                else
+                {
+                    Assert.DoesNotContain(name, snapshot.Profile.Parts.Keys);
+                    Assert.Equal(before, File.ReadAllBytes(path));
+                }
+            }
+        }
+
+        string tabs = BooruSearchTabStore.FileName;
+        File.WriteAllText(Path.Combine(restored, tabs), """{"version":21,"state":{}}""", encoding);
+        if (utf8)
+        {
+            var error = Assert.Throws<InvalidDataException>(() => ProfileManifest.Inspect(restored));
+            Assert.Contains("unsupported format 21", error.Message, StringComparison.Ordinal);
+        }
+        else Assert.DoesNotContain(tabs, ProfileManifest.Inspect(restored).Keys);
+    }
+
+    [Fact]
+    public async Task DamagedFolderCatalogSurvivesUpgradeAndOnlyBlocksFolderSources()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        byte[] bytes = Encoding.UTF8.GetBytes(new string('x', 256));
+        string original = Path.Combine(source, FolderSourceCatalog.FileName);
+        await File.WriteAllBytesAsync(original, bytes);
+
+        await using DesktopSessionHost host = new(source, providers: [], admitProfileUpgrade: true);
+        await host.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.Equal(FolderSourceError.CatalogDamaged, host.FolderSourcesBlocked());
+        string backup = Assert.IsType<string>(host.PreUpgradeSnapshot);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(original));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(backup, ProfileSnapshot.DataName, FolderSourceCatalog.FileName)));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(host.ProfileDirectory, FolderSourceCatalog.FileName)));
     }
 
     [Fact]
