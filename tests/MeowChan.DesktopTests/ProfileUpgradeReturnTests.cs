@@ -255,30 +255,38 @@ public sealed class ProfileUpgradeReturnTests
     }
 
     [Fact]
-    public void RelativeDownloadsUseTheOriginalProfileAfterTheWorkingDirectoryChanges()
+    public void RelativeDownloadsAreCapturedFromTheWorkingDirectoryAndRestoredAfterItChanges()
     {
         using TempDirectory root = new();
-        string source = CreateSource(root.Path);
-        string captureDirectory = Directory.CreateDirectory(Path.Combine(root.Path, "capture", "cwd")).FullName;
-        string restoreDirectory = Directory.CreateDirectory(Path.Combine(root.Path, "restore", "cwd")).FullName;
+        string source = CreateSource(root.Path, "profil");
+        string restoreDirectory = Directory.CreateDirectory(Path.Combine(root.Path, "restore-cwd")).FullName;
         string restored = Path.Combine(root.Path, "restored");
         (string Name, string Relative)[] settings =
-            [("settings.json", "downloads"), ("settings.json.bak", Path.Combine("..", "previous-downloads"))];
+            [("settings.json", "downloads"), ("settings.json.bak", Path.Combine("previous", "..", "previous-downloads"))];
         foreach (var (name, relative) in settings)
         {
             File.WriteAllText(Path.Combine(source, name), JsonSerializer.Serialize(new { DownloadPath = relative }));
-            string downloads = Directory.CreateDirectory(Path.GetFullPath(relative, source)).FullName;
+            string downloads = Directory.CreateDirectory(Path.GetFullPath(relative, root.Path)).FullName;
             File.WriteAllText(Path.Combine(downloads, "marker.txt"), name);
         }
 
         string originalDirectory = Environment.CurrentDirectory;
         try
         {
-            Environment.CurrentDirectory = captureDirectory;
+            Environment.CurrentDirectory = root.Path;
             using ProfileLease lease = ProfileUpgrade.Open(source, Path.Combine(source, "defaults"));
             string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
+            ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+            foreach (var (name, relative) in settings)
+            {
+                string downloads = Path.GetFullPath(relative, root.Path);
+                Assert.Equal(downloads, snapshot.SettingsDownloadRoots![name]);
+                ProfileExternalMedia media = Assert.Single(snapshot.ManagedMedia!, entry => entry.Root == downloads);
+                Assert.Contains(media.Files, file => file.Name == "marker.txt");
+                Directory.Move(downloads, Path.Combine(root.Path, "detached-" + Path.GetFileName(relative)));
+            }
             Environment.CurrentDirectory = restoreDirectory;
-            ProfileSnapshot.Read(backup).Restore(backup, restored);
+            snapshot.Restore(backup, restored);
 
             foreach (var (name, relative) in settings)
             {

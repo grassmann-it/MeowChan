@@ -22,14 +22,19 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static readonly string[] Suffixes = ["", ".bak"];
     private static readonly string[] WorkDatabases = ["work-state.sqlite", "work-state.before-prune.sqlite"];
 
-    internal static ProfileMediaSelection[] ManagedRoots(string source, string legacyDownloads, CancellationToken token)
+    internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots) ManagedRoots(
+        string source, string legacyDownloads, CancellationToken token)
     {
         HashSet<string> directories = new(PathComparer) { source };
         HashSet<string> files = new(PathComparer);
-        VisitDocuments(source, (name, document) =>
+        Dictionary<string, string> settingsDownloadRoots = new(StringComparer.Ordinal);
+        VisitDocuments(source, (name, fileName, document) =>
         {
-            if (name == "settings.json" && SettingsDownloadRoot(document, legacyDownloads, source) is { } root)
+            if (name == "settings.json" && SettingsDownloadRoot(document, legacyDownloads) is { } root)
+            {
                 directories.Add(root);
+                settingsDownloadRoots.Add(fileName, root);
+            }
             foreach (var (row, field) in PathFields(name, document))
             {
                 token.ThrowIfCancellationRequested();
@@ -61,7 +66,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         var roots = selections.Select(selection => selection.Root).ToHashSet(PathComparer);
         if (HasParentIn(roots, source) || roots.Any(root => Path.GetDirectoryName(root) is null))
             throw new InvalidDataException("A managed media root contains the source profile or is a filesystem root.");
-        return selections;
+        return (selections, settingsDownloadRoots);
     }
 
     internal static void Apply(ProfileSnapshot snapshot, string snapshotDirectory, string staged, string target, ProfileCopyOperation operation,
@@ -89,12 +94,15 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         var relocation = new ProfileMediaRelocation(paths, exactFiles);
         // Earlier captures used the process directory and skipped UTF-8 BOM media documents.
         bool legacyCapture = snapshot.MediaRelocationVersion == 0;
-        VisitDocuments(staged, (name, document) =>
+        VisitDocuments(staged, (name, fileName, document) =>
         {
             operation.Token.ThrowIfCancellationRequested();
-            if (name == "settings.json" && SettingsDownloadRoot(document, snapshot.LegacyDownloads!,
-                legacyCapture ? null : snapshot.SourceDirectory) is { } root)
-                return SetPath(document, "DownloadPath", relocation.Map(root));
+            if (name == "settings.json")
+            {
+                string? root = snapshot.SettingsDownloadRoots is { } roots ? roots.GetValueOrDefault(fileName)
+                    : SettingsDownloadRoot(document, snapshot.LegacyDownloads!, legacyCapture ? null : snapshot.SourceDirectory);
+                return root is not null && SetPath(document, "DownloadPath", relocation.Map(root));
+            }
             bool changed = false;
             foreach (var (row, field) in PathFields(name, document))
             {
@@ -132,7 +140,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         return false;
     }
 
-    private static string? SettingsDownloadRoot(JsonObject settings, string fallback, string? baseDirectory)
+    private static string? SettingsDownloadRoot(JsonObject settings, string fallback, string? baseDirectory = null)
     {
         if (!settings.TryGetPropertyValue("DownloadPath", out JsonNode? value)) return fallback;
         string? path = ReadString(value);
@@ -222,13 +230,14 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         } while (reader.NextResult());
     }
 
-    private static void VisitDocuments(string directory, Func<string, JsonObject, bool> visit, bool readUtf8Bom = true)
+    private static void VisitDocuments(string directory, Func<string, string, JsonObject, bool> visit, bool readUtf8Bom = true)
     {
         foreach (string name in Documents)
             foreach (string suffix in Suffixes)
             {
-                string path = Path.Combine(directory, name + suffix);
-                if (ReadDocument(path, name, readUtf8Bom) is JsonObject document && visit(name, document))
+                string fileName = name + suffix;
+                string path = Path.Combine(directory, fileName);
+                if (ReadDocument(path, name, readUtf8Bom) is JsonObject document && visit(name, fileName, document))
                     ProfileSnapshot.PublishJson(path, document, Json);
             }
     }
