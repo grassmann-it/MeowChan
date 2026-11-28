@@ -23,6 +23,7 @@ public sealed partial class MediaPage
     private IReadOnlyList<MediaLibraryTile>? _stampProjection;
     private MediaLibraryTile[] _taggableTiles = [];
     private int _stampOmittedTiles;
+    internal MediaSelectionTagServices? ViewTagServices { get; init; }
     internal int StampScopeTotal => _tiles.Count + _stampOmittedTiles;
 
     private Control BuildMediaStampBar() => _mediaStampBar = new("MediaStamp", "media", StartMediaStampCommand, StartMediaStampUndo)
@@ -86,6 +87,7 @@ public sealed partial class MediaPage
         RefreshContentBoundary();
         if (TagServices is not { } services || MediaStampBlocked(services.Load()) != null) return;
         bool all = command != QuickTagCommands.StampApply;
+        if (all && ViewTagServices is { } viewServices) services = viewServices;
         IReadOnlyList<MediaLibraryTile> scope = all ? _tiles : SelectedTiles;
         MediaLibraryTile[] tiles = all && ReferenceEquals(_stampProjection, scope)
             ? _taggableTiles : scope.Where(CanTagTile).ToArray();

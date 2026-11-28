@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
@@ -49,6 +51,9 @@ internal sealed class MediaStampRun : IDisposable
         : Texts.Count("tags.quick.files", files);
 
     internal Task ApplyAsync(CancellationToken token) => _session.ApplyStampJoinedAsync(token);
+
+    internal void RetainUndoSubjects(IReadOnlySet<MediaTagSubject> subjects) =>
+        _session.RetainUndoSubjects(subject => subjects.Contains(MediaTagSubjects.WithoutRegistration(subject)));
 
     internal Task UndoAsync(CancellationToken token)
     {

@@ -318,7 +318,8 @@ public sealed class GalleryMarkingTests : IDisposable
         }
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) =>
             SubjectOf(entry, out unavailableReason) is { } subject ? QuickTagTarget.For(Single(store, subject)) : null;
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason)
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
         {
             SelectionOpens++;
             unavailableReason = null;

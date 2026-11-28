@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -7,6 +8,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan
 {
@@ -58,5 +60,17 @@ namespace MeowChan.Desktop
         internal Booru.BooruWorkspaceContent LocalMediaContent => Booru.BooruWorkspaceContent.ForProfile(_profileLease);
         internal BooruCatalogStore? LocalMediaCatalog => _registry.BooruCatalog;
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
+
+        internal bool AllowsLocalMediaSubjects(IReadOnlyList<MediaTagSubject> subjects)
+        {
+            if (MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter) return true;
+            MediaContentBoundary boundary = new(filter, ReadBooruCatalog);
+            return subjects.All(subject => subject switch
+            {
+                MediaTagSubject.Local local => boundary.Allows(local.Observation.Locator.Thread),
+                MediaTagSubject.Bound bound => boundary.Allows(bound.Target.Reference.Resource),
+                _ => false
+            });
+        }
     }
 }

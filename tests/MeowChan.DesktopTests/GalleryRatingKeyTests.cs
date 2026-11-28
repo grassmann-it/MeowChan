@@ -519,7 +519,8 @@ public sealed class GalleryRatingKeyTests : IDisposable
         }
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) =>
             SubjectOf(entry, out unavailableReason) is { } subject ? QuickTagTarget.For(Single(store, subject)) : null;
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason)
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
         {
             unavailableReason = null;
             return QuickTagTarget.For(Selection(store, subjects));
@@ -542,7 +543,8 @@ public sealed class GalleryRatingKeyTests : IDisposable
     {
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) => inner.OpenTarget(entry, out unavailableReason);
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason) => inner.SubjectOf(entry, out unavailableReason);
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) => inner.OpenSelectionTarget(subjects, out unavailableReason);
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) => inner.OpenSelectionTarget(subjects, out unavailableReason, allowsWrite);
         public IReadOnlyList<GalleryEntry> Entries => inner.Entries;
         public GalleryTagPanelPosition? Position => inner.Position;
         public TagRecentList Recent => inner.Recent;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -57,12 +58,25 @@ internal sealed partial class GalleryViewer
     private GalleryStampItem[] GalleryStampItems(IGalleryTagPanelOwner owner, bool recheck = false)
     {
         IReadOnlyList<GalleryEntry> entries = owner.Entries;
-        if (recheck)
-            entries = FilterStampEntries?.Invoke(entries) ?? (AllowsMedia == null ? entries : entries.Where(AllowsMedia).ToArray());
+        if (recheck) entries = AllowedGalleryStampEntries(entries);
         return entries.Select(entry => (Entry: entry, Subject: owner.SubjectOf(entry, out _)))
             .Where(item => item.Subject != null)
             .Select(item => new GalleryStampItem(item.Entry, item.Subject!))
             .ToArray();
+    }
+
+    private IReadOnlyList<GalleryEntry> AllowedGalleryStampEntries(IReadOnlyList<GalleryEntry> entries) =>
+        FilterStampEntries?.Invoke(entries) ?? (AllowsMedia == null ? entries : entries.Where(AllowsMedia).ToArray());
+
+    private bool AllowsGalleryStampWrite(GalleryStampItem[] items, IReadOnlyList<MediaTagSubject> subjects)
+    {
+        // The panel's write token covers changes to the gallery list. Recheck the entries of this batch
+        // against the content filter as well, even when the gallery has yet to process a rating change.
+        HashSet<MediaTagSubject> written = subjects.Select(MediaTagSubjects.WithoutRegistration).ToHashSet();
+        GalleryEntry[] targets = items.Where(item => written.Contains(MediaTagSubjects.WithoutRegistration(item.Subject)))
+            .Select(item => item.Entry).ToArray();
+        HashSet<GalleryEntryKey> allowed = AllowedGalleryStampEntries(targets).Select(entry => entry.EntryKey).ToHashSet();
+        return targets.All(entry => allowed.Contains(entry.EntryKey));
     }
 
     private int GalleryScopeTotal(IGalleryTagPanelOwner owner) =>
@@ -118,7 +132,8 @@ internal sealed partial class GalleryViewer
 
     private void StartGalleryStampCommand(string command, Control origin)
     {
-        if (GalleryStampBlocked || _tagOwner is not { } owner) return;
+        if (GalleryStampBlocked || _tagOwner is not { } owner || _tagController is not { } controller) return;
+        CancellationToken writeToken = controller.WriteToken;
         GalleryStampItem[] items = GalleryStampItems(owner, recheck: true);
         int total = GalleryScopeTotal(owner);
         if (command == QuickTagCommands.StampApply && _marks is { Count: > 0 } marks)
@@ -128,7 +143,8 @@ internal sealed partial class GalleryViewer
         }
         else if (command == QuickTagCommands.StampApply) return;
 
-        if (items.Length == 0 || owner.OpenSelectionTarget(items.Select(item => item.Subject).Distinct().ToArray(), out _) is not { } target) return;
+        if (items.Length == 0 || owner.OpenSelectionTarget(items.Select(item => item.Subject).Distinct().ToArray(), out _,
+            subjects => AllowsGalleryStampWrite(items, subjects)) is not { } target) return;
         int files = items.Length;
         string CountLabel() => MediaStampRun.ScopeLabel(files, total);
         TagContext context = QuickTagPopoverContext.ContextOf(items[0].Entry, owner.Entries, threadTitle: null) with { Sha256 = null };
@@ -142,25 +158,32 @@ internal sealed partial class GalleryViewer
         };
         if (command == MediaStampBar.TagAll)
         {
-            OpenGalleryBulkTags(origin, target, options, context, CountLabel());
+            OpenGalleryBulkTags(origin, target, options, context, CountLabel(), writeToken);
             return;
         }
         if (options.Stamp?.Resolve(target.Snapshot).Count is not > 0) return;
         _galleryStampRun?.Dispose();
         MediaStampRun run = new(options, target, CountLabel);
         _galleryStampRun = run;
-        OpenActions.Start(() => RunGalleryStampAsync(() => run.ApplyAsync(_sessionCancellation)), command);
+        OpenActions.Start(() => RunGalleryStampAsync(run.ApplyAsync, writeToken), command);
     }
 
-    private void OpenGalleryBulkTags(Control origin, IQuickTagTarget target, QuickTagPopoverOptions options, TagContext context, string count)
+    private void OpenGalleryBulkTags(Control origin, IQuickTagTarget target, QuickTagPopoverOptions options, TagContext context, string count,
+        CancellationToken writeToken)
     {
         QuickTagPopover popover = QuickTagPopover.Open(origin, options.NewSession(target), count, options with
         {
             Suggestions = new GalleryTagPanelSuggestions(_tagOwner?.ContextOptions) { Context = context, Recent = _tagOwner?.Recent is { } recent ? recent.Snapshot : null },
-            IsCurrent = () => !_terminalRetirement && !_sessionCancellation.IsCancellationRequested && _tagPanelOpen,
+            IsCurrent = () => !_terminalRetirement && !_sessionCancellation.IsCancellationRequested && _tagPanelOpen && !writeToken.IsCancellationRequested,
             AdvancedAvailable = false,
             FocusFallback = () => origin.Focus()
         });
+        if (popover.Surface is { } surface)
+        {
+            CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(writeToken, _sessionCancellation);
+            surface.WriteToken = writes.Token;
+            popover.WhenClosed(() => { using (writes) writes.Cancel(); });
+        }
         _galleryBulkTagPopover = popover;
         UpdateGalleryStampBar();
         popover.WhenClosed(() =>
@@ -174,15 +197,17 @@ internal sealed partial class GalleryViewer
 
     private void StartGalleryStampUndo()
     {
-        if (GalleryStampBlocked || _galleryStampRun is not { CanUndo: true } run) return;
-        OpenActions.Start(() => RunGalleryStampAsync(() => run.UndoAsync(_sessionCancellation)), "gallery.stamp.undo");
+        if (GalleryStampBlocked || _galleryStampRun is not { CanUndo: true } run || _tagController is not { } controller) return;
+        CancellationToken writeToken = controller.WriteToken;
+        OpenActions.Start(() => RunGalleryStampAsync(run.UndoAsync, writeToken), "gallery.stamp.undo");
     }
 
-    private async Task RunGalleryStampAsync(Func<Task> action)
+    private async Task RunGalleryStampAsync(Func<CancellationToken, Task> action, CancellationToken writeToken)
     {
+        using CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(writeToken, _sessionCancellation);
         _galleryStampBusy = true;
         UpdateGalleryStampBar();
-        try { await action(); }
+        try { await action(writes.Token); }
         finally
         {
             _galleryStampBusy = false;

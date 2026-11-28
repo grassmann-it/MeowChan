@@ -249,7 +249,8 @@ public sealed class GalleryTagPanelTests : IDisposable
             return target;
         }
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason) => throw new NotSupportedException();
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) => throw new NotSupportedException();
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) => throw new NotSupportedException();
         public IReadOnlyList<GalleryEntry> Entries => List;
         public GalleryTagPanelPosition? Position => Index >= 0 && Index < List.Count ? new GalleryTagPanelPosition(Index + 1, List.Count, More) : null;
         public GalleryTagPanelPosition? CounterPosition { get; set; }

@@ -180,13 +180,16 @@ internal sealed partial class GalleryViewer
     private void RefreshTagPanelEntries(GalleryEntry current, IReadOnlyList<GalleryEntry> entries)
     {
         _marks?.RetainEntries(entries);
+        _tagController?.RestrictToEntries(entries);
+        if (_galleryStampRun is { } run && _tagOwner is { } owner)
+            run.RetainUndoSubjects(GalleryTagPanelController.TagSubjectsOfEntries(owner, entries));
         if (!_tagPanelOpen || _tagController is not { } controller || _tagSurface is not { } surface) return;
 
-        controller.RestrictToEntries(entries);
         surface.ResetWriteContext(controller.WriteToken);
         _decisionRow?.SetError(null);
         GalleryTagPanelFrame frame = controller.Frame(current);
         ApplyTagPanelFrame(frame, surface);
+        _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
         if (_threadSection is { IsVisible: true } section)
         {
             if (frame.UnavailableReason != null) section.Model = null;

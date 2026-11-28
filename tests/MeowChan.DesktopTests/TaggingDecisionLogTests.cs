@@ -678,8 +678,9 @@ public sealed class TaggingDecisionLogTests : IDisposable
         public void SaveCardsActive(bool active) { }
         public IQuickTagTarget? OpenTarget(GalleryEntry entry, out string? unavailableReason) => inner.OpenTarget(entry, out unavailableReason);
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason) => inner.SubjectOf(entry, out unavailableReason);
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
-            inner.OpenSelectionTarget(subjects, out unavailableReason);
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
+            inner.OpenSelectionTarget(subjects, out unavailableReason, allowsWrite);
         public IReadOnlyList<GalleryEntry> Entries => inner.Entries;
         public GalleryTagPanelPosition? Position => inner.Position;
         public TagRecentList Recent => inner.Recent;
