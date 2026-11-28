@@ -90,7 +90,7 @@ public sealed partial class MediaPage
         _selClear.Click += (_, _) => ClearSelection();
         // Escape that left the media panel unhandled: its level of the page's ladder (after the focus mode, which MediaPage.Focus.cs ends here first).
         AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);
-        return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
+        return new StackPanel { Spacing = 2, Children = { _selectionRow, BuildMediaStampBar(), _selectionNote, BuildQueueAsk() } };
     }
 
     private void LocalizeSelection()
@@ -195,6 +195,7 @@ public sealed partial class MediaPage
         RefreshWorkView();
         if (count == 0 && !_selectionBusy) { _folderNoteShown = false; ShowSelectionNote(null); }
         UpdateFolderVersionNote(count);
+        UpdateMediaStampBar(notSaved);
     }
 
     /// <summary>The widest count the counter keeps room for: as many 8s as the shown tile count has digits (a selection cannot be larger), 1 to 4.</summary>
@@ -394,11 +395,20 @@ public sealed partial class MediaPage
     internal async Task TagSelectionAsync(Control? anchor = null, QuickTagInitialFocus initialFocus = QuickTagInitialFocus.TagInput)
     {
         if (!_selTag.IsEnabled || TagServices is not { } services) { ExplainSelectionUnavailable(); return; }
-        IReadOnlyList<MediaLibraryTile> tiles = SelectedTiles;
-        if (tiles.Count == 0) return;
+        await OpenSelectionTagPopoverAsync(SelectedTiles, anchor, initialFocus, services);
+    }
+
+    private static MediaSelectionTagSession NewSelectionTagSession(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services) =>
+        new(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+
+    private async Task OpenSelectionTagPopoverAsync(IReadOnlyList<MediaLibraryTile> tiles, Control? anchor,
+        QuickTagInitialFocus initialFocus, MediaSelectionTagServices services, string? scopeLabel = null)
+    {
+        if (tiles.Count == 0 || _selectionBusy) return;
+        long boundary = _stampBoundaryVersion;
         static bool Usable(Control? control) => control != null && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
         Control host = Usable(anchor) ? anchor! : Usable(_selTag) ? _selTag : _grid;
-        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+        MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
         MediaLibraryTileRow? lead = SelectedRow;
         TagContext context = QuickTagPopoverContext.ContextOf(lead?.Entry ?? tiles[0].Entry, _shown, lead?.Index ?? -1, selection: true);
         // The shell's saved limits, ranking and shared stamp (unbound: the defaults); the session takes the undo depth and the stamp.
@@ -422,7 +432,7 @@ public sealed partial class MediaPage
         try
         {
             if (quick is not { } sessionForPopover) throw new InvalidOperationException("The quick tag session was unavailable.");
-            QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, Texts.T("media.selection.count", tiles.Count), options with
+            QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, scopeLabel ?? Texts.T("media.selection.count", tiles.Count), options with
             {
                 ReadSourceTags = ReadBooruCatalog,
                 IsCurrent = () => !_lifetime.IsCancellationRequested && IsEffectivelyVisible,
@@ -456,7 +466,9 @@ public sealed partial class MediaPage
                     RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen() && QuickTagPopover.Current == null);
             }
         }
-        if (reason == QuickTagPopoverCloseReason.Advanced && !_lifetime.IsCancellationRequested) await TagSelectionDialogAsync();
+        if (reason != QuickTagPopoverCloseReason.Advanced || _lifetime.IsCancellationRequested) return;
+        if (scopeLabel == null) await TagSelectionDialogAsync();
+        else await OpenSelectionTagDialogAsync(tiles, services, () => boundary == _stampBoundaryVersion);
     }
 
     private bool OwnedWindowOpen() => (_owner ?? TopLevel.GetTopLevel(this) as Window)?.OwnedWindows.Any(window => window.IsVisible) == true;
@@ -465,11 +477,16 @@ public sealed partial class MediaPage
     internal async Task TagSelectionDialogAsync()
     {
         if (!_selTag.IsEnabled || TagServices is not { } services) { ExplainSelectionUnavailable(); return; }
+        await OpenSelectionTagDialogAsync(SelectedTiles, services);
+    }
+
+    private async Task OpenSelectionTagDialogAsync(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services,
+        Func<bool>? isCurrent = null)
+    {
         if ((_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
-        IReadOnlyList<MediaLibraryTile> tiles = SelectedTiles;
         tiles = await WithHashedFolderFilesAsync(tiles);
-        if (_lifetime.IsCancellationRequested) return;
-        MediaSelectionTagSession session = new(MediaLibraryTagging.Candidates(tiles), services.Load, services.DefineAndSetMany, services.SetMany);
+        if (_lifetime.IsCancellationRequested || isCurrent?.Invoke() == false) return;
+        MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
         MediaSelectionTagDialog dialog = new(session, tiles.Count, ReadBooruCatalog);
         _selectionTag = dialog;
         _selectionBusy = true;

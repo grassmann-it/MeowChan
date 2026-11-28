@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 
 namespace MeowChan
@@ -13,6 +14,7 @@ namespace MeowChan
     {
         private BooruContentProfileSnapshot? _contentProfile;
         private int _boundaryHidden;
+        private long _stampBoundaryVersion;
 
         internal Func<BooruContentProfileSnapshot>? ReadContentProfile { get; set; }
         internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? TileThumbnailDecoder { get; set; }
@@ -24,6 +26,10 @@ namespace MeowChan
             bool active = MediaContentBoundary.RatingFilter(profile) != null;
             if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !(active && localRatingsChanged)) return;
             _contentProfile = profile;
+            _stampBoundaryVersion++;
+            _mediaStampWrite?.Cancel();
+            _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+            _selectionTag?.CloseForLifetime();
             _presentIndex = null;
             if (_providerEntries > 0)
                 Present(keepView: true, boundaryChanged: active);

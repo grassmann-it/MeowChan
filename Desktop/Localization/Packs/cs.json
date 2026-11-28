@@ -4756,6 +4756,7 @@
     "tags.quick.archive.noSaved": "U tohoto vlákna nejsou zobrazena žádná uložená média.",
     "tags.quick.archive.emptyStamp": "Razítko je prázdné. Štítek přidáte kliknutím pravým tlačítkem.",
     "tags.quick.archive.filesOfTotal": "{0} z {1} ve vlákně",
+    "tags.quick.scope.filesOfTotal": "{0} z {1} souborů",
     "tags.quick.archive.filesAndPositions": "{0} · Výskyty příloh: {1} z {2}",
     "tags.quick.archive.tagAll": "Označit všechna média štítky… ({0})",
     "tags.quick.archive.stampTags": "{0} štítků",

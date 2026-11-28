@@ -4715,6 +4715,7 @@
     "tags.quick.archive.noSaved": "Nenhuma mídia salva está sendo exibida para este tópico.",
     "tags.quick.archive.emptyStamp": "O carimbo está vazio. Clique com o botão direito em uma tag para adicioná-la.",
     "tags.quick.archive.filesOfTotal": "{0} de {1} arquivos de mídia",
+    "tags.quick.scope.filesOfTotal": "{0} de {1} arquivos de mídia",
     "tags.quick.archive.filesAndPositions": "{0} · {1} de {2} ocorrências de anexos",
     "tags.quick.archive.tagAll": "Marcar todas as mídias com tags… ({0})",
     "tags.quick.archive.stampTags": "{0} etiquetas",

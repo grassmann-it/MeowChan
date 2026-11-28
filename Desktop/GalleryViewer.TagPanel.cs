@@ -110,6 +110,7 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
         _tagPanelOpen = true;
+        InstallGalleryStampBar(owner, _tagExtra);
         RefreshTagPanelInfo(entry);
         _filmstrip.SetTaggingViewOpen(true); // the filmstrip's "no tags yet" mark follows the tagging view
         _hoverContextOpen = false; // an edge-hover opened post panel would otherwise close the slot behind the tags
@@ -138,6 +139,7 @@ internal sealed partial class GalleryViewer
     {
         if (!_tagPanelOpen) return false;
         _tagPanelOpen = false;
+        ReleaseGalleryStampBar();
         _filmstrip.SetTaggingViewOpen(false);
         QuickTagSurface? surface = _tagSurface;
         GalleryTagPanelController? controller = _tagController;
@@ -207,6 +209,7 @@ internal sealed partial class GalleryViewer
     internal void RetargetTagPanel(GalleryEntry entry)
     {
         if (!_tagPanelOpen || _tagController is not { } controller || _tagSurface is not { } surface) return;
+        UpdateGalleryStampBar();
         bool sameMedium = controller.Entry.EntryKey == entry.EntryKey;
         if (sameMedium)
         {
@@ -301,6 +304,7 @@ internal sealed partial class GalleryViewer
         surface.MarkedCount = _marks?.Count ?? 0;
         ShowUnavailableReason(frame.UnavailableReason);
         RefreshDecisionRow();
+        UpdateGalleryStampBar();
     }
 
     private void RefreshTagPanelInfo(GalleryEntry entry)
@@ -428,6 +432,7 @@ internal sealed partial class GalleryViewer
         { OnTagThreadSectionRequested(); e.Handled = true; return true; }
         // The command that opened the panel closes it again, also from inside the field.
         if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; return true; }
+        if (RouteGalleryStampKey(e)) return true;
         foreach (string id in GalleryTagPanelCommands.Handled)
         {
             if (!CommandBindings.Matches(e, id) || GalleryTagPanelCommands.RouteOf(id) is not { } route) continue;
