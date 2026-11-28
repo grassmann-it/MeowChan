@@ -28,9 +28,10 @@ public partial class ArchivePage
     private bool _mediaSelectionBusy;
     private MediaSelectionTagDialog? _mediaSelectionTagDialog;
     private QuickTagStamp? _archiveStamp;
-    private MediaStampRun? _archiveStampRun;
-    private ResourceId? _archiveStampThread;
+    private ArchiveStampRun? _archiveStampRun;
     private ThreadMediaTarget? _threadMediaTarget;
+
+    private sealed record ArchiveStampRun(ResourceId Thread, MediaStampRun Stamp);
 
     private sealed record ThreadMediaTarget(ArchivedThreadView Thread, IReadOnlyList<ArchiveAssetRow> ShownRows,
         ArchiveAssetRow[] Rows, GalleryEntry[] Entries, ArchiveMediaSelection.MediaCount Count);
@@ -237,14 +238,14 @@ public partial class ArchivePage
     private void UpdateMediaSelectionBar()
     {
         ObserveArchiveStamp();
-        if (_archiveStampRun != null && (_ended || _archiveStampThread != _selectedThread)) ClearArchiveStampRun();
+        if (_archiveStampRun is { } run && (_ended || run.Thread != _selectedThread)) ClearArchiveStampRun();
         if (_threadMediaTarget is { } target && !ReferenceEquals(target.Thread, _thread)) _threadMediaTarget = null;
         int count = _ended ? 0 : SelectedMediaCount;
         bool show = ArchiveMediaSelection.ShowsStatus(count);
         bool showActions = ArchiveMediaTab.IsSelected && count > 0;
         ArchiveMediaSelectionActions.IsVisible = showActions;
         ArchiveMediaSelectionBar.IsVisible = show;
-        ArchiveMediaStampResult.IsVisible = _archiveStampRun?.StatusText != null;
+        ArchiveMediaStampResult.IsVisible = _archiveStampRun?.Stamp.StatusText != null;
         ArchiveMediaSelectionStrip.IsVisible = showActions || ArchiveMediaStampResult.IsVisible;
         UpdateArchiveStampResult();
         if (showActions)
@@ -315,7 +316,7 @@ public partial class ArchivePage
 
     private void UpdateArchiveStampResult()
     {
-        if (_archiveStampRun is not { } run) return;
+        if (_archiveStampRun is not { Stamp: { } run }) return;
         ArchiveMediaStampStatus.Text = run.StatusText;
         ArchiveMediaStampUndo.IsVisible = run.HasUndo;
         ArchiveMediaStampUndo.IsEnabled = _available && !_busy && !_mediaSelectionBusy && !IsReaderDialogOpen && run.CanUndo;
@@ -329,16 +330,25 @@ public partial class ArchivePage
         QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
         MediaSelectionTagSession target = NewMediaSelectionTagSession(thread, rows, entries, services);
         ClearArchiveStampRun();
-        _archiveStampRun = new(options, QuickTagTarget.For(target), () => count.Text);
-        _archiveStampThread = thread.Summary.Id;
-        MediaStampRun stamp = _archiveStampRun;
+        MediaStampRun? created = new(options, QuickTagTarget.For(target), () => count.Text);
+        MediaStampRun stamp;
+        try
+        {
+            _archiveStampRun = new(thread.Summary.Id, created);
+            stamp = created;
+            created = null;
+        }
+        finally
+        {
+            created?.Dispose();
+        }
         await RunArchiveStampAsync(() => stamp.ApplyAsync(_lifetime.Token));
     }
 
     private void OnMediaStampUndoClick(object? sender, RoutedEventArgs e)
     {
-        if (!ArchiveMediaStampUndo.IsEnabled || _archiveStampRun is not { } run || _archiveStampThread != _selectedThread) return;
-        OpenActions.Start(() => RunArchiveStampAsync(() => run.UndoAsync(_lifetime.Token)), "archive.media-stamp.undo");
+        if (!ArchiveMediaStampUndo.IsEnabled || _archiveStampRun is not { } run || run.Thread != _selectedThread) return;
+        OpenActions.Start(() => RunArchiveStampAsync(() => run.Stamp.UndoAsync(_lifetime.Token)), "archive.media-stamp.undo");
     }
 
     private async Task RunArchiveStampAsync(Func<Task> action)
@@ -355,9 +365,8 @@ public partial class ArchivePage
 
     private void ClearArchiveStampRun()
     {
-        _archiveStampRun?.Dispose();
+        _archiveStampRun?.Stamp.Dispose();
         _archiveStampRun = null;
-        _archiveStampThread = null;
     }
 
     // A disabled action says why in its tooltip and accessible description.
