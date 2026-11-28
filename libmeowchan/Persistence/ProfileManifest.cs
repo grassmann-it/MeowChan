@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using MeowChan.Archive;
+using MeowChan.FolderSources;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
@@ -31,7 +32,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["booru-catalog.json"] = (1, 2, 1),
             ["booru-content.json"] = (1, 1, 0),
             ["archive.db"] = (1, ArchiveSql.SchemaVersion, 13),
-            ["folder-sources.db"] = (1, 1, 1),
+            [FolderSourceCatalog.FileName] = (1, 1, 1),
             ["work-state.sqlite"] = (0, 1, 1),
             ["work-state.before-prune.sqlite"] = (0, 1, 1),
             ["saved_urls.json"] = (1, 1, 1),
@@ -83,7 +84,9 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         {
             string name = Path.GetFileName(path);
             if (!TryLimits(name, out var limits)) continue;
-            int? version = Database(name) ? InspectDatabase(path) : InspectDocument(path);
+            int? version;
+            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name); }
+            catch (SqliteException) when (name.Equals(FolderSourceCatalog.FileName, StringComparison.OrdinalIgnoreCase)) { continue; }
             // A malformed file has no declared format. The existing owner on the
             // working copy still decides whether its backup or recovery is usable.
             if (version is null) continue;
@@ -108,13 +111,17 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase);
 
-    private static int? InspectDocument(string path)
+    private static int? InspectDocument(string path, string name)
     {
         try
         {
             using FileStream stream = RegularProfileFile.OpenRead(path);
-            using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            using JsonDocument contents = Path.GetFileName(path) is "settings.json" or "settings.json.bak" or "saved_urls.json" or "saved_urls.json.bak"
+            string primary = name.EndsWith(".bak", StringComparison.Ordinal) ? name[..^4] : name;
+            bool detectEncoding = primary is "settings.json" or "saved_urls.json";
+            bool readUtf8Bom = primary.ToLowerInvariant() is ("booru-catalog.json" or "private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
+                && HasUtf8Bom(stream);
+            using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
+            using JsonDocument contents = detectEncoding || readUtf8Bom
                 ? JsonDocument.Parse(reader.ReadToEnd()) : JsonDocument.Parse(stream);
             JsonElement root = contents.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
@@ -130,6 +137,14 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             return result;
         }
         catch (JsonException) { return null; }
+    }
+
+    internal static bool HasUtf8Bom(FileStream stream)
+    {
+        Span<byte> prefix = stackalloc byte[3];
+        int count = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+        stream.Position = 0;
+        return prefix[..count].SequenceEqual(System.Text.Encoding.UTF8.Preamble);
     }
 
     private static int InspectDatabase(string path)

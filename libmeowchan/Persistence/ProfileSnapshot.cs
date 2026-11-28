@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using MeowChan.Archive;
 
@@ -75,7 +76,8 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
 
 internal sealed record ProfileSnapshot(int Version, string SourceDirectory, DateTimeOffset CreatedUtc,
     ProfileManifest Profile, string[] Directories, ProfileSnapshotFile[] Files, ProfileExternalMedia? ExternalMedia = null,
-    string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null)
+    string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null, int MediaRelocationVersion = 0,
+    Dictionary<string, string>? SettingsDownloadRoots = null, Dictionary<string, JsonNode?>? SettingsDownloadValues = null)
 {
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
@@ -96,7 +98,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             source.EnsureDirectoryIdentity();
             string root = source.ProfileDirectory;
             var profileTree = Inventory(root, operation);
-            ProfileMediaSelection[] selections = ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token);
+            var (selections, settingsDownloadRoots, settingsDownloadValues) =
+                ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token);
             var mediaTrees = selections.Select(selection => InventoryMedia(selection, operation)).ToArray();
             long bytes = profileTree.Files.Sum(file => file.Length);
             foreach (var tree in mediaTrees) bytes = checked(bytes + tree.Files.Sum(file => file.Length));
@@ -118,7 +121,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             VerifyInventory(root, profileTree.Directories, copied, operation);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, profileTree.Directories,
-                copied, LegacyDownloads: legacyDownloads, ManagedMedia: media);
+                copied, LegacyDownloads: legacyDownloads, ManagedMedia: media, MediaRelocationVersion: 1,
+                SettingsDownloadRoots: settingsDownloadRoots, SettingsDownloadValues: settingsDownloadValues);
         });
     }
 
@@ -194,6 +198,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             || snapshot.ExternalMedia is { } external && !ValidMedia(external)
             || snapshot.Version == UpgradeVersion && (snapshot.ExternalMedia is not null
                 || snapshot.LegacyDownloads is null || !Path.IsPathFullyQualified(snapshot.LegacyDownloads)
+                || snapshot.SettingsDownloadRoots?.Values.Any(root => string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root)) == true
                 || snapshot.ManagedMedia is null || snapshot.ManagedMedia.Any(media => !ValidMedia(media) || media.Directories is null)))
             throw new InvalidDataException("The profile snapshot index is invalid.");
         return snapshot;
