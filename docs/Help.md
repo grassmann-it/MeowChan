@@ -16,9 +16,12 @@ is not the same as [importing your own files](#importing-your-own-files).
 
 [Moving from GChan](#moving-from-gchan) · [Deutsche Anleitung](user-guide/gchan-umstieg.md)
 
-The supplied payload contains **18 plugins**: **13 source-plugin entries**
+Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
+Booru setup and the profile restore procedure.
+
+The supplied payload contains **19 plugins**, including **14 source-plugin entries**
 and **5 image filters**. It includes
-**15 editable example/filter source files**; official plugins are prebuilt,
+**15 editable example/filter source files**. Official plugins are prebuilt,
 with their source code available in the repository, not the application package.
 See the [packaged inventory](plugins/README.md#packaged-inventory) for the split;
 the entry count is not a count of usable or enabled sources. Open **Plugins**
@@ -58,6 +61,61 @@ For testing, `MEOWCHAN_UPDATE_SIMULATE=<version>` makes
 every check answer as if that version were the latest release: nothing is requested
 and nothing is written to `update-state.json`; the next start without the variable
 behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
+
+## First steps in 1.2.0
+
+### Upgrade a 1.1.3 profile
+
+1. Close 1.1.3 and any other application writing to the profile. Keep a separate
+   backup of the profile and its media folders, especially media stored outside
+   the profile. Start 1.2.0 with the existing profile.
+2. On the first upgrade, MeowChan verifies a snapshot of the old profile before
+   opening a separate working copy. For an old folder named `MyProfile`, the
+   snapshot is in `MyProfile.1.2.0/before-upgrade` and the active 1.2.0 profile is
+   in `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
+   `MyProfile`. The snapshot includes the managed media it captures. The working
+   copy and a restored copy use their own copies of that media.
+3. When **Return to MeowChan 1.1.3** opens, it shows the snapshot's date, time
+   and location. Choose **Close** to work in the 1.2.0 copy.
+
+### Set up Booru
+
+1. Open **Booru** from the footer or **More**, or press Ctrl+Shift+B
+   (Command+Shift+B on macOS). On first opening, choose the profile's content
+   ceiling and click **Save content rules**. **General and sensitive (g/s)** is
+   preselected. The ceiling applies across Booru sources, including to watcher
+   downloads and to the display of saved Booru media in Media and the gallery.
+   Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
+2. Select **e926**, enter a tag and choose **Search**. Danbooru and e926 are
+   enabled by default. To use **e621**, open **Plugins → Sources**, select e621
+   and choose **Turn this site on**. Then select e621 in Booru. The packaged
+   Booru sources use anonymous requests.
+
+The blacklist hides matching results and shows a count. Watchers skip filtered
+posts, and changing the rules preserves originals already on disk. As you type
+a tag, **From your catalog** suggests tags from locally known posts for the
+selected source and instance. To reuse a completed tag search, open **Search
+in another source** on its tab. MeowChan opens a new tab for that source and
+lists any source-specific terms it removed.
+
+From a saved file's media menu, **Search by MD5** can look for its checksum on
+an active source that supports MD5. In Media, the Danbooru batch lookup requires
+permission to send local file checksums. A media tile's **All occurrences…**
+action lists the source, instance and post for each Booru occurrence. When
+byte-identical local originals share a tile, they keep separate occurrences.
+The dialog can show source tags for a verified matching Booru original, subject
+to the current content rules.
+
+### Return to 1.1.3
+
+1. Open **Profile → Return to MeowChan 1.1.3…** in the app menu if the dialog
+   is closed. Choose **Restore a copy…** and select a parent folder outside the
+   old profile, the 1.2.0 folder and the managed media folders. MeowChan creates
+   a fresh folder and shows its path. The restored profile reflects the
+   snapshot time shown in the dialog.
+2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
+   replacing the placeholder with the displayed path. Your later 1.2.0 changes
+   stay in the separate `MyProfile.1.2.0/profile` working copy.
 
 ## From a package to an offline picture
 
@@ -386,6 +444,9 @@ persist independently of Save URLs on exit.
 
 ### Danbooru search and watchers
 
+This section covers the Danbooru workflow. See [Set up Booru](#set-up-booru)
+for 1.2.0 content rules and the other packaged sources.
+
 Danbooru is a public, read-only post-search source, not a board source. Open
 the **Booru** main page from the footer or **More**, with Ctrl+Shift+B (Command+Shift+B on macOS) or its digit, or use **Danbooru
 search and watchers…** in the ⋯ app menu to reach the same page. Its plugin must be enabled
@@ -451,6 +512,8 @@ Choose **Tag search**, enter up to two tags and one optional `rating:` term, and
 press **Search**. Positive and negative (`-tag`) occurrences both count toward the
 two-tag limit. MeowChan normalizes separators to spaces but adds no hidden terms
 or automatic `g,s` filter. A new search defaults to 5 pages of 20 posts. The Booru search page limit in Settings accepts 1 to 1000.
+In 1.2.0 the profile's content rules still govern which posts are shown and can
+be downloaded.
 Use the arrows or enter a page number below the results. A plus means the total is still unknown. In Gallery, the
 pager's tooltip and accessible status name the query for the current results.
 The search field's tooltip explains the query syntax and how originals are queued.
@@ -617,10 +680,10 @@ remain available after restart. A new search or watcher check needs a connection
 a failed remote request does not erase the local library. Source tags stay separate
 from your own tags and provider ratings from your local 1–5 rating.
 
-This release line has no provider login, uploads, remote voting/tag edits,
-unbounded history download, pools or HTML-scraping fallback. Only Danbooru is in
-this post-search workflow. See the [Danbooru guide (German)](user-guide/danbooru.md)
-for the same lifecycle in German.
+Danbooru searches and watchers use the public, read-only API with bounded
+search and watcher checks. This workflow does not support provider login,
+uploads, remote voting or tag edits, pools, or HTML scraping. See the
+[Danbooru guide (German)](user-guide/danbooru.md) for the same lifecycle in German.
 
 ### Sources and plugins
 

@@ -1,11 +1,76 @@
-# Danbooru-Suche und Suchbeobachtungen (MeowChan 1.1.1)
+# Booru in MeowChan und Danbooru-Suche in 1.1.1
+
+## Erste Schritte in MeowChan 1.2.0
+
+### Bestehendes Profil übernehmen
+
+1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
+   Sichere das Profil und seine Medienordner separat, insbesondere Medien
+   außerhalb des Profilordners. Starte 1.2.0 mit dem bisherigen Profil.
+2. Beim ersten Upgrade prüft MeowChan eine Sicherung des alten Profils, bevor
+   es eine getrennte Arbeitskopie öffnet. Heißt dein bisheriger Profilordner
+   `MeinProfil`, liegt die Sicherung unter `MeinProfil.1.2.0/before-upgrade`
+   und die aktive 1.2.0-Kopie unter `MeinProfil.1.2.0/profile`. Der Ordner
+   `MeinProfil.1.2.0` liegt neben `MeinProfil`. Die Arbeitskopie und ein
+   wiederhergestelltes Profil erhalten jeweils eigene Kopien der in der Sicherung
+   erfassten verwalteten Medien.
+3. Der Dialog **Zu MeowChan 1.1.3 zurückkehren** zeigt Datum, Uhrzeit und Pfad
+   der Sicherung. Wähle **Schließen**, um in der 1.2.0-Arbeitskopie weiterzuarbeiten.
+
+### Booru einrichten
+
+1. Öffne **Booru** in der Fußleiste, unter **Mehr** oder mit Strg+Umschalt+B
+   (⌘⇧B auf macOS). Wähle beim ersten Öffnen die Inhaltsobergrenze für dein
+   Profil und klicke auf **Inhaltsregeln speichern**. **Allgemein und sensibel
+   (g/s)** ist vorausgewählt. Die Obergrenze gilt für alle Booru-Quellen, auch
+   für Downloads aus Suchbeobachtungen und für die Anzeige gespeicherter
+   Booru-Medien unter Medien und in der Galerie. Unter **Inhaltsregeln** kannst
+   du die Obergrenze und die Tag-Blacklist ändern.
+2. Wähle **e926**, gib einen Tag ein und klicke auf **Suchen**. Danbooru und
+   e926 sind standardmäßig aktiv. Wenn du **e621** verwenden möchtest, wähle
+   unter **Plugins → Quellen** e621 und klicke auf **Diese Website einschalten**.
+   Wähle anschließend e621 in Booru. Die mitgelieferten Booru-Quellen arbeiten
+   mit anonymen Anfragen.
+
+Die Blacklist blendet passende Treffer aus und zeigt ihre Anzahl.
+Suchbeobachtungen überspringen gefilterte Treffer. Bereits gespeicherte
+Originale bleiben bei Regeländerungen erhalten. Beim Tippen eines Tags zeigt
+**Aus deinem Katalog** Vorschläge aus lokal bekannten Posts der ausgewählten
+Quelle und Instanz. Mit **In anderer Quelle suchen** kannst du eine ausgeführte
+Tag-Suche in einem neuen Tab für diese Quelle wiederverwenden. MeowChan zeigt
+an, welche quellenspezifischen Suchbegriffe dabei entfernt wurden.
+
+Im Medienmenü einer gespeicherten Datei kannst du **Per MD5 suchen**, wenn
+eine aktive Quelle den Prüfsummenabgleich unterstützt. Der Danbooru-Stapelabgleich
+unter Medien benötigt die Freigabe, lokale Prüfsummen zu senden. Im Menü einer
+Medienkachel zeigt **Alle Fundstellen…** für Booru-Fundstellen Quelle, Instanz
+und Post-ID. Bytegleiche lokale Originale können eine Kachel teilen und behalten
+ihre einzelnen Fundstellen. Der Dialog kann Quelltags eines überprüften,
+passenden Booru-Originals gemäß den aktuellen Inhaltsregeln anzeigen.
+
+### Zu 1.1.3 zurückkehren
+
+1. Falls der Dialog geschlossen ist, öffne im Appmenü **Profil → Zu MeowChan
+   1.1.3 zurückkehren…**. Wähle **Kopie wiederherstellen…** und einen
+   übergeordneten Ordner außerhalb des alten Profils, des 1.2.0-Ordners und
+   der verwalteten Medienordner. MeowChan legt einen frischen Ordner an und
+   zeigt dir dessen Pfad. Das wiederhergestellte Profil entspricht dem im
+   Dialog angezeigten Sicherungszeitpunkt.
+2. Beende 1.2.0. Starte die Programmdatei von 1.1.3 mit
+   `--profile "<wiederhergestellter-ordner>"` und setze den angezeigten Pfad ein.
+   Spätere Änderungen aus 1.2.0 bleiben in der getrennten Arbeitskopie unter
+   `MeinProfil.1.2.0/profile`.
+
+## Danbooru in der 1.1-Linie
+
+Die folgenden Abschnitte beschreiben die Danbooru-Funktionen in 1.1.
 
 MeowChan behandelt Danbooru in der 1.1-Linie als **öffentliche,
 schreibgeschützte Quelle**. Die Oberfläche zeigt Treffer und Provider-Metadaten;
 ein Original kommt erst durch **Original laden** oder einen anderen ausdrücklichen
 Downloadauftrag in die normale MeowChan-Downloadwarteschlange. Das Markieren eines
-Treffers allein startet keinen Download. Es gibt keine Provider-Anmeldung und keine
-Provider-Credentials in MeowChan. Für Änderungen an Tabs, gespeicherten Suchen und
+Treffers allein startet keinen Download. Die Danbooru-Suche in dieser Version
+läuft ohne Provider-Konto. Für Änderungen an Tabs, gespeicherten Suchen und
 Galerie siehe die [deutschen Release Notes für 1.1.1](../releases/v1.1.1.md#deutsch).
 
 Das mitgelieferte Danbooru-Plugin ist standardmäßig aktiv. Öffne **Booru** in der
