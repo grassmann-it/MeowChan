@@ -233,7 +233,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             Grid host = (Grid)sidebar.Parent!;
             Border content = page.FindControl<Border>("ArchiveReaderContent")!;
             StackPanel selection = page.FindControl<StackPanel>("ArchiveMediaSelectionStrip")!;
-            Assert.Equal(Grid.GetColumn(content), Grid.GetColumn(selection));
+            Assert.True(content.IsVisualAncestorOf(selection));
             ToggleButton toggle = page.FindControl<ToggleButton>("ReaderMediaSidebarToggle")!;
             Assert.Equal(right ? "panel-right" : "panel-left", IconButtons.KeyOf(toggle));
             Assert.Equal(right ? 2 : 0, Grid.GetColumn(sidebar));

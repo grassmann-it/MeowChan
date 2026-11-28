@@ -127,12 +127,12 @@ public partial class ArchivePage
     }
     // The overlay floats at the bottom left of the column that shows the reader (side by side)
     // or the stacked list, above that column's docked footer (result pager, media
-    // or reference footer), so it never covers a control the user needs to reach.
+    // reference or selection footer), so it never covers a control the user needs to reach.
     private void PlaceStatusOverlay()
     {
         Grid split = ArchiveSplit;
         double bottom = 8;
-        Control[] footers = { ArchiveResultsBar, ArchiveMediaFooter, ArchiveReferencesNavigation };
+        Control[] footers = { ArchiveResultsBar, ArchiveMediaFooter, ArchiveReferencesNavigation, ArchiveMediaSelectionStrip };
         foreach (Control footer in footers)
         {
             if (!footer.IsEffectivelyVisible || footer.Bounds.Height <= 0 || footer.TranslatePoint(default, split) is not Point top) continue;

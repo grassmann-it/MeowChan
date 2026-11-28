@@ -340,7 +340,6 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="ReaderHeaderRows" Spacing="{StaticResource Workspace.Space.4}">
                     <!-- Tom's rule (14.11. evening): the ways back of the reader stand at the far left of its header row, before the title and
@@ -433,442 +432,444 @@
                     </WrapPanel>
                 </StackPanel>
                 <Border x:Name="ArchiveReaderContent" Grid.Row="1" Classes="workspace-section-flush">
-                    <Grid x:Name="ReaderContentSurface">
-                        <TextBlock x:Name="ArchiveSelectHint" Tag="archive.select" Classes="muted localized" TextWrapping="Wrap" Margin="16" />
-                        <TabControl x:Name="ArchiveContentTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
-                            <TabItem x:Name="ArchivePostsTab" AutomationProperties.AutomationId="ArchivePostsTab" wv:WorkViewElement.Id="reader.tabs.posts" Header="Posts">
-                                <Grid RowDefinitions="Auto,*">
-                                    <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
-                                            Background="{DynamicResource Workspace.Card}"
-                                            CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="8,4">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                            <Button x:Name="ReaderShowNewPosts" wv:WorkViewElement.Id="reader.status.show-new-posts"
-                                                    Classes="subtle" IsVisible="False" VerticalAlignment="Center" Click="OnShowReaderUpdates" />
-                                            <TextBlock x:Name="ReaderNewPostsNotice" wv:WorkViewElement.Id="reader.status.new-posts"
-                                                       Grid.Column="1" IsVisible="False" TextWrapping="Wrap" VerticalAlignment="Center"
-                                                       AutomationProperties.LiveSetting="Polite" />
-                                        </Grid>
-                                    </Border>
-                                    <Grid Grid.Row="1" Margin="0,0,0,8">
-                                        <!-- Reader post cards (study 2026-11-13, variant A): each post is a card with a
-                                             1-px edge (>= 3:1 against the page) on the darker page tone. The active post is an
-                                             AccentSurface card with the accent edge; keyboard focus adds a heavier edge and the
-                                             shared focus adorner. Semi's hover/pressed tints are suppressed on cards. -->
-                                        <desktop:ReaderPostList x:Name="ArchivePosts" AutomationProperties.AutomationId="ArchivePosts" Focusable="True" IsTabStop="False" Classes="reader-fit-width" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                 ScrollViewer.BringIntoViewOnFocusChange="False"
-                                                 Background="{DynamicResource Workspace.Background}" Padding="0,4"
-                                                 ContainerPrepared="OnReaderPostContainerPrepared">
-                                            <ListBox.Styles>
-                                                <Style Selector="ListBoxItem">
-                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
-                                                    <Setter Property="BorderThickness" Value="1" />
-                                                    <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
-                                                    <Setter Property="Margin" Value="8,4" />
-                                                    <Setter Property="Padding" Value="2,0" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
-                                                    <Setter Property="BorderThickness" Value="1" />
-                                                    <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:pressed /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
-                                                </Style>
-                                                <!-- Opening post: no card, directly on the page (classic imageboard order: OP, then
-                                                     reply cards). The transparent 1-px edge keeps its geometry; selected, it becomes
-                                                     the active card like every post (the styles below win). -->
-                                                <Style Selector="ListBoxItem.reader-op">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="BorderBrush" Value="Transparent" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem.reader-op /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="BorderBrush" Value="Transparent" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem.reader-op:pointerover /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem.reader-op:pressed /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                </Style>
-                                                <!-- Post width "fit to content" (default): a card is as wide as its header, text and media need, left-aligned and
-                                                     capped at the reading width (ReaderNavigationLayout.CardMaxWidth); "full width" omits this class on the list. -->
-                                                <Style Selector="ListBox.reader-fit-width ListBoxItem">
-                                                    <Setter Property="HorizontalAlignment" Value="Left" />
-                                                    <Setter Property="MaxWidth" Value="1120" />
-                                                </Style>
-                                                <!-- Post width "centred column": cards stretch to the same cap, so the column sits in the middle. -->
-                                                <Style Selector="ListBox.reader-column-width ListBoxItem">
-                                                    <Setter Property="MaxWidth" Value="1120" />
-                                                </Style>
-                                                <!-- The selected (focused) card: its media can be drawn larger (R6, ReaderPostLayout.Focused is inherited by
-                                                     everything in the card), on the active surface with the accent edge. -->
-                                                <Style Selector="ListBoxItem:selected">
-                                                    <Setter Property="desktop:ReaderPostLayout.Focused" Value="True" />
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-                                                    <Setter Property="BorderThickness" Value="3,1,1,1" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-                                                    <Setter Property="BorderThickness" Value="3,1,1,1" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:selected:pressed /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem:focus-visible /template/ ContentPresenter">
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-                                                    <Setter Property="BorderThickness" Value="3,2,2,2" />
-                                                </Style>
-                                                <Style Selector="Button.reader-post-number">
-                                                    <Setter Property="HorizontalAlignment" Value="Left" />
-                                                    <Setter Property="BorderThickness" Value="0" />
-                                                    <Setter Property="Padding" Value="4,2" />
-                                                    <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ControlCompact}" />
-                                                    <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
-                                                </Style>
-                                                <Style Selector="ItemsControl.reader-quote-keys:not(:focus-within):not(.reader-quotes-visible)">
-                                                    <Setter Property="MaxHeight" Value="0" />
-                                                    <Setter Property="ClipToBounds" Value="True" />
-                                                </Style>
-                                                <!-- Reference buttons (keyboard quote row, expanded backlinks) read as links, not raised buttons. -->
-                                                <Style Selector="Button.reader-reply-toggle">
-                                                    <Setter Property="Padding" Value="4,0" />
-                                                    <Setter Property="MinHeight" Value="0" />
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="BorderThickness" Value="0" />
-                                                </Style>
-                                                <Style Selector="Button.reader-quote">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="BorderThickness" Value="0" />
-                                                    <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
-                                                    <Setter Property="Padding" Value="4,2" />
-                                                    <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ControlCompact}" />
-                                                </Style>
-                                                <!-- Reader view: a placeholder for a post the view hides shows no card, only its edge; a post a
-                                                     filter highlights gets a warning edge. Selection and keyboard focus keep their own edges. -->
-                                                <Style Selector="ListBoxItem.reader-stub:not(:selected)">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem.reader-stub:not(:selected) /template/ ContentPresenter">
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                </Style>
-                                                <Style Selector="ListBoxItem.reader-highlight:not(:selected):not(:focus-visible) /template/ ContentPresenter">
-                                                    <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
-                                                    <Setter Property="BorderThickness" Value="3,1,1,1" />
-                                                </Style>
-                                            </ListBox.Styles>
-                                            <ListBox.ItemTemplate>
-                                                <DataTemplate x:DataType="desktop:ArchivePostRow">
-                                                    <Panel>
-                                                    <!-- Reading mark: its own row between two cards, never inside one. The marked post's container reserves the
-                                                         gap as extra top margin (8 dip of air each side); the host arranges the line into it across the full list width. -->
-                                                    <desktop:ReaderUnreadLineHost HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="{Binding HasUnreadLine}"
-                                                                                  AutomationProperties.Name="{Binding UnreadLabel}">
-                                                        <Grid ColumnDefinitions="14,Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                                            <Rectangle Height="2" Fill="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
-                                                            <TextBlock Grid.Column="1" Text="{Binding UnreadLabel}" Classes="workspace-meta" FontWeight="SemiBold" Foreground="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
-                                                            <Rectangle Grid.Column="2" Height="2" Fill="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
-                                                        </Grid>
-                                                    </desktop:ReaderUnreadLineHost>
-                                                    <StackPanel Margin="8,8,8,12" Spacing="{StaticResource Workspace.Space.8}" AutomationProperties.HelpText="{Binding DepthLabel}">
-                                                        <!-- Placeholder of a post the view hides: number, reason and Show instead of the post. -->
-                                                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" IsVisible="{Binding IsStub}">
-                                                            <TextBlock Text="{Binding StubText}" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                            <Button Classes="reader-quote reader-view-show" Content="{Binding ShowStubLabel}" AutomationProperties.Name="{Binding ShowStubLabel}"
-                                                                    Click="OnReaderStubShowClick" VerticalAlignment="Center" />
-                                                        </WrapPanel>
-                                                        <!-- One header line: Subject · Name · Date · No.; the number copies ">>No.".
-                                                             The reply counter at the right opens the nested reply cards below the text. -->
-                                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
-                                                            <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding Subject}" IsVisible="{Binding HasSubject}" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{Binding Author}" IsVisible="{Binding HasAuthor}" Classes="workspace-meta" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{Binding Posted}" IsVisible="{Binding HasPosted}" ToolTip.Tip="{Binding PostedFull}" Classes="workspace-meta" VerticalAlignment="Center" />
-                                                                <Button Classes="link reader-post-number" Content="{Binding NumberLabel}" ToolTip.Tip="{Binding CopyNumberLabel}"
-                                                                        AutomationProperties.Name="{Binding CopyNumberLabel}" Click="OnCopyPostNumberClick" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{Binding RemovedLabel}" IsVisible="{Binding IsDeleted}" Classes="workspace-meta" VerticalAlignment="Center" />
-                                                            </WrapPanel>
-                                                            <Button Grid.Column="1" Classes="link reader-reply-toggle" IsVisible="{Binding HasReplyToggle}"
-                                                                    ToolTip.Tip="{Binding ReplyToggleLabel}" AutomationProperties.Name="{Binding ReplyToggleLabel}"
-                                                                    Click="OnReplyToggleClick" VerticalAlignment="Center">
-                                                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
-                                                                    <TextBlock Text="{Binding BacklinkCountLabel}" Classes="workspace-meta" VerticalAlignment="Center" />
-                                                                    <Path Classes="reader-reply-chevron" Data="M 0,0 L 3.5,3.5 L 7,0" Stroke="{DynamicResource Workspace.Muted}" StrokeThickness="1.5"
-                                                                          IsVisible="{Binding !RepliesExpanded}" VerticalAlignment="Center" />
-                                                                    <Path Classes="reader-reply-chevron" Data="M 0,3.5 L 3.5,0 L 7,3.5" Stroke="{DynamicResource Workspace.Muted}" StrokeThickness="1.5"
-                                                                          IsVisible="{Binding RepliesExpanded}" VerticalAlignment="Center" />
-                                                                </StackPanel>
-                                                            </Button>
-                                                        </Grid>
-                                                        <!-- An explicit jump or Show revealed a post this view hides; it can be hidden again. -->
-                                                        <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" IsVisible="{Binding IsRevealed}">
-                                                            <TextBlock Text="{Binding RevealedLabel}" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                            <Button Classes="reader-quote reader-view-hide-again" Content="{Binding HideAgainLabel}" AutomationProperties.Name="{Binding HideAgainLabel}"
-                                                                    Click="OnReaderHideAgainClick" VerticalAlignment="Center" />
-                                                        </WrapPanel>
-                                                        <desktop:ReaderPostLayout IsVisible="{Binding !IsStub}" MediaWidth="{Binding MediaWidth}">
-                                                            <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding ShowsMedia}" HorizontalAlignment="Left">
-                                                                <!-- R11: one file per line, except in a post laid out as a grid (two columns); the panel reads that from the post. -->
-                                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><desktop:ReaderMediaPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                                <ItemsControl.ItemTemplate>
-                                                                    <DataTemplate x:DataType="desktop:ArchiveAttachmentRow">
-                                                                        <desktop:ArchiveAttachmentView Margin="0,2,0,8" />
-                                                                    </DataTemplate>
-                                                                </ItemsControl.ItemTemplate>
-                                                            </ItemsControl>
-                                                            <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                                                <!-- "Hide media": the slot gives way to one short line; the hidden thumbnails never load. -->
-                                                                <TextBlock Text="{Binding MediaHiddenLabel}" IsVisible="{Binding HasMediaHiddenLine}" Classes="workspace-meta" />
-                                                                <StackPanel>
-                                                                    <!-- The Semi text theme sets FontSize locally; explicitly honor the reader preference.
-                                                                         Greentext and >>No. are runs over the plain text; a click on >>No. opens it like the buttons. -->
-                                                                    <desktop:ReaderBodyTextBlock x:Name="PostBody" Classes="reader-body" Document="{Binding BodyDocument}" SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}" Expanded="{Binding Expanded, Mode=TwoWay}" IsTextOnly="{Binding IsTextOnly}" FontSize="{Binding $parent[ListBox].FontSize}"
-                                                                                                 TextWrapping="Wrap" QuoteInvoked="OnInlineQuoteInvoked" LinkInvoked="OnInlineLinkInvoked" QuoteHover="OnInlineQuoteHover" />
-                                                                    <!-- A body over 24 lines shows 18 and a fade; this button unfolds it (and folds it again). -->
-                                                                    <Button Classes="reader-quote reader-fold" IsVisible="{Binding #PostBody.IsFoldable}" Content="{Binding #PostBody.FoldLabel}"
-                                                                            Click="OnFoldToggleClick" HorizontalAlignment="Left" />
-                                                                    <!-- Keyboard/screen-reader path for the inline references (inline runs are not focusable):
-                                                                         after the text in tab and reading order, zero height until it holds keyboard focus. -->
-                                                                    <ItemsControl ItemsSource="{Binding Quotes}" Classes="reader-quote-keys" Classes.reader-quotes-visible="{Binding HasUnplacedQuotes}"
-                                                                                  AutomationProperties.Name="{Binding QuotesLabel}">
-                                                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                                        <ItemsControl.ItemTemplate>
-                                                                            <DataTemplate x:DataType="desktop:ArchiveQuoteRow">
-                                                                                <Button Classes="reader-quote" Content="{Binding Label}" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}" commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited" Margin="0,2,8,2" HorizontalAlignment="Left" />
-                                                                            </DataTemplate>
-                                                                        </ItemsControl.ItemTemplate>
-                                                                    </ItemsControl>
-                                                                </StackPanel>
-                                                                <!-- I2: replies as nested cards, one level deep: a left rail, the header and the first lines of each reply.
-                                                                     The header counter above opens and closes them; "Show more replies" adds the next five. -->
-                                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReaderReplyCards}"
-                                                                                IsVisible="{Binding RepliesExpanded}" Margin="12,2,0,2" HorizontalContentAlignment="Stretch">
-                                                                    <ContentControl.Styles>
-                                                                        <Style Selector="Button.reader-reply-card">
-                                                                            <Setter Property="AutomationProperties.AutomationId" Value="ReaderReplyCard" />
-                                                                        </Style>
-                                                                        <Style Selector="Button.reader-more-replies">
-                                                                            <Setter Property="AutomationProperties.AutomationId" Value="ReaderMoreReplies" />
-                                                                        </Style>
-                                                                    </ContentControl.Styles>
-                                                                </ContentControl>
-                                                                <TextBlock Text="{Binding RepliesError}" IsVisible="{Binding HasRepliesError}" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.Error}" />
-                                                            </StackPanel>
-                                                        </desktop:ReaderPostLayout>
-                                                    </StackPanel>
-                                                    </Panel>
-                                                </DataTemplate>
-                                            </ListBox.ItemTemplate>
-                                        </desktop:ReaderPostList>
-                                        <TextBlock x:Name="ArchiveNoPosts" Tag="archive.noPosts" Classes="muted localized" TextWrapping="Wrap" Margin="16" />
-                                        <!-- One accent wash for the post a jump lands on (fades out once in 400 ms; never per post). -->
-                                        <Border x:Name="ReaderJumpFlash" IsVisible="False" IsHitTestVisible="False" Opacity="0" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                CornerRadius="{StaticResource Workspace.Radius.Control}" Background="{DynamicResource Workspace.Accent}" />
-                                        <!-- P3: the quoted post is outlined while its reference is hovered or focused (one overlay, no animation, never per post). -->
-                                        <Border x:Name="ReaderQuoteHighlight" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
-                                                CornerRadius="{StaticResource Workspace.Radius.Control}" BorderThickness="2" BorderBrush="{DynamicResource Workspace.Accent}" />
-                                        <!-- An external link opens only after this confirmation: the full address, its host in ASCII form and highlighted. -->
-                                        <Border x:Name="ReaderLinkDialog" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" ZIndex="5">
-                                            <Border Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1"
-                                                    CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <StackPanel Spacing="{StaticResource Workspace.Space.12}">
-                                                    <!-- MD4 overlay header: the question, then the cross (cancel) at the right edge like a dialog (HeaderBar end slot, OverlayFrame). -->
-                                                    <controls:HeaderBar x:Name="ReaderLinkHeader">
-                                                        <TextBlock x:Name="ReaderLinkTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                        <Button x:Name="ReaderLinkClose" controls:HeaderBar.IsEnd="True" Click="OnReaderLinkCancel" />
-                                                    </controls:HeaderBar>
-                                                    <SelectableTextBlock x:Name="ReaderLinkUrl" TextWrapping="Wrap" />
-                                                    <TextBlock x:Name="ReaderLinkHint" Classes="workspace-meta" TextWrapping="Wrap" />
-                                                    <CheckBox x:Name="ReaderLinkRemember" />
-                                                    <WrapPanel HorizontalAlignment="Right" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-                                                        <Button x:Name="ReaderLinkCancel" Click="OnReaderLinkCancel" />
-                                                        <Button x:Name="ReaderLinkOpen" Classes="primary" Click="OnReaderLinkOpen" />
-                                                    </WrapPanel>
-                                                </StackPanel>
-                                            </Border>
+                    <Grid RowDefinitions="*,Auto">
+                        <Grid x:Name="ReaderContentSurface">
+                            <TextBlock x:Name="ArchiveSelectHint" Tag="archive.select" Classes="muted localized" TextWrapping="Wrap" Margin="16" />
+                            <TabControl x:Name="ArchiveContentTabs" AutomationProperties.AutomationId="ArchiveContentTabs" IsVisible="False">
+                                <TabItem x:Name="ArchivePostsTab" AutomationProperties.AutomationId="ArchivePostsTab" wv:WorkViewElement.Id="reader.tabs.posts" Header="Posts">
+                                    <Grid RowDefinitions="Auto,*">
+                                        <Border x:Name="ReaderNewPostsBar" IsVisible="False" Margin="8,4"
+                                                Background="{DynamicResource Workspace.Card}"
+                                                CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="8,4">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                                <Button x:Name="ReaderShowNewPosts" wv:WorkViewElement.Id="reader.status.show-new-posts"
+                                                        Classes="subtle" IsVisible="False" VerticalAlignment="Center" Click="OnShowReaderUpdates" />
+                                                <TextBlock x:Name="ReaderNewPostsNotice" wv:WorkViewElement.Id="reader.status.new-posts"
+                                                           Grid.Column="1" IsVisible="False" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                           AutomationProperties.LiveSetting="Polite" />
+                                            </Grid>
                                         </Border>
+                                        <Grid Grid.Row="1" Margin="0,0,0,8">
+                                            <!-- Reader post cards (study 2026-11-13, variant A): each post is a card with a
+                                                 1-px edge (>= 3:1 against the page) on the darker page tone. The active post is an
+                                                 AccentSurface card with the accent edge; keyboard focus adds a heavier edge and the
+                                                 shared focus adorner. Semi's hover/pressed tints are suppressed on cards. -->
+                                            <desktop:ReaderPostList x:Name="ArchivePosts" AutomationProperties.AutomationId="ArchivePosts" Focusable="True" IsTabStop="False" Classes="reader-fit-width" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                     ScrollViewer.BringIntoViewOnFocusChange="False"
+                                                     Background="{DynamicResource Workspace.Background}" Padding="0,4"
+                                                     ContainerPrepared="OnReaderPostContainerPrepared">
+                                                <ListBox.Styles>
+                                                    <Style Selector="ListBoxItem">
+                                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
+                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+                                                        <Setter Property="Margin" Value="8,4" />
+                                                        <Setter Property="Padding" Value="2,0" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.CardEdge}" />
+                                                        <Setter Property="BorderThickness" Value="1" />
+                                                        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:pressed /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.Card}" />
+                                                    </Style>
+                                                    <!-- Opening post: no card, directly on the page (classic imageboard order: OP, then
+                                                         reply cards). The transparent 1-px edge keeps its geometry; selected, it becomes
+                                                         the active card like every post (the styles below win). -->
+                                                    <Style Selector="ListBoxItem.reader-op">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem.reader-op /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem.reader-op:pointerover /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem.reader-op:pressed /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                    </Style>
+                                                    <!-- Post width "fit to content" (default): a card is as wide as its header, text and media need, left-aligned and
+                                                         capped at the reading width (ReaderNavigationLayout.CardMaxWidth); "full width" omits this class on the list. -->
+                                                    <Style Selector="ListBox.reader-fit-width ListBoxItem">
+                                                        <Setter Property="HorizontalAlignment" Value="Left" />
+                                                        <Setter Property="MaxWidth" Value="1120" />
+                                                    </Style>
+                                                    <!-- Post width "centred column": cards stretch to the same cap, so the column sits in the middle. -->
+                                                    <Style Selector="ListBox.reader-column-width ListBoxItem">
+                                                        <Setter Property="MaxWidth" Value="1120" />
+                                                    </Style>
+                                                    <!-- The selected (focused) card: its media can be drawn larger (R6, ReaderPostLayout.Focused is inherited by
+                                                         everything in the card), on the active surface with the accent edge. -->
+                                                    <Style Selector="ListBoxItem:selected">
+                                                        <Setter Property="desktop:ReaderPostLayout.Focused" Value="True" />
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:selected:pressed /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:selected:focus /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem:focus-visible /template/ ContentPresenter">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+                                                        <Setter Property="BorderThickness" Value="3,2,2,2" />
+                                                    </Style>
+                                                    <Style Selector="Button.reader-post-number">
+                                                        <Setter Property="HorizontalAlignment" Value="Left" />
+                                                        <Setter Property="BorderThickness" Value="0" />
+                                                        <Setter Property="Padding" Value="4,2" />
+                                                        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ControlCompact}" />
+                                                        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+                                                    </Style>
+                                                    <Style Selector="ItemsControl.reader-quote-keys:not(:focus-within):not(.reader-quotes-visible)">
+                                                        <Setter Property="MaxHeight" Value="0" />
+                                                        <Setter Property="ClipToBounds" Value="True" />
+                                                    </Style>
+                                                    <!-- Reference buttons (keyboard quote row, expanded backlinks) read as links, not raised buttons. -->
+                                                    <Style Selector="Button.reader-reply-toggle">
+                                                        <Setter Property="Padding" Value="4,0" />
+                                                        <Setter Property="MinHeight" Value="0" />
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="BorderThickness" Value="0" />
+                                                    </Style>
+                                                    <Style Selector="Button.reader-quote">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                        <Setter Property="BorderThickness" Value="0" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+                                                        <Setter Property="Padding" Value="4,2" />
+                                                        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.ControlCompact}" />
+                                                    </Style>
+                                                    <!-- Reader view: a placeholder for a post the view hides shows no card, only its edge; a post a
+                                                         filter highlights gets a warning edge. Selection and keyboard focus keep their own edges. -->
+                                                    <Style Selector="ListBoxItem.reader-stub:not(:selected)">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem.reader-stub:not(:selected) /template/ ContentPresenter">
+                                                        <Setter Property="Background" Value="Transparent" />
+                                                    </Style>
+                                                    <Style Selector="ListBoxItem.reader-highlight:not(:selected):not(:focus-visible) /template/ ContentPresenter">
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" />
+                                                        <Setter Property="BorderThickness" Value="3,1,1,1" />
+                                                    </Style>
+                                                </ListBox.Styles>
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate x:DataType="desktop:ArchivePostRow">
+                                                        <Panel>
+                                                        <!-- Reading mark: its own row between two cards, never inside one. The marked post's container reserves the
+                                                             gap as extra top margin (8 dip of air each side); the host arranges the line into it across the full list width. -->
+                                                        <desktop:ReaderUnreadLineHost HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="False" IsVisible="{Binding HasUnreadLine}"
+                                                                                      AutomationProperties.Name="{Binding UnreadLabel}">
+                                                            <Grid ColumnDefinitions="14,Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                                                <Rectangle Height="2" Fill="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
+                                                                <TextBlock Grid.Column="1" Text="{Binding UnreadLabel}" Classes="workspace-meta" FontWeight="SemiBold" Foreground="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
+                                                                <Rectangle Grid.Column="2" Height="2" Fill="{DynamicResource Workspace.Accent}" VerticalAlignment="Center" />
+                                                            </Grid>
+                                                        </desktop:ReaderUnreadLineHost>
+                                                        <StackPanel Margin="8,8,8,12" Spacing="{StaticResource Workspace.Space.8}" AutomationProperties.HelpText="{Binding DepthLabel}">
+                                                            <!-- Placeholder of a post the view hides: number, reason and Show instead of the post. -->
+                                                            <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" IsVisible="{Binding IsStub}">
+                                                                <TextBlock Text="{Binding StubText}" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                <Button Classes="reader-quote reader-view-show" Content="{Binding ShowStubLabel}" AutomationProperties.Name="{Binding ShowStubLabel}"
+                                                                        Click="OnReaderStubShowClick" VerticalAlignment="Center" />
+                                                            </WrapPanel>
+                                                            <!-- One header line: Subject · Name · Date · No.; the number copies ">>No.".
+                                                                 The reply counter at the right opens the nested reply cards below the text. -->
+                                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
+                                                                <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Subject}" IsVisible="{Binding HasSubject}" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding Author}" IsVisible="{Binding HasAuthor}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding Posted}" IsVisible="{Binding HasPosted}" ToolTip.Tip="{Binding PostedFull}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                    <Button Classes="link reader-post-number" Content="{Binding NumberLabel}" ToolTip.Tip="{Binding CopyNumberLabel}"
+                                                                            AutomationProperties.Name="{Binding CopyNumberLabel}" Click="OnCopyPostNumberClick" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding RemovedLabel}" IsVisible="{Binding IsDeleted}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                </WrapPanel>
+                                                                <Button Grid.Column="1" Classes="link reader-reply-toggle" IsVisible="{Binding HasReplyToggle}"
+                                                                        ToolTip.Tip="{Binding ReplyToggleLabel}" AutomationProperties.Name="{Binding ReplyToggleLabel}"
+                                                                        Click="OnReplyToggleClick" VerticalAlignment="Center">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                                                        <TextBlock Text="{Binding BacklinkCountLabel}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                        <Path Classes="reader-reply-chevron" Data="M 0,0 L 3.5,3.5 L 7,0" Stroke="{DynamicResource Workspace.Muted}" StrokeThickness="1.5"
+                                                                              IsVisible="{Binding !RepliesExpanded}" VerticalAlignment="Center" />
+                                                                        <Path Classes="reader-reply-chevron" Data="M 0,3.5 L 3.5,0 L 7,3.5" Stroke="{DynamicResource Workspace.Muted}" StrokeThickness="1.5"
+                                                                              IsVisible="{Binding RepliesExpanded}" VerticalAlignment="Center" />
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </Grid>
+                                                            <!-- An explicit jump or Show revealed a post this view hides; it can be hidden again. -->
+                                                            <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" IsVisible="{Binding IsRevealed}">
+                                                                <TextBlock Text="{Binding RevealedLabel}" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                <Button Classes="reader-quote reader-view-hide-again" Content="{Binding HideAgainLabel}" AutomationProperties.Name="{Binding HideAgainLabel}"
+                                                                        Click="OnReaderHideAgainClick" VerticalAlignment="Center" />
+                                                            </WrapPanel>
+                                                            <desktop:ReaderPostLayout IsVisible="{Binding !IsStub}" MediaWidth="{Binding MediaWidth}">
+                                                                <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding ShowsMedia}" HorizontalAlignment="Left">
+                                                                    <!-- R11: one file per line, except in a post laid out as a grid (two columns); the panel reads that from the post. -->
+                                                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><desktop:ReaderMediaPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate x:DataType="desktop:ArchiveAttachmentRow">
+                                                                            <desktop:ArchiveAttachmentView Margin="0,2,0,8" />
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
+                                                                    <!-- "Hide media": the slot gives way to one short line; the hidden thumbnails never load. -->
+                                                                    <TextBlock Text="{Binding MediaHiddenLabel}" IsVisible="{Binding HasMediaHiddenLine}" Classes="workspace-meta" />
+                                                                    <StackPanel>
+                                                                        <!-- The Semi text theme sets FontSize locally; explicitly honor the reader preference.
+                                                                             Greentext and >>No. are runs over the plain text; a click on >>No. opens it like the buttons. -->
+                                                                        <desktop:ReaderBodyTextBlock x:Name="PostBody" Classes="reader-body" Document="{Binding BodyDocument}" SpoilersRevealed="{Binding SpoilersRevealed, Mode=TwoWay}" Expanded="{Binding Expanded, Mode=TwoWay}" IsTextOnly="{Binding IsTextOnly}" FontSize="{Binding $parent[ListBox].FontSize}"
+                                                                                                     TextWrapping="Wrap" QuoteInvoked="OnInlineQuoteInvoked" LinkInvoked="OnInlineLinkInvoked" QuoteHover="OnInlineQuoteHover" />
+                                                                        <!-- A body over 24 lines shows 18 and a fade; this button unfolds it (and folds it again). -->
+                                                                        <Button Classes="reader-quote reader-fold" IsVisible="{Binding #PostBody.IsFoldable}" Content="{Binding #PostBody.FoldLabel}"
+                                                                                Click="OnFoldToggleClick" HorizontalAlignment="Left" />
+                                                                        <!-- Keyboard/screen-reader path for the inline references (inline runs are not focusable):
+                                                                             after the text in tab and reading order, zero height until it holds keyboard focus. -->
+                                                                        <ItemsControl ItemsSource="{Binding Quotes}" Classes="reader-quote-keys" Classes.reader-quotes-visible="{Binding HasUnplacedQuotes}"
+                                                                                      AutomationProperties.Name="{Binding QuotesLabel}">
+                                                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                                            <ItemsControl.ItemTemplate>
+                                                                                <DataTemplate x:DataType="desktop:ArchiveQuoteRow">
+                                                                                    <Button Classes="reader-quote" Content="{Binding Label}" ToolTip.Tip="{Binding AccessibleLabel}" AutomationProperties.Name="{Binding AccessibleLabel}" commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited" Margin="0,2,8,2" HorizontalAlignment="Left" />
+                                                                                </DataTemplate>
+                                                                            </ItemsControl.ItemTemplate>
+                                                                        </ItemsControl>
+                                                                    </StackPanel>
+                                                                    <!-- I2: replies as nested cards, one level deep: a left rail, the header and the first lines of each reply.
+                                                                         The header counter above opens and closes them; "Show more replies" adds the next five. -->
+                                                                    <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ReaderReplyCards}"
+                                                                                    IsVisible="{Binding RepliesExpanded}" Margin="12,2,0,2" HorizontalContentAlignment="Stretch">
+                                                                        <ContentControl.Styles>
+                                                                            <Style Selector="Button.reader-reply-card">
+                                                                                <Setter Property="AutomationProperties.AutomationId" Value="ReaderReplyCard" />
+                                                                            </Style>
+                                                                            <Style Selector="Button.reader-more-replies">
+                                                                                <Setter Property="AutomationProperties.AutomationId" Value="ReaderMoreReplies" />
+                                                                            </Style>
+                                                                        </ContentControl.Styles>
+                                                                    </ContentControl>
+                                                                    <TextBlock Text="{Binding RepliesError}" IsVisible="{Binding HasRepliesError}" TextWrapping="Wrap" Foreground="{DynamicResource Workspace.Error}" />
+                                                                </StackPanel>
+                                                            </desktop:ReaderPostLayout>
+                                                        </StackPanel>
+                                                        </Panel>
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </desktop:ReaderPostList>
+                                            <TextBlock x:Name="ArchiveNoPosts" Tag="archive.noPosts" Classes="muted localized" TextWrapping="Wrap" Margin="16" />
+                                            <!-- One accent wash for the post a jump lands on (fades out once in 400 ms; never per post). -->
+                                            <Border x:Name="ReaderJumpFlash" IsVisible="False" IsHitTestVisible="False" Opacity="0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                    CornerRadius="{StaticResource Workspace.Radius.Control}" Background="{DynamicResource Workspace.Accent}" />
+                                            <!-- P3: the quoted post is outlined while its reference is hovered or focused (one overlay, no animation, never per post). -->
+                                            <Border x:Name="ReaderQuoteHighlight" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                    CornerRadius="{StaticResource Workspace.Radius.Control}" BorderThickness="2" BorderBrush="{DynamicResource Workspace.Accent}" />
+                                            <!-- An external link opens only after this confirmation: the full address, its host in ASCII form and highlighted. -->
+                                            <Border x:Name="ReaderLinkDialog" IsVisible="False" Background="{DynamicResource Workspace.Scrim}" ZIndex="5">
+                                                <Border Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" BorderThickness="1"
+                                                        CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="16" MaxWidth="520" Margin="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <StackPanel Spacing="{StaticResource Workspace.Space.12}">
+                                                        <!-- MD4 overlay header: the question, then the cross (cancel) at the right edge like a dialog (HeaderBar end slot, OverlayFrame). -->
+                                                        <controls:HeaderBar x:Name="ReaderLinkHeader">
+                                                            <TextBlock x:Name="ReaderLinkTitle" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                            <Button x:Name="ReaderLinkClose" controls:HeaderBar.IsEnd="True" Click="OnReaderLinkCancel" />
+                                                        </controls:HeaderBar>
+                                                        <SelectableTextBlock x:Name="ReaderLinkUrl" TextWrapping="Wrap" />
+                                                        <TextBlock x:Name="ReaderLinkHint" Classes="workspace-meta" TextWrapping="Wrap" />
+                                                        <CheckBox x:Name="ReaderLinkRemember" />
+                                                        <WrapPanel HorizontalAlignment="Right" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
+                                                            <Button x:Name="ReaderLinkCancel" Click="OnReaderLinkCancel" />
+                                                            <Button x:Name="ReaderLinkOpen" Classes="primary" Click="OnReaderLinkOpen" />
+                                                        </WrapPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Border>
+                                        </Grid>
                                     </Grid>
-                                </Grid>
-                            </TabItem>
-                            <TabItem x:Name="ArchiveMediaTab" AutomationProperties.AutomationId="ArchiveMediaTab" wv:WorkViewElement.Id="reader.tabs.media" Header="Media">
-                                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}" Margin="{StaticResource Workspace.Inset.MediaTab}">
-                                    <!-- WV3: one bar instead of a wrapping row; what the view does not show directly sits under More.
-                                         An active favourites/rating filter or all versions stays on the bar (R6). -->
-                                    <desktop:ActionToolBar x:Name="ReaderMediaTools" AutomationProperties.AutomationId="ReaderMediaTools" PrioritizedOverflow="True">
-                                        <!-- Grid and Table use the same joined toggle style as the Archive results bar. -->
-                                        <ComboBox x:Name="ArchiveRatingFilter" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.rating-filter" MinWidth="140" SelectionChanged="OnMediaRatingFilterChanged" />
-                                        <ComboBox x:Name="ArchiveMediaSort" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.sort" MinWidth="160" SelectedIndex="0" SelectionChanged="OnMediaSortChanged" />
-                                        <ComboBox x:Name="ArchiveVersionScope" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.version-scope" SelectedIndex="1" SelectionChanged="OnVersionScopeChanged" MinWidth="210" />
-                                        <ToggleButton x:Name="ArchiveFavoritesFilter" AutomationProperties.AutomationId="ArchiveFavoritesFilter" Classes="toolbar-toggle" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.favorites-filter" Content="Favorites only" IsCheckedChanged="OnArchiveFavoritesFilterChanged" />
-                                        <Button x:Name="ArchiveThreadMediaMenuButton" AutomationProperties.AutomationId="ArchiveThreadMediaMenuButton"
-                                                desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.media.thread-media-menu" Click="OnThreadMediaMenuClick" />
-                                        <!-- F01 (21.11.): filters and sorting on the left; the view tools (Columns, then the Grid/Table pair last) dock to the right edge. -->
-                                        <Button x:Name="ArchiveMediaColumnsButton" AutomationProperties.AutomationId="ArchiveMediaColumnsButton" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.media.columns" Content="Columns" Click="OnArchiveColumnsClick" IsVisible="False" />
-                                        <ToggleButton x:Name="ArchiveMediaLayoutTiles" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.media.layout-tiles" Content="Grid" Classes="toolbar-toggle segment segment-first" MinWidth="64" MinHeight="{StaticResource Workspace.Size.Control}" IsChecked="True" Click="OnMediaLayoutClick" />
-                                        <ToggleButton x:Name="ArchiveMediaLayoutTable" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.media.layout-table" Content="Table" Classes="toolbar-toggle segment segment-last" MinWidth="64" MinHeight="{StaticResource Workspace.Size.Control}" Click="OnMediaLayoutClick" />
-                                    </desktop:ActionToolBar>
-                                    <Grid x:Name="ArchiveMediaSurface" Grid.Row="1">
-                                        <controls:RowFocusDataGrid x:Name="ArchiveMediaGrid" AutomationProperties.AutomationId="ArchiveMediaGrid" Classes="row-focus" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False" SelectionMode="Extended" SelectionChanged="OnMediaSelected" DoubleTapped="OnMediaDoubleTapped" GridLinesVisibility="None" PointerReleased="OnArchiveColumnsReleased">
-                                            <DataGrid.Styles>
-                                                <Style Selector="DataGridRow"><Setter Property="AutomationProperties.AutomationId" Value="ArchiveMediaTableRow" /></Style>
-                                            </DataGrid.Styles>
-                                            <DataGrid.Columns>
-                                                <DataGridTemplateColumn Width="*" MinWidth="220" SortMemberPath="Name"><DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="desktop:ArchiveAssetRow"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Width="96" MinWidth="88">
-                                                    <DataGridTemplateColumn.CellTemplate>
-                                                        <DataTemplate x:DataType="desktop:ArchiveAssetRow">
-                                                            <TextBlock Text="{Binding Size}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                       ToolTip.Tip="{Binding ExactSize}" VerticalAlignment="Center" />
-                                                        </DataTemplate>
-                                                    </DataGridTemplateColumn.CellTemplate>
-                                                </DataGridTemplateColumn>
-                                                <DataGridTemplateColumn Width="192" MinWidth="128">
-                                                    <DataGridTemplateColumn.CellTemplate>
-                                                        <DataTemplate x:DataType="desktop:ArchiveAssetRow">
-                                                            <TextBlock Text="{Binding Version}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                       ToolTip.Tip="{Binding VersionDetail}" VerticalAlignment="Center" />
-                                                        </DataTemplate>
-                                                    </DataGridTemplateColumn.CellTemplate>
-                                                </DataGridTemplateColumn>
-                                                <DataGridTextColumn Width="130" MinWidth="100" Binding="{Binding RatingLabel, DataType=desktop:ArchiveAssetRow}" />
-                                            </DataGrid.Columns>
-                                        </controls:RowFocusDataGrid>
-                                        <ListBox x:Name="ArchiveMediaTiles" AutomationProperties.AutomationId="ArchiveMediaTiles" Classes="workspace-selection-bar" IsVisible="False" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" SelectionChanged="OnMediaSelected" DoubleTapped="OnMediaDoubleTapped">
-                                            <ListBox.Styles>
-                                                <Style Selector="ListBoxItem"><Setter Property="AutomationProperties.AutomationId" Value="ArchiveMediaTile" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" /></Style>
-                                                <Style Selector="Border#ArchiveMediaSelected"><Setter Property="AutomationProperties.AutomationId" Value="ArchiveMediaSelected" /></Style>
-                                            </ListBox.Styles>
-                                            <!-- The tile panel is made in code (ArchivePage.TileSize.cs): its cell follows the tile size. -->
-                                            <ListBox.ItemTemplate><DataTemplate x:DataType="desktop:ArchiveAssetRow">
-                                                <desktop:ArchiveMediaTileView />
+                                </TabItem>
+                                <TabItem x:Name="ArchiveMediaTab" AutomationProperties.AutomationId="ArchiveMediaTab" wv:WorkViewElement.Id="reader.tabs.media" Header="Media">
+                                    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="{StaticResource Workspace.Space.8}" Margin="{StaticResource Workspace.Inset.MediaTab}">
+                                        <!-- WV3: one bar instead of a wrapping row; what the view does not show directly sits under More.
+                                             An active favourites/rating filter or all versions stays on the bar (R6). -->
+                                        <desktop:ActionToolBar x:Name="ReaderMediaTools" AutomationProperties.AutomationId="ReaderMediaTools" PrioritizedOverflow="True">
+                                            <!-- Grid and Table use the same joined toggle style as the Archive results bar. -->
+                                            <ComboBox x:Name="ArchiveRatingFilter" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.rating-filter" MinWidth="140" SelectionChanged="OnMediaRatingFilterChanged" />
+                                            <ComboBox x:Name="ArchiveMediaSort" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.sort" MinWidth="160" SelectedIndex="0" SelectionChanged="OnMediaSortChanged" />
+                                            <ComboBox x:Name="ArchiveVersionScope" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.version-scope" SelectedIndex="1" SelectionChanged="OnVersionScopeChanged" MinWidth="210" />
+                                            <ToggleButton x:Name="ArchiveFavoritesFilter" AutomationProperties.AutomationId="ArchiveFavoritesFilter" Classes="toolbar-toggle" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="reader.media.favorites-filter" Content="Favorites only" IsCheckedChanged="OnArchiveFavoritesFilterChanged" />
+                                            <Button x:Name="ArchiveThreadMediaMenuButton" AutomationProperties.AutomationId="ArchiveThreadMediaMenuButton"
+                                                    desktop:ActionToolBar.Group="2" wv:WorkViewElement.Id="reader.media.thread-media-menu" Click="OnThreadMediaMenuClick" />
+                                            <!-- F01 (21.11.): filters and sorting on the left; the view tools (Columns, then the Grid/Table pair last) dock to the right edge. -->
+                                            <Button x:Name="ArchiveMediaColumnsButton" AutomationProperties.AutomationId="ArchiveMediaColumnsButton" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.media.columns" Content="Columns" Click="OnArchiveColumnsClick" IsVisible="False" />
+                                            <ToggleButton x:Name="ArchiveMediaLayoutTiles" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.media.layout-tiles" Content="Grid" Classes="toolbar-toggle segment segment-first" MinWidth="64" MinHeight="{StaticResource Workspace.Size.Control}" IsChecked="True" Click="OnMediaLayoutClick" />
+                                            <ToggleButton x:Name="ArchiveMediaLayoutTable" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="reader.media.layout-table" Content="Table" Classes="toolbar-toggle segment segment-last" MinWidth="64" MinHeight="{StaticResource Workspace.Size.Control}" Click="OnMediaLayoutClick" />
+                                        </desktop:ActionToolBar>
+                                        <Grid x:Name="ArchiveMediaSurface" Grid.Row="1">
+                                            <controls:RowFocusDataGrid x:Name="ArchiveMediaGrid" AutomationProperties.AutomationId="ArchiveMediaGrid" Classes="row-focus" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False" SelectionMode="Extended" SelectionChanged="OnMediaSelected" DoubleTapped="OnMediaDoubleTapped" GridLinesVisibility="None" PointerReleased="OnArchiveColumnsReleased">
+                                                <DataGrid.Styles>
+                                                    <Style Selector="DataGridRow"><Setter Property="AutomationProperties.AutomationId" Value="ArchiveMediaTableRow" /></Style>
+                                                </DataGrid.Styles>
+                                                <DataGrid.Columns>
+                                                    <DataGridTemplateColumn Width="*" MinWidth="220" SortMemberPath="Name"><DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="desktop:ArchiveAssetRow"><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" /></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Width="96" MinWidth="88">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate x:DataType="desktop:ArchiveAssetRow">
+                                                                <TextBlock Text="{Binding Size}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                           ToolTip.Tip="{Binding ExactSize}" VerticalAlignment="Center" />
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                    <DataGridTemplateColumn Width="192" MinWidth="128">
+                                                        <DataGridTemplateColumn.CellTemplate>
+                                                            <DataTemplate x:DataType="desktop:ArchiveAssetRow">
+                                                                <TextBlock Text="{Binding Version}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                           ToolTip.Tip="{Binding VersionDetail}" VerticalAlignment="Center" />
+                                                            </DataTemplate>
+                                                        </DataGridTemplateColumn.CellTemplate>
+                                                    </DataGridTemplateColumn>
+                                                    <DataGridTextColumn Width="130" MinWidth="100" Binding="{Binding RatingLabel, DataType=desktop:ArchiveAssetRow}" />
+                                                </DataGrid.Columns>
+                                            </controls:RowFocusDataGrid>
+                                            <ListBox x:Name="ArchiveMediaTiles" AutomationProperties.AutomationId="ArchiveMediaTiles" Classes="workspace-selection-bar" IsVisible="False" SelectionMode="Multiple" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto" SelectionChanged="OnMediaSelected" DoubleTapped="OnMediaDoubleTapped">
+                                                <ListBox.Styles>
+                                                    <Style Selector="ListBoxItem"><Setter Property="AutomationProperties.AutomationId" Value="ArchiveMediaTile" /><Setter Property="Padding" Value="0" /><Setter Property="Margin" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" /></Style>
+                                                    <Style Selector="Border#ArchiveMediaSelected"><Setter Property="AutomationProperties.AutomationId" Value="ArchiveMediaSelected" /></Style>
+                                                </ListBox.Styles>
+                                                <!-- The tile panel is made in code (ArchivePage.TileSize.cs): its cell follows the tile size. -->
+                                                <ListBox.ItemTemplate><DataTemplate x:DataType="desktop:ArchiveAssetRow">
+                                                    <desktop:ArchiveMediaTileView />
+                                                </DataTemplate></ListBox.ItemTemplate>
+                                            </ListBox>
+                                            <TextBlock x:Name="ArchiveNoMedia" Tag="archive.noMedia" Classes="muted localized" TextWrapping="Wrap" Margin="8,32,8,8" />
+                                        </Grid>
+                                        <StackPanel x:Name="ArchiveMediaFooter" AutomationProperties.AutomationId="ArchiveMediaFooter" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
+                                            <TextBlock x:Name="ArchiveRatingStatus" wv:WorkViewElement.Id="reader.media.rating-error" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" />
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                                <controls:TrimTipTextBlock x:Name="ArchiveThreadMediaTotal" Classes="muted tnum"
+                                                                           VerticalAlignment="Center" IsVisible="False" />
+                                                <desktop:ActionToolBar x:Name="ReaderMediaActions" AutomationProperties.AutomationId="ReaderMediaActions" Grid.Column="1" HorizontalAlignment="Right" PrioritizedOverflow="True">
+                                                    <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
+                                                    <Button x:Name="PreviewArchiveMediaButton" AutomationProperties.AutomationId="PreviewArchiveMediaButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.preview" Tag="archive.preview" Classes="localized" Click="OnPreviewClick" />
+                                                    <Button x:Name="ArchiveManageRatingsButton" AutomationProperties.AutomationId="ArchiveManageRatingsButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.manage-ratings" Click="OnManageMediaRatingsClick" />
+                                                </desktop:ActionToolBar>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Grid>
+                                </TabItem>
+                                <!-- Only present while there are captured replies to show: LoadBacklinksAsync shows it with its count. -->
+                                <TabItem x:Name="ArchiveReferencesTab" AutomationProperties.AutomationId="ArchiveReferencesTab" wv:WorkViewElement.Id="reader.tabs.references" IsVisible="False">
+                                    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="8" RowSpacing="{StaticResource Workspace.Space.8}">
+                                        <StackPanel Spacing="{StaticResource Workspace.Space.2}">
+                                            <TextBlock x:Name="ArchiveReferencesHelp" Tag="archive.referencesHelp" Classes="muted localized" TextWrapping="Wrap" />
+                                            <TextBlock x:Name="ArchiveReferencesTitle" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                        <ListBox x:Name="ArchiveReferences" Grid.Row="2">
+                                            <ListBox.ItemTemplate><DataTemplate x:DataType="desktop:ArchiveQuoteRow">
+                                                <Button Classes="reader-reference" Content="{Binding Label}" AutomationProperties.AutomationId="ArchiveReferenceOpen" commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick"
+                                                        PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited" HorizontalAlignment="Stretch" Margin="0,4" />
                                             </DataTemplate></ListBox.ItemTemplate>
                                         </ListBox>
-                                        <TextBlock x:Name="ArchiveNoMedia" Tag="archive.noMedia" Classes="muted localized" TextWrapping="Wrap" Margin="8,32,8,8" />
-                                    </Grid>
-                                    <StackPanel x:Name="ArchiveMediaFooter" AutomationProperties.AutomationId="ArchiveMediaFooter" Grid.Row="2" Spacing="{StaticResource Workspace.Space.8}">
-                                        <TextBlock x:Name="ArchiveRatingStatus" wv:WorkViewElement.Id="reader.media.rating-error" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" />
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                            <controls:TrimTipTextBlock x:Name="ArchiveThreadMediaTotal" Classes="muted tnum"
-                                                                       VerticalAlignment="Center" IsVisible="False" />
-                                            <desktop:ActionToolBar x:Name="ReaderMediaActions" AutomationProperties.AutomationId="ReaderMediaActions" Grid.Column="1" HorizontalAlignment="Right" PrioritizedOverflow="True">
-                                                <Button x:Name="ArchiveEditRatingButton" AutomationProperties.AutomationId="ArchiveEditRatingButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.edit-rating" IsEnabled="False" Click="OnEditMediaRatingClick" />
-                                                <Button x:Name="PreviewArchiveMediaButton" AutomationProperties.AutomationId="PreviewArchiveMediaButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.preview" Tag="archive.preview" Classes="localized" Click="OnPreviewClick" />
-                                                <Button x:Name="ArchiveManageRatingsButton" AutomationProperties.AutomationId="ArchiveManageRatingsButton" Focusable="False" IsTabStop="False" wv:WorkViewElement.Id="reader.media.manage-ratings" Click="OnManageMediaRatingsClick" />
-                                            </desktop:ActionToolBar>
+                                        <Grid x:Name="ArchiveReferencesNavigation" Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                            <Button x:Name="PreviousReferences" Tag="archive.previous" Classes="localized" Click="OnPreviousReferences" />
+                                            <TextBlock x:Name="ArchiveReferencesPage" Grid.Column="1" Classes="tnum" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                            <Button x:Name="NextReferences" Grid.Column="2" Tag="archive.next" Classes="localized" Click="OnNextReferences" />
                                         </Grid>
-                                    </StackPanel>
-                                </Grid>
-                            </TabItem>
-                            <!-- Only present while there are captured replies to show: LoadBacklinksAsync shows it with its count. -->
-                            <TabItem x:Name="ArchiveReferencesTab" AutomationProperties.AutomationId="ArchiveReferencesTab" wv:WorkViewElement.Id="reader.tabs.references" IsVisible="False">
-                                <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="8" RowSpacing="{StaticResource Workspace.Space.8}">
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                        <TextBlock x:Name="ArchiveReferencesHelp" Tag="archive.referencesHelp" Classes="muted localized" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="ArchiveReferencesTitle" TextWrapping="Wrap" FontWeight="SemiBold" />
-                                    </StackPanel>
-                                    <ListBox x:Name="ArchiveReferences" Grid.Row="2">
-                                        <ListBox.ItemTemplate><DataTemplate x:DataType="desktop:ArchiveQuoteRow">
-                                            <Button Classes="reader-reference" Content="{Binding Label}" AutomationProperties.AutomationId="ArchiveReferenceOpen" commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick"
-                                                    PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited" HorizontalAlignment="Stretch" Margin="0,4" />
-                                        </DataTemplate></ListBox.ItemTemplate>
-                                    </ListBox>
-                                    <Grid x:Name="ArchiveReferencesNavigation" Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                        <Button x:Name="PreviousReferences" Tag="archive.previous" Classes="localized" Click="OnPreviousReferences" />
-                                        <TextBlock x:Name="ArchiveReferencesPage" Grid.Column="1" Classes="tnum" VerticalAlignment="Center" HorizontalAlignment="Center" />
-                                        <Button x:Name="NextReferences" Grid.Column="2" Tag="archive.next" Classes="localized" Click="OnNextReferences" />
                                     </Grid>
-                                </Grid>
-                            </TabItem>
-                        </TabControl>
-                        <!-- The quote preview: one at a time, filled from the thread's post index when it opens, for the Posts and the References tab alike.
-                             The quoted post's first medium comes first (QuotePreviewMediaHost, sized by QuotePreviewMediaRules), its text below. It takes the
-                             pointer: it stays open while the pointer is on it, and a click opens the quoted post. -->
-                        <Popup x:Name="QuotePreviewPopup" Placement="Bottom" IsLightDismissEnabled="False">
-                            <Border x:Name="QuotePreviewCard" Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" Cursor="Hand"
-                                    BorderThickness="1" CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="12,8" MaxWidth="480" MaxHeight="320">
-                                <StackPanel x:Name="QuotePreviewContent" Spacing="{StaticResource Workspace.Space.4}">
-                                    <Panel x:Name="QuotePreviewMediaHost" IsVisible="False" HorizontalAlignment="Left" />
-                                    <TextBlock x:Name="QuotePreviewHeader" Classes="workspace-meta" TextWrapping="Wrap" />
-                                    <TextBlock x:Name="QuotePreviewSubject" Classes="section-title" TextWrapping="Wrap" />
-                                    <TextBlock x:Name="QuotePreviewBody" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                            </Border>
-                        </Popup>
-                        <Border x:Name="ReaderNavigationHitHost" Background="Transparent" IsVisible="{Binding #ReaderNavigation.IsHitTestVisible}"
-                                IsHitTestVisible="True" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="1000">
-                        <WrapPanel x:Name="ReaderNavigation" AutomationProperties.AutomationId="ReaderNavigation" Classes="reader-cross" Background="{DynamicResource Workspace.Card}" IsVisible="False" HorizontalAlignment="Right"
-                                   VerticalAlignment="Bottom" Margin="0,0,24,32">
-                            <!-- The navigation bar is an overlay above the content, one capsule of 40 dip: [thread arrow, counter, thread arrow | post arrow,
-                                 counter, post arrow]. The whole capsule takes the pointer (a click in a gap never reaches the post below); below
-                                 ReaderNavigationLayout.CompactBelowSurfaceWidth (or with the position switched off) the two counters are hidden. MaxWidth and
-                                 the counter's MinWidth are ReaderNavigationLayout.BarMaxWidth and CounterMinWidth (a test pins both). -->
-                            <!-- WrapPanel only hit-tests its children. Keep an explicit transparent surface around the capsule so separator/counter gaps
-                                 cannot fall through to the reader content; the surface remains inside ReaderNavigation for the overlay contract. -->
-                            <Border x:Name="ReaderNavigationHitSurface" Background="Transparent" IsHitTestVisible="True">
-                                <Border x:Name="ReaderNavigationBar" AutomationProperties.AutomationId="ReaderNavigationBar" Classes="workspace-overlay" Padding="3" MaxWidth="320" Focusable="True" IsTabStop="True">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <StackPanel.Styles>
-                                        <Style Selector="Button">
-                                            <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
-                                            <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
-                                            <Setter Property="Padding" Value="4" /><Setter Property="VerticalAlignment" Value="Center" />
-                                            <Setter Property="Focusable" Value="False" /><Setter Property="IsTabStop" Value="False" />
-                                        </Style>
-                                    </StackPanel.Styles>
-                                    <StackPanel x:Name="ReaderThreadGroup" Orientation="Horizontal">
-                                        <Button x:Name="ReaderPreviousThread" AutomationProperties.AutomationId="ReaderPreviousThread" Tag="reader.previousThread" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
-                                        <TextBlock x:Name="ReaderThreadPosition" AutomationProperties.AutomationId="ReaderThreadPosition" Classes="tnum workspace-meta" MinWidth="56" Margin="4,0" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap" />
-                                        <Button x:Name="ReaderNextThread" AutomationProperties.AutomationId="ReaderNextThread" Tag="reader.nextThread" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
-                                    </StackPanel>
-                                    <Border x:Name="ReaderNavigationSeparator" Width="1" Height="24" Margin="8,0" VerticalAlignment="Center" Background="{DynamicResource Workspace.ControlBorder}" />
-                                    <StackPanel x:Name="ReaderPostGroup" Orientation="Horizontal">
-                                        <Button x:Name="ReaderPreviousPost" AutomationProperties.AutomationId="ReaderPreviousPost" Tag="reader.previousPost" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
-                                        <TextBlock x:Name="ReaderPostPosition" AutomationProperties.AutomationId="ReaderPostPosition" Classes="tnum workspace-meta" MinWidth="56" Margin="4,0" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap" />
-                                        <Button x:Name="ReaderNextPost" AutomationProperties.AutomationId="ReaderNextPost" Tag="reader.nextPost" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
-                                    </StackPanel>
+                                </TabItem>
+                            </TabControl>
+                            <!-- The quote preview: one at a time, filled from the thread's post index when it opens, for the Posts and the References tab alike.
+                                 The quoted post's first medium comes first (QuotePreviewMediaHost, sized by QuotePreviewMediaRules), its text below. It takes the
+                                 pointer: it stays open while the pointer is on it, and a click opens the quoted post. -->
+                            <Popup x:Name="QuotePreviewPopup" Placement="Bottom" IsLightDismissEnabled="False">
+                                <Border x:Name="QuotePreviewCard" Background="{DynamicResource Workspace.Card}" BorderBrush="{DynamicResource Workspace.Accent}" Cursor="Hand"
+                                        BorderThickness="1" CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="12,8" MaxWidth="480" MaxHeight="320">
+                                    <StackPanel x:Name="QuotePreviewContent" Spacing="{StaticResource Workspace.Space.4}">
+                                        <Panel x:Name="QuotePreviewMediaHost" IsVisible="False" HorizontalAlignment="Left" />
+                                        <TextBlock x:Name="QuotePreviewHeader" Classes="workspace-meta" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="QuotePreviewSubject" Classes="section-title" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="QuotePreviewBody" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </Border>
+                            </Popup>
+                            <Border x:Name="ReaderNavigationHitHost" Background="Transparent" IsVisible="{Binding #ReaderNavigation.IsHitTestVisible}"
+                                    IsHitTestVisible="True" HorizontalAlignment="Right" VerticalAlignment="Bottom" ZIndex="1000">
+                            <WrapPanel x:Name="ReaderNavigation" AutomationProperties.AutomationId="ReaderNavigation" Classes="reader-cross" Background="{DynamicResource Workspace.Card}" IsVisible="False" HorizontalAlignment="Right"
+                                       VerticalAlignment="Bottom" Margin="0,0,24,32">
+                                <!-- The navigation bar is an overlay above the content, one capsule of 40 dip: [thread arrow, counter, thread arrow | post arrow,
+                                     counter, post arrow]. The whole capsule takes the pointer (a click in a gap never reaches the post below); below
+                                     ReaderNavigationLayout.CompactBelowSurfaceWidth (or with the position switched off) the two counters are hidden. MaxWidth and
+                                     the counter's MinWidth are ReaderNavigationLayout.BarMaxWidth and CounterMinWidth (a test pins both). -->
+                                <!-- WrapPanel only hit-tests its children. Keep an explicit transparent surface around the capsule so separator/counter gaps
+                                     cannot fall through to the reader content; the surface remains inside ReaderNavigation for the overlay contract. -->
+                                <Border x:Name="ReaderNavigationHitSurface" Background="Transparent" IsHitTestVisible="True">
+                                    <Border x:Name="ReaderNavigationBar" AutomationProperties.AutomationId="ReaderNavigationBar" Classes="workspace-overlay" Padding="3" MaxWidth="320" Focusable="True" IsTabStop="True">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <StackPanel.Styles>
+                                            <Style Selector="Button">
+                                                <Setter Property="Width" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="Height" Value="{StaticResource Workspace.Size.Input}" />
+                                                <Setter Property="MinWidth" Value="{StaticResource Workspace.Size.Input}" /><Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Input}" />
+                                                <Setter Property="Padding" Value="4" /><Setter Property="VerticalAlignment" Value="Center" />
+                                                <Setter Property="Focusable" Value="False" /><Setter Property="IsTabStop" Value="False" />
+                                            </Style>
+                                        </StackPanel.Styles>
+                                        <StackPanel x:Name="ReaderThreadGroup" Orientation="Horizontal">
+                                            <Button x:Name="ReaderPreviousThread" AutomationProperties.AutomationId="ReaderPreviousThread" Tag="reader.previousThread" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
+                                            <TextBlock x:Name="ReaderThreadPosition" AutomationProperties.AutomationId="ReaderThreadPosition" Classes="tnum workspace-meta" MinWidth="56" Margin="4,0" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap" />
+                                            <Button x:Name="ReaderNextThread" AutomationProperties.AutomationId="ReaderNextThread" Tag="reader.nextThread" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
+                                        </StackPanel>
+                                        <Border x:Name="ReaderNavigationSeparator" Width="1" Height="24" Margin="8,0" VerticalAlignment="Center" Background="{DynamicResource Workspace.ControlBorder}" />
+                                        <StackPanel x:Name="ReaderPostGroup" Orientation="Horizontal">
+                                            <Button x:Name="ReaderPreviousPost" AutomationProperties.AutomationId="ReaderPreviousPost" Tag="reader.previousPost" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
+                                            <TextBlock x:Name="ReaderPostPosition" AutomationProperties.AutomationId="ReaderPostPosition" Classes="tnum workspace-meta" MinWidth="56" Margin="4,0" TextAlignment="Center" VerticalAlignment="Center" TextWrapping="NoWrap" />
+                                            <Button x:Name="ReaderNextPost" AutomationProperties.AutomationId="ReaderNextPost" Tag="reader.nextPost" Classes="localized ghost" Focusable="False" IsTabStop="False" ToolTip.ShowOnDisabled="True" Click="OnReaderNavigationClick" />
+                                        </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </Border>
+                            </WrapPanel>
                             </Border>
-                        </WrapPanel>
-                        </Border>
+                        </Grid>
+                        <StackPanel x:Name="ArchiveMediaSelectionStrip" Grid.Row="1" AutomationProperties.AutomationId="ArchiveMediaSelectionStrip"
+                                    Margin="{StaticResource Workspace.Inset.MediaTab}" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                            <WrapPanel x:Name="ArchiveMediaSelectionActions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
+                                <WrapPanel x:Name="ArchiveMediaSelectionBar" AutomationProperties.AutomationId="ArchiveMediaSelectionBar"
+                                           ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                                    <TextBlock x:Name="ArchiveMediaSelectionStatus" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <Button x:Name="ArchiveMediaSelectionTag" Click="OnMediaSelectionTagClick" />
+                                    <Button x:Name="ArchiveMediaSelectionQueue" Click="OnMediaSelectionQueueClick" />
+                                    <Button x:Name="ArchiveMediaSelectionGallery" Click="OnMediaSelectionGalleryClick" />
+                                    <Button x:Name="ArchiveMediaSelectionExport" Click="OnMediaSelectionExportClick" />
+                                    <Button x:Name="ArchiveMediaSelectionClear" Click="OnMediaSelectionClearClick" />
+                                </WrapPanel>
+                                <Button x:Name="ArchiveMediaSelectionStamp" AutomationProperties.AutomationId="ArchiveMediaSelectionStamp"
+                                        Click="OnMediaSelectionStampClick" ToolTip.ShowOnDisabled="True" />
+                            </WrapPanel>
+                            <WrapPanel x:Name="ArchiveMediaStampResult" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
+                                <TextBlock x:Name="ArchiveMediaStampStatus" AutomationProperties.AutomationId="ArchiveMediaStampStatus"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <Button x:Name="ArchiveMediaStampUndo" AutomationProperties.AutomationId="ArchiveMediaStampUndo" Click="OnMediaStampUndoClick" />
+                            </WrapPanel>
+                        </StackPanel>
                     </Grid>
                 </Border>
-                <StackPanel x:Name="ArchiveMediaSelectionStrip" Grid.Row="2" AutomationProperties.AutomationId="ArchiveMediaSelectionStrip"
-                            Margin="{StaticResource Workspace.Inset.MediaTab}" Spacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                    <WrapPanel x:Name="ArchiveMediaSelectionActions" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
-                        <WrapPanel x:Name="ArchiveMediaSelectionBar" AutomationProperties.AutomationId="ArchiveMediaSelectionBar"
-                                   ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                            <TextBlock x:Name="ArchiveMediaSelectionStatus" VerticalAlignment="Center" TextWrapping="Wrap" />
-                            <Button x:Name="ArchiveMediaSelectionTag" Click="OnMediaSelectionTagClick" />
-                            <Button x:Name="ArchiveMediaSelectionQueue" Click="OnMediaSelectionQueueClick" />
-                            <Button x:Name="ArchiveMediaSelectionGallery" Click="OnMediaSelectionGalleryClick" />
-                            <Button x:Name="ArchiveMediaSelectionExport" Click="OnMediaSelectionExportClick" />
-                            <Button x:Name="ArchiveMediaSelectionClear" Click="OnMediaSelectionClearClick" />
-                        </WrapPanel>
-                        <Button x:Name="ArchiveMediaSelectionStamp" AutomationProperties.AutomationId="ArchiveMediaSelectionStamp"
-                                Click="OnMediaSelectionStampClick" ToolTip.ShowOnDisabled="True" />
-                    </WrapPanel>
-                    <WrapPanel x:Name="ArchiveMediaStampResult" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}" IsVisible="False">
-                        <TextBlock x:Name="ArchiveMediaStampStatus" AutomationProperties.AutomationId="ArchiveMediaStampStatus"
-                                   VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                        <Button x:Name="ArchiveMediaStampUndo" AutomationProperties.AutomationId="ArchiveMediaStampUndo" Click="OnMediaStampUndoClick" />
-                    </WrapPanel>
-                </StackPanel>
             </Grid>
             <!-- ARCH-DENSE-01 (user decision 11.11.2026): loading and status messages reserve
                  no layout height. They float at the bottom left of the reader column (or of the
