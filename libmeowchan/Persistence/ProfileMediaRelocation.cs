@@ -22,18 +22,25 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static readonly string[] Suffixes = ["", ".bak"];
     private static readonly string[] WorkDatabases = ["work-state.sqlite", "work-state.before-prune.sqlite"];
 
-    internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots) ManagedRoots(
+    internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots,
+        Dictionary<string, JsonNode?> SettingsDownloadValues) ManagedRoots(
         string source, string legacyDownloads, CancellationToken token)
     {
         HashSet<string> directories = new(PathComparer) { source };
         HashSet<string> files = new(PathComparer);
         Dictionary<string, string> settingsDownloadRoots = new(StringComparer.Ordinal);
+        Dictionary<string, JsonNode?> settingsDownloadValues = new(StringComparer.Ordinal);
         VisitDocuments(source, (name, fileName, document) =>
         {
-            if (name == "settings.json" && SettingsDownloadRoot(document, legacyDownloads) is { } root)
+            if (name == "settings.json")
             {
-                directories.Add(root);
-                settingsDownloadRoots.Add(fileName, root);
+                if (document.TryGetPropertyValue("DownloadPath", out JsonNode? value))
+                    settingsDownloadValues.Add(fileName, value?.DeepClone());
+                if (SettingsDownloadRoot(document, legacyDownloads) is { } root)
+                {
+                    directories.Add(root);
+                    settingsDownloadRoots.Add(fileName, root);
+                }
             }
             foreach (var (row, field) in PathFields(name, document))
             {
@@ -66,7 +73,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         var roots = selections.Select(selection => selection.Root).ToHashSet(PathComparer);
         if (HasParentIn(roots, source) || roots.Any(root => Path.GetDirectoryName(root) is null))
             throw new InvalidDataException("A managed media root contains the source profile or is a filesystem root.");
-        return (selections, settingsDownloadRoots);
+        return (selections, settingsDownloadRoots, settingsDownloadValues);
     }
 
     internal static void Apply(ProfileSnapshot snapshot, string snapshotDirectory, string staged, string target, ProfileCopyOperation operation,
@@ -99,8 +106,21 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             operation.Token.ThrowIfCancellationRequested();
             if (name == "settings.json")
             {
-                string? root = snapshot.SettingsDownloadRoots is { } roots ? roots.GetValueOrDefault(fileName)
-                    : SettingsDownloadRoot(document, snapshot.LegacyDownloads!, legacyCapture ? null : snapshot.SourceDirectory);
+                string? root;
+                if (snapshot.SettingsDownloadRoots is { } roots && snapshot.SettingsDownloadValues is { } values)
+                {
+                    bool hadValue = values.TryGetValue(fileName, out JsonNode? capturedValue);
+                    bool hasValue = document.TryGetPropertyValue("DownloadPath", out JsonNode? copiedValue);
+                    if (hadValue != hasValue || !JsonNode.DeepEquals(capturedValue, copiedValue))
+                        throw new InvalidDataException($"DownloadPath in '{fileName}' changed during the profile snapshot.");
+                    root = roots.GetValueOrDefault(fileName);
+                }
+                else
+                {
+                    // Captures with roots but without raw values also resolved paths against the process directory.
+                    root = SettingsDownloadRoot(document, snapshot.LegacyDownloads!,
+                        legacyCapture || snapshot.SettingsDownloadRoots is not null ? null : snapshot.SourceDirectory);
+                }
                 return root is not null && SetPath(document, "DownloadPath", relocation.Map(root));
             }
             bool changed = false;

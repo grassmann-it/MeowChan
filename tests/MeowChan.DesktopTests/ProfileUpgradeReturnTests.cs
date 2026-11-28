@@ -281,6 +281,7 @@ public sealed class ProfileUpgradeReturnTests
             {
                 string downloads = Path.GetFullPath(relative, root.Path);
                 Assert.Equal(downloads, snapshot.SettingsDownloadRoots![name]);
+                Assert.Equal(relative, snapshot.SettingsDownloadValues![name]!.GetValue<string>());
                 ProfileExternalMedia media = Assert.Single(snapshot.ManagedMedia!, entry => entry.Root == downloads);
                 Assert.Contains(media.Files, file => file.Name == "marker.txt");
                 Directory.Move(downloads, Path.Combine(root.Path, "detached-" + Path.GetFileName(relative)));
@@ -532,6 +533,54 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Contains("insufficient space", failure.Message, StringComparison.Ordinal);
         Assert.Equal(settings, File.ReadAllBytes(Path.Combine(source, "settings.json")));
         Assert.False(Directory.Exists(source + ".1.2.0"));
+    }
+
+    [Theory]
+    [InlineData("settings.json", false)]
+    [InlineData("settings.json.bak", false)]
+    [InlineData("settings.json", true)]
+    [InlineData("settings.json.bak", true)]
+    public void DownloadPathChangedBetweenInventoryAndCopyPreventsPublication(string settingsName, bool restore)
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string original = Directory.CreateDirectory(Path.Combine(root.Path, "A")).FullName;
+        string changed = Directory.CreateDirectory(Path.Combine(root.Path, "B")).FullName;
+        string media = Path.Combine(changed, "marker.txt");
+        File.WriteAllText(media, "original media");
+        string settings = Path.Combine(source, settingsName);
+        File.WriteAllText(settings, JsonSerializer.Serialize(new { DownloadPath = original }));
+        string changedSettings = JsonSerializer.Serialize(new { DownloadPath = changed });
+        string restored = Path.Combine(root.Path, "restored");
+
+        if (restore)
+        {
+            string backup = Directory.CreateDirectory(Path.Combine(root.Path, "snapshot", ProfileUpgrade.SnapshotDirectoryName)).FullName;
+            using ProfileLease lease = ProfileLease.Acquire(source);
+            var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
+            ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, root.Path, ChangeDownloadPath, default).Write(backup);
+            Assert.Equal(changedSettings, File.ReadAllText(Path.Combine(backup, ProfileSnapshot.DataName, settingsName)));
+            Assert.Throws<InvalidDataException>(() => ProfileSnapshot.Read(backup).Restore(backup, restored));
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() =>
+            {
+                using ProfileLease lease = ProfileUpgrade.Open(source, root.Path, availableBytes: ChangeDownloadPath);
+            });
+        }
+
+        Assert.False(Directory.Exists(source + ".1.2.0"));
+        Assert.False(Directory.Exists(restored));
+        Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
+        Assert.Equal(changedSettings, File.ReadAllText(settings));
+        Assert.Equal("original media", File.ReadAllText(media));
+
+        long ChangeDownloadPath(string _)
+        {
+            File.WriteAllText(settings, changedSettings);
+            return long.MaxValue;
+        }
     }
 
     [Fact]
