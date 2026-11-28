@@ -186,10 +186,12 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         try
         {
             using FileStream file = RegularProfileFile.OpenRead(path);
+            using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
+            Stream contents = bounded ?? (Stream)file;
             bool detectEncoding = name is "settings.json" or "saved_urls.json";
             if (!detectEncoding && !(readUtf8Bom && name is ("booru-catalog.json" or "private-tags.json" or "local-imports.json")
-                && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(file);
-            using StreamReader reader = new(file, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
+                && ProfileManifest.HasUtf8Bom(file))) return JsonNode.Parse(contents);
+            using StreamReader reader = new(contents, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
             return JsonNode.Parse(reader.ReadToEnd());
         }
         catch (FileNotFoundException) { return null; }
@@ -257,8 +259,10 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             {
                 string fileName = name + suffix;
                 string path = Path.Combine(directory, fileName);
-                if (ReadDocument(path, name, readUtf8Bom) is JsonObject document && visit(name, fileName, document))
-                    ProfileSnapshot.PublishJson(path, document, Json);
+                if (ReadDocument(path, name, readUtf8Bom) is not JsonObject document || !visit(name, fileName, document)) continue;
+                ProfileSnapshot.PublishJson(path, document, Json);
+                if (name == BooruCatalogStore.FileName)
+                    ProfileBooruCatalogReadStream.CheckLength(new FileInfo(path).Length);
             }
     }
 

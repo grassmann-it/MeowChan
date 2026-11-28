@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -29,7 +30,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["settings.json"] = (1, 1, 1),
             [ProfileInstanceIdentity.FileName] = (1, 1, 1),
             ["booru-search-tabs.json"] = (1, 2, 1),
-            ["booru-catalog.json"] = (1, 2, 1),
+            [BooruCatalogStore.FileName] = (1, 2, 1),
             ["booru-content.json"] = (1, 1, 0),
             ["archive.db"] = (1, ArchiveSql.SchemaVersion, 13),
             [FolderSourceCatalog.FileName] = (1, 1, 1),
@@ -117,8 +118,13 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         {
             using FileStream stream = RegularProfileFile.OpenRead(path);
             string primary = name.EndsWith(".bak", StringComparison.Ordinal) ? name[..^4] : name;
+            if (primary.Equals(BooruCatalogStore.FileName, StringComparison.OrdinalIgnoreCase))
+            {
+                using var bounded = new ProfileBooruCatalogReadStream(stream);
+                return InspectBooruCatalog(bounded, path);
+            }
             bool detectEncoding = primary is "settings.json" or "saved_urls.json";
-            bool readUtf8Bom = primary.ToLowerInvariant() is ("booru-catalog.json" or "private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
+            bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
                 && HasUtf8Bom(stream);
             using StreamReader reader = new(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: detectEncoding);
             using JsonDocument contents = detectEncoding || readUtf8Bom
@@ -147,6 +153,76 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         return prefix[..count].SequenceEqual(System.Text.Encoding.UTF8.Preamble);
     }
 
+    private static int? InspectBooruCatalog(Stream stream, string path)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            JsonReaderState state = default;
+            int buffered = 0;
+            int? version = null;
+            bool first = true;
+            bool marker = false;
+            bool invalidMarker = false;
+            while (true)
+            {
+                Span<byte> free = buffer.AsSpan(buffered);
+                bool final;
+                if (free.IsEmpty)
+                {
+                    // A token can span the entire byte budget. Check EOF before parsing it as final.
+                    final = stream.ReadByte() == -1;
+                }
+                else
+                {
+                    int read = stream.ReadAtLeast(free, free.Length, throwOnEndOfStream: false);
+                    final = read < free.Length;
+                    buffered += read;
+                }
+                ReadOnlySpan<byte> data = buffer.AsSpan(0, buffered);
+                if (first && data.StartsWith("\uFEFF"u8)) data = data[3..];
+                first = false;
+                Utf8JsonReader reader = new(data, final, state);
+                while (reader.Read())
+                {
+                    if (marker)
+                    {
+                        if (version is not null || reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out int value))
+                            invalidMarker = true;
+                        else
+                            version = value;
+                        marker = false;
+                    }
+                    else if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1)
+                    {
+                        string name = reader.GetString()!;
+                        marker = name.Equals("version", StringComparison.OrdinalIgnoreCase)
+                            || name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+                if (final) break;
+                state = reader.CurrentState;
+                ReadOnlySpan<byte> remainder = data[(int)reader.BytesConsumed..];
+                buffered = remainder.Length;
+                if (buffered == buffer.Length && buffer.Length < BooruCatalogStore.MaximumDocumentBytes)
+                {
+                    byte[] larger = ArrayPool<byte>.Shared.Rent(buffer.Length * 2);
+                    remainder.CopyTo(larger);
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = larger;
+                }
+                else
+                    remainder.CopyTo(buffer);
+            }
+
+            // Judge markers only after valid JSON, as with the other profile documents.
+            if (invalidMarker)
+                throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
+            return version;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
     private static int InspectDatabase(string path)
     {
         // This is used on verified copies for upgrades. Read-only access also
@@ -161,4 +237,46 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         command.CommandText = "PRAGMA user_version";
         return checked((int)(long)command.ExecuteScalar()!);
     }
+}
+
+// The caller owns the validated file handle. Count bytes even if the file grows after opening.
+internal sealed class ProfileBooruCatalogReadStream : Stream
+{
+    private readonly FileStream _file;
+    private int _remaining = BooruCatalogStore.MaximumDocumentBytes;
+
+    internal ProfileBooruCatalogReadStream(FileStream file)
+    {
+        CheckLength(file.Length);
+        _file = file;
+    }
+
+    internal static void CheckLength(long length)
+    {
+        if (length > BooruCatalogStore.MaximumDocumentBytes)
+            throw new InvalidDataException("The Booru catalog exceeds its bounded size.");
+    }
+
+    public override int Read(Span<byte> buffer)
+    {
+        int read = _file.Read(buffer[..Math.Min(buffer.Length, _remaining + 1)]);
+        CheckLength(BooruCatalogStore.MaximumDocumentBytes - _remaining + (long)read);
+        _remaining -= read;
+        return read;
+    }
+
+    public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+    public override bool CanRead => true;
+    public override bool CanSeek => false;
+    public override bool CanWrite => false;
+    public override long Length => throw new NotSupportedException();
+    public override long Position
+    {
+        get => throw new NotSupportedException();
+        set => throw new NotSupportedException();
+    }
+    public override void Flush() => throw new NotSupportedException();
+    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 }
