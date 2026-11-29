@@ -561,7 +561,7 @@
                             <TextBlock x:Name="InspectorPostNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
                                        AutomationProperties.LiveSetting="Polite" />
                             <Border x:Name="InspectorOpeningPost" Grid.Row="1" Classes="inspector-preview-tile"
-                                    Padding="{StaticResource Workspace.Space.8}" IsVisible="False">
+                                    Padding="8" IsVisible="False">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="InspectorPostSubject" Classes="card-title" MaxLines="2"
