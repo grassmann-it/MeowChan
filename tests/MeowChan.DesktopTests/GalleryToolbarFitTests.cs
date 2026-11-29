@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -75,7 +76,8 @@ public sealed class GalleryToolbarFitTests : IDisposable
         if (view.Count > 0) right.Add(Group(view.ToArray()));
         if (plan.ToolsToggle) right.Add(Square);
         double Side(List<double> groups) => groups.Count == 0 ? 0 : groups.Sum() + GroupGap * (groups.Count - 1);
-        return (plan.Nav ? Navigation() : 0) + 2 * Math.Max(Side(left), Side(right)) + 2 * GroupGap;
+        double outside = plan.MenuTools ? Side(left) + Side(right) : 2 * Math.Max(Side(left), Side(right));
+        return (plan.Nav ? Navigation() : 0) + outside + 2 * GroupGap;
     }
 
     // ---- the widths worth checking: both sides of every stage edge, the window's minimum and wide ones -----------------------
@@ -156,8 +158,13 @@ public sealed class GalleryToolbarFitTests : IDisposable
             Assert.True(previous.IsEffectivelyEnabled && next.IsEffectivelyEnabled);
             List<int> moves = new();
             viewer.MoveRequested += moves.Add;
-            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            foreach (Button arrow in new[] { previous, next })
+            {
+                Point center = Assert.IsType<Point>(arrow.TranslatePoint(new Rect(arrow.Bounds.Size).Center, window));
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseUp(center, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
             Assert.Equal(new[] { -1, 1 }, moves);
         }
         finally

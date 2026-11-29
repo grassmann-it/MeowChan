@@ -149,13 +149,13 @@ public sealed class GalleryChromePlanTests
         // Never reduced: the arrows with the position, "More", the video bar of a video.
         Assert.True(plan.Nav && plan.More);
         Assert.Equal(video, plan.Transport);
-        Assert.True(plan.ModeSwitch); // a walkable list raises it in Barebones too
-        Assert.Equal(!tag, plan.ToolsToggle);
-        Assert.Equal(!tag, plan.Zoom && plan.PanelToggle);
+        Assert.True(plan.ModeSwitch || plan.ModeSwitchInMenu); // a walkable list raises it in Barebones too
+        Assert.Equal(!tag, plan.ToolsToggle || plan.ToolsToggleInMenu);
+        Assert.Equal(!tag && !plan.MenuTools, plan.Zoom && plan.PanelToggle);
         Assert.Equal(walk, plan.DecisionRow); // Back, Skip, Done & next and the progress only for a walk of the tagging queue
         // E1: in the mode (with or without a walk) the panel's decision row is the one favourite surface; without the panel the button comes back.
         Assert.Equal(tag && panel ? GalleryFavoriteSurface.Panel : GalleryFavoriteSurface.Bar, plan.FavoriteSurface);
-        Assert.Equal(!(tag && panel), plan.Favorite);
+        Assert.Equal(!(tag && panel), plan.Favorite || plan.FavoriteInMenu);
         // The movable tools: the view's bar, narrowed by the width (help first, then everything); none in the mode.
         string[] byView = WorkViewPolicy.GalleryBarToolIds(view).ToArray();
         int stage = GalleryChromePlan.OverflowStage(width);
@@ -209,9 +209,9 @@ public sealed class GalleryChromePlanTests
         Assert.Equal(modeIcons, plan.ModeIcons);
         Assert.Equal(actual, plan.ActualSize);
         Assert.Equal(scope, plan.InfoScope);
-        // Never away, whatever the stage: the arrows with the position, More, the tools toggle, the zoom group, post panel and favourite.
-        Assert.True(plan.Nav && plan.More && plan.ToolsToggle && plan.Zoom && plan.PanelToggle && plan.Favorite);
-        Assert.Equal(plan.Zoom && !plan.ActualSize, GalleryChromePlan.OverflowStage(width) == 4 && plan.Zoom);
+        Assert.True(plan.Nav && plan.More);
+        Assert.Equal(!plan.MenuTools, plan.ToolsToggle && plan.Zoom && plan.PanelToggle && plan.Favorite);
+        Assert.Equal(plan.MenuTools, plan.ToolsToggleInMenu && plan.FavoriteInMenu);
     }
 
     [Fact]
