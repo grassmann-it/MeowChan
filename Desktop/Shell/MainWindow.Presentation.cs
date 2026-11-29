@@ -52,7 +52,6 @@ public partial class MainWindow
         InitializeWorkViews();
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
-        WorkspaceInspector.IsEffectivelyVisibleChanged += OnInspectorVisibilityChanged;
         WorkspaceVersion.Text = "v" + (typeof(MainWindow).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty);
@@ -74,7 +73,6 @@ public partial class MainWindow
         _workspaceInitialized = false;
         ClearInspectorPreviews();
         WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
-        WorkspaceInspector.IsEffectivelyVisibleChanged -= OnInspectorVisibilityChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -631,7 +629,8 @@ public partial class MainWindow
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
-                if (!visible) ClearInspectorPreviews();
+                if (visible) UpdateInspectorPreviewVisibility();
+                else ClearInspectorPreviews();
             }
             ApplyInspectorHeight(shortWindow);
             splitter.IsVisible = visible && !narrow;

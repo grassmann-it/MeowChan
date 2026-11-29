@@ -159,8 +159,9 @@ public partial class MainWindow
         RefreshWorkspaceInspector();
     }
 
-    private void OnInspectorVisibilityChanged(object? sender, EventArgs e)
+    private void UpdateInspectorPreviewVisibility()
     {
+        if (!_workspaceInitialized) return;
         if (CanShowInspectorPreviews()) _workspaceRefresh?.Request();
         else PauseInspectorPreviews();
     }

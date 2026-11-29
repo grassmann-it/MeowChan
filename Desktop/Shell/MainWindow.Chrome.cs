@@ -106,8 +106,9 @@ public partial class MainWindow
         {
             _minimizeRestore.StateChanged(previous, current);
             if (previous == WindowState.Minimized || current == WindowState.Minimized)
-                OnInspectorVisibilityChanged(sender, EventArgs.Empty);
+                UpdateInspectorPreviewVisibility();
         }
+        if (e.Property == IsVisibleProperty) UpdateInspectorPreviewVisibility();
         if (e.Property == WindowStateProperty && !Equals(e.OldValue, e.NewValue)) CompleteCaptionRestore();
         else if (e.Property == BoundsProperty || e.Property == WidthProperty || e.Property == HeightProperty)
             ContinueCaptionRestore();
