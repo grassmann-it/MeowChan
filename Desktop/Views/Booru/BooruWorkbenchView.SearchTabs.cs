@@ -279,11 +279,12 @@ internal sealed partial class BooruWorkbenchView
     internal static bool MatchesSearchShortcut(KeyEventArgs e, string command, EffectiveShortcutBindings bindings) =>
         bindings.Matches(e, command, "booru");
 
-    internal bool TryShowQueryInNewTab(string query, IBooruSearchPort? source = null)
+    internal bool TryShowQueryInNewTab(string query, IBooruSearchPort? source = null, bool isSafebooru = false)
     {
         if (source is not null && !_model.Sources.Any(item => ReferenceEquals(item.Search, source))) return false;
         if (!OpenSearchTab()) return false;
         if (source is not null) SearchTabs.SelectSource(source.ProviderId, source.InstanceId);
+        if (isSafebooru) SearchTabs.MarkActiveAsSafebooru();
         ShowQuery(query);
         return true;
     }
@@ -442,6 +443,18 @@ internal sealed partial class BooruWorkbenchView
                 if (_searchItems.ContainsKey(id)) continue;
                 TabItem item = new() { Tag = id };
                 TabHeader header = MakeClosableHeader(item, () => CloseSearchTab(id));
+                item.DoubleTapped += (_, e) =>
+                {
+                    if (ClosableTabAt(e.Source) != item) return;
+                    e.Handled = true;
+                    RequestSearchTabRename(id);
+                };
+                item.KeyDown += (_, e) =>
+                {
+                    if (!IsSearchTabRenameGesture(e) || ClosableTabAt(e.Source) != item) return;
+                    e.Handled = true;
+                    RequestSearchTabRename(id);
+                };
                 _searchItems[id] = new(item, header, () => BuildSearchTabMenu(id), FocusSearchInput);
                 _tabs.Items.Insert(_tabs.Items.IndexOf(_addTab), item);
             }
@@ -458,6 +471,7 @@ internal sealed partial class BooruWorkbenchView
     }
 
     private ContextMenuBuilder BuildSearchTabMenu(int id) => new ContextMenuBuilder()
+        .Item("booru.tabs.rename", Texts.T("booru.tabs.rename"), () => RequestSearchTabRename(id), icon: "edit-2")
         .Item("booru.tabs.duplicate", Texts.T("booru.tabs.duplicate"), () => OpenSearchTab(id),
             SearchTabs.CanAdd, reason: SearchTabs.CanAdd ? null : Texts.T("booru.tabs.limit", SearchTabs.Limit),
             availableWhen: () => SearchTabs.CanAdd && _searchItems.ContainsKey(id), icon: "copy")
@@ -523,7 +537,8 @@ internal sealed partial class BooruWorkbenchView
         header.Title.Text = title;
         string? draft = search != null ? DraftSearchText(search) : null;
         string? executed = search != null ? ExecutedSearchText(search) : null;
-        string tip = draft == null ? title : string.Join(Environment.NewLine, new[] { executed ?? title, draft });
+        string? details = draft == null ? null : string.Join(Environment.NewLine, new[] { executed, draft }.OfType<string>());
+        string tip = details is null ? title : title + Environment.NewLine + details;
         header.Draft.IsVisible = draft != null;
         ToolTip.SetTip(header.Title, tip);
         ToolTip.SetTip(header.Draft, tip);
@@ -547,8 +562,7 @@ internal sealed partial class BooruWorkbenchView
         foreach (var (id, tab) in _searchItems)
         {
             BooruSearchView? snapshot = tabs.ViewOf(id);
-            RenderTabHeader(tab.Item, tab.Header,
-                BooruSearchTabs.Title(snapshot, Texts.T("booru.tabs.blank"), postId => Texts.T("booru.tabs.post", postId)), snapshot);
+            RenderTabHeader(tab.Item, tab.Header, SearchTabTitle(id), snapshot);
         }
         if (_watcherHeader is { } header)
             RenderTabHeader(_watchersTab, header, Texts.Count("booru.ui.tab.watchers", DisplayedWatchers.Count));

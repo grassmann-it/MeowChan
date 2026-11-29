@@ -1184,6 +1184,30 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruTabTitleFormatFieldLabel" Text="{Binding BooruTabTitleFormatLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruTabTitleFormatHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBox x:Name="BooruTabTitleFormatInput" Text="{Binding BooruTabTitleFormat, Mode=TwoWay}" MaxLength="{Binding BooruTabTitleFormatMaximum}" AutomationProperties.LabeledBy="{Binding ElementName=BooruTabTitleFormatFieldLabel}" AutomationProperties.HelpText="{Binding BooruTabTitleFormatHint}" />
+                                <TextBlock Text="{Binding BooruTabTitlePreview}" Classes="workspace-help" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruTabSourcePrefixFieldLabel" Text="{Binding BooruTabSourcePrefixLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruTabSourcePrefixHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <ComboBox ItemsSource="{Binding BooruTabSourceChoices}" SelectedItem="{Binding BooruTabSourceSelection, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding BooruTabSourceLabel}" />
+                                <TextBox x:Name="BooruTabSourcePrefixInput" Text="{Binding BooruTabSourcePrefix, Mode=TwoWay}" PlaceholderText="{Binding BooruTabSourcePrefixDefault}" MaxLength="{Binding BooruTabSourcePrefixMaximum}" AutomationProperties.LabeledBy="{Binding ElementName=BooruTabSourcePrefixFieldLabel}" AutomationProperties.HelpText="{Binding BooruTabSourcePrefixHint}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruSearchPagesFieldLabel" Text="{Binding BooruSearchPagesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

@@ -115,6 +115,8 @@ public partial class SettingsEditor
             Number(LocalTaggerInputTensorMiBInput, () => LocalTaggerInputTensorMiB, value => LocalTaggerInputTensorMiB = value, config => config.LocalTaggerInputTensorMiB),
             Number(BooruCatalogMiBInput, () => BooruCatalogMiB, value => BooruCatalogMiB = value, config => config.BooruCatalogLimitMiB),
             Flag(RestoreBooruSearchTabsInput, () => RestoreBooruSearchTabs, value => RestoreBooruSearchTabs = value, config => config.RestoreBooruSearchTabs),
+            Text(BooruTabTitleFormatInput, () => BooruTabTitleFormat, value => BooruTabTitleFormat = value, config => config.BooruTabTitleFormat),
+            Text(BooruTabSourcePrefixInput, () => BooruTabSourcePrefix, value => BooruTabSourcePrefix = value, _ => string.Empty),
             Number(BooruSearchPagesInput, () => BooruSearchPages, value => BooruSearchPages = value, config => config.BooruSearchPages),
             Number(BooruLocalTagSuggestionCountInput, () => BooruLocalTagSuggestionCount, value => BooruLocalTagSuggestionCount = value, config => config.BooruLocalTagSuggestionCount),
             Number(BooruSearchPostsPerPageInput, () => BooruSearchPostsPerPage, value => BooruSearchPostsPerPage = value, config => config.BooruSearchPostsPerPage),

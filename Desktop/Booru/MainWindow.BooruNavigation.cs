@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -118,6 +119,7 @@ public partial class MainWindow
         }
         if (_isClosing) return;
 
+        _settingsEditor?.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
         if (_booruPage is { } page && !page.HasSources(_session.ActiveBooruServices)) DisposeBooruPage();
         if (_selectedPage == WorkspacePage.Booru && CanOpenBooru)
         {

@@ -20,7 +20,9 @@ internal sealed record BooruSearchTabRow(BooruPost Post, byte[]? Preview);
 internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId, string? PostId, string? Query,
     int Page = 1, BooruInputMode? Mode = null, string? Input = null, bool IsEnd = true, bool Empty = false,
     BooruSearchTabRow[]? Rows = null, int MaximumPage = Config.BooruSearchPagesDefault, int PostsPerPage = Config.BooruSearchPostsPerPageDefault,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LastResultPage = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LastResultPage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CustomTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSafebooru = false)
 {
     internal const int MaximumDraftLength = 4096;
     internal string Source => SourceId ?? DanbooruPostReference.ProviderId;
@@ -32,6 +34,9 @@ internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId
         && PostsPerPage is >= Config.BooruSearchPostsPerPageMinimum and <= Config.BooruSearchPostsPerPageMaximum
         && Page >= 1 && Page <= MaximumPage
         && (Mode is null || Enum.IsDefined(Mode.Value)) && Input is not { Length: > MaximumDraftLength }
+        && (CustomTitle is null || BooruTabTitles.IsSingleLine(CustomTitle, Config.BooruTabNameMaximum)
+            && !string.IsNullOrWhiteSpace(CustomTitle))
+        && (!IsSafebooru || Source == DanbooruPostReference.ProviderId)
         && (PostIdentity is null || PostIdentity is { IsValid: true } && Query is null && Page == 1 && Rows is not { Length: > 1 })
         && (Query is not null || PostId is not null || Page == 1 && Rows is not { Length: > 0 })
         && (!Empty || Query is not null && IsEnd && Rows is not { Length: > 0 })

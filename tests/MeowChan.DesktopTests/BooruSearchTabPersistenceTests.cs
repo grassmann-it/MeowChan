@@ -22,6 +22,41 @@ public sealed class BooruSearchTabPersistenceTests
     private static SourceDescription Source => DanbooruTestPlugin.Plugin.Describe().Sources.Single();
 
     [Fact]
+    public void CustomTitleAndSafebooruOriginSurviveReopenAndBlankResetsTitle() => BooruComponentDispatcher.Run(() =>
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruUiHarness harness = new();
+        BooruSearchTabStore store = new(lease);
+        Config config = new();
+        using (BooruPage opened = new(WithSource(harness)))
+        {
+            BooruComponentDispatcher.Wait(opened.RestoreSearchTabs(store, config));
+            Assert.True(opened.View.TryShowQueryInNewTab("wolf rating:g", harness.Search, isSafebooru: true));
+            BooruSearchTabs tabs = opened.View.SearchTabs;
+            int id = Assert.Single(tabs.Ids);
+            Assert.Equal("Safe: New search", tabs.Title(id, config, "New search", postId => postId));
+            Assert.True(tabs.Rename(id, "  Wolves  "));
+            Assert.False(tabs.Rename(id, new string('x', Config.BooruTabNameMaximum + 1)));
+        }
+        BooruComponentDispatcher.Wait(store.PendingSave);
+        using (BooruPage reopened = new(WithSource(harness)))
+        {
+            BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(store, config));
+            BooruSearchTabs tabs = reopened.View.SearchTabs;
+            int id = Assert.Single(tabs.Ids);
+            Assert.Equal("Wolves", tabs.CustomTitleOf(id));
+            Assert.Equal("wolf rating:g", reopened.Model.Search.View.Input);
+            Assert.True(tabs.Rename(id, "  "));
+            Assert.Equal("Safe: New search", tabs.Title(id, config, "New search", postId => postId));
+        }
+        BooruComponentDispatcher.Wait(store.PendingSave);
+        Assert.Null(Assert.Single(store.Read()!.Tabs)!.CustomTitle);
+        Assert.Equal(0, harness.ProviderRequests);
+    });
+
+    [Fact]
     public async Task OfflineRestartsKeepThreeTagForeignQueryAndDanbooruTab()
     {
         using TempDirectory profile = new();

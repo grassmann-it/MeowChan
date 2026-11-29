@@ -253,6 +253,8 @@ public static class SettingsTransfer
             RestoreBooruSearchTabs = source.RestoreBooruSearchTabs,
             BooruSearchPages = source.BooruSearchPages,
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage,
+            BooruTabTitleFormat = source.BooruTabTitleFormat,
+            BooruTabSourcePrefixes = new(source.BooruTabSourcePrefixes, StringComparer.Ordinal),
             BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount,
             BooruSavedTabs = source.BooruSavedTabs,
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab,

@@ -34,6 +34,8 @@ internal sealed partial class BooruSearchModel
             ImmutableArray<BooruResultRowView>.Empty, null, null, null, InstanceId: binding.Search.InstanceId)
         { HasContentRules = binding.Content is not null };
 
+    internal BooruSearchView NewDefaultSourceView() => BlankView(_defaultBinding);
+
     internal BooruSearchView? NewSourceView(string sourceId, string instanceId, BooruSearchView? draft = null)
     {
         if (BindingFor(sourceId, instanceId) is not { } binding) return null;
