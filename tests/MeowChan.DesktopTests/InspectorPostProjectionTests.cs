@@ -69,6 +69,26 @@ public sealed class InspectorPostProjectionTests
         Assert.NotEqual(first.Content, completed.Content with { Revision = 8 });
     }
 
+    [Fact]
+    public async Task GalleryContentSnapshotRetriesAChangedGenerationOnTheWorker()
+    {
+        long generation = 0;
+        int reads = 0;
+        int caller = Environment.CurrentManagedThreadId;
+        MainWindow.GalleryContentSnapshot? result = await MainWindow.GalleryContentSnapshot.ReadAsync(
+            () => Interlocked.Read(ref generation), () =>
+            {
+                if (Interlocked.Increment(ref reads) == 1)
+                {
+                    Assert.NotEqual(caller, Environment.CurrentManagedThreadId);
+                    Interlocked.Increment(ref generation);
+                }
+                return null;
+            }, () => true);
+        Assert.Equal(2, reads);
+        Assert.Equal(1, result!.Generation);
+    }
+
     private static ArchivedThreadView Thread(string id, params CapturedPost[] posts) =>
         new(new ArchiveThreadSummary(new("4chan", "wg", id), "https://boards.4chan.org/wg/thread/" + id, string.Empty,
             string.Empty, ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, posts.Length, 1), posts);

@@ -108,8 +108,9 @@ public partial class MainWindow
         stillRequested ??= _archivePage?.GallerySelectionGuard ?? ArchiveGalleryHandoffGuard();
         if (stillRequested?.Invoke() == false) return null;
         bool checkLocalContent = entries.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread));
-        IReadOnlyList<GalleryEntry> visible = checkLocalContent
-            ? MediaLibraryView.VisibleGalleryEntries(entries, ReadLocalGalleryBoundary()) : entries;
+        GalleryContentSnapshot? content = checkLocalContent ? await LoadGalleryContentAsync(stillRequested) : null;
+        if (checkLocalContent && (content is null || stillRequested?.Invoke() == false)) return null;
+        IReadOnlyList<GalleryEntry> visible = MediaLibraryView.VisibleGalleryEntries(entries, content?.Boundary);
         if (checkLocalContent && !visible.Any(entry => entry.EntryKey == start))
         {
             if (!startAtFirstAllowed || visible.Count == 0) return null;
@@ -121,7 +122,7 @@ public partial class MainWindow
         GalleryViewer? opened = await StartGalleryAsync(Array.Empty<ResourceId>(), origin, visible, start, stillRequested: stillRequested,
             threadPositions: visible.Count != entries.Count ? null
                 : threadPositions ?? (threadMedia == null ? null : ThreadGalleryPositions.Create(threadMedia, visible, capturedOrder: false)),
-            checkLocalContent: checkLocalContent, stampOmittedEntries: entries.Count - visible.Count, stampScopeTotal: stampScopeTotal);
+            content: content, stampOmittedEntries: entries.Count - visible.Count, stampScopeTotal: stampScopeTotal);
         if (opened == null || !ReferenceEquals(_gallery, opened)) return null;
         return _galleryEntries.Count == visible.Count ? visible : _galleryEntries.ToArray();
     }
@@ -168,7 +169,7 @@ public partial class MainWindow
     private async Task<GalleryViewer?> StartGalleryAsync(IReadOnlyList<ResourceId> ids, Control? origin,
         IReadOnlyList<GalleryEntry>? frozenEntries = null, GalleryEntryKey? entryStart = null,
         Func<CancellationToken, Task<IReadOnlyList<ResourceId>>>? selectThreads = null, Func<bool>? stillRequested = null,
-        ThreadGalleryPositions? threadPositions = null, bool checkLocalContent = false, int stampOmittedEntries = 0, int? stampScopeTotal = null)
+        ThreadGalleryPositions? threadPositions = null, GalleryContentSnapshot? content = null, int stampOmittedEntries = 0, int? stampScopeTotal = null)
     {
         if (stillRequested?.Invoke() == false || _archivePage?.IsArchiveCleanupOpen == true) return null;
         await _playbackGate.EnterGalleryAsync(() => Task.WhenAll(
@@ -188,11 +189,19 @@ public partial class MainWindow
         await _galleryCleanupTask;
         if (_isClosing || request != _galleryRequest || _archivePage?.IsArchiveCleanupOpen == true
             || stillRequested?.Invoke() == false) return null;
-        if (checkLocalContent && frozenEntries != null && !AllowsLocalGalleryEntries(frozenEntries))
+        bool checkLocalContent = content is not null;
+        if (content is not null && content.Generation != GalleryContentGeneration())
         {
-            _playbackGate.ExitGallery();
-            return null;
+            content = await LoadGalleryContentAsync(() => !_isClosing && request == _galleryRequest
+                && _archivePage?.IsArchiveCleanupOpen != true && stillRequested?.Invoke() != false);
+            if (request != _galleryRequest) return null;
+            if (content is null || frozenEntries?.All(content.Allows) == false)
+            {
+                _playbackGate.ExitGallery();
+                return null;
+            }
         }
+        Volatile.Write(ref _galleryContent, content);
         _galleryOrigin = origin;
         _galleryOriginPage = originPage;
         _galleryMediaReturn = CaptureGalleryMediaReturn(GalleryReturnTargetFor(origin, readerOrigin, originPage));
@@ -229,9 +238,7 @@ public partial class MainWindow
             ThreadPositions = threadPositions,
             AllowsMedia = checkLocalContent ? AllowsLocalGalleryEntry : null,
             StampOmittedEntries = stampOmittedEntries,
-            StampScopeTotal = stampScopeTotal,
-            FilterStampEntries = checkLocalContent
-                ? entries => MediaLibraryView.VisibleGalleryEntries(entries, ReadLocalGalleryBoundary()) : null
+            StampScopeTotal = stampScopeTotal
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
         ConfigureGalleryScrubPreview();
@@ -517,7 +524,8 @@ public partial class MainWindow
         GalleryViewer? viewer = _gallery;
         if (viewer == null || _galleryCancellation == null || _galleryIndex >= _galleryEntries.Count) return;
         // Discard moves calculated against the previous list when filtering changes its indices.
-        if (RefreshLocalGalleryContentBoundary()) return;
+        if (await RefreshLocalGalleryContentBoundaryAsync() || !ReferenceEquals(_gallery, viewer)
+            || _galleryCancellation == null || _galleryIndex >= _galleryEntries.Count) return;
         UpdateGalleryPosition();
         CancelGalleryPreload(); // the user moved on: whatever was decoding around the previous image stops
         GalleryEntry entry = _galleryEntries[_galleryIndex];
@@ -661,6 +669,7 @@ public partial class MainWindow
         GalleryViewer? retiring = _gallery;
         CloseGalleryLayoutToast(); // GL3: the undo of "Reset layout" belongs to the gallery that closes
         _gallery = null;
+        Volatile.Write(ref _galleryContent, null);
         ContentControl? host = this.FindControl<ContentControl>("GalleryHost");
         if (host != null) host.IsVisible = false;
         UpdateGalleryPresentation();

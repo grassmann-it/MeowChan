@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,18 +32,51 @@ public partial class MainWindow
         MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile()) is { } filter
             ? new MediaContentBoundary(filter, _session.ReadBooruCatalog) : null;
 
-    private bool AllowsLocalGalleryEntry(GalleryEntry entry) =>
-        !BooruMediaIdentity.IsBooruThread(entry.Key.Thread) || ReadLocalGalleryBoundary()?.Allows(entry.Key.Thread) != false;
+    private long _galleryContentGeneration;
+    private GalleryContentSnapshot? _galleryContent;
 
-    private bool AllowsLocalGalleryEntries(IReadOnlyList<GalleryEntry> entries)
+    internal sealed record GalleryContentSnapshot(long Generation, MediaContentBoundary? Boundary)
     {
-        MediaContentBoundary? boundary = ReadLocalGalleryBoundary();
-        return boundary == null || entries.All(entry => boundary.Allows(entry.Key.Thread));
+        internal bool Allows(GalleryEntry entry) => Boundary?.Allows(entry.Key.Thread) != false;
+
+        internal static async Task<GalleryContentSnapshot?> ReadAsync(Func<long> generation, Func<MediaContentBoundary?> read,
+            Func<bool>? current)
+        {
+            while (current?.Invoke() != false)
+            {
+                long expected = generation();
+                MediaContentBoundary? boundary = await Task.Run(read);
+                if (current?.Invoke() == false) return null;
+                if (expected == generation()) return new(expected, boundary);
+            }
+            return null;
+        }
     }
 
-    private bool RefreshLocalGalleryContentBoundary()
+    private long GalleryContentGeneration() => Volatile.Read(ref _galleryContentGeneration);
+
+    private Task<GalleryContentSnapshot?> LoadGalleryContentAsync(Func<bool>? current) =>
+        GalleryContentSnapshot.ReadAsync(GalleryContentGeneration, () =>
+        {
+            if (MediaContentBoundary.RatingFilter(_session.ReadLocalMediaContentProfile()) is not { } filter) return null;
+            BooruCatalogSnapshot? catalog = _session.ReadBooruCatalog();
+            return new MediaContentBoundary(filter, () => catalog);
+        }, current);
+
+    private bool AllowsLocalGalleryEntry(GalleryEntry entry) => !BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
+        || Volatile.Read(ref _galleryContent) is { } snapshot
+        && snapshot.Generation == GalleryContentGeneration() && snapshot.Allows(entry);
+
+    private async Task<bool> RefreshLocalGalleryContentBoundaryAsync()
     {
-        if (_gallery is not { AllowsMedia: not null } viewer || ReadLocalGalleryBoundary() is not { } boundary) return false;
+        if (_gallery is not { AllowsMedia: not null } viewer) return false;
+        if (_galleryContent?.Generation == GalleryContentGeneration()) return false;
+        bool Current() => !_isClosing && ReferenceEquals(_gallery, viewer);
+        GalleryContentSnapshot? snapshot = await LoadGalleryContentAsync(Current);
+        if (!Current() || snapshot is null) return true;
+        if (_galleryContent?.Generation == snapshot.Generation) return false;
+        Volatile.Write(ref _galleryContent, snapshot);
+        if (snapshot.Boundary is not { } boundary) return false;
         if (_galleryEntries.All(entry => boundary.Allows(entry.Key.Thread))) return false;
 
         List<GalleryEntry> entries = _galleryEntries.Where(entry => boundary.Allows(entry.Key.Thread)).ToList();

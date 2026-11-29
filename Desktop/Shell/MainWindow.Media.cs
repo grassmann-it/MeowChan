@@ -198,13 +198,17 @@ public partial class MainWindow
 
     private void OnLocalMediaRatingChanged() => PostLocalMediaBoundaryRefresh(localRatingsChanged: true);
 
-    private void PostLocalMediaBoundaryRefresh(bool localRatingsChanged) => Dispatcher.UIThread.Post(() =>
+    private void PostLocalMediaBoundaryRefresh(bool localRatingsChanged)
     {
-        if (_isClosing) return;
-        RefreshInspectorContentBoundary();
-        _mediaPage?.RefreshContentBoundary(localRatingsChanged);
-        RefreshLocalGalleryContentBoundary();
-    }, DispatcherPriority.Send);
+        Interlocked.Increment(ref _galleryContentGeneration);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_isClosing) return;
+            RefreshInspectorContentBoundary();
+            _mediaPage?.RefreshContentBoundary(localRatingsChanged);
+            OpenActions.Start(RefreshLocalGalleryContentBoundaryAsync, "gallery.refresh-content");
+        }, DispatcherPriority.Send);
+    }
 
     private IReadOnlyList<FavoriteEntry> ReadVisibleLocalFavorites()
     {
