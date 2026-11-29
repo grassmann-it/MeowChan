@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -37,7 +38,12 @@ internal static class DownloadsInspectorChecks
                 "The opening post subject was not shown.");
             Require(tiles.ItemCount == 0, "The media tab was populated before being selected.");
             Require(((InspectorRecentPost)recent.Items[0]!).Id == "900000008", "The most recent reply was not first.");
-            Program.CaptureWindow(window, "smoke-downloads-inspector-post.png");
+
+            window.Hide();
+            Require(!Loaded(openingMedia), "Hiding the window retained the opening post bitmap.");
+            window.Show();
+            await Program.WaitUntilAsync(() => Loaded(openingMedia), Details);
+            await CaptureThemesAsync(window, "post");
 
             ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
             openingMedia.SelectedIndex = 0;
@@ -70,7 +76,7 @@ internal static class DownloadsInspectorChecks
             await Program.WaitUntilAsync(() => tiles.ItemCount == 8 && Loaded(tiles)
                 && window.SessionHost.Config.GetLayoutProfile(window.SessionHost.Config.WorkspaceMode).InspectorShowsMedia, Details);
             Require(window.FindControl<Border>("InspectorFooter")!.IsEffectivelyVisible, "The fixed inspector footer was hidden.");
-            Program.CaptureWindow(window, "smoke-downloads-inspector-grid.png");
+            await CaptureThemesAsync(window, "media");
 
             Image initial = tiles.GetVisualDescendants().OfType<Image>().First(image => image.Source is Bitmap);
             var cachedPreview = initial.Source;
@@ -137,6 +143,20 @@ internal static class DownloadsInspectorChecks
 
         await MediaRetryChecks.RunAsync(window);
         Console.WriteLine("SMOKE downloads inspector: opening post, recent replies, keyboard tabs, exact reader and gallery targets, board state, cached previews and compact layout.");
+    }
+
+    private static async Task CaptureThemesAsync(MainWindow window, string tab)
+    {
+        string originalTheme = window.SessionHost.Config.Theme;
+        foreach (string theme in new[] { "Light", "Dark" })
+        {
+            await WorkViewCaptures.SetThemeAsync(window, theme);
+            ThemeVariant variant = theme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;
+            await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant);
+            await WorkViewCaptures.SettleAsync(window, "downloads");
+            Program.CaptureWindow(window, $"smoke-downloads-inspector-{tab}-{theme.ToLowerInvariant()}.png");
+        }
+        await WorkViewCaptures.SetThemeAsync(window, originalTheme);
     }
 
     private static void Press(Control control, Key key) =>
