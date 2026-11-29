@@ -23,7 +23,12 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private readonly record struct InspectorThreadStamp(long Watch, ResourceId Thread, string Directory, DateTimeOffset? Capture, int Saved, int Transferred);
+    internal readonly record struct InspectorCaptureStamp(long Watch, ResourceId Thread, long? Revision);
+    internal readonly record struct InspectorThreadStamp(InspectorCaptureStamp Content, string Directory, int Saved, int Transferred)
+    {
+        internal long Watch => Content.Watch;
+        internal ResourceId Thread => Content.Thread;
+    }
     private static readonly TimeSpan InspectorPreviewDebounce = TimeSpan.FromMilliseconds(175);
     private InspectorThreadStamp? _inspectorMediaStamp;
     private CancellationTokenSource? _inspectorMediaRead;
@@ -245,8 +250,8 @@ public partial class MainWindow
 
         ThreadSnapshot snapshot = row.Snapshot;
         CompiledPostFilters filters = InspectorPostFilters;
-        InspectorThreadStamp stamp = new(row.WatchId, snapshot.Id, snapshot.DownloadDirectory,
-            snapshot.Content?.LastCapturedAt, row.CompletedMedia, snapshot.CompletedMedia);
+        InspectorThreadStamp stamp = new(new(row.WatchId, snapshot.Id, snapshot.Content?.CaptureRevision),
+            snapshot.DownloadDirectory, row.CompletedMedia, snapshot.CompletedMedia);
         if (_inspectorCountStamp != stamp)
         {
             _inspectorCountStamp = stamp;

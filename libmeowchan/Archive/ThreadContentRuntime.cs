@@ -124,6 +124,7 @@ internal sealed class ThreadContentContext
     private FailureInfo? _filterFailure;
     private bool _enabled;
     private DateTimeOffset? _capturedAt;
+    private long _captureRevision;
     private FailureInfo? _captureFailure;
     private FailureInfo? _titleFailure;
     private string? _pendingTitle;
@@ -144,6 +145,7 @@ internal sealed class ThreadContentContext
         _directory = summary.MediaDirectory;
         _enabled = summary.CaptureEnabled;
         _capturedAt = summary.LastCapturedAt;
+        _captureRevision = summary.Revision;
         _savedTitle = summary.Title;
     }
 
@@ -154,7 +156,12 @@ internal sealed class ThreadContentContext
 
     internal ThreadContentStatus Snapshot
     {
-        get { lock (_state) return new ThreadContentStatus(_enabled, _capturedAt, _captureFailure ?? _titleFailure ?? _sourceFailure, _selectionFailure ?? _filterFailure, _excluded); }
+        get
+        {
+            lock (_state)
+                return new ThreadContentStatus(_enabled, _capturedAt, _captureFailure ?? _titleFailure ?? _sourceFailure,
+                    _selectionFailure ?? _filterFailure, _excluded) { CaptureRevision = _captureRevision };
+        }
     }
     internal bool NeedsRetry { get { lock (_state) return _captureFailure != null || _titleFailure != null || _sourceFailure != null || _selectionFailure != null; } }
 
@@ -246,7 +253,13 @@ internal sealed class ThreadContentContext
             }, cancellationToken).ConfigureAwait(false);
             _savedTitle = title;
             _pendingTitle = null;
-            lock (_state) { _capturedAt = _pending.CapturedAt; _captureFailure = null; _titleFailure = null; }
+            lock (_state)
+            {
+                _capturedAt = _pending.CapturedAt;
+                _captureRevision++;
+                _captureFailure = null;
+                _titleFailure = null;
+            }
             _pending = null;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -493,4 +506,7 @@ internal sealed class ThreadContentContext
 }
 
 public sealed record ThreadContentStatus(bool CaptureEnabled, DateTimeOffset? LastCapturedAt,
-    FailureInfo? CaptureFailure, FailureInfo? SelectionFailure, int ExcludedMedia);
+    FailureInfo? CaptureFailure, FailureInfo? SelectionFailure, int ExcludedMedia)
+{
+    internal long CaptureRevision { get; init; }
+}

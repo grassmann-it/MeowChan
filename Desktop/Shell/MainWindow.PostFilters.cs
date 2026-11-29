@@ -37,7 +37,10 @@ public partial class MainWindow
 
     private void OnInspectorPostFiltersChanged(object? sender, EventArgs e)
     {
-        if (_workspaceInitialized && !_isClosing) InvalidateInspectorPreviews();
+        if (!_workspaceInitialized || _isClosing) return;
+        ClearInspectorMedia();
+        _inspectorCountStamp = null;
+        if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
 
     private void OnPostFiltersChanged(object? sender, EventArgs e)

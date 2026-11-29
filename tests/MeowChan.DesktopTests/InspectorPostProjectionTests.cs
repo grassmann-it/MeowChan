@@ -59,6 +59,16 @@ public sealed class InspectorPostProjectionTests
         Assert.False(InspectorPostProjection.IsShown(verdicts, thread.FindPostIndex("101")));
     }
 
+    [Fact]
+    public void MediaCompletionChangesThumbnailInputsAndKeepsTheTextCapture()
+    {
+        MainWindow.InspectorThreadStamp first = new(new(42, new("4chan", "wg", "100"), 7), "/fixture", 0, 0);
+        MainWindow.InspectorThreadStamp completed = first with { Saved = 1, Transferred = 1 };
+        Assert.NotEqual(first, completed);
+        Assert.Equal(first.Content, completed.Content);
+        Assert.NotEqual(first.Content, completed.Content with { Revision = 8 });
+    }
+
     private static ArchivedThreadView Thread(string id, params CapturedPost[] posts) =>
         new(new ArchiveThreadSummary(new("4chan", "wg", id), "https://boards.4chan.org/wg/thread/" + id, string.Empty,
             string.Empty, ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, posts.Length, 1), posts);
