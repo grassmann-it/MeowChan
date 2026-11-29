@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Localization;
@@ -1011,8 +1012,8 @@ public partial class MainWindow
             || control is Button { Flyout.IsOpen: true } || control is MenuItem { IsSubMenuOpen: true }
             || control is ComboBox { IsDropDownOpen: true });
 
-    // The shortcuts window is modeless help: while it is open the window's own shortcuts keep working (KS2).
-    private bool HasVisibleShellDialog() => OwnedWindows.Any(window => window.IsVisible
+    // Modeless shortcuts help and Booru previews leave the main window interactive.
+    private bool HasVisibleShellDialog() => OwnedWindows.Any(window => window.IsVisible && window is not BooruResultViewerWindow
         && !(_gallery?.OwnsOverlayWindow(window) ?? false) && !MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.IsPassive(window));
 
     private void RefreshFullscreenButton()

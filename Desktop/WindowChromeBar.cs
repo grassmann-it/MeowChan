@@ -103,14 +103,19 @@ public sealed class WindowChromeBar : UserControl
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_window is not { IsEnabled: true } window || e.Handled
+        if (_window is { } window) RouteWindowShortcuts(window, Kind, e);
+    }
+
+    internal static void RouteWindowShortcuts(Window window, WindowChromeKind kind, KeyEventArgs e)
+    {
+        if (!window.IsEnabled || e.Handled
             || ShortcutService.Current.Platform != ShortcutPlatform.MacOS) return;
         if (CommandBindings.Matches(e, "window.close"))
         {
             e.Handled = true;
             window.Close();
         }
-        else if (Kind == WindowChromeKind.Window && window.CanMinimize
+        else if (kind == WindowChromeKind.Window && window.CanMinimize
             && CommandBindings.Matches(e, "window.minimize"))
         {
             e.Handled = true;

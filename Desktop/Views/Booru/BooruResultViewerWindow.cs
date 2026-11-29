@@ -212,6 +212,9 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing) return;
+        // Handle the window commands before filtering keys for the image viewer.
+        WindowChromeBar.RouteWindowShortcuts(this, WindowChromeKind.Window, e);
+        if (e.Handled) return;
         _toolbar.RouteKey(e, _viewer);
         if (e.Handled || BooruGalleryToolbar.ChildOwnsKeys(e)
             || e.KeyModifiers == KeyModifiers.None && e.Key is Key.Space or Key.Enter) return;
