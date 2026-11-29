@@ -106,6 +106,11 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         if (!TemporaryBudget.Fits()) throw new PluginWorkerException("temporary-limit", "Existing worker temporary data exceeds the shared budget.");
     }
 
+    public IReadOnlyList<PluginWorkerSnapshot> GetSnapshots()
+    {
+        lock (_sync) return _clients.Select(client => client.Snapshot).ToArray();
+    }
+
     internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
         PluginArtifact artifact, PluginConfiguration configuration, IPluginHostServices services,
         PluginWorkerOptions options, bool testWorker, Action? onProcessStartAttempt, CancellationToken token)
