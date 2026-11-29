@@ -82,9 +82,11 @@ public partial class SettingsEditor
 
     private void ValidateAdaptiveRecheckOrder()
     {
-        if (AdaptiveRecheckMinimumSeconds > AdaptiveRecheckStartSeconds)
+        if (!AdaptiveRecheckMinimumSecondsInputError.IsVisible && !AdaptiveRecheckStartSecondsInputError.IsVisible
+            && AdaptiveRecheckMinimumSeconds > AdaptiveRecheckStartSeconds)
             SetOrderError(AdaptiveRecheckMinimumSecondsInput, AdaptiveRecheckMinimumSecondsInputError);
-        if (AdaptiveRecheckStartSeconds > AdaptiveRecheckMaximumSeconds)
+        if (!AdaptiveRecheckStartSecondsInputError.IsVisible && !AdaptiveRecheckMaximumSecondsInputError.IsVisible
+            && AdaptiveRecheckStartSeconds > AdaptiveRecheckMaximumSeconds)
             SetOrderError(AdaptiveRecheckMaximumSecondsInput, AdaptiveRecheckMaximumSecondsInputError);
 
         void SetOrderError(NumericUpDown input, TextBlock error)

@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
@@ -10,6 +12,29 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
 
     public AboutActionErrorLocalizationTests() => Texts.Initialize();
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage(_language); }
+
+    [Fact]
+    public void LicensesLoadOnDemandAndAnEmptySearchIsExplained() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        AboutWindow window = new();
+        window.Show();
+        try
+        {
+            ListBox licenses = window.FindControl<ListBox>("LicenseList")!;
+            Assert.Empty(licenses.Items);
+            window.FindControl<TabControl>("AboutTabs")!.SelectedIndex = 2;
+            await BooruTestSupport.WaitAsync(() => licenses.Items.OfType<OfflineLegalCatalog.Entry>().Any(entry => entry.Name == "Feather Icons"),
+                "the local license catalog");
+            BooruReviewTestPlatform.Resize(window, 550);
+            Assert.Equal(1, Grid.GetRow(window.FindControl<Grid>("LicenseDetail")!));
+            window.FindControl<TextBox>("LicenseSearchBox")!.Text = "synth-no-matching-license-921c";
+            TextBlock hint = window.FindControl<TextBlock>("LicenseHintText")!;
+            await BooruTestSupport.WaitAsync(() => hint.Text == Texts.T("about.licenseEmpty"), "the empty licenses message");
+            Assert.Empty(licenses.Items);
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData(null)]

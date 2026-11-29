@@ -96,6 +96,7 @@ public sealed class StartupErrorWindow : Window
         Opened -= OnOpened;
         Texts.Changed += OnTextsChanged;
         ApplyTexts();
+        _exitButton.Focus();
     }
 
     private void ApplyTexts()

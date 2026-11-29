@@ -406,7 +406,32 @@ public sealed class ProfileDialogResponsivenessTests : IDisposable
         suggest = suggest[..suggest.IndexOf("private void RefreshFolderKind()", StringComparison.Ordinal)];
         Assert.Contains("_syncing = true;", suggest);
         Assert.Contains("finally { _syncing = false; }", suggest);
+        Assert.Contains("await Task.Run(", suggest);
+        Assert.Contains("revision != _suggestionRevision", suggest);
     }
+
+    [Fact]
+    public void NewProfileSuggestsTheLatestNameAndKeepsAnEditedFolder() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        string selected = Path.Combine(temp.Path, "chosen");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "MeowChan-Cats"));
+        ProfileSwitchService service = new(null, new NoLauncher(), Path.Combine(temp.Path, "current-profile"),
+            Path.Combine(temp.Path, "current-downloads"), () => Config.ProfileRegistryLimitDefault);
+        using NewProfileDialog dialog = new(service, "en");
+        dialog.Show();
+        try
+        {
+            dialog.FolderBox.Text = selected;
+            dialog.NameBox.Text = "Dogs";
+            dialog.NameBox.Text = "Cats";
+            await BooruTestSupport.WaitAsync(() => dialog.DownloadsBox.Text == Path.Combine(temp.Path, "MeowChan-Cats-2"),
+                "the collision-free suggestion for the latest profile name");
+            Assert.Equal(selected, dialog.FolderBox.Text);
+        }
+        finally { dialog.Close(); }
+    });
 
     [Fact]
     public void SwitchProfileDrawsFirstAndAsksTheFoldersInTheBackgroundAndForgetsAsynchronously()

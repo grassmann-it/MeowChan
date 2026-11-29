@@ -1247,7 +1247,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             Name = "BooruPreviewFrame:" + row.Post.PostId,
             Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true,
-            CornerRadius = new CornerRadius(5)
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
         };
         AutomationProperties.SetAutomationId(frame, frame.Name);
         Image image = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };

@@ -527,6 +527,18 @@
                             </Border>
                             <Border Classes="settings-divider">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MediaSidebarInfoMaximumShareFieldLabel" Text="{Binding MediaSidebarInfoMaximumShareLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding MediaSidebarInfoMaximumShareHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="MediaSidebarInfoMaximumShareInput" AutomationProperties.AutomationId="MediaSidebarInfoMaximumShareInput" Value="{Binding MediaSidebarInfoMaximumShare, Mode=TwoWay}" Minimum="{Binding MediaSidebarInfoMaximumShareMinimum, Mode=OneTime}" Maximum="{Binding MediaSidebarInfoMaximumShareMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=MediaSidebarInfoMaximumShareFieldLabel}" AutomationProperties.Name="{Binding MediaSidebarInfoMaximumShareLabel}" AutomationProperties.HelpText="{Binding MediaSidebarInfoMaximumShareHelp}" />
+                                        <TextBlock x:Name="MediaSidebarInfoMaximumShareInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
                                         <TextBlock x:Name="ReaderMediaSidebarSideFieldLabel" Text="{Binding ReaderMediaSidebarSideLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding ReaderMediaSidebarSideHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1195,6 +1207,18 @@
                             </StackPanel>
                         </Grid>
                     </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="BooruLocalTagSuggestionCountFieldLabel" Text="{Binding BooruLocalTagSuggestionCountLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding BooruLocalTagSuggestionCountHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="BooruLocalTagSuggestionCountInput" AutomationProperties.AutomationId="BooruLocalTagSuggestionCountInput" Value="{Binding BooruLocalTagSuggestionCount, Mode=TwoWay}" Minimum="{Binding BooruLocalTagSuggestionCountMinimum, Mode=OneTime}" Maximum="{Binding BooruLocalTagSuggestionCountMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=BooruLocalTagSuggestionCountFieldLabel}" AutomationProperties.Name="{Binding BooruLocalTagSuggestionCountLabel}" AutomationProperties.HelpText="{Binding BooruLocalTagSuggestionCountHelp}" />
+                                <TextBlock x:Name="BooruLocalTagSuggestionCountInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <TextBlock x:Name="SettingsTaggingHeading" Text="{Binding TaggingGroupLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -1379,8 +1403,8 @@
                                 Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" />
                         </Grid>
                     </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                    <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding AdaptiveRecheckEnabled}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center">
                                 <TextBlock x:Name="AdaptiveRecheckStartFieldLabel" Text="{Binding AdaptiveRecheckStartLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
@@ -1393,8 +1417,8 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                    <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding AdaptiveRecheckEnabled}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center">
                                 <TextBlock x:Name="AdaptiveRecheckMinimumFieldLabel" Text="{Binding AdaptiveRecheckMinimumLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
@@ -1407,8 +1431,8 @@
                             </StackPanel>
                         </Grid>
                     </Border>
-                    <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                    <Border Classes="settings-divider settings-conditional" desktop:SettingsConditional.When="{Binding AdaptiveRecheckEnabled}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" VerticalAlignment="Center">
                                 <TextBlock x:Name="AdaptiveRecheckMaximumFieldLabel" Text="{Binding AdaptiveRecheckMaximumLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
@@ -2319,14 +2343,39 @@
                     </Border>
                     <StackPanel x:Name="SettingsLocalTaggerLimits" Spacing="0">
                         <TextBlock x:Name="LimitsLocalTaggerHeading" Text="{Binding LocalTaggerLimitsLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TagSuggestionConfidencePercentFieldLabel" Text="{Binding TagSuggestionConfidencePercentLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding TagSuggestionConfidencePercentHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <desktop:SettingsNumberInput x:Name="TagSuggestionConfidencePercentInput" AutomationProperties.AutomationId="TagSuggestionConfidencePercentInput" Value="{Binding TagSuggestionConfidencePercent, Mode=TwoWay}" Minimum="{Binding TagSuggestionConfidencePercentMinimum, Mode=OneTime}" Maximum="{Binding TagSuggestionConfidencePercentMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=TagSuggestionConfidencePercentFieldLabel}" AutomationProperties.Name="{Binding TagSuggestionConfidencePercentLabel}" AutomationProperties.HelpText="{Binding TagSuggestionConfidencePercentHelp}" />
+                                    <TextBlock x:Name="TagSuggestionConfidencePercentInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TagSuggestionStoreMiBFieldLabel" Text="{Binding TagSuggestionStoreMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding TagSuggestionStoreMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <desktop:SettingsNumberInput x:Name="TagSuggestionStoreMiBInput" AutomationProperties.AutomationId="TagSuggestionStoreMiBInput" Value="{Binding TagSuggestionStoreMiB, Mode=TwoWay}" Minimum="{Binding TagSuggestionStoreMiBMinimum, Mode=OneTime}" Maximum="{Binding TagSuggestionStoreMiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=TagSuggestionStoreMiBFieldLabel}" AutomationProperties.Name="{Binding TagSuggestionStoreMiBLabel}" AutomationProperties.HelpText="{Binding TagSuggestionStoreMiBHelp}" />
+                                    <TextBlock x:Name="TagSuggestionStoreMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                         <TextBlock Text="{Binding BudgetRestartHint}" Classes="workspace-help" Margin="0,0,0,8" TextWrapping="Wrap" />
                         <Border Classes="settings-divider">
                             <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="LocalTaggerManifestKiBFieldLabel" Text="{Binding LocalTaggerManifestKiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding LocalTaggerManifestKiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                    <desktop:SettingsNumberInput x:Name="LocalTaggerManifestKiBInput" Value="{Binding LocalTaggerManifestKiB, Mode=TwoWay}" Minimum="{Binding LocalTaggerManifestKiBMinimum, Mode=OneTime}" Maximum="{Binding LocalTaggerManifestKiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=LocalTaggerManifestKiBFieldLabel}" AutomationProperties.Name="{Binding LocalTaggerManifestKiBLabel}" AutomationProperties.HelpText="{Binding LocalTaggerManifestKiBHelp}" />
+                                    <desktop:SettingsNumberInput x:Name="LocalTaggerManifestKiBInput" AutomationProperties.AutomationId="LocalTaggerManifestKiBInput" Value="{Binding LocalTaggerManifestKiB, Mode=TwoWay}" Minimum="{Binding LocalTaggerManifestKiBMinimum, Mode=OneTime}" Maximum="{Binding LocalTaggerManifestKiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=LocalTaggerManifestKiBFieldLabel}" AutomationProperties.Name="{Binding LocalTaggerManifestKiBLabel}" AutomationProperties.HelpText="{Binding LocalTaggerManifestKiBHelp}" />
                                     <TextBlock x:Name="LocalTaggerManifestKiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                                 </StackPanel>
                             </Grid>
@@ -2335,9 +2384,10 @@
                             <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="LocalTaggerWeightsMiBFieldLabel" Text="{Binding LocalTaggerWeightsMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding LocalTaggerWeightsMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                    <desktop:SettingsNumberInput x:Name="LocalTaggerWeightsMiBInput" Value="{Binding LocalTaggerWeightsMiB, Mode=TwoWay}" Minimum="{Binding LocalTaggerWeightsMiBMinimum, Mode=OneTime}" Maximum="{Binding LocalTaggerWeightsMiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=LocalTaggerWeightsMiBFieldLabel}" AutomationProperties.Name="{Binding LocalTaggerWeightsMiBLabel}" AutomationProperties.HelpText="{Binding LocalTaggerWeightsMiBHelp}" />
+                                    <desktop:SettingsNumberInput x:Name="LocalTaggerWeightsMiBInput" AutomationProperties.AutomationId="LocalTaggerWeightsMiBInput" Value="{Binding LocalTaggerWeightsMiB, Mode=TwoWay}" Minimum="{Binding LocalTaggerWeightsMiBMinimum, Mode=OneTime}" Maximum="{Binding LocalTaggerWeightsMiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=LocalTaggerWeightsMiBFieldLabel}" AutomationProperties.Name="{Binding LocalTaggerWeightsMiBLabel}" AutomationProperties.HelpText="{Binding LocalTaggerWeightsMiBHelp}" />
                                     <TextBlock x:Name="LocalTaggerWeightsMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                                 </StackPanel>
                             </Grid>
@@ -2346,9 +2396,10 @@
                             <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="LocalTaggerInputTensorMiBFieldLabel" Text="{Binding LocalTaggerInputTensorMiBLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding LocalTaggerInputTensorMiBHint}" Classes="workspace-help" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                    <desktop:SettingsNumberInput x:Name="LocalTaggerInputTensorMiBInput" Value="{Binding LocalTaggerInputTensorMiB, Mode=TwoWay}" Minimum="{Binding LocalTaggerInputTensorMiBMinimum, Mode=OneTime}" Maximum="{Binding LocalTaggerInputTensorMiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=LocalTaggerInputTensorMiBFieldLabel}" AutomationProperties.Name="{Binding LocalTaggerInputTensorMiBLabel}" AutomationProperties.HelpText="{Binding LocalTaggerInputTensorMiBHelp}" />
+                                    <desktop:SettingsNumberInput x:Name="LocalTaggerInputTensorMiBInput" AutomationProperties.AutomationId="LocalTaggerInputTensorMiBInput" Value="{Binding LocalTaggerInputTensorMiB, Mode=TwoWay}" Minimum="{Binding LocalTaggerInputTensorMiBMinimum, Mode=OneTime}" Maximum="{Binding LocalTaggerInputTensorMiBMaximum, Mode=OneTime}" Increment="1" AutomationProperties.LabeledBy="{Binding ElementName=LocalTaggerInputTensorMiBFieldLabel}" AutomationProperties.Name="{Binding LocalTaggerInputTensorMiBLabel}" AutomationProperties.HelpText="{Binding LocalTaggerInputTensorMiBHelp}" />
                                     <TextBlock x:Name="LocalTaggerInputTensorMiBInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
                                 </StackPanel>
                             </Grid>

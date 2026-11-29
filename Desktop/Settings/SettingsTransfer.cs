@@ -112,6 +112,8 @@ public static class SettingsTransfer
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB,
             LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB,
             LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB,
+            TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent,
+            TagSuggestionStoreMiB = source.TagSuggestionStoreMiB,
             BooruCatalogLimitMiB = source.BooruCatalogLimitMiB,
             BooruRetryAfterCooldownHours = source.BooruRetryAfterCooldownHours,
             ArchiveTagFilterTagsPerList = source.ArchiveTagFilterTagsPerList,

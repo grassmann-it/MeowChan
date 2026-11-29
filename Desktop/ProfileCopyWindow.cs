@@ -42,6 +42,8 @@ internal sealed class ProfileCopyWindow : Window
         {
             if (_running is null) return;
             args.Cancel = true;
+            if (_running.IsCancellationRequested) return;
+            _status.Text = Texts.T("archive.cleanup.status.canceling");
             _cancel.IsEnabled = false;
             _running.Cancel();
         };
@@ -62,7 +64,10 @@ internal sealed class ProfileCopyWindow : Window
                     refresh.Restart();
                     string name = Path.GetFileName(path);
                     string status = bytes == 0 ? name : string.Format(Texts.Culture, "{0} · {1:N1} MiB", name, bytes / 1048576.0);
-                    Dispatcher.UIThread.Post(() => _status.Text = status);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_running == cancel && !cancel.IsCancellationRequested) _status.Text = status;
+                    });
                 }
                 return work(Report, cancel.Token);
             });

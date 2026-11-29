@@ -39,8 +39,9 @@ public partial class MainWindow
         _folderDiscardPromptOpen = true;
         try
         {
-            return await DialogPrompt.ConfirmAsync(this, Texts.T("profile.folderSession.temporary"),
-                Texts.T("profile.folderSession.discardHint"), Texts.T("profile.folderSession.discard"), Texts.T("profile.new.cancel"));
+            return await DialogPrompt.ConfirmAsync(this, Texts.T("profile.folderSession.discardTitle"),
+                Texts.T("profile.folderSession.discardHint"), Texts.T("profile.folderSession.discard"), Texts.T("profile.new.cancel"),
+                automationId: "TemporaryFolderDiscard");
         }
         finally { _folderDiscardPromptOpen = false; }
     }

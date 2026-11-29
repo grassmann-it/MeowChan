@@ -29,6 +29,7 @@ internal sealed class StartupFolderWindow : Window
     private bool _busy;
     private bool _applying;
     private bool _handingOff;
+    private string? _sourceProblem;
 
     internal StartupFolderWindow(StartupFolderSession session, Func<string, bool, Task> open)
     {
@@ -36,7 +37,7 @@ internal sealed class StartupFolderWindow : Window
         _open = open;
         Name = "StartupFolderWindow";
         Title = Texts.T("profile.folderSession.title");
-        DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
+        DialogWindow.Configure(this, DialogSize.M, modal: false, heightToContent: true);
         // This is the process's first window and has no owner to keep it reachable.
         ShowInTaskbar = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -64,7 +65,7 @@ internal sealed class StartupFolderWindow : Window
             }
         };
         DialogWindow.Frame(this, DialogFrame.Build(new TextBlock { Text = session.Source, TextWrapping = TextWrapping.Wrap },
-            body, DialogFooter.Build(_adopt, new Control[] { _cancel, _temporary }), DialogFrame.ErrorStrip(_error)), modal: true);
+            body, DialogFooter.Build(_adopt, new Control[] { _cancel, _temporary }), DialogFrame.ErrorStrip(_error)), modal: false);
         DialogEscape.Attach(this, isBusy: () => _applying);
         Closing += (_, e) => e.Cancel = _applying && !_handingOff;
         Opened += async (_, _) =>
@@ -75,7 +76,7 @@ internal sealed class StartupFolderWindow : Window
         _cancel.Click += (_, _) => Close();
         _profiles.SelectionChanged += (_, _) => RefreshButtons();
         _browse.Click += async (_, _) => await RunAsync(BrowseAsync);
-        _adopt.Click += async (_, _) => await RunAsync(() => StartAsync((string?)_profiles.SelectedItem));
+        _adopt.Click += async (_, _) => await RunAsync(() => StartAsync((string?)_profiles.SelectedItem), openingProfile: true);
         _temporary.Click += async (_, _) => await RunAsync(() => StartAsync(profile: null));
     }
 
@@ -95,8 +96,8 @@ internal sealed class StartupFolderWindow : Window
         });
         if (!IsVisible) return;
         _profiles.ItemsSource = profiles;
-        string? problem = await Task.Run(() => _session.SourceProblem(_protectedFolders));
-        if (IsVisible) ShowError(problem);
+        _sourceProblem = await Task.Run(() => _session.SourceProblem(_protectedFolders));
+        if (IsVisible) ShowError(_sourceProblem);
     }
 
     private static (string[] Protected, string[] Profiles) ReadProfiles()
@@ -151,17 +152,17 @@ internal sealed class StartupFolderWindow : Window
         Close();
     }
 
-    private async Task RunAsync(Func<Task> action)
+    private async Task RunAsync(Func<Task> action, bool openingProfile = false)
     {
         if (_busy) return;
         _busy = true;
-        ShowError(null);
+        ShowError(_sourceProblem);
         RefreshButtons();
         try { await action(); }
         catch (OperationCanceledException) { }
-        catch (SettingsRecoveryRequiredException recovery)
+        catch (Exception error) when (error is SettingsRecoveryRequiredException or BoardAdmissionStartupException or ProfileCopySpaceException)
         {
-            if (IsVisible) _error.Text = recovery.LocalizedMessage();
+            if (IsVisible) _error.Text = App.StartupFailureMessage(error);
         }
         catch (FolderSourceException error)
         {
@@ -172,7 +173,7 @@ internal sealed class StartupFolderWindow : Window
         {
             FolderSourceErrorText.Log(error, "folder session");
             _session.RemoveTemporaryProfile();
-            if (IsVisible) ShowError("folderSource.error.io");
+            if (IsVisible) _error.Text = openingProfile ? App.StartupFailureMessage(error) : Texts.T("folderSource.error.io");
         }
         finally
         {
@@ -186,7 +187,8 @@ internal sealed class StartupFolderWindow : Window
     {
         _adopt.IsEnabled = !_busy && _profiles.SelectedItem is string;
         _cancel.IsEnabled = !_applying;
-        _browse.IsEnabled = _temporary.IsEnabled = _profiles.IsEnabled = !_busy;
+        _browse.IsEnabled = _profiles.IsEnabled = !_busy;
+        _temporary.IsEnabled = !_busy && _sourceProblem == null;
     }
 
     private void ShowError(string? key) => _error.Text = key == null ? string.Empty : Texts.T(key);

@@ -121,7 +121,7 @@ internal static class SettingsLanguageRefreshChecks
         }
         finally
         {
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(Deadline);
         }
     }
@@ -218,7 +218,7 @@ internal static class SettingsLanguageRefreshChecks
                 release.Set();
                 if (entered.Task.IsCompleted) await finished.Task.WaitAsync(Deadline);
                 await Program.WaitUntilAsync(() => !window.Editor.IsBusy);
-                if (window.IsVisible) window.Close();
+                if (window.IsVisible) window.CloseWithoutAsking();
                 await dialog.WaitAsync(Deadline);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsLanguageRefreshChecks: " + exception));
         }

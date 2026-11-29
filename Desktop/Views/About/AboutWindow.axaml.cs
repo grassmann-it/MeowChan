@@ -23,7 +23,9 @@ public partial class AboutWindow : Window
     private readonly Func<string, Task> _openBrowser;
     private bool _updateActionFailed;
     private readonly string _version;
-    private readonly OfflineLegalCatalog _legal;
+    private OfflineLegalCatalog? _legal;
+    private bool _loadingLegal;
+    private bool _stackLicenses;
     private bool _closed;
     private AboutActionError? _actionError;
     // The photographer's and the business name are proper names: never translated.
@@ -44,7 +46,14 @@ public partial class AboutWindow : Window
         ThemeLogo.Follow(this);
         // Documentation/credits pair: both cats side by side in either theme; only the window icon follows the theme.
         ThemeLogo.ShowPair(CatLogo, CatLogoDark);
-        Opened += (_, _) => MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
+        Opened += (_, _) =>
+        {
+            MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
+            CopyVersionButton.Focus();
+            ArrangeLicenseLayout(Bounds.Width);
+            OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
+        };
+        SizeChanged += (_, args) => ArrangeLicenseLayout(args.NewSize.Width);
         // Modals plan MD2: no lone Close button; × in the title bar and Escape (the dialog policy) close it.
         MeowChan.Desktop.Controls.DialogEscape.Attach(this);
         Assembly assembly = typeof(AboutWindow).Assembly;
@@ -54,10 +63,7 @@ public partial class AboutWindow : Window
         VersionText.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(VersionText, "about.version");
         AutomationProperties.SetAutomationId(CopyVersionButton, "about.copy-version");
-        _legal = OfflineLegalCatalog.Load(AppContext.BaseDirectory);
         MeowChan.Desktop.Commands.CommandBindings.BindExisting(LicenseList, "about.open-license");
-        LicenseList.ItemsSource = _legal.Entries;
-        LicenseList.SelectedIndex = _legal.Entries.Count > 0 ? 0 : -1;
         ApplyTexts();
         Texts.Changed += OnTextsChanged;
         if (_updates != null) _updates.Changed += OnUpdatesChanged;
@@ -113,7 +119,7 @@ public partial class AboutWindow : Window
         AutomationProperties.SetName(LicenseList, Texts.T("about.licenseList"));
         AutomationProperties.SetName(LicenseFullText, Texts.T("about.licenseText"));
         LicenseMetadataExpander.Header = Texts.T("about.sources");
-        LicenseHintText.Text = _legal.Error is null ? Texts.T("about.licenseHint") : Texts.T("about.licenseReadFailed", _legal.Error);
+        UpdateLicenseHint();
         LinkErrorText.Text = _actionError?.Render() ?? string.Empty;
         UpdateSelection();
         RefreshUpdates();
@@ -127,7 +133,6 @@ public partial class AboutWindow : Window
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        KeyModifiers searchModifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         if (MeowChan.Desktop.Commands.CommandBindings.Matches(e, "input.focus-search"))
         {
             AboutTabs.SelectedIndex = 2;
@@ -147,12 +152,60 @@ public partial class AboutWindow : Window
     }
 
     private void OnLicenseSearchChanged(object? sender, TextChangedEventArgs e)
+        => UpdateLicenseSearch();
+
+    private void OnAboutTabChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.Source, AboutTabs)) OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
+    }
+
+    private async Task LoadLicensesIfSelectedAsync()
+    {
+        if (_closed || !IsVisible || _loadingLegal || _legal != null || AboutTabs.SelectedItem != LicensesTab) return;
+        _loadingLegal = true;
+        UpdateLicenseHint();
+        try
+        {
+            OfflineLegalCatalog catalog = await Task.Run(() => OfflineLegalCatalog.Load(AppContext.BaseDirectory));
+            if (_closed) return;
+            _legal = catalog;
+            UpdateLicenseSearch();
+        }
+        finally
+        {
+            _loadingLegal = false;
+            if (!_closed) UpdateLicenseHint();
+        }
+    }
+
+    private void ArrangeLicenseLayout(double width)
+    {
+        bool stack = width < 620;
+        if (_stackLicenses == stack) return;
+        _stackLicenses = stack;
+        LicenseLayout.ColumnDefinitions = new ColumnDefinitions(stack ? "*" : "*,2*");
+        LicenseLayout.RowDefinitions = new RowDefinitions(stack ? "*,2*" : "*");
+        Grid.SetColumn(LicenseDetail, stack ? 0 : 1);
+        Grid.SetRow(LicenseDetail, stack ? 1 : 0);
+    }
+
+    private void UpdateLicenseSearch()
     {
         if (_legal == null)
             return;
         LicenseList.ItemsSource = _legal.Search(LicenseSearchBox.Text);
         LicenseList.SelectedIndex = LicenseList.ItemCount > 0 ? 0 : -1;
         UpdateSelection();
+        UpdateLicenseHint();
+    }
+
+    private void UpdateLicenseHint()
+    {
+        LicenseHintText.Text = _legal?.Error is { } error ? Texts.T("about.licenseReadFailed", error)
+            : Texts.T(_loadingLegal ? "about.licenseLoading"
+                : _legal != null && LicenseList.ItemCount == 0 ? "about.licenseEmpty" : "about.licenseHint");
+        LicenseHintText.Classes.Set("workspace-error", _legal?.Error != null);
+        LicenseHintText.Classes.Set("workspace-help", _legal?.Error == null);
     }
 
     private void OnLicenseSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateSelection();
@@ -222,6 +275,7 @@ public partial class AboutWindow : Window
         CheckUpdatesButton.IsEnabled = !view.IsChecking && !view.EnvironmentDisabled;
         UpdateStatusText.Text = UpdatePresentation.Status(view);
         UpdateStatusText.IsVisible = !string.IsNullOrEmpty(UpdateStatusText.Text);
+        UpdateStatusText.Classes.Set("workspace-error", view.ManualResult?.Status == UpdateCheckStatus.Failed);
         LastUpdateCheckText.Text = view.LastCheckedUtc is { } checkedAt
             ? Texts.T("updates.lastChecked", checkedAt.ToLocalTime().ToString("g", Texts.Culture)) : string.Empty;
         UpdateActions.IsVisible = view.Update != null && !view.EnvironmentDisabled;

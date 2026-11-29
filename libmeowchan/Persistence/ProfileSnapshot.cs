@@ -17,6 +17,15 @@ internal sealed record ProfileExternalMedia(string Root, ProfileSnapshotFile[] F
 
 internal sealed record ProfileMediaSelection(string Root, string[]? Names = null);
 
+internal sealed class ProfileCopySpaceException(string message, long requiredBytes, long availableBytes) : IOException(message)
+{
+    internal long RequiredBytes { get; } = requiredBytes;
+    internal long AvailableBytes { get; } = availableBytes;
+}
+
+internal sealed class ProfileRestoreOverlapException()
+    : IOException("Restore the snapshot outside the original and working profile directories.");
+
 internal readonly record struct ProfileCopyOperation(Action<string, long>? Progress, IProfileCopyAccess? CopyAccess,
     CancellationToken Token)
 {
@@ -123,8 +132,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             var mediaTrees = selections.Select(selection => InventoryMedia(selection, operation)).ToArray();
             long bytes = profileTree.Files.Sum(file => file.Length);
             foreach (var tree in mediaTrees) bytes = checked(bytes + tree.Files.Sum(file => file.Length));
-            if ((availableBytes ?? FreeSpace)(destination) / 2 < bytes)
-                throw new IOException("There is insufficient space for the profile snapshot and its working copy.");
+            long free = (availableBytes ?? FreeSpace)(destination);
+            if (free / 2 < bytes)
+                throw new ProfileCopySpaceException("There is insufficient space for the profile snapshot and its working copy.",
+                    checked(bytes * 2), free);
 
             ProfileSnapshotFile[] copied = CaptureTree(root, Path.Combine(destination, DataName), profileTree, operation);
             var media = new ProfileExternalMedia[selections.Length];
@@ -239,12 +250,13 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         if (Overlaps(SourceDirectory, target) || generation is not null && Overlaps(generation, target)
             || ManagedMedia?.Any(media => media.SelectedNames is null ? Overlaps(media.Root, target)
                 : media.SelectedNames.Any(name => Overlaps(Child(media.Root, name), target))) == true)
-            throw new IOException("Restore the snapshot outside the original and working profile directories.");
+            throw new ProfileRestoreOverlapException();
         ProfileCopyOperation operation = new(progress, null, token);
         long bytes = Files.Sum(file => file.Length);
         foreach (var media in ManagedMedia ?? []) bytes = checked(bytes + media.Files.Sum(file => file.Length));
-        if (FreeSpace(Path.GetDirectoryName(target)!) < bytes)
-            throw new IOException("There is insufficient space to restore the profile snapshot.");
+        long free = FreeSpace(Path.GetDirectoryName(target)!);
+        if (free < bytes)
+            throw new ProfileCopySpaceException("There is insufficient space to restore the profile snapshot.", bytes, free);
         if (Version == ManualVersion) VerifyExternalMedia(snapshotDirectory, operation);
         RestoreData(snapshotDirectory, target, operation, rebindPaths: Version == UpgradeVersion);
     }

@@ -234,7 +234,7 @@ internal static class SettingsSearchChecks
         {
             Texts.SetLanguage(language);
             Application.Current.RequestedThemeVariant = theme;
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog;
             if (Directory.Exists(profile)) Directory.Delete(profile, recursive: true);
         }

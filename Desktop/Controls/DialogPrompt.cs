@@ -46,11 +46,14 @@ internal static class DialogPrompt
         return await Build(title, message, acceptLabel, cancelLabel, danger, automationId).Window.ShowDialog<bool>(owner);
     }
 
-    internal static Window BuildNotice(string title, string message, string closeLabel, string? automationId = null)
+    internal static Window BuildNotice(string title, string message, string closeLabel, string? automationId = null, bool selectable = false)
     {
         Window window = DialogWindow.Create(title, DialogSize.S, modal: true, heightToContent: true);
         Button close = new() { Content = closeLabel };
-        TextBlock text = new() { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(16, 0, 16, 16) };
+        TextBlock text = selectable ? new SelectableTextBlock { Focusable = true } : new TextBlock();
+        text.Text = message;
+        text.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+        text.Margin = new Thickness(16, 0, 16, 16);
         if (automationId != null)
         {
             AutomationProperties.SetAutomationId(window, automationId);

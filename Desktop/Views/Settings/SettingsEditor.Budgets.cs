@@ -16,6 +16,10 @@ public partial class SettingsEditor
         WorkerIdleMinutes = config.PluginWorkerIdleMinutes;
         SourceHeapMiB = config.PluginSourceHeapMiB;
         FilterHeapMiB = config.PluginFilterHeapMiB;
+        TagSuggestionConfidencePercent = config.TagSuggestionConfidencePercent;
+        ResetNumber(TagSuggestionConfidencePercentInput, config.TagSuggestionConfidencePercent);
+        TagSuggestionStoreMiB = config.TagSuggestionStoreMiB;
+        ResetNumber(TagSuggestionStoreMiBInput, config.TagSuggestionStoreMiB);
         LocalTaggerManifestKiB = config.LocalTaggerManifestKiB;
         LocalTaggerWeightsMiB = config.LocalTaggerWeightsMiB;
         LocalTaggerInputTensorMiB = config.LocalTaggerInputTensorMiB;

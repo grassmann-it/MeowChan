@@ -81,7 +81,7 @@ internal sealed class GalleryFilmstrip : Border
         Focusable = true;
         IsTabStop = true;
         Height = GalleryFilmstripPlan.BandHeight(_tile);
-        CornerRadius = new CornerRadius(5);
+        this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         BorderThickness = new Thickness(1);
         BorderBrush = Brushes.Transparent;
         Padding = new Thickness(4, 0);
@@ -725,8 +725,16 @@ internal sealed class GalleryFilmstrip : Border
     {
         // GL5e: no frame at rest (the picture fills the whole tile); the frame lives in an overlay of the content, so the tile never loses
         // size to a border: shown = 2 dip accent with a 1 dip control outline inside it, hovered = 1 dip control outline.
-        private readonly Border _inner = new() { CornerRadius = new CornerRadius(4), ClipToBounds = true };
-        private readonly Border _frame = new() { CornerRadius = new CornerRadius(4), IsHitTestVisible = false, BorderBrush = Brushes.Transparent };
+        private readonly Border _inner = new()
+        {
+            ClipToBounds = true,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        };
+        private readonly Border _frame = new()
+        {
+            IsHitTestVisible = false, BorderBrush = Brushes.Transparent,
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        };
         private readonly Border _frameInner = new() { CornerRadius = new CornerRadius(2), IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1) };
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -743,7 +751,7 @@ internal sealed class GalleryFilmstrip : Border
         internal FilmstripTile()
         {
             Focusable = true;
-            CornerRadius = new CornerRadius(4);
+            this[!CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
             _frame.Child = _frameInner;
             _inner[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Raised");
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");

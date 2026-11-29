@@ -3,9 +3,7 @@
     <!-- Shared dialog frame (Desktop/Controls/DialogFrame.cs) rebuilt in XAML: fixed heading,
          local error strip, scrolling explanation/scope and fixed actions with the busy status. -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" KeyboardNavigation.TabNavigation="Cycle">
-        <Border x:Name="DialogFrameHeader" Padding="16,16,16,8">
-            <TextBlock x:Name="ActivationHeading" Classes="section-title" TextWrapping="Wrap" />
-        </Border>
+        <Border x:Name="DialogFrameHeader" IsVisible="False" />
         <Border x:Name="DialogFrameErrorStrip" Grid.Row="1" Padding="16,0,16,8" IsVisible="False">
             <Border x:Name="ActivationStatusPanel" Classes="workspace-error">
                 <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled">

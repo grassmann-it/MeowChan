@@ -74,7 +74,6 @@ public partial class ExperimentalActivationDialog : Window
     private void Localize()
     {
         Title = Texts.T("activation.title", _original.SourceName);
-        C<TextBlock>("ActivationHeading").Text = Title;
         C<TextBlock>("ActivationExplanation").Text = Texts.T(_original.RequestsMismatchPermission ? "activation.explanation" : "activation.strictExplanation", _original.SourceName);
         C<TextBlock>("ActivationScope").Text = Texts.T(_original.RequestsMismatchPermission ? "activation.scope" : "activation.strictScope", _original.SourceId, _original.PluginOwnerId);
         string cancel = Texts.T(_failure != null || _unexpectedError != null ? "activation.close" : "wizard.cancel");

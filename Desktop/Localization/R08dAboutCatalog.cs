@@ -30,5 +30,7 @@ internal static class R08dAboutCatalog
         ("about.sources", "Sources and replacement", "Quellen und Austausch"),
         ("about.licenseList", "Licensed components", "Komponenten mit Lizenz"),
         ("about.licenseText", "License text", "Lizenztext"),
+        ("about.licenseLoading", "Loading local license texts…", "Lokale Lizenztexte werden geladen…"),
+        ("about.licenseEmpty", "No licenses match this search.", "Keine Lizenzen passen zu dieser Suche."),
     };
 }

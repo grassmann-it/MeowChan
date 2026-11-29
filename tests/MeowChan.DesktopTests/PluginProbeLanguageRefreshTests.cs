@@ -83,21 +83,26 @@ public sealed class PluginProbeLanguageRefreshTests : IDisposable
         if (count == 0) Assert.Equal(Texts.T("plugins.threadResult", 0, 0L) + "\n", state.Render());
     }
 
-    [Fact]
-    public void CatalogCountsAllEntriesButDetachesOnlyTheExistingHundredEntryPreview()
+    [Theory]
+    [InlineData(100)]
+    [InlineData(101)]
+    public void CatalogCountsAllEntriesAndReportsWhenThePreviewIsTruncated(int count)
     {
-        var threads = Enumerable.Range(0, 101).Select(index => new SourceThreadReference(
+        var threads = Enumerable.Range(0, count).Select(index => new SourceThreadReference(
             ThreadId with { ThreadId = "thread-" + index }, ThreadUrl, "plugins.catalogResult {0} · raw " + index)).ToArray();
         string raw = string.Join("\n", threads.Take(100).Select(thread =>
             thread.Id.ThreadId + " · " + thread.Title + " · " + thread.Url));
         var state = ProbePresentation.Capture(new CatalogSnapshot(new(BoardId, threads, true)));
         threads[0] = threads[0] with { Title = "changed after capture" };
         Assert.Equal(ProbePresentation.ResultKind.Catalog, state.Kind);
+        Assert.Equal(count, state.EntryCount);
+        Assert.Equal(count > 100, state.PreviewLimited);
         Assert.DoesNotContain("thread-100 ·", state.RawContent);
         foreach (string language in new[] { "es", "fr", "ru", "en" })
         {
             Texts.SetLanguage(language);
-            Assert.Equal(Texts.Count("plugins.catalogResult", 101) + "\n" + raw, state.Render());
+            string limitNote = count > 100 ? "\n" + Texts.T("plugins.previewLimited") : string.Empty;
+            Assert.Equal(Texts.Count("plugins.catalogResult", count) + "\n" + raw + limitNote, state.Render());
             Assert.Equal(raw, state.RawContent);
         }
     }

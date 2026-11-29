@@ -443,7 +443,7 @@ internal static class SecondarySettingsLanguageRefreshChecks
             try
             {
                 if (window != null) ShortcutsWindow.For(window)?.CloseWithoutAsking();
-                if (window?.IsVisible == true) window.Close();
+                if (window?.IsVisible == true) window.CloseWithoutAsking();
                 if (dialog != null) await dialog.WaitAsync(Deadline);
             }
             finally

@@ -11,6 +11,7 @@ using MeowChan.Models;
 using MeowChan.Desktop;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Taggers;
+using MeowChan.Tags;
 using Serilog;
 
 namespace MeowChan
@@ -248,6 +249,22 @@ namespace MeowChan
         internal int LocalTaggerWeightsMiB { get; set; } = LocalTaggerModelSettings.WeightsMiBRange.Default;
         [JsonInclude]
         internal int LocalTaggerInputTensorMiB { get; set; } = LocalTaggerModelSettings.InputTensorMiBRange.Default;
+
+        private int _tagSuggestionConfidencePercent = TagSuggestionSettings.ConfidenceThresholdRange.Default;
+        [JsonInclude]
+        internal int TagSuggestionConfidencePercent
+        {
+            get => _tagSuggestionConfidencePercent;
+            set => _tagSuggestionConfidencePercent = TagSuggestionSettings.ConfidenceThresholdRange.Clamp(value);
+        }
+
+        private int _tagSuggestionStoreMiB = TagSuggestionSettings.StoreLimitMiBRange.Default;
+        [JsonInclude]
+        internal int TagSuggestionStoreMiB
+        {
+            get => _tagSuggestionStoreMiB;
+            set => _tagSuggestionStoreMiB = TagSuggestionSettings.StoreLimitMiBRange.Clamp(value);
+        }
 
         internal LocalTaggerModelSettings LocalTaggerSettings() => new()
         {
@@ -745,9 +762,10 @@ namespace MeowChan
         }
         public string MediaSidebarInfo { get => _mediaSidebarInfo; set => _mediaSidebarInfo = NormalizeSidebarInfo(value); }
 
+        internal const int MediaSidebarInfoMaximumShareDefault = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareDefault;
         internal const int MediaSidebarInfoMaximumShareMinimum = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareMinimum;
         internal const int MediaSidebarInfoMaximumShareMaximum = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareMaximum;
-        private int _mediaSidebarInfoMaximumShare = ReaderDisplayPreferences.MediaSidebarInfoMaximumShareDefault;
+        private int _mediaSidebarInfoMaximumShare = MediaSidebarInfoMaximumShareDefault;
         public int MediaSidebarInfoMaximumShare
         {
             get => _mediaSidebarInfoMaximumShare;
@@ -1761,6 +1779,23 @@ namespace MeowChan
 
         public static Config LoadConfig() => LoadConfig(GetConfigDirectory());
 
+        internal static string? ReadStartupLanguage(string profileDirectory)
+        {
+            string path = Path.Combine(profileDirectory, SettingsFileName);
+            string? text = RegularProfileFile.ReadBoundedText(path, SettingsFileCeilingBytes);
+            if (text is null) return null;
+            try
+            {
+                using JsonDocument document = JsonDocument.Parse(text);
+                if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+                foreach (JsonProperty property in document.RootElement.EnumerateObject())
+                    if (property.NameEquals(nameof(Language)) && property.Value.ValueKind == JsonValueKind.String)
+                        return property.Value.GetString();
+                return null;
+            }
+            catch (JsonException) { return null; }
+        }
+
         /// <summary>Loads an isolated profile. Loading never changes existing files.</summary>
         public static Config LoadConfig(string profileDirectory) => LoadConfigCore(profileDirectory, null);
 
@@ -2213,6 +2248,8 @@ namespace MeowChan
                 PluginWorkerIdleMinutes = PluginWorkerIdleMinutes,
                 PluginSourceHeapMiB = PluginSourceHeapMiB,
                 PluginFilterHeapMiB = PluginFilterHeapMiB,
+                TagSuggestionConfidencePercent = TagSuggestionConfidencePercent,
+                TagSuggestionStoreMiB = TagSuggestionStoreMiB,
                 LocalTaggerManifestKiB = LocalTaggerManifestKiB,
                 LocalTaggerWeightsMiB = LocalTaggerWeightsMiB,
                 LocalTaggerInputTensorMiB = LocalTaggerInputTensorMiB,
@@ -2534,6 +2571,8 @@ namespace MeowChan
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes;
             PluginSourceHeapMiB = source.PluginSourceHeapMiB;
             PluginFilterHeapMiB = source.PluginFilterHeapMiB;
+            TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
+            TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
             LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB;
             LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB;
@@ -2805,6 +2844,8 @@ namespace MeowChan
             PluginWorkerIdleMinutes = source.PluginWorkerIdleMinutes;
             PluginSourceHeapMiB = source.PluginSourceHeapMiB;
             PluginFilterHeapMiB = source.PluginFilterHeapMiB;
+            TagSuggestionConfidencePercent = source.TagSuggestionConfidencePercent;
+            TagSuggestionStoreMiB = source.TagSuggestionStoreMiB;
             LocalTaggerManifestKiB = source.LocalTaggerManifestKiB;
             LocalTaggerWeightsMiB = source.LocalTaggerWeightsMiB;
             LocalTaggerInputTensorMiB = source.LocalTaggerInputTensorMiB;

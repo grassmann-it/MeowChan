@@ -82,7 +82,7 @@ internal static class SettingsSectionChecks
         finally
         {
             Texts.SetLanguage("en");
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog;
         }
     }

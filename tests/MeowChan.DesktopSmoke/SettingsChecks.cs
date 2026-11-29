@@ -112,9 +112,9 @@ internal static class SettingsChecks
                 Require(File.ReadAllText(Path.Combine(profile, "settings.json")) == committed,
                     "Cancelling gallery playback preferences wrote the draft.");
             }
-            finally { if (cancel.IsVisible) cancel.Close(); await cancelled; }
+            finally { if (cancel.IsVisible) cancel.CloseWithoutAsking(); await cancelled; }
         }
-        finally { if (window.IsVisible) window.Close(); await dialog; }
+        finally { if (window.IsVisible) window.CloseWithoutAsking(); await dialog; }
         Console.WriteLine("SMOKE gallery settings: duration validation, single paired overlay/auto-hide, legacy migration, profile commit, concurrent volume and discard passed.");
     }
 
@@ -167,7 +167,7 @@ internal static class SettingsChecks
                 && loaded.TaggingCardsDefault && string.Join(",", loaded.TaggingCards) == "favorite,skip,back,stamp,done",
                 "The tagging settings commit lost a chosen field.");
         }
-        finally { if (window.IsVisible) window.Close(); await dialog; }
+        finally { if (window.IsVisible) window.CloseWithoutAsking(); await dialog; }
         Console.WriteLine("SMOKE tagging settings: defaults, swapping card slots, own error line, commit of stamp size, walk window, card count, card choice and start choice passed.");
     }
 
@@ -229,7 +229,7 @@ internal static class SettingsChecks
             }
             finally
             {
-                if (window.IsVisible) window.Close();
+                if (window.IsVisible) window.CloseWithoutAsking();
                 await dialog;
             }
         }
@@ -298,7 +298,7 @@ internal static class SettingsChecks
         }
         finally
         {
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog;
         }
     }
@@ -403,7 +403,7 @@ internal static class SettingsChecks
         finally
         {
             Texts.SetLanguage("en");
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog;
         }
     }
@@ -504,7 +504,7 @@ internal static class SettingsChecks
                 if (window.IsVisible)
                 {
                     await WaitUntilAsync(() => !window.Editor.IsBusy);
-                    window.Close();
+                    window.CloseWithoutAsking();
                 }
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsChecks: " + exception));
         }
@@ -543,7 +543,7 @@ internal static class SettingsChecks
         {
             Texts.SetLanguage("en");
             if (window.IsVisible)
-                window.Close();
+                window.CloseWithoutAsking();
         }
     }
 
@@ -617,7 +617,7 @@ internal static class SettingsChecks
         finally
         {
             if (window.IsVisible)
-                window.Close();
+                window.CloseWithoutAsking();
         }
     }
 
@@ -651,7 +651,7 @@ internal static class SettingsChecks
                 pending.TrySetCanceled();
                 await WaitUntilAsync(() => !window.Editor.IsBusy);
                 if (window.IsVisible)
-                    window.Close();
+                    window.CloseWithoutAsking();
                 if (parent.IsVisible)
                     parent.Close();
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsChecks: " + exception));
@@ -736,7 +736,7 @@ internal static class SettingsChecks
                 if (window.IsVisible)
                 {
                     await WaitUntilAsync(() => !window.Editor.IsBusy);
-                    window.Close();
+                    window.CloseWithoutAsking();
                 }
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsChecks: " + exception));
         }

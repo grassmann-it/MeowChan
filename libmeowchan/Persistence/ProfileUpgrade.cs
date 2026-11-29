@@ -68,6 +68,20 @@ internal static class ProfileUpgrade
 
     internal static bool HasPublishedGeneration(string source) => Directory.Exists(source + GenerationSuffix);
 
+    internal static string WorkingDirectoryFor(string source)
+    {
+        string directory = ProfileLease.NormalizeDirectory(source);
+        return HasPublishedGeneration(directory) ? Path.Combine(directory + GenerationSuffix, WorkingDirectoryName) : directory;
+    }
+
+    internal static bool NeedsCopyOrRecovery(string source)
+    {
+        string profile = WorkingDirectoryFor(source);
+        if (ProfileSnapshotRequest.HasPending(profile)) return true;
+        if (ProfileManifest.Read(profile) is { } manifest) return manifest.State == ProfileManifest.Preparing;
+        return Directory.Exists(profile) && !HasOnlyLeaseMetadata(profile);
+    }
+
     internal static void Complete(ProfileLease lease, string[] externalRoots)
     {
         lease.RunExclusive(() =>

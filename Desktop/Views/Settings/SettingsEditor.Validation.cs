@@ -173,6 +173,7 @@ public partial class SettingsEditor
             nameof(ParallelDownloadsHelp), nameof(ParallelDownloadsSafetyHelp), nameof(ReserveInputHelp), nameof(ProductionWorkersHelp),
             nameof(WorkerIdleMinutesHelp), nameof(SourceHeapMiBHelp), nameof(FilterHeapMiBHelp), nameof(BooruCatalogMiBHelp),
             nameof(LocalTaggerManifestKiBHelp), nameof(LocalTaggerWeightsMiBHelp), nameof(LocalTaggerInputTensorMiBHelp),
+            nameof(TagSuggestionConfidencePercentHelp), nameof(TagSuggestionStoreMiBHelp),
             nameof(BooruRetryAfterCooldownHoursHelp),
             nameof(PrivateTagLimitHelp), nameof(PrivateTagFileMiBHelp), nameof(MediaIndexCacheMiBHelp),
             nameof(ProfileRegistryLimitHelp),
@@ -225,6 +226,10 @@ public partial class SettingsEditor
         yield return (WorkerIdleMinutesInput, WorkerIdleMinutes, WorkerIdleMinutesLabel, Texts.T("settings.unitMinutes"), 1, 30, true);
         yield return (SourceHeapMiBInput, SourceHeapMiB, SourceHeapMiBLabel, Texts.T("settings.unitMiB"), 128, 1024, true);
         yield return (FilterHeapMiBInput, FilterHeapMiB, FilterHeapMiBLabel, Texts.T("settings.unitMiB"), 256, 2048, true);
+        yield return (TagSuggestionConfidencePercentInput, TagSuggestionConfidencePercent, TagSuggestionConfidencePercentLabel, "%",
+            TagSuggestionConfidencePercentMinimum, TagSuggestionConfidencePercentMaximum, true);
+        yield return (TagSuggestionStoreMiBInput, TagSuggestionStoreMiB, TagSuggestionStoreMiBLabel, Texts.T("settings.unitMiB"),
+            TagSuggestionStoreMiBMinimum, TagSuggestionStoreMiBMaximum, true);
         yield return (LocalTaggerManifestKiBInput, LocalTaggerManifestKiB, LocalTaggerManifestKiBLabel, Texts.T("settings.unitKiB"),
             LocalTaggerManifestKiBMinimum, LocalTaggerManifestKiBMaximum, true);
         yield return (LocalTaggerWeightsMiBInput, LocalTaggerWeightsMiB, LocalTaggerWeightsMiBLabel, Texts.T("settings.unitMiB"),
@@ -374,7 +379,7 @@ public partial class SettingsEditor
             SetFieldErrorHelp(field.Input, message);
             _firstInvalidInput ??= field.Input;
         }
-        if (_firstInvalidInput == null) ValidateAdaptiveRecheckOrder();
+        ValidateAdaptiveRecheckOrder();
         return FinishFieldValidation(focusError) && ValidateBooruListDraft(focusError);
     }
 
@@ -439,6 +444,7 @@ public partial class SettingsEditor
         if (!focusError) return false;
         Control first = _firstInvalidInput;
         SelectCategoryContaining(first);
+        if (SettingsConditional.HiddenRowsAround(first).Count > 0) _conditionalReveal.Reveal(first);
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosed || _firstInvalidInput != first) return;

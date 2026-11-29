@@ -89,7 +89,11 @@ public sealed class ArchiveAttachmentView : UserControl
     private readonly TrimTipTextBlock _label = new TrimTipTextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
         VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) }.MetaText();
     // A quiet slot surface only while no thumbnail is shown (loading, missing, unsupported).
-    private readonly Border _placeholder = new() { CornerRadius = new CornerRadius(5), IsHitTestVisible = false };
+    private readonly Border _placeholder = new()
+    {
+        IsHitTestVisible = false,
+        [!Border.CornerRadiusProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Radius.Control")
+    };
     private readonly TextBlock _provenance = new TextBlock { TextWrapping = TextWrapping.Wrap, IsVisible = false }.MetaText();
     // Let Avalonia produce the native Enter Click. Only its action changes; pointer
     // clicks continue to obey the preview preference, and observers see one Click.

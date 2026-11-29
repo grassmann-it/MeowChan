@@ -517,7 +517,7 @@ internal static class SettingsReaderDisplayChecks
         }
         finally
         {
-            if (dialog.IsVisible) dialog.Close();
+            if (dialog.IsVisible) dialog.CloseWithoutAsking();
             await shown.WaitAsync(TimeSpan.FromSeconds(15));
         }
     }

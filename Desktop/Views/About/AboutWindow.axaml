@@ -43,7 +43,7 @@
             </Border>
         </Border>
         <ScrollViewer x:Name="DialogFrameBody" Grid.Row="2" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
-        <TabControl x:Name="AboutTabs" Margin="16,0,16,12">
+        <TabControl x:Name="AboutTabs" Margin="16,0,16,12" SelectionChanged="OnAboutTabChanged">
             <TabItem x:Name="AboutTab">
                 <ScrollViewer x:Name="AboutScrollViewer" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="{StaticResource Workspace.Space.16}" Margin="12">
@@ -123,10 +123,11 @@
             <TabItem x:Name="LicensesTab">
                 <Grid RowDefinitions="Auto,Auto,*" Margin="8" RowSpacing="{StaticResource Workspace.Space.8}">
                     <controls:SearchBox x:Name="LicenseSearchBox" Grid.Row="0" TextChanged="OnLicenseSearchChanged"/>
-                    <TextBlock x:Name="LicenseHintText" Grid.Row="1" Classes="workspace-help"/>
-                    <Grid Grid.Row="2" ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                    <TextBlock x:Name="LicenseHintText" Grid.Row="1" Classes="workspace-help" AutomationProperties.LiveSetting="Polite"/>
+                    <Grid x:Name="LicenseLayout" Grid.Row="2" ColumnDefinitions="*,2*" ColumnSpacing="{StaticResource Workspace.Space.8}"
+                          RowSpacing="{StaticResource Workspace.Space.8}">
                         <ListBox x:Name="LicenseList" SelectionChanged="OnLicenseSelectionChanged"/>
-                        <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
+                        <Grid x:Name="LicenseDetail" Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="{StaticResource Workspace.Space.8}">
                             <Expander x:Name="LicenseMetadataExpander" HorizontalAlignment="Stretch" MaxHeight="140">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                     <SelectableTextBlock x:Name="LicenseMetadataText" TextWrapping="Wrap"/>

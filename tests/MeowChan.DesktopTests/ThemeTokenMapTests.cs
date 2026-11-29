@@ -55,7 +55,7 @@ public sealed class ThemeTokenMapTests
         Dictionary<string, XElement> resources = Resources(theme);
         var workspaceColours = resources.Where(pair => pair.Value.Name == A + "SolidColorBrush" &&
             pair.Key.StartsWith("Workspace.", StringComparison.Ordinal)).Select(pair => pair.Key);
-        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed"]);
+        var expectedColours = ThemeTokens.Seeds.Concat(["Workspace.ToolbarToggleSurface", "Workspace.SegmentPressed", "Workspace.MediaBarScrim"]);
         Assert.Equal(expectedColours.Order(StringComparer.Ordinal), workspaceColours.Order(StringComparer.Ordinal));
         Assert.Equal(ThemeTokenClassification.Variation, ThemeTokens.ForTheme(theme).Classify("Workspace.ToolbarToggleSurface"));
         foreach (string seed in ThemeTokens.Seeds)
@@ -115,6 +115,7 @@ public sealed class ThemeTokenMapTests
             "RadioButtonUncheckIconPressedBorderBrush", "RadioButtonCardCheckPressedBorderBrush");
         Add(ThemeTokenVariation.PressedAccentText, "#8ABBFF", "#662F05", "BreadcrumbItemPressedForeground");
         Add(ThemeTokenVariation.ToolbarToggleSurface, "#25344A", "#7D7367", "Workspace.ToolbarToggleSurface");
+        Add(ThemeTokenVariation.MediaBarScrim, "#E6181A1F", "#E6FAF7F1", "Workspace.MediaBarScrim");
         Add(ThemeTokenVariation.AccentPreview, "#666AA7FF", "#66803B06",
             "GridSplitterPreviewBackground", "DataGridDropLocationIndicatorBackground");
         if (theme == ThemeTokenTheme.Light)
@@ -218,9 +219,7 @@ public sealed class ThemeTokenMapTests
         string path = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../../Desktop/WorkspaceStyles.axaml"));
         XElement dictionary = Assert.Single(XDocument.Load(path).Descendants(A + "ResourceDictionary"),
             element => (string?)element.Attribute(X + "Key") == theme.ToString());
-        // Package C1 keeps this internal brush outside the user palette. Every other direct entry must be classified.
         return dictionary.Elements()
-            .Where(element => (string?)element.Attribute(X + "Key") != "Workspace.MediaBarScrim")
             .ToDictionary(element => (string)element.Attribute(X + "Key")!, StringComparer.Ordinal);
     }
 }

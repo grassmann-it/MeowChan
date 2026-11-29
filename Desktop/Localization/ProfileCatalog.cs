@@ -130,5 +130,9 @@ internal static class ProfileCatalog
         ("profile.folderSession.discard", "Discard and close", "Verwerfen und schließen"),
         ("profile.folderSession.discardHint", "Discard the temporary profile and all changes in it? The media folder will stay unchanged.",
             "Das temporäre Profil und alle Änderungen darin verwerfen? Der Medienordner bleibt unverändert."),
+        ("profile.folderSession.discardTitle", "Close temporary folder session", "Temporäre Ordnersitzung schließen"),
+        ("profile.copy.insufficientSpace", "There is not enough space for the profile copy. Required: {0}. Available: {1}.", "Für die Profilkopie ist zu wenig Speicher frei. Benötigt werden {0}, frei sind {1}."),
+        ("profile.upgrade.restoreLaunch", "To open this copy, start MeowChan 1.1.3 with --profile followed by the folder path above in quotes.", "Um diese Kopie zu öffnen, starte MeowChan 1.1.3 mit --profile und dem obigen Ordnerpfad in Anführungszeichen."),
+        ("profile.upgrade.restoreOverlap", "Choose a destination outside the original profile, the working profile and their managed media folders.", "Wähle ein Ziel außerhalb des ursprünglichen Profils, des Arbeitsprofils und ihrer verwalteten Medienordner."),
     };
 }

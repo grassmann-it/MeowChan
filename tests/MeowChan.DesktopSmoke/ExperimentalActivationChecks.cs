@@ -116,7 +116,9 @@ internal static class ExperimentalActivationChecks
                 }
                 finally { ObserveMinimumLayout("after-native-minimum-readiness"); }
                 Require(Math.Abs(modal.RenderScaling - expectedScale) < .025, "Modal actual scale changed.");
-                foreach (string name in new[] { "ActivationHeading", "ActivationExplanation", "ActivationScope", "ActivationConfirmLabel" })
+                Require(!string.IsNullOrWhiteSpace(modal.Title) && modal.FindControl<TextBlock>("ActivationHeading") == null,
+                    "Activation title must appear only in the caption.");
+                foreach (string name in new[] { "ActivationExplanation", "ActivationScope", "ActivationConfirmLabel" })
                     AssertTextFits(C<TextBlock>(modal, name));
                 Require(InWindow(modal, C<Button>(modal, "ActivationConfirm")) && InWindow(modal, C<Button>(modal, "ActivationCancel")),
                     "Minimum warning dialog clipped either action.");
@@ -335,12 +337,12 @@ internal static class ExperimentalActivationChecks
                 "Mixed-batch cancel target was not initially disabled and strict.");
             input.Text = mixed; Click(add);
             ExperimentalActivationDialog confirmedSource = await WaitDialogAsync();
-            Require(C<TextBlock>(confirmedSource, "ActivationHeading").Text?.Contains("Kohlchan", StringComparison.OrdinalIgnoreCase) == true,
+            Require(confirmedSource.Title?.Contains("Kohlchan", StringComparison.OrdinalIgnoreCase) == true,
                 "Mixed batch did not prompt its first disabled source first.");
             Click(C<Button>(confirmedSource, "ActivationConfirm"));
             await Program.WaitUntilAsync(() => !confirmedSource.IsVisible);
             ExperimentalActivationDialog canceledSource = await WaitDialogAsync();
-            Require(C<TextBlock>(canceledSource, "ActivationHeading").Text?.Contains("Endchan", StringComparison.OrdinalIgnoreCase) == true,
+            Require(canceledSource.Title?.Contains("Endchan", StringComparison.OrdinalIgnoreCase) == true,
                 "A duplicate active source prompted again or batch source order changed.");
             Click(C<Button>(canceledSource, "ActivationCancel"));
             await Program.WaitUntilAsync(() => !canceledSource.IsVisible && add.IsEnabled && host.GetThreadWorkSnapshots().Count == 3);

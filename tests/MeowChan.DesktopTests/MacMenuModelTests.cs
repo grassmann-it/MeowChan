@@ -10,7 +10,8 @@ public sealed class MacMenuModelTests
     // Shortcut display strings are localized; the language is process-global, so run serially with the other language tests, in English.
     public MacMenuModelTests() => Texts.SetLanguage("en");
 
-    private static readonly string[] Direct = { "navigation.about", "app.quit", "navigation.continue-reading", "workspace.view-cycle" };
+    private static readonly string[] Direct = { "navigation.about", "app.quit", "navigation.continue-reading", "workspace.view-cycle",
+        "updates.check", "profile.new", "profile.switch", "profile.open-folder" };
     private static readonly EffectiveShortcutBindings Mac = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
 
     private static IEnumerable<MacMenuNode> Entries(IEnumerable<MacMenuNode> nodes) => nodes.SelectMany(node =>
@@ -23,6 +24,16 @@ public sealed class MacMenuModelTests
     {
         Assert.Equal(new[] { "app", "file", "edit", "view", "go", "window", "help" }, MacMenuModel.Build().Select(menu => menu.Id));
         Assert.Null(MacMenuModel.Build()[0].TitleKey);
+    }
+
+    [Fact]
+    public void ProfilesAndUpdateCheckAreReachableWithoutAddingMacKeyEquivalents()
+    {
+        var app = MacMenuModel.Build().Single(menu => menu.Id == "app").Items;
+        var profile = Assert.Single(app, node => node.TitleKey == "profile.menu");
+        Assert.Equal(new[] { "profile.new", "profile.switch", "profile.open-folder" }, Entries(profile.Items!).Select(node => node.CommandId));
+        Assert.All(Entries(profile.Items!).Append(Assert.Single(app, node => node.CommandId == "updates.check")),
+            node => Assert.Null(MacMenuModel.Gesture(Mac, node)));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -25,36 +26,44 @@ public partial class SettingsWindow : Window
         DataContext = Editor;
         Editor.Saved += OnFinished;
         Editor.Cancelled += OnFinished;
-        // Escape never loses a draft silently: with unsaved changes it asks first (a local cancel), never while saving.
-        DialogEscape.Attach(this, tryCancelLocal: AskBeforeDiscardingOnEscape, isBusy: () => Editor.IsBusy);
+        DialogEscape.Attach(this, isBusy: () => Editor.IsBusy);
     }
 
     private bool _asking;
-
-    private bool AskBeforeDiscardingOnEscape()
-    {
-        if (_asking || !Editor.HasUnsavedChanges) return false;
-        _ = AskAsync();
-        return true;
-    }
+    private bool _allowClose;
 
     private async Task AskAsync()
     {
-        _asking = true;
         try
         {
+            if (!IsVisible) return;
             bool discard = await DialogPrompt.ConfirmAsync(this, Title ?? string.Empty, Texts.T("settings.discardQuestion"),
                 Texts.T("dialog.discardChanges"), Texts.T("dialog.keepEditing"));
-            if (discard && !Editor.IsBusy) Close();
+            if (discard && !Editor.IsBusy) CloseWithoutAsking();
         }
         finally { _asking = false; }
     }
 
-    private void OnFinished(object? sender, EventArgs e) => Close();
+    private void OnFinished(object? sender, EventArgs e) => CloseWithoutAsking();
+
+    internal void CloseWithoutAsking()
+    {
+        _allowClose = true;
+        try { Close(); }
+        finally { _allowClose = false; }
+    }
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        if (Editor.IsBusy && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true;
+        if (e.CloseReason != WindowCloseReason.WindowClosing) return;
+        if (Editor.IsBusy) { e.Cancel = true; return; }
+        if (_allowClose) return;
+        if (_asking) { e.Cancel = true; return; }
+        if (!IsVisible || !Editor.HasUnsavedChanges) return;
+        e.Cancel = true;
+        _asking = true;
+        Dispatcher.UIThread.Post(() => OpenActions.Start(AskAsync, "settings.discard"));
     }
     protected override void OnClosed(EventArgs e)
     {

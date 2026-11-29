@@ -537,6 +537,8 @@ public partial class MainWindow : Window
     }
 
     private bool _firstRunSetupScheduled;
+    internal Task StartupProfileDecision { get; set; } = Task.CompletedTask;
+
     private void TryOfferFirstRunSetup()
     {
         if (_firstRunSetupScheduled || !_hasOpened || !_restoreCompleted || _isClosing
@@ -545,9 +547,14 @@ public partial class MainWindow : Window
         // Setup is not part of the restore task that shutdown must drain.
         Dispatcher.UIThread.Post(async () =>
         {
-            if (_isClosing || !IsVisible) return;
             try
             {
+                await StartupProfileDecision;
+                if (_isClosing || !IsVisible || HasVisibleShellDialog())
+                {
+                    _firstRunSetupScheduled = false;
+                    return;
+                }
                 FirstRunSetupRunResult result = await FirstRunSetupCoordinator.RunAsync(this, _session);
                 if (result.Outcome == FirstRunSetupOutcome.Completed && !_isClosing)
                 {
@@ -1401,11 +1408,5 @@ public partial class MainWindow : Window
     }
 
     private async void OnAboutMenuItemClick(object? sender, RoutedEventArgs e)
-    {
-        if (!_isClosing)
-        {
-            AboutWindow aboutWindow = new AboutWindow(_session.Updates);
-            await aboutWindow.ShowDialog(this);
-        }
-    }
+        => await ShowUpdatesAsync(check: false);
 }

@@ -41,7 +41,8 @@ public sealed class ProfileUpgradeReturnTests
                 Border footer = Assert.Single(window.GetVisualDescendants().OfType<Border>(), control => control.Classes.Contains("workspace-dialog-footer"));
                 Button close = Assert.Single(footer.GetVisualDescendants().OfType<Button>());
                 Assert.Equal(Texts.T("profile.switch.close"), close.Content);
-                string? message = SidePanelDesignTests.ById<TextBlock>(window, id + ".message").Text;
+                TextBlock details = SidePanelDesignTests.ById<TextBlock>(window, id + ".message");
+                string? message = details.Text;
                 if (destination == null)
                 {
                     Assert.Equal(ProfileUpgradeCatalog.Failed, window.Title);
@@ -49,8 +50,10 @@ public sealed class ProfileUpgradeReturnTests
                 }
                 else
                 {
+                    Assert.IsType<SelectableTextBlock>(details);
                     Assert.Contains(Texts.T("postFilter.recovery.done"), message);
                     Assert.Contains(destination, message);
+                    Assert.Contains("--profile", message);
                 }
             }
             finally { window.Close(); }
@@ -628,13 +631,40 @@ public sealed class ProfileUpgradeReturnTests
     }
 
     [Fact]
+    public void StartupShowsCopyProgressForLegacyOrPreparingProfilesAndSkipsAReadyGeneration()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path, ".MeowChan");
+        Config config = Config.LoadConfig(source);
+        config.Language = "fr";
+        config.SaveConfig();
+        Assert.Equal("fr", Config.ReadStartupLanguage(source));
+        Assert.True(App.NeedsProfileCopyWindow(source));
+        using (ProfileLease lease = ProfileUpgrade.Open(source, root.Path))
+        {
+            Assert.Equal("fr", Config.ReadStartupLanguage(ProfileUpgrade.WorkingDirectoryFor(source)));
+            Assert.True(App.NeedsProfileCopyWindow(source));
+            Assert.True(App.NeedsProfileCopyWindow(lease.ProfileDirectory));
+            ProfileUpgrade.Complete(lease, []);
+            Assert.False(App.NeedsProfileCopyWindow(lease.ProfileDirectory));
+        }
+        Assert.True(ProfileUpgrade.HasPublishedGeneration(source));
+        Assert.False(App.NeedsProfileCopyWindow(source));
+        Assert.Equal("MeowChan", ProfileRegistry.NormalizeName(null, source));
+    }
+
+    [Fact]
     public void InsufficientSpaceLeavesTheSourceGenerationUntouched()
     {
         using TempDirectory root = new();
         string source = CreateSource(root.Path);
         byte[] settings = File.ReadAllBytes(Path.Combine(source, "settings.json"));
-        IOException failure = Assert.Throws<IOException>(() => ProfileUpgrade.Open(source, root.Path, availableBytes: _ => 0));
+        ProfileCopySpaceException failure = Assert.Throws<ProfileCopySpaceException>(() => ProfileUpgrade.Open(source, root.Path, availableBytes: _ => 0));
         Assert.Contains("insufficient space", failure.Message, StringComparison.Ordinal);
+        Assert.True(failure.RequiredBytes > 0);
+        Assert.Equal(0, failure.AvailableBytes);
+        Assert.Equal(Texts.T("profile.copy.insufficientSpace", SizeText.Format(failure.RequiredBytes), SizeText.Format(0)),
+            App.StartupFailureMessage(failure));
         Assert.Equal(settings, File.ReadAllBytes(Path.Combine(source, "settings.json")));
         Assert.False(Directory.Exists(source + ".1.2.0"));
     }
@@ -702,8 +732,10 @@ public sealed class ProfileUpgradeReturnTests
             DownloadDirectories = new() { ["https://boards.4chan.org/g/thread/123"] = previous }
         }));
         bool copied = false;
-        Assert.Throws<IOException>(() => ProfileUpgrade.Open(source, root.Path,
+        ProfileCopySpaceException error = Assert.Throws<ProfileCopySpaceException>(() => ProfileUpgrade.Open(source, root.Path,
             availableBytes: _ => 3 * 1024 * 1024, progress: (_, bytes) => copied |= bytes > 0));
+        Assert.True(error.RequiredBytes >= 4 * 1024 * 1024);
+        Assert.Equal(3 * 1024 * 1024, error.AvailableBytes);
         Assert.False(copied);
         Assert.False(Directory.Exists(source + ".1.2.0"));
     }

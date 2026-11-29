@@ -65,7 +65,8 @@ public partial class PluginsPage
             CatalogSnapshot catalog => new(ResultKind.Catalog,
                 string.Join("\n", catalog.Snapshot.Threads.Take(MaximumPreviewEntries).Select(thread =>
                     thread.Id.ThreadId + " · " + thread.Title + " · " + thread.Url)),
-                entryCount: catalog.Snapshot.Threads.Count),
+                entryCount: catalog.Snapshot.Threads.Count,
+                previewLimited: catalog.Snapshot.Threads.Count > MaximumPreviewEntries),
             ThreadFailure failure => new(ResultKind.Failure, failure.Failure.Code + ": " + failure.Failure.Message),
             CatalogFailure failure => new(ResultKind.Failure, failure.Failure.Code + ": " + failure.Failure.Message),
             ThreadDeferred deferred => new(ResultKind.Deferred, deferred.ReasonCode, retryAt: deferred.RetryAt),
@@ -79,7 +80,8 @@ public partial class PluginsPage
         {
             ResultKind.Thread => Texts.T("plugins.threadResult", EntryCount, AttachmentCount) + "\n" + RawContent
                 + (PreviewLimited ? "\n" + Texts.T("plugins.previewLimited") : string.Empty),
-            ResultKind.Catalog => Texts.Count("plugins.catalogResult", EntryCount) + "\n" + RawContent,
+            ResultKind.Catalog => Texts.Count("plugins.catalogResult", EntryCount) + "\n" + RawContent
+                + (PreviewLimited ? "\n" + Texts.T("plugins.previewLimited") : string.Empty),
             ResultKind.Failure => RawContent,
             ResultKind.Deferred => Texts.T("plugins.deferred", RetryAt, RawContent),
             ResultKind.NotFound => Texts.T("plugins.notFound", HttpStatusCode),

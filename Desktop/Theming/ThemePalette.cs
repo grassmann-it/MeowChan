@@ -67,6 +67,7 @@ internal sealed class ThemePalette
     /// <summary>The Dark disabled outline: the interactive outline mixed half-way into the panel (sRGB).</summary>
     internal const double DisabledOutlineMix = 0.5;
     private const double SegmentPressedMix = 0.08;
+    private const byte MediaBarAlpha = 0xE6;
 
     private static readonly ThemeVariationRule PrimaryPressedRule =
         new(ThemeTokenVariation.PrimaryPressedAccent, ["Workspace.Accent"], seed => Scale(seed("Workspace.Accent"), PressedStep), "Accent × 0.8");
@@ -89,6 +90,8 @@ internal sealed class ThemePalette
         new(ThemeTokenVariation.AccentPreview, ["Workspace.Accent"], seed => WithAlpha(seed("Workspace.Accent"), PreviewAlpha), "Accent at 40 % alpha"),
         new(ThemeTokenVariation.ToolbarToggleSurface, ["Workspace.AccentSurface"],
             seed => ToolbarToggleSurface(seed("Workspace.AccentSurface")), "AccentSurface darkened for white text"),
+        new(ThemeTokenVariation.MediaBarScrim, ["Workspace.Card"],
+            seed => DarkMediaBar(seed("Workspace.Card")), "Card darkened with 90% alpha"),
     }.ToFrozenDictionary(rule => rule.Variation);
 
     private static readonly FrozenDictionary<ThemeTokenVariation, ThemeVariationRule> LightRules = new ThemeVariationRule[]
@@ -103,11 +106,16 @@ internal sealed class ThemePalette
         new(ThemeTokenVariation.AccentPreview, ["Workspace.Accent"], seed => WithAlpha(seed("Workspace.Accent"), PreviewAlpha), "Accent at 40 % alpha"),
         new(ThemeTokenVariation.ToolbarToggleSurface, ["Workspace.AccentSurface"],
             seed => ToolbarToggleSurface(seed("Workspace.AccentSurface")), "AccentSurface darkened for white text"),
+        new(ThemeTokenVariation.MediaBarScrim, ["Workspace.Card"],
+            seed => WithAlpha(seed("Workspace.Card"), MediaBarAlpha), "Card with 90% alpha"),
         // Pinned exception: the hovered scroll thumb is one pressed step darker than the thumb (ControlBorder). The rule gives
         // #5B5346 for the base; today's value is #575148, which only happens to equal Muted (not a text role).
         new(ThemeTokenVariation.ScrollBarHover, ["Workspace.ControlBorder"],
             seed => Scale(seed("Workspace.ControlBorder"), PressedStep), "ControlBorder × 0.8"),
     }.ToFrozenDictionary(rule => rule.Variation);
+
+    private static Color DarkMediaBar(Color card) => Color.FromArgb(MediaBarAlpha,
+        Channel(card.R - 8), Channel(card.G - 10), Channel(card.B - 11));
 
     private readonly FrozenDictionary<string, Color> _colors;
 

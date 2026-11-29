@@ -82,6 +82,7 @@ internal static class ProfileSwitchChecks
             await InvokeProfileMenuAsync(menu, profileMenu, createItem);
             await UntilAsync(() => shell.ProfileDialogWindow is NewProfileDialog { IsVisible: true });
             NewProfileDialog create = (NewProfileDialog)shell.ProfileDialogWindow!;
+            await UntilAsync(() => create.FolderBox.Text?.Contains(".MeowChan-profiles", StringComparison.Ordinal) == true);
             Require(create.Title == "New profile" && create.FolderBox.Text!.Contains(".MeowChan-profiles", StringComparison.Ordinal), "The dialog does not suggest a profile folder.");
             Require(!create.ShowInTaskbar, "The New profile dialog has its own taskbar entry.");
             create.NameBox.Text = "Cats";

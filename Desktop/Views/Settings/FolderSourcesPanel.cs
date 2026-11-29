@@ -221,7 +221,11 @@ internal sealed class FolderSourcesPanel : UserControl
             };
             row.Children.Add(confirmation);
         }
-        Border card = new() { Child = row, Padding = new Thickness(12), CornerRadius = new CornerRadius(5) };
+        Border card = new()
+        {
+            Child = row, Padding = new Thickness(12),
+            [!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control")
+        };
         card.Classes.Add("workspace-card");
         return card;
     }

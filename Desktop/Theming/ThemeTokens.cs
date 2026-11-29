@@ -25,6 +25,7 @@ internal enum ThemeTokenVariation
     // Both themes use the accent RGB with 40% alpha, not an opaque seed mirror.
     AccentPreview,
     ToolbarToggleSurface,
+    MediaBarScrim,
     // Light-only thumb hover happens to equal Muted text; it is not a text role.
     ScrollBarHover
 }
@@ -296,6 +297,7 @@ internal static class ThemeTokens
             ["BreadcrumbItemPressedForeground"] = ThemeTokenVariation.PressedAccentText,
             ["GridSplitterPreviewBackground"] = ThemeTokenVariation.AccentPreview,
             ["Workspace.ToolbarToggleSurface"] = ThemeTokenVariation.ToolbarToggleSurface,
+            ["Workspace.MediaBarScrim"] = ThemeTokenVariation.MediaBarScrim,
             ["DataGridDropLocationIndicatorBackground"] = ThemeTokenVariation.AccentPreview,
         };
 

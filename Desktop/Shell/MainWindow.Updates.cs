@@ -110,7 +110,7 @@ public partial class MainWindow
 
     private async Task ShowUpdatesAsync(bool check)
     {
-        if (_isClosing) return;
+        if (_isClosing || !IsVisible || HasVisibleShellDialog()) return;
         AboutWindow about = new(_session.Updates);
         Task dialog = about.ShowDialog(this);
         if (check) await about.CheckUpdatesAsync();

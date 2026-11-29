@@ -32,7 +32,9 @@ public static class MacMenuModel
     {
         new MacTopMenu(null, "app", new[]
         {
-            MacMenuNode.Command("navigation.about"), MacMenuNode.Separator,
+            MacMenuNode.Command("navigation.about"), MacMenuNode.Command("updates.check"), MacMenuNode.Separator,
+            MacMenuNode.Submenu("profile.menu", MacMenuNode.Command("profile.new"), MacMenuNode.Command("profile.switch"),
+                MacMenuNode.Separator, MacMenuNode.Command("profile.open-folder")),
             MacMenuNode.Command("navigation.settings"), MacMenuNode.Separator,
             MacMenuNode.Command("app.quit")
         }),

@@ -401,7 +401,7 @@ internal static class ShortcutIssueLanguageRefreshChecks
             try
             {
                 shortcuts?.CloseWithoutAsking();
-                if (window?.IsVisible == true) window.Close();
+                if (window?.IsVisible == true) window.CloseWithoutAsking();
                 if (dialog != null) await dialog.WaitAsync(Deadline);
             }
             finally

@@ -91,6 +91,7 @@ public partial class App : Application
             WindowChrome.LogStartup();
             desktop.Exit += (_, _) => Texts.Changed -= OnLanguageChanged;
             LinuxVideoPreflightResult? video = null;
+            string? profile = null;
             try
             {
                 using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.app.video-preflight")) video = LinuxVideoPreflight.CheckBegun();
@@ -103,16 +104,17 @@ public partial class App : Application
                 {
                     ShowFolderStartup(desktop, folderSession);
                 }
-                else if (GetType() == typeof(App) && SmokeMainWindowFactory is null && NeedsProfileCopyWindow(Config.GetConfigDirectory()))
-                {
-                    ShowProfileStartup(desktop, Config.GetConfigDirectory());
-                }
                 else
                 {
-                    SetMainWindow(desktop, CreateMainWindow());
+                    if (GetType() == typeof(App) && SmokeMainWindowFactory is null)
+                        profile = Config.GetConfigDirectory();
+                    if (profile != null && NeedsProfileCopyWindow(profile))
+                        ShowProfileStartup(desktop, profile);
+                    else
+                        SetMainWindow(desktop, CreateMainWindow());
                 }
             }
-            catch (Exception exception) { ShowInitializationFailure(desktop, exception); }
+            catch (Exception exception) { ShowInitializationFailure(desktop, exception, profile); }
             if (desktop.MainWindow is Window window)
                 StartupWindowReady?.Invoke(desktop, window, video);
         }
@@ -120,15 +122,13 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    internal static bool NeedsProfileCopyWindow(string profile) =>
-        ProfileUpgrade.HasPublishedGeneration(profile) || Directory.Exists(profile) && (!File.Exists(Path.Combine(profile, ProfileManifest.FileName))
-            || ProfileUpgrade.SnapshotFor(profile) is not null || ProfileSnapshotRequest.HasPending(profile));
+    internal static bool NeedsProfileCopyWindow(string profile) => ProfileUpgrade.NeedsCopyOrRecovery(profile);
 
     private static void ShowProfileStartup(IClassicDesktopStyleApplicationLifetime desktop, string profile)
     {
         Texts.Initialize();
-        Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
-        ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", Path.GetFileName(profile)));
+        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(ReadStartupProfileLanguage(profile), CultureInfo.CurrentUICulture));
+        ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
         desktop.MainWindow = progress;
         progress.Opened += async (_, _) =>
         {
@@ -144,31 +144,48 @@ public partial class App : Application
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
-                ShowInitializationFailure(desktop, error);
+                ShowInitializationFailure(desktop, error, profile);
                 desktop.MainWindow?.Show();
             }
             finally { progress.Close(); }
         };
     }
 
-    private static void ShowInitializationFailure(IClassicDesktopStyleApplicationLifetime desktop, Exception error)
+    private static string? ReadStartupProfileLanguage(string profile)
+    {
+        try { return Config.ReadStartupLanguage(ProfileUpgrade.WorkingDirectoryFor(profile)); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or NotSupportedException or InvalidOperationException)
+        {
+            Log.Debug(error, "Could not read the language before opening the profile.");
+            return null;
+        }
+    }
+
+    private static void ShowInitializationFailure(IClassicDesktopStyleApplicationLifetime desktop, Exception error, string? profile)
     {
         Log.Error(error, "Desktop startup failed.");
-        string message = error.Message;
-        if (error is SettingsRecoveryRequiredException settings)
+        Texts.Initialize();
+        string? language = error switch
         {
-            Texts.Initialize();
-            Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(settings.SavedLanguage, CultureInfo.CurrentUICulture));
-            message = settings.LocalizedMessage();
-        }
-        else if (error is BoardAdmissionStartupException board)
-        {
-            Texts.Initialize();
-            Texts.SetLanguage(board.SavedLanguage);
-            message = board.LocalizedMessage();
-        }
-        ShowStartupFailure(desktop, new(message));
+            SettingsRecoveryRequiredException settings => settings.SavedLanguage,
+            BoardAdmissionStartupException board => board.SavedLanguage,
+            _ => profile == null ? null : ReadStartupProfileLanguage(profile)
+        };
+        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
+        ShowStartupFailure(desktop, new(StartupFailureMessage(error)));
     }
+
+    internal static string StartupFailureMessage(Exception error) => error switch
+    {
+        SettingsRecoveryRequiredException settings => settings.LocalizedMessage(),
+        BoardAdmissionStartupException board => board.LocalizedMessage(),
+        ProfileCopySpaceException space => ProfileCopySpaceMessage(space),
+        _ => Texts.T("profile.status.unexpected")
+    };
+
+    private static string ProfileCopySpaceMessage(ProfileCopySpaceException error) =>
+        Texts.T("profile.copy.insufficientSpace", SizeText.Format(error.RequiredBytes), SizeText.Format(error.AvailableBytes));
 
     private void ShowFolderStartup(IClassicDesktopStyleApplicationLifetime desktop, StartupFolderSession folderSession)
     {
@@ -183,7 +200,7 @@ public partial class App : Application
             {
                 if (!temporary)
                 {
-                    ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", Path.GetFileName(profile)), modal: true);
+                    ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)), modal: true);
                     _ = progress.ShowDialog(desktop.MainWindow!);
                     try
                     {
@@ -222,7 +239,14 @@ public partial class App : Application
     {
         MenuItem action = new();
         AutomationProperties.SetAutomationId(action, "ProfileUpgradeReturnAction");
-        void Localize() => action.Header = ProfileUpgradeCatalog.Title + "…";
+        NativeMenuItem? nativeAction = null;
+        nativeAction = main.AddMacProfileReturnAction(ShowReturnAsync);
+        void Localize()
+        {
+            string title = ProfileUpgradeCatalog.Title + "…";
+            action.Header = title;
+            if (nativeAction != null) nativeAction.Header = title;
+        }
         Localize();
         EventHandler languageChanged = (_, _) => Dispatcher.UIThread.Post(Localize);
         Texts.Changed += languageChanged;
@@ -232,8 +256,13 @@ public partial class App : Application
         {
             if (!action.IsEnabled) return;
             action.IsEnabled = false;
+            if (nativeAction != null) nativeAction.IsEnabled = false;
             try { await OfferProfileReturnAsync(main, snapshot); }
-            finally { action.IsEnabled = true; }
+            finally
+            {
+                action.IsEnabled = true;
+                if (nativeAction != null) nativeAction.IsEnabled = true;
+            }
         }
 
         if (main.FindControl<MenuItem>("WorkspaceMenuItem") is { } workspaceMenu)
@@ -245,16 +274,22 @@ public partial class App : Application
         action.Click += async (_, _) => await ShowReturnAsync();
         if (main.SessionHost.LegacyProfileSourceChanged)
         {
-            main.Opened += async (_, _) =>
+            main.Opened += (_, _) => main.StartupProfileDecision = ShowSourceChangedAsync();
+
+            async Task ShowSourceChangedAsync()
             {
-                DialogPrompt.Parts notice = DialogPrompt.Build(ProfileUpgradeCatalog.SourceChangedTitle, ProfileUpgradeCatalog.SourceChangedMessage,
-                    ProfileUpgradeCatalog.ShowBackup, ProfileUpgradeCatalog.Continue, danger: false, automationId: "ProfileUpgradeSourceChanged");
-                AutomationProperties.SetAutomationId(notice.Cancel, "ProfileUpgradeSourceChanged.continue");
-                if (await notice.Window.ShowDialog<bool>(main)) await ShowReturnAsync();
-            };
+                try
+                {
+                    DialogPrompt.Parts notice = DialogPrompt.Build(ProfileUpgradeCatalog.SourceChangedTitle, ProfileUpgradeCatalog.SourceChangedMessage,
+                        ProfileUpgradeCatalog.ShowBackup, ProfileUpgradeCatalog.Continue, danger: false, automationId: "ProfileUpgradeSourceChanged");
+                    AutomationProperties.SetAutomationId(notice.Cancel, "ProfileUpgradeSourceChanged.continue");
+                    if (await notice.Window.ShowDialog<bool>(main)) await ShowReturnAsync();
+                }
+                catch (Exception error) when (UnhandledErrors.TryRecover(error, "profile.upgrade.sourceChanged")) { }
+            }
         }
         else if (main.SessionHost.OfferProfileReturnAtStartup)
-            main.Opened += async (_, _) => await ShowReturnAsync();
+            main.Opened += (_, _) => main.StartupProfileDecision = ShowReturnAsync();
     }
 
     private static async Task OfferProfileReturnAsync(MainWindow main, string directory)
@@ -269,39 +304,49 @@ public partial class App : Application
                 string.Format(Texts.Culture, ProfileUpgradeCatalog.Return, savedAt, directory), ProfileUpgradeCatalog.Restore, close,
                 danger: false, automationId: "ProfileUpgradeReturn")) return;
 
-            var selected = await LocalFolderPicker.PickAsync(main.StorageProvider, Texts.T("profile.new.chooseFolder"));
-            if (selected.Path is not { } parent) return;
-            string destination = ProfileOpenPolicy.FreeFolder(parent, "MeowChan-1.1.3");
-            ProfileCopyWindow progress = new(title, modal: true);
-            _ = progress.ShowDialog(main);
-            try
+            while (main.IsVisible)
             {
-                await progress.RunAsync((report, token) =>
+                var selected = await LocalFolderPicker.PickAsync(main.StorageProvider, Texts.T("profile.new.chooseFolder"));
+                if (selected.Path is not { } parent) return;
+                string? destination = null;
+                string? failure = null;
+                ProfileCopyWindow progress = new(title, modal: true);
+                _ = progress.ShowDialog(main);
+                try
                 {
-                    snapshot.Restore(directory, destination, progress: report, token: token);
-                    return true;
-                });
+                    destination = await progress.RunAsync((report, token) =>
+                    {
+                        string target = ProfileOpenPolicy.FreeFolder(parent, "MeowChan-1.1.3");
+                        snapshot.Restore(directory, target, progress: report, token: token);
+                        return target;
+                    });
+                }
+                catch (OperationCanceledException) { return; }
+                catch (ProfileCopySpaceException error) { failure = ProfileCopySpaceMessage(error); }
+                catch (ProfileRestoreOverlapException) { failure = Texts.T("profile.upgrade.restoreOverlap"); }
+                finally { progress.Close(); }
+                if (!main.IsVisible) return;
+                await CreateProfileRestoreNotice(destination, failure).ShowDialog(main);
+                if (destination != null) return;
             }
-            catch (OperationCanceledException) { return; }
-            finally { progress.Close(); }
-            await CreateProfileRestoreNotice(destination).ShowDialog(main);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException
             or Microsoft.Data.Sqlite.SqliteException)
         {
             Log.Warning(error, "The profile snapshot was not restored.");
-            await CreateProfileRestoreNotice(destination: null).ShowDialog(main);
+            if (main.IsVisible) await CreateProfileRestoreNotice(destination: null).ShowDialog(main);
         }
     }
 
-    internal static Window CreateProfileRestoreNotice(string? destination)
+    internal static Window CreateProfileRestoreNotice(string? destination, string? failureMessage = null)
     {
         string close = Texts.T("profile.switch.close");
         return destination is null
-            ? DialogPrompt.BuildNotice(ProfileUpgradeCatalog.Failed, Texts.T("profile.status.unexpected"), close, "ProfileUpgradeRestoreFailed")
+            ? DialogPrompt.BuildNotice(ProfileUpgradeCatalog.Failed, failureMessage ?? Texts.T("profile.status.unexpected"), close, "ProfileUpgradeRestoreFailed")
             : DialogPrompt.BuildNotice(ProfileUpgradeCatalog.Title,
-                Texts.T("postFilter.recovery.done") + "\n\n" + Texts.T("settings.profileFolder") + "\n" + destination,
-                close, "ProfileUpgradeRestored");
+                Texts.T("postFilter.recovery.done") + "\n\n" + Texts.T("settings.profileFolder") + "\n" + destination
+                    + "\n\n" + Texts.T("profile.upgrade.restoreLaunch"),
+                close, "ProfileUpgradeRestored", selectable: true);
     }
 
     internal static StartupErrorWindow CreateVideoStartupError(LinuxVideoPreflightResult video)

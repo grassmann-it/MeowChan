@@ -57,7 +57,7 @@ internal static class SettingsPickerLifetimeChecks
             Require(window.Editor.IsBusy && provider.PickerCalls == 1, "Picker did not enter exactly one pending operation.");
             window.Editor.EndLifetime();
             window.Editor.PropertyChanged += observer;
-            var lateFolder = new SettingsChecks.FixtureStorageFolder(new Uri(Path.Combine(profile, "late-selected")));
+            using var lateFolder = new SettingsChecks.FixtureStorageFolder(new Uri(Path.Combine(profile, "late-selected")));
             if (failed) pending.SetException(new IOException("Synthetic late picker failure"));
             else pending.SetResult(selected ? new IStorageFolder[] { lateFolder } : Array.Empty<IStorageFolder>());
             await Program.WaitUntilAsync(() => !window.Editor.IsBusy);
@@ -75,7 +75,7 @@ internal static class SettingsPickerLifetimeChecks
                 window.Editor.PropertyChanged -= observer;
                 pending.TrySetResult(Array.Empty<IStorageFolder>());
                 await Program.WaitUntilAsync(() => !window.Editor.IsBusy);
-                if (window.IsVisible) window.Close();
+                if (window.IsVisible) window.CloseWithoutAsking();
                 await dialog.WaitAsync(TimeSpan.FromSeconds(5));
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in SettingsPickerLifetimeChecks: " + exception));
         }
@@ -110,7 +110,7 @@ internal static class SettingsPickerLifetimeChecks
         finally
         {
             pending.TrySetResult(Array.Empty<IStorageFolder>());
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }
@@ -159,7 +159,7 @@ internal static class SettingsPickerLifetimeChecks
         {
             window.Editor.PropertyChanged -= observer;
             release.Set();
-            if (window.IsVisible) window.Close();
+            if (window.IsVisible) window.CloseWithoutAsking();
             await dialog.WaitAsync(TimeSpan.FromSeconds(5));
         }
     }

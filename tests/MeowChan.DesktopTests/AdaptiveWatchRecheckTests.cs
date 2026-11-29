@@ -6,6 +6,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
@@ -119,14 +120,19 @@ public sealed class AdaptiveWatchRecheckTests
             NumericUpDown start = Find<NumericUpDown>(editor, "AdaptiveRecheckStartSecondsInput");
             NumericUpDown min = Find<NumericUpDown>(editor, "AdaptiveRecheckMinimumSecondsInput");
             NumericUpDown max = Find<NumericUpDown>(editor, "AdaptiveRecheckMaximumSecondsInput");
+            NumericUpDown interval = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
             Button save = Find<Button>(editor, "SaveSettingsButton");
             Assert.True(enabled.IsChecked);
             Assert.Equal((60m, 10m, 900m), (start.Value, min.Value, max.Value));
             min.Value = 70;
+            string? intervalText = interval.Text;
+            interval.Text = "invalid";
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.True(editor.HasError);
             Assert.Null(saved);
+            Assert.True(editor.FindControl<TextBlock>("AdaptiveRecheckMinimumSecondsInputError")!.IsVisible);
 
+            interval.Text = intervalText;
             start.Value = 80;
             max.Value = 400;
             enabled.IsChecked = false;
@@ -151,6 +157,39 @@ public sealed class AdaptiveWatchRecheckTests
     });
 
     private static Config ReadConfig(string json) => JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+
+    [Fact]
+    public void AdaptiveIntervalsStackBelowTheirLabelsAndFollowTheToggle() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using SettingsEditor editor = new(new Config()) { IsAvailable = true };
+        Window window = new() { Width = 660, Height = 700, Content = editor };
+        try
+        {
+            window.Show();
+            BooruReviewTestPlatform.Resize(window, 660);
+            ToggleSwitch enabled = Find<ToggleSwitch>(editor, "AdaptiveRecheckEnabledInput");
+            Grid[] rows = new[] { "Start", "Minimum", "Maximum" }
+                .Select(part => Assert.IsType<Grid>(Assert.IsType<StackPanel>(
+                    Find<NumericUpDown>(editor, "AdaptiveRecheck" + part + "SecondsInput").Parent).Parent))
+                .ToArray();
+
+            Assert.All(rows, row =>
+            {
+                Assert.Equal(2, row.RowDefinitions.Count);
+                Assert.Equal(0, Grid.GetRow(row.Children[0]));
+                Assert.Equal(1, Grid.GetRow(row.Children[1]));
+                Assert.True(Assert.IsType<Border>(row.Parent).IsVisible);
+            });
+            enabled.IsChecked = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.All(rows, row => Assert.False(Assert.IsType<Border>(row.Parent).IsVisible));
+            enabled.IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.All(rows, row => Assert.True(Assert.IsType<Border>(row.Parent).IsVisible));
+        }
+        finally { window.Close(); }
+    });
 
     private static T Find<T>(SettingsEditor editor, string id) where T : Control =>
         Assert.Single(editor.GetLogicalDescendants().OfType<T>(),

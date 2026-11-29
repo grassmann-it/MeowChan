@@ -21,10 +21,14 @@ internal static class LocalTaggerCatalog
         ("localTagger.space", "New package: {0} · Free space: {1}", "Neues Paket: {0} · Freier Speicher: {1}"),
         ("localTagger.spaceUnknown", "New package: {0} · Free space unknown", "Neues Paket: {0} · Freier Speicher unbekannt"),
         ("localTagger.cancelled", "Model operation cancelled.", "Modellvorgang abgebrochen."),
-        ("localTagger.limitError", "The manifest or model exceeds the import limit.", "Das Manifest oder Modell überschreitet das Importlimit."),
+        ("localTagger.limitError", "The package exceeds an import limit.", "Das Paket überschreitet ein Importlimit."),
+        ("localTagger.tensorLimit", "Input tensor limit: {0}.", "Eingabetensor-Limit: {0}."),
+        ("localTagger.limitSettings", "See {0} → {1} → {2}.", "Die Grenzen stehen unter {0} → {1} → {2}."),
         ("localTagger.spaceError", "There is not enough free space to import this model.", "Für den Modellimport ist zu wenig Speicher frei."),
         ("localTagger.integrityError", "The files do not match the manifest, byte count or SHA-256.", "Die Dateien stimmen nicht mit Manifest, Bytezahl oder SHA-256 überein."),
         ("localTagger.manifestError", "The model manifest is invalid or unsupported.", "Das Modellmanifest ist ungültig oder wird nicht unterstützt."),
         ("localTagger.readError", "The local model files could not be read or saved.", "Die lokalen Modelldateien konnten nicht gelesen oder gespeichert werden."),
+        ("budgets.tagSuggestionConfidencePercent", "Minimum confidence for model tag suggestions (%)", "Mindestkonfidenz für Tagvorschläge des Modells (%)"),
+        ("budgets.tagSuggestionStoreMiB", "Model tag suggestion store limit (MiB)", "Speicherlimit für Tagvorschläge des Modells (MiB)"),
     ];
 }

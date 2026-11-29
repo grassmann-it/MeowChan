@@ -21,16 +21,16 @@ internal sealed class LocalTaggerModelWindow : Window
     private readonly LocalTaggerModelStore _store;
     private readonly CancellationToken _pageLifetime;
     private readonly Button _choose = new();
-    private readonly Button _import = new();
+    private readonly Button _import = new() { IsDefault = true };
     private readonly Button _cancel = new();
-    private readonly Button _close = new();
+    private readonly Button _close = new() { IsCancel = true };
     private readonly TextBlock _availability = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _engine = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _limits = new() { TextWrapping = TextWrapping.Wrap };
     private readonly SelectableTextBlock _candidate = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _space = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly ProgressBar _progress = new() { IsIndeterminate = true };
+    private readonly ProgressBar _progress = new();
     private LocalTaggerModelPackage? _installed;
     private LocalTaggerModelPreview? _preview;
     private CancellationTokenSource? _operation;
@@ -39,6 +39,7 @@ internal sealed class LocalTaggerModelWindow : Window
     private bool _picking;
     private bool _closed;
     private string? _statusKey;
+    private bool _statusIsError;
 
     internal LocalTaggerModelWindow(LocalTaggerModelStore store, CancellationToken pageLifetime)
     {
@@ -47,6 +48,10 @@ internal sealed class LocalTaggerModelWindow : Window
         DialogWindow.Configure(this, DialogSize.M, modal: true, heightToContent: true);
         AutomationProperties.SetLiveSetting(_availability, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetAutomationId(_choose, "LocalTaggerChoose");
+        AutomationProperties.SetAutomationId(_import, "LocalTaggerImport");
+        AutomationProperties.SetAutomationId(_cancel, "LocalTaggerCancel");
+        AutomationProperties.SetAutomationId(_close, "LocalTaggerClose");
         _limits.Classes.Add("workspace-help");
         _import.Classes.Add("primary");
         StackPanel body = new()
@@ -55,14 +60,19 @@ internal sealed class LocalTaggerModelWindow : Window
             Spacing = 12,
             Children = { _availability, _engine, _limits, _candidate, _space, _progress }
         };
-        Border footer = DialogFooter.Build(_import, [_close, _cancel, _choose], _status, statusAbove: true);
+        Border footer = DialogFooter.Build(_import, [_choose, _close, _cancel], _status, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(header: null, body, footer), modal: true);
-        DialogEscape.Attach(this, CancelOperation);
+        DialogEscape.Attach(this, CancelOperation, isBusy: () => _picking);
         _choose.Click += async (_, _) => await ChooseAsync();
         _import.Click += async (_, _) => await ImportAsync();
         _cancel.Click += (_, _) => CancelOperation();
         _close.Click += (_, _) => Close();
         Opened += async (_, _) => await CheckInstalledAsync();
+        Closing += (_, args) =>
+        {
+            if (args.CloseReason != WindowCloseReason.WindowClosing) return;
+            if (CancelOperation() || _picking) args.Cancel = true;
+        };
         Texts.Changed += OnLanguageChanged;
         Closed += (_, _) =>
         {
@@ -76,7 +86,9 @@ internal sealed class LocalTaggerModelWindow : Window
     private bool CancelOperation()
     {
         if (_operation is not { } operation) return false;
+        if (operation.IsCancellationRequested) return true;
         operation.Cancel();
+        Render();
         return true;
     }
 
@@ -108,21 +120,26 @@ internal sealed class LocalTaggerModelWindow : Window
                 if (files.Count == 1)
                 {
                     path = files[0].TryGetLocalPath();
-                    if (path is null) _statusKey = "localTagger.readError";
+                    if (path is null) SetStatus("localTagger.readError", error: true);
                 }
             }
             finally { foreach (IStorageFile file in files) file.Dispose(); }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
         {
-            _statusKey = "localTagger.readError";
+            SetStatus("localTagger.readError", error: true);
         }
         finally
         {
             _picking = false;
             Render();
         }
-        if (_closed || path is null) return;
+        if (_closed) return;
+        if (path is null)
+        {
+            FocusIdleAction(_choose);
+            return;
+        }
         _preview = null;
         await RunAsync("localTagger.checking", async token => _preview = await Task.Run(() => _store.PreviewAsync(path, token), token));
     }
@@ -143,30 +160,40 @@ internal sealed class LocalTaggerModelWindow : Window
     {
         using CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(_pageLifetime);
         _operation = operation;
-        _statusKey = activity;
+        SetStatus(activity);
         Render();
+        _cancel.Focus();
         try
         {
             await work(operation.Token);
-            _statusKey = null;
+            SetStatus(null);
         }
-        catch (OperationCanceledException) when (operation.IsCancellationRequested) { _statusKey = "localTagger.cancelled"; }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested) { SetStatus("localTagger.cancelled"); }
         catch (LocalTaggerModelException error)
         {
-            _statusKey = error.Issue switch
+            SetStatus(error.Issue switch
             {
                 LocalTaggerModelIssue.Limit => "localTagger.limitError",
                 LocalTaggerModelIssue.FreeSpace => "localTagger.spaceError",
                 _ => "localTagger.integrityError"
-            };
+            }, error: true);
         }
-        catch (Exception error) when (error is JsonException or InvalidDataException) { _statusKey = "localTagger.manifestError"; }
-        catch (Exception error) when (IsModelFailure(error)) { _statusKey = "localTagger.readError"; }
+        catch (Exception error) when (error is JsonException or InvalidDataException) { SetStatus("localTagger.manifestError", error: true); }
+        catch (Exception error) when (IsModelFailure(error)) { SetStatus("localTagger.readError", error: true); }
         finally
         {
             _operation = null;
             Render();
+            if (!_closed) FocusIdleAction(_preview == null ? _choose : _import);
         }
+    }
+
+    private void FocusIdleAction(Button action) => (action.IsEnabled ? action : _close).Focus();
+
+    private void SetStatus(string? key, bool error = false)
+    {
+        _statusKey = key;
+        _statusIsError = error;
     }
 
     private static bool IsModelFailure(Exception error) => error is IOException or UnauthorizedAccessException
@@ -184,14 +211,20 @@ internal sealed class LocalTaggerModelWindow : Window
         _choose.IsEnabled = !busy && StorageProvider.CanOpen;
         _import.IsVisible = _preview != null;
         _import.IsEnabled = !busy;
+        _close.IsVisible = !busy;
+        _close.IsEnabled = !busy;
         _cancel.IsVisible = _operation != null;
-        _progress.IsVisible = _operation != null;
+        _progress.IsVisible = _progress.IsIndeterminate = _operation != null;
         _availability.Text = _installed is { } active
             ? Texts.T("localTagger.installed", Describe(active))
             : _installedInvalid ? Texts.T("localTagger.invalid") : Texts.T("localTagger.empty");
         _availability.IsVisible = _installedChecked;
+        _availability.Classes.Set("workspace-error", _installedInvalid);
         _engine.Text = Texts.T("localTagger.engineUnavailable");
-        _limits.Text = Texts.T("localTagger.limits", SizeText.Format(_store.Settings.MaximumManifestBytes), SizeText.Format(_store.Settings.MaximumWeightsBytes));
+        _limits.Text = Texts.T("localTagger.limits", SizeText.Format(_store.Settings.MaximumManifestBytes),
+            SizeText.Format(_store.Settings.MaximumWeightsBytes))
+            + " " + Texts.T("localTagger.tensorLimit", SizeText.Format(_store.Settings.MaximumInputTensorBytes))
+            + "\n" + Texts.T("budgets.nextSession");
         _candidate.IsVisible = _space.IsVisible = _preview != null;
         if (_preview is { } preview)
         {
@@ -200,8 +233,16 @@ internal sealed class LocalTaggerModelWindow : Window
                 ? Texts.T("localTagger.space", SizeText.Format(preview.Package.RequiredBytes), SizeText.Format(free))
                 : Texts.T("localTagger.spaceUnknown", SizeText.Format(preview.Package.RequiredBytes));
         }
-        _status.Text = _statusKey is { } key ? Texts.T(key) : null;
+        string? key = _operation is { IsCancellationRequested: true } ? "archive.cleanup.status.canceling" : _statusKey;
+        _status.Text = key switch
+        {
+            null => null,
+            "localTagger.limitError" => Texts.T(key) + " " + Texts.T("localTagger.limitSettings",
+                Texts.T("settings.title"), Texts.T("settings.storageLimits"), Title),
+            _ => Texts.T(key)
+        };
         _status.IsVisible = _statusKey != null;
+        _status.Classes.Set("workspace-error", _statusIsError);
     }
 
     private static string Describe(LocalTaggerModelPackage package) => Texts.T("localTagger.modelInfo", package.Manifest.ModelId,

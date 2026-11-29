@@ -236,6 +236,15 @@ public partial class SettingsEditor
     public IReadOnlyList<SettingsChoice> ReaderMediaSidebarSideChoices { get; private set; } = Array.Empty<SettingsChoice>();
     public string ReaderMediaSidebarSideLabel => Texts.T("settings.reader.mediaSidebarSide");
     public string ReaderMediaSidebarSideHint => Texts.T("settings.reader.mediaSidebarSide.hint");
+    private decimal? _mediaSidebarInfoMaximumShare;
+    internal decimal? MediaSidebarInfoMaximumShare { get => _mediaSidebarInfoMaximumShare; set => SetField(ref _mediaSidebarInfoMaximumShare, value, nameof(MediaSidebarInfoMaximumShare)); }
+    internal int MediaSidebarInfoMaximumShareMinimum => Config.MediaSidebarInfoMaximumShareMinimum;
+    internal int MediaSidebarInfoMaximumShareMaximum => Config.MediaSidebarInfoMaximumShareMaximum;
+    internal string MediaSidebarInfoMaximumShareLabel => Texts.T("settings.reader.mediaSidebarInfoMaximumShare");
+    internal string MediaSidebarInfoMaximumShareHint => Texts.T("settings.booruList.default", Config.MediaSidebarInfoMaximumShareDefault) + " "
+        + Texts.T("settings.reader.range", MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum);
+    internal string MediaSidebarInfoMaximumShareHelp => FieldHelp(nameof(MediaSidebarInfoMaximumShareInput), MediaSidebarInfoMaximumShareHint);
+
     private decimal? _readerMediaSidebarWidth;
     public decimal? ReaderMediaSidebarWidth { get => _readerMediaSidebarWidth; set => SetField(ref _readerMediaSidebarWidth, value, nameof(ReaderMediaSidebarWidth)); }
     public string ReaderMediaSidebarWidthLabel => Texts.T("settings.reader.mediaSidebarWidth");
@@ -492,6 +501,8 @@ public partial class SettingsEditor
         ReaderFocusedMediaEnlarge = config.ReaderFocusedMediaEnlarge;
         ReaderHoverEnlarge = config.ReaderHoverEnlarge;
         ReaderMediaSidebar = config.ReaderMediaSidebar;
+        MediaSidebarInfoMaximumShare = config.MediaSidebarInfoMaximumShare;
+        ResetNumber(MediaSidebarInfoMaximumShareInput, config.MediaSidebarInfoMaximumShare);
         ReaderMediaSidebarWidth = config.ReaderMediaSidebarWidth;
         ResetNumber(ReaderMediaSidebarWidthInput, ReaderMediaSidebarWidth.Value);
         ReaderMediaSidebarMinimumWidth = config.ReaderMediaSidebarMinimumWidth;
@@ -560,6 +571,8 @@ public partial class SettingsEditor
             candidate.MediaSidebarFacts = facts.Value != "Off";
         }
         candidate.ReaderMediaSidebarSide = SelectedReaderMediaSidebarSide?.Value ?? _config.ReaderMediaSidebarSide;
+        candidate.MediaSidebarInfoMaximumShare = GetInteger(MediaSidebarInfoMaximumShare, MediaSidebarInfoMaximumShareLabel,
+            MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum);
         candidate.ReaderMediaSidebarWidth = GetInteger(ReaderMediaSidebarWidth, ReaderMediaSidebarWidthLabel, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum);
         candidate.ReaderMediaSidebarMinimumWidth = GetInteger(ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthLabel, Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum);
         candidate.ChooseReaderMediaClick(ReaderMediaClickRules.FromKey(SelectedReaderMediaClick?.Value ?? ReaderMediaClickRules.ToKey(_config.EffectiveReaderMediaClick)));
@@ -620,6 +633,8 @@ public partial class SettingsEditor
             Config.ReaderFocusedPostTopPaddingPercentMinimum, Config.ReaderFocusedPostTopPaddingPercentMaximum, true);
         yield return (ReaderHoverEnlargeSizeInput, ReaderHoverEnlargeSize, ReaderHoverEnlargeSizeLabel, string.Empty, Config.ReaderHoverEnlargeSizeMinimum, Config.ReaderHoverEnlargeSizeMaximum, true);
         yield return (ReaderHoverEnlargeDelayMsInput, ReaderHoverEnlargeDelayMs, ReaderHoverEnlargeDelayMsLabel, string.Empty, Config.ReaderHoverEnlargeDelayMsMinimum, Config.ReaderHoverEnlargeDelayMsMaximum, true);
+        yield return (MediaSidebarInfoMaximumShareInput, MediaSidebarInfoMaximumShare, MediaSidebarInfoMaximumShareLabel, "%",
+            MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum, true);
         yield return (ReaderMediaSidebarWidthInput, ReaderMediaSidebarWidth, ReaderMediaSidebarWidthLabel, string.Empty, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum, true);
         yield return (ReaderMediaSidebarMinimumWidthInput, ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthLabel, string.Empty, Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum, true);
         yield return (ReaderInlineVideoMaxPlayersInput, ReaderInlineVideoMaxPlayers, ReaderInlineVideoMaxPlayersLabel, string.Empty, Config.ReaderInlineVideoMaxPlayersMinimum, Config.ReaderInlineVideoMaxPlayersMaximum, true);
@@ -804,6 +819,7 @@ public partial class SettingsEditor
         nameof(ReaderMediaSidebarScopeLabel), nameof(ReaderMediaSidebarScopeHint),
         nameof(MediaSidebarInfoLabel), nameof(MediaSidebarInfoHint),
         nameof(ReaderMediaSidebarSideLabel), nameof(ReaderMediaSidebarSideHint),
+        nameof(MediaSidebarInfoMaximumShareLabel), nameof(MediaSidebarInfoMaximumShareHint), nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthLabel), nameof(ReaderMediaSidebarWidthHint), nameof(ReaderMediaSidebarWidthHelp),
         nameof(ReaderMediaSidebarMinimumWidthLabel), nameof(ReaderMediaSidebarMinimumWidthHint), nameof(ReaderMediaSidebarMinimumWidthHelp),
         nameof(ReaderMediaClickLabel), nameof(ReaderMediaClickHint),
@@ -846,6 +862,7 @@ public partial class SettingsEditor
         nameof(ReaderFocusedPostTopPaddingPercentHelp),
         nameof(ReaderHoverEnlargeSizeHelp),
         nameof(ReaderHoverEnlargeDelayMsHelp),
+        nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthHelp),
         nameof(ReaderMediaSidebarMinimumWidthHelp),
         nameof(ReaderInlineVideoMaxPlayersHelp),

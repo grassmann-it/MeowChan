@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -16,6 +17,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private NativeMenu? _macMenu;
+    private NativeMenu? _macProfileMenu;
     // Titles of the top menus and submenus that follow the language: one handler on the static Texts.Changed for the
     // whole menu bar, removed when the window goes away (the menu tree must not outlive its window through Texts).
     private readonly List<(NativeMenuItem Item, string Key)> _macMenuTitles = new();
@@ -51,6 +53,7 @@ public partial class MainWindow
         if (_macMenuTextsChanged is { } handler) Texts.Changed -= handler;
         _macMenuTextsChanged = null;
         _macMenuTitles.Clear();
+        _macProfileMenu = null;
     }
 
     private NativeMenu BuildMacMenu()
@@ -75,6 +78,7 @@ public partial class MainWindow
             {
                 string submenuKey = node.TitleKey!;
                 NativeMenuItem submenu = new(Texts.T(submenuKey)) { Menu = BuildMacMenuItems(node.Items!) };
+                if (submenuKey == "profile.menu") _macProfileMenu = submenu.Menu;
                 _macMenuTitles.Add((submenu, submenuKey));
                 menu.Items.Add(submenu);
                 continue;
@@ -89,7 +93,20 @@ public partial class MainWindow
     }
 
     private bool CanRunMacMenuNode(MacMenuNode node) => _workspaceInitialized && !_isClosing && IsEnabled && !HasVisibleShellDialog()
-        && (node.CommandId != "navigation.continue-reading" || CanResumeReading);
+        && (node.CommandId != "navigation.continue-reading" || CanResumeReading)
+        && (node.CommandId is not ("profile.new" or "profile.switch") || CanUseProfiles);
+
+    internal NativeMenuItem? AddMacProfileReturnAction(Func<Task> open)
+    {
+        if (_macProfileMenu is not { } menu) return null;
+        NativeMenuItem item = new();
+        item.Click += (_, _) =>
+        {
+            if (CanUseProfiles) MeowChan.Desktop.OpenActions.Start(open, "profile.upgrade.return");
+        };
+        menu.Items.Add(item);
+        return item;
+    }
 
     private void RunMacMenuNode(MacMenuNode node)
     {
@@ -97,6 +114,10 @@ public partial class MainWindow
         switch (node.CommandId)
         {
             case "navigation.about": WorkspaceControl<MenuItem>("AboutMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); return;
+            case "updates.check": MeowChan.Desktop.OpenActions.Start(() => ShowUpdatesAsync(check: true), "updates.check"); return;
+            case "profile.new": MeowChan.Desktop.OpenActions.Start(OpenNewProfileDialogAsync, "profile.new"); return;
+            case "profile.switch": MeowChan.Desktop.OpenActions.Start(OpenSwitchProfileDialogAsync, "profile.switch"); return;
+            case "profile.open-folder": OpenProfileFolder(); return;
             case "app.quit": _ = CloseApplicationAsync(); return;
             case "navigation.continue-reading": ActivateReadingResume(keyboard: true); return;
             // No default gesture: runs directly, like the app-menu entry (a gesture the user assigns reaches the router).

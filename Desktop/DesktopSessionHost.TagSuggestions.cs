@@ -17,7 +17,12 @@ internal sealed partial class DesktopSessionHost
                 lock (_privateTagsSync)
                 {
                     _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
-                    TagSuggestionStore store = new(_profileLease, privateTags: _privateTagStore);
+                    TagSuggestionSettings settings = new()
+                    {
+                        ConfidenceThresholdPercent = Config.TagSuggestionConfidencePercent,
+                        StoreLimitMiB = Config.TagSuggestionStoreMiB
+                    };
+                    TagSuggestionStore store = new(_profileLease, privateTags: _privateTagStore) { Settings = settings };
                     return store.RecoverReviewAdmitted(admission, token).ReviewFor(sha256, length, store.Settings.ConfidenceThreshold);
                 }
             }

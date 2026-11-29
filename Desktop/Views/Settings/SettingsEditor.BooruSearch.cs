@@ -35,6 +35,15 @@ public partial class SettingsEditor
         + Texts.T("settings.reader.range", BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
     public string BooruSearchPostsPerPageHelp => FieldHelp(nameof(BooruSearchPostsPerPageInput), BooruSearchPostsPerPageHint);
 
+    private decimal? _booruLocalTagSuggestionCount;
+    internal decimal? BooruLocalTagSuggestionCount { get => _booruLocalTagSuggestionCount; set => SetField(ref _booruLocalTagSuggestionCount, value, nameof(BooruLocalTagSuggestionCount)); }
+    internal int BooruLocalTagSuggestionCountMinimum => Config.BooruLocalTagSuggestionMinimum;
+    internal int BooruLocalTagSuggestionCountMaximum => Config.BooruLocalTagSuggestionMaximum;
+    internal string BooruLocalTagSuggestionCountLabel => Texts.T("settings.booru.localTagSuggestionCount");
+    internal string BooruLocalTagSuggestionCountHint => Texts.T("settings.booruList.default", Config.BooruLocalTagSuggestionDefault) + " "
+        + Texts.T("settings.reader.range", BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum);
+    internal string BooruLocalTagSuggestionCountHelp => FieldHelp(nameof(BooruLocalTagSuggestionCountInput), BooruLocalTagSuggestionCountHint);
+
     private void LoadBooruSearchDraft(Config config)
     {
         RestoreBooruSearchTabs = config.RestoreBooruSearchTabs;
@@ -42,11 +51,15 @@ public partial class SettingsEditor
         ResetNumber(BooruSearchPagesInput, config.BooruSearchPages);
         BooruSearchPostsPerPage = config.BooruSearchPostsPerPage;
         ResetNumber(BooruSearchPostsPerPageInput, config.BooruSearchPostsPerPage);
+        BooruLocalTagSuggestionCount = config.BooruLocalTagSuggestionCount;
+        ResetNumber(BooruLocalTagSuggestionCountInput, config.BooruLocalTagSuggestionCount);
     }
 
     private void ApplyBooruSearchDraft(Config candidate)
     {
         candidate.RestoreBooruSearchTabs = RestoreBooruSearchTabs;
+        candidate.BooruLocalTagSuggestionCount = GetInteger(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionCountLabel,
+            BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum);
         candidate.BooruSearchPages = GetInteger(BooruSearchPages, BooruSearchPagesLabel, BooruSearchPagesMinimum, BooruSearchPagesMaximum);
         candidate.BooruSearchPostsPerPage = GetInteger(BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum);
     }
@@ -54,15 +67,18 @@ public partial class SettingsEditor
     private IEnumerable<(NumericUpDown Input, decimal? Value, string Label, string Unit, decimal Min, decimal Max, bool Integer)> BooruSearchNumericFields()
     {
         yield return (BooruSearchPagesInput, BooruSearchPages, BooruSearchPagesLabel, string.Empty, BooruSearchPagesMinimum, BooruSearchPagesMaximum, true);
+        yield return (BooruLocalTagSuggestionCountInput, BooruLocalTagSuggestionCount, BooruLocalTagSuggestionCountLabel, string.Empty,
+            BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum, true);
         yield return (BooruSearchPostsPerPageInput, BooruSearchPostsPerPage, BooruSearchPostsPerPageLabel, string.Empty, BooruSearchPostsPerPageMinimum, BooruSearchPostsPerPageMaximum, true);
     }
 
-    private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp)]);
+    private void NotifyBooruSearchHelpChanged() => Raise([nameof(BooruSearchPagesHelp), nameof(BooruSearchPostsPerPageHelp), nameof(BooruLocalTagSuggestionCountHelp)]);
 
     private void RefreshBooruSearchLabels()
     {
         Raise([nameof(RestoreBooruSearchTabsLabel), nameof(RestoreBooruSearchTabsHint), nameof(BooruSearchPagesLabel),
-            nameof(BooruSearchPagesHint), nameof(BooruSearchPostsPerPageLabel), nameof(BooruSearchPostsPerPageHint)]);
+            nameof(BooruSearchPagesHint), nameof(BooruSearchPostsPerPageLabel), nameof(BooruSearchPostsPerPageHint),
+            nameof(BooruLocalTagSuggestionCountLabel), nameof(BooruLocalTagSuggestionCountHint)]);
         NotifyBooruSearchHelpChanged();
     }
 }

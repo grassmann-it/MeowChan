@@ -174,8 +174,10 @@ public partial class MainWindow
             return;
         }
 
-        // The veto point: until here nothing has changed, so "keep editing", "keep MeowChan open" (or a check that fails) leaves the
-        // window fully usable. A running permanent deletion is asked first (it cannot be cancelled half-way, see
+        // A temporary folder session always needs a visible owner for its discard prompt, including when quit comes from the tray.
+        if (TemporaryFolderSession && (!IsVisible || WindowState == WindowState.Minimized)) RestoreWindow();
+
+        // Until the veto point has passed the session stays usable. A running permanent deletion is asked first (it cannot be cancelled half-way, see
         // MainWindow.ArchiveDeletion.cs); the editors after it are asked with what they hold once it has finished.
         bool confirmed = await ShutdownPreparation.ConfirmAsync(new Func<Task<bool>>[]
         {

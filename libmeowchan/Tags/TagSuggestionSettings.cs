@@ -12,8 +12,7 @@ internal readonly record struct TagSuggestionSettingRange(int Default, int Minim
 
 /// <summary>
 /// User settings of the tagger contract (tag-suggestions-v1). Every limit is a setting with default, minimum and maximum;
-/// SDK-facing maxima respect the tagger contract (MeowChan.PluginSdk.TaggerLimits). Sizes are binary units (MiB). Not yet wired to the desktop settings page (see
-/// docs/development/tagger-contract-1.2.0.md); until then the host uses <see cref="Default"/>.
+/// SDK-facing maxima respect the tagger contract (MeowChan.PluginSdk.TaggerLimits). Sizes are binary units (MiB).
 /// </summary>
 internal sealed record TagSuggestionSettings
 {
