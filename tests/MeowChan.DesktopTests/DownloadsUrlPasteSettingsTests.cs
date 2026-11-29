@@ -10,15 +10,19 @@ public sealed class DownloadsUrlPasteSettingsTests
     [InlineData(" https://boards.4chan.org/g/ ", true)]
     [InlineData("https://danbooru.donmai.us/posts/123?q=a%20b", true)]
     [InlineData("https://danbooru.donmai.us/posts?tags=rating:g,s", true)]
-    [InlineData("https://boards.4chan.org/g/\n", false)]
+    [InlineData("https://boards.4chan.org/g/\n", true)]
+    [InlineData("https://example.test/one\r\n\r\nhttp://example.test/two", true)]
+    [InlineData("https://example.test/one\nnot a URL", false)]
+    [InlineData("https://example.test/one\nftp://example.test/two", false)]
+    [InlineData("\r\n  ", false)]
     [InlineData("https://example.test/ https://example.test/second", false)]
     [InlineData("https://example.test/,https://example.test/second", false)]
     [InlineData("not a URL", false)]
     [InlineData("https://", false)]
     [InlineData("https://example.test/a b", false)]
     [InlineData("ftp://example.test", false)]
-    public void OnlySingleWellFormedHttpUrlsAreEligible(string text, bool eligible) =>
-        Assert.Equal(eligible, MainWindow.IsSinglePastedUrl(text));
+    public void EveryNonblankLineMustBeAWellFormedHttpUrl(string text, bool eligible) =>
+        Assert.Equal(eligible, MainWindow.ArePastedUrls(text));
 
     [Fact]
     public void TheOptInSurvivesProfileStorageAndPortableRoundTrip()

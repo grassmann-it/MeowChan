@@ -249,7 +249,10 @@ internal static class ClipboardChecks
 
             input.Text = "";
             await PasteAsync(single + "\n" + single + "/second", single + "\n" + single + "/second");
-            if (status.IsEffectivelyVisible) throw new InvalidOperationException("Multiline paste submitted.");
+            await RequireReportAsync(window, (single, "admission.unsupported"), (single + "/second", "admission.unsupported"));
+            input.Text = "";
+            await PasteAsync(single + "\nnot a URL", single + "\nnot a URL");
+            if (status.IsEffectivelyVisible) throw new InvalidOperationException("Mixed multiline paste submitted.");
             input.Text = "";
             await PasteAsync("not a URL", "not a URL");
             if (status.IsEffectivelyVisible) throw new InvalidOperationException("Invalid paste submitted.");

@@ -181,19 +181,19 @@ public partial class MainWindow
         if (_isClosing || string.IsNullOrEmpty(text) || UrlInput.IsReadOnly) return;
         bool submit = revision == _urlInputRevision && string.IsNullOrEmpty(UrlInput.Text)
             && _config.SubmitUrlsOnPaste && AddUrlButton.IsEnabled && _selectedPage == WorkspacePage.Downloads
-            && IsSinglePastedUrl(text);
+            && ArePastedUrls(text);
         // SelectedText uses the TextBox's regular edit and undo path.
         UrlInput.SelectedText = text;
         if (submit) await SubmitUrlFieldAsync();
     }
 
-    internal static bool IsSinglePastedUrl(string text)
+    internal static bool ArePastedUrls(string text)
     {
-        if (text.Any(c => c is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029')) return false;
-        string url = text.Trim();
-        return !url.Any(char.IsWhiteSpace) && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
-            && uri.IsWellFormedOriginalString() && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            && AddInput.Split(url).SequenceEqual([url], StringComparer.Ordinal);
+        string[] lines = text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        return lines.Length > 0 && lines.All(url => !url.Any(char.IsWhiteSpace)
+            && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.IsWellFormedOriginalString()
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && AddInput.Split(url).SequenceEqual([url], StringComparer.Ordinal));
     }
 
     private void OnUrlInputKeyDown(object? sender, KeyEventArgs e)
