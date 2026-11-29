@@ -4,6 +4,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using MeowChan.Boards.Base;
 using MeowChan.Downloader;
@@ -117,7 +118,9 @@ internal sealed class ThreadContentContext
     private readonly string _directory;
     private CapturedThreadSnapshot? _pending;
     private CapturedThreadSnapshot? _latest;
-    private readonly SemaphoreSlim _captureGate = new SemaphoreSlim(1, 1);
+    // One permit serializes capture and metadata saves. Waiting is asynchronous
+    // and leaves no disposable wait handle on the individual watch.
+    private readonly Channel<byte> _captureGate = Channel.CreateBounded<byte>(1);
     private readonly ConcurrentDictionary<(string MediaId, string Variant), CandidateDecision> _decisions = new();
     private readonly ConcurrentDictionary<(string MediaId, string Variant), (string PostId, int Position)> _postIds = new();
     private readonly ConcurrentDictionary<string, IReadOnlyList<AttachmentRevisionReference>> _attachmentReferences = new(StringComparer.Ordinal);
@@ -141,6 +144,7 @@ internal sealed class ThreadContentContext
     internal ThreadContentContext(ThreadContentRuntime runtime, ArchiveThreadSummary summary)
     {
         _runtime = runtime;
+        _ = _captureGate.Writer.TryWrite(0);
         _id = summary.Id;
         _directory = summary.MediaDirectory;
         _enabled = summary.CaptureEnabled;
@@ -172,7 +176,7 @@ internal sealed class ThreadContentContext
         CancellationToken cancellationToken)
     {
         ValidateAdmission(admission);
-        await _captureGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _captureGate.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             ValidateAdmission(admission);
@@ -180,7 +184,7 @@ internal sealed class ThreadContentContext
             _sourceStateToSave = state;
             await SaveSourceStateAdmittedAsync(admission, cancellationToken).ConfigureAwait(false);
         }
-        finally { _captureGate.Release(); }
+        finally { _ = _captureGate.Writer.TryWrite(0); }
     }
 
     private async Task SaveSourceStateAdmittedAsync(ProfileAdmissionToken admission, CancellationToken cancellationToken)
@@ -216,7 +220,7 @@ internal sealed class ThreadContentContext
         CancellationToken cancellationToken, bool forceLatest = false, bool restoredObservation = false)
     {
         ValidateAdmission(admission);
-        await _captureGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _captureGate.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
         try
         {
         ValidateAdmission(admission);
@@ -270,7 +274,7 @@ internal sealed class ThreadContentContext
         await SaveTitleAdmittedAsync(admission, cancellationToken).ConfigureAwait(false);
         await SaveSourceStateAdmittedAsync(admission, cancellationToken).ConfigureAwait(false);
         }
-        finally { _captureGate.Release(); }
+        finally { _ = _captureGate.Writer.TryWrite(0); }
     }
 
     private async Task SaveTitleAdmittedAsync(ProfileAdmissionToken admission, CancellationToken cancellationToken)
