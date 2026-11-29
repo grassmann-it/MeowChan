@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.FolderSources;
@@ -162,6 +163,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             int buffered = 0;
             int? version = null;
             bool first = true;
+            bool hasUtf8Bom = false;
             bool marker = false;
             bool invalidMarker = false;
             while (true)
@@ -180,7 +182,11 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                     buffered += read;
                 }
                 ReadOnlySpan<byte> data = buffer.AsSpan(0, buffered);
-                if (first && data.StartsWith("\uFEFF"u8)) data = data[3..];
+                if (first && data.StartsWith(Encoding.UTF8.Preamble))
+                {
+                    hasUtf8Bom = true;
+                    data = data[Encoding.UTF8.Preamble.Length..];
+                }
                 first = false;
                 Utf8JsonReader reader = new(data, final, state);
                 while (reader.Read())
@@ -194,11 +200,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                         marker = false;
                     }
                     else if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1)
-                    {
-                        string name = reader.GetString()!;
-                        marker = name.Equals("version", StringComparison.OrdinalIgnoreCase)
-                            || name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase);
-                    }
+                        marker = IsFormatMarker(ref reader, hasUtf8Bom);
                 }
                 if (final) break;
                 state = reader.CurrentState;
@@ -221,6 +223,21 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             return version;
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
+    }
+
+    private static bool IsFormatMarker(ref Utf8JsonReader reader, bool hasUtf8Bom)
+    {
+        try
+        {
+            string name = reader.GetString()!;
+            return name.Equals("version", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (InvalidOperationException error) when (hasUtf8Bom && error.InnerException is DecoderFallbackException)
+        {
+            // StreamReader replaced invalid UTF-8 in BOM documents. Such names cannot match a format marker.
+            return false;
+        }
     }
 
     private static int InspectDatabase(string path)

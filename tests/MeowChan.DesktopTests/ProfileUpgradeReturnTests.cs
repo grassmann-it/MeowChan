@@ -1036,6 +1036,18 @@ public sealed class BooruProfileFormatTests(ITestOutputHelper output)
         Assert.Equal(new ProfilePartFormat(2, "1.2.0", "1.2.0"), ProfileManifest.Inspect(root.Path)[name]);
     }
 
+    [Fact]
+    public void AReplacementCharacterInABomCatalogPropertyNameDoesNotHideTheFormatMarker()
+    {
+        using TempDirectory root = new();
+        string name = BooruCatalogStore.FileName + ".bak";
+        byte[] json = """{"unknown":[],"schemaVersion":2}"""u8.ToArray();
+        json[2] = 0xff;
+        File.WriteAllBytes(Path.Combine(root.Path, name), [.. Encoding.UTF8.Preamble, .. json]);
+
+        Assert.Equal(new ProfilePartFormat(2, "1.2.0", "1.2.0"), ProfileManifest.Inspect(root.Path)[name]);
+    }
+
     [Theory]
     [InlineData("1,\"version\":2", "invalid format marker")]
     [InlineData("1.0", "invalid format marker")]

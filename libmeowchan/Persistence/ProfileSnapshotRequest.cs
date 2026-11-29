@@ -48,7 +48,7 @@ internal static class ProfileSnapshotRequest
             ArgumentOutOfRangeException.ThrowIfGreaterThan(retention, MaximumRetention);
             lease.EnsureDirectoryIdentity();
             string root = BackupRoot(lease.ProfileDirectory);
-            if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root);
+            if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root, lease.ProfileDirectory);
             string path = ProfileSnapshot.Child(root, RetentionName);
             ProfileSnapshot.PublishJson(path, retention, Json);
             return true;
@@ -88,7 +88,7 @@ internal static class ProfileSnapshotRequest
         string profile = lease.ProfileDirectory;
         string root = BackupRoot(profile);
         int retention = ReadRetention(root);
-        if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root);
+        if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root, profile);
         string name = request.ToString("N");
         string destination = ProfileSnapshot.Child(root, name);
         if (!Directory.Exists(destination))
@@ -124,13 +124,14 @@ internal static class ProfileSnapshotRequest
         string destination, Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = ProfileSnapshot.Child(root, PendingSuffix + name);
+        string stagingParent = Path.GetDirectoryName(root)!;
         DeleteDirectory(staging);
         try
         {
-            ProfileSnapshot.CreatePrivateDirectory(staging, lease.ProfileDirectory);
+            ProfileSnapshot.CreatePrivateDirectory(staging, lease.ProfileDirectory, stagingParent);
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, staging, manifest, availableBytes, operation);
             string trial = Path.Combine(staging, "trial-restore");
-            snapshot.RestoreData(staging, trial, operation);
+            snapshot.RestoreData(staging, trial, operation, privateStagingParent: stagingParent);
             snapshot = snapshot with { Profile = manifest with { Parts = ProfileManifest.Inspect(trial) } };
             Directory.Delete(trial, recursive: true);
             snapshot.Write(staging);
