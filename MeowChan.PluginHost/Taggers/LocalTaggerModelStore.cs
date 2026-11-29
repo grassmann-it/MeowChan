@@ -62,6 +62,15 @@ internal sealed class LocalTaggerModelStore
         finally { _gate.Release(); }
     }
 
+    // Marketplace version display reads the active manifest under the model-store gate.
+    // Execution and manual verification still validate the full weights.
+    internal async Task<LocalTaggerModelPackage?> ReadInstalledManifestAsync(CancellationToken token)
+    {
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try { return await ReadActiveAsync(verifyWeights: false, token).ConfigureAwait(false); }
+        finally { _gate.Release(); }
+    }
+
     // Keep the verified pair available until the caller has stopped its worker and finished reading the resources.
     internal async Task<T> WithVerifiedModelAsync<T>(Func<LocalTaggerModelPackage?, Task<T>> use, CancellationToken token)
     {
@@ -131,7 +140,9 @@ internal sealed class LocalTaggerModelStore
         finally { _gate.Release(); }
     }
 
-    private async Task<LocalTaggerModelPackage?> VerifyActiveAsync(CancellationToken token)
+    private Task<LocalTaggerModelPackage?> VerifyActiveAsync(CancellationToken token) => ReadActiveAsync(verifyWeights: true, token);
+
+    private async Task<LocalTaggerModelPackage?> ReadActiveAsync(bool verifyWeights, CancellationToken token)
     {
         using LocalTaggerDirectory profile = LocalTaggerDirectory.OpenProfile(_lease.ProfileDirectory);
         _lease.EnsureDirectoryIdentity(profile.Handle);
@@ -146,7 +157,8 @@ internal sealed class LocalTaggerModelStore
         if (package.ManifestSha256 != active.Hash) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
         using FileStream weights = directory.OpenRead(LocalTaggerModelManifest.WeightsFileName)
             ?? throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
-        await VerifyWeightsAsync(weights, package.Manifest, null, token).ConfigureAwait(false);
+        if (verifyWeights) await VerifyWeightsAsync(weights, package.Manifest, null, token).ConfigureAwait(false);
+        else if (weights.Length != package.Manifest.SizeBytes) throw new LocalTaggerModelException(LocalTaggerModelIssue.Integrity);
         EnsureAttached(profile, root, active.Slot, directory);
         return package;
     }

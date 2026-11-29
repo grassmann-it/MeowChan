@@ -944,7 +944,7 @@ namespace MeowChan
                     nameof(WorkViewSwitchNoticeSecondsHelp), nameof(ReserveLabel), nameof(ReserveHint), nameof(AdvancedBudgetsLabel), nameof(StorageLimitsLabel), nameof(StorageLimitsIntro), nameof(ParallelEffectiveText),
                     nameof(BudgetRestartHint), nameof(ProductionWorkersLabel), nameof(WorkerIdleMinutesLabel), nameof(SourceHeapMiBLabel),
                     nameof(FilterHeapMiBLabel), nameof(BooruCatalogMiBLabel), nameof(BooruCatalogMiBHint), nameof(BooruCatalogMiBHelp),
-                    nameof(LocalTaggerLimitsLabel), nameof(LocalTaggerManifestKiBLabel), nameof(LocalTaggerWeightsMiBLabel), nameof(LocalTaggerInputTensorMiBLabel),
+                    nameof(MarketplaceTitleLabel), nameof(MarketplaceSettingsLabel), nameof(LocalTaggerLimitsLabel), nameof(LocalTaggerManifestKiBLabel), nameof(LocalTaggerWeightsMiBLabel), nameof(LocalTaggerInputTensorMiBLabel),
                     nameof(BooruRetryAfterCooldownHoursLabel), nameof(BooruRetryAfterCooldownHoursHint), nameof(BooruRetryAfterCooldownHoursHelp),
                     nameof(PrivateTagLimitLabel), nameof(PrivateTagLimitHint), nameof(PrivateTagLimitHelp),
                     nameof(ProfileRegistryLimitLabel), nameof(ProfileRegistryLimitHint), nameof(ProfileRegistryLimitHelp), nameof(ProfileFolderLabel), nameof(ProfileFolderHint), nameof(ProfileFolderOpenLabel),

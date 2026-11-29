@@ -54,6 +54,7 @@
     <!-- Embedded data stays available through the assembly in normal, published and single-file builds. -->
     <!-- Every bundled language pack: the file name is the language code (es, fr, ru, zh-Hans, pt-BR, cs, ja, ...);
          Texts.BundledPackCodes discovers them from this resource name, so a new pack needs no entry here. -->
+    <EmbeddedResource Include="Desktop/Distribution/SpdxLicenseIds.txt" LogicalName="MeowChan.Marketplace.SpdxLicenseIds.txt" />
     <EmbeddedResource Include="Desktop/Localization/Packs/*.json" LogicalName="MeowChan.Desktop.Localization.Packs.%(Filename)%(Extension)" WithCulture="false" />
     <!-- Keep production XAML explicit so every build always emits the
          precompiled loaders used by AvaloniaXamlLoader.Load. Samples and

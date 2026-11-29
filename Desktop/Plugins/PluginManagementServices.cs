@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Desktop.Distribution;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Compilation;
 using MeowChan.PluginHost.Configuration;
@@ -39,6 +40,7 @@ internal sealed class PluginManagementServices
     internal IPluginCompilationService Compiler { get; }
     internal IPluginInstallationInventory Inventory { get; }
     internal string PluginDirectory { get; }
+    internal MarketplaceSession? Marketplace { get; init; }
     internal LocalTaggerModelStore? LocalTaggerModels { get; init; }
     internal Func<IReadOnlyList<PluginWorkerSnapshot>>? GetWorkerSnapshots { get; init; }
     internal Func<IReadOnlyList<PluginProductionWorkerSnapshot>>? GetProductionWorkerSnapshots { get; init; }

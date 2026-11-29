@@ -205,7 +205,7 @@ internal static class MediaSourceMenu
             ? null : url.AbsoluteUri;
     }
 
-    private static bool IsPublicAddress(IPAddress address)
+    internal static bool IsPublicAddress(IPAddress address)
     {
         byte[] bytes = (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).GetAddressBytes();
         if (bytes.Length == 4)

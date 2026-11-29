@@ -1,0 +1,48 @@
+namespace MeowChan.Desktop.Localization;
+
+internal static class MarketplaceTextCatalog
+{
+    internal static readonly (string Key, string English, string German)[] Entries =
+    [
+        ("marketplace.title", "Marketplace", "Marktplatz"),
+        ("marketplace.load", "Load catalog", "Katalog laden"),
+        ("marketplace.settings", "Marketplace settings", "Marktplatz-Einstellungen"),
+        ("marketplace.sources", "GitHub repositories", "GitHub-Repositories"),
+        ("marketplace.sourceHint", "Enter up to {0} public GitHub repository URLs, one per line. Catalogs are fetched when you select Load catalog.", "Bis zu {0} öffentliche GitHub-Repository-URLs eingeben, eine pro Zeile. Der Abruf startet über „Katalog laden“."),
+        ("marketplace.indexLimit", "Maximum index size (KiB)", "Maximale Indexgröße (KiB)"),
+        ("marketplace.entryLimit", "Maximum entries per index", "Maximale Eintragszahl pro Index"),
+        ("marketplace.downloadLimit", "Maximum download per package (MiB)", "Maximale Downloadgröße pro Paket (MiB)"),
+        ("marketplace.range", "{0} to {1} (default {2})", "{0} bis {1} (Standard {2})"),
+        ("marketplace.settingsInvalid", "Check the repository URLs and limit ranges.", "Prüfe die Repository-URLs und die zulässigen Werte der Grenzwerte."),
+        ("marketplace.settingsError", "Marketplace settings could not be saved.", "Die Marktplatz-Einstellungen konnten nicht gespeichert werden."),
+        ("marketplace.empty", "No catalog entries. Select Load catalog to check the configured sources.", "Keine Katalogeinträge. Wähle „Katalog laden“, um die eingestellten Quellen abzurufen."),
+        ("marketplace.loading", "Loading catalogs…", "Kataloge werden geladen …"),
+        ("marketplace.catalogError", "Some catalogs could not be loaded. Previously saved entries are shown when available.", "Einige Kataloge konnten nicht geladen werden. Gespeicherte Einträge werden angezeigt, soweit verfügbar."),
+        ("marketplace.install", "Install", "Installieren"),
+        ("marketplace.update", "Update package", "Aktualisieren"),
+        ("marketplace.installing", "Preparing package…", "Paket wird vorbereitet …"),
+        ("marketplace.installError", "The package could not be installed. Check its source, compatibility and integrity.", "Das Paket konnte nicht installiert werden. Prüfe Quelle, Kompatibilität und Integrität."),
+        ("marketplace.declined", "Operation cancelled.", "Vorgang abgebrochen."),
+        ("marketplace.pluginInstalled", "Plugin installed. Restart MeowChan to register the build.", "Plugin installiert. Starte MeowChan neu, damit der Build registriert wird."),
+        ("marketplace.pluginUpdated", "The new build is installed. Restart MeowChan, then select the new build under Plugins to switch to it.", "Der neue Build ist installiert. Starte MeowChan neu und wähle unter „Plugins“ den neuen Build aus."),
+        ("marketplace.modelInstalled", "Model package installed and selected.", "Modellpaket installiert und ausgewählt."),
+        ("marketplace.official", "Official", "Offiziell"),
+        ("marketplace.community", "Community", "Community"),
+        ("marketplace.plugin", "Plugin", "Plugin"),
+        ("marketplace.model", "Model package", "Modellpaket"),
+        ("marketplace.versions", "Available {0} · Installed {1}", "Verfügbar {0} · Installiert {1}"),
+        ("marketplace.requires", "App ≥ {0} · SDK ≥ {1} · RID {2}", "App ab {0} · SDK ab {1} · RID {2}"),
+        ("marketplace.compatible", "Compatible", "Kompatibel"),
+        ("marketplace.incompatible", "Incompatible", "Nicht kompatibel"),
+        ("marketplace.conflict", "Conflicts with a local installation or package limit", "Konflikt mit lokaler Installation oder Paketgrenze"),
+        ("marketplace.code", "Code {0}", "Code {0}"),
+        ("marketplace.runtime", "Runtime {0}", "Laufzeit {0}"),
+        ("marketplace.weights", "Weights {0}", "Gewichte {0}"),
+        ("marketplace.confirm", "Confirm package installation", "Paketinstallation bestätigen"),
+        ("marketplace.downloadHosts", "Download hosts {0}", "Download-Hosts {0}"),
+        ("marketplace.consentPlugin", "This catalog is unsigned. Continue only if you trust the source and publisher. MeowChan runs verified plugin code in a separate process to read its declaration.", "Dieser Katalog ist unsigniert. Fahre nur fort, wenn du Quelle und Herausgeber vertraust. MeowChan führt geprüften Plugin-Code in einem separaten Prozess aus, um die Deklaration zu lesen."),
+        ("marketplace.consentModel", "This catalog is unsigned. The model will replace the active model for this profile.", "Dieser Katalog ist unsigniert. Das Modell ersetzt das aktive Modell dieses Profils."),
+        ("marketplace.pluginReady", "Plugin installed. Restart MeowChan to use it.", "Plugin installiert. Starte MeowChan neu, um es zu verwenden."),
+        ("marketplace.pluginSelect", "The new build is installed. Select it under Plugins, then restart MeowChan.", "Der neue Build ist installiert. Wähle ihn unter „Plugins“ aus und starte MeowChan neu."),
+    ];
+}
