@@ -12,6 +12,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Views.Shortcuts;
 using Semi.Avalonia.DataGrid;
 using Xunit.Abstractions;
