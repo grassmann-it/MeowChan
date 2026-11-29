@@ -229,6 +229,30 @@ public sealed class ProfileUpgradeLinkTests
     }
 
     [UnixLinksFact]
+    public void MissingDownloadPathUsesTheLinkedLegacyDefaultInBothCopies()
+    {
+        using TempDirectory root = new();
+        string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
+        string physical = Directory.CreateDirectory(Path.Combine(drive, "oChan")).FullName;
+        string downloads = Path.Combine(root.Path, "Downloads");
+        Directory.CreateSymbolicLink(downloads, drive);
+        string legacyDefault = Path.Combine(downloads, "oChan");
+        string source = WriteLegacyProfile(root.Path, legacyDefault);
+        File.WriteAllText(Path.Combine(source, "settings.json"), """{"Language":"de","AutomaticUpdateChecks":false}""");
+        File.WriteAllText(Path.Combine(physical, "original.png"), "default download");
+        WriteBooruPath(source, Path.Combine(legacyDefault, "original.png"));
+
+        using ProfileLease working = ProfileUpgrade.Open(source, legacyDefault);
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+        Assert.Equal("default download", File.ReadAllText(ReadBooruPath(working.ProfileDirectory)));
+        Directory.Move(drive, Path.Combine(root.Path, "detached"));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        Assert.Equal(Path.Combine(ReadDownloadPath(restored), "original.png"), ReadBooruPath(restored));
+        Assert.Equal("default download", File.ReadAllText(ReadBooruPath(restored)));
+    }
+
+    [UnixLinksFact]
     public void OfflineAndCyclicDownloadRootsLeaveTheSourceUnchangedAndCanRetry()
     {
         AssertUnavailableRootCanRetry(cycle: false);

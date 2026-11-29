@@ -22,13 +22,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static readonly string[] Suffixes = ["", ".bak"];
     private static readonly string[] WorkDatabases = ["work-state.sqlite", "work-state.before-prune.sqlite"];
 
-    internal static Dictionary<string, string> ResolveConfiguredDownloadRoots(string source)
+    internal static Dictionary<string, string> ResolveConfiguredDownloadRoots(string source, string legacyDownloads)
     {
         var resolved = new Dictionary<string, string>(PathComparer);
         foreach (string suffix in Suffixes)
         {
             if (ReadDocument(Path.Combine(source, "settings.json" + suffix), "settings.json", readUtf8Bom: true) is JsonObject settings
-                && settings.ContainsKey("DownloadPath") && SettingsDownloadRoot(settings, source) is { } root
+                && SettingsDownloadRoot(settings, legacyDownloads) is { } root
                 && !resolved.ContainsKey(root) && ProfileSnapshot.ResolveDownloadRoot(root, source) is { } physical)
                 resolved.Add(root, physical);
         }
@@ -55,7 +55,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 {
                     directories.Add(root);
                     settingsDownloadRoots.Add(fileName, root);
-                    if (explicitlyConfigured && !physicalRoots.ContainsKey(root)
+                    if (!physicalRoots.ContainsKey(root)
                         && (resolvedDownloadRoots?.GetValueOrDefault(root) ?? ProfileSnapshot.ResolveDownloadRoot(root, source)) is { } physical)
                         physicalRoots.Add(root, physical);
                 }

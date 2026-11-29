@@ -45,7 +45,7 @@ internal static class ProfileUpgrade
         if (!temporary && Directory.Exists(directory) && !File.Exists(manifestPath))
         {
             ProfileSnapshot.CheckProfileTree(directory, token);
-            resolvedDownloadRoots = ProfileMediaRelocation.ResolveConfiguredDownloadRoots(directory);
+            resolvedDownloadRoots = ProfileMediaRelocation.ResolveConfiguredDownloadRoots(directory, legacyDownloads);
         }
         ProfileLease? source = null;
         try
