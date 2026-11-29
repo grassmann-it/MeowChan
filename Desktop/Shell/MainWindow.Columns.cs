@@ -85,7 +85,8 @@ public partial class MainWindow
         if (list.IsKeyboardFocusWithin || !list.IsEffectivelyVisible) return;
         if (FocusManager?.GetFocusedElement() is Avalonia.Visual focused && focused.IsAttachedToVisualTree()
             && !ReferenceEquals(focused, anchor) && !focused.IsVisualAncestorOf(anchor)
-            && !WorkspaceListActions.IsVisualAncestorOf(focused)) return;
+            && !WorkspaceListActions.IsVisualAncestorOf(focused)
+            && WorkspaceListActions.OverflowHost?.IsVisualAncestorOf(focused) != true) return;
         list.Focus();
     }, Avalonia.Threading.DispatcherPriority.Input);
 

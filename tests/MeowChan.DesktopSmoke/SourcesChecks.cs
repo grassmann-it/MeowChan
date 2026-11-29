@@ -45,9 +45,15 @@ internal static class SourcesChecks
                 && !window.SessionRowsApplying
                 && !string.IsNullOrEmpty(livePage.FindControl<TextBlock>("SourceIdentity")!.Text));
             string? selectedIdentity = livePage.FindControl<TextBlock>("SourceIdentity")!.Text;
-            ProviderDescriptor selectedSource = window.SessionHost.GetProviderDescriptors().SingleOrDefault(provider =>
-                selectedIdentity == Texts.T("sources.identity", provider.SourceId, provider.BaseUri.AbsoluteUri))
-                ?? throw new InvalidOperationException("The productive Sources selection did not identify a registered canonical source: " + selectedIdentity);
+            var registered = SourcesSnapshot.From(window.SessionHost.GetProviderDescriptors(), window.SessionHost.GetView(),
+                window.SessionHost.GetSourceMediaIntegrityPolicies());
+            // Sources includes plugin-described sites, even when they are not registered thread providers.
+            var sourceRows = SourceListRows.Merge(registered, livePage.PluginManagement.CatalogEntries, livePage.GetSourceSiteEnabled);
+            SourceListRow selectedSource = sourceRows.SingleOrDefault(source =>
+                selectedIdentity == Texts.T("sources.identity", source.Id, source.Address))
+                ?? throw new InvalidOperationException("The productive Sources selection did not identify a canonical source: " + selectedIdentity);
+            Require(selectedSource.Id != "e926" || selectedSource is { Address: "https://e926.net/", Plugin.PluginId: "meowchan.official.e621" },
+                "The e926 source lost its own canonical address or bundled plugin association.");
             SelectionListItem selectedCard = livePage.FindControl<SelectionList>("SourceCards")!.Items.OfType<SelectionListItem>()
                 .Single(card => card.Classes.Contains("selected"));
             // Navigation refreshes the card's Content synchronously, before its
@@ -55,24 +61,24 @@ internal static class SourcesChecks
             StackPanel selectedLabels = selectedCard.Content as StackPanel
                 ?? throw new InvalidOperationException("The selected source card lost its label content.");
             string[] selectedText = selectedLabels.Children.OfType<TextBlock>().Select(text => text.Text ?? string.Empty).ToArray();
-            Console.WriteLine("SMOKE productive source card: source=" + selectedSource.SourceId
+            Console.WriteLine("SMOKE productive source card: source=" + selectedSource.Id
                 + "; labels=" + string.Join(" | ", selectedText.Take(2))
                 + "; visual-text-count=" + selectedCard.GetVisualDescendants().OfType<TextBlock>().Count() + ".");
             // The card name is the plain source name; maintenance, maturity and status are chips, and only where the source deviates.
-            SourceRow selectedRow = SourcesSnapshot.From(window.SessionHost.GetProviderDescriptors(), window.SessionHost.GetView(),
-                window.SessionHost.GetSourceMediaIntegrityPolicies()).Single(row => row.Id == selectedSource.SourceId);
-            string[] expectedChips = selectedRow.Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText).ToArray();
+            IEnumerable<string> expectedChips = selectedSource.Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText);
+            if (selectedSource.Plugin is { } plugin && livePage.PluginManagement.SourcePluginNeedsAttention(plugin))
+                expectedChips = expectedChips.Prepend(Texts.T("plugins.problem"));
             string[] shownChips = selectedLabels.Children.OfType<WrapPanel>().Single().Children.OfType<Border>()
                 .Select(chip => chip.GetLogicalDescendants().OfType<TextBlock>().Single().Text ?? string.Empty).ToArray();
-            Require(selectedText.Length >= 2 && selectedText[0] == selectedSource.DisplayName
-                && selectedText[1] == selectedSource.BaseUri.AbsoluteUri && shownChips.SequenceEqual(expectedChips),
+            Require(selectedText.Length >= 2 && selectedText[0] == selectedSource.Name
+                && selectedText[1] == selectedSource.Address && shownChips.SequenceEqual(expectedChips),
                 "The productive Sources details disagreed with the selected source card: " + string.Join(" | ", selectedText.Take(2))
                 + " / chips " + string.Join(", ", shownChips) + " (expected " + string.Join(", ", expectedChips) + ").");
             livePage.FindControl<Button>("SourceRulesButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Console.WriteLine("SMOKE productive source rules: selected=" + selectedSource.SourceId
+            Console.WriteLine("SMOKE productive source rules: selected=" + selectedSource.Id
                 + "; actual=" + window.RulesPage.SelectedScopeChoice?.Scope + ".");
             Require(window.SelectedPage == MainWindow.WorkspacePage.Rules
-                && window.RulesPage.SelectedScopeChoice?.Scope == MeowChan.Rules.MediaRuleScope.ForSource(selectedSource.SourceId),
+                && window.RulesPage.SelectedScopeChoice?.Scope == MeowChan.Rules.MediaRuleScope.ForSource(selectedSource.Id),
                 "The productive Sources page did not open the shared canonical source rule editor.");
             SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Sources);
             // The page no longer admits anything itself: its button goes to Downloads and focuses the URL field there,

@@ -1,6 +1,8 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Media.Imaging;
@@ -23,8 +25,10 @@ internal static class SelectionChecks
         Require(window.SessionHost.IsPaused, "Selection fixture must never start network work.");
         window.Width = 1280; window.Height = 900;
         for (int i = 1000; i < 1005; i++) await window.SessionHost.AddAsync("https://boards.4chan.org/g/thread/" + i);
-        await Program.WaitUntilAsync(() => window.UrlList.Count == 5 && window.VisibleThreads.Count == 5
-            && !window.SessionRowsApplying);
+        // The fullscreen probe just resized the native window. A valid row hit
+        // can precede the configure/activation events that affect the first popup.
+        await Program.WaitUntilAsync(() => window.IsActive && PresentationChecks.MatchesRequestedSize(window, 1280, 900)
+            && window.UrlList.Count == 5 && window.VisibleThreads.Count == 5 && !window.SessionRowsApplying);
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         Button inspectorRemove = window.FindControl<Button>("InspectorRemoveButton")!;
         Require(AutomationProperties.GetName(inspectorRemove) == "Stop watching", "The inspector does not name the watch action.");
@@ -53,12 +57,16 @@ internal static class SelectionChecks
         grid.ContextMenu.Close();
         await CheckReadHelpAsync(window, grid, expected: true);
         await Task.Delay(80);
-        Point blank = grid.TranslatePoint(new Point(20, grid.Bounds.Height - 24), window)!.Value;
         await Program.WaitUntilAsync(() => !window.SessionRowsApplying);
+        Point blank = grid.TranslatePoint(new Point(20, grid.Bounds.Height - 24), window)!.Value;
+        Require(window.InputHitTest(blank) is Visual emptyHit && emptyHit.GetSelfAndVisualAncestors().Contains(grid)
+            && !emptyHit.GetSelfAndVisualAncestors().Any(visual => visual is DataGridRow or DataGridColumnHeader or ScrollBar),
+            "The blank-space fixture did not hit the empty area of the watch grid.");
         PressAt(window, blank, KeyModifiers.None, right: true);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        Require(grid.SelectedItems.Count == 0, "Blank-space right-click retained stale watch targets.");
-        Require(!grid.ContextMenu.IsOpen, "Blank-space right-click reopened an empty watch context menu.");
+        Require(grid.SelectedItems.Count == 1 && ReferenceEquals(grid.SelectedItem, rows[4]),
+            "Blank-space right-click changed the watch selection.");
+        Require(!grid.ContextMenu.IsOpen, "Blank-space right-click opened a menu for the previously selected watch.");
         await PressAsync(window, Row(grid, rows[0]));
         await PressAsync(window, Row(grid, rows[3]), KeyModifiers.Shift);
         Require(grid.SelectedItems.Count == 4, "Shift-click did not select a contiguous native row range.");
@@ -141,7 +149,7 @@ internal static class SelectionChecks
                 "Removing watches deleted archived posts.");
         Require(rows.All(row => File.Exists(Path.Combine(window.SessionHost.ProfileDirectory, "Delete media " + row.ThreadId, "reader.png"))),
             "Removing watches deleted local files.");
-        Console.WriteLine("SMOKE selection watches: native Ctrl/Shift range+arrow, selected/unselected right-click, EN/DE/modes, narrow logo, input shielding, frozen batch-export return, single-watch Enter, ambiguous multi-watch Enter blocked and non-destructive batch Delete passed.");
+        Console.WriteLine("SMOKE selection watches: native Ctrl/Shift range+arrow, selected/unselected/blank right-click, EN/DE/modes, narrow logo, input shielding, frozen batch-export return, single-watch Enter, ambiguous multi-watch Enter blocked and non-destructive batch Delete passed.");
 
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         await Program.WaitUntilAsync(() => !page.IsBusy && page.FindControl<DataGrid>("ArchiveThreadTable")!.ItemsSource.Cast<object>().Count() == 50);
@@ -294,7 +302,8 @@ internal static class SelectionChecks
         menu.Close();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
     }
-    internal static async Task PressAsync(MainWindow window, Control row, KeyModifiers modifiers = KeyModifiers.None, bool right = false)
+    internal static async Task PressAsync(MainWindow window, Control row, KeyModifiers modifiers = KeyModifiers.None, bool right = false,
+        [CallerFilePath] string callerFile = "", [CallerLineNumber] int callerLine = 0)
     {
         Control target = row is DataGridRow ? row.GetVisualDescendants().OfType<DataGridCell>().First(cell => cell.Bounds.Width > 10) : row;
         Point point = default;
@@ -325,7 +334,10 @@ internal static class SelectionChecks
         // native popup instead of sampling immediately after the synthetic
         // release; this keeps the contract about the real menu, not a timing race.
         if (right && row.GetSelfAndVisualAncestors().OfType<DataGrid>().FirstOrDefault() is { } owner)
-            await Program.WaitUntilAsync(() => owner.ContextMenu?.IsOpen == true);
+            await Program.WaitUntilAsync(() => owner.ContextMenu?.IsOpen == true,
+                () => $"Grid={owner.Name}, item={row.DataContext}, point={point}, selected={owner.SelectedItems.Count}, "
+                    + $"rowsApplying={window.SessionRowsApplying}, menuItems={owner.ContextMenu?.ItemCount}",
+                callerFile: callerFile, callerLine: callerLine);
         // Complete queued native context-menu processing before the fixture closes
         // a menu or injects the next pointer action.
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

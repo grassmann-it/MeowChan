@@ -198,7 +198,7 @@ internal static class ReaderRepliesChecks
         double Top(ArchivePostRow row) => Card(row).TranslatePoint(default, list)!.Value.Y;
         ReaderBodyTextBlock DetailBody() => ById<ReaderBodyTextBlock>(detail, "ReaderSidebarPostBody");
         Button[] DetailReplies() => detail.GetVisualDescendants().OfType<Button>()
-            .Where(button => AutomationProperties.GetAutomationId(button) == "ReaderReplyCard" && button.IsEffectivelyVisible).ToArray();
+            .Where(button => AutomationProperties.GetAutomationId(button) == "ReaderSidebarReply" && button.IsEffectivelyVisible).ToArray();
 
         await page.FocusPostAsync(target.Id);
         await Program.WaitUntilAsync(() => target.Replies is { Count: 3 } && !target.RepliesLoading);
@@ -209,7 +209,7 @@ internal static class ReaderRepliesChecks
             && ReferenceEquals(list.SelectedItem, target) && Card(target).IsFocused && !target.RepliesExpanded,
             "The sidebar did not show the selected text post and its first reply page independently of inline expansion.");
 
-        ById<Button>(detail, "ReaderMoreReplies").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ById<Button>(detail, "ReaderSidebarMoreReplies").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() => target.Replies.Count == 6 && !target.RepliesLoading);
         await SmokeDispatcher.SettleAsync();
         Require(DetailReplies().Select(button => ((ArchiveQuoteRow)button.DataContext!).Quote.Origin.PostId)

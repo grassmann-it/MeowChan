@@ -246,22 +246,25 @@ internal static class ReaderStabilityChecks
 
     private static async Task CheckDelayedReplyCountsAsync(MainWindow window, ArchivePage page, ListBox posts)
     {
-        await Resize(900);
-        await page.FocusPostAsync("1048");
-        await Resize(1915);
-        await page.FocusPostAsync("1050");
-        await Program.WaitUntilAsync(() => VisibleRows(posts).All(row => row.BacklinkCount.HasValue));
-        await Flush(window);
+        // The sidebar reads the selected post's reply page independently of viewport count publication.
+        ReaderMediaPreferences originalMedia = ReaderSmokeSetup.Choose(page, sidebar: false);
         var previous = page.BeforeInlineReplyCountsPublicationAsync;
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        page.BeforeInlineReplyCountsPublicationAsync = async (_, _, token) =>
-        {
-            entered.TrySetResult();
-            await release.Task.WaitAsync(token);
-        };
         try
         {
+            await Resize(900);
+            await page.FocusPostAsync("1048");
+            await Resize(1915);
+            await page.FocusPostAsync("1050");
+            await Program.WaitUntilAsync(() => VisibleRows(posts).All(row => row.BacklinkCount.HasValue));
+            await Flush(window);
+            page.BeforeInlineReplyCountsPublicationAsync = async (thread, _, token) =>
+            {
+                if (thread != Thread) return;
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            };
             // Navigation uses the refreshed list while the viewport's counts are held.
             await page.LoadThreadAsync(Thread, resetPage: false).WaitAsync(TimeSpan.FromSeconds(10));
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -283,6 +286,7 @@ internal static class ReaderStabilityChecks
         {
             release.TrySetResult();
             page.BeforeInlineReplyCountsPublicationAsync = previous;
+            ReaderSmokeSetup.Restore(page, originalMedia);
         }
         async Task Resize(double width)
         {

@@ -57,14 +57,15 @@ class FullSweepTests(unittest.TestCase):
                 self.assertFalse(report["passed"])
 
     def test_registry_launch_failure_and_timeout_do_not_abort_next_scene(self):
-        for failure in (OSError("fake scene launch denied"), subprocess.TimeoutExpired("fake", 1)):
+        for failure, exit_code in ((OSError("fake scene launch denied"), 127),
+                                   (subprocess.TimeoutExpired("fake", 1), 124)):
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
                 assembly = Path(tmp) / "fake.dll"
                 assembly.touch()
                 entries = [dict(id=name, mode="normal", scenario="normal+" + name,
                                 environment=[], error=None, skip=None) for name in ("red", "green")]
                 args = SimpleNamespace(assembly=str(assembly), output=str(Path(tmp) / "output"),
-                                       only=[], timeout=1, window_manager="openbox")
+                                       only=[], timeout=1, window_manager="openbox", require_passed=False)
                 with patch.object(runner, "registry_entries", return_value=entries), \
                         patch.object(runner, "registry_command", return_value=["fake"]), \
                         patch.object(runner.subprocess, "run", side_effect=[failure,
@@ -74,6 +75,7 @@ class FullSweepTests(unittest.TestCase):
                 report = json.loads((Path(args.output) / "registry.json").read_text())
                 self.assertEqual(run.call_count, 2)
                 self.assertEqual(report["failed"], ["red"])
+                self.assertEqual(report["results"][0]["attempts"][0]["exit_code"], exit_code)
                 self.assertEqual(report["counts"]["passed"], 1)
                 self.assertTrue(report["complete"])
 
@@ -107,12 +109,14 @@ class FullSweepTests(unittest.TestCase):
             self.assertIn('"b": "cancelled"', text)
             self.assertIn('"c": "success"', text)
 
-    def test_workflow_rollup_waits_for_every_other_job(self):
+    def test_workflow_rollup_waits_for_every_gating_job(self):
         workflow = (ROOT / ".github/workflows/dotnet-desktop.yml").read_text()
         jobs = set(re.findall(r"^  ([\w-]+):$", workflow.split("\njobs:\n", 1)[1], re.M))
         aggregate = workflow.split("  full-sweep-aggregate:\n", 1)[1].split("\n  # Diagnostic", 1)[0]
         needs = set(re.search(r"needs: \[([^\]]+)\]", aggregate)[1].replace(" ", "").split(","))
-        self.assertEqual(needs, jobs - {"full-sweep-aggregate"})
+        shadow = workflow.split("\n  validation-selection-shadow:\n", 1)[1].split("\n    steps:", 1)[0]
+        self.assertIn("\n    continue-on-error: true\n", shadow + "\n")
+        self.assertEqual(needs, jobs - {"full-sweep-aggregate", "validation-selection-shadow"})
         self.assertIn("if: always()", aggregate)
         self.assertNotIn("continue-on-error", aggregate)
         self.assertEqual(len(re.findall(r"^    strategy:$", workflow, re.M)),

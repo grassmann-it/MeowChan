@@ -1,5 +1,6 @@
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -56,8 +57,17 @@ internal static class ReaderReturnChecks
             await Program.WaitUntilAsync(() => opening.Replies.Count == ReaderDisplayLimits.ReplyStepDefault && !opening.RepliesLoading);
             while (opening.HasMoreReplies)
             {
+                Button? more = null;
+                // The page data can be ready before Avalonia has updated the inline reply template.
+                await Program.WaitUntilAsync(() =>
+                {
+                    more = list.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                        ReferenceEquals(button.DataContext, opening) && button.IsEffectivelyVisible
+                        && AutomationProperties.GetAutomationId(button) == "ReaderMoreReplies");
+                    return more?.IsEffectivelyEnabled == true;
+                }, () => $"Inline reply paging: loaded={opening.Replies.Count}, more={opening.HasMoreReplies}, expanded={opening.RepliesExpanded}");
                 int before = opening.Replies.Count;
-                Click(list.GetVisualDescendants().OfType<Button>().Single(button => ReferenceEquals(button.DataContext, opening) && Equals(button.Content, opening.MoreRepliesLabel) && button.IsEffectivelyVisible));
+                Click(more!);
                 await Program.WaitUntilAsync(() => opening.Replies.Count > before && !opening.RepliesLoading);
             }
             Require(opening.Replies.Count == 35, "The reply pages did not add up to 35.");

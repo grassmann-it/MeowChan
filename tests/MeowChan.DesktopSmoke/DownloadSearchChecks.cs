@@ -213,21 +213,38 @@ internal static class DownloadSearchChecks
                         if (more.IsVisible)
                         {
                             var command = columns.Command;
+                            Panel overflow = toolbar.OverflowHost!;
+                            Popup popup = ((Panel)more.Parent!).Children.OfType<Popup>().Single();
+                            more.Focus(NavigationMethod.Tab);
                             more.IsChecked = true;
-                            await Task.Delay(40);
-                            Require(toolbar.OverflowHost!.Children.Contains(columns) == columnsOverflow
-                                && toolbar.OverflowHost.Children.Contains(copy) == copyOverflow
+                            await Program.WaitUntilAsync(() => overflow.IsEffectivelyVisible
+                                && TopLevel.GetTopLevel(overflow) is { IsVisible: true },
+                                () => $"Downloads More {mode}/{language}/{width}: checked={more.IsChecked}, "
+                                    + $"visible={more.IsEffectivelyVisible}, popup={popup.IsOpen}, overflow={overflow.IsEffectivelyVisible}, "
+                                    + $"root={TopLevel.GetTopLevel(overflow)?.GetType().Name}, "
+                                    + $"items={string.Join(",", overflow.Children.Select(item => item.Name + "/" + item.IsVisible))}");
+                            Require(overflow.Children.Contains(columns) == columnsOverflow
+                                && overflow.Children.Contains(copy) == copyOverflow
                                 && ReferenceEquals(command, columns.Command), "Overflow duplicated or replaced action commands.");
+                            overflow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                            await Program.WaitUntilAsync(() => more.IsChecked != true && more.IsFocused,
+                                () => $"Downloads More Escape: open={more.IsChecked}, focus={window.FocusManager?.GetFocusedElement()}");
                             if (columnsOverflow)
                             {
+                                more.IsChecked = true;
+                                // On opening More, its first focusable action is Copy URLs when that action is also reduced.
+                                await Program.WaitUntilAsync(() => columns.IsEffectivelyVisible && columns.IsEffectivelyEnabled
+                                    && (!copyOverflow || copy.IsFocused));
                                 SmokeActionClick.Execute(columns);
-                                Require(columns.ContextMenu!.Items.OfType<MenuItem>().Any(), "Overflow did not open column choices.");
-                                columns.ContextMenu.Close();
+                                ContextMenu? menu = columns.ContextMenu;
+                                Require(menu is { IsOpen: true } && menu.Items.OfType<MenuItem>().Any(),
+                                    "Overflow did not open column choices.");
+                                menu!.Close();
+                                // The column picker returns keyboard input to the table it arranges.
+                                await Program.WaitUntilAsync(() => grid.IsKeyboardFocusWithin,
+                                    () => $"Downloads column picker close: focus={window.FocusManager?.GetFocusedElement()}");
+                                more.IsChecked = false;
                             }
-                            toolbar.OverflowHost.RaiseEvent(new KeyEventArgs
-                                { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                            await Task.Delay(40);
-                            Require(more.IsFocused, "Closing overflow lost its return focus.");
                         }
                         Program.CaptureWindow(window, "smoke-download-header-" + mode.ToLowerInvariant() + "-" + language
                             + "-" + theme.Key.ToString()!.ToLowerInvariant() + "-" + (width == 1380 ? "wide" : "minimum") + ".png");

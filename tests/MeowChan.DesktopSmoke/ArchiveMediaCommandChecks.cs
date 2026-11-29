@@ -52,12 +52,12 @@ internal static class ArchiveMediaCommandChecks
             Console.WriteLine("SMOKE archive media menu: " + JsonSerializer.Serialize(items
                 .Select(item => new { item.Tag, header = item.Header?.ToString(), item.IsEnabled,
                     canExecute = item.Command?.CanExecute(item.CommandParameter) })));
-            // P2 verifies the shared actions and the final post bookmark on the captured attachment.
+            // The shared source actions follow Show in Thread, before the post bookmark.
             string[] expectedCommands =
             [
                 "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
                 "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
-                "gallery.show-in-thread"
+                "gallery.show-in-thread", "media.menu.reverseSearch", "media.copy-booru-tags"
             ];
             string[] actualCommands = items.SkipLast(1).Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),
