@@ -14,6 +14,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -28,16 +29,23 @@ internal sealed class InspectorMediaGrid : ListBox
     private readonly MediaTilePanel _panel = new() { AppendWithoutReset = true };
     private ThumbnailDecodeGate? _gate;
     private bool _paused = true;
+    private GalleryEntryKey? _pendingFocus;
 
     protected override Type StyleKeyOverride => typeof(ListBox);
     internal event Action<GalleryEntry, ListBoxItem>? OpenRequested;
 
     public InspectorMediaGrid()
     {
+        AutoScrollToSelectedItem = false;
         ItemsSource = _entries;
         ItemsPanel = new FuncTemplate<Panel?>(() => _panel);
         ItemTemplate = new FuncDataTemplate<GalleryEntry>((_, _) => new Tile(this), supportsRecycling: true);
-        ContainerPrepared += (_, e) => SetTileName(e.Container, e.Index);
+        ContainerPrepared += (_, e) =>
+        {
+            SetTileName(e.Container, e.Index);
+            if (_pendingFocus is { } key && (uint)e.Index < (uint)_entries.Count && _entries[e.Index].EntryKey == key)
+                Dispatcher.UIThread.Post(() => FinishTileFocus(e.Index, key), DispatcherPriority.Loaded);
+        };
         AddHandler(KeyDownEvent, OnTileKey, RoutingStrategies.Tunnel);
         AddHandler(TappedEvent, OnTileTapped, RoutingStrategies.Bubble);
         GotFocus += (_, e) =>
@@ -63,7 +71,7 @@ internal sealed class InspectorMediaGrid : ListBox
         {
             // Preserve the keyboard cursor when a changed capture actually replaces the preview sequence.
             GalleryEntryKey? selected = (SelectedItem as GalleryEntry)?.EntryKey;
-            _entries.Clear();
+            ClearEntries();
             _entries.AddRange(entries.Take(count));
             if (selected != null)
                 for (int i = 0; i < count; i++)
@@ -74,7 +82,11 @@ internal sealed class InspectorMediaGrid : ListBox
         RefreshTileNames();
     }
 
-    internal void ClearEntries() => _entries.Clear();
+    internal void ClearEntries()
+    {
+        _pendingFocus = null;
+        _entries.Clear();
+    }
 
     internal void SetDecodePaused(bool paused)
     {
@@ -101,18 +113,45 @@ internal sealed class InspectorMediaGrid : ListBox
 
     private void FocusItem(int index)
     {
-        if (index >= _entries.Count) return;
+        if ((uint)index >= (uint)_entries.Count) return;
         SelectedIndex = index;
-        ScrollIntoView(index);
-        ContainerFromIndex(index)?.Focus(NavigationMethod.Directional);
+        _panel.RequestCellInView(index);
+        if (ContainerFromIndex(index) is { } known)
+        {
+            _pendingFocus = null;
+            known.Focus(NavigationMethod.Directional);
+        }
+        else _pendingFocus = _entries[index].EntryKey;
+    }
+
+    private void FinishTileFocus(int index, GalleryEntryKey key)
+    {
+        if (_pendingFocus != key || SelectedIndex != index || SelectedItem is not GalleryEntry selected || selected.EntryKey != key)
+            return;
+        _pendingFocus = null;
+        if (IsEffectivelyVisible && IsKeyboardFocusWithin)
+            ContainerFromIndex(index)?.Focus(NavigationMethod.Directional);
     }
 
     private void OnTileKey(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None) return;
-        if (e.Key is Key.Home or Key.End)
+        NavigationDirection? direction = e.Key switch
         {
-            if (_entries.Count > 0) FocusItem(e.Key == Key.Home ? 0 : _entries.Count - 1);
+            Key.Home => NavigationDirection.First,
+            Key.End => NavigationDirection.Last,
+            Key.Left => NavigationDirection.Left,
+            Key.Right => NavigationDirection.Right,
+            Key.Up => NavigationDirection.Up,
+            Key.Down => NavigationDirection.Down,
+            Key.PageUp => NavigationDirection.PageUp,
+            Key.PageDown => NavigationDirection.PageDown,
+            _ => null
+        };
+        if (direction is { } target)
+        {
+            int index = _panel.NavigationIndex(target, Math.Max(0, SelectedIndex));
+            if (index >= 0) FocusItem(index);
             e.Handled = true;
         }
         else if (e.Key is Key.Enter or Key.Space && SelectedItem is GalleryEntry entry

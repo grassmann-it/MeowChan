@@ -321,12 +321,17 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     protected override IInputElement? GetControl(NavigationDirection direction, IInputElement? from, bool wrap)
     {
-        int count = Items.Count;
-        if (count == 0) return null;
         int fromIndex = -1;
         for (Visual? visual = from as Visual; visual is not null && visual != this; visual = visual.GetVisualParent())
             if (visual is Control control && (fromIndex = IndexFromContainer(control)) >= 0) break;
-        if (fromIndex < 0 && direction is not NavigationDirection.First and not NavigationDirection.Last) return null;
+        int toIndex = NavigationIndex(direction, fromIndex, wrap);
+        return toIndex >= 0 ? ScrollIntoView(toIndex) : null;
+    }
+
+    internal int NavigationIndex(NavigationDirection direction, int fromIndex, bool wrap = false)
+    {
+        int count = Items.Count;
+        if (count == 0 || fromIndex < 0 && direction is not NavigationDirection.First and not NavigationDirection.Last) return -1;
         int pageRows = Math.Max(1, (int)Math.Floor(_viewport.Height / ItemHeight));
         int lastRow = (count - 1) / Columns;
         int toIndex = direction switch
@@ -345,6 +350,12 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         };
         if (wrap && direction is NavigationDirection.Next or NavigationDirection.Previous)
             toIndex = (toIndex + count) % count;
-        return toIndex >= 0 && toIndex < count ? ScrollIntoView(toIndex) : null;
+        return toIndex >= 0 && toIndex < count ? toIndex : -1;
+    }
+
+    internal void RequestCellInView(int index)
+    {
+        CancelResizeRestore();
+        this.FindAncestorOfType<ScrollContentPresenter>()?.BringDescendantIntoView(this, CellRect(index));
     }
 }

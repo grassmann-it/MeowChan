@@ -95,7 +95,15 @@ internal static class DownloadsInspectorChecks
                 "The recent post limit was not saved.");
 
             // The second tile must open its own occurrence and keep the full gallery sequence.
-            tiles.SelectedIndex = 1;
+            tiles.SelectedIndex = 0;
+            ListBoxItem firstTile = (ListBoxItem)tiles.ContainerFromIndex(0)!;
+            firstTile.Focus();
+            Press(firstTile, Key.End);
+            await Program.WaitUntilAsync(() => tiles.ContainerFromIndex(tiles.ItemCount - 1)?.IsFocused == true, Details);
+            Press((ListBoxItem)tiles.ContainerFromIndex(tiles.ItemCount - 1)!, Key.Home);
+            await Program.WaitUntilAsync(() => tiles.ContainerFromIndex(0)?.IsFocused == true, Details);
+            Press((ListBoxItem)tiles.ContainerFromIndex(0)!, Key.Right);
+            await Program.WaitUntilAsync(() => tiles.SelectedIndex == 1 && tiles.ContainerFromIndex(1)?.IsFocused == true, Details);
             ListBoxItem tile = (ListBoxItem)tiles.ContainerFromIndex(1)!;
             var entry = (GalleryEntry)tiles.SelectedItem!;
             Require(AutomationProperties.GetName(tile)?.Contains(entry.Asset.OriginalFileName!, StringComparison.Ordinal) == true,
