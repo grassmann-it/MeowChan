@@ -49,15 +49,17 @@ internal sealed class ProfileDirectoryIdentity
     internal void EnsureMatches(string path)
     {
         ProfileDirectoryIdentity current = Capture(path);
-        if (_volume != current._volume || _file != current._file) throw Invalid();
+        if (!SameDirectory(current)) throw Invalid();
     }
 
-    internal bool Matches(string path) => TryCapture(path) is { } current && _volume == current._volume && _file == current._file;
+    internal bool Matches(string path) => TryCapture(path) is { } current && SameDirectory(current);
+
+    internal bool SameDirectory(ProfileDirectoryIdentity other) => _volume == other._volume && _file == other._file;
 
     internal void EnsureMatches(SafeFileHandle handle)
     {
         ProfileDirectoryIdentity current = Capture(handle);
-        if (_volume != current._volume || _file != current._file) throw Invalid();
+        if (!SameDirectory(current)) throw Invalid();
     }
 
     internal static ProfileDirectoryIdentity Capture(SafeFileHandle handle)

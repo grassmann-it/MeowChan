@@ -290,8 +290,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 || RegularProfileFile.GetUnixLinkIdentity(lookup?.Invoke(link) ?? link) is not { } alias
                 || RegularProfileFile.GetUnixLinkIdentity(root.Link) != alias)
                 return false;
-            root.Identity.EnsureMatches((lookup?.Invoke(path) ?? path) + "/.");
-            return true;
+            return root.Identity.SameDirectory(ProfileDirectoryIdentity.Capture((lookup?.Invoke(path) ?? path) + "/."));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {

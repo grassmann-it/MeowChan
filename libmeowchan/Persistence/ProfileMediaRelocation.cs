@@ -176,6 +176,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             foreach ((string alias, string root) in aliases)
                 if (!paths.TryGetValue(root, out string? destination) || !paths.TryAdd(alias, destination))
                     throw new InvalidDataException("The snapshot contains an invalid download-root alias.");
+        HashSet<string> linkedRoots = media.Where(item => item.PhysicalRoot is not null).Select(item => item.Root).ToHashSet(PathComparer);
+        if (snapshot.MediaRootAliases is { } recordedAliases) linkedRoots.UnionWith(recordedAliases.Keys);
         var relocation = new ProfileMediaRelocation(paths, exactFiles);
         // Earlier captures used the process directory and skipped UTF-8 BOM media documents.
         bool legacyCapture = snapshot.MediaRelocationVersion == 0;
@@ -215,7 +217,12 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 {
                     string? relative = RelativeTo(target, mapped);
                     if (relative is null || !File.Exists(ProfileSnapshot.Child(staged, relative)))
-                        throw new InvalidDataException($"The linked original '{path}' is missing from the profile snapshot.");
+                    {
+                        InvalidDataException error = new($"The linked original '{path}' is missing from the profile snapshot.");
+                        if (IncludesPath(linkedRoots, ProfileLease.NormalizeDirectory(path)))
+                            throw new ProfileDownloadRootUnavailableException(path, error);
+                        throw error;
+                    }
                 }
                 changed |= SetPath(row, field, mapped);
             }
