@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MeowChan.PluginHost.Contracts;
 
 public sealed record PluginArtifactResource(string Name, string RelativePath, string Sha256, string? Rid = null);
@@ -7,6 +9,9 @@ public sealed record PluginArtifact(string CompilationFingerprint, string Execut
     string AssemblyPath, string AssemblySha256, string SdkFingerprint, string CompilerFingerprint,
     IReadOnlyList<PluginArtifactResource> Resources, string? ResourceRootPath = null)
 {
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? MarketplacePackageId { get; init; }
+
     internal bool VerifyAssemblyOnLoad { get; init; }
     internal string? StagedMarketplaceRuntime { get; init; }
 }

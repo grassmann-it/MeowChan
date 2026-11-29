@@ -371,7 +371,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, old.Pending?.Configuration ?? previous.Release!.Configuration);
                         else if (basis?.ExecutionRevision == candidate.Artifact.ExecutionRevision &&
                             SdkJson.Serialize(basis.Description).AsSpan().SequenceEqual(SdkJson.Serialize(candidate.Description)))
-                            release = basis;
+                            release = candidate.Artifact.MarketplacePackageId is not null
+                                ? basis with { Artifact = candidate.Artifact } : basis;
                         else
                         {
                             ConfigurationMigrationResult migration = PluginSettingsMigration.Migrate(basis, candidate.Description);

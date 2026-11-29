@@ -462,15 +462,31 @@ public sealed class MarketplaceTests
             await ArtifactVerifier.VerifyAsync(pinned.Artifact, CancellationToken.None);
         }
 
-        await SetOtherRidAsync(receiptPath);
+        // A profile copy keeps the package receipt, while its saved candidate and cache paths
+        // can still refer to the original profile.
+        using TempDirectory copied = new();
+        string packageDirectory = Path.GetDirectoryName(receiptPath)!;
+        string relativePackage = Path.GetRelativePath(profile.Path, packageDirectory);
+        IEnumerable<string> files = Directory.EnumerateFiles(Path.Combine(profile.Path, "plugin-state"), "*.json*")
+            .Concat(Directory.EnumerateFiles(packageDirectory, "*", SearchOption.AllDirectories));
+        foreach (string source in files)
+        {
+            string target = Path.Combine(copied.Path, Path.GetRelativePath(profile.Path, source));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target);
+        }
+        ConfigureProfile(copied.Path);
+        await SetOtherRidAsync(Path.Combine(copied.Path, relativePackage, ".receipt.json"));
         using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-rid", "", "");
-        await using (DesktopSessionHost host = new(profile.Path))
+        await using (DesktopSessionHost host = new(copied.Path))
         {
             await host.StartAsync();
             Assert.Null(host.StartupError);
             PluginSession plugins = host.Plugins!;
             PluginActivationSnapshot state = Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, plugin => plugin.PluginId == TaggerId);
             Assert.Equal(pinned.ExecutionRevision, state.Pinned?.ExecutionRevision);
+            Assert.Equal(Path.GetFileName(packageDirectory), state.Pinned?.Artifact.MarketplacePackageId);
+            Assert.Equal(pinned.Artifact.AssemblyPath, state.Pinned?.Artifact.AssemblyPath);
             Assert.Null(state.Active);
             PluginWorkerException error = await Assert.ThrowsAsync<PluginWorkerException>(() => plugins.GetWorkerAsync(TaggerId, CancellationToken.None));
             Assert.Equal("source_unavailable", error.Code);

@@ -35,7 +35,7 @@ internal sealed record MarketplaceReceipt(int SchemaVersion, string Repository, 
         DescriptionSha256 == BundledCandidateMigration.DescriptionHash(description);
 }
 
-internal sealed record MarketplaceApprovedPlugin(string ManifestPath, MarketplaceReceipt Receipt);
+internal sealed record MarketplaceApprovedPlugin(string PackageId, string ManifestPath, MarketplaceReceipt Receipt);
 
 internal sealed class MarketplaceStore(ProfileLease lease)
 {
@@ -160,16 +160,19 @@ internal sealed class MarketplaceStore(ProfileLease lease)
         return packages.ToArray();
     }
 
-    internal bool OwnsPluginPath(string path) => path.StartsWith(_packages + Path.DirectorySeparatorChar,
-        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
-    internal async Task<MarketplaceApprovedPlugin?> ReadPluginAsync(string manifestPath, CancellationToken token)
+    internal Task<MarketplaceApprovedPlugin?> ReadPluginByIdAsync(string packageId, CancellationToken token)
     {
-        string? package = Path.GetDirectoryName(manifestPath);
-        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (package is null || !string.Equals(Path.GetDirectoryName(package), _packages, comparison)) return null;
+        if (!Guid.TryParseExact(packageId, "N", out _) || !Directory.Exists(_packages))
+            return Task.FromResult<MarketplaceApprovedPlugin?>(null);
         RequireRealDirectory(_root);
         RequireRealDirectory(_packages);
+        return ReadPackageAsync(Path.Combine(_packages, packageId), token);
+    }
+
+    internal static async Task<MarketplaceApprovedPlugin?> ReadReceiptForCandidateAsync(string manifestPath, CancellationToken token)
+    {
+        if (Path.GetDirectoryName(manifestPath) is not { } package) return null;
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         MarketplaceApprovedPlugin? approved = await ReadPackageAsync(package, token).ConfigureAwait(false);
         return string.Equals(approved?.ManifestPath, manifestPath, comparison) ? approved : null;
     }
@@ -181,7 +184,7 @@ internal sealed class MarketplaceStore(ProfileLease lease)
         if (receipt?.ManifestName is not { } name || !MarketplaceIndex.SafePath(name) || name.Contains('/') ||
             !name.EndsWith(".plugin.json", StringComparison.Ordinal) || !MarketplaceIndex.IsHash(receipt.ExecutionRevision) ||
             !MarketplaceIndex.IsHash(receipt.DescriptionSha256)) return null;
-        return new(Path.Combine(package, name), receipt);
+        return new(Path.GetFileName(package), Path.Combine(package, name), receipt);
     }
 
     private static async Task<MarketplaceReceipt?> ReadReceiptAsync(string path, CancellationToken token)

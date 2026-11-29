@@ -193,7 +193,8 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
         {
             PluginInstallationCandidate candidate = await PluginInstallationInventory.InspectAsync(published, cancellationToken: token).ConfigureAwait(false);
             if (candidate.Diagnostics.Count != 0) return MarketplaceInstallResult.PluginInstalled;
-            await profile.ObserveCandidateAsync(new(candidate.CandidateId, entry.Id, artifact, description, CandidatePath: published),
+            PluginArtifact approvedArtifact = artifact with { MarketplacePackageId = Path.GetFileName(stage) };
+            await profile.ObserveCandidateAsync(new(candidate.CandidateId, entry.Id, approvedArtifact, description, CandidatePath: published),
                 current.Revision, token).ConfigureAwait(false);
             return MarketplaceInstallResult.PluginRegistered;
         }
@@ -255,20 +256,32 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
         if (artifact.StagedMarketplaceRuntime is { } staged) return staged == _rid ? null : DifferentRuntime;
         try
         {
-            if (candidatePath is not null && _store.OwnsPluginPath(candidatePath))
+            if (artifact.MarketplacePackageId is { } packageId)
             {
-                MarketplaceApprovedPlugin? package = await _store.ReadPluginAsync(candidatePath, token).ConfigureAwait(false);
-                return package is not null && package.Receipt.Id == pluginId && package.Receipt.ExecutionRevision == artifact.ExecutionRevision
-                    ? IsCurrentRuntime(package) ? null : DifferentRuntime : MissingReceipt;
+                MarketplaceApprovedPlugin? package = await _store.ReadPluginByIdAsync(packageId, token).ConfigureAwait(false);
+                return CheckPackage(package, artifact, pluginId);
             }
 
+            // Profiles saved before the package ID was recorded still have the original receipt.
+            // Look it up by build identity for worker requests and by the candidate's adjacent receipt
+            // when a saved path points outside this profile.
+            if (candidatePath is not null &&
+                await MarketplaceStore.ReadReceiptForCandidateAsync(candidatePath, token).ConfigureAwait(false) is { } adjacent)
+                return CheckPackage(adjacent, artifact, pluginId);
+
             MarketplaceApprovedPlugin[] matching = (await _store.ReadPluginsAsync(token).ConfigureAwait(false))
-                .Where(package => package.Receipt.ExecutionRevision == artifact.ExecutionRevision
-                    && (pluginId is null || package.Receipt.Id == pluginId)).ToArray();
+                .Where(package => MatchesArtifact(package, artifact, pluginId)).ToArray();
             return matching.Length == 0 || matching.Any(IsCurrentRuntime) ? null : DifferentRuntime;
         }
         catch (Exception error) when (MarketplaceStore.IsDataError(error)) { return MissingReceipt; }
     }
+
+    private static bool MatchesArtifact(MarketplaceApprovedPlugin package, PluginArtifact artifact, string? pluginId) =>
+        package.Receipt.ExecutionRevision == artifact.ExecutionRevision && (pluginId is null || package.Receipt.Id == pluginId);
+
+    private string? CheckPackage(MarketplaceApprovedPlugin? package, PluginArtifact artifact, string? pluginId) =>
+        package is null || !MatchesArtifact(package, artifact, pluginId) ? MissingReceipt
+        : IsCurrentRuntime(package) ? null : DifferentRuntime;
 
     internal async Task<PluginArtifact> PrepareArtifactForStartAsync(PluginArtifact artifact, CancellationToken token)
     {
@@ -284,9 +297,10 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
         if (MarketplaceStore.Hash(manifest) != package.Receipt.ManifestSha256)
             throw new InvalidDataException("The approved marketplace manifest changed.");
         PluginBuildResult result = await imports.ImportBundleAsync(package.ManifestPath, token).ConfigureAwait(false);
-        if (result.Succeeded && result.Artifact?.ExecutionRevision != package.Receipt.ExecutionRevision)
+        if (!result.Succeeded) return result;
+        if (result.Artifact is not { } artifact || artifact.ExecutionRevision != package.Receipt.ExecutionRevision)
             throw new InvalidDataException("The approved marketplace executable changed.");
-        return result;
+        return result with { Artifact = artifact with { MarketplacePackageId = package.PackageId } };
     }
 
     private sealed record InstalledState(MarketplaceApprovedPlugin[] Plugins, PluginProfileSnapshot Profile,
