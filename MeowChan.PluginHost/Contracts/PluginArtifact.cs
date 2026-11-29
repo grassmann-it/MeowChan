@@ -8,4 +8,5 @@ public sealed record PluginArtifact(string CompilationFingerprint, string Execut
     IReadOnlyList<PluginArtifactResource> Resources, string? ResourceRootPath = null)
 {
     internal bool VerifyAssemblyOnLoad { get; init; }
+    internal string? StagedMarketplaceRuntime { get; init; }
 }

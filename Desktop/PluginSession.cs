@@ -117,7 +117,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         }, sourcePermissionCommitGate)
         {
             SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger,
-            CheckReleaseAsync = (release, candidate, token) => Marketplace!.CheckReleaseAsync(release, candidate, token)
+            CheckArtifactAsync = (artifact, id, path, token) => Marketplace!.CheckArtifactAsync(artifact, id, path, token)
         };
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
@@ -129,7 +129,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             SourceHeapLimitBytes = (long)config.PluginSourceHeapMiB * 1024 * 1024,
             FilterHeapLimitBytes = (long)config.PluginFilterHeapMiB * 1024 * 1024,
             ExternalTemporaryBytes = () => _filterStages?.Snapshot.StagedBytes ?? 0
-        });
+        }) { PrepareArtifactForStartAsync = Marketplace.PrepareArtifactForStartAsync };
         _filterStages = new FilterStageCoordinator(profileDirectory, profileLease,
             new FilterStageOptions { WorkerTemporaryBytes = Runtime.GetTemporaryBytes });
         string working = Path.Combine(profileDirectory, "plugin-workers");

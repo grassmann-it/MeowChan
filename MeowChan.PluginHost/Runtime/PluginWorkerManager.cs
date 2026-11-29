@@ -24,6 +24,8 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     private bool _disposed;
     private Task? _disposeTask;
 
+    internal Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? PrepareArtifactForStartAsync { get; init; }
+
     public PluginWorkerManager(PluginWorkerOptions? options = null)
     {
         _options = options ?? new();
@@ -69,7 +71,8 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         WorkerConnection connection;
         using (PerformanceDiagnostics.Measure("plugin.describe.start", asset: artifact.ExecutionRevision))
             connection = await WorkerConnection.StartAsync(launch, artifact, configuration,
-                NoHostServices.Instance, _options, process, lifetime.Token, describeOnly: true, sharedBudget: TemporaryBudget, workspaceQuota: WorkspaceQuota).ConfigureAwait(false);
+                NoHostServices.Instance, _options, process, lifetime.Token, describeOnly: true, sharedBudget: TemporaryBudget, workspaceQuota: WorkspaceQuota,
+                prepareArtifact: PrepareArtifactForStartAsync).ConfigureAwait(false);
         try { return connection.Description; }
         finally
         {
@@ -132,7 +135,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
             await InventoryTemporaryRootAsync(launch.WorkingDirectory, token).ConfigureAwait(false);
             return await WorkerConnection.StartAsync(launch, artifact, configuration, services, options, process, token,
                 temporaryBytes: TemporaryBytesWithExternal, sharedBudget: TemporaryBudget, workspaceQuota: WorkspaceQuota,
-                onProcessStartAttempt: onProcessStartAttempt).ConfigureAwait(false);
+                onProcessStartAttempt: onProcessStartAttempt, prepareArtifact: PrepareArtifactForStartAsync).ConfigureAwait(false);
         }
         catch { process.Dispose(); throw; }
     }

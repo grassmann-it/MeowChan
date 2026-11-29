@@ -378,6 +378,60 @@ public sealed class MarketplaceTests
     }
 
     [Fact]
+    public async Task UnpinnedMarketplaceArtifactIsCheckedBeforeDescribeTestsProductionAndProfileChoice()
+    {
+        using TempDirectory profile = new();
+        ConfigureProfile(profile.Path);
+        using FakeHttp http = new();
+        await using PluginCompilationService compiler = CreateCompiler(profile.Path);
+        await PublishTaggerInCatalogAsync(http, compiler, profile.Path, "1.0.0");
+        string receiptPath;
+        await using (DesktopSessionHost first = new(profile.Path))
+        {
+            await first.StartAsync();
+            MarketplaceSession marketplace = CreateMarketplace(first, http);
+            Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(marketplace, MarketplaceAvailability.Install));
+            MarketplaceApprovedPlugin package = Assert.Single(await marketplace.ReadStartupPluginsAsync(CancellationToken.None));
+            receiptPath = Path.Combine(Path.GetDirectoryName(package.ManifestPath)!, ".receipt.json");
+        }
+
+        await using DesktopSessionHost host = new(profile.Path);
+        await host.StartAsync();
+        Assert.Null(host.StartupError);
+        PluginSession plugins = host.Plugins!;
+        IPluginProfileStore store = plugins.ProfileStore;
+        PluginProfileSnapshot snapshot = await store.ReadAsync();
+        PluginActivationSnapshot state = Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId);
+        PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(state.Active);
+        PluginCandidateSnapshot candidate = Assert.Single(state.Candidates);
+        Assert.Null(state.Pinned);
+        await SetOtherRidAsync(receiptPath);
+
+        using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-rid-start-paths", "", "");
+        foreach (Func<Task> start in new Func<Task>[]
+        {
+            () => plugins.DescribeTestAsync(candidate.Artifact!),
+            () => plugins.StartTestWorkerAsync(candidate.Artifact!, active.Configuration),
+            () => plugins.GetWorkerAsync(TaggerId, CancellationToken.None)
+        })
+        {
+            PluginWorkerException error = await Assert.ThrowsAsync<PluginWorkerException>(start);
+            Assert.Contains("different runtime identifier", error.Message, StringComparison.Ordinal);
+        }
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SelectCandidateAsync(TaggerId, candidate.CandidateId, snapshot.Revision));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => store.SaveConfigurationAsync(TaggerId, candidate.CandidateId,
+            active.Configuration, snapshot.Revision));
+        Assert.DoesNotContain(trace.Snapshot().Events, item => item.Phase == "plugin.worker.spawn" && item.Asset == active.ExecutionRevision);
+    }
+
+    private static async Task SetOtherRidAsync(string receiptPath)
+    {
+        JsonObject receipt = JsonNode.Parse(await File.ReadAllTextAsync(receiptPath))!.AsObject();
+        receipt["runtimeIdentifier"] = RuntimeInformation.RuntimeIdentifier == "win-x64" ? "linux-x64" : "win-x64";
+        await File.WriteAllTextAsync(receiptPath, receipt.ToJsonString());
+    }
+
+    [Fact]
     public async Task PinnedMarketplaceReleaseWithIntactCacheCannotStartOnAnotherRid()
     {
         using TempDirectory profile = new();
@@ -408,9 +462,7 @@ public sealed class MarketplaceTests
             await ArtifactVerifier.VerifyAsync(pinned.Artifact, CancellationToken.None);
         }
 
-        JsonObject receipt = JsonNode.Parse(await File.ReadAllTextAsync(receiptPath))!.AsObject();
-        receipt["runtimeIdentifier"] = RuntimeInformation.RuntimeIdentifier == "win-x64" ? "linux-x64" : "win-x64";
-        await File.WriteAllTextAsync(receiptPath, receipt.ToJsonString());
+        await SetOtherRidAsync(receiptPath);
         using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-rid", "", "");
         await using (DesktopSessionHost host = new(profile.Path))
         {

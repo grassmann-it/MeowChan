@@ -66,9 +66,6 @@ public partial class PluginsPage
         bool focusSaveError = false, revealBuildSelection = false;
         try
         {
-            if (entry.PinnedRelease is { } pinned && _services.Marketplace is { } marketplace &&
-                await marketplace.CheckReleaseAsync(pinned, entry.Candidate, token) is { } problem)
-                throw new PluginWorkerException("source_unavailable", problem);
             await using (IPluginWorkerClient worker = await _services.StartTestWorkerAsync(artifact, configuration, token))
             {
                 errors = await ValidateInWorkerAsync(worker, configuration, token);

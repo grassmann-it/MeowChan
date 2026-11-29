@@ -57,7 +57,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     /// pinned release that was moved to its rebuilt build of the same version (#130).</summary>
     public Serilog.ILogger? Logger { get; init; }
 
-    internal Func<PluginReleaseSnapshot, PluginCandidateSnapshot?, CancellationToken, Task<string?>>? CheckReleaseAsync { get; init; }
+    internal Func<PluginArtifact, string?, string?, CancellationToken, Task<string?>>? CheckArtifactAsync { get; init; }
 
     public string StorePath => path;
     /// <summary>Immutable original v1 envelope, not an automatic recovery source. Restore only
@@ -381,10 +381,11 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         }
                     }
                 }
-                if (release is not null && CheckReleaseAsync is { } checkRelease)
+                if (release is not null && CheckArtifactAsync is { } checkArtifact)
                 {
                     PluginCandidateSnapshot? candidate = inventory.FirstOrDefault(item => item.CandidateId == release.CandidateId);
-                    if (await checkRelease(release, candidate, cancellationToken).ConfigureAwait(false) is { } problem)
+                    if (await checkArtifact(release.Artifact, release.Description.PluginId, candidate?.CandidatePath,
+                        cancellationToken).ConfigureAwait(false) is { } problem)
                     {
                         next = next with { Problem = problem };
                         release = null;
@@ -585,12 +586,13 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         }, cancellationToken);
 
     public Task<PluginProfileSnapshot> SelectCandidateAsync(string pluginId, string candidateId, long expectedRevision,
-        CancellationToken cancellationToken = default) => MutateDocumentAsync(expectedRevision, document =>
+        CancellationToken cancellationToken = default) => MutateDocumentAsync(expectedRevision, async document =>
     {
         PluginProfileSnapshot state = document.Profile;
         PluginActivationSnapshot plugin = Find(state, pluginId);
         PluginCandidateSnapshot candidate = AvailableCandidate(plugin, candidateId);
         RequireOrdinaryCandidateSelection(document, plugin, candidate);
+        await RequireAllowedArtifactAsync(candidate.Artifact!, pluginId, candidate.CandidatePath, cancellationToken).ConfigureAwait(false);
         PluginReleaseSnapshot? sameCodeAlias = BundledCandidateMigration.IdenticalEstablishedLocalAlias(document, plugin, candidate, IsProfileLocal(candidate));
         PluginReleaseSnapshot? savedDraft = MatchingBuildDraft(plugin.InstalledBuildDraft, candidate);
         ConfigurationMigrationResult migration = PluginSettingsMigration.Migrate(savedDraft ?? MatchingBasis(plugin, candidateId) ?? sameCodeAlias, candidate.Description!);
@@ -603,14 +605,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             AutomaticSdkTransition = null,
             Problem = migration.Configuration is null ? "Selected candidate needs settings correction: " + string.Join("; ", migration.Issues.Select(issue => issue.Message)) : null })
             with { SelectedSourceOwners = selectedSources };
-        return Task.FromResult(document with { Profile = next, Bindings = document.Bindings.Where(b => b.PluginId != pluginId).ToArray() });
+        return document with { Profile = next, Bindings = document.Bindings.Where(b => b.PluginId != pluginId).ToArray() };
     }, cancellationToken);
 
     public Task<PluginProfileSnapshot> SaveConfigurationAsync(string pluginId, string candidateId, PluginConfiguration configuration,
         long expectedRevision, CancellationToken cancellationToken = default)
     {
         configuration = Clone(configuration);
-        return MutateDocumentAsync(expectedRevision, document =>
+        return MutateDocumentAsync(expectedRevision, async document =>
         {
             PluginProfileSnapshot state = document.Profile;
             PluginActivationSnapshot plugin = Find(state, pluginId);
@@ -618,12 +620,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             PluginCandidateSnapshot? candidate = pinned is null ? AvailableCandidate(plugin, candidateId) : null;
             if (candidate is not null) RequireOrdinaryCandidateSelection(document, plugin, candidate);
             PluginDescription description = pinned?.Description ?? candidate!.Description!;
+            PluginArtifact artifact = pinned?.Artifact ?? candidate!.Artifact!;
+            string? path = candidate?.CandidatePath ?? plugin.Candidates.FirstOrDefault(item => item.CandidateId == candidateId)?.CandidatePath;
+            await RequireAllowedArtifactAsync(artifact, pluginId, path, cancellationToken).ConfigureAwait(false);
             ThrowValidation(SdkValidation.ValidateConfiguration(description, configuration));
             Dictionary<string, SettingsSnapshot> sources = description.Sources.ToDictionary(source => source.SourceId,
                 source => PluginSettingsMigration.WithDefaults(source.Settings, configuration.SourceSettings[source.SourceId]), StringComparer.Ordinal);
             PluginConfiguration saved = new(Guid.NewGuid().ToString("N"),
                 PluginSettingsMigration.WithDefaults(description.Settings, configuration.PluginSettings), sources);
-            PluginReleaseSnapshot pending = new(candidateId, pinned?.Artifact ?? candidate!.Artifact!, description, saved);
+            PluginReleaseSnapshot pending = new(candidateId, artifact, description, saved);
             if (candidate is not null && !HasExplicitBuildSelection(plugin, candidate))
             {
                 PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin);
@@ -632,32 +637,41 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 if (InstalledBuildChanged(candidate, retained, buildChanged))
                 {
                     bool samePending = MatchingBuildDraft(plugin.Pending, candidate) is not null;
-                    return Task.FromResult(document with { Profile = Replace(state, plugin with
+                    return document with { Profile = Replace(state, plugin with
                     {
                         InstalledBuildDraft = pending,
                         Pending = samePending ? null : plugin.Pending
-                    }) });
+                    }) };
                 }
             }
             bool bound = document.Bindings.Any(b => b.PluginId == pluginId && b.SelectedCandidateId == plugin.SelectedCandidateId &&
                 b.TargetCandidateId == candidateId && b.TargetExecutionRevision == pending.ExecutionRevision);
-            return Task.FromResult(document with { Profile = Replace(state, plugin with
+            return document with { Profile = Replace(state, plugin with
                 { SelectedCandidateId = bound ? plugin.SelectedCandidateId : candidateId, Pending = pending,
-                    AutomaticSdkTransition = null, Problem = null }) });
+                    AutomaticSdkTransition = null, Problem = null }) };
         }, cancellationToken);
     }
 
     public Task<PluginProfileSnapshot> SelectRollbackAsync(string pluginId, long expectedRevision,
-        CancellationToken cancellationToken = default) => MutateAsync(expectedRevision, state =>
+        CancellationToken cancellationToken = default) => MutateDocumentAsync(expectedRevision, async document =>
     {
+        PluginProfileSnapshot state = document.Profile;
         PluginActivationSnapshot plugin = Find(state, pluginId);
         PluginReleaseSnapshot release = plugin.LastGood ?? throw new InvalidOperationException("No retained good release is available for rollback.");
+        string? path = plugin.Candidates.FirstOrDefault(candidate => candidate.CandidateId == release.CandidateId)?.CandidatePath;
+        await RequireAllowedArtifactAsync(release.Artifact, pluginId, path, cancellationToken).ConfigureAwait(false);
         Dictionary<string, string> selectedSources = new(state.SelectedSourceOwners, StringComparer.Ordinal);
         foreach (SourceDescription source in release.Description.Sources) selectedSources[source.SourceId] = pluginId;
-        return Replace(state, plugin with { SelectedCandidateId = release.CandidateId, Pending = release, Pinned = release,
+        return document with { Profile = Replace(state, plugin with { SelectedCandidateId = release.CandidateId, Pending = release, Pinned = release,
             ExplicitlySelectedBuild = null, AutomaticSdkTransition = null, Problem = null })
-            with { SelectedSourceOwners = selectedSources };
+            with { SelectedSourceOwners = selectedSources } };
     }, cancellationToken);
+
+    private async Task RequireAllowedArtifactAsync(PluginArtifact artifact, string pluginId, string? path, CancellationToken token)
+    {
+        if (CheckArtifactAsync is { } checkArtifact && await checkArtifact(artifact, pluginId, path, token).ConfigureAwait(false) is { } problem)
+            throw new InvalidOperationException(problem);
+    }
 
     public async Task<PluginProfileSnapshot> SetEnabledAsync(string pluginId, bool enabled, long expectedRevision,
         CancellationToken cancellationToken = default)

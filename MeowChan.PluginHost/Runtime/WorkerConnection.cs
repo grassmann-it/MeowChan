@@ -66,7 +66,8 @@ internal sealed class WorkerConnection : IAsyncDisposable
     public static async Task<WorkerConnection> StartAsync(PluginWorkerLaunch launch, PluginArtifact artifact,
         PluginConfiguration configuration, IPluginHostServices services, PluginWorkerOptions options,
         IDisposable processLease, CancellationToken token, bool describeOnly = false, Func<long>? temporaryBytes = null,
-        FilterTemporaryBudget? sharedBudget = null, long workspaceQuota = 0, Action? onProcessStartAttempt = null)
+        FilterTemporaryBudget? sharedBudget = null, long workspaceQuota = 0, Action? onProcessStartAttempt = null,
+        Func<PluginArtifact, CancellationToken, Task<PluginArtifact>>? prepareArtifact = null)
     {
         Process? process = null;
         WorkerConnection? connection = null;
@@ -75,6 +76,7 @@ internal sealed class WorkerConnection : IAsyncDisposable
         workspaceQuota = workspaceQuota > 0 ? workspaceQuota : options.MaximumTemporaryBytes;
         try
         {
+            if (prepareArtifact is not null) artifact = await prepareArtifact(artifact, token).ConfigureAwait(false);
             // Opt-in startup evidence (inert without an active diagnostic run): verify, spawn, hello, describe.
             PerformanceDiagnostics.Measurement span = PerformanceDiagnostics.Measure("plugin.worker.verify", asset: artifact.ExecutionRevision);
             Dictionary<string, string> resources = await ArtifactVerifier.VerifyAsync(artifact, token).ConfigureAwait(false);

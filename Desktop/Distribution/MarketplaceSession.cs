@@ -174,7 +174,7 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
             artifact.CompilerFingerprint != bundle.CompilerFingerprint || !artifact.Resources.ToHashSet().SetEquals(bundle.Resources))
             throw new InvalidDataException("The imported plugin does not match the approved bundle.");
         token.ThrowIfCancellationRequested();
-        PluginDescription description = await describe(artifact with { VerifyAssemblyOnLoad = true }, token).ConfigureAwait(false);
+        PluginDescription description = await describe(artifact with { VerifyAssemblyOnLoad = true, StagedMarketplaceRuntime = _rid }, token).ConfigureAwait(false);
         if (description.PluginId != entry.Id || description.PluginVersion != entry.Version.ToString() ||
             SdkValidation.ValidateDescription(description).Count != 0)
             throw new InvalidDataException("The plugin declaration does not match the marketplace entry.");
@@ -246,18 +246,35 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
 
     private bool IsCurrentRuntime(MarketplaceApprovedPlugin package) => package.Receipt.RuntimeIdentifier == _rid;
 
-    internal async Task<string?> CheckReleaseAsync(PluginReleaseSnapshot release, PluginCandidateSnapshot? candidate, CancellationToken token)
+    private const string MissingReceipt = "Marketplace plugin has no matching installation receipt.";
+    private const string DifferentRuntime = "Marketplace plugin was installed for a different runtime identifier.";
+
+    internal async Task<string?> CheckArtifactAsync(PluginArtifact artifact, string? pluginId, string? candidatePath,
+        CancellationToken token)
     {
-        // Rollback can retain a cached executable even when its package was excluded from startup inventory.
-        if (candidate?.CandidatePath is not { } path || !_store.OwnsPluginPath(path)) return null;
+        if (artifact.StagedMarketplaceRuntime is { } staged) return staged == _rid ? null : DifferentRuntime;
         try
         {
-            if (await _store.ReadPluginAsync(path, token).ConfigureAwait(false) is { } package &&
-                package.Receipt.Id == release.Description.PluginId && package.Receipt.ExecutionRevision == release.ExecutionRevision)
-                return IsCurrentRuntime(package) ? null : "Marketplace plugin was installed for a different runtime identifier.";
+            if (candidatePath is not null && _store.OwnsPluginPath(candidatePath))
+            {
+                MarketplaceApprovedPlugin? package = await _store.ReadPluginAsync(candidatePath, token).ConfigureAwait(false);
+                return package is not null && package.Receipt.Id == pluginId && package.Receipt.ExecutionRevision == artifact.ExecutionRevision
+                    ? IsCurrentRuntime(package) ? null : DifferentRuntime : MissingReceipt;
+            }
+
+            MarketplaceApprovedPlugin[] matching = (await _store.ReadPluginsAsync(token).ConfigureAwait(false))
+                .Where(package => package.Receipt.ExecutionRevision == artifact.ExecutionRevision
+                    && (pluginId is null || package.Receipt.Id == pluginId)).ToArray();
+            return matching.Length == 0 || matching.Any(IsCurrentRuntime) ? null : DifferentRuntime;
         }
-        catch (Exception error) when (MarketplaceStore.IsDataError(error)) { }
-        return "Marketplace plugin has no matching installation receipt.";
+        catch (Exception error) when (MarketplaceStore.IsDataError(error)) { return MissingReceipt; }
+    }
+
+    internal async Task<PluginArtifact> PrepareArtifactForStartAsync(PluginArtifact artifact, CancellationToken token)
+    {
+        if (await CheckArtifactAsync(artifact, null, null, token).ConfigureAwait(false) is { } problem)
+            throw new PluginWorkerException("source_unavailable", problem);
+        return artifact;
     }
 
     internal static async Task<PluginBuildResult> ImportApprovedAsync(MarketplaceApprovedPlugin package,
