@@ -33,6 +33,11 @@ internal static partial class RegularProfileFile
         };
     }
 
+    internal static (long Device, long Inode)? GetUnixLinkIdentity(string path) =>
+        !OperatingSystem.IsWindows() && UnixLStat(path, out FileStatus status) == 0
+            && (status.Mode & UnixSpecialFileMask) == 0xA000 && status.Ino != 0
+            ? (status.Dev, status.Ino) : null;
+
     private static IEnumerable<string> EnumerateUnixEntryPaths(string directory)
     {
         IntPtr handle = UnixOpenDirectory(directory);

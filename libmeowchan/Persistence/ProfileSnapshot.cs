@@ -100,7 +100,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     ProfileManifest Profile, string[] Directories, ProfileSnapshotFile[] Files, ProfileExternalMedia? ExternalMedia = null,
     string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null, int MediaRelocationVersion = 0,
     Dictionary<string, string>? SettingsDownloadRoots = null, Dictionary<string, JsonNode?>? SettingsDownloadValues = null,
-    string[]? ExcludedMediaLinks = null)
+    string[]? ExcludedMediaLinks = null, Dictionary<string, string>? ExcludedMediaReferences = null)
 {
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
@@ -134,7 +134,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     internal static ProfileSnapshot CaptureUpgrade(ProfileLease source, string destination, ProfileManifest profile,
         string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation,
-        Dictionary<string, string>? resolvedDownloadRoots = null)
+        Dictionary<string, string>? resolvedDownloadRoots = null, Func<string, string>? mediaReferenceLookup = null)
     {
         return source.RunExclusive(() =>
         {
@@ -142,8 +142,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             string root = source.ProfileDirectory;
             // Like 1.1.3 and the base: an upgrade keeps every regular profile file, including a stray backup-request name.
             var profileTree = Inventory(root, operation);
-            var (selections, settingsDownloadRoots, settingsDownloadValues) =
-                ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token, resolvedDownloadRoots);
+            var (selections, settingsDownloadRoots, settingsDownloadValues, references) =
+                ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, resolvedDownloadRoots, operation.Token);
             foreach (var selection in selections)
                 if (selection.PhysicalRoot is { } physical && OverlapsDirectory(physical, destination))
                     throw new InvalidDataException($"The linked download folder '{selection.Root}' resolves to '{physical}', which overlaps the snapshot directory.");
@@ -172,12 +172,48 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 excluded.UnionWith(tree.Links);
             }
             VerifyInventory(root, profileTree.Directories, copied, operation);
+            var excludedReferences = excluded.Count == 0 ? null : CaptureExcludedMediaReferences(references, excluded,
+                selections, mediaReferenceLookup, operation.Token);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, profileTree.Directories,
                 copied, LegacyDownloads: legacyDownloads, ManagedMedia: media, MediaRelocationVersion: 1,
                 SettingsDownloadRoots: settingsDownloadRoots, SettingsDownloadValues: settingsDownloadValues,
-                ExcludedMediaLinks: excluded.Count == 0 ? null : excluded.Order(StringComparer.Ordinal).ToArray());
+                ExcludedMediaLinks: excluded.Count == 0 ? null : excluded.Order(StringComparer.Ordinal).ToArray(),
+                ExcludedMediaReferences: excludedReferences);
         });
+    }
+
+    private static Dictionary<string, string> CaptureExcludedMediaReferences(IEnumerable<string> references, HashSet<string> excluded,
+        ProfileMediaSelection[] selections, Func<string, string>? lookup, CancellationToken token)
+    {
+        var followedRoots = selections.Where(selection => selection.PhysicalRoot is not null)
+            .ToDictionary(selection => selection.Root, selection => selection.PhysicalRoot!, PathComparer);
+        var linkIdentities = new Dictionary<(long Device, long Inode), string>();
+        foreach (string link in excluded)
+        {
+            token.ThrowIfCancellationRequested();
+            if (RegularProfileFile.GetUnixLinkIdentity(link) is { } identity) linkIdentities.TryAdd(identity, link);
+        }
+
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string reference in references)
+        {
+            token.ThrowIfCancellationRequested();
+            string? physicalRoot = null;
+            string? logicalRoot = reference;
+            for (; logicalRoot is not null; logicalRoot = Path.GetDirectoryName(logicalRoot))
+                if (followedRoots.TryGetValue(logicalRoot, out physicalRoot)) break;
+            string candidate = physicalRoot is null ? reference
+                : Path.GetFullPath(Path.GetRelativePath(logicalRoot!, reference), physicalRoot);
+            if (FindLinkedEntry(candidate, lookup) is not { } link) continue;
+            // On a case-insensitive Unix volume, the indexed spelling can differ from the directory scan.
+            // Match the link entry itself. Looking up anything below it could access an offline target.
+            if (RegularProfileFile.GetUnixLinkIdentity(lookup?.Invoke(link) ?? link) is { } id
+                && linkIdentities.TryGetValue(id, out string? known))
+                result.TryAdd(reference, known);
+            else if (excluded.TryGetValue(link, out known)) result.TryAdd(reference, known);
+        }
+        return result;
     }
 
     private static (string[] Directories, List<InventoryFile> Files, HashSet<string> Links) InventoryMedia(
@@ -309,7 +345,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 || snapshot.LegacyDownloads is null || !Path.IsPathFullyQualified(snapshot.LegacyDownloads)
                 || snapshot.SettingsDownloadRoots?.Values.Any(root => string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root)) == true
                 || snapshot.ManagedMedia is null || snapshot.ManagedMedia.Any(media => !ValidMedia(media) || media.Directories is null)
-                || snapshot.ExcludedMediaLinks?.Any(path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) == true))
+                || snapshot.ExcludedMediaLinks?.Any(path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) == true
+                || snapshot.ExcludedMediaReferences?.Any(entry => !Path.IsPathFullyQualified(entry.Key)
+                    || string.IsNullOrWhiteSpace(entry.Value) || !Path.IsPathFullyQualified(entry.Value)) == true))
             throw new InvalidDataException("The profile snapshot index is invalid.");
         return snapshot;
     }
@@ -459,6 +497,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     internal HashSet<string> VerifyMediaExclusions()
     {
         var excluded = new HashSet<string>(ExcludedMediaLinks ?? [], PathComparer);
+        if (ExcludedMediaReferences?.Values.Any(path => !excluded.Contains(path)) == true)
+            throw new InvalidDataException("A media path refers to a link outside the excluded inventory.");
         if (excluded.Count == 0) return excluded;
         foreach (ProfileExternalMedia media in ManagedMedia!)
         {
@@ -538,7 +578,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     // Inspect parents first, so looking up a descendant never requires resolving a known link.
-    private static string? FindLinkedEntry(string path)
+    private static string? FindLinkedEntry(string path, Func<string, string>? lookup = null)
     {
         var entries = new Stack<string>();
         for (string? entry = path; entry is not null; entry = Path.GetDirectoryName(entry))
@@ -547,7 +587,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             try
             {
-                if ((RegularProfileFile.GetEntryAttributes(entry) & FileAttributes.ReparsePoint) != 0) return entry;
+                if ((RegularProfileFile.GetEntryAttributes(lookup?.Invoke(entry) ?? entry) & FileAttributes.ReparsePoint) != 0)
+                    return entry;
             }
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }

@@ -36,8 +36,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     }
 
     internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots,
-        Dictionary<string, JsonNode?> SettingsDownloadValues) ManagedRoots(
-        string source, string legacyDownloads, CancellationToken token, Dictionary<string, string>? resolvedDownloadRoots)
+        Dictionary<string, JsonNode?> SettingsDownloadValues, IEnumerable<string> References) ManagedRoots(
+        string source, string legacyDownloads, Dictionary<string, string>? resolvedDownloadRoots, CancellationToken token)
     {
         HashSet<string> directories = new(PathComparer) { source };
         HashSet<string> files = new(PathComparer);
@@ -92,7 +92,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         var roots = selections.Select(selection => selection.Root).ToHashSet(PathComparer);
         if (HasParentIn(roots, source) || roots.Any(root => Path.GetDirectoryName(root) is null))
             throw new InvalidDataException("A managed media root contains the source profile or is a filesystem root.");
-        return (selections, settingsDownloadRoots, settingsDownloadValues);
+        return (selections, settingsDownloadRoots, settingsDownloadValues, directories.Concat(files));
     }
 
     internal static void Apply(ProfileSnapshot snapshot, string snapshotDirectory, string staged, string target, ProfileCopyOperation operation,
@@ -153,7 +153,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                     requestedFile: name == "private-tags.json" ? ReadString(row["RequestedFile"]) : null);
                 // A skipped original remains absent at its relocated path. Never rebind to the legacy link target.
                 if (name == "booru-catalog.json" && ReadString(row["localAssetId"]) is not null
-                    && !IncludesPath(excludedLinks, ProfileLease.NormalizeDirectory(path)))
+                    && !IsExcludedOriginal(path))
                 {
                     string? relative = RelativeTo(target, mapped);
                     if (relative is null || !File.Exists(ProfileSnapshot.Child(staged, relative)))
@@ -165,6 +165,12 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         }, readUtf8Bom: !legacyCapture);
         relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
         foreach (string name in WorkDatabases) relocation.RewriteWork(Path.Combine(staged, name));
+
+        bool IsExcludedOriginal(string path)
+        {
+            string full = ProfileLease.NormalizeDirectory(path);
+            return snapshot.ExcludedMediaReferences?.ContainsKey(full) ?? IncludesPath(excludedLinks, full);
+        }
     }
 
     internal static string[] CurrentRoots(string directory, string? downloads, string[] previous)
