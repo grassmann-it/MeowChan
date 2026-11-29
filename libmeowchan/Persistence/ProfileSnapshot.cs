@@ -201,7 +201,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             if (RegularProfileFile.GetUnixLinkIdentity(link) is { } identity) linkIdentities.TryAdd(identity, link);
         }
 
-        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var result = new Dictionary<string, string>(PathComparer);
         foreach (string reference in references)
         {
             token.ThrowIfCancellationRequested();

@@ -371,6 +371,32 @@ public sealed class ProfileUpgradeLinkTests
         AssertLinkedRootIsCopied((parent, target) => CreateJunction(Path.Combine(parent, "root-link"), target));
     }
 
+    [WindowsJunctionFact]
+    public void MainAndBackupCatalogExcludeCaseVariantsOfTheSameJunctionOnRestore()
+    {
+        using TempDirectory root = new();
+        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "original.png"), "excluded original");
+        CreateJunction(Path.Combine(downloads, "FK"), outside);
+        string source = WriteLegacyProfile(root.Path, downloads);
+        WriteBooruPath(source, Path.Combine(downloads, "FK", "original.png"));
+        WriteBooruPath(source, Path.Combine(downloads, "fk", "original.png"), backup: true);
+
+        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+        string restored = Path.Combine(root.Path, "restored");
+        Directory.Move(outside, Path.Combine(root.Path, "detached"));
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        foreach (string profile in new[] { working.ProfileDirectory, restored })
+        {
+            string owned = ReadDownloadPath(profile);
+            Assert.Equal(Path.Combine(owned, "FK", "original.png"), ReadBooruPath(profile));
+            Assert.Equal(Path.Combine(owned, "fk", "original.png"), ReadBooruPath(profile, backup: true));
+            Assert.False(Path.Exists(Path.Combine(owned, "FK")));
+        }
+    }
+
     private static string CreateJunction(string link, string target)
     {
         using Process process = Process.Start(new ProcessStartInfo("cmd.exe")
@@ -487,14 +513,14 @@ public sealed class ProfileUpgradeLinkTests
     private static string ReadDownloadPath(string profile) =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(profile, "settings.json")))!["DownloadPath"]!.GetValue<string>();
 
-    private static void WriteBooruPath(string profile, string path) =>
-        File.WriteAllText(Path.Combine(profile, "booru-catalog.json"), JsonSerializer.Serialize(new
+    private static void WriteBooruPath(string profile, string path, bool backup = false) =>
+        File.WriteAllText(Path.Combine(profile, backup ? "booru-catalog.json.bak" : "booru-catalog.json"), JsonSerializer.Serialize(new
         {
             version = 1, posts = new[] { new { localAssetId = "asset", localPath = path } }
         }));
 
-    private static string ReadBooruPath(string profile) =>
-        JsonNode.Parse(File.ReadAllText(Path.Combine(profile, "booru-catalog.json")))!["posts"]![0]!["localPath"]!.GetValue<string>();
+    private static string ReadBooruPath(string profile, bool backup = false) =>
+        JsonNode.Parse(File.ReadAllText(Path.Combine(profile, backup ? "booru-catalog.json.bak" : "booru-catalog.json")))!["posts"]![0]!["localPath"]!.GetValue<string>();
 
     private sealed class LogCapture : ILogEventSink
     {

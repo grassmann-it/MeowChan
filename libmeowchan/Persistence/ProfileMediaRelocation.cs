@@ -152,6 +152,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         bool restoring = false)
     {
         var excludedLinks = snapshot.VerifyMediaExclusions();
+        HashSet<string>? excludedReferences = snapshot.ExcludedMediaReferences?.Keys.ToHashSet(PathComparer);
         Dictionary<string, string> paths = new(PathComparer) { [snapshot.SourceDirectory] = target };
         Dictionary<string, string> exactFiles = new(PathComparer);
         string container = "upgrade-downloads";
@@ -226,7 +227,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         bool IsExcludedOriginal(string path)
         {
             string full = ProfileLease.NormalizeDirectory(path);
-            return snapshot.ExcludedMediaReferences?.ContainsKey(full) ?? IncludesPath(excludedLinks, full);
+            return excludedReferences?.Contains(full) ?? IncludesPath(excludedLinks, full);
         }
     }
 
