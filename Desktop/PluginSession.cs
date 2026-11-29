@@ -441,7 +441,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
                         async (artifact, ct) =>
                         {
                             PluginDescription description = await DescribeStartupAsync(previous, candidate.CandidateId,
-                                artifact with { VerifyAssemblyOnLoad = true }, approved.Receipt, ct).ConfigureAwait(false);
+                                artifact, approved.Receipt, ct).ConfigureAwait(false);
                             return approved.Receipt.Matches(description) ? description
                                 : throw new InvalidDataException("The approved marketplace declaration changed.");
                         }, _logger, token).ConfigureAwait(false);

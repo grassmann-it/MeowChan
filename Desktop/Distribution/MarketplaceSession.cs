@@ -187,7 +187,8 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
         string published = _store.PublishPlugin(stage, MarketplaceReceipt.Create(entry, manifest.Sha256) with
         {
             ManifestName = manifest.Path, RuntimeIdentifier = _rid,
-            ExecutionRevision = artifact.ExecutionRevision, DescriptionSha256 = BundledCandidateMigration.DescriptionHash(description)
+            ExecutionRevision = artifact.ExecutionRevision, DescriptionSha256 = BundledCandidateMigration.DescriptionHash(description),
+            AssemblySha256 = bundle.AssemblySha256
         }, token);
         try
         {
@@ -253,52 +254,84 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
     internal async Task<string?> CheckArtifactAsync(PluginArtifact artifact, string? pluginId, string? candidatePath,
         CancellationToken token)
     {
-        if (artifact.StagedMarketplaceRuntime is { } staged) return staged == _rid ? null : DifferentRuntime;
         try
         {
+            _ = await VerifyLaunchReceiptAsync(artifact, pluginId, candidatePath, token).ConfigureAwait(false);
+            return null;
+        }
+        catch (PluginWorkerException error) { return error.Message; }
+    }
+
+    private async Task<bool> VerifyLaunchReceiptAsync(PluginArtifact artifact, string? pluginId, string? candidatePath,
+        CancellationToken token)
+    {
+        if (artifact.StagedMarketplaceRuntime is { } staged)
+        {
+            if (staged != _rid) throw new PluginWorkerException("source_unavailable", DifferentRuntime);
+            return true; // InstallPluginAsync checked the staged bundle and its assembly hash before Describe.
+        }
+
+        try
+        {
+            MarketplaceApprovedPlugin? package;
             if (artifact.MarketplacePackageId is { } packageId)
             {
-                MarketplaceApprovedPlugin? package = await _store.ReadPluginByIdAsync(packageId, token).ConfigureAwait(false);
-                return CheckPackage(package, artifact, pluginId);
+                package = await _store.ReadPluginByIdAsync(packageId, token).ConfigureAwait(false);
+                if (package is null) throw new PluginWorkerException("source_unavailable", MissingReceipt);
+            }
+            else
+            {
+                // Older profiles have the original receipt without an ID on the artifact.
+                MarketplaceApprovedPlugin[] matching = (await _store.ReadPluginsAsync(token).ConfigureAwait(false))
+                    .Where(item => MatchesArtifact(item, artifact, pluginId)).ToArray();
+                package = Array.Find(matching, IsCurrentRuntime) ?? matching.FirstOrDefault();
+                if (package is null && candidatePath is not null)
+                    package = await MarketplaceStore.ReadReceiptForCandidateAsync(candidatePath, token).ConfigureAwait(false);
+                if (package is null) return false;
             }
 
-            // Profiles saved before the package ID was recorded still have the original receipt.
-            // Look it up by build identity for worker requests and by the candidate's adjacent receipt
-            // when a saved path points outside this profile.
-            if (candidatePath is not null &&
-                await MarketplaceStore.ReadReceiptForCandidateAsync(candidatePath, token).ConfigureAwait(false) is { } adjacent)
-                return CheckPackage(adjacent, artifact, pluginId);
+            if (!MatchesArtifact(package, artifact, pluginId))
+                throw new PluginWorkerException("source_unavailable", MissingReceipt);
+            if (!IsCurrentRuntime(package))
+                throw new PluginWorkerException("source_unavailable", DifferentRuntime);
 
-            MarketplaceApprovedPlugin[] matching = (await _store.ReadPluginsAsync(token).ConfigureAwait(false))
-                .Where(package => MatchesArtifact(package, artifact, pluginId)).ToArray();
-            return matching.Length == 0 || matching.Any(IsCurrentRuntime) ? null : DifferentRuntime;
+            string expected = package.Receipt.AssemblySha256
+                ?? (await ReadApprovedBundleAsync(package, token).ConfigureAwait(false)).AssemblySha256;
+            if (!string.Equals(artifact.AssemblySha256, expected, StringComparison.OrdinalIgnoreCase))
+                throw new PluginWorkerException("source_unavailable", "Marketplace plugin does not match its approved assembly SHA-256.");
+            return true;
         }
-        catch (Exception error) when (MarketplaceStore.IsDataError(error)) { return MissingReceipt; }
+        catch (Exception error) when (MarketplaceStore.IsDataError(error))
+        {
+            throw new PluginWorkerException("source_unavailable", MissingReceipt, error);
+        }
     }
 
     private static bool MatchesArtifact(MarketplaceApprovedPlugin package, PluginArtifact artifact, string? pluginId) =>
         package.Receipt.ExecutionRevision == artifact.ExecutionRevision && (pluginId is null || package.Receipt.Id == pluginId);
 
-    private string? CheckPackage(MarketplaceApprovedPlugin? package, PluginArtifact artifact, string? pluginId) =>
-        package is null || !MatchesArtifact(package, artifact, pluginId) ? MissingReceipt
-        : IsCurrentRuntime(package) ? null : DifferentRuntime;
+    internal async Task<PluginArtifact> PrepareArtifactForStartAsync(PluginArtifact artifact, CancellationToken token) =>
+        await VerifyLaunchReceiptAsync(artifact, null, null, token).ConfigureAwait(false)
+            ? artifact with { VerifyAssemblyOnLoad = true } : artifact;
 
-    internal async Task<PluginArtifact> PrepareArtifactForStartAsync(PluginArtifact artifact, CancellationToken token)
+    private static async Task<PluginBundleManifest> ReadApprovedBundleAsync(MarketplaceApprovedPlugin package, CancellationToken token)
     {
-        if (await CheckArtifactAsync(artifact, null, null, token).ConfigureAwait(false) is { } problem)
-            throw new PluginWorkerException("source_unavailable", problem);
-        return artifact;
+        byte[] manifest = await CompilerWire.ReadBoundedAsync(package.ManifestPath, ManifestLimit, token).ConfigureAwait(false);
+        if (MarketplaceStore.Hash(manifest) != package.Receipt.ManifestSha256)
+            throw new InvalidDataException("The approved marketplace manifest changed.");
+        return JsonSerializer.Deserialize<PluginBundleManifest>(manifest, BundleJsonOptions)
+            ?? throw new InvalidDataException("Missing marketplace bundle manifest.");
     }
 
     internal static async Task<PluginBuildResult> ImportApprovedAsync(MarketplaceApprovedPlugin package,
         IPluginBundleImportBatch imports, CancellationToken token)
     {
-        byte[] manifest = await CompilerWire.ReadBoundedAsync(package.ManifestPath, ManifestLimit, token).ConfigureAwait(false);
-        if (MarketplaceStore.Hash(manifest) != package.Receipt.ManifestSha256)
-            throw new InvalidDataException("The approved marketplace manifest changed.");
+        PluginBundleManifest bundle = await ReadApprovedBundleAsync(package, token).ConfigureAwait(false);
         PluginBuildResult result = await imports.ImportBundleAsync(package.ManifestPath, token).ConfigureAwait(false);
         if (!result.Succeeded) return result;
-        if (result.Artifact is not { } artifact || artifact.ExecutionRevision != package.Receipt.ExecutionRevision)
+        if (result.Artifact is not { } artifact || artifact.ExecutionRevision != package.Receipt.ExecutionRevision ||
+            artifact.AssemblySha256 != bundle.AssemblySha256 ||
+            package.Receipt.AssemblySha256 is { } approvedHash && approvedHash != artifact.AssemblySha256)
             throw new InvalidDataException("The approved marketplace executable changed.");
         return result with { Artifact = artifact with { MarketplacePackageId = package.PackageId } };
     }

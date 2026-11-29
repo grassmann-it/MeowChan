@@ -229,6 +229,16 @@ public sealed class MarketplaceTests
         Assert.Equal(MarketplaceAvailability.Installed, Assert.Single((await session.ReadCatalogAsync(CancellationToken.None)).Items).Availability);
 
         var old = Assert.Single(Assert.Single(snapshot.Plugins).Candidates);
+        PluginArtifact savedArtifact = Assert.IsType<PluginArtifact>(old.Artifact);
+        Assert.Equal(bundle.AssemblySha256, approved.Receipt.AssemblySha256);
+        PluginArtifact prepared = await session.PrepareArtifactForStartAsync(savedArtifact, CancellationToken.None);
+        Assert.True(prepared.VerifyAssemblyOnLoad);
+        Assert.Equal(bundle.AssemblySha256, prepared.AssemblySha256);
+
+        PluginArtifact wrongHash = savedArtifact with { AssemblySha256 = new string('0', 64) };
+        PluginWorkerException error = await Assert.ThrowsAsync<PluginWorkerException>(() =>
+            session.PrepareArtifactForStartAsync(wrongHash, CancellationToken.None));
+        Assert.Contains("approved assembly SHA-256", error.Message, StringComparison.Ordinal);
         snapshot = await fixture.Profile.ApplyStartupAsync([new(old.CandidateId, old.PluginId, old.Artifact, old.Description,
             CandidatePath: old.CandidatePath)], snapshot.Revision);
         Assert.Equal("1.0.0", Assert.Single(snapshot.Plugins).Active?.Description.PluginVersion);

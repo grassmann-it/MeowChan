@@ -19,7 +19,8 @@ using MeowChan.PluginSdk;
 namespace MeowChan.Desktop.Distribution;
 
 internal sealed record MarketplaceReceipt(int SchemaVersion, string Repository, string Id, string Publisher, string Version,
-    string ManifestSha256, string PackageSha256, string? ManifestName = null, string? RuntimeIdentifier = null, string? ExecutionRevision = null, string? DescriptionSha256 = null)
+    string ManifestSha256, string PackageSha256, string? ManifestName = null, string? RuntimeIdentifier = null, string? ExecutionRevision = null, string? DescriptionSha256 = null,
+    string? AssemblySha256 = null)
 {
     internal static MarketplaceReceipt Create(MarketplaceEntry entry, string manifestSha256) =>
         new(1, entry.Repository.AbsoluteUri, entry.Id, entry.Publisher, entry.Version.ToString(), manifestSha256, PackageHash(entry));
@@ -183,7 +184,8 @@ internal sealed class MarketplaceStore(ProfileLease lease)
         MarketplaceReceipt? receipt = await ReadReceiptAsync(Path.Combine(package, ReceiptName), token).ConfigureAwait(false);
         if (receipt?.ManifestName is not { } name || !MarketplaceIndex.SafePath(name) || name.Contains('/') ||
             !name.EndsWith(".plugin.json", StringComparison.Ordinal) || !MarketplaceIndex.IsHash(receipt.ExecutionRevision) ||
-            !MarketplaceIndex.IsHash(receipt.DescriptionSha256)) return null;
+            !MarketplaceIndex.IsHash(receipt.DescriptionSha256) ||
+            receipt.AssemblySha256 is { } sha256 && !MarketplaceIndex.IsHash(sha256)) return null;
         return new(Path.GetFileName(package), Path.Combine(package, name), receipt);
     }
 
