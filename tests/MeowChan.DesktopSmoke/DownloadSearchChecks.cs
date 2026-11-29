@@ -226,7 +226,14 @@ internal static class DownloadSearchChecks
                             Require(overflow.Children.Contains(columns) == columnsOverflow
                                 && overflow.Children.Contains(copy) == copyOverflow
                                 && ReferenceEquals(command, columns.Command), "Overflow duplicated or replaced action commands.");
-                            overflow.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                            Control escapeOrigin = overflow;
+                            if (copyOverflow && copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled)
+                            {
+                                await Program.WaitUntilAsync(() => copy.IsFocused,
+                                    () => $"Downloads More Copy URLs focus: mode={mode}/{language}/{width}, focus={window.FocusManager?.GetFocusedElement()}");
+                                escapeOrigin = copy;
+                            }
+                            escapeOrigin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                             await Program.WaitUntilAsync(() => more.IsChecked != true && more.IsFocused,
                                 () => $"Downloads More Escape: open={more.IsChecked}, focus={window.FocusManager?.GetFocusedElement()}");
                             if (columnsOverflow)

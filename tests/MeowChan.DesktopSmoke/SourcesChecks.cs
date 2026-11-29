@@ -45,15 +45,19 @@ internal static class SourcesChecks
                 && !window.SessionRowsApplying
                 && !string.IsNullOrEmpty(livePage.FindControl<TextBlock>("SourceIdentity")!.Text));
             string? selectedIdentity = livePage.FindControl<TextBlock>("SourceIdentity")!.Text;
-            var registered = SourcesSnapshot.From(window.SessionHost.GetProviderDescriptors(), window.SessionHost.GetView(),
-                window.SessionHost.GetSourceMediaIntegrityPolicies());
             // Sources includes plugin-described sites, even when they are not registered thread providers.
-            var sourceRows = SourceListRows.Merge(registered, livePage.PluginManagement.CatalogEntries, livePage.GetSourceSiteEnabled);
-            SourceListRow selectedSource = sourceRows.SingleOrDefault(source =>
-                selectedIdentity == Texts.T("sources.identity", source.Id, source.Address))
-                ?? throw new InvalidOperationException("The productive Sources selection did not identify a canonical source: " + selectedIdentity);
-            Require(selectedSource.Id != "e926" || selectedSource is { Address: "https://e926.net/", Plugin.PluginId: "meowchan.official.e621" },
-                "The e926 source lost its own canonical address or bundled plugin association.");
+            IReadOnlyList<ProviderDescriptor> descriptors = window.SessionHost.GetProviderDescriptors();
+            var pluginEntries = livePage.PluginManagement.CatalogEntries;
+            var providerIds = descriptors.Select(provider => provider.SourceId).ToHashSet(StringComparer.Ordinal);
+            var identities = descriptors.Select(provider => (Id: provider.SourceId, Name: provider.DisplayName, Address: provider.BaseUri.AbsoluteUri))
+                .Concat(pluginEntries.Where(entry => entry.Description != null)
+                    .SelectMany(entry => entry.Description!.Sources)
+                    .Where(source => !providerIds.Contains(source.SourceId))
+                    .Select(source => (Id: source.SourceId, Name: source.Name, Address: source.BaseUri.AbsoluteUri))
+                    .Distinct());
+            var matches = identities.Where(source => selectedIdentity == Texts.T("sources.identity", source.Id, source.Address)).ToArray();
+            Require(matches.Length == 1, "The productive Sources selection did not identify a unique canonical source: " + selectedIdentity);
+            var selectedSource = matches[0];
             SelectionListItem selectedCard = livePage.FindControl<SelectionList>("SourceCards")!.Items.OfType<SelectionListItem>()
                 .Single(card => card.Classes.Contains("selected"));
             // Navigation refreshes the card's Content synchronously, before its
@@ -65,8 +69,13 @@ internal static class SourcesChecks
                 + "; labels=" + string.Join(" | ", selectedText.Take(2))
                 + "; visual-text-count=" + selectedCard.GetVisualDescendants().OfType<TextBlock>().Count() + ".");
             // The card name is the plain source name; maintenance, maturity and status are chips, and only where the source deviates.
-            IEnumerable<string> expectedChips = selectedSource.Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText);
-            if (selectedSource.Plugin is { } plugin && livePage.PluginManagement.SourcePluginNeedsAttention(plugin))
+            var registered = SourcesSnapshot.From(descriptors, window.SessionHost.GetView(), window.SessionHost.GetSourceMediaIntegrityPolicies());
+            SourceListRow selectedRow = SourceListRows.Merge(registered, pluginEntries, livePage.GetSourceSiteEnabled)
+                .Single(row => row.Id == selectedSource.Id);
+            Require(selectedSource.Id != "e926" || selectedSource.Address == "https://e926.net/" && selectedRow.Plugin?.PluginId == "meowchan.official.e621",
+                "The e926 source lost its own canonical address or bundled plugin association.");
+            IEnumerable<string> expectedChips = selectedRow.Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText);
+            if (selectedRow.Plugin is { } plugin && livePage.PluginManagement.SourcePluginNeedsAttention(plugin))
                 expectedChips = expectedChips.Prepend(Texts.T("plugins.problem"));
             string[] shownChips = selectedLabels.Children.OfType<WrapPanel>().Single().Children.OfType<Border>()
                 .Select(chip => chip.GetLogicalDescendants().OfType<TextBlock>().Single().Text ?? string.Empty).ToArray();
