@@ -42,8 +42,9 @@ public sealed class E621SourceTests
             Assert.Equal(new[]
             {
                 new HttpHostDeclaration(host, HttpHostPurpose.Metadata),
-                new HttpHostDeclaration("static1.e621.net", HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
-            }, source.HttpHosts);
+                new HttpHostDeclaration("static1.e621.net", HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia),
+                new HttpHostDeclaration("static1.e926.net", HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
+            }.Take(id == "e926" ? 3 : 2), source.HttpHosts);
         }
         Assert.Equal(new[] { "s", "safe" }, SourceOf("e926").BooruProfile!.Query.RatingValues);
         Assert.Equal(new[] { BooruRating.General }, SourceOf("e926").BooruProfile!.Ratings);
@@ -135,6 +136,84 @@ public sealed class E621SourceTests
     }
 
     // ---- parsing -----------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("e621", "e621.net", "search-wolf-rating-s-limit3.json", "wolf rating:s", 3, "6892481")]
+    [InlineData("e926", "e926.net", "e926-search-wolf-limit2.json", "wolf", 2, "6892724")]
+    public async Task LiveSearchArrayPreservesCursorAndMedia(string source, string host, string fixture, string query, int limit, string last)
+    {
+        HostHttpResponse response = Json(Fixture(fixture));
+        (BooruSearchResult result, RecordingHttp http) = await Search(source, response, query, limit: limit, cursor: "6892799");
+        Assert.Equal($"https://{host}/posts.json?tags={Uri.EscapeDataString(query)}&page=b6892799&limit={limit}", Assert.Single(http.Requests).Url.AbsoluteUri);
+        BooruSearchPage page = Assert.IsType<BooruSearchSnapshot>(result).Page;
+        Assert.False(page.IsEnd);
+        Assert.Equal(last, page.NextBeforePostId);
+        Assert.Equal(limit, page.Posts.Count);
+        Assert.All(page.Posts, post =>
+        {
+            Assert.Equal(BooruRating.General, post.Rating);
+            Assert.Equal(source, post.Id.SourceId);
+            Assert.All(post.Media!, variant => Assert.Equal("static1." + host, Assert.IsType<Uri>(variant.Url).Host));
+        });
+        AssertLivePost(page.Posts[0], host);
+        Assert.Equal("too-many-posts", Assert.IsType<BooruSearchFailure>((await Search(source, response, query, limit: limit - 1)).Result).Failure.Code);
+        Assert.Equal("unexpected-order", Assert.IsType<BooruSearchFailure>((await Search(source, response, query, limit: limit, cursor: "6892798")).Result).Failure.Code);
+    }
+
+    [Fact]
+    public async Task LiveDirectPostMapsFilesStatsAndFlatTags()
+    {
+        HostHttpResponse response = Json(Fixture("post-6892798.json"));
+        BooruPost post = Assert.IsType<BooruPostSnapshot>((await Read(response, new BooruPostId("e621", "6892798"))).Result).Post;
+        AssertLivePost(post, "e621.net");
+        Assert.Equal("wrong-post", Assert.IsType<BooruPostFailure>((await Read(response, new BooruPostId("e621", "1"))).Result).Failure.Code);
+    }
+
+    [Fact]
+    public async Task LiveFormatPreservesDeduplicationAndSafeSourceRating()
+    {
+        JsonNode post = JsonNode.Parse(Fixture("post-6892798.json"))!;
+        post["tags"] = new JsonArray("wolf", "wolf");
+        post["files"]!["preview"]!["jpg"] = null;
+        BooruPost parsed = Assert.IsType<BooruPostSnapshot>((await Read(Json(post.ToJsonString()), new BooruPostId("e621", "6892798"))).Result).Post;
+        Assert.Equal(new BooruTag("wolf", BooruTagCategory.General), Assert.Single(parsed.Tags!));
+        Assert.EndsWith(".webp", parsed.Media!.Single(variant => variant.Role == BooruMediaRole.Preview).Url!.AbsolutePath);
+        JsonArray duplicates = new(post.DeepClone(), post.DeepClone());
+        Assert.Equal("malformed", Assert.IsType<BooruSearchFailure>((await Search("e621", Json(duplicates.ToJsonString()))).Result).Failure.Code);
+        post["rating"] = "q";
+        Assert.Equal("malformed", Assert.IsType<BooruPostFailure>((await Read(Json(post.ToJsonString()), new BooruPostId("e926", "6892798"))).Result).Failure.Code);
+    }
+
+    private static void AssertLivePost(BooruPost post, string host)
+    {
+        const string hash = "ef0531eec2464a953e3f23ffa987067b";
+        Assert.Equal("6892798", post.Id.PostId);
+        Assert.Equal(6, post.Score);
+        Assert.Equal(7, post.FavoriteCount);
+        Assert.Contains(post.Tags!, tag => tag.Name == "wolf");
+        Assert.All(post.Tags!, tag => Assert.Equal(BooruTagCategory.General, tag.Category));
+        Assert.Collection(post.Media!,
+            original =>
+            {
+                Assert.Equal(BooruMediaRole.Original, original.Role);
+                Assert.Equal(new Uri($"https://static1.{host}/data/ef/05/{hash}.png"), original.Url);
+                Assert.Equal(".png", original.Extension);
+                Assert.Equal(5592977, original.ExpectedSize);
+                Assert.Equal(2560, original.Width);
+                Assert.Equal(2416, original.Height);
+                Assert.Equal(Convert.ToBase64String(Convert.FromHexString(hash)), original.ExpectedMd5);
+            },
+            sample =>
+            {
+                Assert.Equal(BooruMediaRole.Sample, sample.Role);
+                Assert.Equal(new Uri($"https://static1.{host}/data/sample/ef/05/{hash}.jpg"), sample.Url);
+            },
+            preview =>
+            {
+                Assert.Equal(BooruMediaRole.Preview, preview.Role);
+                Assert.Equal(new Uri($"https://static1.{host}/data/preview/ef/05/{hash}.jpg"), preview.Url);
+            });
+    }
 
     [Fact]
     public async Task SearchParsesPostsInDescendingOrder()

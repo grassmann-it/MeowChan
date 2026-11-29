@@ -109,6 +109,7 @@ internal static class BooruText
             BooruSearchStatus.NotFound => Texts.T("booru.ui.status.notFound"),
             BooruSearchStatus.Unavailable => Texts.T("booru.ui.status.unavailable"),
             BooruSearchStatus.InvalidInput => Issue(view.Parsed.Issue),
+            BooruSearchStatus.Failed when view.Code is "malformed" or "not-json" => Texts.T("booru.ui.status.responseFormat", view.ProviderName),
             // The active plugin build does not fit this MeowChan (for example a pinned older build): say what to do.
             BooruSearchStatus.Failed when view.Code == SdkMismatchCode => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"), view.ProviderName),
             _ => Texts.T("booru.ui.status.failed", Code(view.Code))
@@ -186,6 +187,7 @@ internal static class BooruText
             "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.empty", "booru.ui.status.offline",
             "booru.ui.status.rateLimited", "booru.ui.status.cooldown", "booru.ui.status.pauseOver", "booru.ui.status.denied",
             "booru.ui.status.notFound", "booru.ui.status.unavailable", "booru.ui.status.failed", "booru.ui.status.pluginMismatch", "booru.ui.status.retry",
+            "booru.ui.status.responseFormat",
             "booru.ui.repair.releasesPin", "booru.ui.repair.confirmed", "booru.ui.repair.confirmedHint", "booru.ui.repair.blocked",
             "booru.ui.repair.nothing", "booru.ui.repair.openPlugin", "booru.ui.repair.notReady", "booru.ui.repair.startup",
             "booru.ui.repair.busy", "booru.ui.repair.notOpened",

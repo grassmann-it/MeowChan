@@ -3338,6 +3338,7 @@
     "plugins.sdkMismatchHint": "La build in esecuzione è stata creata per un’altra versione di MeowChan e non può funzionare (sdk-mismatch). Scegli «{0}», conferma la build inclusa attuale, poi riavvia MeowChan.",
     "plugins.confirmedNextStartHint": "Una build è confermata per il prossimo avvio. Chiudi completamente MeowChan e avvialo di nuovo per usarla; fino ad allora la build in esecuzione resta com’è.",
     "plugins.step.next.sdkMismatch": "Passo successivo: scegli «{0}», conferma la build inclusa attuale, poi riavvia MeowChan. La build in esecuzione non può funzionare con questa versione di MeowChan (sdk-mismatch).",
+    "booru.ui.status.responseFormat": "MeowChan non è riuscito a leggere il formato dei dati restituiti da {0}.",
     "booru.ui.status.retry": "Cerca di nuovo",
     "booru.ui.post.title": "Post #{0}",
     "booru.ui.post.rating": "Classificazione {1}: {0}",

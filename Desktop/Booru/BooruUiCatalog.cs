@@ -68,6 +68,7 @@ internal static class BooruUiCatalog
         ("booru.ui.status.notFound", "The source has no post with this ID.", "Die Quelle hat keinen Post mit dieser ID."),
         ("booru.ui.status.unavailable", "The source is unavailable in this profile. Check its state under Plugins and try again.", "Die Quelle ist in diesem Profil nicht verfügbar. Prüfe ihren Status unter „Plugins“ und versuche es erneut."),
         ("booru.ui.status.failed", "The request failed ({0}). Nothing was loaded. Try again later.", "Die Anfrage ist fehlgeschlagen ({0}). Es wurde nichts geladen. Später erneut versuchen."),
+        ("booru.ui.status.responseFormat", "MeowChan could not read the data format returned by {0}.", "MeowChan konnte das von {0} gelieferte Datenformat nicht lesen."),
         ("booru.ui.status.pluginMismatch", "The active {1} plugin build was made for another MeowChan version and cannot search (sdk-mismatch). To repair it, open “{0}”, confirm the current bundled {1} build there and restart MeowChan; until the restart every search fails the same way. Nothing was loaded.", "Der aktive Build des {1}-Plugins wurde für eine andere MeowChan-Version erstellt und kann nicht suchen (sdk-mismatch). Zur Reparatur „{0}“ öffnen, dort den aktuellen mitgelieferten {1}-Build bestätigen und MeowChan neu starten; bis zum Neustart scheitert jede Suche genauso. Es wurde nichts geladen."),
         ("booru.ui.status.retry", "Search again", "Erneut suchen"),
         // The sdk-mismatch repair route (review, confirm, restart); {0} of the blocked text is the dialog's reason sentence.

@@ -3360,6 +3360,7 @@
     "plugins.sdkMismatchHint": "Uruchomiona kompilacja została utworzona dla innej wersji MeowChan i nie może działać (sdk-mismatch). Wybierz „{0}”, potwierdź bieżącą dołączoną kompilację, a następnie uruchom MeowChan ponownie.",
     "plugins.confirmedNextStartHint": "Kompilacja jest potwierdzona na następne uruchomienie. Aby jej użyć, całkowicie zamknij MeowChan i uruchom go ponownie; do tego czasu uruchomiona kompilacja pozostaje bez zmian.",
     "plugins.step.next.sdkMismatch": "Następny krok: wybierz „{0}”, potwierdź bieżącą dołączoną kompilację, a następnie uruchom MeowChan ponownie. Uruchomiona kompilacja nie może działać z tą wersją MeowChan (sdk-mismatch).",
+    "booru.ui.status.responseFormat": "MeowChan nie mógł odczytać formatu danych zwróconych przez {0}.",
     "booru.ui.status.retry": "Szukaj ponownie",
     "booru.ui.post.title": "Post #{0}",
     "booru.ui.post.rating": "Ocena {1}: {0}",

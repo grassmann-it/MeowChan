@@ -51,11 +51,12 @@ public sealed class E621Plugin : IBooruSourcePlugin
         new(profile.SourceId, profile.Name, new Uri($"https://{profile.MetadataHost}/"),
             SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews,
             Array.Empty<UrlRoute>(),
-            new HttpHostDeclaration[]
-            {
+            [
                 new(profile.MetadataHost, HttpHostPurpose.Metadata),
-                new(E621Parser.MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
-            }, EmptySettings, PostOrderKind.DecimalPostId)
+                new(E621Parser.MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia),
+                .. profile.SafeOnly ? new[] { new HttpHostDeclaration(E621Parser.SafeMediaHost,
+                    HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia) } : Array.Empty<HttpHostDeclaration>()
+            ], EmptySettings, PostOrderKind.DecimalPostId)
         {
             Maturity = SourceMaturity.Experimental,
             BooruProfile = new BooruSourceProfile(
@@ -148,13 +149,14 @@ public sealed class E621Plugin : IBooruSourcePlugin
 }
 
 // Passive framework-only mapping of e621's public JSON field names onto SDK booru records.
-// A search answers {"posts":[...]}, a single post {"post":{...}}. Tag order inside a post: artist,
+// Search arrays and single post objects may be wrapped in "posts" or "post". Categorized tag order: artist,
 // copyright, character, species, general, meta, lore (then the provider's own order inside each list);
 // the first occurrence of a name wins. A malformed post makes the whole response malformed: nothing is
 // dropped, truncated or repaired silently.
 internal static class E621Parser
 {
     internal const string MediaHost = "static1.e621.net";
+    internal const string SafeMediaHost = "static1.e926.net";
     private const int MaximumTags = 4096;
     private const int DefaultThrottleSeconds = 60;
     private const int DefaultUnavailableSeconds = 5;
@@ -290,8 +292,9 @@ internal static class E621Parser
     internal static IReadOnlyList<BooruPost> ParseSearch(Profile profile, byte[] body, int limit, CancellationToken cancellationToken)
     {
         using JsonDocument document = Parse(body);
-        if (document.RootElement.ValueKind != JsonValueKind.Object
-            || !document.RootElement.TryGetProperty("posts", out JsonElement array) || array.ValueKind != JsonValueKind.Array) throw Malformed();
+        JsonElement array = document.RootElement;
+        if (array.ValueKind == JsonValueKind.Object) array.TryGetProperty("posts", out array);
+        if (array.ValueKind != JsonValueKind.Array) throw Malformed();
         if (array.GetArrayLength() > limit)
             throw new ResponseException(Failed("too-many-posts", "The response holds more posts than the requested limit."));
         List<BooruPost> posts = new();
@@ -314,8 +317,9 @@ internal static class E621Parser
     internal static BooruPost ParseSinglePost(Profile profile, byte[] body, CancellationToken cancellationToken)
     {
         using JsonDocument document = Parse(body);
-        if (document.RootElement.ValueKind != JsonValueKind.Object
-            || !document.RootElement.TryGetProperty("post", out JsonElement element)) throw Malformed();
+        JsonElement element = document.RootElement;
+        if (element.ValueKind == JsonValueKind.Object && element.TryGetProperty("post", out JsonElement wrapped))
+            element = wrapped;
         cancellationToken.ThrowIfCancellationRequested();
         try { return ParsePost(profile, element); }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException or OverflowException or ArgumentException or InvalidDataException)
@@ -357,10 +361,13 @@ internal static class E621Parser
                 }
             }
         }
+        if (profile.SafeOnly && rating != BooruRating.General) throw Malformed();
 
-        // "score" is an object {up, down, total}; only "total" is read.
+        // The legacy response puts score and favorites at the top level.
+        JsonElement stats = element;
+        Section(element, "stats", ref stats);
         int? score = null;
-        if (element.TryGetProperty("score", out JsonElement scoreElement))
+        if (stats.TryGetProperty("score", out JsonElement scoreElement))
         {
             fields |= BooruFieldPresence.Score;
             if (scoreElement.ValueKind == JsonValueKind.Object)
@@ -368,7 +375,7 @@ internal static class E621Parser
             else if (scoreElement.ValueKind != JsonValueKind.Null) throw Malformed();
         }
         int? favorites = null;
-        if (element.TryGetProperty("fav_count", out JsonElement favoriteElement))
+        if (stats.TryGetProperty("fav_count", out JsonElement favoriteElement))
         {
             fields |= BooruFieldPresence.FavoriteCount;
             favorites = IntOrNull(favoriteElement);
@@ -399,7 +406,7 @@ internal static class E621Parser
             && flags.TryGetProperty("deleted", out JsonElement deletedElement) && BoolOrNull(deletedElement) is bool deleted)
         { fields |= BooruFieldPresence.IsDeleted; isDeleted = deleted; }
 
-        IReadOnlyList<BooruMediaVariant>? media = ParseMedia(element, isDeleted, ref fields);
+        IReadOnlyList<BooruMediaVariant>? media = ParseMedia(profile, element, isDeleted, ref fields);
 
         return new BooruPost(new BooruPostId(profile.SourceId, postId), fields, new Uri($"https://{profile.MetadataHost}/posts/{postId}"),
             createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, false);
@@ -409,14 +416,23 @@ internal static class E621Parser
     {
         if (!element.TryGetProperty("tags", out JsonElement tagObject)) return null;
         if (tagObject.ValueKind == JsonValueKind.Null) return null;
-        if (tagObject.ValueKind != JsonValueKind.Object) throw Malformed();
         fields |= BooruFieldPresence.Tags;
         List<BooruTag> tags = new();
         HashSet<string> names = new(StringComparer.Ordinal);
-        // The "invalid" list holds retired tags and is deliberately not read.
-        foreach ((string property, BooruTagCategory category) in TagFields)
+        if (tagObject.ValueKind == JsonValueKind.Array)
+            AddTags(tagObject, BooruTagCategory.General);
+        else if (tagObject.ValueKind == JsonValueKind.Object)
         {
-            if (!tagObject.TryGetProperty(property, out JsonElement list) || list.ValueKind == JsonValueKind.Null) continue;
+            // The "invalid" list holds retired tags and is deliberately not read.
+            foreach ((string property, BooruTagCategory category) in TagFields)
+                if (tagObject.TryGetProperty(property, out JsonElement list) && list.ValueKind != JsonValueKind.Null)
+                    AddTags(list, category);
+        }
+        else throw Malformed();
+        return tags.AsReadOnly();
+
+        void AddTags(JsonElement list, BooruTagCategory category)
+        {
             if (list.ValueKind != JsonValueKind.Array) throw Malformed();
             foreach (JsonElement item in list.EnumerateArray())
             {
@@ -428,54 +444,61 @@ internal static class E621Parser
                 tags.Add(new BooruTag(name, category));
             }
         }
-        return tags.AsReadOnly();
     }
 
-    private static ReadOnlyCollection<BooruMediaVariant>? ParseMedia(JsonElement element, bool isDeleted, ref BooruFieldPresence fields)
+    private static ReadOnlyCollection<BooruMediaVariant>? ParseMedia(Profile profile, JsonElement element, bool isDeleted, ref BooruFieldPresence fields)
     {
-        JsonElement file = default, sample = default, preview = default;
-        bool hasFile = Section(element, "file", ref file), hasSample = Section(element, "sample", ref sample), hasPreview = Section(element, "preview", ref preview);
+        JsonElement files = element, file = default, meta = default, sample = default, preview = default;
+        bool nested = Section(element, "files", ref files);
+        bool hasFile = Section(files, nested ? "original" : "file", ref file);
+        bool hasMeta = nested ? Section(files, "meta", ref meta) : hasFile;
+        if (!nested) meta = file;
+        bool hasSample = Section(files, "sample", ref sample), hasPreview = Section(files, "preview", ref preview);
         // A withdrawal also clears the media from an earlier observation of this post.
-        if (!isDeleted && !hasFile && !hasSample && !hasPreview) return null;
+        if (!isDeleted && !hasFile && !hasMeta && !hasSample && !hasPreview) return null;
         fields |= BooruFieldPresence.Media;
         List<BooruMediaVariant> variants = new();
 
         string? fileUrl = null;
         Uri? original = null;
-        if (hasFile)
+        if (hasFile || hasMeta)
         {
-            fileUrl = Text(file, "url");
-            string? extension = Text(file, "ext");
-            string? md5 = Text(file, "md5");
-            long? size = file.TryGetProperty("size", out JsonElement sizeElement) ? LongOrNull(sizeElement) : null;
-            int? width = file.TryGetProperty("width", out JsonElement widthElement) ? IntOrNull(widthElement) : null;
-            int? height = file.TryGetProperty("height", out JsonElement heightElement) ? IntOrNull(heightElement) : null;
+            fileUrl = hasFile ? Text(file, "url") : null;
+            string? extension = hasMeta ? Text(meta, "ext") : null;
+            string? md5 = hasMeta ? Text(meta, "md5") : null;
+            long? size = hasMeta && meta.TryGetProperty("size", out JsonElement sizeElement) ? LongOrNull(sizeElement) : null;
+            int? width = hasFile && file.TryGetProperty("width", out JsonElement widthElement) ? IntOrNull(widthElement) : null;
+            int? height = hasFile && file.TryGetProperty("height", out JsonElement heightElement) ? IntOrNull(heightElement) : null;
             if (size < 0 || width <= 0 || height <= 0) throw Malformed();
             string? base64Md5 = md5 is null ? null : Md5(md5);
             string? dotted = extension is { Length: > 0 and <= 32 } && extension.All(char.IsAsciiLetterOrDigit) ? "." + extension : null;
-            original = isDeleted ? null : CdnUri(fileUrl);
+            original = isDeleted ? null : CdnUri(profile, fileUrl);
             if (!string.IsNullOrEmpty(fileUrl) || dotted is not null || size is not null || width is not null || height is not null || base64Md5 is not null)
                 variants.Add(new BooruMediaVariant(BooruMediaRole.Original, original, dotted, size, width, height, base64Md5));
         }
         if (isDeleted) return variants.AsReadOnly();
 
         // A post without a sample answers "has": false and a null url; the original address is not a sample.
-        if (hasSample && !(sample.TryGetProperty("has", out JsonElement has) && BoolOrNull(has) == false))
-        {
-            string? sampleUrl = Text(sample, "url");
-            Uri? sampleUri = CdnUri(sampleUrl);
-            if (!string.IsNullOrEmpty(sampleUrl) && !string.Equals(sampleUrl, fileUrl, StringComparison.Ordinal)
-                && (sampleUri is null || sampleUri != original))
-                variants.Add(new BooruMediaVariant(BooruMediaRole.Sample, sampleUri));
-        }
-        if (hasPreview)
-        {
-            string? previewUrl = Text(preview, "url");
-            Uri? previewUri = CdnUri(previewUrl);
-            if (!string.IsNullOrEmpty(previewUrl) && (previewUri is null || previewUri != original))
-                variants.Add(new BooruMediaVariant(BooruMediaRole.Preview, previewUri));
-        }
+        bool sampleDisabled = nested
+            ? hasMeta && meta.TryGetProperty("has_sample", out JsonElement has) && BoolOrNull(has) == false
+            : hasSample && sample.TryGetProperty("has", out has) && BoolOrNull(has) == false;
+        if (hasSample && !sampleDisabled) AddPreview(sample, BooruMediaRole.Sample);
+        if (hasPreview) AddPreview(preview, BooruMediaRole.Preview);
         return variants.AsReadOnly();
+
+        void AddPreview(JsonElement section, BooruMediaRole role)
+        {
+            string? url = nested ? Text(section, "jpg") : Text(section, "url");
+            Uri? uri = CdnUri(profile, url);
+            if (nested && uri is null && Text(section, "webp") is { Length: > 0 } webp)
+            {
+                url = webp;
+                uri = CdnUri(profile, url);
+            }
+            if (!string.IsNullOrEmpty(url) && !string.Equals(url, fileUrl, StringComparison.Ordinal)
+                && (uri is null || uri != original))
+                variants.Add(new BooruMediaVariant(role, uri));
+        }
     }
 
     // A media section is an object; null counts as absent, anything else is malformed.
@@ -488,11 +511,12 @@ internal static class E621Parser
     }
 
     // Only an absolute default-port https address on the declared media host is used; anything else is dropped.
-    private static Uri? CdnUri(string? text)
+    private static Uri? CdnUri(Profile profile, string? text)
     {
         if (string.IsNullOrEmpty(text) || text.Length > 2048 || !Uri.TryCreate(text, UriKind.Absolute, out Uri? uri)) return null;
         return uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.IsDefaultPort && uri.Fragment.Length == 0
-            && string.Equals(uri.IdnHost, MediaHost, StringComparison.OrdinalIgnoreCase) ? uri : null;
+            && (string.Equals(uri.IdnHost, MediaHost, StringComparison.OrdinalIgnoreCase)
+                || profile.SafeOnly && string.Equals(uri.IdnHost, SafeMediaHost, StringComparison.OrdinalIgnoreCase)) ? uri : null;
     }
 
     private static string Md5(string hex)

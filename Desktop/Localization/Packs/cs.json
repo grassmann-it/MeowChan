@@ -3359,6 +3359,7 @@
     "plugins.sdkMismatchHint": "Běžící sestavení bylo vytvořeno pro jinou verzi MeowChan a nemůže fungovat (sdk-mismatch). Zvolte „{0}“, potvrďte aktuální přibalené sestavení a pak restartujte MeowChan.",
     "plugins.confirmedNextStartHint": "Pro příští spuštění je potvrzeno sestavení. Chcete-li ho použít, MeowChan úplně ukončete a spusťte znovu; do té doby zůstává běžící sestavení, jak je.",
     "plugins.step.next.sdkMismatch": "Další krok: zvolte „{0}“, potvrďte aktuální přibalené sestavení a pak restartujte MeowChan. Běžící sestavení nemůže s touto verzí MeowChan fungovat (sdk-mismatch).",
+    "booru.ui.status.responseFormat": "MeowChan nemohl přečíst formát dat ze zdroje {0}.",
     "booru.ui.status.retry": "Hledat znovu",
     "booru.ui.post.title": "Příspěvek #{0}",
     "booru.ui.post.rating": "Hodnocení na {1}: {0}",

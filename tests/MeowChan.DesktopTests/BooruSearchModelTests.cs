@@ -1,5 +1,6 @@
 using MeowChan.PluginSdk;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -13,6 +14,19 @@ public sealed class BooruSearchModelTests : IDisposable
         _model = new BooruSearchModel(_h.Search, _h.Queue, _h.Previews, _h.Clock);
 
     public void Dispose() => _model.Dispose();
+
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("not-json")]
+    public async Task InvalidResponseFormatIsShownAsAFailure(string code)
+    {
+        _h.Search.OnSearch = (_, _, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed, code));
+        await BooruTestSupport.SearchAsync(_model, "wolf");
+        Assert.Equal(BooruSearchStatus.Failed, _model.View.Status);
+        Assert.Empty(_model.View.Rows);
+        Assert.True(_model.View.CanRetry);
+        Assert.Equal(Texts.T("booru.ui.status.responseFormat", _model.View.ProviderName), BooruText.SearchStatus(_model.View, paused: false));
+    }
 
     // ---- nothing is requested without an explicit action ----------------------------------------
 
