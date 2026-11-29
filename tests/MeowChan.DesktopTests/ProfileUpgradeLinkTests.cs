@@ -253,6 +253,22 @@ public sealed class ProfileUpgradeLinkTests
     }
 
     [UnixLinksFact]
+    public void RootLinkResolvesParentAfterFollowingAnIntermediateLink()
+    {
+        AssertLinkedRootIsCopied((parent, intended) =>
+        {
+            string pool = Directory.CreateDirectory(Path.Combine(parent, "pool")).FullName;
+            string mistaken = Directory.CreateDirectory(Path.Combine(pool, Path.GetFileName(intended))).FullName;
+            File.WriteAllText(Path.Combine(mistaken, "original.png"), "wrong drive");
+            string active = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(intended)!, "active")).FullName;
+            Directory.CreateSymbolicLink(Path.Combine(pool, "active"), active);
+            string link = Path.Combine(parent, "root-link");
+            Directory.CreateSymbolicLink(link, Path.Combine(pool, "active", "..", Path.GetFileName(intended)));
+            return link;
+        });
+    }
+
+    [UnixLinksFact]
     public void OfflineAndCyclicDownloadRootsLeaveTheSourceUnchangedAndCanRetry()
     {
         AssertUnavailableRootCanRetry(cycle: false);

@@ -22,9 +22,9 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static readonly string[] Suffixes = ["", ".bak"];
     private static readonly string[] WorkDatabases = ["work-state.sqlite", "work-state.before-prune.sqlite"];
 
-    internal static Dictionary<string, string> ResolveConfiguredDownloadRoots(string source, string legacyDownloads)
+    internal static Dictionary<string, ResolvedProfileDownloadRoot> ResolveConfiguredDownloadRoots(string source, string legacyDownloads)
     {
-        var resolved = new Dictionary<string, string>(PathComparer);
+        var resolved = new Dictionary<string, ResolvedProfileDownloadRoot>(PathComparer);
         foreach (string suffix in Suffixes)
         {
             if (ReadDocument(Path.Combine(source, "settings.json" + suffix), "settings.json", readUtf8Bom: true) is JsonObject settings
@@ -37,13 +37,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
 
     internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots,
         Dictionary<string, JsonNode?> SettingsDownloadValues, IEnumerable<string> References) ManagedRoots(
-        string source, string legacyDownloads, Dictionary<string, string>? resolvedDownloadRoots, CancellationToken token)
+        string source, string legacyDownloads, Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots, CancellationToken token)
     {
         HashSet<string> directories = new(PathComparer) { source };
         HashSet<string> files = new(PathComparer);
         Dictionary<string, string> settingsDownloadRoots = new(StringComparer.Ordinal);
         Dictionary<string, JsonNode?> settingsDownloadValues = new(StringComparer.Ordinal);
-        Dictionary<string, string> physicalRoots = new(PathComparer);
+        Dictionary<string, ResolvedProfileDownloadRoot> physicalRoots = new(PathComparer);
         VisitDocuments(source, (name, fileName, document) =>
         {
             if (name == "settings.json")
@@ -82,7 +82,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         ReadArchivePaths(Path.Combine(source, "archive.db"), directories, files, token);
         var trees = directories.Where(root => !PathComparer.Equals(root, source)
                 && (physicalRoots.ContainsKey(root) || !HasParentIn(directories, root)))
-            .Select(root => new ProfileMediaSelection(root, PhysicalRoot: physicalRoots.GetValueOrDefault(root)));
+            .Select(root => new ProfileMediaSelection(root, ResolvedRoot: physicalRoots.GetValueOrDefault(root)));
         var individual = files.Where(file => !HasParentIn(directories, file))
             .GroupBy(file => Path.GetDirectoryName(file)!, PathComparer)
             .Select(group => new ProfileMediaSelection(group.Key, group.Select(file => Path.GetFileName(file))

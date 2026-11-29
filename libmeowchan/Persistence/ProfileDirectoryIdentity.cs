@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -67,6 +68,40 @@ internal sealed class ProfileDirectoryIdentity
         return new(unchecked((ulong)status.Dev), unchecked((ulong)status.Ino));
     }
 
+    internal static (string Path, ProfileDirectoryIdentity Identity) ResolvePhysicalDirectory(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            using SafeFileHandle handle = CreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+                7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
+                0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
+            ProfileDirectoryIdentity identity = Capture(handle);
+            char[] buffer = new char[32768];
+            uint length = GetFinalPathName(handle, buffer, (uint)buffer.Length, 0);
+            if (length == 0 || length >= buffer.Length) throw Invalid();
+            string physical = new(buffer, 0, (int)length);
+            if (physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+                physical = @"\\" + physical[8..];
+            else if (physical.StartsWith(@"\\?\", StringComparison.Ordinal))
+                physical = physical[4..];
+            identity.EnsureMatches(physical);
+            return (physical, identity);
+        }
+
+        // The trailing component asks the OS for the target directory's identity.
+        // realpath follows the original link target, including dot components, in order.
+        ProfileDirectoryIdentity source = Capture(path + "/.");
+        IntPtr resolved = UnixRealPath(path, IntPtr.Zero);
+        if (resolved == IntPtr.Zero) throw Invalid();
+        try
+        {
+            string physical = Marshal.PtrToStringUTF8(resolved) ?? throw Invalid();
+            source.EnsureMatches(physical);
+            return (physical, source);
+        }
+        finally { UnixFree(resolved); }
+    }
+
     internal static bool IsOwnedByCurrentUser(string path)
     {
         if (OperatingSystem.IsWindows())
@@ -104,6 +139,13 @@ internal sealed class ProfileDirectoryIdentity
     [DllImport("System.Native", EntryPoint = "SystemNative_FStat", SetLastError = true)]
     private static extern int UnixFStat(SafeFileHandle handle, out FileStatus output);
 
+    [DllImport("libc", EntryPoint = "realpath", SetLastError = true)]
+    [SuppressMessage("Globalization", "CA2101", Justification = "The Unix filesystem API accepts a UTF-8 path.")]
+    private static extern IntPtr UnixRealPath([MarshalAs(UnmanagedType.LPUTF8Str)] string path, IntPtr resolved);
+
+    [DllImport("libc", EntryPoint = "free")]
+    private static extern void UnixFree(IntPtr allocation);
+
     [DllImport("libc", EntryPoint = "geteuid")]
     private static extern uint UnixEffectiveUserId();
 
@@ -121,6 +163,9 @@ internal sealed class ProfileDirectoryIdentity
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateFile(string path, uint access, uint share,
         IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern uint GetFinalPathName(SafeFileHandle handle, [Out] char[] path, uint length, uint flags);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandle", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

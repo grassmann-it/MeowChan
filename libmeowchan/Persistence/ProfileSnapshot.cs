@@ -15,7 +15,12 @@ internal sealed record ProfileSnapshotFile(string Name, long Length, string Sha2
 internal sealed record ProfileExternalMedia(string Root, ProfileSnapshotFile[] Files, string[]? Directories = null,
     string[]? SelectedNames = null, string? PhysicalRoot = null);
 
-internal sealed record ProfileMediaSelection(string Root, string[]? Names = null, string? PhysicalRoot = null);
+internal sealed record ResolvedProfileDownloadRoot(string Path, string Link, ProfileDirectoryIdentity Identity);
+
+internal sealed record ProfileMediaSelection(string Root, string[]? Names = null, ResolvedProfileDownloadRoot? ResolvedRoot = null)
+{
+    internal string? PhysicalRoot => ResolvedRoot?.Path;
+}
 
 internal sealed class ProfileCopySpaceException(string message, long requiredBytes, long availableBytes) : IOException(message)
 {
@@ -134,7 +139,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     internal static ProfileSnapshot CaptureUpgrade(ProfileLease source, string destination, ProfileManifest profile,
         string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation,
-        Dictionary<string, string>? resolvedDownloadRoots = null, Func<string, string>? mediaReferenceLookup = null)
+        Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots = null, Func<string, string>? mediaReferenceLookup = null)
     {
         return source.RunExclusive(() =>
         {
@@ -221,8 +226,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     {
         var links = new HashSet<string>(PathComparer);
         string root = selection.PhysicalRoot ?? selection.Root;
-        if (selection.PhysicalRoot is not null)
-            RequirePhysicalDownloadRoot(selection.Root, root);
+        if (selection.ResolvedRoot is { } resolved)
+            RequirePhysicalDownloadRoot(selection.Root, resolved);
         else if (FindLinkedEntry(root) is { } linkedRoot)
         {
             links.Add(linkedRoot);
@@ -254,37 +259,34 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         return ([], files, links);
     }
 
-    internal static string? ResolveDownloadRoot(string root, string source)
+    internal static ResolvedProfileDownloadRoot? ResolveDownloadRoot(string root, string source)
     {
-        string? link = FindLinkedEntry(root);
-        if (link is null) return null;
-        string physical = root;
+        ResolvedProfileDownloadRoot resolved;
         try
         {
-            for (int hops = 0; link is not null; hops++)
-            {
-                if (hops == 40 || Directory.ResolveLinkTarget(link, returnFinalTarget: false) is not { } target)
-                    throw new IOException($"Cannot resolve the link at '{link}'.");
-                physical = ProfileLease.NormalizeDirectory(Path.Combine(target.FullName, Path.GetRelativePath(link, physical)));
-                link = FindLinkedEntry(physical);
-            }
+            if (FindLinkedEntry(root) is not { } link) return null;
+            (string physical, ProfileDirectoryIdentity identity) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(root);
+            resolved = new(physical, link, identity);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)
         {
             throw new ProfileDownloadRootUnavailableException(root, error);
         }
-        RequirePhysicalDownloadRoot(root, physical);
-        if (Path.GetDirectoryName(physical) is null || OverlapsDirectory(physical, source))
-            throw new InvalidDataException($"The linked download folder '{root}' resolves to '{physical}', which overlaps the source profile or is a filesystem root.");
-        return physical;
+
+        RequirePhysicalDownloadRoot(root, resolved);
+        if (Path.GetDirectoryName(resolved.Path) is null || OverlapsDirectory(resolved.Path, source))
+            throw new InvalidDataException($"The linked download folder '{root}' resolves to '{resolved.Path}', which overlaps the source profile or is a filesystem root.");
+        return resolved;
     }
 
-    private static void RequirePhysicalDownloadRoot(string root, string physical)
+    private static void RequirePhysicalDownloadRoot(string root, ResolvedProfileDownloadRoot resolved)
     {
         try
         {
-            if (FindLinkedEntry(physical) is not null || !MediaRootExists(physical))
-                throw new DirectoryNotFoundException($"The physical download directory '{physical}' is unavailable.");
+            if (FindLinkedEntry(resolved.Path) is not null)
+                throw new InvalidDataException($"The physical download directory '{resolved.Path}' contains a link.");
+            resolved.Identity.EnsureMatches(resolved.Path);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {

@@ -41,7 +41,7 @@ internal static class ProfileUpgrade
         string manifestPath = Path.Combine(directory, ProfileManifest.FileName);
         ProfileSnapshot.CheckProfileEntry(manifestPath);
         // Acquiring the lease can create protocol and lock files in the original profile.
-        Dictionary<string, string>? resolvedDownloadRoots = null;
+        Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots = null;
         if (!temporary && Directory.Exists(directory) && !File.Exists(manifestPath))
         {
             ProfileSnapshot.CheckProfileTree(directory, token);
@@ -129,7 +129,7 @@ internal static class ProfileUpgrade
 
     private static void Prepare(ProfileLease source, string generation, string legacyDownloads,
         Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation,
-        Dictionary<string, string>? resolvedDownloadRoots)
+        Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots)
     {
         string staging = generation + ".pending-" + Guid.NewGuid().ToString("N");
         try
