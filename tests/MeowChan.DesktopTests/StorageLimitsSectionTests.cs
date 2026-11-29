@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using MeowChan.Desktop;
@@ -212,12 +213,18 @@ public sealed class StorageLimitsSectionTests : IDisposable
         XElement taggerLimits = Named(markup, "SettingsLocalTaggerLimits");
         XElement taggerRestartHint = Assert.Single(taggerLimits.Elements(),
             e => (string?)e.Attribute("Text") == "{Binding BudgetRestartHint}");
+        XElement[] liveTaggerFields = [Named(markup, "TagSuggestionConfidencePercentInput"), Named(markup, "TagSuggestionStoreMiBInput")];
+        Assert.All(liveTaggerFields, field =>
+        {
+            Assert.Contains(taggerLimits, field.Ancestors());
+            Assert.True(field.IsBefore(taggerRestartHint), $"{(string?)field.Attribute(X + "Name")} follows the Local Tagger restart hint");
+        });
         foreach (XElement field in page.Descendants().Where(e => e.Name.LocalName == "SettingsNumberInput"
             && !e.Ancestors().Contains(pluginExpander)))
         {
             string name = (string)field.Attribute(X + "Name")!;
             Assert.True(intro.IsBefore(field), $"{name} precedes the introduction");
-            if (field.Ancestors().Contains(taggerLimits))
+            if (field.Ancestors().Contains(taggerLimits) && !liveTaggerFields.Contains(field))
                 Assert.True(taggerRestartHint.IsBefore(field), $"{name} precedes the Local Tagger restart hint");
             else
                 Assert.Contains(name[..^"Input".Length] + "Hint", hints);
@@ -234,7 +241,7 @@ public sealed class StorageLimitsSectionTests : IDisposable
             Assert.Equal(1, editor.StorageLimitsIntro.Split(sentence, StringSplitOptions.None).Length - 1);
             foreach (string hint in hints)
             {
-                var property = typeof(SettingsEditor).GetProperty(hint);
+                var property = typeof(SettingsEditor).GetProperty(hint, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 Assert.NotNull(property);
                 string text = Assert.IsType<string>(property.GetValue(editor));
                 Assert.False(string.IsNullOrWhiteSpace(text), $"{language} {hint} is empty");

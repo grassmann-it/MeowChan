@@ -95,6 +95,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selTag, "media.selection.tag");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
+        WorkViewElement.SetId(_mediaStampBar!, "media.selection.stamp");
         ((MenuFlyout)_more.Flyout!).Opening += (_, _) =>
         {
             // Availability may change without a view switch. Keep the count and menu in the same projection.

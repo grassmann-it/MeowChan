@@ -275,20 +275,27 @@ public sealed class ExperimentalSourceActivationCoordinatorTests
     public async Task EarlierLeaseDoesNotDeadlockEnableAndGrantAndLaterRevocationRetainsItsGuard()
     {
         using Fixture f = await Fixture.CreateAsync(savedGrant: true);
-        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+        TimeSpan timeout = TimeSpan.FromSeconds(5);
+        using CancellationTokenSource acquireTimeout = new(timeout);
         f.Policy.SetActive(true);
-        var lease = await f.Policy.AcquireAcceptanceLeaseAsync(f.Policy.GetSnapshot().Revision, timeout.Token);
-        f.Policy.SetActive(false); // An earlier linearized publication may still own its lease.
-        var target = (await f.ObserveAsync()).Target!;
-        var result = await f.ExecuteAsync(target).WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.Equal(ExperimentalSourceActivationStatus.Succeeded, result.Status);
-        Assert.Equal(0, f.GrantCalls); // Existing consent needs no lease-gated second write.
-        Task revoke = f.Policy.SetPermissionAsync(false, result.ActualState!.PolicyRevision, _ => { });
-        Assert.False(revoke.IsCompleted);
-        await lease.DisposeAsync();
-        await revoke.WaitAsync(timeout.Token);
+        var lease = await f.Policy.AcquireAcceptanceLeaseAsync(f.Policy.GetSnapshot().Revision, acquireTimeout.Token);
+        Task revoke;
+        long policyRevision;
+        try
+        {
+            f.Policy.SetActive(false); // An earlier linearized publication may still own its lease.
+            var target = (await f.ObserveAsync()).Target!;
+            var result = await f.ExecuteAsync(target).WaitAsync(timeout);
+            Assert.Equal(ExperimentalSourceActivationStatus.Succeeded, result.Status);
+            Assert.Equal(0, f.GrantCalls); // Existing consent needs no lease-gated second write.
+            policyRevision = result.ActualState!.PolicyRevision;
+            revoke = f.Policy.SetPermissionAsync(false, policyRevision, _ => { });
+            Assert.False(revoke.IsCompleted);
+        }
+        finally { await lease.DisposeAsync(); }
+        await revoke.WaitAsync(timeout);
         Assert.False(f.Policy.GetSnapshot().AllowProviderSizeMd5Mismatch);
-        await Assert.ThrowsAsync<InvalidDataException>(() => f.Policy.AcquireAcceptanceLeaseAsync(result.ActualState.PolicyRevision, default).AsTask());
+        await Assert.ThrowsAsync<InvalidDataException>(() => f.Policy.AcquireAcceptanceLeaseAsync(policyRevision, default).AsTask());
     }
 
     private sealed class Fixture : IDisposable

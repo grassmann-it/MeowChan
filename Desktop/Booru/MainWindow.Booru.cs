@@ -52,7 +52,7 @@ public partial class MainWindow
     {
         if (CanOpenBooru && _session.BooruContent?.HasChoice == false)
         {
-            RequestBooruContentChoice(() => _ = OpenBooruSearchDraftAsync(query, source));
+            RequestBooruContentChoice(() => OpenActions.Start(() => OpenBooruSearchDraftAsync(query, source), "booru.search.open"));
             return (true, null);
         }
         if (!CanOpenBooru || !NavigateWorkspace(WorkspacePage.Booru) || _booruPage is not { } page)

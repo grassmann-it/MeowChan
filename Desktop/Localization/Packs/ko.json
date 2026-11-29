@@ -3482,7 +3482,7 @@
     "booru.ui.cancel": "취소",
     "booru.ui.query.sent": "보낸 검색어: {0}",
     "booru.ui.query.draft": "초안: {0}",
-    "booru.ui.query.hint": "태그를 최대 {0}개까지 쓸 수 있고 rating: 항목 하나를 선택적으로 넣을 수 있습니다. MeowChan은 각 항목을 공백 하나로 구분해 보냅니다.",
+    "booru.ui.query.hint": "태그 한도: {0}개. rating: 항목 하나를 선택적으로 넣을 수 있습니다. MeowChan은 각 항목을 공백 하나로 구분해 보냅니다.",
     "booru.ui.post.sent": "요청한 게시물 #{0}",
     "booru.ui.page.info": "전체 {1}페이지 중 {0}페이지 · 페이지당 결과 수: {2}",
     "booru.ui.page.previous": "이전 페이지",

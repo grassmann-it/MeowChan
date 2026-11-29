@@ -30,7 +30,6 @@ public sealed partial class MediaPage
     private MediaStampBar BuildMediaStampBar()
     {
         _mediaStampBar = new("MediaStamp", "media", StartMediaStampCommand, StartMediaStampUndo) { IsVisible = false };
-        WorkViewElement.SetId(_mediaStampBar, "media.selection.stamp");
         return _mediaStampBar;
     }
 

@@ -566,7 +566,8 @@ public sealed class ReaderSettingsEditorTests : IDisposable
 
     private static PropertyInfo NumberDraftProperty(string name) =>
         typeof(SettingsEditor).GetProperty(name == nameof(Config.SidebarPreviewMaximumPixels)
-            ? nameof(SettingsEditor.SidebarPreviewMaximumMegapixels) : name)!;
+            ? nameof(SettingsEditor.SidebarPreviewMaximumMegapixels) : name,
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
 
     [Fact]
     public void AllReaderKeysAreUniqueAndTranslatedInEveryBundledPack()

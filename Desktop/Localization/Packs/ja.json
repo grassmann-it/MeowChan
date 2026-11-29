@@ -3482,7 +3482,7 @@
     "booru.ui.cancel": "キャンセル",
     "booru.ui.query.sent": "送信した検索条件：{0}",
     "booru.ui.query.draft": "下書き: {0}",
-    "booru.ui.query.hint": "タグは最大 {0} 個で、任意で rating: を 1 つ指定できます。MeowChan は各語を 1 つの空白で区切って送信します。",
+    "booru.ui.query.hint": "タグの上限: {0} 個。任意で rating: を 1 つ指定できます。MeowChan は各語を 1 つの空白で区切って送信します。",
     "booru.ui.post.sent": "取得を要求した投稿 #{0}",
     "booru.ui.page.info": "{1} ページ中 {0} ページ · 1ページあたりの結果数：{2}",
     "booru.ui.page.previous": "前のページ",

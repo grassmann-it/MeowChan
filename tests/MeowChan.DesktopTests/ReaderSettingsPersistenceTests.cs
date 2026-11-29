@@ -33,6 +33,7 @@ public sealed class ReaderSettingsPersistenceTests
         yield return new object[] { nameof(Config.ReaderHoverEnlargeDelayMs), 350, 100, 2000 };
         yield return new object[] { nameof(Config.ReaderMediaSidebarWidth), 480, 240, 1200 };
         yield return new object[] { nameof(Config.ReaderMediaSidebarMinimumWidth), 1280, 800, 3840 };
+        yield return new object[] { nameof(Config.MediaSidebarInfoMaximumShare), 40, 20, 60 };
         yield return new object[] { nameof(Config.ReaderInlineVideoMaxPlayers), 2, 1, 4 };
         yield return new object[] { nameof(Config.ReaderInlineVideoMaxFileMiB), 256, 1, 4096 };
         yield return new object[] { nameof(Config.SidebarPreviewMaximumPixels), 80_000_000, 1_000_000, 80_000_000 };
@@ -55,7 +56,7 @@ public sealed class ReaderSettingsPersistenceTests
         foreach (int value in new[] { int.MinValue, min - 1, max + 1, int.MaxValue })
         {
             Config config = new(); property.SetValue(config, value);
-            if (name is nameof(Config.SidebarPreviewMaximumPixels))
+            if (name is nameof(Config.SidebarPreviewMaximumPixels) or nameof(Config.MediaSidebarInfoMaximumShare))
                 Assert.Equal(Math.Clamp(value, min, max), property.GetValue(config));
             else
             {
