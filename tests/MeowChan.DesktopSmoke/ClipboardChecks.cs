@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Feedback;
@@ -209,11 +210,11 @@ internal static class ClipboardChecks
     {
         Config config = window.SessionHost.Config;
         Button status = DownloadsFeedbackChecks.Status(window);
-        CheckBox inline = window.FindControl<CheckBox>("SubmitUrlsOnPasteCheckBox")!;
         SettingsEditor settings = window.SettingsEditor;
         ToggleSwitch settingsToggle = settings.FindControl<ToggleSwitch>("SubmitUrlsOnPasteInput")!;
         Button anchor = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
         var menu = (MenuFlyout)anchor.Flyout!;
+        MenuItem option = menu.Items.OfType<MenuItem>().First();
         const string single = "https://unsupported.invalid/paste";
         bool original = config.SubmitUrlsOnPaste;
         try
@@ -230,22 +231,32 @@ internal static class ClipboardChecks
                     throw new InvalidOperationException("Paste did not read the fixture clipboard exactly once.");
             }
 
-            if (original || inline.IsChecked != false || settingsToggle.IsChecked != false || !inline.IsEffectivelyVisible
-                || AutomationProperties.GetName(inline) != Texts.T("downloads.pasteSubmits"))
-                throw new InvalidOperationException("The inline and settings submit-on-paste controls did not start unchecked and accessible.");
+            if (original || option.IsChecked || settingsToggle.IsChecked != false
+                || window.FindControl<CheckBox>("SubmitUrlsOnPasteCheckBox") is not null
+                || option.ToggleType != MenuItemToggleType.CheckBox || !option.Focusable
+                || AutomationProperties.GetName(option) != Texts.T("downloads.pasteSubmits"))
+                throw new InvalidOperationException("Submit-on-paste did not start unchecked in the Downloads menu and Settings.");
             input.Text = "";
             await PasteAsync(single, single, usingKey: true);
             if (status.IsEffectivelyVisible) throw new InvalidOperationException("Paste submitted with the setting off.");
 
-            menu.ShowAt(anchor);
-            MenuItem option = menu.Items.OfType<MenuItem>().First();
-            if (option.IsChecked) throw new InvalidOperationException("The intake menu did not show the default unchecked state.");
-            menu.Hide();
-            await GalleryPointerFocusChecks.ClickAsync(window, inline);
-            await WaitUntilAsync(() => config.SubmitUrlsOnPaste && inline is { IsChecked: true, IsEnabled: true }
-                && settingsToggle.IsChecked == true && input.PlaceholderText == Texts.T("downloads.pasteSubmits.placeholder"));
-            if (!Config.LoadConfig(Config.GetConfigDirectory()).SubmitUrlsOnPaste)
-                throw new InvalidOperationException("The inline checkbox did not persist the setting.");
+            async Task SetFromMenuAsync(bool enabled)
+            {
+                menu.ShowAt(anchor);
+                await WaitUntilAsync(() => option.IsEffectivelyVisible && option.IsEnabled);
+                if (option.IsChecked == enabled) throw new InvalidOperationException("The Downloads menu already showed the requested state.");
+                option.IsChecked = enabled;
+                SmokeActionClick.Execute(option);
+                menu.Hide();
+                await WaitUntilAsync(() => config.SubmitUrlsOnPaste == enabled && option.IsChecked == enabled
+                    && option.IsEnabled && settingsToggle.IsChecked == enabled);
+            }
+
+            await SetFromMenuAsync(true);
+            if (input.PlaceholderText != Texts.T("downloads.pasteSubmits.placeholder")
+                || !Config.LoadConfig(Config.GetConfigDirectory()).SubmitUrlsOnPaste)
+                throw new InvalidOperationException("The Downloads menu did not persist the setting.");
+            await CaptureIntakeMenuThemesAsync(window, anchor, menu, option);
 
             input.Text = "";
             await PasteAsync(single + "\n" + single + "/second", single + "\n" + single + "/second");
@@ -269,24 +280,17 @@ internal static class ClipboardChecks
             await WaitUntilAsync(() => window.SettingsPageVisible && !settings.IsBusy);
             settingsToggle.IsChecked = false;
             Click(settings.FindControl<Button>("SaveSettingsButton")!);
-            await WaitUntilAsync(() => !settings.IsBusy && !config.SubmitUrlsOnPaste && inline.IsChecked == false);
+            await WaitUntilAsync(() => !settings.IsBusy && !config.SubmitUrlsOnPaste && !option.IsChecked);
             Click(window.FindControl<Button>("DownloadsNavigationButton")!);
-            await WaitUntilAsync(() => inline.IsEffectivelyVisible && inline.IsEnabled);
+            await WaitUntilAsync(() => anchor.IsEffectivelyVisible && option.IsEnabled);
             if (!Equals(ToolTip.GetTip(window.FindControl<Button>("AddUrlButton")!), Texts.T("downloads.addHint")))
                 throw new InvalidOperationException("Applying settings replaced the Add clipboard hint.");
 
-            menu.ShowAt(anchor);
-            if (option.IsChecked) throw new InvalidOperationException("The intake menu did not reflect the setting saved in Settings.");
-            option.IsChecked = true;
-            SmokeActionClick.Execute(option);
-            menu.Hide();
-            await WaitUntilAsync(() => config.SubmitUrlsOnPaste && inline is { IsChecked: true, IsEnabled: true });
+            await SetFromMenuAsync(true);
             input.Text = "";
             await PasteAsync(single + "/shortcut", single + "/shortcut", usingKey: true);
             await RequireReportAsync(window, (single + "/shortcut", "admission.unsupported"));
-            await GalleryPointerFocusChecks.ClickAsync(window, inline);
-            await WaitUntilAsync(() => !config.SubmitUrlsOnPaste && inline is { IsChecked: false, IsEnabled: true }
-                && settingsToggle.IsChecked == false);
+            await SetFromMenuAsync(false);
         }
         finally
         {
@@ -295,6 +299,32 @@ internal static class ClipboardChecks
             if (config.SubmitUrlsOnPaste != original)
                 await window.SessionHost.SaveViewPreferencesAsync(current => current.SubmitUrlsOnPaste = original);
             input.Text = "";
+        }
+    }
+
+    private static async Task CaptureIntakeMenuThemesAsync(MainWindow window, Button anchor, MenuFlyout menu, MenuItem option)
+    {
+        string originalTheme = window.SessionHost.Config.Theme;
+        try
+        {
+            foreach (string theme in new[] { "Light", "Dark" })
+            {
+                await WorkViewCaptures.SetThemeAsync(window, theme);
+                ThemeVariant variant = theme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark;
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant);
+                await WorkViewCaptures.SettleAsync(window, "downloads");
+                menu.ShowAt(anchor);
+                await Program.WaitUntilAsync(() => menu.IsOpen && option.IsEffectivelyVisible && option.Bounds.Width > 0);
+                if (!ReferenceEquals(TopLevel.GetTopLevel(option), window))
+                    throw new InvalidOperationException("The Downloads menu must be in the window capture.");
+                Program.CaptureWindow(window, $"smoke-downloads-intake-menu-{theme.ToLowerInvariant()}.png");
+                menu.Hide();
+            }
+        }
+        finally
+        {
+            menu.Hide();
+            await WorkViewCaptures.SetThemeAsync(window, originalTheme);
         }
     }
 

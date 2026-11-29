@@ -273,7 +273,8 @@ internal static class Program
                         : _trayHostMode ? "private StatusNotifier watcher/host" : "no native tray"));
                 appBuilder.With(new X11PlatformOptions
                 {
-                    RenderingMode = new X11RenderingMode[] { X11RenderingMode.Software }
+                    RenderingMode = new X11RenderingMode[] { X11RenderingMode.Software },
+                    OverlayPopups = selected.Id == "downloads-intake"
                 });
             }
             int exitCode;

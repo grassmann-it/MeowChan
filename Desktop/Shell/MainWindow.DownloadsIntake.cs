@@ -67,13 +67,13 @@ public partial class MainWindow
         AutomationProperties.SetName(UrlInput, Texts.T("downloads.urlPlaceholder"));
         string pasteLabel = Texts.T("downloads.pasteSubmits");
         string pasteHint = Texts.T("downloads.pasteSubmits.hint");
-        SubmitUrlsOnPasteCheckBoxLabel.Text = pasteLabel;
-        ToolTip.SetTip(SubmitUrlsOnPasteCheckBox, pasteLabel + Environment.NewLine + pasteHint);
-        AutomationProperties.SetName(SubmitUrlsOnPasteCheckBox, pasteLabel);
-        AutomationProperties.SetHelpText(SubmitUrlsOnPasteCheckBox, pasteHint);
+        _submitOnPasteItem.Header = pasteLabel;
+        ToolTip.SetTip(_submitOnPasteItem, pasteHint);
+        AutomationProperties.SetAutomationId(_submitOnPasteItem, "DownloadsSubmitOnPaste");
+        AutomationProperties.SetName(_submitOnPasteItem, pasteLabel);
+        AutomationProperties.SetHelpText(_submitOnPasteItem, pasteHint);
         RefreshSubmitOnPaste();
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
-        _submitOnPasteItem.Header = pasteLabel;
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
@@ -85,7 +85,7 @@ public partial class MainWindow
     private void RefreshSubmitOnPaste()
     {
         bool enabled = _config.SubmitUrlsOnPaste;
-        SubmitUrlsOnPasteCheckBox.IsChecked = enabled;
+        _submitOnPasteItem.IsChecked = enabled;
         UrlInput.PlaceholderText = Texts.T(enabled ? "downloads.pasteSubmits.placeholder" : "downloads.urlPlaceholder");
     }
 
@@ -95,7 +95,6 @@ public partial class MainWindow
         bool compact = Bounds.Width > 0 && Bounds.Width < 720;
         if (_intakeCompact == compact) return;
         _intakeCompact = compact;
-        SubmitUrlsOnPasteCheckBoxLabel.IsVisible = !compact;
         UpdateAddUrlButton();
         RefreshAdmissionStatus();
     }
@@ -116,7 +115,7 @@ public partial class MainWindow
     private bool CanChangeIntakeSettings => _restoreCompleted && !_isClosing && !_intakeSettingSaving && !_applyingPreferences;
 
     private void UpdateIntakeSettingsAvailability() =>
-        SubmitUrlsOnPasteCheckBox.IsEnabled = _submitOnPasteItem.IsEnabled = _monitorClipboardItem.IsEnabled = CanChangeIntakeSettings;
+        _submitOnPasteItem.IsEnabled = _monitorClipboardItem.IsEnabled = CanChangeIntakeSettings;
 
     private void RefreshIntakeMenu()
     {
@@ -131,7 +130,7 @@ public partial class MainWindow
     {
         if (!CanChangeIntakeSettings) return;
         bool submit = !ReferenceEquals(sender, _monitorClipboardItem);
-        bool enabled = sender is CheckBox checkBox ? checkBox.IsChecked == true : ((MenuItem)sender!).IsChecked;
+        bool enabled = ((MenuItem)sender!).IsChecked;
         _intakeSettingSaving = true;
         try
         {
