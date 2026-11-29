@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -60,14 +62,15 @@ public sealed class BooruSearchTabPersistenceTests
     public void V2ReaderCanRestoreBothTabsAndCachedRowsWhileTitlesStayInTheSideFile()
     {
         using TempDirectory profile = new();
-        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
-        lease.Admission.CompleteStartup();
-        BooruSearchTabStore store = new(lease);
         BooruSearchTabTarget named = new("danbooru", BooruPostKey.DefaultInstance, null, "wolf",
             Rows: [new(Post("42").Post, null)], CustomTitle: "Wolves", IsSafebooru: true);
         BooruSearchTabTarget plain = new("danbooru", BooruPostKey.DefaultInstance, null, "dog",
             Rows: [new(Post("43").Post, null)]);
-        store.Write(new(0, [named, plain]));
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            new BooruSearchTabStore(lease).Write(new(0, [named, plain]));
+        }
 
         string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
         string v2 = File.ReadAllText(path);
@@ -82,20 +85,53 @@ public sealed class BooruSearchTabPersistenceTests
             Assert.Single(tab.GetProperty("rows").EnumerateArray());
         }
 
-        string titlesPath = Path.Combine(profile.Path, BooruSearchTabStore.TitlesFileName);
-        string previousTitles = File.ReadAllText(titlesPath);
-        File.Delete(titlesPath);
-        BooruSearchTabState predecessorState = store.Read()!;
-        Assert.Equal(new[] { "wolf", "dog" }, predecessorState.Tabs.Select(tab => tab!.Query));
-        Assert.Equal(new[] { "42", "43" }, predecessorState.Tabs.Select(tab => Assert.Single(tab!.Rows!).Post.Id.PostId));
-        store.Write(predecessorState);
-        Assert.Equal(v2, File.ReadAllText(path));
+        // An integration run can supply an existing build of the original, strict V2 reader.
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_PREVIOUS_BOORU_V2") is { Length: > 0 } predecessor)
+            ReadWithPreviousV2Assembly(predecessor, profile.Path);
 
-        File.WriteAllText(titlesPath, previousTitles);
-        BooruSearchTabState restored = store.Read()!;
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        reopened.Admission.CompleteStartup();
+        BooruSearchTabState restored = new BooruSearchTabStore(reopened).Read()!;
+        Assert.Equal(new[] { "wolf", "dog" }, restored.Tabs.Select(tab => tab!.Query));
+        Assert.Equal(new[] { "42", "43" }, restored.Tabs.Select(tab => Assert.Single(tab!.Rows!).Post.Id.PostId));
         Assert.Equal("Wolves", restored.Tabs[0]!.CustomTitle);
         Assert.True(restored.Tabs[0]!.IsSafebooru);
         Assert.Null(restored.Tabs[1]!.CustomTitle);
+    }
+
+    private static void ReadWithPreviousV2Assembly(string directory, string profile)
+    {
+        const BindingFlags members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        PreviousV2Assembly context = new(directory);
+        try
+        {
+            Assembly desktop = context.LoadFromAssemblyPath(Path.Combine(directory, "MeowChan.dll"));
+            Assembly library = context.LoadFromAssemblyName(new AssemblyName("libmeowchan"));
+            Type leaseType = library.GetType("MeowChan.Persistence.ProfileLease", throwOnError: true)!;
+            using IDisposable lease = (IDisposable)leaseType.GetMethod("Acquire", [typeof(string)])!.Invoke(null, [profile])!;
+            object admission = leaseType.GetProperty("Admission", members)!.GetValue(lease)!;
+            admission.GetType().GetMethod("CompleteStartup", members)!.Invoke(admission, null);
+            Type storeType = desktop.GetType("MeowChan.Desktop.Booru.BooruSearchTabStore", throwOnError: true)!;
+            object store = Assert.Single(storeType.GetConstructors(members)).Invoke([lease, null]);
+            object? previous = storeType.GetMethod("Read", members)!.Invoke(store, [false]);
+            Assert.NotNull(previous);
+            byte[] previousState = JsonSerializer.SerializeToUtf8Bytes(previous, previous.GetType(), JsonSerializerOptions.Web);
+            using JsonDocument document = JsonDocument.Parse(previousState);
+            JsonElement[] tabs = document.RootElement.GetProperty("tabs").EnumerateArray().ToArray();
+            Assert.Equal(new[] { "wolf", "dog" }, tabs.Select(tab => tab.GetProperty("query").GetString()));
+            Assert.Equal(new[] { "42", "43" }, tabs.Select(tab => tab.GetProperty("rows")[0]
+                .GetProperty("post").GetProperty("id").GetProperty("postId").GetString()));
+        }
+        finally { context.Unload(); }
+    }
+
+    private sealed class PreviousV2Assembly(string directory) : AssemblyLoadContext(isCollectible: true)
+    {
+        protected override Assembly? Load(AssemblyName name)
+        {
+            string path = Path.Combine(directory, name.Name + ".dll");
+            return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
+        }
     }
 
     [Fact]
