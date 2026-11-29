@@ -103,7 +103,7 @@ public sealed partial class TaggingPage
                 ReadSourceTags = ReadBooruCatalog,
                 IsCurrent = () => !_queueWork.Ended && IsEffectivelyVisible && !token.IsCancellationRequested,
                 RestoreFocus = true,
-                FocusFallback = FocusListNow,
+                FocusFallback = () => FocusListNow(lead.Key),
                 Name = "TaggingTagPopover",
                 // R: the stars of the selected entries on top; the tag field takes focus (a Danbooru medium can be rated though it takes no own tags).
                 Decision = includeRating ? DecisionForEntries?.Invoke(rows.Select(row => EntryOf(row.Item)).ToArray(), QuickTagInitialFocus.TagInput) : null
@@ -146,11 +146,17 @@ public sealed partial class TaggingPage
         return TagSelectionAsync(anchor, includeRating: true);
     }
 
-    // The list's place for the keyboard after the popover closed without its row (the list was rebuilt): the selected entry, else the list.
-    private bool FocusListNow()
+    // The count button can disappear after the first tag was saved. Return to the edited row,
+    // which can be the sidebar cursor outside the current selection.
+    private bool FocusListNow(TagQueueKey preferred)
     {
         if (_queueWork.Ended || !ActiveList.IsEffectivelyVisible) return false;
-        if (ActiveList.SelectedIndex >= 0 && ActiveList.ContainerFromIndex(ActiveList.SelectedIndex) is Control row && row.Focus()) return true;
+        if (RowForPanel(preferred) is { } row)
+        {
+            ActiveList.ScrollIntoView(row);
+            if (ActiveList.ContainerFromItem(row) is Control target && target.Focus()) return true;
+        }
+        if (ActiveList.SelectedIndex >= 0 && ActiveList.ContainerFromIndex(ActiveList.SelectedIndex) is Control selected && selected.Focus()) return true;
         return ActiveList.Focus();
     }
 

@@ -176,8 +176,11 @@ public partial class MainWindow
         && visual.GetSelfAndVisualAncestors().OfType<DataGridColumnHeader>().Any()
         && !visual.GetSelfAndVisualAncestors().OfType<DataGridRow>().Any();
 
+    private long _downloadPointerGesture;
+
     private void SelectDownloadContextRow(object? sender, PointerPressedEventArgs e)
     {
+        long gesture = ++_downloadPointerGesture;
         if (_sessionRowsApplying) { e.Handled = true; return; }
         if (sender is not DataGrid grid) return;
         _downloadPointerContextHandled.Remove(grid);
@@ -220,15 +223,20 @@ public partial class MainWindow
             // DataGrid commits selection at Input and the row projection follows
             // it on the next UI turn.
             object contextItem = item;
-            Dispatcher.UIThread.Post(() => OpenDownloadContextMenu(grid, contextItem), DispatcherPriority.Background);
+            Dispatcher.UIThread.Post(async () => await OpenDownloadContextMenuAsync(grid, contextItem, gesture),
+                DispatcherPriority.Background);
         }
         e.Handled = true;
         RefreshWorkspace();
     }
 
-    private void OpenDownloadContextMenu(DataGrid grid, object contextItem)
+    private async Task OpenDownloadContextMenuAsync(DataGrid grid, object contextItem, long gesture)
     {
-        if (_sessionRowsApplying || _isClosing || !grid.IsEffectivelyVisible || !grid.IsEffectivelyEnabled
+        // A projection may start after the press but before its deferred menu.
+        // Wait for complete rows and discard the request if a newer press took over.
+        while (_sessionRowsApplying && gesture == _downloadPointerGesture && !_isClosing)
+            await AwaitSessionRowsAsync();
+        if (gesture != _downloadPointerGesture || _isClosing || !grid.IsEffectivelyVisible || !grid.IsEffectivelyEnabled
             || grid.ItemsSource is not System.Collections.IEnumerable items || !items.Cast<object>().Contains(contextItem)) return;
         if (!grid.SelectedItems.Contains(contextItem))
         {

@@ -218,8 +218,11 @@ public sealed class TaggingPagePanelTests
         fixture.Page.SetViewMode(TaggingViewMode.List, save: false);
         await fixture.WaitAsync(() => fixture.FindOrDefault<TextBlock>(fixture.Entry(4), "TaggingQueueRowTags")?.Text == "1", "updated cursor tag count");
         if (fixture.FindOrDefault<Control>(fixture.Panel, "ReaderMediaSidebarInfoBar") != null)
-            Assert.Equal(Texts.T("tags.media.buttonCount", 1),
-                AutomationProperties.GetName(fixture.Find<Control>(fixture.Panel, "ReaderMediaSidebarTagsToggle")));
+        {
+            await fixture.ShowsAsync(4);
+            await fixture.WaitAsync(() => AutomationProperties.GetName(fixture.Find<Control>(fixture.Panel, "ReaderMediaSidebarTagsToggle"))
+                == Texts.T("tags.media.buttonCount", 1), "updated sidebar tag count");
+        }
         Assert.Equal("3", fixture.Find<TextBlock>(fixture.Entry(4), "TaggingQueueRowRating").Text);
 
         fixture.ClickEntry(4);

@@ -22,6 +22,8 @@ public sealed class ProfileLease : IDisposable
     private const string LegacyLockName = ".ochan-profile.lock";
     private const string MarkerName = ".meowchan-profile.protocol";
     private const string MarkerValue = "MeowChan profile protocol v1\n";
+    private const string LockConflictKey = "MeowChan.ProfileLease.LockConflict";
+    private const int WindowsSharingViolation = unchecked((int)0x80070020);
     private readonly object _sync = new object();
     private FileStream? _lockStream;
     private readonly ProfileDirectoryIdentity? _directoryIdentity;
@@ -79,7 +81,13 @@ public sealed class ProfileLease : IDisposable
         }
         catch (IOException ex)
         {
-            throw new IOException($"The profile '{directory}' could not be locked. Another MeowChan instance may already be using it.", ex);
+            // Preserve the IOException contract while letting the startup UI distinguish
+            // a held lease from other I/O failures. Unix FileStream reports EWOULDBLOCK
+            // as the raw errno, which is also passed through by our explicit flock below.
+            IOException failure = new($"The profile '{directory}' could not be locked. Another MeowChan instance may already be using it.", ex);
+            if (OperatingSystem.IsWindows() ? ex.HResult == WindowsSharingViolation : IsUnixLockConflict(ex.HResult))
+                failure.Data[LockConflictKey] = true;
+            throw failure;
         }
 
         try
@@ -125,6 +133,8 @@ public sealed class ProfileLease : IDisposable
 
     internal static FileStream AcquireDiscardMarker(string marker) =>
         AcquireLock(marker, FileMode.Open, FileAccess.Read, FileShare.Delete);
+
+    internal static bool IsLockConflict(IOException error) => error.Data[LockConflictKey] is true;
 
     private static void ThrowIfDiscarding(string directory)
     {
@@ -229,7 +239,7 @@ public sealed class ProfileLease : IDisposable
 
             int error = Marshal.GetLastPInvokeError();
             if (IsUnixLockConflict(error))
-                throw new IOException("The profile lock is already held.");
+                throw new IOException("The profile lock is already held.", error);
             throw new IOException($"The profile lock could not be acquired (errno {error}).");
         }
         catch

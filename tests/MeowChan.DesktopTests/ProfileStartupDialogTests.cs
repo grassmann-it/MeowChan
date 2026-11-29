@@ -8,12 +8,26 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class ProfileStartupDialogTests
 {
+    [Fact]
+    public void StartupReportsAConflictingLeaseWithTheProfileInUseMessage()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease held = ProfileLease.Acquire(profile.Path);
+        IOException conflict = Assert.Throws<IOException>(() =>
+        {
+            using ProfileLease second = ProfileLease.Acquire(profile.Path);
+        });
+        Assert.Equal(Texts.T("profile.status.inUse"), App.StartupFailureMessage(conflict));
+        Assert.Equal(Texts.T("profile.status.unexpected"), App.StartupFailureMessage(conflict.InnerException!));
+    }
+
     [Fact]
     public void QuittingFromAHiddenTemporarySessionRestoresTheOwnerBeforeAsking() => BooruComponentDispatcher.Run(async () =>
     {
