@@ -341,7 +341,11 @@ internal static partial class SmokeScenarios
         ["action-dynamic"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ActionToolBarDynamicChecks.RunAsync(mainWindow)),
         ["action-overflow"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ActionToolBarPresentationChecks.RunAsync(mainWindow)),
         ["download-search"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DownloadSearchChecks.RunAsync(mainWindow)),
-        ["downloads-inspector"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorChecks.RunAsync)
+        ["downloads-inspector"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
+        {
+            await DownloadsInspectorChecks.RunAsync(mainWindow);
+            await BooruWorkbenchChecks.CapturePrefixedTabsAsync(mainWindow);
+        })
         {
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
             Seed = ShowcaseData.SeedAsync

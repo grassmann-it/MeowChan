@@ -27,6 +27,33 @@ namespace MeowChan.DesktopSmoke;
 // fake ports. No provider, queue, scheduler or network exists in this run; every fake counts its calls.
 internal static partial class BooruWorkbenchChecks
 {
+    internal static async Task CapturePrefixedTabsAsync(MainWindow owner)
+    {
+        BooruUiHarness fixture = new();
+        fixture.Serve(pages: 1, perPage: 3);
+        using BooruPage page = new(fixture.Services);
+        Window window = new() { Content = page, Width = 1040, Height = 720, Title = page.View.TitleText };
+        try
+        {
+            window.Show(owner);
+            page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+            Require(page.View.TryShowQueryInNewTab("landscape", fixture.Search, isSafebooru: true),
+                "The fixture could not open its Safebooru search tab.");
+            await page.View.SubmitSearchAsync();
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3);
+            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                window.RequestedThemeVariant = theme;
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == theme);
+                window.UpdateLayout();
+                Require(page.GetVisualDescendants().OfType<TabItem>().Any(tab => tab.IsEffectivelyVisible
+                    && AutomationProperties.GetName(tab) == "Safe: landscape"), "The prefixed tab title was not visible.");
+                Program.CaptureWindow(window, $"smoke-booru-tab-prefix-{theme.ToString().ToLowerInvariant()}.png");
+            }
+        }
+        finally { window.Close(); }
+    }
+
     internal static async Task RunAsync(MainWindow owner)
     {
         Dispatcher.UIThread.VerifyAccess();
