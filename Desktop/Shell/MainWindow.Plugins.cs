@@ -36,6 +36,7 @@ public partial class MainWindow
         PluginManagementServices services = new(plugins.ProfileStore, plugins.CompilationService, plugins.Inventory,
             plugins.PluginDirectory, plugins.DescribeTestAsync, plugins.StartTestWorkerAsync, PluginProbe.ReadAsync)
         {
+            Marketplace = plugins.Marketplace,
             LocalTaggerModels = plugins.LocalTaggerModels,
             GetWorkerSnapshots = plugins.Runtime.GetSnapshots,
             GetProductionWorkerSnapshots = plugins.GetProductionWorkerSnapshots,

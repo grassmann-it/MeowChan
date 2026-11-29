@@ -959,6 +959,7 @@ namespace MeowChan
                     nameof(TagSuggestionStoreMiBLabel), nameof(TagSuggestionStoreMiBHint), nameof(TagSuggestionStoreMiBHelp),
                     nameof(LocalTaggerLimitsLabel), nameof(LocalTaggerManifestKiBLabel), nameof(LocalTaggerWeightsMiBLabel), nameof(LocalTaggerInputTensorMiBLabel),
                     nameof(LocalTaggerManifestKiBHint), nameof(LocalTaggerWeightsMiBHint), nameof(LocalTaggerInputTensorMiBHint),
+                    nameof(MarketplaceTitleLabel), nameof(MarketplaceSettingsLabel),
                     nameof(BooruRetryAfterCooldownHoursLabel), nameof(BooruRetryAfterCooldownHoursHint), nameof(BooruRetryAfterCooldownHoursHelp),
                     nameof(PrivateTagLimitLabel), nameof(PrivateTagLimitHint), nameof(PrivateTagLimitHelp),
                     nameof(ProfileRegistryLimitLabel), nameof(ProfileRegistryLimitHint), nameof(ProfileRegistryLimitHelp), nameof(ProfileFolderLabel), nameof(ProfileFolderHint), nameof(ProfileFolderOpenLabel),

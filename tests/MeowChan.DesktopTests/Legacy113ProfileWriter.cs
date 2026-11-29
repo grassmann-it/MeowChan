@@ -30,6 +30,18 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
     }
 
+    internal async Task<string[]> ReadPluginIdsAsync(string profile)
+    {
+        Assembly host = LoadFromAssemblyName(new AssemblyName("MeowChan.PluginHost"));
+        Assert.Same(this, GetLoadContext(host));
+        Assert.Same(this, GetLoadContext(LoadFromAssemblyName(new AssemblyName("MeowChan.PluginSdk"))));
+        Type storeType = host.GetType("MeowChan.PluginHost.Configuration.PluginProfileStore", true)!;
+        Task read = (Task)Call(storeType, New(storeType, profile), "ReadAsync", CancellationToken.None)!;
+        await read;
+        var plugins = Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(Get(read, "Result")!, "Plugins"));
+        return plugins.Cast<object>().Select(plugin => Assert.IsType<string>(Get(plugin, "PluginId"))).ToArray();
+    }
+
     internal async Task WriteAsync(string profile, string downloads, string originalName, string? previous = null, string? originalDirectory = null)
     {
         using var lease = (IDisposable)Call(_lease, null, "Acquire", profile)!;

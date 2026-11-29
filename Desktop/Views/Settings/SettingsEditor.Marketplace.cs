@@ -1,0 +1,20 @@
+using System;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using MeowChan.Desktop.Distribution;
+using MeowChan.Desktop.Localization;
+
+namespace MeowChan;
+
+public partial class SettingsEditor
+{
+    internal Func<MarketplaceSession?>? GetMarketplace { get; set; }
+    public string MarketplaceTitleLabel => Texts.T("marketplace.title");
+    public string MarketplaceSettingsLabel => Texts.T("marketplace.settings");
+
+    private async void OnMarketplaceSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_isClosed && GetMarketplace?.Invoke() is { } session && TopLevel.GetTopLevel(this) is Window owner)
+            await MarketplaceSettingsWindow.ShowAsync(owner, session);
+    }
+}

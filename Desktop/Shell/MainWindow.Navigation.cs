@@ -254,6 +254,7 @@ public partial class MainWindow
                 _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
                 RefreshSettingsPostFilters();
                 _settingsEditor.HeaderMonitorToggled += OnSettingsHeaderMonitorToggled;
+                _settingsEditor.GetMarketplace = () => _session.Plugins?.Marketplace;
                 _settingsEditor.Updates = _session.Updates;
                 _settingsEditor.FolderSources = CreateFolderSourceServices();
                 _settingsEditor.BusyChanged += OnSettingsBusyChanged;

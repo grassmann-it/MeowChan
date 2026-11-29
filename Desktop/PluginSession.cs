@@ -21,6 +21,7 @@ using MeowChan.PluginHost.Taggers;
 using MeowChan.Persistence;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Distribution;
 using MeowChan.PluginSdk;
 using Serilog;
 
@@ -65,6 +66,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal IPluginInstallationInventory Inventory { get; }
     internal PluginWorkerManager Runtime { get; }
     internal LocalTaggerModelStore LocalTaggerModels { get; }
+    internal MarketplaceSession Marketplace { get; }
     internal string PluginDirectory { get; }
     /// <summary>The own on/off switch of each site of an engine-family chan plugin (the plugin stays the master switch).</summary>
     internal ChanSiteSwitches SiteSwitches { get; }
@@ -112,7 +114,12 @@ internal sealed partial class PluginSession : IAsyncDisposable
             lock (_state)
                 return Sources.Where(source => source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy && policy.GetView().IsGranted)
                     .Select(source => source.Name).Concat(Volatile.Read(ref _repairRestrictedSourceIds)).Distinct(StringComparer.Ordinal).ToArray();
-        }, sourcePermissionCommitGate) { SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger };
+        }, sourcePermissionCommitGate)
+        {
+            SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger,
+            CheckReleaseAsync = (release, candidate, token) => Marketplace!.CheckReleaseAsync(release, candidate, token)
+        };
+        Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
             MaximumProductionWorkers = config.PluginMaximumProductionWorkers,
@@ -400,8 +407,24 @@ internal sealed partial class PluginSession : IAsyncDisposable
         List<string> warnings = shipped.Diagnostics.Concat(local.Diagnostics).Select(item => item.Message).ToList();
         HashSet<string> shippedIds = shipped.Candidates.Where(item => item.Kind == PluginCandidateKind.PrebuiltManifest)
             .Select(item => item.CandidateId).ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, MarketplaceApprovedPlugin> marketplace = new(StringComparer.Ordinal);
+        List<PluginInstallationCandidate> marketplaceCandidates = new();
+        try
+        {
+            foreach (MarketplaceApprovedPlugin package in await Marketplace.ReadStartupPluginsAsync(token).ConfigureAwait(false))
+            {
+                PluginInstallationCandidate candidate = await PluginInstallationInventory.InspectAsync(package.ManifestPath, cancellationToken: token)
+                    .ConfigureAwait(false);
+                marketplace.Add(candidate.CandidateId, package);
+                marketplaceCandidates.Add(candidate);
+            }
+        }
+        catch (Exception error) when (MarketplaceStore.IsDataError(error))
+        {
+            _logger.Warning(error, "Could not read approved marketplace plugins");
+        }
         PluginInstallationCandidate[] ordered = shipped.Candidates.Where(item => item.Kind == PluginCandidateKind.PrebuiltManifest)
-            .Concat(local.Candidates).ToArray();
+            .Concat(local.Candidates).Concat(marketplaceCandidates).ToArray();
         // Probes overlap in bounded lanes; observations, provenance and activation keep inventory order.
         using SemaphoreSlim lanes = new(StartupProbeLanes, StartupProbeLanes);
         using MeowChan.Diagnostics.PerformanceDiagnostics.Measurement pass = PluginStartupDiagnostics.Span("probe-pass");
@@ -412,11 +435,21 @@ internal sealed partial class PluginSession : IAsyncDisposable
             {
                 PluginActivationSnapshot? previousOwner = previous.Plugins.FirstOrDefault(plugin =>
                     plugin.Candidates.Any(item => item.CandidateId == candidate.CandidateId));
+                if (marketplace.TryGetValue(candidate.CandidateId, out MarketplaceApprovedPlugin? approved))
+                    return await PluginStartupDiagnostics.ObserveAsync(candidate, previousOwner,
+                        ct => MarketplaceSession.ImportApprovedAsync(approved, imports, ct),
+                        async (artifact, ct) =>
+                        {
+                            PluginDescription description = await DescribeStartupAsync(previous, candidate.CandidateId,
+                                artifact with { VerifyAssemblyOnLoad = true }, approved.Receipt, ct).ConfigureAwait(false);
+                            return approved.Receipt.Matches(description) ? description
+                                : throw new InvalidDataException("The approved marketplace declaration changed.");
+                        }, _logger, token).ConfigureAwait(false);
                 return await PluginStartupDiagnostics.ObserveAsync(candidate, previousOwner,
                     ct => candidate.Kind == PluginCandidateKind.PrebuiltManifest
                         ? imports.ImportBundleAsync(candidate.Path, ct)
                         : CompilationService.BuildAsync(candidate.Path, cancellationToken: ct),
-                    (artifact, ct) => DescribeStartupAsync(previous, candidate.CandidateId, artifact, ct), _logger, token).ConfigureAwait(false);
+                    (artifact, ct) => DescribeStartupAsync(previous, candidate.CandidateId, artifact, null, ct), _logger, token).ConfigureAwait(false);
             }
             finally { lanes.Release(); }
         })).ConfigureAwait(false);
@@ -441,9 +474,10 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private const int StartupProbeLanes = 2;
 
     private Task<PluginDescription> DescribeStartupAsync(PluginProfileSnapshot previous, string candidateId,
-        PluginArtifact artifact, CancellationToken cancellationToken)
+        PluginArtifact artifact, MarketplaceReceipt? receipt, CancellationToken cancellationToken)
     {
-        if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known)
+        if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known ||
+            (receipt is not null && !receipt.Matches(known)))
             return DescribeTestAsync(artifact, cancellationToken);
         _logger.Debug("Plugin startup description reused candidate {PluginStartupCandidateId}", candidateId);
         return Task.FromResult(known);
@@ -469,7 +503,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         finally { http?.Dispose(); }
     }
 
-    private async Task<IPluginWorkerClient> GetWorkerAsync(string pluginId, CancellationToken cancellationToken)
+    internal async Task<IPluginWorkerClient> GetWorkerAsync(string pluginId, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate;
         lock (_state) gate = _clientGates[pluginId];

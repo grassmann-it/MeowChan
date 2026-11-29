@@ -121,6 +121,7 @@ public partial class PluginsPage : UserControl, IDisposable
     {
         _services = services;
         ToolTip.SetTip(C<Button>("PluginsFolder"), services.PluginDirectory);
+        C<Button>("PluginsMarketplace").IsVisible = services.Marketplace != null;
         C<Button>("PluginsLocalTagger").IsVisible = services.LocalTaggerModels != null;
     }
     internal async Task ActivateAsync(string? sourceId = null)
@@ -201,7 +202,7 @@ public partial class PluginsPage : UserControl, IDisposable
         }) C<TextBlock>(name).Text = name == "PluginEditorHint" ? Texts.T(key, string.Empty) : Texts.T(key);
         foreach ((string name, string key) in new[]
         {
-            ("PluginsLocalTagger","localTagger.title"),("PluginsRefresh","plugins.refresh"),("PluginsFolder","plugins.folder"),("PluginBack","plugins.back"),
+            ("PluginsMarketplace","marketplace.title"),("PluginsLocalTagger","localTagger.title"),("PluginsRefresh","plugins.refresh"),("PluginsFolder","plugins.folder"),("PluginBack","plugins.back"),
             ("PluginsReviewRepairs","plugins.repair.review"),
             ("PluginSelectCandidate","plugins.selectCandidate"),("PluginRollback","plugins.rollback"),("PluginWatches","plugins.watches"),
             ("PluginSave","plugins.save"),("PluginDiscard","plugins.discard"),("PluginEdit","plugins.edit"),
