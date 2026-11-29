@@ -123,7 +123,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     public Task<ArchivedThreadView?> ReadThreadAsync(ResourceId id, CancellationToken cancellationToken = default)
     {
         ArchiveValidation.ValidateId(id);
-        return ReadAsync((connection, transaction) => ArchiveSql.ReadThread(connection, transaction, id), cancellationToken);
+        return ReadAsync((connection, transaction) => ArchiveSql.ReadThreadSnapshot(connection, transaction, id, cancellationToken), cancellationToken);
     }
 
     internal Task<ArchiveExportSnapshot?> ReadExportAsync(ResourceId id, CancellationToken cancellationToken)

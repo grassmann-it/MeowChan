@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Storage;
 
@@ -41,6 +42,10 @@ public static class GallerySelection
 
     public static GalleryThreadResult Build(ArchivedThreadView thread,
         IEnumerable<MediaAssetSnapshot> manifests, bool allSavedVersions = false, bool includeOtherMedia = false)
+        => BuildCancellable(thread, manifests, allSavedVersions, includeOtherMedia, CancellationToken.None);
+
+    internal static GalleryThreadResult BuildCancellable(ArchivedThreadView thread, IEnumerable<MediaAssetSnapshot> manifests,
+        bool allSavedVersions, bool includeOtherMedia, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(thread);
         ArgumentNullException.ThrowIfNull(manifests);
@@ -51,8 +56,11 @@ public static class GallerySelection
         {
             if (snapshot.Warning != null) warnings.Add(snapshot.Directory + ": " + snapshot.Warning);
             for (int offset = 0; offset < snapshot.Count; offset += 500)
+            {
+                token.ThrowIfCancellationRequested();
                 images.AddRange(snapshot.GetPage(offset, 500).Where(asset => includeOtherMedia || IsImage(asset))
                     .Select(asset => (snapshot, asset)));
+            }
         }
         List<GalleryEntry> entries = new();
         HashSet<GalleryAssetKey> represented = new();
@@ -67,6 +75,7 @@ public static class GallerySelection
             .ThenBy(pair => pair.Asset.RequestedFileName, StringComparer.Ordinal)
             .ThenBy(pair => pair.Asset.AssetId, StringComparer.Ordinal))
         {
+            token.ThrowIfCancellationRequested();
             GalleryAssetKey key = new(thread.Summary.Id, manifest.Directory, asset.AssetId);
             if (represented.Add(key)) entries.Add(new GalleryEntry(key, manifest, asset, null, null,
                 !asset.IsCurrent, true) { ThreadUrl = thread.Summary.Url });
@@ -85,6 +94,7 @@ public static class GallerySelection
         // post's first saved medium. Keep that invariant even when manifests arrive in a
         // different order or a legacy binding was appended after the loose-file pass.
         // Unassigned files remain useful, but come after post-bound entries.
+        token.ThrowIfCancellationRequested();
         entries.Sort((left, right) =>
         {
             int leftPost = left.Post == null ? int.MaxValue : thread.FindPostIndex(left.Post.PostId);
@@ -96,10 +106,12 @@ public static class GallerySelection
             comparison = string.Compare(left.Asset.AssetId, right.Asset.AssetId, StringComparison.Ordinal);
             return comparison != 0 ? comparison : string.Compare(left.Key.Directory, right.Key.Directory, StringComparison.Ordinal);
         });
+        token.ThrowIfCancellationRequested();
         return new GalleryThreadResult(Array.AsReadOnly(entries.ToArray()), Array.AsReadOnly(warnings.ToArray()));
 
         void AppendPost(CapturedPost post)
         {
+            token.ThrowIfCancellationRequested();
             foreach (CapturedAttachment attachment in (post.Attachments ?? Array.Empty<CapturedAttachment>())
                 .OrderBy(value => value.Position))
             {

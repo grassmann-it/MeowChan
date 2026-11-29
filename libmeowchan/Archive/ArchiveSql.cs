@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Microsoft.Data.Sqlite;
 using MeowChan.Interfaces;
 
@@ -224,6 +225,10 @@ internal static partial class ArchiveSql
     }
 
     internal static ArchivedThreadView? ReadThread(SqliteConnection connection, SqliteTransaction transaction, ResourceId id)
+        => ReadThreadSnapshot(connection, transaction, id, CancellationToken.None);
+
+    internal static ArchivedThreadView? ReadThreadSnapshot(SqliteConnection connection, SqliteTransaction transaction, ResourceId id,
+        CancellationToken cancellationToken)
     {
         ArchiveThreadSummary? summary = ReadSummary(connection, transaction, id);
         if (summary == null) return null;
@@ -239,6 +244,7 @@ internal static partial class ArchiveSql
             using SqliteDataReader reader = command.ExecuteReader();
             while (reader.Read())
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 string post = reader.GetString(0);
                 if (!attachments.TryGetValue(post, out List<CapturedAttachment>? list))
                     attachments.Add(post, list = new List<CapturedAttachment>());
@@ -260,6 +266,7 @@ internal static partial class ArchiveSql
         List<CapturedPost> posts = new List<CapturedPost>();
         while (postsReader.Read())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string post = postsReader.GetString(0);
             PostFieldPresence fields = (PostFieldPresence)postsReader.GetInt32(2);
             if ((fields & ~PostFieldPresence.All) != 0) throw new InvalidDataException("The archive contains invalid post field flags.");
@@ -271,6 +278,7 @@ internal static partial class ArchiveSql
                 attachmentsWereNull ? null : hasAttachments
                     ? Array.AsReadOnly(list!.ToArray()) : Array.Empty<CapturedAttachment>()));
         }
+        cancellationToken.ThrowIfCancellationRequested();
         return new ArchivedThreadView(summary, posts, ReadMediaDirectories(connection, transaction, id),
             ReadPostOrder(connection, transaction, id));
     }

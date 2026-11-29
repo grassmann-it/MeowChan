@@ -17,13 +17,20 @@ public partial class MainWindow
         _postFilterSession = filters;
         ArchivePage.PostFilters = filters;
         filters.Changed += OnPostFiltersChanged;
+        ArchivePage.PostFilter.Changed += OnInspectorPostFiltersChanged;
         _session.StateChanged += OnPostFilterSessionStateChanged;
         Closed += (_, _) =>
         {
             _session.StateChanged -= OnPostFilterSessionStateChanged;
             filters.Changed -= OnPostFiltersChanged;
+            ArchivePage.PostFilter.Changed -= OnInspectorPostFiltersChanged;
         };
         LoadPostFiltersWhenReady();
+    }
+
+    private void OnInspectorPostFiltersChanged(object? sender, EventArgs e)
+    {
+        if (_workspaceInitialized && !_isClosing) InvalidateInspectorPreviews();
     }
 
     private void OnPostFiltersChanged(object? sender, EventArgs e)
@@ -34,7 +41,10 @@ public partial class MainWindow
 
     private void RefreshSettingsPostFilters()
     {
-        if (!_isClosing) _settingsEditor?.UpdatePostFilterRules(_postFilterSession?.CurrentForSettings);
+        if (_isClosing) return;
+        _settingsEditor?.UpdatePostFilterRules(_postFilterSession?.CurrentForSettings);
+        if (_postFilterSession is { Current: null, LoadError: not null } && CanShowInspectorPreviews())
+            RefreshWorkspaceInspector();
     }
 
     private void OnPostFilterSessionStateChanged() => Dispatcher.UIThread.Post(LoadPostFiltersWhenReady);

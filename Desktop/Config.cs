@@ -26,6 +26,10 @@ namespace MeowChan
         public bool DiagnosticsProblemsCollapsed { get; set; }
         public bool DiagnosticsActivityCollapsed { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool InspectorShowsMedia { get; set; }
+
         // Legacy profiles store the same numeric width for automatic sizing and a drag to the default.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -59,6 +63,7 @@ namespace MeowChan
             ArchiveSplitWidthIsExplicit = ArchiveSplitWidthIsExplicit,
             DiagnosticsProblemsCollapsed = DiagnosticsProblemsCollapsed,
             DiagnosticsActivityCollapsed = DiagnosticsActivityCollapsed,
+            InspectorShowsMedia = InspectorShowsMedia,
             ColumnWidths = ColumnWidths == null ? new(StringComparer.Ordinal) : new(ColumnWidths, StringComparer.Ordinal),
             ColumnVisibility = ColumnVisibility == null ? new(StringComparer.Ordinal) : new(ColumnVisibility, StringComparer.Ordinal),
             ColumnOrder = ColumnOrder == null ? new(StringComparer.Ordinal) : new(ColumnOrder, StringComparer.Ordinal)
@@ -2235,6 +2240,7 @@ namespace MeowChan
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 InspectorTileCount = InspectorTileCount,
                 InspectorTileSize = InspectorTileSize,
+                InspectorPostLimit = InspectorPostLimit,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
@@ -2561,6 +2567,7 @@ namespace MeowChan
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             InspectorTileCount = source.InspectorTileCount;
             InspectorTileSize = source.InspectorTileSize;
+            InspectorPostLimit = source.InspectorPostLimit;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;

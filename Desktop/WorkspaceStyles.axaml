@@ -1278,15 +1278,28 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
         <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
     </Style>
-    <Style Selector="ToggleButton.inspector-media-toggle">
-        <Setter Property="Padding" Value="4,0" /><Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Style Selector="TabControl.inspector-preview-tabs TabItem">
+        <Setter Property="MinHeight" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
     </Style>
-    <Style Selector="ToggleButton.inspector-media-toggle /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-media-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.inspector-preview-toggle">
+        <Setter Property="Width" Value="{StaticResource Workspace.Size.Control}" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton.inspector-preview-toggle /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
     </Style>
-    <Style Selector="ToggleButton.inspector-media-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-media-toggle:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.inspector-preview-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-preview-toggle:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
+    <Style Selector="ListBox.inspector-recent-posts">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.inspector-recent-posts > ListBoxItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="4,2" />
     </Style>
     <Style Selector="Border.workspace-status-warning"><Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" /><Setter Property="BorderThickness" Value="1" /></Style>
     <Style Selector="Border.workspace-status-error"><Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" /><Setter Property="BorderThickness" Value="1" /></Style>

@@ -52,6 +52,7 @@ public partial class MainWindow
         InitializeWorkViews();
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
+        WorkspaceInspector.IsEffectivelyVisibleChanged += OnInspectorVisibilityChanged;
         WorkspaceVersion.Text = "v" + (typeof(MainWindow).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty);
@@ -71,8 +72,9 @@ public partial class MainWindow
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
         _workspaceInitialized = false;
-        ClearInspectorMedia();
+        ClearInspectorPreviews();
         WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
+        WorkspaceInspector.IsEffectivelyVisibleChanged -= OnInspectorVisibilityChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -467,7 +469,7 @@ public partial class MainWindow
         RefreshInspectorRemoveLabel();
         if (!WorkspaceInspector.IsVisible || _selectedPage != WorkspacePage.Downloads)
         {
-            ClearInspectorMedia();
+            ClearInspectorPreviews();
             return;
         }
 
@@ -479,7 +481,7 @@ public partial class MainWindow
         InspectorEmptyState.IsVisible = selected == null;
         InspectorSummaryScroll.IsVisible = selected != null;
         InspectorFooter.IsVisible = selected != null;
-        RefreshInspectorMedia(single ? selected as ThreadRow : null);
+        RefreshInspectorPreviews(selected, single);
         if (selected == null)
         {
             BindInspectorCopyValues(null, null, null);
@@ -629,7 +631,7 @@ public partial class MainWindow
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
-                if (!visible) ClearInspectorMedia();
+                if (!visible) ClearInspectorPreviews();
             }
             ApplyInspectorHeight(shortWindow);
             splitter.IsVisible = visible && !narrow;
