@@ -65,9 +65,15 @@ public partial class MainWindow
         ToolTip.SetTip(UrlInput, hint);
         AutomationProperties.SetHelpText(UrlInput, hint);
         AutomationProperties.SetName(UrlInput, Texts.T("downloads.urlPlaceholder"));
-        UpdatePastePlaceholder();
+        string pasteLabel = Texts.T("downloads.pasteSubmits");
+        string pasteHint = Texts.T("downloads.pasteSubmits.hint");
+        SubmitUrlsOnPasteCheckBoxLabel.Text = pasteLabel;
+        ToolTip.SetTip(SubmitUrlsOnPasteCheckBox, pasteLabel + Environment.NewLine + pasteHint);
+        AutomationProperties.SetName(SubmitUrlsOnPasteCheckBox, pasteLabel);
+        AutomationProperties.SetHelpText(SubmitUrlsOnPasteCheckBox, pasteHint);
+        RefreshSubmitOnPaste();
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
-        _submitOnPasteItem.Header = Texts.T("downloads.pasteSubmits");
+        _submitOnPasteItem.Header = pasteLabel;
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
@@ -76,8 +82,12 @@ public partial class MainWindow
         UpdateAddUrlButton();
     }
 
-    private void UpdatePastePlaceholder() =>
-        UrlInput.PlaceholderText = Texts.T(_config.SubmitUrlsOnPaste ? "downloads.pasteSubmits.placeholder" : "downloads.urlPlaceholder");
+    private void RefreshSubmitOnPaste()
+    {
+        bool enabled = _config.SubmitUrlsOnPaste;
+        SubmitUrlsOnPasteCheckBox.IsChecked = enabled;
+        UrlInput.PlaceholderText = Texts.T(enabled ? "downloads.pasteSubmits.placeholder" : "downloads.urlPlaceholder");
+    }
 
     private void UpdateDownloadsIntakeLayout()
     {
@@ -85,6 +95,7 @@ public partial class MainWindow
         bool compact = Bounds.Width > 0 && Bounds.Width < 720;
         if (_intakeCompact == compact) return;
         _intakeCompact = compact;
+        SubmitUrlsOnPasteCheckBoxLabel.IsVisible = !compact;
         UpdateAddUrlButton();
         RefreshAdmissionStatus();
     }
@@ -99,33 +110,38 @@ public partial class MainWindow
         ToolTip.SetTip(AddUrlButton, tip);
         AutomationProperties.SetName(AddUrlButton, name);
         AutomationProperties.SetHelpText(AddUrlButton, tip);
+        CommandBindings.ObservePresentation(AddUrlButton, UpdateAddUrlButton);
     }
+
+    private bool CanChangeIntakeSettings => _restoreCompleted && !_isClosing && !_intakeSettingSaving && !_applyingPreferences;
+
+    private void UpdateIntakeSettingsAvailability() =>
+        SubmitUrlsOnPasteCheckBox.IsEnabled = _submitOnPasteItem.IsEnabled = _monitorClipboardItem.IsEnabled = CanChangeIntakeSettings;
 
     private void RefreshIntakeMenu()
     {
         _submitOnPasteItem.IsChecked = _config.SubmitUrlsOnPaste;
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
-        _submitOnPasteItem.IsEnabled = _monitorClipboardItem.IsEnabled = _restoreCompleted && !_intakeSettingSaving && !_applyingPreferences;
+        UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
     }
 
     private async void OnIntakeSettingClick(object? sender, RoutedEventArgs e)
     {
-        if (_intakeSettingSaving) return;
-        var item = (MenuItem)sender!;
-        bool submit = ReferenceEquals(item, _submitOnPasteItem);
-        bool enabled = item.IsChecked;
+        if (!CanChangeIntakeSettings) return;
+        bool submit = !ReferenceEquals(sender, _monitorClipboardItem);
+        bool enabled = sender is CheckBox checkBox ? checkBox.IsChecked == true : ((MenuItem)sender!).IsChecked;
         _intakeSettingSaving = true;
         try
         {
+            UpdateIntakeSettingsAvailability();
             await _session.SaveViewPreferencesAsync(config =>
             {
                 if (submit) config.SubmitUrlsOnPaste = enabled;
                 else config.MonitorClipboardUrls = enabled;
             });
             if (_isClosing) return;
-            UpdatePastePlaceholder();
             RefreshClipboardMonitor();
             _settingsEditor?.RefreshConfirmedSettings([submit ? SettingsFieldId.SubmitUrlsOnPaste : SettingsFieldId.MonitorClipboardUrls]);
         }
@@ -139,7 +155,11 @@ public partial class MainWindow
         finally
         {
             _intakeSettingSaving = false;
-            if (!_isClosing) RefreshIntakeMenu();
+            if (!_isClosing)
+            {
+                RefreshSubmitOnPaste();
+                RefreshIntakeMenu();
+            }
         }
     }
 

@@ -108,6 +108,8 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Press(fixture, window, new KeyGesture(Key.Tab));
         Assert.True(fixture.Find<Button>("AddUrlButton").IsKeyboardFocusWithin);
         Press(fixture, window, new KeyGesture(Key.Tab));
+        Assert.True(fixture.Find<CheckBox>("SubmitUrlsOnPasteCheckBox").IsKeyboardFocusWithin);
+        Press(fixture, window, new KeyGesture(Key.Tab));
         Assert.True(fixture.Find<Button>("DownloadsIntakeMenuButton").IsKeyboardFocusWithin);
         Assert.True(url.Focus());
         Press(fixture, window, new KeyGesture(Key.F6));
@@ -150,6 +152,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.Layout();
         TextBox url = fixture.Find<TextBox>("UrlInput");
         Button add = fixture.Find<Button>("AddUrlButton");
+        CheckBox pasteMode = fixture.Find<CheckBox>("SubmitUrlsOnPasteCheckBox");
         Button menu = fixture.Find<Button>("DownloadsIntakeMenuButton");
         url.Text = "not a URL";
         Click(fixture, add);
@@ -160,7 +163,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.Layout();
 
         Assert.InRange(window.Bounds.Width, width - 1, width + 1);
-        Assert.All(new Control[] { url, add, menu, status }, control =>
+        Assert.All(new Control[] { url, add, pasteMode, menu, status }, control =>
         {
             Point origin = control.TranslatePoint(default, window)!.Value;
             Assert.InRange(origin.X, 0, width - control.Bounds.Width + 1);
@@ -168,6 +171,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         });
         Assert.InRange(add.Bounds.Width, 31, 33);
         Assert.InRange(menu.Bounds.Width, 31, 33);
+        Assert.True(pasteMode.IsEffectivelyVisible && pasteMode.IsChecked == false);
+        Assert.False(fixture.Find<TextBlock>("SubmitUrlsOnPasteCheckBoxLabel").IsVisible);
+        Assert.NotNull(ToolTip.GetTip(pasteMode));
         Assert.InRange(status.Bounds.Width, 1, url.Bounds.Width * 0.45 + 1);
         var chevron = Assert.Single(status.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
             path => Equals(path.Tag, "chevron-down"));

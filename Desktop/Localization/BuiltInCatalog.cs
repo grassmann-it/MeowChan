@@ -213,7 +213,7 @@ internal static class BuiltInCatalog
         ("downloads.pasteSubmits.placeholder", "Pasting a URL adds it immediately…", "Einfügen übernimmt die URL sofort…"),
         ("downloads.pasteSubmits.hint", "Pasting a single valid URL into the empty Downloads field adds it immediately.", "Wird eine einzelne gültige URL in das leere Downloads-Feld eingefügt, wird sie sofort hinzugefügt."),
         ("downloads.intakeMenu", "URL input options", "Optionen für die URL-Eingabe"),
-        ("downloads.addHint", "Add (Enter) · empty field: import from clipboard", "Hinzufügen (Enter) · leeres Feld: aus Zwischenablage importieren"),
+        ("downloads.addHint", "Add (Enter) · empty: from clipboard", "Hinzufügen (Enter) · leer: aus Zwischenablage"),
         ("admission.status.added", "{0} added", "{0} hinzugefügt"),
         ("admission.status.duplicate", "{0} already watched", "{0} bereits beobachtet"),
         ("admission.status.rejected", "{0} rejected", "{0} abgelehnt"),

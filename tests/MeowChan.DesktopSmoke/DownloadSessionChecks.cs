@@ -85,6 +85,7 @@ internal static class DownloadSessionChecks
             Require(Config.LoadConfig(profile).WorkspaceMode == "Barebones"
                 && (initial.FindControl<ComboBox>("WorkspaceModeComboBox")!.SelectedItem as ComboBoxItem)?.Tag as string == "Barebones",
                 "The seeded download profile did not start in Barebones view.");
+            if (OperatingSystem.IsLinux()) await CheckCompactIntakeAsync(initial);
             // Exercise the existing Simple-to-Barebones transition explicitly.
             TraceLayout(initial, "before Simple mode");
             await PresentationChecks.SwitchModeAsync(initial, "Simple");
@@ -303,6 +304,17 @@ internal static class DownloadSessionChecks
             Require(!window.IsVisible, "A native Closed event left the download window visible.");
         }
         finally { window.Closed -= OnClosed; }
+    }
+
+    private static async Task CheckCompactIntakeAsync(MainWindow window)
+    {
+        double width = window.Width;
+        var label = window.FindControl<TextBlock>("SubmitUrlsOnPasteCheckBoxLabel")!;
+        window.Width = 620;
+        await Program.WaitUntilAsync(() => window.Bounds.Width < 720 && !label.IsVisible);
+        await ClipboardChecks.RunAsync(window);
+        window.Width = width;
+        await Program.WaitUntilAsync(() => Math.Abs(window.Bounds.Width - width) <= 1);
     }
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

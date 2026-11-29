@@ -203,7 +203,7 @@
                         <TextBlock x:Name="StartupPreviewDetails" Classes="workspace-meta" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
-                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                     <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"
                              Height="{StaticResource Workspace.Size.Input}" VerticalContentAlignment="Center">
                         <TextBox.InnerRightContent>
@@ -221,8 +221,12 @@
                     </TextBox>
                     <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
                             Classes="primary" Height="{StaticResource Workspace.Size.Input}" Click="OnAddUrl" />
+                    <CheckBox x:Name="SubmitUrlsOnPasteCheckBox" AutomationProperties.AutomationId="SubmitUrlsOnPasteCheckBox"
+                              Grid.Column="2" Height="{StaticResource Workspace.Size.Input}" Click="OnIntakeSettingClick">
+                        <TextBlock x:Name="SubmitUrlsOnPasteCheckBoxLabel" Classes="workspace-meta" TextTrimming="CharacterEllipsis" MaxWidth="280" />
+                    </CheckBox>
                     <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
-                            Grid.Column="2" Classes="subtle icon-square" />
+                            Grid.Column="3" Classes="subtle icon-square" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
             </StackPanel>

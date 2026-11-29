@@ -270,6 +270,7 @@ public partial class MainWindow : Window
             _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
         }
         AddUrlButton.IsEnabled = ready && !_importing;
+        UpdateIntakeSettingsAvailability();
         ThreadsEmptyImportButton.IsEnabled = ready && !_importing;
         BoardsEmptyImportButton.IsEnabled = ready && !_importing;
         UrlInput.IsEnabled = ready;
@@ -659,11 +660,15 @@ public partial class MainWindow : Window
         try
         {
             allAccepted = await SubmitAdmissionBatchAsync(input);
-            if (_admissionResults.Count == 0 && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
+            bool fromClipboard = string.IsNullOrWhiteSpace(input);
+            bool noUrls = _admissionResults.Count == 0
+                || fromClipboard && _admissionResults.All(result => result.Status == AdmissionStatus.Invalid);
+            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
             {
-                bool fromClipboard = string.IsNullOrWhiteSpace(input);
+                _admissionFailure = fromClipboard;
                 ShowNotification(Texts.T(fromClipboard ? "clipboard.title" : "admission.results"),
-                    Texts.T(fromClipboard ? "clipboard.empty" : "admission.empty"), NotificationType.Information, operation: "admission.empty");
+                    Texts.T(fromClipboard ? "clipboard.empty" : "admission.empty"),
+                    fromClipboard ? NotificationType.Error : NotificationType.Information, operation: "admission.empty");
             }
             return allAccepted && (_admissionResults.Count != 0 || _admissionBooruOpened || _admissionArchiveOpened);
         }

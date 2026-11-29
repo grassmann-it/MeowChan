@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
@@ -7,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopSmoke;
@@ -131,6 +133,8 @@ internal static class ClipboardChecks
             ?? throw new InvalidOperationException("The Add button is missing.");
         TextBox input = window.FindControl<TextBox>("UrlInput")
             ?? throw new InvalidOperationException("The URL input is missing.");
+        if (!Equals(ToolTip.GetTip(add), Texts.T("downloads.addHint")))
+            throw new InvalidOperationException("Add did not explain its empty-input clipboard behavior.");
 
         // Unsupported hosts are rejected during Registry admission, before any provider request.
         const string explicitUrl = "  https://unsupported.invalid/explicit  ";
@@ -158,7 +162,7 @@ internal static class ClipboardChecks
         TaskCompletionSource<string> clipboardRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
         clipboard.Read = async () => TextData(await clipboardRead.Task);
         input.Text = " ";
-        Click(add);
+        await GalleryPointerFocusChecks.ClickAsync(window, add);
         if (add.IsEnabled || clipboard.ReadCount != 1)
             throw new InvalidOperationException("Empty Add did not wait for exactly one clipboard read.");
         Click(add);
@@ -173,10 +177,17 @@ internal static class ClipboardChecks
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData("  \r\n "));
         input.Text = string.Empty;
         Click(add);
-        await WaitUntilAsync(() => add.IsEnabled && Notifications(window, Texts.T("clipboard.title"))
-            .Any(notification => notification.Message == Texts.T("clipboard.empty")));
+        await WaitUntilAsync(() => add.IsEnabled && HasEmptyClipboardError(window));
         if (clipboard.ReadCount != 2)
             throw new InvalidOperationException("Empty clipboard import did not read once.");
+        CloseNotifications(window);
+
+        clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(TextData("not a URL"));
+        Click(add);
+        await RequireReportAsync(window, ("not a URL", "admission.invalid"));
+        await WaitUntilAsync(() => HasEmptyClipboardError(window));
+        if (clipboard.ReadCount != 3)
+            throw new InvalidOperationException("Invalid clipboard import did not read once.");
         CloseNotifications(window);
 
         clipboard.Read = () => Task.FromException<IAsyncDataTransfer?>(
@@ -184,9 +195,10 @@ internal static class ClipboardChecks
         Click(add);
         await WaitUntilAsync(() => add.IsEnabled && Notifications(window, Texts.T("notification.error"))
             .Any(notification => notification.Message == Texts.T("clipboard.readFailed")));
-        if (clipboard.ReadCount != 3 || !input.IsEnabled || window.UrlList.Count != 0 || window.BoardsList.Count != 0)
+        if (clipboard.ReadCount != 4 || !input.IsEnabled || window.UrlList.Count != 0 || window.BoardsList.Count != 0)
             throw new InvalidOperationException("Clipboard failure did not leave the empty session usable.");
         CloseNotifications(window);
+        Click(window.FindControl<Button>("ShellFeedbackDismissButton")!);
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(null);
         await CheckSubmitOnPasteAsync(window, input, clipboard);
 
@@ -197,6 +209,9 @@ internal static class ClipboardChecks
     {
         Config config = window.SessionHost.Config;
         Button status = DownloadsFeedbackChecks.Status(window);
+        CheckBox inline = window.FindControl<CheckBox>("SubmitUrlsOnPasteCheckBox")!;
+        SettingsEditor settings = window.SettingsEditor;
+        ToggleSwitch settingsToggle = settings.FindControl<ToggleSwitch>("SubmitUrlsOnPasteInput")!;
         Button anchor = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
         var menu = (MenuFlyout)anchor.Flyout!;
         const string single = "https://unsupported.invalid/paste";
@@ -215,7 +230,9 @@ internal static class ClipboardChecks
                     throw new InvalidOperationException("Paste did not read the fixture clipboard exactly once.");
             }
 
-            if (original) throw new InvalidOperationException("Submit-on-paste is on in a fresh profile.");
+            if (original || inline.IsChecked != false || settingsToggle.IsChecked != false || !inline.IsEffectivelyVisible
+                || AutomationProperties.GetName(inline) != Texts.T("downloads.pasteSubmits"))
+                throw new InvalidOperationException("The inline and settings submit-on-paste controls did not start unchecked and accessible.");
             input.Text = "";
             await PasteAsync(single, single, usingKey: true);
             if (status.IsEffectivelyVisible) throw new InvalidOperationException("Paste submitted with the setting off.");
@@ -223,10 +240,12 @@ internal static class ClipboardChecks
             menu.ShowAt(anchor);
             MenuItem option = menu.Items.OfType<MenuItem>().First();
             if (option.IsChecked) throw new InvalidOperationException("The intake menu did not show the default unchecked state.");
-            option.IsChecked = true;
-            SmokeActionClick.Execute(option);
             menu.Hide();
-            await WaitUntilAsync(() => config.SubmitUrlsOnPaste && input.PlaceholderText == Texts.T("downloads.pasteSubmits.placeholder"));
+            await GalleryPointerFocusChecks.ClickAsync(window, inline);
+            await WaitUntilAsync(() => config.SubmitUrlsOnPaste && inline is { IsChecked: true, IsEnabled: true }
+                && settingsToggle.IsChecked == true && input.PlaceholderText == Texts.T("downloads.pasteSubmits.placeholder"));
+            if (!Config.LoadConfig(Config.GetConfigDirectory()).SubmitUrlsOnPaste)
+                throw new InvalidOperationException("The inline checkbox did not persist the setting.");
 
             input.Text = "";
             await PasteAsync(single + "\n" + single + "/second", single + "\n" + single + "/second");
@@ -242,15 +261,36 @@ internal static class ClipboardChecks
             input.Text = "";
             await PasteAsync(single, single);
             await RequireReportAsync(window, (single, "admission.unsupported"));
+
+            Click(window.FindControl<Button>("SettingsNavigationButton")!);
+            await WaitUntilAsync(() => window.SettingsPageVisible && !settings.IsBusy);
+            settingsToggle.IsChecked = false;
+            Click(settings.FindControl<Button>("SaveSettingsButton")!);
+            await WaitUntilAsync(() => !settings.IsBusy && !config.SubmitUrlsOnPaste && inline.IsChecked == false);
+            Click(window.FindControl<Button>("DownloadsNavigationButton")!);
+            await WaitUntilAsync(() => inline.IsEffectivelyVisible && inline.IsEnabled);
+            if (!Equals(ToolTip.GetTip(window.FindControl<Button>("AddUrlButton")!), Texts.T("downloads.addHint")))
+                throw new InvalidOperationException("Applying settings replaced the Add clipboard hint.");
+
+            menu.ShowAt(anchor);
+            if (option.IsChecked) throw new InvalidOperationException("The intake menu did not reflect the setting saved in Settings.");
+            option.IsChecked = true;
+            SmokeActionClick.Execute(option);
+            menu.Hide();
+            await WaitUntilAsync(() => config.SubmitUrlsOnPaste && inline is { IsChecked: true, IsEnabled: true });
             input.Text = "";
             await PasteAsync(single + "/shortcut", single + "/shortcut", usingKey: true);
             await RequireReportAsync(window, (single + "/shortcut", "admission.unsupported"));
+            await GalleryPointerFocusChecks.ClickAsync(window, inline);
+            await WaitUntilAsync(() => !config.SubmitUrlsOnPaste && inline is { IsChecked: false, IsEnabled: true }
+                && settingsToggle.IsChecked == false);
         }
         finally
         {
             menu.Hide();
             clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(null);
-            await window.SessionHost.SaveViewPreferencesAsync(current => current.SubmitUrlsOnPaste = original);
+            if (config.SubmitUrlsOnPaste != original)
+                await window.SessionHost.SaveViewPreferencesAsync(current => current.SubmitUrlsOnPaste = original);
             input.Text = "";
         }
     }
@@ -275,6 +315,10 @@ internal static class ClipboardChecks
     }
 
     private static void Click(Button button) => SmokeActionClick.Execute(button);
+
+    private static bool HasEmptyClipboardError(Window window) => window.GetVisualDescendants().OfType<NotificationCard>()
+        .Any(card => !card.IsClosing && !card.IsClosed && card.Content is FeedbackToastContent toast
+            && toast.Entry?.Category == FeedbackCategory.Error && toast.Message == Texts.T("clipboard.empty"));
 
     private static INotification[] Notifications(Window window, string title) => window.GetVisualDescendants()
         .OfType<NotificationCard>()
