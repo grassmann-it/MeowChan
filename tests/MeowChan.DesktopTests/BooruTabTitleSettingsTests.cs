@@ -27,6 +27,8 @@ public sealed class BooruTabTitleSettingsTests
         Config defaults = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
         Assert.Equal("{source}: {query}", defaults.BooruTabTitleFormat);
         Assert.Equal("Site · {count} wolf (2)", BooruTabTitles.Format("{source} · {query} ({count})", "Site", "{count} wolf", 2));
+        Assert.Equal("⚠ {soruce}: {count} wolf", BooruTabTitles.Format("{soruce}: {query}", "Site", "{count} wolf", 2, markUnknown: true));
+        Assert.Equal("{soruce}: wolf", BooruTabTitles.Format("{soruce}: {query}", "Site", "wolf", 2));
         defaults.BooruTabTitleFormat = new string('x', Config.BooruTabTitleFormatMaximum);
         defaults.Validate();
         defaults.BooruTabTitleFormat += "x";

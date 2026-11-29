@@ -39,18 +39,19 @@ internal static partial class BooruTabTitles
         return text.SubstringByTextElements(0, Math.Min(4, text.LengthInTextElements));
     }
 
-    internal static string Format(string? format, string prefix, string query, int count)
+    internal static string Format(string? format, string prefix, string query, int count, bool markUnknown = false)
     {
         string template = string.IsNullOrWhiteSpace(format) ? Config.BooruTabTitleFormatDefault : format;
         string title = Tokens().Replace(template, match => match.Value switch
         {
             "{source}" => prefix,
             "{query}" => query,
-            _ => count.ToString("N0", CultureInfo.CurrentCulture)
+            "{count}" => count.ToString("N0", CultureInfo.CurrentCulture),
+            _ => markUnknown ? "⚠ " + match.Value : match.Value
         });
         return string.IsNullOrWhiteSpace(title) ? query : title;
     }
 
-    [GeneratedRegex("\\{(?:source|query|count)\\}", RegexOptions.CultureInvariant)]
+    [GeneratedRegex("\\{[^{}]+\\}", RegexOptions.CultureInvariant)]
     private static partial Regex Tokens();
 }

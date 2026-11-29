@@ -67,7 +67,7 @@ public partial class SettingsEditor
     public string BooruTabSourcePrefixDefault =>
         BooruTabTitles.Prefix(_booruTabSourceChoice.SourceId, _booruTabSourceChoice.InstanceId, _booruTabSourceChoice.Name, null);
     public string BooruTabTitlePreview => Texts.T("settings.booru.tabTitlePreview", BooruTabTitles.Format(BooruTabTitleFormat,
-        string.IsNullOrWhiteSpace(BooruTabSourcePrefix) ? BooruTabSourcePrefixDefault : BooruTabSourcePrefix.Trim(), "wolf", 24));
+        string.IsNullOrWhiteSpace(BooruTabSourcePrefix) ? BooruTabSourcePrefixDefault : BooruTabSourcePrefix.Trim(), "wolf", 24, markUnknown: true));
 
     public string BooruTabTitleFormatLabel => Texts.T("settings.booru.tabTitleFormat");
     public string BooruTabTitleFormatHint => Texts.T("settings.booru.tabTitleFormat.hint", "{source}", "{query}", "{count}", BooruTabTitleFormatMaximum);
