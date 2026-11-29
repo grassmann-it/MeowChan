@@ -23,7 +23,7 @@ public partial class MainWindow
 {
     private const int InspectorOpeningThumbnailSize = 64;
     private const int InspectorExpandedTextMaxHeight = 144;
-    private readonly record struct InspectorPostStamp(InspectorThreadStamp Media, int Limit, ReaderDateStyle DateStyle, ReaderSpoilerMode Spoilers, string Language);
+    private readonly record struct InspectorPostStamp(InspectorThreadStamp Media, int Limit, ReaderDateStyle DateStyle, ReaderSpoilerMode Spoilers, string Language, bool MediaOnly, bool HideMedia);
     private sealed record InspectorPostRead(ArchivedThreadView Thread, InspectorPostProjection Projection,
         ReaderPostVerdict[]? Verdicts, GalleryEntry? Thumbnail);
 
@@ -59,7 +59,8 @@ public partial class MainWindow
     private void RefreshInspectorPosts(InspectorThreadStamp media, CompiledPostFilters filters)
     {
         InspectorPostStamp stamp = new(media, _config.InspectorPostLimit,
-            ReaderSettingsPreferences.DateStyle(_config), ReaderSettingsPreferences.Spoilers(_config), Texts.Language);
+            ReaderSettingsPreferences.DateStyle(_config), ReaderSettingsPreferences.Spoilers(_config), Texts.Language,
+            _archivePage?.ReaderView.MediaOnly == true, _archivePage?.ReaderView.HideMedia == true);
         if (_inspectorPostStamp == stamp)
         {
             InspectorOpeningMedia.SetDecodePaused(false);
@@ -76,7 +77,7 @@ public partial class MainWindow
     private async Task LoadInspectorPostsAsync(InspectorPostStamp stamp, CompiledPostFilters filters, CancellationToken token)
     {
         bool Current() => !token.IsCancellationRequested && CanShowInspectorPreviews() && InspectorPostBody.IsVisible
-            && _inspectorPostStamp == stamp;
+            && _inspectorPostStamp == stamp && InspectorPostSettingsCurrent(stamp, filters);
         try
         {
             await Task.Delay(InspectorPreviewDebounce, token);
@@ -86,10 +87,10 @@ public partial class MainWindow
                 await using ArchiveReader reader = await _session.OpenArchiveReaderAsync(token).ConfigureAwait(false);
                 ArchivedThreadView? thread = await reader.ReadThreadAsync(stamp.Media.Thread, token).ConfigureAwait(false);
                 if (thread == null) return null;
-                ReaderPostVerdict[]? verdicts = InspectorPostProjection.Classify(thread, filters, token);
+                ReaderPostVerdict[]? verdicts = InspectorPostProjection.Classify(thread, filters, token, stamp.MediaOnly);
                 InspectorPostProjection projection = InspectorPostProjection.Build(thread, verdicts, stamp.Limit,
                     stamp.DateStyle, stamp.Spoilers, token);
-                GalleryEntry? thumbnail = projection.Opening is { Post.Attachments.Count: > 0 } opening
+                GalleryEntry? thumbnail = !stamp.HideMedia && projection.Opening is { Post.Attachments.Count: > 0 } opening
                     ? await ReadInspectorOpeningThumbnailAsync(thread, opening.Post, token).ConfigureAwait(false) : null;
                 return new InspectorPostRead(thread, projection, verdicts, thumbnail);
             }, token);
@@ -235,17 +236,23 @@ public partial class MainWindow
     private bool CanActivateInspectorPost(InspectorPostStamp stamp) => InspectorPostBody.IsVisible
         && _inspectorPostStamp == stamp && CanActivateInspectorThread(stamp.Media);
 
+    private bool InspectorPostSettingsCurrent(InspectorPostStamp stamp, CompiledPostFilters filters) =>
+        ReferenceEquals(filters, InspectorPostFilters)
+        && stamp.MediaOnly == (_archivePage?.ReaderView.MediaOnly == true)
+        && stamp.HideMedia == (_archivePage?.ReaderView.HideMedia == true);
+
     private async Task<bool> OpenInspectorPostAsync(string post, Control origin)
     {
         if (_inspectorPostStamp is not { } stamp || !CanActivateInspectorPost(stamp)
             || _inspectorPostResult is not { } result || CaptureDownloadMenu(false) is not { } target
             || !InspectorPostProjection.IsShown(result.Verdicts, result.Thread.FindPostIndex(post))) return false;
         CompiledPostFilters filters = InspectorPostFilters;
+        if (!InspectorPostSettingsCurrent(stamp, filters)) return false;
         return await ArchivePage.OpenReaderAtPostAsync(result.Thread, post, () =>
         {
             OpenLargeReader(origin, target.Scope);
             return _largeReaderOpen;
-        }, () => ReferenceEquals(filters, InspectorPostFilters));
+        }, () => InspectorPostSettingsCurrent(stamp, filters));
     }
 
     private void OnInspectorQuoteInvoked(object? sender, ReaderQuoteInvokedEventArgs e)
@@ -275,7 +282,7 @@ public partial class MainWindow
 
     private async void OpenInspectorOpeningMedia(GalleryEntry entry, ListBoxItem origin)
     {
-        if (_inspectorPostStamp is not { } stamp || !CanActivateInspectorPost(stamp)
+        if (_inspectorPostStamp is not { HideMedia: false } stamp || !CanActivateInspectorPost(stamp)
             || _inspectorPostResult is not { } result || _inspectorOpeningGalleryRequest != null) return;
         using CancellationTokenSource request = new();
         _inspectorOpeningGalleryRequest = request;

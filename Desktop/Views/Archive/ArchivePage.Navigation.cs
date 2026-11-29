@@ -244,15 +244,17 @@ public partial class ArchivePage
 
     internal async Task<bool> OpenReaderAtPostAsync(ArchivedThreadView view, string postId, Func<bool> openReader, Func<bool> filtersCurrent)
     {
-        if (_ended || IsFilenameSearchOpen || _busy || !_available || view.FindPostIndex(postId) < 0 || !openReader())
+        if (_ended || IsFilenameSearchOpen || _busy || !_available || view.FindPostIndex(postId) < 0 || !filtersCurrent() || !openReader())
             return false;
         _history.Clear();
         CancelReferences();
         ShowCapturedView(view, postId);
         bool Current() => !_ended && _largeReader && ReferenceEquals(_thread, view) && filtersCurrent();
-        await RevealPostAsync(postId, Current);
-        await RestoreReaderAnchorAsync(new ReaderAnchor(view.Summary.Id, postId, 0, postId), stillRequested: Current);
-        return Current();
+        if (_projectionReady is { } pending) await pending.Task;
+        bool Shown() => Current() && Projection?.IsConcealed(postId) != true;
+        if (!Shown()) return false;
+        await RestoreReaderAnchorAsync(new ReaderAnchor(view.Summary.Id, postId, 0, postId), stillRequested: Shown);
+        return Shown();
     }
 
     private void ShowCapturedView(ArchivedThreadView view, string? postId) => ShowCapturedViewWithReplies(view, postId, null);

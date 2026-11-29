@@ -44,6 +44,21 @@ public sealed class InspectorPostProjectionTests
         Assert.Equal("101", Assert.Single(projection.Recent).Id);
     }
 
+    [Fact]
+    public void MediaOnlyKeepsTheOpeningPostAndExcludesTextOnlyRepliesFromJumps()
+    {
+        ArchivedThreadView thread = Thread("100", Post("100", "Opening"),
+            Post("101", "Text only"), Post("102", "With media") with { Attachments = [new CapturedAttachment(0, "file")] });
+        ReaderPostVerdict[]? verdicts = InspectorPostProjection.Classify(thread, CompiledPostFilters.Empty,
+            CancellationToken.None, mediaOnly: true);
+
+        InspectorPostProjection projection = InspectorPostProjection.Build(thread, verdicts, 5,
+            ReaderDateStyle.System, ReaderSpoilerMode.Hide, CancellationToken.None);
+        Assert.Equal("100", projection.Opening!.Post.PostId);
+        Assert.Equal("102", Assert.Single(projection.Recent).Id);
+        Assert.False(InspectorPostProjection.IsShown(verdicts, thread.FindPostIndex("101")));
+    }
+
     private static ArchivedThreadView Thread(string id, params CapturedPost[] posts) =>
         new(new ArchiveThreadSummary(new("4chan", "wg", id), "https://boards.4chan.org/wg/thread/" + id, string.Empty,
             string.Empty, ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, posts.Length, 1), posts);

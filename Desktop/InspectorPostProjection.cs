@@ -17,12 +17,17 @@ internal sealed record InspectorRecentPost(string Id, string Metadata, string Po
 
 internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IReadOnlyList<InspectorRecentPost> Recent)
 {
-    internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token)
+    internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token, bool mediaOnly = false)
     {
-        if (!filters.AppliesTo(thread.Summary.Id)) return null;
+        bool applyFilters = filters.AppliesTo(thread.Summary.Id);
+        if (!applyFilters && !mediaOnly) return null;
         ReaderPostVerdict[] verdicts = new ReaderPostVerdict[thread.PostCount];
-        ReaderQuoteGraph? graph = filters.SpreadsToReplies ? ReaderQuoteGraph.Build(thread, token) : null;
-        filters.Classify(thread, graph, verdicts, token);
+        if (applyFilters)
+        {
+            ReaderQuoteGraph? graph = filters.SpreadsToReplies ? ReaderQuoteGraph.Build(thread, token) : null;
+            filters.Classify(thread, graph, verdicts, token);
+        }
+        if (mediaOnly) ReaderMediaOnlyClassifier.Apply(thread, verdicts, token);
         return verdicts;
     }
 

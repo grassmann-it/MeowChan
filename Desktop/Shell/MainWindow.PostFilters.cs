@@ -17,15 +17,22 @@ public partial class MainWindow
         _postFilterSession = filters;
         ArchivePage.PostFilters = filters;
         filters.Changed += OnPostFiltersChanged;
+        ArchivePage.ReaderView.Changed += OnInspectorReaderViewChanged;
         ArchivePage.PostFilter.Changed += OnInspectorPostFiltersChanged;
         _session.StateChanged += OnPostFilterSessionStateChanged;
         Closed += (_, _) =>
         {
             _session.StateChanged -= OnPostFilterSessionStateChanged;
             filters.Changed -= OnPostFiltersChanged;
+            ArchivePage.ReaderView.Changed -= OnInspectorReaderViewChanged;
             ArchivePage.PostFilter.Changed -= OnInspectorPostFiltersChanged;
         };
         LoadPostFiltersWhenReady();
+    }
+
+    private void OnInspectorReaderViewChanged(object? sender, EventArgs e)
+    {
+        if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
 
     private void OnInspectorPostFiltersChanged(object? sender, EventArgs e)

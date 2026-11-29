@@ -43,7 +43,10 @@ internal sealed class ReaderMediaOnlyClassifier : IReaderPostClassifier
     // The only input is the switch, and IsActive already reflects it.
     public long Revision => 1;
 
-    public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? graph, ReaderPostVerdict[] verdicts, CancellationToken token)
+    public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? graph, ReaderPostVerdict[] verdicts, CancellationToken token) =>
+        Apply(thread, verdicts, token);
+
+    internal static void Apply(ArchivedThreadView thread, ReaderPostVerdict[] verdicts, CancellationToken token)
     {
         string? openingPost = ArchivePresentation.OpeningPostId(thread);
         var posts = thread.Posts;
