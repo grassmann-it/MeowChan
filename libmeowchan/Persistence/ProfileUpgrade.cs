@@ -16,11 +16,12 @@ internal static class ProfileUpgrade
     internal static ProfileLease Open(string path, string legacyDownloads, bool temporary = false,
         Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null,
         Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, CancellationToken token = default) =>
-        Open(path, legacyDownloads, out _, temporary, availableBytes, beforePublish, progress, backupFailed, copyAccess, token);
+        Open(path, legacyDownloads, out _, temporary, availableBytes, beforePublish, progress, backupFailed, copyAccess, token: token);
 
     internal static ProfileLease Open(string path, string legacyDownloads, out bool legacySourceChanged, bool temporary = false,
         Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null,
-        Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, CancellationToken token = default)
+        Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, Action<string[]>? mediaLinksSkipped = null,
+        CancellationToken token = default)
     {
         ProfileCopyOperation operation = new(progress, copyAccess, token);
         token.ThrowIfCancellationRequested();
@@ -33,16 +34,22 @@ internal static class ProfileUpgrade
         // After publication the source is only probed for an informational notice. Acquiring it could
         // create a missing directory or fail on a folder that has been replaced, locked or made read-only.
         if (!temporary && HasPublishedGeneration(directory))
-            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, out legacySourceChanged);
+            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
+                out legacySourceChanged);
 
-        ArchiveExportMetadataFile.RejectLinks(directory);
+        ProfileSnapshot.CheckProfileEntry(directory);
+        string manifestPath = Path.Combine(directory, ProfileManifest.FileName);
+        ProfileSnapshot.CheckProfileEntry(manifestPath);
+        // Acquiring the lease can create protocol and lock files in the original profile.
+        if (!temporary && Directory.Exists(directory) && !File.Exists(manifestPath))
+            ProfileSnapshot.CheckProfileTree(directory, token);
         ProfileLease? source = null;
         try
         {
             source = ProfileLease.Acquire(directory);
             if (ProfileManifest.Read(directory) is { } existing)
             {
-                legacySourceChanged = InspectWorking(source, existing, SnapshotFor(directory), null, operation);
+                legacySourceChanged = InspectWorking(source, existing, SnapshotFor(directory), null, operation, mediaLinksSkipped);
                 ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, operation, backupFailed);
                 ProfileLease current = source;
                 source = null;
@@ -59,7 +66,8 @@ internal static class ProfileUpgrade
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
                 Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
-            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, out legacySourceChanged);
+            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
+                out legacySourceChanged);
         }
         finally
         {
@@ -78,8 +86,10 @@ internal static class ProfileUpgrade
     internal static bool NeedsCopyOrRecovery(string source)
     {
         string profile = WorkingDirectoryFor(source);
+        ProfileSnapshot.CheckProfileEntry(profile);
         if (!Directory.Exists(profile)) return false;
         if (ProfileSnapshotRequest.HasPending(profile)) return true;
+        ProfileSnapshot.CheckProfileEntry(Path.Combine(profile, ProfileManifest.FileName));
         if (ProfileManifest.Read(profile) is { } manifest) return manifest.State == ProfileManifest.Preparing;
         return !HasOnlyLeaseMetadata(profile);
     }
@@ -132,8 +142,10 @@ internal static class ProfileUpgrade
                 availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
             var originalParts = ProfileManifest.Inspect(prepared, operation.Token);
-            string[] external = snapshot.ManagedMedia!.SelectMany(media => media.SelectedNames is null
-                ? new[] { media.Root } : media.Files.Select(file => Path.Combine(media.Root, file.Name))).ToArray();
+            var excludedLinks = new HashSet<string>(snapshot.ExcludedMediaLinks ?? [], ProfileSnapshot.PathComparer);
+            string[] external = snapshot.ManagedMedia!.Where(media => !ProfileMediaRelocation.IncludesPath(excludedLinks, media.Root))
+                .SelectMany(media => media.SelectedNames is null ? new[] { media.Root }
+                    : media.Files.Select(file => Path.Combine(media.Root, file.Name))).ToArray();
             string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, external);
             snapshot = snapshot with { Profile = initial with { Parts = originalParts, ExternalMediaRoots = roots } };
             ProfileMediaRelocation.Apply(snapshot, snapshotPath, prepared, target, operation);
@@ -158,19 +170,21 @@ internal static class ProfileUpgrade
     }
 
     private static ProfileLease OpenWorking(string source, string generation, Func<string, long>? availableBytes,
-        Action? beforePublish, ProfileCopyOperation operation, Action<Exception>? backupFailed, out bool legacySourceChanged)
+        Action? beforePublish, ProfileCopyOperation operation, Action<Exception>? backupFailed, Action<string[]>? mediaLinksSkipped,
+        out bool legacySourceChanged)
     {
         string work = Path.Combine(generation, WorkingDirectoryName);
+        ProfileSnapshot.CheckProfileEntry(work);
+        ProfileSnapshot.CheckProfileEntry(Path.Combine(work, ProfileManifest.FileName));
         if (!Directory.Exists(work))
             throw new InvalidDataException("The working profile is missing from the upgrade directory.");
-        ArchiveExportMetadataFile.RejectLinks(work);
         string backup = Path.Combine(generation, SnapshotDirectoryName);
         ProfileLease lease = ProfileLease.Acquire(work);
         try
         {
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
-            legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation);
+            legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation, mediaLinksSkipped);
             ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, operation, backupFailed);
             return lease;
         }
@@ -182,7 +196,7 @@ internal static class ProfileUpgrade
     }
 
     private static bool InspectWorking(ProfileLease lease, ProfileManifest manifest, string? backup, string? source,
-        ProfileCopyOperation operation)
+        ProfileCopyOperation operation, Action<string[]>? mediaLinksSkipped)
     {
         operation.Token.ThrowIfCancellationRequested();
         RequireIdentity(lease, manifest);
@@ -194,6 +208,8 @@ internal static class ProfileUpgrade
             operation.Token.ThrowIfCancellationRequested();
             VerifyUpgrade(snapshot, manifest, backup, operation);
             operation.Token.ThrowIfCancellationRequested();
+            if (manifest.State == ProfileManifest.Preparing && snapshot.ExcludedMediaLinks is { Length: > 0 } links)
+                mediaLinksSkipped?.Invoke(links);
             return LegacySourceChanged(snapshot, source ?? snapshot.SourceDirectory, operation);
         }
         if (manifest.State == ProfileManifest.Preparing)
@@ -203,10 +219,11 @@ internal static class ProfileUpgrade
 
     private static bool LegacySourceChanged(ProfileSnapshot snapshot, string source, ProfileCopyOperation operation)
     {
-        if (!string.Equals(snapshot.SourceDirectory, source, PathComparison) || !Directory.Exists(source)) return true;
+        if (!string.Equals(snapshot.SourceDirectory, source, PathComparison)) return true;
         try
         {
-            ArchiveExportMetadataFile.RejectLinks(source);
+            ProfileSnapshot.CheckProfileEntry(source);
+            if (!Directory.Exists(source)) return true;
             if (ProfileInstanceIdentity.TryRead(source) is { } identity)
                 return identity.Id != snapshot.Profile.ProfileId;
             return !snapshot.LegacyInventoryMatches(source, operation);
@@ -235,7 +252,7 @@ internal static class ProfileUpgrade
     }
 
     private static bool HasOnlyLeaseMetadata(string directory) =>
-        Directory.EnumerateFileSystemEntries(directory).All(path =>
+        RegularProfileFile.EnumerateEntryPaths(directory).All(path =>
             Path.GetFileName(path) is ".meowchan-profile.lock" or ".meowchan-profile.protocol" or ".ochan-profile.lock");
 
     private static StringComparison PathComparison =>

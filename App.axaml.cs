@@ -175,6 +175,7 @@ public partial class App : Application
         try
         {
             string working = ProfileUpgrade.WorkingDirectoryFor(profile);
+            ProfileSnapshot.CheckProfileEntry(working);
             return Directory.Exists(working) ? Config.ReadStartupLanguage(working) : null;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
@@ -204,6 +205,7 @@ public partial class App : Application
         SettingsRecoveryRequiredException settings => settings.LocalizedMessage(),
         BoardAdmissionStartupException board => board.LocalizedMessage(),
         ProfileCopySpaceException space => ProfileCopySpaceMessage(space),
+        ProfileLinkedEntryException linked => ProfileUpgradeCatalog.LinkedProfileEntry(linked.Path),
         IOException io when ProfileLease.IsLockConflict(io) => Texts.T("profile.status.inUse"),
         _ => Texts.T("profile.status.unexpected")
     };

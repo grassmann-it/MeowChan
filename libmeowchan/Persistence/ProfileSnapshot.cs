@@ -26,6 +26,12 @@ internal sealed class ProfileCopySpaceException(string message, long requiredByt
 internal sealed class ProfileRestoreOverlapException()
     : IOException("Restore the snapshot outside the original and working profile directories.");
 
+internal sealed class ProfileLinkedEntryException(string path)
+    : IOException($"The profile contains a symbolic link or reparse point at '{path}'.")
+{
+    internal string Path { get; } = path;
+}
+
 internal readonly record struct ProfileCopyOperation(Action<string, long>? Progress, IProfileCopyAccess? CopyAccess,
     CancellationToken Token)
 {
@@ -87,7 +93,8 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
 internal sealed record ProfileSnapshot(int Version, string SourceDirectory, DateTimeOffset CreatedUtc,
     ProfileManifest Profile, string[] Directories, ProfileSnapshotFile[] Files, ProfileExternalMedia? ExternalMedia = null,
     string? LegacyDownloads = null, ProfileExternalMedia[]? ManagedMedia = null, int MediaRelocationVersion = 0,
-    Dictionary<string, string>? SettingsDownloadRoots = null, Dictionary<string, JsonNode?>? SettingsDownloadValues = null)
+    Dictionary<string, string>? SettingsDownloadRoots = null, Dictionary<string, JsonNode?>? SettingsDownloadValues = null,
+    string[]? ExcludedMediaLinks = null)
 {
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
@@ -97,6 +104,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private const string MediaName = "media";
     private static readonly char[] InvalidNameCharacters = Path.GetInvalidFileNameChars();
     private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+    internal static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     { RespectRequiredConstructorParameters = true, AllowDuplicateProperties = false };
 
@@ -130,6 +138,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             var (selections, settingsDownloadRoots, settingsDownloadValues) =
                 ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token);
             var mediaTrees = selections.Select(selection => InventoryMedia(selection, operation)).ToArray();
+            var excluded = new HashSet<string>(PathComparer);
             long bytes = profileTree.Files.Sum(file => file.Length);
             foreach (var tree in mediaTrees) bytes = checked(bytes + tree.Files.Sum(file => file.Length));
             long free = (availableBytes ?? FreeSpace)(destination);
@@ -143,31 +152,48 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 var tree = mediaTrees[index];
                 var selection = selections[index];
-                var files = CaptureTree(selection.Root, MediaTree(destination, index), tree, operation);
+                var files = CaptureTree(selection.Root, MediaTree(destination, index), (tree.Directories, tree.Files), operation);
                 media[index] = new(selection.Root, files, tree.Directories, selection.Names);
                 var current = InventoryMedia(selection, operation);
-                if (!tree.Directories.SequenceEqual(current.Directories) || !tree.Files.SequenceEqual(current.Files))
+                if (!tree.Directories.SequenceEqual(current.Directories) || !tree.Files.SequenceEqual(current.Files)
+                    || !tree.Links.SetEquals(current.Links))
                     throw new InvalidDataException("The media inventory changed during the snapshot.");
+                excluded.UnionWith(tree.Links);
             }
             VerifyInventory(root, profileTree.Directories, copied, operation);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, profileTree.Directories,
                 copied, LegacyDownloads: legacyDownloads, ManagedMedia: media, MediaRelocationVersion: 1,
-                SettingsDownloadRoots: settingsDownloadRoots, SettingsDownloadValues: settingsDownloadValues);
+                SettingsDownloadRoots: settingsDownloadRoots, SettingsDownloadValues: settingsDownloadValues,
+                ExcludedMediaLinks: excluded.Count == 0 ? null : excluded.Order(StringComparer.Ordinal).ToArray());
         });
     }
 
-    private static (string[] Directories, List<InventoryFile> Files) InventoryMedia(
+    private static (string[] Directories, List<InventoryFile> Files, HashSet<string> Links) InventoryMedia(
         ProfileMediaSelection selection, ProfileCopyOperation operation)
     {
-        ArchiveExportMetadataFile.RejectLinks(selection.Root);
-        if (!MediaRootExists(selection.Root)) return ([], []);
-        if (selection.Names is null) return Inventory(selection.Root, operation);
+        var links = new HashSet<string>(PathComparer);
+        if (FindLinkedEntry(selection.Root) is { } linkedRoot)
+        {
+            links.Add(linkedRoot);
+            return ([], [], links);
+        }
+        if (!MediaRootExists(selection.Root)) return ([], [], links);
+        if (selection.Names is null)
+        {
+            var tree = Inventory(selection.Root, operation, mediaLinks: links);
+            return (tree.Directories, tree.Files, links);
+        }
         List<InventoryFile> files = [];
         foreach (string name in selection.Names)
         {
-            string path = Child(selection.Root, name);
+            string path = SafeChildPath(selection.Root, name);
             operation.Report(path);
+            if (FindLinkedEntry(path) is { } linked)
+            {
+                links.Add(linked);
+                continue;
+            }
             try
             {
                 using FileStream stream = RegularProfileFile.OpenRead(path);
@@ -175,7 +201,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             }
             catch (FileNotFoundException) { } // A planned download or optional manifest can be absent.
         }
-        return ([], files);
+        return ([], files, links);
     }
 
     private static ProfileSnapshotFile[] CaptureTree(string root, string destination,
@@ -201,7 +227,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private static bool MediaRootExists(string path)
     {
         FileAttributes attributes;
-        try { attributes = File.GetAttributes(path); }
+        try { attributes = RegularProfileFile.GetEntryAttributes(path); }
         catch (FileNotFoundException) { return false; }
         catch (DirectoryNotFoundException) { return false; }
         if ((attributes & FileAttributes.Directory) == 0)
@@ -230,7 +256,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             || snapshot.Version == UpgradeVersion && (snapshot.ExternalMedia is not null
                 || snapshot.LegacyDownloads is null || !Path.IsPathFullyQualified(snapshot.LegacyDownloads)
                 || snapshot.SettingsDownloadRoots?.Values.Any(root => string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root)) == true
-                || snapshot.ManagedMedia is null || snapshot.ManagedMedia.Any(media => !ValidMedia(media) || media.Directories is null)))
+                || snapshot.ManagedMedia is null || snapshot.ManagedMedia.Any(media => !ValidMedia(media) || media.Directories is null)
+                || snapshot.ExcludedMediaLinks?.Any(path => string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) == true))
             throw new InvalidDataException("The profile snapshot index is invalid.");
         return snapshot;
     }
@@ -249,7 +276,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         string? generation = Path.GetDirectoryName(ProfileLease.NormalizeDirectory(snapshotDirectory));
         if (Overlaps(SourceDirectory, target) || generation is not null && Overlaps(generation, target)
             || ManagedMedia?.Any(media => media.SelectedNames is null ? Overlaps(media.Root, target)
-                : media.SelectedNames.Any(name => Overlaps(Child(media.Root, name), target))) == true)
+                : media.SelectedNames.Any(name => Overlaps(SafeChildPath(media.Root, name), target))) == true)
             throw new ProfileRestoreOverlapException();
         ProfileCopyOperation operation = new(progress, null, token);
         long bytes = Files.Sum(file => file.Length);
@@ -355,11 +382,25 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     {
         if (ExternalMedia is { } old) VerifyFiles(old.Root, old.Files, operation);
         if (ManagedMedia is not { } managed) return;
+        VerifyMediaExclusions();
         for (int index = 0; index < managed.Length; index++)
         {
             ProfileExternalMedia media = managed[index];
             VerifyTree(MediaTree(snapshotDirectory, index), media.Directories!, media.Files, operation);
         }
+    }
+
+    internal HashSet<string> VerifyMediaExclusions()
+    {
+        var excluded = new HashSet<string>(ExcludedMediaLinks ?? [], PathComparer);
+        if (excluded.Count == 0) return excluded;
+        foreach (ProfileExternalMedia media in ManagedMedia!)
+        {
+            if (media.Directories!.Concat(media.Files.Select(file => file.Name))
+                .Any(name => ProfileMediaRelocation.IncludesPath(excluded, SafeChildPath(media.Root, name))))
+                throw new InvalidDataException("The media inventory contains an excluded link or a descendant.");
+        }
+        return excluded;
     }
 
     private static void VerifyFiles(string directory, ProfileSnapshotFile[] files, ProfileCopyOperation operation)
@@ -372,30 +413,17 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
-        bool excludeRequestMetadata = false)
+        bool excludeRequestMetadata = false, HashSet<string>? mediaLinks = null)
     {
-        ArchiveExportMetadataFile.RejectLinks(root);
         List<string> directories = new();
         List<InventoryFile> files = new();
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.TryPop(out string? directory))
+        foreach (var (entry, attributes) in EnumerateTree(root, operation, mediaLinks))
         {
-            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            string name = Path.GetRelativePath(root, entry);
+            if ((attributes & FileAttributes.Directory) != 0)
+                directories.Add(name);
+            else if (!(excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)))
             {
-                operation.Report(entry);
-                string name = Path.GetRelativePath(root, entry);
-                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock") continue;
-                FileAttributes attributes = File.GetAttributes(entry);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException($"The profile snapshot contains a linked entry '{name}'.");
-                if ((attributes & FileAttributes.Directory) != 0)
-                {
-                    directories.Add(name);
-                    pending.Push(entry);
-                    continue;
-                }
-                if (excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)) continue;
                 using FileStream stream = RegularProfileFile.OpenRead(entry);
                 files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
             }
@@ -405,15 +433,77 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         return (directories.ToArray(), files);
     }
 
+    internal static void CheckProfileEntry(string path)
+    {
+        if (FindLinkedEntry(path) is { } linked) throw new ProfileLinkedEntryException(linked);
+    }
+
+    internal static void CheckProfileTree(string root, CancellationToken token)
+    {
+        foreach (var _ in EnumerateTree(root, new(null, null, token), mediaLinks: null)) { }
+    }
+
+    private static IEnumerable<(string Path, FileAttributes Attributes)> EnumerateTree(string root, ProfileCopyOperation operation,
+        HashSet<string>? mediaLinks)
+    {
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.TryPop(out string? directory))
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            CheckProfileEntry(directory);
+            foreach (string entry in RegularProfileFile.EnumerateEntryPaths(directory))
+            {
+                operation.Report(entry);
+                if (operation.Progress is not null) CheckProfileEntry(directory);
+                FileAttributes attributes = RegularProfileFile.GetEntryAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    if (mediaLinks is null) throw new ProfileLinkedEntryException(entry);
+                    mediaLinks.Add(entry);
+                    continue;
+                }
+                if (directory == root && Path.GetFileName(entry) is ".meowchan-profile.lock" or ".ochan-profile.lock") continue;
+                if ((attributes & FileAttributes.Directory) != 0)
+                    pending.Push(entry);
+                yield return (entry, attributes);
+            }
+        }
+    }
+
+    // Inspect parents first, so looking up a descendant never requires resolving a known link.
+    private static string? FindLinkedEntry(string path)
+    {
+        var entries = new Stack<string>();
+        for (string? entry = path; entry is not null; entry = Path.GetDirectoryName(entry))
+            entries.Push(entry);
+        while (entries.TryPop(out string? entry))
+        {
+            try
+            {
+                if ((RegularProfileFile.GetEntryAttributes(entry) & FileAttributes.ReparsePoint) != 0) return entry;
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
+        }
+        return null;
+    }
+
     internal static string Child(string directory, string name)
+    {
+        string path = SafeChildPath(directory, name);
+        if (FindLinkedEntry(path) is { } linked)
+            throw new InvalidDataException($"The profile snapshot path contains a linked entry '{linked}'.");
+        return path;
+    }
+
+    private static string SafeChildPath(string directory, string name)
     {
         if (string.IsNullOrEmpty(name) || Path.IsPathRooted(name) || name.Split(Separators).Any(
             part => part is "" or "." or ".." || part.IndexOfAny(InvalidNameCharacters) >= 0
                 || OperatingSystem.IsWindows() && part[^1] is '.' or ' '))
             throw new InvalidDataException("The profile snapshot index contains an unsafe path.");
-        string path = Path.Combine(directory, name);
-        ArchiveExportMetadataFile.RejectLinks(path);
-        return path;
+        return Path.Combine(directory, name);
     }
 
     internal static long FreeSpace(string path) => new DriveInfo(Path.GetFullPath(path)).AvailableFreeSpace;

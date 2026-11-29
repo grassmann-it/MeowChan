@@ -16,7 +16,7 @@ namespace MeowChan.Persistence;
 internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, Dictionary<string, string> exactFiles)
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    private static readonly StringComparer PathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+    private static readonly StringComparer PathComparer = ProfileSnapshot.PathComparer;
     private static readonly string[] Documents =
         ["settings.json", "saved_urls.json", "booru-catalog.json", "private-tags.json", "local-imports.json", TagQueueStore.FileName];
     private static readonly string[] Suffixes = ["", ".bak"];
@@ -48,7 +48,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 string? value = ReadString(row[field]);
                 if (name == "booru-catalog.json" && value is not null && ReadString(row["localAssetId"]) is not null)
                 {
-                    if (!Path.IsPathFullyQualified(value) || !File.Exists(value))
+                    if (!Path.IsPathFullyQualified(value))
                         throw new InvalidDataException($"The linked original '{value}' is unavailable.");
                 }
                 if (name == "private-tags.json" && value is not null && ReadString(row["RequestedFile"]) is { } filename)
@@ -79,6 +79,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     internal static void Apply(ProfileSnapshot snapshot, string snapshotDirectory, string staged, string target, ProfileCopyOperation operation,
         bool restoring = false)
     {
+        var excludedLinks = snapshot.VerifyMediaExclusions();
         Dictionary<string, string> paths = new(PathComparer) { [snapshot.SourceDirectory] = target };
         Dictionary<string, string> exactFiles = new(PathComparer);
         string container = "upgrade-downloads";
@@ -131,7 +132,9 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 // Earlier snapshots may not have captured directories referenced only by their tagging queue.
                 string mapped = relocation.Map(path, allowUncaptured: restoring && name == TagQueueStore.FileName,
                     requestedFile: name == "private-tags.json" ? ReadString(row["RequestedFile"]) : null);
-                if (name == "booru-catalog.json" && ReadString(row["localAssetId"]) is not null)
+                // A skipped original remains absent at its relocated path. Never rebind to the legacy link target.
+                if (name == "booru-catalog.json" && ReadString(row["localAssetId"]) is not null
+                    && !IncludesPath(excludedLinks, ProfileLease.NormalizeDirectory(path)))
                 {
                     string? relative = RelativeTo(target, mapped);
                     if (relative is null || !File.Exists(ProfileSnapshot.Child(staged, relative)))
@@ -159,6 +162,9 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             if (roots.Contains(parent)) return true;
         return false;
     }
+
+    internal static bool IncludesPath(HashSet<string> roots, string path) => roots.Count != 0
+        && (roots.Contains(path) || HasParentIn(roots, path));
 
     private static string? SettingsDownloadRoot(JsonObject settings, string fallback, string? baseDirectory = null)
     {

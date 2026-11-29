@@ -77,10 +77,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal bool OfferProfileReturnAtStartup { get; }
     internal bool LegacyProfileSourceChanged { get; }
     internal bool ProfileBackupDeferred { get; }
+    internal int UpgradeMediaLinksSkipped { get; }
     private readonly bool _admitProfileUpgrade;
 
     internal readonly record struct StartupProfile(ProfileLease Lease, string? Snapshot, bool OfferReturn,
-        bool LegacySourceChanged, bool BackupDeferred);
+        bool LegacySourceChanged, bool BackupDeferred, int MediaLinksSkipped);
 
     // Injectable providers and storage keep lifecycle and admission tests independent of the network.
     internal DesktopSessionHost(string profileDirectory, IEnumerable<IImageBoard>? providers = null,
@@ -106,6 +107,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 PreUpgradeSnapshot = opened.Snapshot;
                 OfferProfileReturnAtStartup = opened.OfferReturn;
                 ProfileBackupDeferred = opened.BackupDeferred;
+                UpgradeMediaLinksSkipped = opened.MediaLinksSkipped;
             }
             else _profileLease = ProfileLease.Acquire(profileDirectory);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "lease");
@@ -211,6 +213,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     {
         string legacyDownloads = Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan");
         bool backupDeferred = false;
+        int mediaLinksSkipped = 0;
         ProfileLease? lease = null;
         try
         {
@@ -219,11 +222,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 {
                     backupDeferred = true;
                     logger.Warning(error, "The scheduled profile backup failed and will be retried on the next startup.");
+                }, mediaLinksSkipped: paths =>
+                {
+                    mediaLinksSkipped = paths.Length;
+                    logger.Warning("Profile upgrade left {Count} linked media entries unchanged. Paths: {LinkedPaths}",
+                        mediaLinksSkipped, paths);
                 }, token: token);
             token.ThrowIfCancellationRequested();
             string? snapshot = ProfileUpgrade.SnapshotFor(lease.ProfileDirectory);
             bool offerReturn = snapshot is not null && ProfileManifest.Read(lease.ProfileDirectory)?.State == ProfileManifest.Preparing;
-            StartupProfile opened = new(lease, snapshot, offerReturn, legacySourceChanged, backupDeferred);
+            StartupProfile opened = new(lease, snapshot, offerReturn, legacySourceChanged, backupDeferred, mediaLinksSkipped);
             lease = null;
             return opened;
         }

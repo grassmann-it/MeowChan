@@ -974,6 +974,16 @@ public sealed class ProfileUpgradeReturnTests
         const string originalName = "original.png";
         byte[] original = BooruUiFixtures.Png(5);
         await File.WriteAllBytesAsync(Path.Combine(downloads, originalName), original);
+        string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside-downloads")).FullName;
+        string outsideMedia = Path.Combine(outside, "uncopied.png");
+        await File.WriteAllBytesAsync(outsideMedia, original);
+        string[] mediaLinks = [];
+        if (OperatingSystem.IsLinux())
+        {
+            mediaLinks = [Path.Combine(downloads, "FK"), Path.Combine(downloads, "file-link.png")];
+            Directory.CreateSymbolicLink(mediaLinks[0], outside);
+            File.CreateSymbolicLink(mediaLinks[1], outsideMedia);
+        }
         using (Legacy113ProfileWriter historical = new())
         {
             await historical.WriteAsync(source, downloads, originalName);
@@ -990,6 +1000,7 @@ public sealed class ProfileUpgradeReturnTests
         {
             await host.StartAsync();
             Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.Equal(mediaLinks.Length, host.UpgradeMediaLinksSkipped);
             working = host.ProfileDirectory;
             Assert.NotEqual(source, working);
             Assert.NotEqual(downloads, host.Config.DownloadPath);
@@ -1026,6 +1037,8 @@ public sealed class ProfileUpgradeReturnTests
         var media = Assert.Single(Assert.IsType<ProfileExternalMedia[]>(snapshot.ManagedMedia));
         Assert.Equal(downloads, media.Root);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(original)), Assert.Single(media.Files).Sha256);
+        Assert.Equal(mediaLinks, snapshot.ExcludedMediaLinks ?? []);
+        Assert.All(mediaLinks, link => Assert.NotNull(new FileInfo(link).LinkTarget));
         string detached = Path.Combine(root.Path, "detached-downloads");
         Directory.Move(downloads, detached);
         snapshot.Restore(backup, restored);
@@ -1062,6 +1075,8 @@ public sealed class ProfileUpgradeReturnTests
             Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(source, file.Name)))));
         }
         Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(detached, originalName)));
+        Assert.Equal(original, await File.ReadAllBytesAsync(outsideMedia));
+        Assert.All(mediaLinks, link => Assert.NotNull(new FileInfo(Path.Combine(detached, Path.GetFileName(link))).LinkTarget));
         Assert.Equal(SHA256.HashData(original), SHA256.HashData(await File.ReadAllBytesAsync(restoredOriginal)));
         string workingCatalog = Path.Combine(working, BooruCatalogStore.FileName);
         string sourceCatalog = Path.Combine(source, BooruCatalogStore.FileName);
