@@ -205,7 +205,7 @@ public partial class MainWindow
             e.Handled = true;
             OnAddUrl(sender, new RoutedEventArgs());
         }
-        else if (IsAdmissionDetailsKey(e) && AdmissionStatusButton.IsVisible && AdmissionStatusButton.Focusable)
+        else if (!e.Handled && IsAdmissionDetailsKey(e) && IntakeOwnsDetailsKey(e.Source))
         {
             e.Handled = true;
             ShowAdmissionFlyout(AdmissionStatusButton);
@@ -219,7 +219,7 @@ public partial class MainWindow
     private void OnAdmissionStatusKeyDown(object? sender, KeyEventArgs e)
     {
         if (IsIntakeEscape(e)) e.Handled = DismissIntakeStep();
-        else if (IsAdmissionDetailsKey(e))
+        else if (!e.Handled && IsAdmissionDetailsKey(e) && IntakeOwnsDetailsKey(e.Source))
         {
             e.Handled = true;
             ShowAdmissionFlyout(AdmissionStatusButton);
@@ -229,6 +229,10 @@ public partial class MainWindow
     private static bool IsIntakeEscape(KeyEventArgs e) => e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
     private static bool IsAdmissionDetailsKey(KeyEventArgs e) =>
         (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None) || (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt);
+
+    private bool IntakeOwnsDetailsKey(object? source) =>
+        AdmissionStatusButton.IsEffectivelyVisible && AdmissionStatusButton.Focusable && source is Control control
+        && control.GetSelfAndVisualAncestors().Any(parent => ReferenceEquals(parent, UrlInput) || ReferenceEquals(parent, AdmissionStatusButton));
 
     private bool IsFromAdmissionStatus(object? source) => source is Control control
         && control.GetSelfAndVisualAncestors().Contains(AdmissionStatusButton);

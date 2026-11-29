@@ -890,7 +890,7 @@ public partial class MainWindow
             e.Handled = true; ToggleFullscreen(); return;
         }
         if (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None && _archivePage?.IsReaderDialogOpen != true
-            && !CommandRouter.HasOpenPopup(this) && ToggleTitleBarFocus())
+            && !IntakeOwnsDetailsKey(e.Source) && !CommandRouter.HasOpenPopup(this) && ToggleTitleBarFocus())
         { e.Handled = true; return; }
         if (CommandBindings.Matches(e, "viewer.shortcut-help") && (_gallery == null || _gallerySuspended))
         { e.Handled = true; ShowShellHelp(); return; }
