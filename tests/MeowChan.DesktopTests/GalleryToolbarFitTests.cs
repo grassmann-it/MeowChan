@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
@@ -7,6 +9,8 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -131,22 +135,38 @@ public sealed class GalleryToolbarFitTests : IDisposable
     public void BothNavigationButtonsFitAndCanNavigateBesideTheSlideshow(double width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        string name = "toolbar.png";
+        string path = Path.Combine(directory.Path, name);
+        byte[] bytes = Convert.FromBase64String((string)GalleryViewerTests.Formats().Single(row => (string)row[0] == "PNG")[1]);
+        File.WriteAllBytes(path, bytes);
+        MediaAssetReference asset = new(name, name, "original", name, path, bytes.Length,
+            Convert.ToHexString(SHA256.HashData(bytes)), "", name, true);
+        MediaAssetSnapshot manifest = new(directory.Path, MediaManifestStatus.Available, 1, "fixture", [asset]);
+        GalleryEntry entry = new(new(new("fixture", "gallery", "1"), directory.Path, name), manifest, asset, null, null, false, false);
+
         Window window = new() { Width = width, Height = 500 };
         GalleryViewer viewer = new();
         window.Content = viewer;
         try
         {
             viewer.ApplyWorkView(WorkView.Advanced);
-            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow));
-            viewer.SetPosition("9999 / 9999", previous: true, next: true);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow, ImageSeconds: 60,
+                OverlayControls: false, AutoHideControls: false));
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            BooruComponentDispatcher.Wait(viewer.ShowAsync(entry, CancellationToken.None));
+            viewer.SetPosition("9999 / 9999", previous: true, next: true);
+            BooruComponentDispatcher.Wait(viewer.ExecutePlaybackActionAsync("gallery.slideshow-toggle"));
             window.UpdateLayout();
 
             Control toolbar = viewer.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "GalleryToolbar");
             Button previous = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.previous"));
             Button next = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.next"));
-            Control slideshow = Assert.IsAssignableFrom<Control>(viewer.WorkViewControl("gallery.toolbar.slideshow"));
+            ToggleButton slideshow = Assert.IsAssignableFrom<ToggleButton>(viewer.WorkViewControl("gallery.toolbar.slideshow"));
+            Assert.True(slideshow.IsChecked);
             Rect BoundsInToolbar(Control button) => new(Assert.IsType<Point>(button.TranslatePoint(default, toolbar)), button.Bounds.Size);
 
             Rect left = BoundsInToolbar(previous);
