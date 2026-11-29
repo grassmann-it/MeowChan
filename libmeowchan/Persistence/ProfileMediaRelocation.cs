@@ -36,8 +36,9 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     }
 
     internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots,
-        Dictionary<string, JsonNode?> SettingsDownloadValues, IEnumerable<string> References) ManagedRoots(
-        string source, string legacyDownloads, Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots, CancellationToken token)
+        Dictionary<string, JsonNode?> SettingsDownloadValues, string[] References, Dictionary<string, string> Aliases) ManagedRoots(
+        string source, string legacyDownloads, Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots,
+        Func<string, string>? lookup, CancellationToken token)
     {
         HashSet<string> directories = new(PathComparer) { source };
         HashSet<string> files = new(PathComparer);
@@ -80,6 +81,15 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         });
         foreach (string name in WorkDatabases) ReadWorkPaths(Path.Combine(source, name), directories, files, token);
         ReadArchivePaths(Path.Combine(source, "archive.db"), directories, files, token);
+        string[] references = directories.Concat(files).ToArray();
+        Dictionary<string, string> aliases = FindDownloadRootAliases(references, physicalRoots, lookup, token);
+        if (aliases.Count != 0)
+        {
+            directories = directories.Select(path => ApplyRootAliases(aliases, path)).ToHashSet(PathComparer);
+            files = files.Select(path => ApplyRootAliases(aliases, path)).ToHashSet(PathComparer);
+            foreach (string alias in aliases.Keys) physicalRoots.Remove(alias);
+        }
+
         var trees = directories.Where(root => !PathComparer.Equals(root, source)
                 && (physicalRoots.ContainsKey(root) || !HasParentIn(directories, root)))
             .Select(root => new ProfileMediaSelection(root, ResolvedRoot: physicalRoots.GetValueOrDefault(root)));
@@ -92,7 +102,50 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         var roots = selections.Select(selection => selection.Root).ToHashSet(PathComparer);
         if (HasParentIn(roots, source) || roots.Any(root => Path.GetDirectoryName(root) is null))
             throw new InvalidDataException("A managed media root contains the source profile or is a filesystem root.");
-        return (selections, settingsDownloadRoots, settingsDownloadValues, directories.Concat(files));
+        return (selections, settingsDownloadRoots, settingsDownloadValues, references, aliases);
+    }
+
+    private static Dictionary<string, string> FindDownloadRootAliases(string[] references,
+        Dictionary<string, ResolvedProfileDownloadRoot> physicalRoots, Func<string, string>? lookup, CancellationToken token)
+    {
+        Dictionary<string, string> aliases = new(PathComparer);
+        if (physicalRoots.Count == 0 || OperatingSystem.IsWindows()) return aliases;
+
+        Dictionary<string, ResolvedProfileDownloadRoot> canonical = new(PathComparer);
+        HashSet<string> checkedSpellings = new(PathComparer);
+        foreach ((string root, ResolvedProfileDownloadRoot resolved) in physicalRoots)
+        {
+            if (!TryAddAlias(root)) canonical.Add(root, resolved);
+            checkedSpellings.Add(root);
+        }
+        foreach (string reference in references)
+        {
+            token.ThrowIfCancellationRequested();
+            for (string? path = reference; path is not null && checkedSpellings.Add(path); path = Path.GetDirectoryName(path))
+                if (TryAddAlias(path)) break;
+        }
+        return aliases;
+
+        bool TryAddAlias(string path)
+        {
+            foreach ((string root, ResolvedProfileDownloadRoot resolved) in canonical)
+            {
+                if (!string.Equals(path, root, StringComparison.OrdinalIgnoreCase)
+                    || !ProfileSnapshot.IsDownloadRootAlias(path, resolved, lookup)) continue;
+                aliases.Add(path, root);
+                return true;
+            }
+            return false;
+        }
+    }
+
+    internal static string ApplyRootAliases(Dictionary<string, string> aliases, string path)
+    {
+        if (aliases.Count == 0) return path;
+        for (string? root = path; root is not null; root = Path.GetDirectoryName(root))
+            if (aliases.TryGetValue(root, out string? canonical))
+                return PathComparer.Equals(root, path) ? canonical : Path.Combine(canonical, Path.GetRelativePath(root, path));
+        return path;
     }
 
     internal static void Apply(ProfileSnapshot snapshot, string snapshotDirectory, string staged, string target, ProfileCopyOperation operation,
@@ -118,6 +171,10 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             else paths.Add(media[index].Root, destination);
             snapshot.CopyMedia(snapshotDirectory, index, Path.Combine(staged, relative), operation);
         }
+        if (snapshot.MediaRootAliases is { } aliases)
+            foreach ((string alias, string root) in aliases)
+                if (!paths.TryGetValue(root, out string? destination) || !paths.TryAdd(alias, destination))
+                    throw new InvalidDataException("The snapshot contains an invalid download-root alias.");
         var relocation = new ProfileMediaRelocation(paths, exactFiles);
         // Earlier captures used the process directory and skipped UTF-8 BOM media documents.
         bool legacyCapture = snapshot.MediaRelocationVersion == 0;

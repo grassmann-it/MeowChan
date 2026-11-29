@@ -253,6 +253,53 @@ public sealed class ProfileUpgradeLinkTests
     }
 
     [UnixLinksFact]
+    public void CaseVariantOfLinkedDownloadRootRelocatesToTheSameCopiedOriginal()
+    {
+        using TempDirectory root = new();
+        string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
+        string downloads = Path.Combine(root.Path, "DL");
+        string alias = Path.Combine(root.Path, "dl");
+        Directory.CreateSymbolicLink(downloads, drive);
+        File.WriteAllText(Path.Combine(drive, "original.png"), "linked original");
+        string source = WriteLegacyProfile(root.Path, downloads);
+        WriteBooruPath(source, Path.Combine(alias, "original.png"));
+
+        string working;
+        string backup;
+        if (RegularProfileFile.GetUnixLinkIdentity(alias) is not null)
+        {
+            using ProfileLease lease = ProfileUpgrade.Open(source, root.Path);
+            working = lease.ProfileDirectory;
+            backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
+        }
+        else
+        {
+            string generation = Path.Combine(root.Path, "generation");
+            backup = Path.Combine(generation, ProfileUpgrade.SnapshotDirectoryName);
+            working = Path.Combine(generation, ProfileUpgrade.WorkingDirectoryName);
+            var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
+            using ProfileLease lease = ProfileLease.Acquire(source);
+            ProfileSnapshot captured = ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, root.Path, _ => long.MaxValue, default,
+                mediaReferenceLookup: path => path == alias ? downloads : path);
+            captured.Write(backup);
+            captured.RestoreData(backup, working, default);
+            ProfileMediaRelocation.Apply(captured, backup, working, working, default);
+        }
+
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+        Assert.Equal(downloads, snapshot.MediaRootAliases![alias]);
+        Assert.Single(snapshot.ManagedMedia!);
+        Directory.Move(drive, Path.Combine(root.Path, "detached"));
+        string restored = Path.Combine(root.Path, "restored");
+        snapshot.Restore(backup, restored);
+        foreach (string profile in new[] { working, restored })
+        {
+            Assert.Equal(Path.Combine(ReadDownloadPath(profile), "original.png"), ReadBooruPath(profile));
+            Assert.Equal("linked original", File.ReadAllText(ReadBooruPath(profile)));
+        }
+    }
+
+    [UnixLinksFact]
     public void RootLinkResolvesParentAfterFollowingAnIntermediateLink()
     {
         AssertLinkedRootIsCopied((parent, intended) =>
