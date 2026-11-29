@@ -1986,6 +1986,7 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPages));
             if (BooruSearchPostsPerPage is < BooruSearchPostsPerPageMinimum or > BooruSearchPostsPerPageMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSearchPostsPerPage));
+            ValidateBooruTabTitles();
             if (BooruSavedTabs is < BooruSavedTabsMinimum or > BooruSavedTabsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(BooruSavedTabs));
             if (BooruSavedResultsPerTab is < BooruSavedResultsPerTabMinimum or > BooruSavedResultsPerTabMaximum)
@@ -2291,6 +2292,8 @@ namespace MeowChan
                 BooruLocalTagSuggestionCount = BooruLocalTagSuggestionCount,
                 BooruSearchPages = BooruSearchPages,
                 BooruSearchPostsPerPage = BooruSearchPostsPerPage,
+                BooruTabTitleFormat = BooruTabTitleFormat,
+                BooruTabSourcePrefixes = new(BooruTabSourcePrefixes, StringComparer.Ordinal),
                 BooruSavedTabs = BooruSavedTabs,
                 BooruMd5BatchEnabled = BooruMd5BatchEnabled,
                 BooruSavedResultsPerTab = BooruSavedResultsPerTab,
@@ -2614,6 +2617,7 @@ namespace MeowChan
             BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount;
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
+            CopyBooruTabTitlesFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
             BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;
@@ -2887,6 +2891,7 @@ namespace MeowChan
             BooruLocalTagSuggestionCount = source.BooruLocalTagSuggestionCount;
             BooruSearchPages = source.BooruSearchPages;
             BooruSearchPostsPerPage = source.BooruSearchPostsPerPage;
+            CopyBooruTabTitlesFrom(source);
             BooruSavedTabs = source.BooruSavedTabs;
             BooruMd5BatchEnabled = source.BooruMd5BatchEnabled;
             BooruSavedResultsPerTab = source.BooruSavedResultsPerTab;

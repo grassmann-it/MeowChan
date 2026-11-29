@@ -61,7 +61,7 @@ public partial class MainWindow
             return outcome.Status is AdmissionStatus.Added or AdmissionStatus.AlreadyPresent;
         }
         string query = address.PrefilledQuery(out bool addedSafeRating);
-        (bool opened, int? limit) = await OpenBooruSearchDraftAsync(query, services);
+        (bool opened, int? limit) = await OpenBooruSearchDraftAsync(query, services, address.IsSafebooru);
         if (!opened)
         {
             string reason = limit is { } count ? Texts.T("booru.tabs.limit", count) : Texts.T("booru.ui.add.disabled");

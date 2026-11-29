@@ -46,6 +46,7 @@ public partial class SettingsEditor
 
     private void LoadBooruSearchDraft(Config config)
     {
+        LoadBooruTabTitleDraft(config);
         RestoreBooruSearchTabs = config.RestoreBooruSearchTabs;
         BooruSearchPages = config.BooruSearchPages;
         ResetNumber(BooruSearchPagesInput, config.BooruSearchPages);
@@ -57,6 +58,7 @@ public partial class SettingsEditor
 
     private void ApplyBooruSearchDraft(Config candidate)
     {
+        ApplyBooruTabTitleDraft(candidate);
         candidate.RestoreBooruSearchTabs = RestoreBooruSearchTabs;
         candidate.BooruLocalTagSuggestionCount = GetInteger(BooruLocalTagSuggestionCount, BooruLocalTagSuggestionCountLabel,
             BooruLocalTagSuggestionCountMinimum, BooruLocalTagSuggestionCountMaximum);
@@ -76,6 +78,7 @@ public partial class SettingsEditor
 
     private void RefreshBooruSearchLabels()
     {
+        RefreshBooruTabTitleLabels();
         Raise([nameof(RestoreBooruSearchTabsLabel), nameof(RestoreBooruSearchTabsHint), nameof(BooruSearchPagesLabel),
             nameof(BooruSearchPagesHint), nameof(BooruSearchPostsPerPageLabel), nameof(BooruSearchPostsPerPageHint),
             nameof(BooruLocalTagSuggestionCountLabel), nameof(BooruLocalTagSuggestionCountHint)]);

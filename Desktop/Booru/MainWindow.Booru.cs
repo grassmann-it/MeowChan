@@ -48,24 +48,24 @@ public partial class MainWindow
 
     internal async Task<bool> UseAsBooruSearch(string query) => (await OpenBooruSearchDraftAsync(query)).Opened;
 
-    private async Task<(bool Opened, int? Limit)> OpenBooruSearchDraftAsync(string query, BooruWorkbenchServices? source = null)
+    private async Task<(bool Opened, int? Limit)> OpenBooruSearchDraftAsync(string query, BooruWorkbenchServices? source = null, bool isSafebooru = false)
     {
         if (CanOpenBooru && _session.BooruContent?.HasChoice == false)
         {
-            RequestBooruContentChoice(() => OpenActions.Start(() => OpenBooruSearchDraftAsync(query, source), "booru.search.open"));
+            RequestBooruContentChoice(() => OpenActions.Start(() => OpenBooruSearchDraftAsync(query, source, isSafebooru), "booru.search.open"));
             return (true, null);
         }
         if (!CanOpenBooru || !NavigateWorkspace(WorkspacePage.Booru) || _booruPage is not { } page)
             return default;
         await page.SearchTabsReady;
         return !_isClosing && _selectedPage == WorkspacePage.Booru && ReferenceEquals(_booruPage, page)
-            ? OpenBooruSearchDraft(page, query, source) : default;
+            ? OpenBooruSearchDraft(page, query, source, isSafebooru) : default;
     }
 
     // Source tags and addresses hand over an editable query. The user submits it from the workbench.
-    private (bool Opened, int? Limit) OpenBooruSearchDraft(BooruPage page, string query, BooruWorkbenchServices? source = null)
+    private (bool Opened, int? Limit) OpenBooruSearchDraft(BooruPage page, string query, BooruWorkbenchServices? source = null, bool isSafebooru = false)
     {
-        if (!page.View.TryShowQueryInNewTab(query, source?.Search)) return (false, page.View.SearchTabs.Limit);
+        if (!page.View.TryShowQueryInNewTab(query, source?.Search, isSafebooru)) return (false, page.View.SearchTabs.Limit);
         Dispatcher.UIThread.Post(() =>
         {
             if (CanOpenBooru && _selectedPage == WorkspacePage.Booru && ReferenceEquals(_booruPage, page)

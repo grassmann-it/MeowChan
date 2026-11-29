@@ -1243,6 +1243,7 @@ public partial class MainWindow : Window
             int mediaTagListWidthBefore = ConfiguredMediaTagListWidth();
             bool readingFilesCleanedUp = await _session.ApplySettingsAsync(candidate);
             _config.CopyFrom(_session.Config);
+            _booruPage?.View.RefreshTabTitles();
             ApplyMediaTagListWidthAfterSettings(mediaTagListWidthBefore);
             ForgetDesiredGalleryLayout(); // N3: the applied settings hold the layout now (a failed earlier write must not mask a reset)
             InvalidateReadingResumeState();

@@ -19,6 +19,77 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruSearchDestinationTests
 {
+    [Theory]
+    [InlineData("menu")]
+    [InlineData("double tap")]
+    [InlineData("F2")]
+    public void RenameGesturesSetAndClearTheFullTabTitle(string gesture) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 900, Height = 550 };
+        try
+        {
+            window.Show();
+            Assert.True(page.View.TryShowQueryInNewTab("wolf"));
+            Settle(window);
+            int id = Assert.Single(page.View.SearchTabs.Ids);
+            TabItem tab = Tab((TabControl)page.View.Body, id);
+            Assert.Equal("Danb: New search", AutomationProperties.GetName(tab));
+
+            tab.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.R, KeyModifiers = KeyModifiers.Meta });
+            Assert.Empty(window.OwnedWindows);
+            OpenRename();
+            string name = new('W', Config.BooruTabNameMaximum);
+            SaveName(name);
+            Assert.Equal(name, AutomationProperties.GetName(tab));
+            Assert.Equal(name + Environment.NewLine + Texts.T("booru.ui.query.draft", "wolf"), ToolTip.GetTip(tab));
+            TextBlock label = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(tab.Header).Children[0]);
+            Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, label.TextTrimming);
+            Assert.True(label.MaxWidth < double.PositiveInfinity);
+
+            OpenRename();
+            SaveName(string.Empty);
+            Assert.Equal("Danb: New search", AutomationProperties.GetName(tab));
+            Assert.Equal(0, harness.ProviderRequests);
+
+            void OpenRename()
+            {
+                if (gesture == "menu")
+                {
+                    OpenTabMenu(tab);
+                    MenuItem item = Assert.Single(tab.ContextMenu!.Items.OfType<MenuItem>(), entry => Equals(entry.Tag, "booru.tabs.rename"));
+                    item.Command!.Execute(item.CommandParameter);
+                }
+                else if (gesture == "double tap")
+                {
+                    tab.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
+                        new PointerEventArgs(InputElement.PointerReleasedEvent, tab, new Pointer(0, PointerType.Mouse, true),
+                            null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
+                }
+                else
+                {
+                    KeyEventArgs key = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2 };
+                    tab.RaiseEvent(key);
+                    Assert.True(key.Handled);
+                }
+                Settle(window);
+            }
+
+            void SaveName(string title)
+            {
+                Window dialog = Assert.Single(window.OwnedWindows, modal => modal.IsVisible);
+                TextBox input = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(),
+                    control => AutomationProperties.GetAutomationId(control) == "BooruSearchTabTitleInput");
+                input.Text = title;
+                Click(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), button => button.IsDefault));
+                Settle(window);
+            }
+        }
+        finally { window.Close(); }
+    });
+
     [Fact]
     public void ClickingActiveWatchersReturnsToTheSameSearchAndItsInput() => BooruComponentDispatcher.Run(() =>
     {
@@ -207,11 +278,11 @@ public sealed class BooruSearchDestinationTests
             Assert.Equal(("cat", 1), Assert.Single(harness.Search.Searches));
             int original = Assert.Single(view.SearchTabs.Ids);
             TabItem originalItem = Tab((TabControl)view.Body, original);
-            Assert.Equal("cat", AutomationProperties.GetName(originalItem));
+            Assert.Equal("Danb: cat", AutomationProperties.GetName(originalItem));
 
             input.Text = "dog";
             Settle(window);
-            Assert.Equal("cat", AutomationProperties.GetName(originalItem));
+            Assert.Equal("Danb: cat", AutomationProperties.GetName(originalItem));
             if (fromButton)
             {
                 Button searchInNewTab = FindVisual<Button>(view, BooruWorkbenchView.AlternateSubmitName);
