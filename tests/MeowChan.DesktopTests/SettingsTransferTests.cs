@@ -439,6 +439,10 @@ public sealed class SettingsTransferTests
         Assert.Equal(expected.Select(pair => pair.Key).Order(), export.Select(pair => pair.Key).Order());
         Assert.Empty(expected.Where(pair => !JsonNode.DeepEquals(pair.Value, export[pair.Key])).Select(pair => pair.Key));
         Assert.DoesNotContain("sensitive-", export.ToJsonString(), StringComparison.Ordinal);
+        Config imported = export.Deserialize(ConfigJsonContext.Default.Config)!;
+        Assert.Equal(source.InspectorTileCount, imported.InspectorTileCount);
+        Assert.Equal(source.InspectorTileSize, imported.InspectorTileSize);
+        Assert.Equal(source.InspectorPostLimit, imported.InspectorPostLimit);
         Assert.False(export[nameof(Config.GalleryOverlayControls)]!.GetValue<bool>());
         Assert.True(export[nameof(Config.GalleryAutoHideControls)]!.GetValue<bool>());
     }
