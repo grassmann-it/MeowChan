@@ -3,6 +3,7 @@
   "code": "fr",
   "nativeName": "Français (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "Le dossier de téléchargement lié « {0} » est inaccessible. Reconnectez son disque ou corrigez le lien, puis redémarrez MeowChan pour réessayer la mise à niveau.",
     "export.sidecar.chooseTags": "Sélectionnez au moins une source de tags pour le fichier annexe.",
     "profile.upgrade.title": "Revenir à MeowChan 1.1.3",
     "profile.upgrade.return": "Restaurez la sauvegarde du {0} dans un nouveau dossier, puis ouvrez-le avec MeowChan 1.1.3. Les modifications effectuées dans la version 1.2.0 restent dans son profil.\n\nDossier de sauvegarde\n{1}",
@@ -12,6 +13,10 @@
     "profile.upgrade.sourceChangedMessage": "Le dossier du profil de MeowChan 1.1.3 est introuvable, inaccessible ou a changé. Vous pouvez continuer avec votre profil dans la version 1.2.0 ou consulter la sauvegarde pour revenir à la version 1.1.3.",
     "profile.upgrade.showBackup": "Voir la sauvegarde",
     "profile.upgrade.continue": "Continuer",
+    "profile.upgrade.startupTitle": "Mise à niveau du profil",
+    "profile.upgrade.mediaLinksSkipped": "{0} éléments liés sont restés inchangés.",
+    "profile.upgrade.mediaLinksSkipped.one": "{0} élément lié est resté inchangé.",
+    "profile.upgrade.linkedProfileEntry": "Le profil contient un lien symbolique ou une jonction à l’emplacement « {0} ». Déplacez le lien hors du dossier du profil, puis relancez MeowChan. Le profil est resté inchangé.",
     "media.contentBoundaryCount": "{0} au-dessus de votre limite de contenu",
     "help.userGuide": "Guide d’utilisation",
     "booru.rating.badge": "Classement du fournisseur : {0}",

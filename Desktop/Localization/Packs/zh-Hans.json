@@ -3,6 +3,7 @@
   "code": "zh-Hans",
   "nativeName": "简体中文 (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "无法访问链接的下载文件夹“{0}”。请重新连接其驱动器或修复链接，然后重启 MeowChan 以重试升级。",
     "export.sidecar.chooseTags": "请为附属文件至少选择一个标签来源。",
     "profile.upgrade.title": "返回 MeowChan 1.1.3",
     "profile.upgrade.return": "将 {0} 的备份还原到新文件夹，然后用 MeowChan 1.1.3 打开该文件夹。1.2.0 中的更改会保留在该版本的配置中。\n\n备份文件夹\n{1}",
@@ -12,6 +13,9 @@
     "profile.upgrade.sourceChangedMessage": "MeowChan 1.1.3 的配置文件夹已丢失、无法访问或发生了变更。你可以继续使用 1.2.0 的配置，也可以查看用于返回 1.1.3 的备份。",
     "profile.upgrade.showBackup": "查看备份",
     "profile.upgrade.continue": "继续",
+    "profile.upgrade.startupTitle": "升级配置文件",
+    "profile.upgrade.mediaLinksSkipped": "已保留 {0} 个链接项，未作更改。",
+    "profile.upgrade.linkedProfileEntry": "配置文件夹中的“{0}”是符号链接或目录联接。请将链接移出配置文件夹，然后重启 MeowChan。配置文件夹未被修改。",
     "media.contentBoundaryCount": "{0} 项超出你的内容限制",
     "help.userGuide": "使用指南",
     "booru.rating.badge": "来源分级：{0}",

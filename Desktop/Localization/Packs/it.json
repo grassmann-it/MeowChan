@@ -3,6 +3,7 @@
   "code": "it",
   "nativeName": "Italiano (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "La cartella di download collegata «{0}» non è disponibile. Ricollega l’unità o correggi il collegamento, quindi riavvia MeowChan per riprovare l’aggiornamento.",
     "export.sidecar.chooseTags": "Seleziona almeno una fonte di tag per il file associato.",
     "profile.upgrade.title": "Torna a MeowChan 1.1.3",
     "profile.upgrade.return": "Ripristina il backup del {0} in una nuova cartella, quindi aprila con MeowChan 1.1.3. Le modifiche apportate nella versione 1.2.0 rimangono nel relativo profilo.\n\nCartella del backup\n{1}",
@@ -12,6 +13,10 @@
     "profile.upgrade.sourceChangedMessage": "La cartella del profilo di MeowChan 1.1.3 è assente, inaccessibile o è cambiata. Puoi continuare a usare il tuo profilo in 1.2.0 oppure vedere il backup per tornare alla versione 1.1.3.",
     "profile.upgrade.showBackup": "Mostra il backup",
     "profile.upgrade.continue": "Continua",
+    "profile.upgrade.startupTitle": "Aggiornamento del profilo",
+    "profile.upgrade.mediaLinksSkipped": "{0} elementi collegati sono rimasti invariati.",
+    "profile.upgrade.mediaLinksSkipped.one": "{0} elemento collegato è rimasto invariato.",
+    "profile.upgrade.linkedProfileEntry": "Il profilo contiene un collegamento simbolico o una giunzione di directory in «{0}». Sposta il collegamento fuori dalla cartella del profilo, quindi riavvia MeowChan. Il profilo è rimasto invariato.",
     "media.contentBoundaryCount": "{0} oltre il tuo limite di contenuti",
     "help.userGuide": "Guida utente",
     "booru.rating.badge": "Classificazione del fornitore: {0}",

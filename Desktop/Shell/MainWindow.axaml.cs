@@ -220,6 +220,10 @@ public partial class MainWindow : Window
             ShowNotification(Texts.T("profile.backup.title"), Texts.T("profile.backup.startupFailed"),
                 NotificationType.Warning, operation: "profile.backup.startup");
 
+        if (SessionHost.UpgradeMediaLinksSkipped > 0)
+            ShowNotification(ProfileUpgradeCatalog.UpgradeTitle, ProfileUpgradeCatalog.MediaLinksSkipped(SessionHost.UpgradeMediaLinksSkipped),
+                NotificationType.Warning, operation: "profile.upgrade.mediaLinks");
+
         if (EffectiveShortcutBindings.Build(_config.ShortcutBindings).Issues.Any(EffectiveShortcutBindings.NeedsStartupWarning))
             ShowNotification(Texts.T("shortcuts.title"), Texts.T("shortcuts.warning"), NotificationType.Warning);
 
