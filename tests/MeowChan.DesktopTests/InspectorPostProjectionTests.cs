@@ -1,5 +1,6 @@
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
