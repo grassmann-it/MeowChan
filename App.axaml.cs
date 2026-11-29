@@ -91,7 +91,6 @@ public partial class App : Application
             WindowChrome.LogStartup();
             desktop.Exit += (_, _) => Texts.Changed -= OnLanguageChanged;
             LinuxVideoPreflightResult? video = null;
-            string? profile = null;
             try
             {
                 using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.app.video-preflight")) video = LinuxVideoPreflight.CheckBegun();
@@ -104,17 +103,12 @@ public partial class App : Application
                 {
                     ShowFolderStartup(desktop, folderSession);
                 }
+                else if (GetType() == typeof(App) && SmokeMainWindowFactory is null)
+                    ShowProfileStartup(desktop);
                 else
-                {
-                    if (GetType() == typeof(App) && SmokeMainWindowFactory is null)
-                        profile = Config.GetConfigDirectory();
-                    if (profile != null && NeedsProfileCopyWindow(profile))
-                        ShowProfileStartup(desktop, profile);
-                    else
-                        SetMainWindow(desktop, CreateMainWindow());
-                }
+                    SetMainWindow(desktop, CreateMainWindow());
             }
-            catch (Exception exception) { ShowInitializationFailure(desktop, exception, profile); }
+            catch (Exception exception) { ShowInitializationFailure(desktop, exception); }
             if (desktop.MainWindow is Window window)
                 StartupWindowReady?.Invoke(desktop, window, video);
         }
@@ -124,19 +118,17 @@ public partial class App : Application
 
     internal static bool NeedsProfileCopyWindow(string profile) => ProfileUpgrade.NeedsCopyOrRecovery(profile);
 
-    private static void ShowProfileStartup(IClassicDesktopStyleApplicationLifetime desktop, string profile)
+    private static void ShowProfileStartup(IClassicDesktopStyleApplicationLifetime desktop)
     {
         Texts.Initialize();
-        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(ReadStartupProfileLanguage(profile), CultureInfo.CurrentUICulture));
-        ProfileCopyWindow progress = new(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
+        Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
+        ProfileCopyWindow progress = new("MeowChan");
         desktop.MainWindow = progress;
         progress.Opened += async (_, _) =>
         {
             try
             {
-                DesktopSessionHost host = await progress.RunAsync((report, token) =>
-                    new DesktopSessionHost(profile, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token),
-                    static host => host.DisposeAsync());
+                DesktopSessionHost host = await OpenSessionAtStartupAsync(progress, Config.GetConfigDirectory);
                 MainWindow main = new(host);
                 SetMainWindow(desktop, main);
                 main.Show();
@@ -144,16 +136,47 @@ public partial class App : Application
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
-                ShowInitializationFailure(desktop, error, profile);
+                ShowInitializationFailure(desktop, error, Texts.Language);
                 desktop.MainWindow?.Show();
             }
             finally { progress.Close(); }
         };
     }
 
+    internal static async Task<DesktopSessionHost> OpenSessionAtStartupAsync(ProfileCopyWindow progress,
+        Func<string> resolveProfile, Action<string, long>? inspectProgress = null)
+    {
+        var (profile, language) = await progress.RunAsync((_, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            string path = resolveProfile();
+            return (path, ReadStartupProfileLanguage(path));
+        }, static _ => ValueTask.CompletedTask);
+        Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
+        progress.SetCheckingTitle(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
+
+        var startup = await progress.RunAsync<(DesktopSessionHost? Host, DesktopSessionHost.StartupProfile? Profile)>((report, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            if (NeedsProfileCopyWindow(profile))
+                return (new DesktopSessionHost(profile, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token), null);
+            return (null, DesktopSessionHost.OpenProfileForStartup(profile, Log.Logger, temporary: false, inspectProgress, token));
+        }, static startup =>
+        {
+            if (startup.Host is { } host) return host.DisposeAsync();
+            startup.Profile?.Lease.Dispose();
+            return ValueTask.CompletedTask;
+        });
+        return startup.Host ?? new DesktopSessionHost(profile, startupProfile: startup.Profile);
+    }
+
     private static string? ReadStartupProfileLanguage(string profile)
     {
-        try { return Config.ReadStartupLanguage(ProfileUpgrade.WorkingDirectoryFor(profile)); }
+        try
+        {
+            string working = ProfileUpgrade.WorkingDirectoryFor(profile);
+            return Directory.Exists(working) ? Config.ReadStartupLanguage(working) : null;
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or ArgumentException or NotSupportedException or InvalidOperationException)
         {
@@ -162,7 +185,7 @@ public partial class App : Application
         }
     }
 
-    private static void ShowInitializationFailure(IClassicDesktopStyleApplicationLifetime desktop, Exception error, string? profile)
+    private static void ShowInitializationFailure(IClassicDesktopStyleApplicationLifetime desktop, Exception error, string? startupLanguage = null)
     {
         Log.Error(error, "Desktop startup failed.");
         Texts.Initialize();
@@ -170,7 +193,7 @@ public partial class App : Application
         {
             SettingsRecoveryRequiredException settings => settings.SavedLanguage,
             BoardAdmissionStartupException board => board.SavedLanguage,
-            _ => profile == null ? null : ReadStartupProfileLanguage(profile)
+            _ => startupLanguage
         };
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
         ShowStartupFailure(desktop, new(StartupFailureMessage(error)));

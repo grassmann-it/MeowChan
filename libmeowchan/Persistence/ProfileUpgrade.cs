@@ -23,6 +23,7 @@ internal static class ProfileUpgrade
         Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, CancellationToken token = default)
     {
         ProfileCopyOperation operation = new(progress, copyAccess, token);
+        token.ThrowIfCancellationRequested();
         string directory = ProfileLease.NormalizeDirectory(path);
         if (Directory.GetParent(directory) is null)
             throw new InvalidDataException("A filesystem root cannot be used as an upgrade source.");
@@ -77,9 +78,10 @@ internal static class ProfileUpgrade
     internal static bool NeedsCopyOrRecovery(string source)
     {
         string profile = WorkingDirectoryFor(source);
+        if (!Directory.Exists(profile)) return false;
         if (ProfileSnapshotRequest.HasPending(profile)) return true;
         if (ProfileManifest.Read(profile) is { } manifest) return manifest.State == ProfileManifest.Preparing;
-        return Directory.Exists(profile) && !HasOnlyLeaseMetadata(profile);
+        return !HasOnlyLeaseMetadata(profile);
     }
 
     internal static void Complete(ProfileLease lease, string[] externalRoots)
@@ -129,7 +131,7 @@ internal static class ProfileUpgrade
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, snapshotPath, initial, defaultDownloads,
                 availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
-            var originalParts = ProfileManifest.Inspect(prepared);
+            var originalParts = ProfileManifest.Inspect(prepared, operation.Token);
             string[] external = snapshot.ManagedMedia!.SelectMany(media => media.SelectedNames is null
                 ? new[] { media.Root } : media.Files.Select(file => Path.Combine(media.Root, file.Name))).ToArray();
             string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, external);
@@ -182,20 +184,24 @@ internal static class ProfileUpgrade
     private static bool InspectWorking(ProfileLease lease, ProfileManifest manifest, string? backup, string? source,
         ProfileCopyOperation operation)
     {
+        operation.Token.ThrowIfCancellationRequested();
         RequireIdentity(lease, manifest);
-        ProfileManifest.Inspect(lease.ProfileDirectory);
+        ProfileManifest.Inspect(lease.ProfileDirectory, operation.Token);
+        operation.Token.ThrowIfCancellationRequested();
         if (backup is not null)
         {
             ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+            operation.Token.ThrowIfCancellationRequested();
             VerifyUpgrade(snapshot, manifest, backup, operation);
-            return LegacySourceChanged(snapshot, source ?? snapshot.SourceDirectory, operation.Token);
+            operation.Token.ThrowIfCancellationRequested();
+            return LegacySourceChanged(snapshot, source ?? snapshot.SourceDirectory, operation);
         }
         if (manifest.State == ProfileManifest.Preparing)
             throw new InvalidDataException("The preparing profile has no pre-upgrade snapshot.");
         return false;
     }
 
-    private static bool LegacySourceChanged(ProfileSnapshot snapshot, string source, CancellationToken token)
+    private static bool LegacySourceChanged(ProfileSnapshot snapshot, string source, ProfileCopyOperation operation)
     {
         if (!string.Equals(snapshot.SourceDirectory, source, PathComparison) || !Directory.Exists(source)) return true;
         try
@@ -203,7 +209,7 @@ internal static class ProfileUpgrade
             ArchiveExportMetadataFile.RejectLinks(source);
             if (ProfileInstanceIdentity.TryRead(source) is { } identity)
                 return identity.Id != snapshot.Profile.ProfileId;
-            return !snapshot.LegacyInventoryMatches(source, token);
+            return !snapshot.LegacyInventoryMatches(source, operation);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or ArgumentException or NotSupportedException)

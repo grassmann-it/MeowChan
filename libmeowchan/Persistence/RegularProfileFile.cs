@@ -170,9 +170,7 @@ internal static partial class RegularProfileFile
             {
                 int error = Marshal.GetLastPInvokeError();
                 handle.Dispose();
-                if (error == 2) throw new FileNotFoundException("The profile file is missing.");
-                if (error == 5) throw new UnauthorizedAccessException("The profile file could not be read.");
-                throw new IOException("The profile file could not be read.");
+                throw WindowsOpenError(error);
             }
             try
             {
@@ -212,6 +210,14 @@ internal static partial class RegularProfileFile
         }
     }
 
+    internal static Exception WindowsOpenError(int error) => error switch
+    {
+        2 /* ERROR_FILE_NOT_FOUND */ => new FileNotFoundException("The profile file is missing."),
+        5 /* ERROR_ACCESS_DENIED */ => new UnauthorizedAccessException("The profile file could not be read."),
+        // ERROR_PATH_NOT_FOUND is a read failure for an established profile, like a missing parent on Unix.
+        _ => new IOException("The profile file could not be read.")
+    };
+
     private static FileStream OpenUnix(string path)
     {
         if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
@@ -240,9 +246,10 @@ internal static partial class RegularProfileFile
         if (descriptor == -1)
             ThrowUnixError(Marshal.GetLastPInvokeError(), path);
 
-        SafeFileHandle handle = new((IntPtr)descriptor, ownsHandle: true);
+        SafeFileHandle? handle = null;
         try
         {
+            handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
             if (UnixFStat(handle, out status) != 0)
                 ThrowUnixError(Marshal.GetLastPInvokeError(), path);
             if ((status.Mode & UnixSpecialFileMask) != UnixRegularFileMode)
@@ -263,13 +270,11 @@ internal static partial class RegularProfileFile
 
             // The descriptor points at the object validated by fstat, not merely at
             // the name that happened to pass lstat. FileStream owns this handle.
-            return new FileStream(handle, FileAccess.Read, 4096, isAsync: false);
+            FileStream stream = new(handle, FileAccess.Read, 4096, isAsync: false);
+            handle = null;
+            return stream;
         }
-        catch
-        {
-            handle.Dispose();
-            throw;
-        }
+        finally { handle?.Dispose(); }
     }
 
     private static bool ReadFileLockingDisabled()

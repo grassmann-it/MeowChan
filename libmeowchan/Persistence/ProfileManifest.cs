@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using MeowChan.Archive;
 using MeowChan.FolderSources;
 using Microsoft.Data.Sqlite;
@@ -79,15 +80,16 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
     internal void Write(string directory) =>
         ProfileSnapshot.PublishJson(Path.Combine(directory, FileName), this, Json);
 
-    internal static Dictionary<string, ProfilePartFormat> Inspect(string directory)
+    internal static Dictionary<string, ProfilePartFormat> Inspect(string directory, CancellationToken cancellationToken = default)
     {
         Dictionary<string, ProfilePartFormat> parts = new(StringComparer.Ordinal);
         foreach (string path in Directory.EnumerateFiles(directory))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string name = Path.GetFileName(path);
             if (!TryLimits(name, out var limits)) continue;
             int? version;
-            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name); }
+            try { version = Database(name) ? InspectDatabase(path) : InspectDocument(path, name, cancellationToken); }
             catch (SqliteException) when (name.Equals(FolderSourceCatalog.FileName, StringComparison.OrdinalIgnoreCase)) { continue; }
             // A malformed file has no declared format. The existing owner on the
             // working copy still decides whether its backup or recovery is usable.
@@ -113,7 +115,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
         || name.EndsWith(".sqlite", StringComparison.OrdinalIgnoreCase);
 
-    private static int? InspectDocument(string path, string name)
+    private static int? InspectDocument(string path, string name, CancellationToken cancellationToken)
     {
         try
         {
@@ -122,7 +124,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             if (primary.Equals(BooruCatalogStore.FileName, StringComparison.OrdinalIgnoreCase))
             {
                 using var bounded = new ProfileBooruCatalogReadStream(stream);
-                return InspectBooruCatalog(bounded, path);
+                return InspectBooruCatalog(bounded, path, cancellationToken);
             }
             bool detectEncoding = primary is "settings.json" or "saved_urls.json";
             bool readUtf8Bom = primary.ToLowerInvariant() is ("private-tags.json" or "local-imports.json" or "booru-search-tabs.json")
@@ -154,7 +156,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
         return prefix[..count].SequenceEqual(System.Text.Encoding.UTF8.Preamble);
     }
 
-    private static int? InspectBooruCatalog(Stream stream, string path)
+    private static int? InspectBooruCatalog(Stream stream, string path, CancellationToken cancellationToken)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
         try
@@ -168,6 +170,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             bool invalidMarker = false;
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 Span<byte> free = buffer.AsSpan(buffered);
                 bool final;
                 if (free.IsEmpty)

@@ -321,10 +321,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         return Contains(first, second) || Contains(second, first);
     }
 
-    internal bool LegacyInventoryMatches(string directory, CancellationToken token)
+    internal bool LegacyInventoryMatches(string directory, ProfileCopyOperation operation)
     {
         // A snapshot created before X06 may have recorded files with these names as payload.
-        var inventory = Inventory(directory, new(null, null, token),
+        var inventory = Inventory(directory, operation,
             excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)));
         // Older snapshots recorded only their completion time. For those, a newer timestamp is
         // evidence of a change. New snapshots can also detect a restored or backdated timestamp.

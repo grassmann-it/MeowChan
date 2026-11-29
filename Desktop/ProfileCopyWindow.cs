@@ -49,6 +49,13 @@ internal sealed class ProfileCopyWindow : Window
         };
     }
 
+    internal void SetCheckingTitle(string title)
+    {
+        Title = title;
+        _status.Text = Texts.T("profile.state.checking");
+        _cancel.Content = Texts.T("profile.new.cancel");
+    }
+
     internal async Task<T> RunAsync<T>(Func<Action<string, long>, CancellationToken, T> work, Func<T, ValueTask>? discardOnCancellation = null)
     {
         using CancellationTokenSource cancel = new();

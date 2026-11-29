@@ -32,6 +32,14 @@ public sealed class RegularProfileFileTests
     }
 
     [Fact]
+    public void WindowsPathNotFoundIsAReadFailureAndFileNotFoundIsAbsence()
+    {
+        Assert.IsType<IOException>(RegularProfileFile.WindowsOpenError(3)); // ERROR_PATH_NOT_FOUND
+        Assert.IsType<FileNotFoundException>(RegularProfileFile.WindowsOpenError(2)); // ERROR_FILE_NOT_FOUND
+        Assert.IsType<UnauthorizedAccessException>(RegularProfileFile.WindowsOpenError(5)); // ERROR_ACCESS_DENIED
+    }
+
+    [Fact]
     public void DirectoryIsNotAnEmptyStore()
     {
         using TempDirectory directory = new();

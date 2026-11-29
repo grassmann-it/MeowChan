@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
@@ -652,6 +654,80 @@ public sealed class ProfileUpgradeReturnTests
         Assert.False(App.NeedsProfileCopyWindow(source));
         Assert.Equal("MeowChan", ProfileRegistry.NormalizeName(null, source));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstStartupCreatesAProfileWithAMissingParent(bool commandLineProfile)
+    {
+        using TempDirectory root = new();
+        string missingParent = Path.Combine(root.Path, "new-parent");
+        string target = Path.Combine(missingParent, commandLineProfile ? "chosen-profile" : ".MeowChan");
+        string profile = commandLineProfile ? Config.ResolveProfileOverrides(target, null, null)!
+            : Config.ResolveDefaultProfileDirectory(missingParent);
+        Assert.Equal(target, profile);
+        Assert.False(App.NeedsProfileCopyWindow(profile));
+        Assert.False(Directory.Exists(missingParent));
+
+        using ProfileLease lease = ProfileUpgrade.Open(profile, root.Path);
+        Assert.Equal(target, lease.ProfileDirectory);
+        Assert.True(lease.WasEmptyAtAcquisition);
+        Assert.True(Directory.Exists(target));
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(target));
+    }
+
+    [Fact]
+    public void ReadyProfileInventoryKeepsTheStartupWindowResponsiveAndCancelable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string working;
+        using (ProfileLease lease = ProfileUpgrade.Open(source, root.Path))
+        {
+            working = lease.ProfileDirectory;
+            ProfileUpgrade.Complete(lease, []);
+        }
+        Assert.False(App.NeedsProfileCopyWindow(source));
+        Assert.Null(ProfileInstanceIdentity.TryRead(source));
+
+        using ManualResetEventSlim releaseInventory = new();
+        TaskCompletionSource<int> inspecting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int uiThread = Environment.CurrentManagedThreadId;
+        ProfileCopyWindow progress = new("MeowChan");
+        progress.Show();
+        Task<DesktopSessionHost> opening = App.OpenSessionAtStartupAsync(progress, () => source, (path, _) =>
+        {
+            if (path != Path.Combine(source, "unfinished.journal")) return;
+            inspecting.SetResult(Environment.CurrentManagedThreadId);
+            if (!releaseInventory.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The UI did not release the inventory.");
+        });
+        try
+        {
+            Assert.NotEqual(uiThread, await inspecting.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                Assert.False(opening.IsCompleted);
+                Assert.True(progress.IsVisible);
+                Button cancel = SidePanelDesignTests.ById<Button>(progress, "ProfileCopyCancel");
+                Assert.True(cancel.IsEnabled);
+                cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(cancel.IsEnabled);
+            });
+            releaseInventory.Set();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            {
+                await using DesktopSessionHost host = await opening;
+            });
+            using ProfileLease reopened = ProfileLease.Acquire(working);
+            Assert.Equal(ProfileManifest.Ready, ProfileManifest.Read(reopened.ProfileDirectory)?.State);
+        }
+        finally
+        {
+            releaseInventory.Set();
+            progress.Close();
+        }
+    });
 
     [Fact]
     public void InsufficientSpaceLeavesTheSourceGenerationUntouched()

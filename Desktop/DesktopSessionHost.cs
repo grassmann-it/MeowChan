@@ -76,8 +76,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal string? PreUpgradeSnapshot { get; }
     internal bool OfferProfileReturnAtStartup { get; }
     internal bool LegacyProfileSourceChanged { get; }
-    internal bool ProfileBackupDeferred { get; private set; }
+    internal bool ProfileBackupDeferred { get; }
     private readonly bool _admitProfileUpgrade;
+
+    internal readonly record struct StartupProfile(ProfileLease Lease, string? Snapshot, bool OfferReturn,
+        bool LegacySourceChanged, bool BackupDeferred);
 
     // Injectable providers and storage keep lifecycle and admission tests independent of the network.
     internal DesktopSessionHost(string profileDirectory, IEnumerable<IImageBoard>? providers = null,
@@ -85,25 +88,26 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, Config, UpdateSession>? updateSessionFactory = null, Func<System.Net.Http.HttpClient>? pluginTransportFactory = null,
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
-        Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default)
+        Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
+        StartupProfile? startupProfile = null)
     {
-        _admitProfileUpgrade = admitProfileUpgrade;
+        _admitProfileUpgrade = admitProfileUpgrade || startupProfile.HasValue;
         _logger = logger ?? Log.Logger;
         _ioStats = ioStats ?? Stats.IoStatsHub.Shared;
         DownloadQueue? queue = null;
         try
         {
-            bool legacySourceChanged = false;
-            _profileLease = admitProfileUpgrade
-                ? OpenProfileForStartup(profileDirectory, out legacySourceChanged, temporaryProfile, upgradeProgress, upgradeCancellation)
-                : ProfileLease.Acquire(profileDirectory);
-            if (admitProfileUpgrade)
+            if (_admitProfileUpgrade)
             {
-                LegacyProfileSourceChanged = legacySourceChanged;
-                PreUpgradeSnapshot = ProfileUpgrade.SnapshotFor(ProfileDirectory);
-                OfferProfileReturnAtStartup = PreUpgradeSnapshot is not null
-                    && ProfileManifest.Read(ProfileDirectory)?.State == ProfileManifest.Preparing;
+                StartupProfile opened = startupProfile ?? OpenProfileForStartup(profileDirectory, _logger, temporaryProfile,
+                    upgradeProgress, upgradeCancellation);
+                _profileLease = opened.Lease;
+                LegacyProfileSourceChanged = opened.LegacySourceChanged;
+                PreUpgradeSnapshot = opened.Snapshot;
+                OfferProfileReturnAtStartup = opened.OfferReturn;
+                ProfileBackupDeferred = opened.BackupDeferred;
             }
+            else _profileLease = ProfileLease.Acquire(profileDirectory);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "lease");
             _profileStartupAdmission = _profileLease.Admission.EnterStartupWriter(upgradeCancellation);
             Config = global::MeowChan.Config.LoadConfig(_profileLease.ProfileDirectory, _profileLease);
@@ -202,16 +206,28 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         }
     }
 
-    private ProfileLease OpenProfileForStartup(string profile, out bool legacySourceChanged, bool temporary,
+    internal static StartupProfile OpenProfileForStartup(string profile, ILogger logger, bool temporary,
         Action<string, long>? progress, CancellationToken token)
     {
         string legacyDownloads = Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan");
-        return ProfileUpgrade.Open(profile, legacyDownloads, out legacySourceChanged, temporary, progress: progress,
-            backupFailed: error =>
-            {
-                ProfileBackupDeferred = true;
-                _logger.Warning(error, "The scheduled profile backup failed and will be retried on the next startup.");
-            }, token: token);
+        bool backupDeferred = false;
+        ProfileLease? lease = null;
+        try
+        {
+            lease = ProfileUpgrade.Open(profile, legacyDownloads, out bool legacySourceChanged, temporary, progress: progress,
+                backupFailed: error =>
+                {
+                    backupDeferred = true;
+                    logger.Warning(error, "The scheduled profile backup failed and will be retried on the next startup.");
+                }, token: token);
+            token.ThrowIfCancellationRequested();
+            string? snapshot = ProfileUpgrade.SnapshotFor(lease.ProfileDirectory);
+            bool offerReturn = snapshot is not null && ProfileManifest.Read(lease.ProfileDirectory)?.State == ProfileManifest.Preparing;
+            StartupProfile opened = new(lease, snapshot, offerReturn, legacySourceChanged, backupDeferred);
+            lease = null;
+            return opened;
+        }
+        finally { lease?.Dispose(); }
     }
 
     /// <summary>Runs restoration once. A recovery failure is retained in State/StartupError and keeps commands disabled.</summary>
