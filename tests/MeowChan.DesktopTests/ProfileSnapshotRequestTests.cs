@@ -95,6 +95,23 @@ public sealed class ProfileSnapshotRequestTests
     }
 
     [Fact]
+    public void AnUnexpectedSpaceProbeFailureStillOpensTheProfileAndKeepsTheRequest()
+    {
+        // DriveInfo throws ArgumentException for UNC paths on Windows; a backup must never block the start.
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        Schedule(profile);
+        List<Exception> failures = [];
+        using (ProfileLease opened = ProfileUpgrade.Open(profile, root.Path,
+            availableBytes: _ => throw new ArgumentException("UNC paths have no drive."), backupFailed: failures.Add))
+        {
+            Assert.Equal(profile, opened.ProfileDirectory);
+        }
+        Assert.IsType<ArgumentException>(Assert.Single(failures));
+        Assert.True(ProfileSnapshotRequest.ReadStatus(profile).Pending);
+    }
+
+    [Fact]
     public void AReadyProfileUsesTheCopyWindowOnlyWhenABackupIsScheduled()
     {
         using TempDirectory root = new();

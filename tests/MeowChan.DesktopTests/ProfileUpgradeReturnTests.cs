@@ -347,7 +347,8 @@ public sealed class ProfileUpgradeReturnTests
             using ProfileLease working = ProfileUpgrade.Open(source, downloads);
             backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
             AssertMedia(working.ProfileDirectory);
-            Assert.False(File.Exists(Path.Combine(working.ProfileDirectory, control)));
+            // Like the base, the upgrade keeps the stray control-named file with its bytes.
+            Assert.Equal(sidecar, File.ReadAllBytes(Path.Combine(working.ProfileDirectory, control)));
         }
 
         ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
@@ -359,7 +360,7 @@ public sealed class ProfileUpgradeReturnTests
         string restored = Path.Combine(root.Path, "restored");
         snapshot.Restore(backup, restored);
         AssertMedia(restored);
-        if (baseSnapshot) Assert.Equal(sidecar, File.ReadAllBytes(Path.Combine(restored, control)));
+        Assert.Equal(sidecar, File.ReadAllBytes(Path.Combine(restored, control)));
         Assert.Equal(image, File.ReadAllBytes(Path.Combine(downloads, imageName)));
 
         void WriteMedia(string directory)

@@ -116,7 +116,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             source.EnsureDirectoryIdentity();
             string root = source.ProfileDirectory;
-            var profileTree = Inventory(root, operation, excludeRequestMetadata: true);
+            // Like 1.1.3 and the base: an upgrade keeps every regular profile file, including a stray backup-request name.
+            var profileTree = Inventory(root, operation);
             var (selections, settingsDownloadRoots, settingsDownloadValues) =
                 ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token);
             var mediaTrees = selections.Select(selection => InventoryMedia(selection, operation)).ToArray();
@@ -137,7 +138,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 if (!tree.Directories.SequenceEqual(current.Directories) || !tree.Files.SequenceEqual(current.Files))
                     throw new InvalidDataException("The media inventory changed during the snapshot.");
             }
-            VerifyInventory(root, profileTree.Directories, copied, operation, excludeRequestMetadata: true);
+            VerifyInventory(root, profileTree.Directories, copied, operation);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, profileTree.Directories,
                 copied, LegacyDownloads: legacyDownloads, ManagedMedia: media, MediaRelocationVersion: 1,

@@ -73,7 +73,9 @@ internal static class ProfileSnapshotRequest
             if (ReadRequest(lease.ProfileDirectory) is { } request)
                 Fulfill(lease, manifest, request, availableBytes, beforePublish, operation);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or SqliteException)
+        // A backup must never keep the profile from starting: any non-fatal failure (for example DriveInfo on a UNC
+        // path) is reported and the stores open; the request stays pending for a later start.
+        catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
             operation.Token.ThrowIfCancellationRequested();
             lease.EnsureDirectoryIdentity();
