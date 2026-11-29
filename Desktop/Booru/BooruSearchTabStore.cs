@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -84,7 +86,10 @@ internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget
 internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = null)
 {
     internal const string FileName = "booru-search-tabs.json";
+    internal const string TitlesFileName = "booru-tab-titles.json";
     private const int Version = 2;
+    private const int TitlesVersion = 1;
+    private const int MaximumTitlesBytes = 32 * 1024;
     private const int LegacyVersion = 1;
     private const int MaximumFileBytes = 16 * 1024 * 1024;
     private const int MaximumRowsJsonBytes = 448 * 1024;
@@ -105,6 +110,8 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     };
 
     private sealed record Document(int Version, BooruSearchTabState State);
+    private sealed record TitlesDocument(int Version, string StateSha256, TabTitle?[] Tabs);
+    private sealed record TabTitle(string? CustomTitle, bool IsSafebooru);
     private sealed record ScopedV1File(int Version, ScopedV1State State);
     private sealed record ScopedV1State(int ActiveIndex, ScopedV1Target?[] Tabs);
     private sealed record ScopedV1Target(string? SourceId = null, string? InstanceId = null, string? PostId = null,
@@ -118,6 +125,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         int? LastResultPage = null);
 
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
+    private readonly string _titlesPath = Path.Combine(lease.ProfileDirectory, TitlesFileName);
     private readonly ILogger _logger = logger ?? Log.Logger;
     private readonly object _saveGate = new();
     private QueuedSave? _queuedSave;
@@ -294,6 +302,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
                 return null;
             (state, migrate) = Decode(root);
             Validate(state);
+            if (!migrate) state = ReadTitles(state, text);
         }
         catch (Exception error) when ((error is JsonException or InvalidDataException or EndOfStreamException
             or ProfileDocumentTooLargeException or FormatException) && RegularProfileFile.TryGetIdentity(_path) is not null)
@@ -320,6 +329,34 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         }
         return state;
     }
+
+    private BooruSearchTabState ReadTitles(BooruSearchTabState state, string stateText)
+    {
+        try
+        {
+            string? text = RegularProfileFile.ReadBoundedText(_titlesPath, MaximumTitlesBytes);
+            if (text is null || JsonSerializer.Deserialize<TitlesDocument>(text, Json) is not { Version: TitlesVersion } titles
+                || titles.Tabs?.Length != state.Tabs.Length
+                || titles.StateSha256 != StateDigest(Encoding.UTF8.GetBytes(stateText)))
+                return state;
+
+            BooruSearchTabTarget?[] tabs = (BooruSearchTabTarget?[])state.Tabs.Clone();
+            for (int index = 0; index < tabs.Length; index++)
+            {
+                if (tabs[index] is not { } tab || titles.Tabs[index] is not { } title) continue;
+                BooruSearchTabTarget updated = tab with { CustomTitle = title.CustomTitle, IsSafebooru = title.IsSafebooru };
+                if (updated.IsValid) tabs[index] = updated;
+            }
+            return state with { Tabs = tabs };
+        }
+        catch (Exception error) when (IsStoreError(error) || error is FormatException)
+        {
+            _logger.Warning("Could not read local Booru tab titles");
+            return state;
+        }
+    }
+
+    private static string StateDigest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 
     private static (BooruSearchTabState State, bool Migrate) Decode(JsonElement root)
     {
@@ -395,11 +432,19 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, scoped), Json);
         if (bytes.Length > MaximumFileBytes) throw new InvalidDataException("The Booru tab state exceeds its file bound.");
         lease.EnsureDirectoryIdentity();
+        TabTitle?[] titles = Array.ConvertAll(state.Tabs, tab => tab is { CustomTitle: not null } or { IsSafebooru: true }
+            ? new TabTitle(tab.CustomTitle, tab.IsSafebooru) : null);
+        if (titles.Any(title => title is not null) || File.Exists(_titlesPath))
+        {
+            byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new TitlesDocument(TitlesVersion, StateDigest(bytes), titles), Json);
+            if (metadata.Length > MaximumTitlesBytes) throw new InvalidDataException("The Booru tab titles exceed their file bound.");
+            AtomicJsonFile.ReplaceUnderLease(_titlesPath, metadata, lease.EnsureDirectoryIdentity, CancellationToken.None);
+        }
         AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, CancellationToken.None);
     }
 
     private static BooruSearchTabTarget? ExplicitScope(BooruSearchTabTarget? target) =>
-        target is null ? null : target with { SourceId = target.Source, InstanceId = target.Instance };
+        target is null ? null : target with { SourceId = target.Source, InstanceId = target.Instance, CustomTitle = null, IsSafebooru = false };
 
     private static BooruSearchTabRow[]? FitRows(BooruSearchTabRow[]? rows)
     {

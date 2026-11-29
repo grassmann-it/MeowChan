@@ -57,6 +57,48 @@ public sealed class BooruSearchTabPersistenceTests
     });
 
     [Fact]
+    public void V2ReaderCanRestoreBothTabsAndCachedRowsWhileTitlesStayInTheSideFile()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabStore store = new(lease);
+        BooruSearchTabTarget named = new("danbooru", BooruPostKey.DefaultInstance, null, "wolf",
+            Rows: [new(Post("42").Post, null)], CustomTitle: "Wolves", IsSafebooru: true);
+        BooruSearchTabTarget plain = new("danbooru", BooruPostKey.DefaultInstance, null, "dog",
+            Rows: [new(Post("43").Post, null)]);
+        store.Write(new(0, [named, plain]));
+
+        string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
+        string v2 = File.ReadAllText(path);
+        using JsonDocument document = JsonDocument.Parse(v2);
+        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        JsonElement tabs = document.RootElement.GetProperty("state").GetProperty("tabs");
+        Assert.Equal(2, tabs.GetArrayLength());
+        foreach (JsonElement tab in tabs.EnumerateArray())
+        {
+            Assert.False(tab.TryGetProperty("customTitle", out _));
+            Assert.False(tab.TryGetProperty("isSafebooru", out _));
+            Assert.Single(tab.GetProperty("rows").EnumerateArray());
+        }
+
+        string titlesPath = Path.Combine(profile.Path, BooruSearchTabStore.TitlesFileName);
+        string previousTitles = File.ReadAllText(titlesPath);
+        File.Delete(titlesPath);
+        BooruSearchTabState predecessorState = store.Read()!;
+        Assert.Equal(new[] { "wolf", "dog" }, predecessorState.Tabs.Select(tab => tab!.Query));
+        Assert.Equal(new[] { "42", "43" }, predecessorState.Tabs.Select(tab => Assert.Single(tab!.Rows!).Post.Id.PostId));
+        store.Write(predecessorState);
+        Assert.Equal(v2, File.ReadAllText(path));
+
+        File.WriteAllText(titlesPath, previousTitles);
+        BooruSearchTabState restored = store.Read()!;
+        Assert.Equal("Wolves", restored.Tabs[0]!.CustomTitle);
+        Assert.True(restored.Tabs[0]!.IsSafebooru);
+        Assert.Null(restored.Tabs[1]!.CustomTitle);
+    }
+
+    [Fact]
     public async Task OfflineRestartsKeepThreeTagForeignQueryAndDanbooruTab()
     {
         using TempDirectory profile = new();
