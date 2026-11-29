@@ -66,12 +66,22 @@ public sealed class ProfileSnapshotRequestTests
         byte[] original = File.ReadAllBytes(settings);
         using CancellationTokenSource interruption = new();
 
-        var failure = Assert.Throws<ProfileSnapshotRequestException>(() => ProfileUpgrade.Open(profile, root.Path,
-            availableBytes: _ => cancel ? long.MaxValue : 0,
-            beforePublish: interruption.Cancel, token: interruption.Token));
-        Assert.Contains("still pending", failure.Message, StringComparison.Ordinal);
-        if (cancel) Assert.IsType<OperationCanceledException>(failure.InnerException);
-        else Assert.Contains("insufficient space", failure.InnerException!.Message, StringComparison.Ordinal);
+        List<Exception> failures = [];
+        ProfileLease Open() => ProfileUpgrade.Open(profile, root.Path,
+            availableBytes: _ => cancel ? long.MaxValue : 0, beforePublish: interruption.Cancel,
+            token: interruption.Token, backupFailed: failures.Add);
+        if (cancel)
+        {
+            Assert.Throws<OperationCanceledException>(() => { using ProfileLease lease = Open(); });
+            Assert.Empty(failures);
+        }
+        else
+        {
+            using ProfileLease opened = Open();
+            Assert.Equal(profile, opened.ProfileDirectory);
+            Assert.Contains("insufficient space", Assert.IsType<IOException>(Assert.Single(failures)).Message,
+                StringComparison.Ordinal);
+        }
         Assert.Equal(original, File.ReadAllBytes(settings));
         ProfileSnapshotStatus untouched = ProfileSnapshotRequest.ReadStatus(profile);
         Assert.True(untouched.Pending);
@@ -189,9 +199,17 @@ public sealed class ProfileSnapshotRequestTests
         using TempDirectory root = new();
         string profile = CreateProfile(root.Path, legacy: false);
         Schedule(profile);
-        string incomplete = Directory.CreateDirectory(Path.Combine(profile + ".backups", Guid.NewGuid().ToString("N"))).FullName;
-        Assert.Throws<ProfileSnapshotRequestException>(() => ProfileUpgrade.Open(profile, root.Path));
-        Directory.Delete(incomplete);
+        string request = Path.Combine(profile, ".meowchan-profile-backup-request");
+        string savedRequest = Path.Combine(root.Path, "saved-request");
+        List<Exception> failures = [];
+        using (ProfileUpgrade.Open(profile, root.Path, beforePublish: () =>
+        {
+            File.Move(request, savedRequest);
+            Directory.CreateDirectory(request);
+        }, backupFailed: failures.Add)) { }
+        Assert.Single(failures);
+        Directory.Delete(request);
+        File.Move(savedRequest, request);
         ProfileSnapshotStatus published = ProfileSnapshotRequest.ReadStatus(profile);
         Assert.True(published.Pending);
         string backup = Assert.Single(published.Entries).Path;
@@ -201,6 +219,84 @@ public sealed class ProfileSnapshotRequestTests
         ProfileSnapshotStatus completed = ProfileSnapshotRequest.ReadStatus(retry.ProfileDirectory);
         Assert.False(completed.Pending);
         Assert.Equal(backup, Assert.Single(completed.Entries).Path);
+    }
+
+    [Fact]
+    public async Task ARepeatedBackupLocationFailureDefersTheRequestAndStillOpensStores()
+    {
+        using TempDirectory root = new();
+        string legacy = CreateProfile(root.Path, legacy: true);
+        string profile;
+        using (ProfileLease upgraded = ProfileUpgrade.Open(legacy, root.Path))
+        {
+            profile = upgraded.ProfileDirectory;
+            ProfileUpgrade.Complete(upgraded, []);
+        }
+        Schedule(profile);
+        string blocked = profile + ".backups";
+        await File.WriteAllTextAsync(blocked, "user data");
+
+        int opened = 0;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            await using DesktopSessionHost host = new(legacy, providers: [], admitProfileUpgrade: true,
+                sessionStoreFactory: (directory, lease) =>
+                {
+                    opened++;
+                    Assert.Equal(profile, directory);
+                    return new SessionStore(directory, lease);
+                });
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.True(host.ProfileBackupDeferred);
+            Assert.True(ProfileSnapshotRequest.HasPending(profile));
+        }
+        Assert.Equal(2, opened);
+        Assert.Equal("user data", await File.ReadAllTextAsync(blocked));
+
+        File.Delete(blocked);
+        using ProfileLease retry = ProfileUpgrade.Open(legacy, root.Path);
+        ProfileSnapshotStatus completed = ProfileSnapshotRequest.ReadStatus(retry.ProfileDirectory);
+        Assert.False(completed.Pending);
+        Assert.Single(completed.Entries, entry => !entry.BeforeUpgrade);
+    }
+
+    [Fact]
+    public void RetentionRemovesOnlySnapshotsOwnedByTheCurrentProfileGeneration()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        Schedule(profile, retention: 1);
+        using (ProfileUpgrade.Open(profile, root.Path)) { }
+        string first = Assert.Single(ProfileSnapshotRequest.ReadStatus(profile).Entries).Path;
+        string backups = profile + ".backups";
+        string ownedRetired = Path.Combine(backups, ".retired-" + Path.GetFileName(first));
+        Directory.Move(first, ownedRetired);
+        ProfileSnapshot owned = ProfileSnapshot.Read(ownedRetired);
+
+        string unknownRetired = AddForeign(".retired-0123456789abcdef0123456789abcdef");
+        string foreignRetired = AddForeign(".retired-" + Guid.NewGuid().ToString("N"));
+        (owned with { Profile = owned.Profile with { ProfileId = Guid.NewGuid() } }).Write(foreignRetired);
+        string foreignPublished = AddForeign(Guid.NewGuid().ToString("N"));
+        (owned with { Profile = owned.Profile with { Generation = Guid.NewGuid() } }).Write(foreignPublished);
+
+        Schedule(profile);
+        Guid request = JsonSerializer.Deserialize<Guid>(File.ReadAllText(Path.Combine(profile, ".meowchan-profile-backup-request")));
+        string foreignStaging = AddForeign(".pending-" + request.ToString("N"));
+        using ProfileLease restarted = ProfileUpgrade.Open(profile, root.Path);
+        ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(profile);
+        Assert.False(status.Pending);
+        Assert.Equal(request.ToString("N"), Path.GetFileName(Assert.Single(status.Entries).Path));
+        Assert.False(Directory.Exists(ownedRetired));
+        foreach (string foreign in new[] { unknownRetired, foreignRetired, foreignPublished, foreignStaging })
+            Assert.Equal("user data", File.ReadAllText(Path.Combine(foreign, "original.png")));
+
+        string AddForeign(string name)
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(backups, name)).FullName;
+            File.WriteAllText(Path.Combine(directory, "original.png"), "user data");
+            return directory;
+        }
     }
 
     [Fact]

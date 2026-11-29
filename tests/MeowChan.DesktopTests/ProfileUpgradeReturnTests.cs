@@ -308,6 +308,107 @@ public sealed class ProfileUpgradeReturnTests
             JsonNode.Parse(File.ReadAllText(Path.Combine(directory, name)))!["DownloadPath"]!.GetValue<string>();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BackupRequestNamedMediaIsCapturedAndRestoresFromTheBaseInventory(bool baseSnapshot)
+    {
+        using TempDirectory root = new();
+        string source = Directory.CreateDirectory(Path.Combine(root.Path, "legacy")).FullName;
+        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        const string control = ".meowchan-profile-backup-request";
+        const string stagedControl = control + ".pending-0123456789abcdef0123456789abcdef";
+        string imageName = Path.Combine(control, "original.png");
+        byte[] image = BooruUiFixtures.Png(7);
+        byte[] sidecar = "media metadata"u8.ToArray();
+        byte[] settings = JsonSerializer.SerializeToUtf8Bytes(new { DownloadPath = downloads });
+        File.WriteAllBytes(Path.Combine(source, "settings.json"), settings);
+        WriteMedia(downloads);
+
+        string backup;
+        if (baseSnapshot)
+        {
+            // Assemble the version 2 inventory emitted by 9ed14d9f4 independently of the current capture path.
+            backup = Path.Combine(root.Path, "base-generation", ProfileUpgrade.SnapshotDirectoryName);
+            string data = Directory.CreateDirectory(Path.Combine(backup, "data")).FullName;
+            File.WriteAllBytes(Path.Combine(data, "settings.json"), settings);
+            File.WriteAllBytes(Path.Combine(data, control), sidecar);
+            WriteMedia(Path.Combine(backup, "media", "0"));
+            ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
+            new ProfileSnapshot(2, source, DateTimeOffset.UtcNow, manifest, [],
+                [Entry(control, sidecar), Entry("settings.json", settings)], LegacyDownloads: downloads,
+                ManagedMedia: [new(downloads, [Entry(stagedControl, sidecar), Entry(imageName, image)], [control])],
+                MediaRelocationVersion: 1, SettingsDownloadRoots: new() { ["settings.json"] = downloads },
+                SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(downloads) }).Write(backup);
+        }
+        else
+        {
+            File.WriteAllBytes(Path.Combine(source, control), sidecar);
+            using ProfileLease working = ProfileUpgrade.Open(source, downloads);
+            backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            AssertMedia(working.ProfileDirectory);
+            Assert.False(File.Exists(Path.Combine(working.ProfileDirectory, control)));
+        }
+
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+        snapshot.VerifyData(backup);
+        snapshot.VerifyExternalMedia(backup);
+        ProfileExternalMedia media = Assert.Single(snapshot.ManagedMedia!);
+        Assert.Equal(control, Assert.Single(media.Directories!));
+        Assert.Contains(media.Files, file => file.Name == imageName);
+        string restored = Path.Combine(root.Path, "restored");
+        snapshot.Restore(backup, restored);
+        AssertMedia(restored);
+        if (baseSnapshot) Assert.Equal(sidecar, File.ReadAllBytes(Path.Combine(restored, control)));
+        Assert.Equal(image, File.ReadAllBytes(Path.Combine(downloads, imageName)));
+
+        void WriteMedia(string directory)
+        {
+            Directory.CreateDirectory(Path.Combine(directory, control));
+            File.WriteAllBytes(Path.Combine(directory, imageName), image);
+            File.WriteAllBytes(Path.Combine(directory, stagedControl), sidecar);
+        }
+
+        void AssertMedia(string profile)
+        {
+            string ownedDownloads = JsonNode.Parse(File.ReadAllText(Path.Combine(profile, "settings.json")))!["DownloadPath"]!.GetValue<string>();
+            Assert.StartsWith(profile + Path.DirectorySeparatorChar, ownedDownloads, StringComparison.Ordinal);
+            Assert.Equal(image, File.ReadAllBytes(Path.Combine(ownedDownloads, imageName)));
+            Assert.Equal(sidecar, File.ReadAllBytes(Path.Combine(ownedDownloads, stagedControl)));
+        }
+
+        static ProfileSnapshotFile Entry(string name, byte[] content) => new(name, content.Length,
+            Convert.ToHexString(SHA256.HashData(content)));
+    }
+
+    [Fact]
+    public async Task DamagedBooruBackupWithAnUnpairedSurrogateLeavesAReadyProfileStartable()
+    {
+        using TempDirectory root = new();
+        string profile = CreateSource(root.Path);
+        string catalog = Path.Combine(profile, BooruCatalogStore.FileName);
+        await File.WriteAllTextAsync(catalog, """{"schemaVersion":1,"posts":[],"watchers":[]}""");
+        using (ProfileLease lease = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(lease, []);
+        const string damaged = """{"\uDEAD":1""";
+        await File.WriteAllTextAsync(catalog + ".bak", damaged);
+
+        var formats = ProfileManifest.Inspect(profile);
+        Assert.Equal(1, formats[BooruCatalogStore.FileName].Version);
+        Assert.DoesNotContain(BooruCatalogStore.FileName + ".bak", formats);
+        int opened = 0;
+        await using DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true,
+            sessionStoreFactory: (directory, lease) =>
+            {
+                opened++;
+                Assert.Equal(1, new BooruCatalogStore(directory, lease).Read().SchemaVersion);
+                return new SessionStore(directory, lease);
+            });
+        await host.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.Equal(1, opened);
+        Assert.Equal(damaged, await File.ReadAllTextAsync(catalog + ".bak"));
+    }
+
     [Fact]
     public void SingleFileSelectionsCheckContainmentAndOnlyMapSelectedFilePaths()
     {

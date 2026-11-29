@@ -32,6 +32,29 @@ internal static class ProfileCopyAccess
         if (!copied.ProtectedOwnerOnly || (copied.EffectiveRights & ~originalRights) != 0)
             throw new UnauthorizedAccessException("The profile copy would widen Windows access rights.");
     }
+
+    internal static void CreateVerifiedChild(string source, string destination, string stagingParent, IProfileCopyAccess access)
+    {
+        // Creating an explicit ACL beneath a Modify-only directory fails on Windows.
+        string staging = Path.Combine(stagingParent, ".profile-copy-" + Guid.NewGuid().ToString("N"));
+        uint originalRights = access.Inspect(source).EffectiveRights;
+        try
+        {
+            access.CreateProtectedDirectory(staging);
+            Verify(staging, originalRights, access);
+            Directory.Move(staging, destination);
+            try { Verify(destination, originalRights, access); }
+            catch
+            {
+                Directory.Delete(destination);
+                throw;
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(staging)) Directory.Delete(staging);
+        }
+    }
 }
 
 [SupportedOSPlatform("windows")]
@@ -56,25 +79,6 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
         security.AddAccessRule(new FileSystemAccessRule(user, CopyRights, Inherit,
             PropagationFlags.None, AccessControlType.Allow));
         new DirectoryInfo(path).Create(security);
-    }
-
-    internal void CreateProtectedChild(string source, string destination, string stagingParent)
-    {
-        // Creating an explicit ACL beneath a Modify-only directory fails on Windows. Move an
-        // empty, protected directory from beside the upgrade staging tree on the same volume.
-        string staging = Path.Combine(stagingParent, ".profile-copy-" + Guid.NewGuid().ToString("N"));
-        uint originalRights = Inspect(source).EffectiveRights;
-        try
-        {
-            CreateProtectedDirectory(staging);
-            ProfileCopyAccess.Verify(staging, originalRights, this);
-            Directory.Move(staging, destination);
-            ProfileCopyAccess.Verify(destination, originalRights, this);
-        }
-        finally
-        {
-            if (Directory.Exists(staging)) Directory.Delete(staging);
-        }
     }
 
     public ProfileDirectoryAccess Inspect(string path)

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -12,7 +11,6 @@ using MeowChan.Persistence;
 using Serilog;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
-using MeowChan.Desktop.Localization;
 using MeowChan.Rules;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Sources;
@@ -78,6 +76,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     internal string? PreUpgradeSnapshot { get; }
     internal bool OfferProfileReturnAtStartup { get; }
     internal bool LegacyProfileSourceChanged { get; }
+    internal bool ProfileBackupDeferred { get; private set; }
     private readonly bool _admitProfileUpgrade;
 
     // Injectable providers and storage keep lifecycle and admission tests independent of the network.
@@ -203,21 +202,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         }
     }
 
-    private static ProfileLease OpenProfileForStartup(string profile, out bool legacySourceChanged, bool temporary,
+    private ProfileLease OpenProfileForStartup(string profile, out bool legacySourceChanged, bool temporary,
         Action<string, long>? progress, CancellationToken token)
     {
         string legacyDownloads = Path.Combine(Path.GetDirectoryName(global::MeowChan.Config.GetDefaultDownloadPath())!, "oChan");
-        try { return ProfileUpgrade.Open(profile, legacyDownloads, out legacySourceChanged, temporary, progress: progress, token: token); }
-        catch (ProfileSnapshotRequestException error) when (error.InnerException is OperationCanceledException)
-        {
-            throw new OperationCanceledException(error.Message, error, token);
-        }
-        catch (ProfileSnapshotRequestException error)
-        {
-            Texts.Initialize();
-            Texts.SetLanguage(Texts.ResolveCulture(CultureInfo.CurrentUICulture));
-            throw new IOException(Texts.T("profile.backup.startupFailed"), error);
-        }
+        return ProfileUpgrade.Open(profile, legacyDownloads, out legacySourceChanged, temporary, progress: progress,
+            backupFailed: error =>
+            {
+                ProfileBackupDeferred = true;
+                _logger.Warning(error, "The scheduled profile backup failed and will be retried on the next startup.");
+            }, token: token);
     }
 
     /// <summary>Runs restoration once. A recovery failure is retained in State/StartupError and keeps commands disabled.</summary>

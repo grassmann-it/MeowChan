@@ -8,9 +8,6 @@ using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
 
-internal sealed class ProfileSnapshotRequestException(Exception cause)
-    : IOException("The scheduled profile backup failed. The request is still pending.", cause);
-
 internal sealed record ProfileSnapshotEntry(string Path, DateTimeOffset CreatedUtc, long Bytes, bool BeforeUpgrade);
 internal sealed record ProfileSnapshotStatus(bool Pending, int Retention, IReadOnlyList<ProfileSnapshotEntry> Entries);
 
@@ -25,7 +22,7 @@ internal static class ProfileSnapshotRequest
     private const string RetiredSuffix = ".retired-";
     private static readonly JsonSerializerOptions Json = new();
 
-    // Profile-level control files are inventoried separately from the restorable payload.
+    // Only regular files at the profile root are eligible for this exclusion.
     internal static bool IsRequestMetadata(string name) => name == RequestName
         || (name.StartsWith(RequestName + PendingSuffix, StringComparison.Ordinal)
             && Guid.TryParseExact(name.AsSpan(RequestName.Length + PendingSuffix.Length), "N", out _));
@@ -48,7 +45,8 @@ internal static class ProfileSnapshotRequest
             ArgumentOutOfRangeException.ThrowIfGreaterThan(retention, MaximumRetention);
             lease.EnsureDirectoryIdentity();
             string root = BackupRoot(lease.ProfileDirectory);
-            if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root, lease.ProfileDirectory);
+            if (!Directory.Exists(root))
+                ProfileSnapshot.CreatePrivateDirectory(root, lease.ProfileDirectory, ProfileUpgrade.BackupStagingParent(lease.ProfileDirectory));
             string path = ProfileSnapshot.Child(root, RetentionName);
             ProfileSnapshot.PublishJson(path, retention, Json);
             return true;
@@ -56,8 +54,10 @@ internal static class ProfileSnapshotRequest
 
     internal static ProfileSnapshotStatus ReadStatus(string profile)
     {
+        profile = ProfileLease.NormalizeDirectory(profile);
         string root = BackupRoot(profile);
-        List<ProfileSnapshotEntry> entries = ManualSnapshots(profile, root).ToList();
+        List<ProfileSnapshotEntry> entries = ProfileManifest.Read(profile) is { } manifest
+            ? ManualSnapshots(profile, root, manifest).ToList() : [];
         if (ProfileUpgrade.SnapshotFor(profile) is { } upgrade)
             entries.Add(Describe(upgrade, ProfileSnapshot.Read(upgrade), beforeUpgrade: true));
         return new(ReadRequest(profile).HasValue, ReadRetention(root),
@@ -65,7 +65,7 @@ internal static class ProfileSnapshotRequest
     }
 
     internal static void Process(ProfileLease lease, ProfileManifest manifest, Func<string, long>? availableBytes,
-        Action? beforePublish, ProfileCopyOperation operation)
+        Action? beforePublish, ProfileCopyOperation operation, Action<Exception>? backupFailed)
     {
         if (manifest.State != ProfileManifest.Ready) return;
         try
@@ -73,10 +73,11 @@ internal static class ProfileSnapshotRequest
             if (ReadRequest(lease.ProfileDirectory) is { } request)
                 Fulfill(lease, manifest, request, availableBytes, beforePublish, operation);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
-            or OperationCanceledException or SqliteException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or SqliteException)
         {
-            throw new ProfileSnapshotRequestException(error);
+            operation.Token.ThrowIfCancellationRequested();
+            lease.EnsureDirectoryIdentity();
+            backupFailed?.Invoke(error);
         }
     }
 
@@ -87,31 +88,40 @@ internal static class ProfileSnapshotRequest
         lease.EnsureDirectoryIdentity();
         string profile = lease.ProfileDirectory;
         string root = BackupRoot(profile);
+        string stagingParent = ProfileUpgrade.BackupStagingParent(profile);
         int retention = ReadRetention(root);
-        if (!Directory.Exists(root)) ProfileSnapshot.CreatePrivateDirectory(root, profile);
+        if (!Directory.Exists(root))
+            ProfileSnapshot.CreatePrivateDirectory(root, profile, stagingParent, operation.CopyAccess);
         string name = request.ToString("N");
         string destination = ProfileSnapshot.Child(root, name);
         if (!Directory.Exists(destination))
-            Capture(lease, manifest, root, name, destination, availableBytes, beforePublish, operation);
+            Capture(lease, manifest, root, stagingParent, destination, availableBytes, beforePublish, operation);
         else
-            ReadManual(profile, destination).VerifyData(destination, operation);
+        {
+            ProfileSnapshot snapshot = TryReadManual(profile, destination, manifest)
+                ?? throw new InvalidDataException("The published manual backup does not match the profile.");
+            snapshot.VerifyData(destination, operation);
+        }
 
         // The published directory doubles as the receipt across an interrupted startup.
         // Prune only after publication and keep this receipt until the request is cleared.
         foreach (string retired in Directory.EnumerateDirectories(root, RetiredSuffix + "*"))
-            if (Guid.TryParseExact(Path.GetFileName(retired).AsSpan(RetiredSuffix.Length), "N", out _))
+        {
+            operation.Token.ThrowIfCancellationRequested();
+            if (Guid.TryParseExact(Path.GetFileName(retired).AsSpan(RetiredSuffix.Length), "N", out _)
+                && TryReadManual(profile, retired, manifest) is not null)
             {
-                operation.Token.ThrowIfCancellationRequested();
                 DeleteDirectory(retired);
             }
+        }
 
-        foreach (ProfileSnapshotEntry old in ManualSnapshots(profile, root)
+        foreach (ProfileSnapshotEntry old in ManualSnapshots(profile, root, manifest)
             .Where(entry => !string.Equals(entry.Path, destination, PathComparison))
             .OrderByDescending(entry => entry.CreatedUtc).ThenBy(entry => entry.Path, StringComparer.Ordinal)
             .Skip(retention - 1).ToArray())
         {
             operation.Token.ThrowIfCancellationRequested();
-            string retired = ProfileSnapshot.Child(root, RetiredSuffix + Path.GetFileName(old.Path));
+            string retired = ProfileSnapshot.Child(root, RetiredSuffix + Guid.NewGuid().ToString("N"));
             Directory.Move(old.Path, retired);
             DeleteDirectory(retired);
         }
@@ -120,15 +130,13 @@ internal static class ProfileSnapshotRequest
         File.Delete(Path.Combine(profile, RequestName));
     }
 
-    private static void Capture(ProfileLease lease, ProfileManifest manifest, string root, string name,
+    private static void Capture(ProfileLease lease, ProfileManifest manifest, string root, string stagingParent,
         string destination, Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
-        string staging = ProfileSnapshot.Child(root, PendingSuffix + name);
-        string stagingParent = Path.GetDirectoryName(root)!;
-        DeleteDirectory(staging);
+        string staging = ProfileSnapshot.Child(root, PendingSuffix + Guid.NewGuid().ToString("N"));
+        ProfileSnapshot.CreatePrivateDirectory(staging, lease.ProfileDirectory, stagingParent, operation.CopyAccess);
         try
         {
-            ProfileSnapshot.CreatePrivateDirectory(staging, lease.ProfileDirectory, stagingParent);
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, staging, manifest, availableBytes, operation);
             string trial = Path.Combine(staging, "trial-restore");
             snapshot.RestoreData(staging, trial, operation, privateStagingParent: stagingParent);
@@ -181,20 +189,25 @@ internal static class ProfileSnapshotRequest
         catch (JsonException error) { throw new InvalidDataException("The profile backup control file is damaged.", error); }
     }
 
-    private static IEnumerable<ProfileSnapshotEntry> ManualSnapshots(string profile, string root)
+    private static IEnumerable<ProfileSnapshotEntry> ManualSnapshots(string profile, string root, ProfileManifest manifest)
     {
         if (!Directory.Exists(root)) yield break;
         foreach (string directory in Directory.EnumerateDirectories(root))
-            if (Guid.TryParseExact(Path.GetFileName(directory), "N", out _))
-                yield return Describe(directory, ReadManual(profile, directory), beforeUpgrade: false);
+            if (Guid.TryParseExact(Path.GetFileName(directory), "N", out _)
+                && TryReadManual(profile, directory, manifest) is { } snapshot)
+                yield return Describe(directory, snapshot, beforeUpgrade: false);
     }
 
-    private static ProfileSnapshot ReadManual(string profile, string path)
+    private static ProfileSnapshot? TryReadManual(string profile, string path, ProfileManifest manifest)
     {
-        ProfileSnapshot snapshot = ProfileSnapshot.Read(path);
-        if (snapshot.Version != ProfileSnapshot.ManualVersion || !string.Equals(profile, snapshot.SourceDirectory, PathComparison))
-            throw new InvalidDataException("The manual backup does not match the profile directory and format.");
-        return snapshot;
+        ProfileSnapshot snapshot;
+        try { snapshot = ProfileSnapshot.Read(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
+        return snapshot.Version == ProfileSnapshot.ManualVersion
+            && snapshot.Profile.State == ProfileManifest.Ready
+            && string.Equals(profile, snapshot.SourceDirectory, PathComparison)
+            && snapshot.Profile.ProfileId == manifest.ProfileId && snapshot.Profile.Generation == manifest.Generation
+            ? snapshot : null;
     }
 
     private static ProfileSnapshotEntry Describe(string path, ProfileSnapshot snapshot, bool beforeUpgrade) =>

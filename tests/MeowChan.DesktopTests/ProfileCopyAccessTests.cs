@@ -32,6 +32,59 @@ public sealed class ProfileSnapshotCopyAccessTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ScheduledBackupStagesExplicitAclsBesideTheUpgradeGeneration(bool backupRootExists)
+    {
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "legacy")).FullName;
+        new Config { DownloadPath = Path.Combine(source, "downloads") }.SaveConfig(source);
+        string profile;
+        using (ProfileLease working = ProfileUpgrade.Open(source, temp.Path))
+        {
+            profile = working.ProfileDirectory;
+            ProfileUpgrade.Complete(working, []);
+            using ProfileAdmissionToken admission = working.Admission.EnterStartupWriter();
+            ProfileSnapshotRequest.Schedule(working, admission);
+        }
+        string backupRoot = profile + ".backups";
+        if (backupRootExists) Directory.CreateDirectory(backupRoot);
+
+        var access = new ModifyOnlyGenerationAccess(temp.Path);
+        using ProfileLease restarted = ProfileUpgrade.Open(source, temp.Path, copyAccess: access);
+        ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(restarted.ProfileDirectory);
+        Assert.False(status.Pending);
+        ProfileSnapshotEntry backup = Assert.Single(status.Entries, entry => !entry.BeforeUpgrade);
+        Assert.Equal(backupRoot, Path.GetDirectoryName(backup.Path));
+        Assert.Equal(backupRootExists ? 2 : 3, access.Created.Count);
+        Assert.All(access.Created, path => Assert.False(Directory.Exists(path)));
+        Assert.Equal(!backupRootExists, access.Inspected.Contains(backupRoot));
+        Assert.Contains(access.Inspected, path => Path.GetDirectoryName(path) == backupRoot);
+        Assert.Contains(access.Inspected, path => Path.GetFileName(path).StartsWith("trial-restore.pending-", StringComparison.Ordinal));
+        ProfileSnapshot.Read(backup.Path).VerifyData(backup.Path);
+    }
+
+    private sealed class ModifyOnlyGenerationAccess(string stagingParent) : IProfileCopyAccess
+    {
+        internal List<string> Created { get; } = [];
+        internal List<string> Inspected { get; } = [];
+
+        public void CreateProtectedDirectory(string path)
+        {
+            if (Path.GetDirectoryName(path) != stagingParent) throw new UnauthorizedAccessException("Modify-only parent.");
+            Directory.CreateDirectory(path);
+            Created.Add(path);
+        }
+
+        public ProfileDirectoryAccess Inspect(string path)
+        {
+            Assert.True(Directory.Exists(path));
+            Inspected.Add(path);
+            return new(3, true);
+        }
+    }
+
     [WindowsProfileAclFact]
     public void UpgradeAndReturnProtectTheCopyUnderASharedParent()
     {

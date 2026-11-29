@@ -222,6 +222,10 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
                 throw new InvalidDataException($"The profile file '{Path.GetFileName(path)}' has an invalid format marker.");
             return version;
         }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or DecoderFallbackException)
+        {
+            return null;
+        }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }
 

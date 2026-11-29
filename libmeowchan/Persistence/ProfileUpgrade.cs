@@ -14,13 +14,15 @@ internal static class ProfileUpgrade
     private const string GenerationSuffix = ".1.2.0";
 
     internal static ProfileLease Open(string path, string legacyDownloads, bool temporary = false,
-        Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null, CancellationToken token = default) =>
-        Open(path, legacyDownloads, out _, temporary, availableBytes, beforePublish, progress, token);
+        Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null,
+        Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, CancellationToken token = default) =>
+        Open(path, legacyDownloads, out _, temporary, availableBytes, beforePublish, progress, backupFailed, copyAccess, token);
 
     internal static ProfileLease Open(string path, string legacyDownloads, out bool legacySourceChanged, bool temporary = false,
-        Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null, CancellationToken token = default)
+        Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null,
+        Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, CancellationToken token = default)
     {
-        ProfileCopyOperation operation = new(progress, token);
+        ProfileCopyOperation operation = new(progress, copyAccess, token);
         string directory = ProfileLease.NormalizeDirectory(path);
         if (Directory.GetParent(directory) is null)
             throw new InvalidDataException("A filesystem root cannot be used as an upgrade source.");
@@ -30,7 +32,7 @@ internal static class ProfileUpgrade
         // After publication the source is only probed for an informational notice. Acquiring it could
         // create a missing directory or fail on a folder that has been replaced, locked or made read-only.
         if (!temporary && HasPublishedGeneration(directory))
-            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, out legacySourceChanged);
+            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, out legacySourceChanged);
 
         ArchiveExportMetadataFile.RejectLinks(directory);
         ProfileLease? source = null;
@@ -40,7 +42,7 @@ internal static class ProfileUpgrade
             if (ProfileManifest.Read(directory) is { } existing)
             {
                 legacySourceChanged = InspectWorking(source, existing, SnapshotFor(directory), null, operation);
-                ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, operation);
+                ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, operation, backupFailed);
                 ProfileLease current = source;
                 source = null;
                 return current;
@@ -56,7 +58,7 @@ internal static class ProfileUpgrade
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
                 Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
-            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, out legacySourceChanged);
+            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, out legacySourceChanged);
         }
         finally
         {
@@ -83,13 +85,17 @@ internal static class ProfileUpgrade
 
     internal static string? SnapshotFor(string profile)
     {
-        if (!string.Equals(Path.GetFileName(profile), WorkingDirectoryName, PathComparison)
-            || Directory.GetParent(profile) is not { } parent
-            || !parent.Name.EndsWith(GenerationSuffix, PathComparison))
-            return null;
-        string snapshot = Path.Combine(parent.FullName, SnapshotDirectoryName);
+        if (GenerationFor(profile) is not { } generation) return null;
+        string snapshot = Path.Combine(generation, SnapshotDirectoryName);
         return File.Exists(Path.Combine(snapshot, ProfileSnapshot.FileName)) ? snapshot : null;
     }
+
+    internal static string BackupStagingParent(string profile) => Path.GetDirectoryName(GenerationFor(profile) ?? profile)!;
+
+    private static string? GenerationFor(string profile) =>
+        string.Equals(Path.GetFileName(profile), WorkingDirectoryName, PathComparison)
+        && Directory.GetParent(profile) is { } parent && parent.Name.EndsWith(GenerationSuffix, PathComparison)
+            ? parent.FullName : null;
 
     private static void Prepare(ProfileLease source, string generation, string legacyDownloads,
         Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
@@ -101,8 +107,8 @@ internal static class ProfileUpgrade
             string prepared = Path.Combine(staging, WorkingDirectoryName);
             string target = Path.Combine(generation, WorkingDirectoryName);
             string stagingParent = Path.GetDirectoryName(staging)!;
-            ProfileSnapshot.CreatePrivateDirectory(staging, source.ProfileDirectory);
-            ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source.ProfileDirectory, stagingParent);
+            ProfileSnapshot.CreatePrivateDirectory(staging, source.ProfileDirectory, copyAccess: operation.CopyAccess);
+            ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source.ProfileDirectory, stagingParent, operation.CopyAccess);
             Guid id = ProfileInstanceIdentity.TryRead(source.ProfileDirectory)?.Id ?? Guid.NewGuid();
             var initial = ProfileManifest.New(id, ProfileManifest.Preparing, new(), []);
             string defaultDownloads = ProfileLease.NormalizeDirectory(legacyDownloads);
@@ -136,7 +142,7 @@ internal static class ProfileUpgrade
     }
 
     private static ProfileLease OpenWorking(string source, string generation, Func<string, long>? availableBytes,
-        Action? beforePublish, ProfileCopyOperation operation, out bool legacySourceChanged)
+        Action? beforePublish, ProfileCopyOperation operation, Action<Exception>? backupFailed, out bool legacySourceChanged)
     {
         string work = Path.Combine(generation, WorkingDirectoryName);
         if (!Directory.Exists(work))
@@ -149,7 +155,7 @@ internal static class ProfileUpgrade
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
             legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation);
-            ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, operation);
+            ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, operation, backupFailed);
             return lease;
         }
         catch

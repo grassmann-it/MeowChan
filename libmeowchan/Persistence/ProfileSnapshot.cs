@@ -17,7 +17,8 @@ internal sealed record ProfileExternalMedia(string Root, ProfileSnapshotFile[] F
 
 internal sealed record ProfileMediaSelection(string Root, string[]? Names = null);
 
-internal readonly record struct ProfileCopyOperation(Action<string, long>? Progress, CancellationToken Token)
+internal readonly record struct ProfileCopyOperation(Action<string, long>? Progress, IProfileCopyAccess? CopyAccess,
+    CancellationToken Token)
 {
     internal void Report(string path, long bytes = 0)
     {
@@ -97,12 +98,12 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             source.EnsureDirectoryIdentity();
             string root = source.ProfileDirectory;
-            var tree = Inventory(root, operation);
+            var tree = Inventory(root, operation, excludeRequestMetadata: true);
             if ((availableBytes ?? FreeSpace)(destination) / 2 < tree.Files.Sum(file => file.Length))
                 throw new IOException("There is insufficient space for the profile snapshot and its trial restore.");
 
             ProfileSnapshotFile[] copied = CaptureTree(root, Path.Combine(destination, DataName), tree, operation);
-            VerifyInventory(root, tree.Directories, copied, operation);
+            VerifyInventory(root, tree.Directories, copied, operation, excludeRequestMetadata: true);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(ManualVersion, root, DateTimeOffset.UtcNow, profile, tree.Directories, copied);
         });
@@ -115,7 +116,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         {
             source.EnsureDirectoryIdentity();
             string root = source.ProfileDirectory;
-            var profileTree = Inventory(root, operation);
+            var profileTree = Inventory(root, operation, excludeRequestMetadata: true);
             var (selections, settingsDownloadRoots, settingsDownloadValues) =
                 ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token);
             var mediaTrees = selections.Select(selection => InventoryMedia(selection, operation)).ToArray();
@@ -136,7 +137,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 if (!tree.Directories.SequenceEqual(current.Directories) || !tree.Files.SequenceEqual(current.Files))
                     throw new InvalidDataException("The media inventory changed during the snapshot.");
             }
-            VerifyInventory(root, profileTree.Directories, copied, operation);
+            VerifyInventory(root, profileTree.Directories, copied, operation, excludeRequestMetadata: true);
             source.EnsureDirectoryIdentity();
             return new ProfileSnapshot(UpgradeVersion, root, DateTimeOffset.UtcNow, profile, profileTree.Directories,
                 copied, LegacyDownloads: legacyDownloads, ManagedMedia: media, MediaRelocationVersion: 1,
@@ -238,7 +239,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             || ManagedMedia?.Any(media => media.SelectedNames is null ? Overlaps(media.Root, target)
                 : media.SelectedNames.Any(name => Overlaps(Child(media.Root, name), target))) == true)
             throw new IOException("Restore the snapshot outside the original and working profile directories.");
-        ProfileCopyOperation operation = new(progress, token);
+        ProfileCopyOperation operation = new(progress, null, token);
         long bytes = Files.Sum(file => file.Length);
         foreach (var media in ManagedMedia ?? []) bytes = checked(bytes + media.Files.Sum(file => file.Length));
         if (FreeSpace(Path.GetDirectoryName(target)!) < bytes)
@@ -255,7 +256,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         string staging = target + ".pending-" + Guid.NewGuid().ToString("N");
         try
         {
-            CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent);
+            CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
             CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             operation.Token.ThrowIfCancellationRequested();
@@ -309,7 +310,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     internal bool LegacyInventoryMatches(string directory, CancellationToken token)
     {
-        var inventory = Inventory(directory, new(null, token));
+        // A snapshot created before X06 may have recorded files with these names as payload.
+        var inventory = Inventory(directory, new(null, null, token),
+            excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)));
         // Older snapshots recorded only their completion time. For those, a newer timestamp is
         // evidence of a change. New snapshots can also detect a restored or backdated timestamp.
         return Directories.SequenceEqual(inventory.Directories) && Files.Length == inventory.Files.Count
@@ -326,9 +329,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         VerifyFiles(directory, files, operation);
     }
 
-    private static void VerifyInventory(string directory, string[] directories, ProfileSnapshotFile[] files, ProfileCopyOperation operation)
+    private static void VerifyInventory(string directory, string[] directories, ProfileSnapshotFile[] files,
+        ProfileCopyOperation operation, bool excludeRequestMetadata = false)
     {
-        var inventory = Inventory(directory, operation);
+        var inventory = Inventory(directory, operation, excludeRequestMetadata);
         if (!directories.SequenceEqual(inventory.Directories)
             || !files.Select(file => (file.Name, file.Length)).SequenceEqual(inventory.Files.Select(file => (file.Name, file.Length))))
             throw new InvalidDataException("The profile snapshot inventory changed during verification.");
@@ -354,7 +358,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         }
     }
 
-    private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation)
+    private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
+        bool excludeRequestMetadata = false)
     {
         ArchiveExportMetadataFile.RejectLinks(root);
         List<string> directories = new();
@@ -367,7 +372,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 operation.Report(entry);
                 string name = Path.GetRelativePath(root, entry);
-                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock" || ProfileSnapshotRequest.IsRequestMetadata(name)) continue;
+                if (name is ".meowchan-profile.lock" or ".ochan-profile.lock") continue;
                 FileAttributes attributes = File.GetAttributes(entry);
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException($"The profile snapshot contains a linked entry '{name}'.");
@@ -377,6 +382,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                     pending.Push(entry);
                     continue;
                 }
+                if (excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)) continue;
                 using FileStream stream = RegularProfileFile.OpenRead(entry);
                 files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
             }
@@ -399,14 +405,22 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     internal static long FreeSpace(string path) => new DriveInfo(Path.GetFullPath(path)).AvailableFreeSpace;
 
-    internal static void CreatePrivateDirectory(string path, string source, string? windowsStagingParent = null)
+    internal static void CreatePrivateDirectory(string path, string source, string? windowsStagingParent = null,
+        IProfileCopyAccess? copyAccess = null)
     {
-        if (!OperatingSystem.IsWindows())
-            Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        else if (windowsStagingParent is null)
-            ProfileCopyAccess.CreateVerified(source, path, WindowsProfileCopyAccess.Instance);
+        if (copyAccess is null)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                return;
+            }
+            copyAccess = WindowsProfileCopyAccess.Instance;
+        }
+        if (windowsStagingParent is null)
+            ProfileCopyAccess.CreateVerified(source, path, copyAccess);
         else
-            WindowsProfileCopyAccess.Instance.CreateProtectedChild(source, path, windowsStagingParent);
+            ProfileCopyAccess.CreateVerifiedChild(source, path, windowsStagingParent, copyAccess);
     }
 
     internal static void PublishJson<T>(string path, T value, JsonSerializerOptions options)
