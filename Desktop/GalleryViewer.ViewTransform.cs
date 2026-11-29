@@ -159,6 +159,21 @@ internal sealed partial class GalleryViewer
         UpdateQuality();
     }
 
+    internal bool TryPanManually(KeyEventArgs e)
+    {
+        if (!_manualZoom || e.KeyModifiers != KeyModifiers.None || CurrentGeometry is not { } geometry) return false;
+        switch (e.Key)
+        {
+            case Key.Left: _panX += geometry.ViewportWidth / 10; break;
+            case Key.Right: _panX -= geometry.ViewportWidth / 10; break;
+            case Key.Up: _panY += geometry.ViewportHeight / 10; break;
+            case Key.Down: _panY -= geometry.ViewportHeight / 10; break;
+            default: return false;
+        }
+        ApplyPan();
+        return true;
+    }
+
     private void UpdateQuality()
     {
         if (MediaSize is not { } size) return;

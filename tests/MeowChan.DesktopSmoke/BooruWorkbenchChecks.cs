@@ -113,14 +113,14 @@ internal static partial class BooruWorkbenchChecks
             input.Text = "cat blue_eyes";
             await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input)!.Contains("Draft: cat blue_eyes"),
                 () => "the unsent query was not shown as a draft");
-            Require(!AutomationProperties.GetHelpText(input)!.Contains("Query sent to Danbooru"), "The draft was shown as a submitted query.");
+            Require(!AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", string.Empty)), "The draft was shown as a submitted query.");
             Require(h.Search.Requests == 0, "Typing into the field sent a request.");
             Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3 && Previews(page) == 3,
                 () => "cards=" + Cards(page, "BooruResult:").Count + " previews=" + Previews(page));
             Require(h.Search.Searches.Single() == ("cat blue_eyes", 1), "The search did not send the exact query.");
             Require(!AutomationProperties.GetHelpText(input)!.Contains("Draft:")
-                && AutomationProperties.GetHelpText(input)!.Contains("Query sent to Danbooru: cat blue_eyes")
+                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", "cat blue_eyes"))
                 && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint")),
                 "The submitted query and syntax guidance must remain in the search field's accessible help.");
             Require(!h.Search.Searches[0].Query.Contains("rating"), "A rating term was added to the query.");
@@ -225,7 +225,7 @@ internal static partial class BooruWorkbenchChecks
             Click(Find<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat"));
             await Program.WaitUntilAsync(() => input.Text == "sky cat" && page.Model.Search.View.Input == "sky cat", () => "chips did not fill the field: " + input.Text);
             await Program.WaitUntilAsync(() => AutomationProperties.GetHelpText(input)!.Contains("Draft: sky cat")
-                && AutomationProperties.GetHelpText(input)!.Contains("Query sent to Danbooru: cat blue_eyes"),
+                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", "cat blue_eyes")),
                 () => "the draft replaced the executed query in search help");
             Click(Find<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat"));
             await Program.WaitUntilAsync(() => Text(page).Contains("cat is already in the search."), () => "duplicate note missing");
@@ -279,7 +279,7 @@ internal static partial class BooruWorkbenchChecks
             Require(h.Queue.Loads.Count == 1, "A search or a disabled button queued something.");
 
             // ---- states ----------------------------------------------------------------------------------------------------
-            await CheckStateAsync(page, h, BooruCallStatus.Offline, "Danbooru could not be reached", null, shots, "state-offline-light");
+            await CheckStateAsync(page, h, BooruCallStatus.Offline, "The source could not be reached", null, shots, "state-offline-light");
             DateTimeOffset retry = h.Clock.GetUtcNow() + TimeSpan.FromMinutes(5);
             await CheckStateAsync(page, h, BooruCallStatus.RateLimited, "asked for a pause (HTTP 429)", retry, shots, "state-429-light");
             int requests = h.Search.Requests;
@@ -304,7 +304,7 @@ internal static partial class BooruWorkbenchChecks
             Click(Find<Button>(page, BooruWorkbenchView.SubmitName));
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 1 && Text(page).Contains("Post #4242"), () => "one-shot card missing");
             Require(h.Search.PostReads.Single() == "4242", "The post link was not read as a single post.");
-            Require(AutomationProperties.GetHelpText(input)!.Contains("Post requested from Danbooru: #4242"),
+            Require(AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.post.sent", "4242")),
                 "The looked-up post was not shown as requested.");
             Button createWatcher = Find<Button>(page, BooruWorkbenchView.CreateWatcherName);
             RequireWatcherBlock(createWatcher, "booru.ui.watcher.createNeedsTags");

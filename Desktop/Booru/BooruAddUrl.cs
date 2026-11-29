@@ -55,9 +55,9 @@ internal static class BooruAddUrl
     {
         BooruCallStatus.Offline => Texts.T("booru.ui.status.offline"),
         BooruCallStatus.RateLimited => result.RetryAt is { } until
-            ? Texts.T("booru.ui.status.rateLimited", BooruText.Time(until)) : Texts.T("booru.ui.status.pauseOver"),
+            ? Texts.T("booru.ui.status.rateLimited", BooruText.Time(until), Texts.T("booru.ui.title")) : Texts.T("booru.ui.status.pauseOver"),
         BooruCallStatus.Cooldown => result.RetryAt is { } stop
-            ? Texts.T("booru.ui.status.cooldown", BooruText.Time(stop)) : Texts.T("booru.ui.status.pauseOver"),
+            ? Texts.T("booru.ui.status.cooldown", BooruText.Time(stop), Texts.T("booru.ui.title")) : Texts.T("booru.ui.status.pauseOver"),
         BooruCallStatus.Denied => Texts.T("booru.ui.status.denied"),
         BooruCallStatus.NotFound => Texts.T("booru.ui.status.notFound"),
         BooruCallStatus.Unavailable => Texts.T("booru.ui.status.unavailable"),

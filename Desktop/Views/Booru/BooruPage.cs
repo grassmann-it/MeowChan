@@ -23,6 +23,7 @@ internal sealed class BooruPage : UserControl, IDisposable
     private readonly BooruWorkbenchView _view;
     private BooruTabPersistence? _tabPersistence;
     private bool _disposed;
+    private Task? _pendingActivation;
 
     internal BooruPage(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null)
     {
@@ -51,10 +52,13 @@ internal sealed class BooruPage : UserControl, IDisposable
     internal BooruWorkbenchModel Model => _view.Model;
     internal bool HasSources(IReadOnlyList<BooruWorkbenchServices> sources) => Model.Sources.SequenceEqual(sources);
 
-    internal void RestoreSearchTabs(BooruSearchTabStore store, Config config)
+    internal Task SearchTabsReady { get; private set; } = Task.CompletedTask;
+
+    internal Task RestoreSearchTabs(BooruSearchTabStore store, Config config)
     {
         _view.ApplyListProfile(config);
         _tabPersistence = new BooruTabPersistence(_view, store, config);
+        return SearchTabsReady = _tabPersistence.RestoreAsync();
     }
 
     internal void FlushSearchTabs() => _tabPersistence?.Dispose();
@@ -63,7 +67,17 @@ internal sealed class BooruPage : UserControl, IDisposable
     /// Explicit first-show hook. Delegates the view's once-only local watcher-list initialization;
     /// neither constructing nor showing this page submits a search or starts a watcher check.
     /// </summary>
-    internal Task ActivateAsync() => _disposed ? Task.CompletedTask : _view.ActivateAsync();
+    internal Task ActivateAsync()
+    {
+        if (!SearchTabsReady.IsCompleted) return _pendingActivation ??= ActivateAfterRestoreAsync();
+        return _disposed ? Task.CompletedTask : _view.ActivateAsync();
+    }
+
+    private async Task ActivateAfterRestoreAsync()
+    {
+        await SearchTabsReady;
+        if (!_disposed && IsEffectivelyVisible) await _view.ActivateAsync();
+    }
 
     /// <summary>Shows an unsent query on the search tab; the user still has to press Search.</summary>
     internal void ShowQuery(string query)
@@ -117,7 +131,7 @@ internal sealed class BooruPage : UserControl, IDisposable
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_disposed || e.Handled || ShortcutService.IsCapturing || e.Key != Key.Escape
+        if (_disposed || !SearchTabsReady.IsCompleted || e.Handled || ShortcutService.IsCapturing || e.Key != Key.Escape
             || e.KeyModifiers != KeyModifiers.None || _view.IsModeDropDownOpen) return;
         // SearchBox normally consumes the first Escape. Do not clear a draft from elsewhere
         // on the page, and do not turn an empty query into navigation or a window close.

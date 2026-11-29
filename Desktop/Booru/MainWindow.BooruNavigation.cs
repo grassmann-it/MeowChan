@@ -76,7 +76,7 @@ public partial class MainWindow
         // The sdk-mismatch repair route (MainWindow.BooruRepair): review, confirm, restart.
         AttachBooruRepair(page, services);
         page.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
-        page.RestoreSearchTabs(_booruTabStore ??= _session.CreateBooruSearchTabStore(), _session.Config);
+        _ = page.RestoreSearchTabs(_booruTabStore ??= _session.CreateBooruSearchTabStore(), _session.Config);
         _booruPage = page;
         BooruPageHost.Content = page;
         return true;

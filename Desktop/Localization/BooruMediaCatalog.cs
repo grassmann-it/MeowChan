@@ -14,7 +14,7 @@ internal static class BooruMediaCatalog
         ("booru.media.badge", "Danbooru", "Danbooru"),
         ("booru.media.tile.post", "Danbooru post #{0}", "Danbooru-Post #{0}"),
         ("booru.media.statusCount", "{0} Danbooru posts downloaded", "{0} Danbooru-Posts heruntergeladen"),
-        ("booru.media.detail.title", "Danbooru post #{0}", "Danbooru-Post #{0}"),
+        ("booru.media.detail.title", "{1} post #{0}", "{1}-Post #{0}"),
         ("booru.media.detail.post", "Post #{0} at the provider", "Post #{0} beim Anbieter"),
         ("booru.media.openPost", "Open post at provider", "Post beim Anbieter öffnen"),
         ("booru.media.copyPost", "Copy post link", "Post-Link kopieren"),

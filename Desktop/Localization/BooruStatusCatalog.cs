@@ -12,7 +12,7 @@ internal static class BooruStatusCatalog
     internal static readonly (string Key, string English, string German)[] Entries =
     {
         ("booru.failure.invalid_query", "The search text is not accepted.", "Der Suchtext wird nicht akzeptiert."),
-        ("booru.failure.invalid_page", "Search results are limited to pages 1 to 5.", "Suchergebnisse sind auf die Seiten 1 bis 5 begrenzt."),
+        ("booru.failure.invalid_page", "The requested page is outside this source’s supported range.", "Die angefragte Seite liegt außerhalb des von dieser Quelle unterstützten Bereichs."),
         ("booru.failure.invalid_limit", "The requested number of results per page is not supported.", "Die angeforderte Anzahl von Ergebnissen pro Seite wird nicht unterstützt."),
         ("booru.failure.capability", "This source does not offer post search.", "Diese Quelle bietet keine Post-Suche."),
         ("booru.failure.booru-source", "This source is not available for post search.", "Diese Quelle ist für die Post-Suche nicht verfügbar."),
@@ -38,8 +38,7 @@ internal static class BooruStatusCatalog
         ("booru.failure.http-410", "The provider reports that the item was permanently removed (HTTP 410).", "Der Anbieter meldet, dass das Element dauerhaft entfernt wurde (HTTP 410)."),
         ("booru.failure.page-limit", "The provider does not serve this result page.", "Der Anbieter liefert diese Ergebnisseite nicht aus."),
         ("booru.failure.access-denied", "The provider denied access to this public request.", "Der Anbieter hat den Zugriff auf diese öffentliche Anfrage verweigert."),
-        ("booru.failure.booru-account-unavailable", "MeowChan could not access the account for this source. Check the account settings and try again.",
-            "MeowChan konnte nicht auf das Konto für diese Quelle zugreifen. Prüfe die Kontoeinstellungen und versuche es erneut."),
+        ("booru.failure.booru-account-unavailable", "MeowChan could not access the account for this source.", "MeowChan konnte nicht auf das Konto für diese Quelle zugreifen."),
         ("booru.failure.too-many-posts", "The provider returned more posts than requested.", "Der Anbieter hat mehr Posts geliefert als angefragt."),
         ("booru.failure.invalid-cursor", "The continuation point of this search is not valid for this source.", "Der Fortsetzungspunkt dieser Suche ist für diese Quelle nicht gültig."),
         ("booru.failure.unexpected-order", "The provider did not list the posts newest first.", "Der Anbieter hat die Posts nicht mit den neuesten zuerst aufgelistet."),

@@ -66,7 +66,7 @@ public sealed class BooruSearchTabPersistenceTests
             {
                 using (BooruPage initial = new(WithSource(offline)))
                 {
-                    initial.RestoreSearchTabs(store, new Config());
+                    BooruComponentDispatcher.Wait(initial.RestoreSearchTabs(store, new Config()));
                     initial.Model.Search.SetMode(BooruInputMode.Post);
                     initial.Model.Search.SetInput(input);
                 }
@@ -74,7 +74,7 @@ public sealed class BooruSearchTabPersistenceTests
             }
             using (BooruPage page = new(WithSource(offline)))
             {
-                page.RestoreSearchTabs(store, new Config());
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
                 using TestWindow window = new(page);
                 if (!restoreDraft)
                 {
@@ -93,7 +93,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruComponentDispatcher.Wait(store.PendingSave);
 
             using BooruPage reopened = new(WithSource(offline));
-            reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config());
+            BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config()));
             BooruSearchTabs tabs = reopened.View.SearchTabs;
             Assert.Equal(2, tabs.Ids.Count);
             Assert.Equal(tabs.Ids[1], tabs.ActiveId);
@@ -117,7 +117,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruSearchTabStore initialStore = new(lease);
         using (BooruPage initial = new(WithSource(offline)))
         {
-            initial.RestoreSearchTabs(initialStore, new Config());
+            BooruComponentDispatcher.Wait(initial.RestoreSearchTabs(initialStore, new Config()));
             Assert.True(initial.View.TryShowQueryInNewTab("old_session"));
         }
         BooruComponentDispatcher.Wait(initialStore.PendingSave);
@@ -134,7 +134,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruSearchTabStore store = new(lease);
         using (BooruPage page = new(WithSource(offline)))
         {
-            page.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             Assert.Empty(page.View.SearchTabs.Ids);
             config.RestoreBooruSearchTabs = true;
             Assert.True(page.View.TryShowQueryInNewTab("new_session"));
@@ -142,7 +142,7 @@ public sealed class BooruSearchTabPersistenceTests
         }
         BooruComponentDispatcher.Wait(store.PendingSave);
         using BooruPage reopened = new(WithSource(offline));
-        reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), config);
+        BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), config));
         Assert.Equal(Assert.Single(reopened.View.SearchTabs.Ids), reopened.View.SearchTabs.ActiveId);
         Assert.Equal("edited_session", reopened.Model.Search.View.Input);
         Assert.Equal(0, offline.ProviderRequests);
@@ -159,7 +159,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruSearchTabStore store = new(lease);
         using (BooruPage initial = new(WithSource(offline)))
         {
-            initial.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(initial.RestoreSearchTabs(store, config));
             for (int i = 0; i < 9; i++) Assert.True(initial.View.TryShowQueryInNewTab($"draft_{i}"));
             Assert.True(initial.View.SearchTabs.Select(initial.View.SearchTabs.Ids[6]));
         }
@@ -169,7 +169,7 @@ public sealed class BooruSearchTabPersistenceTests
         config.BooruSearchTabs = 2;
         using (BooruPage page = new(WithSource(offline)))
         {
-            page.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             BooruSearchTabs tabs = page.View.SearchTabs;
             Assert.Equal(new[] { "draft_0", "draft_6" }, tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
             Assert.Equal(tabs.Ids[1], tabs.ActiveId);
@@ -195,7 +195,7 @@ public sealed class BooruSearchTabPersistenceTests
             online.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(Post(id)));
             using (BooruPage initial = new(WithSource(online)))
             {
-                initial.RestoreSearchTabs(store, config);
+                BooruComponentDispatcher.Wait(initial.RestoreSearchTabs(store, config));
                 for (int i = 0; i < 4; i++) Assert.True(initial.View.TryShowQueryInNewTab($"draft_{i}"));
                 BooruSearchTabs tabs = initial.View.SearchTabs;
                 Assert.True(tabs.Select(tabs.Ids[1]));
@@ -213,7 +213,7 @@ public sealed class BooruSearchTabPersistenceTests
             if (reduceSaveLimit) config.BooruSavedTabs = 2;
             using (BooruPage page = new(WithSource(offline)))
             {
-                page.RestoreSearchTabs(store, config);
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
                 BooruSearchTabs tabs = page.View.SearchTabs;
                 Assert.Equal(new[] { "draft_0", "draft_2" }, tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
                 Assert.Equal(tabs.Ids[1], tabs.ActiveId);
@@ -229,7 +229,7 @@ public sealed class BooruSearchTabPersistenceTests
             config.BooruSearchTabs = 4;
             config.BooruSavedTabs = 4;
             using BooruPage reopened = new(WithSource(offline));
-            reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), config);
+            BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), config));
             BooruSearchTabs restored = reopened.View.SearchTabs;
             Assert.Equal(expected, restored.Ids.Select(id => restored.ViewOf(id)!.Input));
             Assert.Equal(restored.Ids[1], restored.ActiveId);
@@ -264,7 +264,7 @@ public sealed class BooruSearchTabPersistenceTests
         using (BooruPage page = new(WithSource(harness, content)))
         {
             page.View.SearchTabsLimit = () => config.BooruSearchTabs;
-            page.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             Assert.Equal(2, page.View.SearchTabs.Ids.Count);
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
             Assert.Equal(2, page.Model.Search.View.Rows.Length);
@@ -288,7 +288,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruUiHarness offline = new();
         using BooruPage reopened = new(WithSource(offline, content));
         reopened.View.SearchTabsLimit = () => config.BooruSearchTabs;
-        reopened.RestoreSearchTabs(store, config);
+        BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(store, config));
         BooruSearchTabs tabs = reopened.View.SearchTabs;
         Assert.Equal(["cat", "draft_2", "draft_3", "draft_4"], tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
         Assert.Equal(0, offline.ProviderRequests);
@@ -311,7 +311,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruUiHarness harness = new();
         using BooruPage page = new(WithSource(harness));
         page.View.SearchTabsLimit = () => config.BooruSearchTabs;
-        page.RestoreSearchTabs(store, config);
+        BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
 
         Assert.Equal(2, page.View.SearchTabs.Ids.Count);
         BooruSearchTabTarget captured = Assert.IsType<BooruSearchTabTarget>(page.View.SearchTabs.CaptureTargets().Tabs[2]);
@@ -331,7 +331,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruUiHarness offline = new();
         using (BooruPage initial = new(WithSource(offline)))
         {
-            initial.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(initial.RestoreSearchTabs(store, config));
             foreach (string query in new[] { "first", "hidden", "last" })
                 Assert.True(initial.View.TryShowQueryInNewTab(query));
         }
@@ -340,7 +340,7 @@ public sealed class BooruSearchTabPersistenceTests
         config.BooruSearchTabs = 2;
         using (BooruPage page = new(WithSource(offline)))
         {
-            page.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             BooruSearchTabs tabs = page.View.SearchTabs;
             Assert.Equal(new[] { "first", "last" }, tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
             Assert.True(tabs.Close(tabs.ActiveId!.Value));
@@ -355,7 +355,7 @@ public sealed class BooruSearchTabPersistenceTests
 
         config.BooruSearchTabs = 3;
         using BooruPage reopened = new(WithSource(offline));
-        reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), config);
+        BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), config));
         BooruSearchTabs restored = reopened.View.SearchTabs;
         Assert.Equal(new[] { "hidden", "42" }, restored.Ids.Select(id => restored.ViewOf(id)!.Input));
         Assert.Equal(restored.Ids[1], restored.ActiveId);
@@ -375,7 +375,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruUiFixtures.Page(query, page, page == 9, Post("101"))));
         using (BooruPage page = new(WithSource(online)))
         {
-            page.RestoreSearchTabs(store, new Config());
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
             BooruSearchModel search = page.Model.Search;
             search.ReadPagerLimits = () => new(12, 20);
             page.ShowQuery("cat");
@@ -389,7 +389,7 @@ public sealed class BooruSearchTabPersistenceTests
 
         BooruUiHarness offline = new();
         using BooruPage reopened = new(WithSource(offline));
-        reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config());
+        BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config()));
         BooruSearchModel restored = reopened.Model.Search;
         Assert.Equal(8, restored.View.Page);
         Assert.Equal(9, restored.View.LastResultPage);
@@ -418,7 +418,7 @@ public sealed class BooruSearchTabPersistenceTests
             harness.Search.OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(Post(id)));
             harness.Previews.OnPreview = _ => preview;
             using BooruPage page = new(WithSource(harness));
-            page.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             BooruSearchModel search = page.Model.Search;
             BooruSearchTabs tabs = page.View.SearchTabs;
             search.SetMode(BooruInputMode.Post);
@@ -448,7 +448,7 @@ public sealed class BooruSearchTabPersistenceTests
         using BooruPage restored = new(WithSource(offline));
         BooruSearchTabStore restoredStore = new(reopened);
         restored.View.RestoreResultView(BooruResultView.Gallery, MediaTileSize.Medium);
-        restored.RestoreSearchTabs(restoredStore, restoredConfig);
+        BooruComponentDispatcher.Wait(restored.RestoreSearchTabs(restoredStore, restoredConfig));
         using TestWindow window = new(restored);
         BooruComponentDispatcher.Wait(restored.ActivateAsync());
         Dispatcher.UIThread.RunJobs();
@@ -916,7 +916,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruSearchTabStore store = new(lease);
             BooruUiHarness harness = new();
             using BooruPage page = new(WithSource(harness));
-            page.RestoreSearchTabs(store, new Config { BooruSavedTabs = 2, BooruSavedResultsPerTab = 0 });
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config { BooruSavedTabs = 2, BooruSavedResultsPerTab = 0 }));
             Assert.Equal(2, page.View.SearchTabs.Ids.Count);
             Assert.Equal(new BooruPostKey("danbooru", BooruPostKey.DefaultInstance, "42"), page.Model.Search.View.ExecutedPostIdentity);
             Assert.Equal(new BooruPagerLimits(3, 2), page.Model.Search.View.PagerLimits);
@@ -964,7 +964,7 @@ public sealed class BooruSearchTabPersistenceTests
                 BooruSearchTabStore store = new(lease);
                 using BooruPage page = new(WithSource(new BooruUiHarness()));
                 page.View.SearchTabsLimit = () => config.BooruSearchTabs;
-                page.RestoreSearchTabs(store, config);
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
                 BooruSearchTabs tabs = page.View.SearchTabs;
                 Assert.Equal(reopenWithReducedLimits ? 2 : 4, tabs.Ids.Count);
                 Assert.Equal("active", page.Model.Search.View.ExecutedQuery);
@@ -981,7 +981,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruUiHarness offline = new();
             using BooruPage restoredPage = new(WithSource(offline));
             restoredPage.View.SearchTabsLimit = () => config.BooruSearchTabs;
-            restoredPage.RestoreSearchTabs(restored, config);
+            BooruComponentDispatcher.Wait(restoredPage.RestoreSearchTabs(restored, config));
             BooruSearchTabs restoredTabs = restoredPage.View.SearchTabs;
             Assert.Equal(BooruSearchTabs.PrimaryId, restoredTabs.ActiveId);
             Assert.Collection(restoredTabs.Ids,
@@ -1003,6 +1003,42 @@ public sealed class BooruSearchTabPersistenceTests
         });
 
     [Fact]
+    public void OpeningThePageDoesNotWaitForTheProfileWriter() => BooruComponentDispatcher.Run(async () =>
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabStore store = new(lease);
+        store.Write(new(0, [new("danbooru", null, null, "restored_query")]));
+
+        TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task blocker = Task.Run(() => lease.RunExclusive(() =>
+        {
+            locked.SetResult();
+            release.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            return true;
+        }));
+        using BooruPage page = new(WithSource(new BooruUiHarness()));
+        Task restore;
+        try
+        {
+            await locked.Task;
+            restore = page.RestoreSearchTabs(store, new Config());
+            Assert.False(restore.IsCompleted);
+            await Dispatcher.UIThread.InvokeAsync(() => Assert.False(page.View.Body.IsEnabled), DispatcherPriority.Input);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await blocker;
+        }
+        await restore;
+        Assert.True(page.View.Body.IsEnabled);
+        Assert.Equal("restored_query", page.Model.Search.View.Input);
+    });
+
+    [Fact]
     public void TabSwitchesStayResponsiveAndShutdownDrainsTheLatestSnapshotWhenTheProfileIsBusy() =>
         BooruComponentDispatcher.Run(() =>
         {
@@ -1014,7 +1050,7 @@ public sealed class BooruSearchTabPersistenceTests
                 BooruSearchTabStore store = new(lease);
                 BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(lease);
                 using BooruPage page = new(WithSource(new BooruUiHarness(), content));
-                page.RestoreSearchTabs(store, new Config());
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
                 TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 Task<bool> blocker = Task.Run(() => lease.RunExclusive(() =>
@@ -1070,7 +1106,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruSearchTabStore store = new(lease);
         using (BooruPage page = new(new BooruUiHarness().Services))
         {
-            page.RestoreSearchTabs(store, new Config());
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
             TabControl strip = Assert.IsType<TabControl>(page.View.Body);
             TabItem selected = Assert.IsType<TabItem>(strip.SelectedItem);
             Control content = Assert.IsAssignableFrom<Control>(selected.Content);
@@ -1094,7 +1130,7 @@ public sealed class BooruSearchTabPersistenceTests
         byte[] saved = File.ReadAllBytes(file);
         BooruSearchTabStore optedOutStore = new(lease);
         using BooruPage optedOut = new(new BooruUiHarness().Services);
-        optedOut.RestoreSearchTabs(optedOutStore, new Config { RestoreBooruSearchTabs = false });
+        BooruComponentDispatcher.Wait(optedOut.RestoreSearchTabs(optedOutStore, new Config { RestoreBooruSearchTabs = false }));
         Assert.Empty(optedOut.Model.Search.View.Input);
         optedOut.Model.Search.SetInput("private_draft");
         optedOut.FlushSearchTabs();
@@ -1118,7 +1154,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruUiFixtures.Page(query, page, true, Post("101"))));
         using (BooruPage page = new(WithSource(online)))
         {
-            page.RestoreSearchTabs(store, new Config());
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
             page.ShowQuery("cat");
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             page.Model.Search.SetInput("");
@@ -1131,7 +1167,7 @@ public sealed class BooruSearchTabPersistenceTests
 
         BooruUiHarness offline = new();
         using BooruPage restored = new(WithSource(offline));
-        restored.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config());
+        BooruComponentDispatcher.Wait(restored.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config()));
         using TestWindow window = new(restored);
         Dispatcher.UIThread.RunJobs();
         TabControl strip = Assert.IsType<TabControl>(restored.View.Body);
@@ -1182,7 +1218,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruUiHarness offline = new();
             using BooruPage page = new(WithSource(offline));
             BooruSearchTabStore store = new(lease);
-            page.RestoreSearchTabs(store, config);
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             BooruSearchTabs tabs = page.View.SearchTabs;
             string migrated = File.ReadAllText(path);
             using JsonDocument v2 = JsonDocument.Parse(migrated);
@@ -1216,21 +1252,21 @@ public sealed class BooruSearchTabPersistenceTests
         BooruUiHarness harness = new();
         using (BooruPage page = new(WithSource(harness)))
         {
-            page.RestoreSearchTabs(store, new Config());
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
             Assert.True(page.View.TryShowQueryInNewTab("cat"));
             page.FlushSearchTabs();
             BooruComponentDispatcher.Wait(store.PendingSave);
         }
         using (BooruPage page = new(WithSource(harness)))
         {
-            page.RestoreSearchTabs(store, new Config());
+            BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
             Assert.Equal("cat", page.Model.Search.View.Input);
             Assert.True(page.View.SearchTabs.Close(Assert.Single(page.View.SearchTabs.Ids)));
             page.FlushSearchTabs();
             BooruComponentDispatcher.Wait(store.PendingSave);
         }
         using BooruPage reopened = new(WithSource(harness));
-        reopened.RestoreSearchTabs(store, new Config());
+        BooruComponentDispatcher.Wait(reopened.RestoreSearchTabs(store, new Config()));
         Assert.Empty(reopened.View.SearchTabs.Ids);
         Assert.Null(reopened.View.SearchTabs.ActiveId);
         Assert.Empty(reopened.Model.Search.View.Input);

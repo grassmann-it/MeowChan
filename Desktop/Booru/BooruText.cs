@@ -1,3 +1,4 @@
+using MeowChan.Booru;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -42,13 +43,18 @@ internal static class BooruText
     /// One status sentence per stage. The mismatch text states the whole route (the dialog's shared name, confirm, restart);
     /// a pinned build adds what confirming does to the pin. A confirmed repair only asks for the restart.
     /// </summary>
-    internal static string RepairStatus(BooruBuildRepair repair) => repair.Stage switch
+    internal static string RepairStatus(BooruBuildRepair repair, string? providerName = null)
     {
-        BooruRepairStage.ConfirmedPending => Texts.T("booru.ui.repair.confirmed") + " " + Texts.T("booru.ui.repair.confirmedHint"),
-        BooruRepairStage.Blocked => Texts.T("booru.ui.repair.blocked", Texts.T(repair.BlockedReasonKey ?? BooruBuildRepair.NothingToReviewKey)),
-        _ => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"))
-            + (repair.ReleasesPin ? " " + Texts.T("booru.ui.repair.releasesPin") : string.Empty)
-    };
+        providerName ??= Texts.T("booru.ui.title");
+        return repair.Stage switch
+        {
+            BooruRepairStage.ConfirmedPending => Texts.T("booru.ui.repair.confirmed", providerName) + " " + Texts.T("booru.ui.repair.confirmedHint"),
+            BooruRepairStage.Blocked => Texts.T("booru.ui.repair.blocked",
+                Texts.T(repair.BlockedReasonKey ?? BooruBuildRepair.NothingToReviewKey, providerName), providerName),
+            _ => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"), providerName)
+                + (repair.ReleasesPin ? " " + Texts.T("booru.ui.repair.releasesPin", providerName) : string.Empty)
+        };
+    }
 
     internal static string Time(DateTimeOffset value) =>
         value.ToLocalTime().ToString("g", Texts.Culture);
@@ -96,15 +102,15 @@ internal static class BooruText
             BooruSearchStatus.Empty => Texts.T("booru.ui.status.empty", query, view.Page),
             BooruSearchStatus.Offline => Texts.T("booru.ui.status.offline"),
             BooruSearchStatus.RateLimited => paused && view.RetryAt is { } until
-                ? Texts.T("booru.ui.status.rateLimited", Time(until)) : Texts.T("booru.ui.status.pauseOver"),
+                ? Texts.T("booru.ui.status.rateLimited", Time(until), view.ProviderName) : Texts.T("booru.ui.status.pauseOver"),
             BooruSearchStatus.Cooldown => paused && view.RetryAt is { } stop
-                ? Texts.T("booru.ui.status.cooldown", Time(stop)) : Texts.T("booru.ui.status.pauseOver"),
+                ? Texts.T("booru.ui.status.cooldown", Time(stop), view.ProviderName) : Texts.T("booru.ui.status.pauseOver"),
             BooruSearchStatus.Denied => Texts.T("booru.ui.status.denied"),
             BooruSearchStatus.NotFound => Texts.T("booru.ui.status.notFound"),
             BooruSearchStatus.Unavailable => Texts.T("booru.ui.status.unavailable"),
             BooruSearchStatus.InvalidInput => Issue(view.Parsed.Issue),
             // The active plugin build does not fit this MeowChan (for example a pinned older build): say what to do.
-            BooruSearchStatus.Failed when view.Code == SdkMismatchCode => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review")),
+            BooruSearchStatus.Failed when view.Code == SdkMismatchCode => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"), view.ProviderName),
             _ => Texts.T("booru.ui.status.failed", Code(view.Code))
         };
     }
@@ -117,9 +123,15 @@ internal static class BooruText
 
     // ---- rows ------------------------------------------------------------------------------------
 
+    internal static string ProviderName(string sourceId) => sourceId == DanbooruPostReference.ProviderId
+        ? Texts.T("booru.ui.title") : sourceId;
+
+    internal static string ProviderRating(BooruPostView post) =>
+        Texts.T("booru.ui.post.rating", Rating(post.Rating), ProviderName(post.SourceId));
+
     internal static string ProviderRatingAndScore(BooruPostView post)
     {
-        string rating = Texts.T("booru.ui.post.rating", Rating(post.Rating));
+        string rating = ProviderRating(post);
         return post.Score is { } score
             ? rating + " · " + Texts.T("booru.media.provider.score", score.ToString(Texts.Culture))
             : rating;
@@ -129,8 +141,8 @@ internal static class BooruText
 
     internal static string TagCategory(BooruTagCategory category) => Texts.T(Prefix + "tagCategory." + category);
 
-    internal static string Original(BooruOriginalAccess access, bool withdrawn) =>
-        Texts.T(Prefix + "original." + (withdrawn ? "Withdrawn" : access.ToString()));
+    internal static string Original(BooruOriginalAccess access, bool withdrawn, string sourceId) =>
+        Texts.T(Prefix + "original." + (withdrawn ? "Withdrawn" : access.ToString()), ProviderName(sourceId));
 
     /// <summary>The line under a result: the load state, or null while nothing happened yet.</summary>
     internal static string? Load(BooruResultRowView row) => row.Load switch
@@ -138,7 +150,7 @@ internal static class BooruText
         BooruRowLoad.Idle => null,
         BooruRowLoad.Failed => Texts.T(Prefix + "load.Failed", Code(row.LoadCode)),
         BooruRowLoad.RefusalPending => Texts.T(BooruCodes.Key(BooruCodes.RefusalPending)),
-        _ => Texts.T(Prefix + "load." + row.Load)
+        _ => Texts.T(Prefix + "load." + row.Load, ProviderName(row.Post.SourceId))
     };
 
     internal static string RetryOriginal(BooruResultRowView row) =>

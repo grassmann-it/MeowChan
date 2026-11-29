@@ -14,6 +14,8 @@ internal sealed class BooruGalleryTags : ScrollViewer
 {
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
 
+    private const double DockWidth = 224;
+    private const double StackBreakpoint = 560;
     private readonly StackPanel _groups = new() { Spacing = 8 };
     private BooruPostView? _post;
     private string? _language;
@@ -21,11 +23,31 @@ internal sealed class BooruGalleryTags : ScrollViewer
     internal BooruGalleryTags()
     {
         Name = "BooruGalleryTags";
-        Width = 224;
+        Width = DockWidth;
         Focusable = true;
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Content = _groups;
         IsVisible = false;
+    }
+
+    internal void StackWhenNarrow(Grid stage, Control dock, int column, bool inline)
+    {
+        stage.RowDefinitions = new RowDefinitions(inline ? "Auto,Auto" : "*,Auto");
+        bool compact = false;
+        stage.SizeChanged += (_, args) =>
+        {
+            bool stack = args.NewSize.Width < StackBreakpoint;
+            if (stack != compact)
+            {
+                compact = stack;
+                Width = stack ? double.NaN : DockWidth;
+                Grid.SetRow(dock, stack ? 1 : 0);
+                Grid.SetColumn(dock, stack ? 0 : column);
+                Grid.SetColumnSpan(dock, stack ? stage.ColumnDefinitions.Count : 1);
+                stage.RowSpacing = stack ? 8 : 0;
+            }
+            if (!inline) MaxHeight = stack ? args.NewSize.Height / 3 : double.PositiveInfinity;
+        };
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

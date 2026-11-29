@@ -20,6 +20,7 @@ public partial class MainWindow
         _pluginsPage.ApplyWorkView(ConfiguredWorkView, viewChanged: true);
         _sourcesPage.GetSourceMediaIntegrityPolicies = _session.GetSourceMediaIntegrityPolicies;
         _sourcesPage.SetSourceMediaIntegrityPermission = _session.SetSourceMediaIntegrityPermissionAsync;
+        _sourcesPage.IsBooruSourceActive = _session.IsBooruSourceActive;
         _sourcesPage.GetSourceSiteEnabled = _session.GetSourceSiteEnabled;
         _sourcesPage.SetSourceSiteEnabled = _session.SetSourceSiteEnabledAsync;
         AttachPluginServices();

@@ -47,6 +47,9 @@ public partial class SourcesPage : UserControl
     internal Func<string, string, bool, long, Task>? SetSourceMediaIntegrityPermission { get; set; }
     /// <summary>A family site's own switch (owner, source → on/off, null without one) and its setter.</summary>
     internal Func<string, string, bool?>? GetSourceSiteEnabled { get; set; }
+    internal Func<string, string, bool>? IsBooruSourceActive { get; set; }
+    internal Action<string>? OpenBooruWatchers { get; set; }
+    internal Func<bool>? CanOpenBooruWatchers { get; set; }
     internal Func<string, bool, Task<bool>>? SetSourceSiteEnabled { get; set; }
     /// <summary>The "Sources page: watch rows per source" setting; read on every render so a saved change shows on the next visit.</summary>
     internal Func<int>? GetWatchPreviewRows { get; set; }
@@ -98,7 +101,7 @@ public partial class SourcesPage : UserControl
     private void RefreshSourceRows()
     {
         if (_ended) return;
-        _rows = SourceListRows.Merge(_registeredRows, SourcePluginManagement.CatalogEntries, GetSourceSiteEnabled);
+        _rows = SourceListRows.Merge(_registeredRows, SourcePluginManagement.CatalogEntries, IsBooruSourceActive);
         if (!_rows.Any(row => row.Id == _selectedId)) SetSelectedSource(_rows.FirstOrDefault()?.Id);
         SourcePluginManagement.SetSourceCount(_rows.Count, _rows.Count(row => row.IsActive));
         this.FindControl<TextBlock>("SourcesEmpty")!.IsVisible = _rows.Count == 0;
@@ -266,15 +269,24 @@ public partial class SourcesPage : UserControl
             (ProviderCapabilities.Previews, "sources.previews")
         })
         {
+            if (row.IsBooruOnly && capability is ProviderCapabilities.ThreadWatch or ProviderCapabilities.BoardCatalog
+                or ProviderCapabilities.PostCapture) continue;
             string state = row.Descriptor.Capabilities is not ProviderCapabilities supported ? "sources.unspecified"
                 : supported.HasFlag(capability) ? "sources.supported" : "sources.unsupported";
+            AddCapability(label, state);
+        }
+        if (row.SupportsPostSearch) AddCapability("sources.postSearch", "sources.supported");
+
+        void AddCapability(string label, string state)
+        {
             StackPanel labels = new StackPanel { Spacing = 4 };
             TextBlock capabilityLabel = new() { Text = Texts.T(label) }; capabilityLabel.Classes.Add("workspace-field-label"); labels.Children.Add(capabilityLabel);
             TextBlock value = new TextBlock { Text = Texts.T(state) }; value.Classes.Add("workspace-meta"); labels.Children.Add(value);
             Border card = new Border { Child = labels, Padding = new Thickness(0, 4, 12, 4), Width = 205 };
             capabilities.Children.Add(card);
         }
-        this.FindControl<TextBlock>("SourceCaptureAvailability")!.Text = Texts.T(row.Descriptor.CaptureAvailable
+        SourceCaptureAvailability.IsVisible = !row.IsBooruOnly;
+        SourceCaptureAvailability.Text = Texts.T(row.Descriptor.CaptureAvailable
             ? "sources.captureAvailable" : "sources.captureUnavailable");
         this.FindControl<TextBlock>("SourceWatchSummary")!.Text = row.Summary;
         ListBox watchList = this.FindControl<ListBox>("SourceWatchesList")!;
@@ -288,6 +300,10 @@ public partial class SourcesPage : UserControl
             watchList.SelectedItem = shownWatches.FirstOrDefault(watch => watch.Target == selected);
         }
         watchList.IsVisible = shownWatches.Count > 0;
+        SourceAddToDownloadsButton.IsVisible = SourceOpenWatchButton.IsVisible = !row.IsBooruOnly;
+        SourceBooruWatchersButton.IsVisible = row.IsBooruOnly && row.IsActive;
+        SourceBooruWatchersButton.IsEnabled = _available && !IsBusy && CanOpenBooruWatchers?.Invoke() == true;
+        CommandBindings.ApplyLabeled(SourceBooruWatchersButton, "navigation.booru", Texts.T("sources.booruWatchers"));
         Button allWatches = this.FindControl<Button>("SourceAllWatchesButton")!;
         allWatches.IsVisible = row.Watches.Count > shownWatches.Count;
         CommandBindings.ApplyLabeled(allWatches, "navigation.downloads", Texts.T("sources.showAll", row.Watches.Count));
@@ -476,6 +492,12 @@ public partial class SourcesPage : UserControl
         OnOpenWatchClick(sender, e);
     }
     private async void OnSourcesEmptyAddClick(object? sender, RoutedEventArgs e) { if (!IsBusy) await SourcePluginManagement.AddPluginAsync(); }
+    private void OnBooruWatchersClick(object? sender, RoutedEventArgs e)
+    {
+        if (!_ended && _available && !IsBusy && Selected is { IsBooruOnly: true, IsActive: true } row
+            && CanOpenBooruWatchers?.Invoke() == true) OpenBooruWatchers?.Invoke(row.Id);
+    }
+
     private void OnAllWatchesClick(object? sender, RoutedEventArgs e) { if (_available && !IsBusy) _openDownloads?.Invoke(); }
     private void OnPluginClick(object? sender, RoutedEventArgs e)
     {

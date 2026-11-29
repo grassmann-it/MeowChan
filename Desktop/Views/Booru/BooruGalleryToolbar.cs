@@ -46,6 +46,7 @@ internal sealed class BooruGalleryToolbar : Border
 
         Child = new GalleryToolbarPanel
         {
+            WrapWhenNarrow = true,
             Children = { Group(_close, Select), Group(Previous, _position, Next), Group(Download, _openPost, _openWindow, _fullscreen) }
         };
         Previous.Click += (_, _) => Move?.Invoke(-1);
@@ -120,7 +121,7 @@ internal sealed class BooruGalleryToolbar : Border
         else Download.Content = _downloadLabel;
         Download.IsEnabled = row.CanLoad || row.CanRetry;
         string action = row.CanRetry ? _downloadLabel + ": " + title : Texts.T("booru.ui.loadFor", row.Post.PostId);
-        string? reason = BooruText.Load(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned);
+        string? reason = BooruText.Load(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId);
         string? shortcut = CommandCatalog.ShortcutTooltipDisplay("media.export-original", "gallery");
         string tip = (shortcut is null ? action : action + " · " + shortcut) + Environment.NewLine + reason;
         ToolTip.SetTip(Download, tip);
@@ -129,7 +130,7 @@ internal sealed class BooruGalleryToolbar : Border
 
         _openPost.IsVisible = BooruPostLinks.TryCanonical(row.Post, out string url);
         IconButtons.Apply(_openPost, "external-link", Texts.T("booru.ui.post.openFor", row.Post.PostId));
-        if (_openPost.IsVisible) ToolTip.SetTip(_openPost, Texts.T("booru.ui.post.openTip", url));
+        if (_openPost.IsVisible) ToolTip.SetTip(_openPost, Texts.T("booru.ui.post.openTip", url, BooruText.ProviderName(row.Post.SourceId)));
         IconButtons.Apply(_openWindow, "monitor", Texts.T("booru.gallery.openWindow"));
     }
 
@@ -140,7 +141,7 @@ internal sealed class BooruGalleryToolbar : Border
         if (id == "gallery.close")
             shortcut = shortcut is null ? Texts.T("key.escape") : Texts.T("key.escape") + " / " + shortcut;
         ToolTip.SetTip(button, shortcut is null ? CommandCatalog.Label(id) : CommandCatalog.Label(id) + " · " + shortcut);
-        AutomationProperties.SetAcceleratorKey(button, shortcut);
+        AutomationProperties.SetAcceleratorKey(button, shortcut ?? string.Empty);
     }
 
     private void DownloadOriginal()
@@ -148,7 +149,7 @@ internal sealed class BooruGalleryToolbar : Border
         if (Download.IsEnabled) Load?.Invoke();
     }
 
-    private void ToggleFullscreen()
+    internal void ToggleFullscreen()
     {
         if (TopLevel.GetTopLevel(this) is MainWindow shell) shell.ToggleFullscreen();
         else if (TopLevel.GetTopLevel(this) is Window window)
@@ -168,17 +169,24 @@ internal sealed class BooruGalleryToolbar : Border
 
     internal void RouteKey(KeyEventArgs e, Control stage)
     {
-        if (e.Handled || ShortcutService.IsCapturing || ChildOwnsKeys(e)) return;
+        if (e.Handled || ShortcutService.IsCapturing) return;
 
         using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
         EffectiveShortcutBindings bindings = ShortcutService.Current;
         bool plain = e.KeyModifiers == KeyModifiers.None;
-        // The surrounding search TabControl normally owns the arrows. In Gallery the active stage owns them.
-        if (bindings.Matches(e, "gallery.previous")) Browse(-1);
-        else if (bindings.Matches(e, "gallery.next")) Browse(1);
-        // Escape is fixed navigation in the shell and is kept out of the editable shortcuts.
+        // Window actions also work from the tag list and selectable caption.
+        if (plain && e.Key == Key.Escape && TopLevel.GetTopLevel(this) is Window { WindowState: WindowState.FullScreen })
+            ToggleFullscreen();
         else if (plain && e.Key == Key.Escape || bindings.Matches(e, "gallery.close")) Close?.Invoke();
         else if (CommandBindings.Matches(e, "window.fullscreen")) ToggleFullscreen();
+        else if (ChildOwnsKeys(e)) return;
+        else if (stage is GalleryViewer viewer && viewer.TryPanManually(e))
+        {
+            e.Handled = true;
+            return;
+        }
+        else if (bindings.Matches(e, "gallery.previous")) Browse(-1);
+        else if (bindings.Matches(e, "gallery.next")) Browse(1);
         else if (CommandBindings.Matches(e, "media.export-original")) DownloadOriginal();
         else if (plain && e.Key is Key.Up or Key.Down) Browse(e.Key == Key.Up ? -1 : 1);
         else if (plain && e.Key is Key.Home or Key.End)

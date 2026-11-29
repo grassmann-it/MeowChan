@@ -31,7 +31,7 @@ internal sealed partial class BooruWorkbenchView
     private ContextMenuHost? _sidebarPictureMenu;
     private (BooruResultRevision Revision, BooruResultRowView Row, string Language, bool Saved, int MaximumPixels)? _sidebarContent;
     private (BooruResultTarget Target, string Language)? _sidebarTagContent;
-    private (BooruInputMode Mode, string Input)? _sidebarTagDraft;
+    private (string Source, string Instance, BooruInputMode Mode, string Input)? _sidebarTagDraft;
     private bool _mediaSidebarOpen;
     private double _mediaSidebarPageWidth;
     private int _savingSidebarFacts;
@@ -426,9 +426,9 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderSidebarTagDraft(BooruSearchView view)
     {
-        if (_sidebarTagDraft == (view.Mode, view.Input)) return;
-        _sidebarTagDraft = (view.Mode, view.Input);
-        var draft = view.Mode == BooruInputMode.Tags ? BooruInput.ReadTagDraft(view.Input, out _) : null;
+        if (_sidebarTagDraft == (view.ProviderId, view.InstanceId, view.Mode, view.Input)) return;
+        _sidebarTagDraft = (view.ProviderId, view.InstanceId, view.Mode, view.Input);
+        var draft = view.Mode == BooruInputMode.Tags ? BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, _model.Search.ProfileFor(view)) : null;
         foreach (var (button, outline, tag, category) in _sidebarTags)
         {
             BooruTagDraftState state = BooruTagDraft.State(draft, tag.Name);

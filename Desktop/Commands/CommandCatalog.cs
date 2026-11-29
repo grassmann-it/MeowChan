@@ -124,7 +124,7 @@ public static class CommandCatalog
         new("booru.search.alternate", "booru.tabs.command.alternate", "Submit Booru search in a new tab", "Booru-Suche in einem neuen Tab starten", "search", "Shift+Enter", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.watch", "booru.tabs.command.watch", "Watch a Booru query", "Booru-Suche beobachten", "plus", "Primary+Shift+F7", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
         new("booru.search.download-all", "booru.tabs.command.downloadAll", "Start or stop Booru bulk download", "Booru-Sammeldownload starten oder stoppen", "download", "Primary+Shift+F8", CommandScope.None, new[] { "booru-search-input" }, new[] { "booru" }),
-        new("booru.open", "booru.ui.command.open", "Danbooru search and watchers…", "Danbooru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
+        new("booru.open", "booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…", "search", null, CommandScope.Application, new[] { "app-menu", "tools-menu" }),
         new("navigation.settings", "command.navigation.settings", "Settings", "Einstellungen", "settings", "Primary+,", CommandScope.Application, new[] { "footer", "app-menu" }),
         new("navigation.about", "command.navigation.about", "About MeowChan", "Über MeowChan", "info", null, CommandScope.Settings | CommandScope.Application, new[] { "app-menu", "settings:planned" }),
         new("navigation.tools-menu", "command.navigation.tools-menu", "More", "Mehr", "more-horizontal", null, CommandScope.Application, new[] { "footer" }),

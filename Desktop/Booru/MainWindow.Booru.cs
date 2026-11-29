@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.Controls.Notifications;
 using System.Threading.Tasks;
+using System.Linq;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -45,18 +46,20 @@ public partial class MainWindow
         };
     }
 
-    internal bool UseAsBooruSearch(string query) => OpenBooruSearchDraft(query).Opened;
+    internal async Task<bool> UseAsBooruSearch(string query) => (await OpenBooruSearchDraftAsync(query)).Opened;
 
-    private (bool Opened, int? Limit) OpenBooruSearchDraft(string query, BooruWorkbenchServices? source = null)
+    private async Task<(bool Opened, int? Limit)> OpenBooruSearchDraftAsync(string query, BooruWorkbenchServices? source = null)
     {
         if (CanOpenBooru && _session.BooruContent?.HasChoice == false)
         {
-            RequestBooruContentChoice(() => OpenBooruSearchDraft(query, source));
+            RequestBooruContentChoice(() => _ = OpenBooruSearchDraftAsync(query, source));
             return (true, null);
         }
         if (!CanOpenBooru || !NavigateWorkspace(WorkspacePage.Booru) || _booruPage is not { } page)
             return default;
-        return OpenBooruSearchDraft(page, query, source);
+        await page.SearchTabsReady;
+        return !_isClosing && _selectedPage == WorkspacePage.Booru && ReferenceEquals(_booruPage, page)
+            ? OpenBooruSearchDraft(page, query, source) : default;
     }
 
     // Source tags and addresses hand over an editable query. The user submits it from the workbench.
@@ -97,6 +100,16 @@ public partial class MainWindow
     internal void ShowBooruWatcherQueued(BooruWatcherCheckNotice notice) =>
         ShowNotification(Texts.T("booru.ui.notify.queued.title"), Texts.T("booru.ui.notify.queued", notice.Query, notice.Queued),
             NotificationType.Information, context: notice.WatcherId, operation: "booru.watcher.queued");
+
+    private async Task ShowBooruSourceWatchersAsync(string sourceId)
+    {
+        if (!await EnsureBooruContentChoiceAsync(this) || _selectedPage != WorkspacePage.Sources
+            || !NavigateWorkspace(WorkspacePage.Booru) || _booruPage is not { } page) return;
+        await page.SearchTabsReady;
+        if (_isClosing || _selectedPage != WorkspacePage.Booru || !ReferenceEquals(_booruPage, page)
+            || page.Model.Sources.FirstOrDefault(source => source.Search.ProviderId == sourceId) is not { } source) return;
+        page.View.ShowWatchers(source.Search);
+    }
 
     private void ShowBooruWorkbench()
     {

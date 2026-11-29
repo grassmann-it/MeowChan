@@ -116,7 +116,7 @@ public sealed class BooruLocalizationTests : IDisposable
             && !key.Contains("msg", StringComparison.OrdinalIgnoreCase));
         // The notes the user sees state that nothing is added to the search.
         Assert.Contains("no rating filter", BuiltInCatalog.English["booru.ui.noFilterNote"]);
-        Assert.Contains("adds nothing", BuiltInCatalog.English["booru.ui.query.hint"]);
+        Assert.Contains("no rating filter or extra search terms", BuiltInCatalog.English["booru.ui.noFilterNote"]);
     }
 
     [BooruSharedFact]
@@ -151,7 +151,7 @@ public sealed class BooruLocalizationTests : IDisposable
         foreach (BooruTagCategory category in Enum.GetValues<BooruTagCategory>()) yield return BooruText.TagCategory(category);
         foreach (BooruOriginalAccess access in Enum.GetValues<BooruOriginalAccess>())
             foreach (bool withdrawn in new[] { false, true })
-                yield return BooruText.Original(access, withdrawn);
+                yield return BooruText.Original(access, withdrawn, post.SourceId);
         foreach (BooruRowLoad load in Enum.GetValues<BooruRowLoad>())
             if (BooruText.Load(new BooruResultRowView(post, load, "code")) is { } text) yield return text;
         foreach (BooruWatcherStatus status in Enum.GetValues<BooruWatcherStatus>())
@@ -222,7 +222,7 @@ public sealed class BooruLocalizationTests : IDisposable
         BooruSearchView view = new("danbooru", "Danbooru", BooruInputMode.Tags, "blue_eyes", new BooruParsedInput(BooruInputKind.Tags, "blue_eyes"),
             BooruSearchStatus.Failed, "blue_eyes", null, 1, false, ImmutableArray<BooruResultRowView>.Empty, null, BooruText.SdkMismatchCode, null);
         string text = BooruText.SearchStatus(view, false);
-        Assert.Equal(Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review")), text);
+        Assert.Equal(Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"), view.ProviderName), text);
         Assert.Contains("(sdk-mismatch)", text);
         // The whole route in one sentence: the dialog's shared name, confirm, restart.
         Assert.Contains("“Review bundled repairs”", text);

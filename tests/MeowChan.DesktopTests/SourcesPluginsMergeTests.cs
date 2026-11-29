@@ -1,3 +1,4 @@
+using MeowChan.PluginHost.Contracts;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using MeowChan.Desktop;
@@ -28,6 +29,31 @@ public sealed class SourcesPluginsMergeTests
         Assert.Empty(rows[1].Watches);
         Assert.Contains(rows[1].Badges, badge => badge.Kind == SourceBadgeKind.Status && badge.Deviates);
         Assert.Equal(ProviderCapabilities.ThreadWatch | ProviderCapabilities.OriginalMedia, rows[1].Descriptor.Capabilities);
+    }
+
+    [Fact]
+    public void DanbooruReflectsTheLiveCompositionWithoutRequiringASiteSwitch()
+    {
+        PluginCatalogEntry plugin = Plugin("owner", "candidate",
+            Source("danbooru", "Danbooru") with { Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia });
+        var release = new PluginReleaseSnapshot("candidate", new PluginArtifact("build", "revision", "/fixture/source.dll",
+            "sha256", "sdk", "compiler", []), plugin.Description!, new PluginConfiguration("settings", new("1", []),
+                new Dictionary<string, SettingsSnapshot>()));
+        var activation = new PluginActivationSnapshot("owner", true, 1, "candidate", release, null, null, null, [], null);
+        plugin = plugin with { Activation = activation };
+
+        SourceListRow row = Assert.Single(SourceListRows.Merge([], [plugin], (owner, source) =>
+        {
+            Assert.Equal("owner", owner);
+            Assert.Equal("danbooru", source);
+            return true;
+        }));
+        Assert.True(row.IsActive);
+        Assert.True(row.IsBooruOnly);
+        Assert.Equal(Texts.T("sources.booruWatchHint"), row.Summary);
+        Assert.False(Assert.Single(SourceListRows.Merge([], [plugin], (_, _) => false)).IsActive);
+        Assert.False(Assert.Single(SourceListRows.Merge([], [plugin with { Activation = activation with { Enabled = false } }],
+            (_, _) => true)).IsActive);
     }
 
     [Fact]

@@ -378,6 +378,23 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
         RefreshCommandHelp(remove, "admission.remove-rule");
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), ColumnSpacing = 8 };
         grid.Children.Add(field); Grid.SetColumn(action, 1); grid.Children.Add(action); Grid.SetColumn(text, 2); grid.Children.Add(text); Grid.SetColumn(remove, 3); grid.Children.Add(remove);
+        bool stacked = false;
+        grid.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 560;
+            if (narrow == stacked) return;
+            stacked = narrow;
+            grid.ColumnDefinitions = new ColumnDefinitions(narrow ? "*,*,Auto" : "Auto,Auto,*,Auto");
+            grid.RowDefinitions = new RowDefinitions(narrow ? "Auto,Auto" : "Auto");
+            grid.RowSpacing = narrow ? 8 : 0;
+            field.MinWidth = narrow ? 0 : 145;
+            action.MinWidth = narrow ? 0 : 110;
+            Grid.SetRow(text, narrow ? 1 : 0);
+            Grid.SetColumn(text, narrow ? 0 : 2);
+            Grid.SetColumnSpan(text, narrow ? 2 : 1);
+            Grid.SetRow(remove, narrow ? 1 : 0);
+            Grid.SetColumn(remove, narrow ? 2 : 3);
+        };
         var editor = new RuleEditor(field, action, text, remove, grid); draft.Editors.Add(editor); draft.RulePanel.Children.Add(grid);
         if (suggestion != null) suggestion.Editor = editor;
         field.SelectionChanged += (_, _) => Refresh(draft); action.SelectionChanged += (_, _) => Refresh(draft);

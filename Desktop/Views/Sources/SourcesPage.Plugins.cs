@@ -58,12 +58,13 @@ public partial class SourcesPage
     }
 
     internal Task ActivateAsync(SourcesPluginsFilter filter = SourcesPluginsFilter.Sources) => SourcePluginManagement.ActivateMergedAsync(filter);
-    internal async Task ShowPlugin(string sourceId)
+    internal async Task ShowPlugin(string sourceId, string? owner = null)
     {
         await SourcePluginManagement.ActivateMergedAsync();
         if (_ended) return;
         SelectSource(sourceId);
-        OnPluginClick(this, new RoutedEventArgs());
+        if (Selected is { } row && row.Id == sourceId && (owner is null || row.Plugin?.PluginId == owner))
+            OnPluginClick(this, new RoutedEventArgs());
     }
 
     private void RenderSourcePluginBlock(bool select = true)

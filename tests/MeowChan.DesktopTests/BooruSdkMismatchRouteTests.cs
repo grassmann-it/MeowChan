@@ -197,7 +197,7 @@ public sealed class BooruSdkMismatchRouteTests : IDisposable
         string name = Texts.T("plugins.repair.review");
         Assert.NotEqual("plugins.repair.review", name);
         // The Booru route sentence and the Plugins hint quote exactly that name.
-        Assert.Contains(name, Texts.T("booru.ui.status.pluginMismatch", name));
+        Assert.Contains(name, Texts.T("booru.ui.status.pluginMismatch", name, "Danbooru"));
         Assert.Contains(name, PluginContentPresentation.SdkMismatchHint());
         foreach (string key in new[] { "booru.ui.repair.releasesPin", "booru.ui.repair.confirmed", "booru.ui.repair.blocked",
             "plugins.reselection.releasesPin", "plugins.state.sdkMismatch", "plugins.state.confirmedNextStart", "plugins.step.next.sdkMismatch" })

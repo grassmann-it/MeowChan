@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using MeowChan.Booru;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
@@ -44,7 +47,7 @@ internal static class BooruInput
         if (mode == BooruInputMode.Post || text?.Contains("://", System.StringComparison.Ordinal) == true)
         {
             if (string.IsNullOrWhiteSpace(text)) return new BooruParsedInput(BooruInputKind.Empty);
-            return sourceId == DanbooruPostReference.ProviderId ? ParsePost(text) : ParseScopedPost(text);
+            return sourceId == DanbooruPostReference.ProviderId ? ParsePost(text) : ParseScopedPost(text, sourceId);
         }
         DanbooruTagQueryError error = BooruEndpointPolicy.ParseQuery(sourceId, profile, text ?? string.Empty, out string query);
         if (error == DanbooruTagQueryError.None) return new BooruParsedInput(BooruInputKind.Tags, query);
@@ -53,9 +56,19 @@ internal static class BooruInput
             : new BooruParsedInput(BooruInputKind.Invalid, Issue: issue);
     }
 
-    private static BooruParsedInput ParseScopedPost(string text)
+    private static BooruParsedInput ParseScopedPost(string text, string sourceId)
     {
         string id = text.Trim();
+        const string prefix = "/posts/";
+        if (BooruPostLinks.Host(sourceId) is { } host && Uri.TryCreate(id, UriKind.Absolute, out Uri? uri)
+            && uri.Scheme == Uri.UriSchemeHttps && uri.Host == host && uri.IsDefaultPort
+            && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
+            && uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            id = uri.AbsolutePath[prefix.Length..];
+            if (id.EndsWith('/')) id = id[..^1];
+            if (id.EndsWith(".json", StringComparison.Ordinal)) id = id[..^5];
+        }
         if (id.StartsWith('#')) id = id[1..];
         if (DanbooruPostReference.IsValidPostId(id))
             return new BooruParsedInput(BooruInputKind.Post, PostId: id);
@@ -72,12 +85,20 @@ internal static class BooruInput
         return new BooruParsedInput(BooruInputKind.Invalid, Issue: issue);
     }
 
-    internal static DanbooruTagQuery? ReadTagDraft(string? text, out BooruInputIssue issue)
+    internal static IReadOnlyList<DanbooruTagTerm>? ReadTagDraft(string? text, out BooruInputIssue issue,
+        string sourceId = DanbooruPostReference.ProviderId, BooruSourceProfile? profile = null)
     {
+        if (sourceId != DanbooruPostReference.ProviderId)
+        {
+            DanbooruTagQueryError result = BooruEndpointPolicy.ParseQuery(sourceId, profile, text, out string canonical);
+            issue = TagIssue(result);
+            return result == DanbooruTagQueryError.None ? canonical.Split(' ').Select(term => new DanbooruTagTerm(term,
+                term.Contains(':') ? DanbooruTagTermKind.Rating : DanbooruTagTermKind.Tag, term.StartsWith('-'))).ToArray() : null;
+        }
         if (DanbooruTagQuery.TryParse(text ?? string.Empty, out DanbooruTagQuery? query, out DanbooruTagQueryError error))
         {
             issue = BooruInputIssue.None;
-            return query;
+            return query!.Terms;
         }
         issue = TagIssue(error);
         return null;

@@ -53,15 +53,15 @@ internal sealed partial class BooruWorkbenchView
     private int? _refusedTabLimit;
 
     internal const string AlternateSubmitName = "BooruSubmitNewTab";
-    private readonly Button _alternateSubmit = new() { Name = AlternateSubmitName, Focusable = false, IsTabStop = false, Classes = { "subtle" } };
-    private readonly Button _downloadAll = new() { Name = DownloadAllName, Focusable = false, IsTabStop = false, Classes = { "subtle" } };
+    private readonly Button _alternateSubmit = new() { Name = AlternateSubmitName, Classes = { "subtle" } };
+    private readonly Button _downloadAll = new() { Name = DownloadAllName, Classes = { "subtle" } };
     private readonly Border _bulkHost = new() { Name = BulkStatusName, Classes = { "workspace-status" }, IsVisible = false };
     private readonly TextBlock _bulkText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _portabilityNotice = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Border _portabilityHost = new() { Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
     private readonly StackPanel _searchNotices = new() { Spacing = WorkspaceTokens.Space(8), IsVisible = false };
     private readonly Dictionary<int, (IBooruSearchPort Source, BooruQueryPortability Query)> _portableQueries = new();
-    private readonly Button _newTabButton = new() { Name = NewSearchTabName, Focusable = false, IsTabStop = false, Classes = { "booru-add-tab-button" } };
+    private readonly Button _newTabButton = new() { Name = NewSearchTabName, Classes = { "booru-add-tab-button" } };
     private readonly TabItem _addTab = new() { Focusable = false, IsTabStop = false, Classes = { "booru-add-tab" } };
     private readonly Dictionary<int, SearchTabControl> _searchItems = new();
     private readonly MiddleClickTracker _tabMiddleClick = new();
@@ -79,6 +79,11 @@ internal sealed partial class BooruWorkbenchView
     internal Func<int>? SearchTabsLimit { get; set; }
 
     internal BooruSearchTabs SearchTabs => _searchTabs ?? throw new InvalidOperationException("The search tabs are built with the body.");
+
+    internal void SetSearchTabsRestoring(bool restoring)
+    {
+        _tabs.IsEnabled = _openWatchers.IsEnabled = !restoring;
+    }
 
     internal void RestoreSearchTabs(BooruSearchTabState state, int tabLimit, int resultLimit)
     {
@@ -349,19 +354,25 @@ internal sealed partial class BooruWorkbenchView
 
     private TabItem ActiveSearchItem => SearchTabs.ActiveId is { } id ? _searchItems[id].Item : _addTab;
 
-    internal void ShowWatchers()
+    private IBooruSearchPort? _watchersSource;
+    private BooruWatcherListModel DisplayedWatchers => _watchersSource is { } source ? _model.WatchersFor(source) : _model.Watchers;
+
+    internal void ShowWatchers(IBooruSearchPort? source = null)
     {
         if (_closed || _searchTabs is null) return;
+        _watchersSource = source;
         _watchersOpen = true;
         SyncSearchTabs();
         _tabs.SelectedItem = _watchersTab;
         _watchersTab.Focus();
+        OnModelChanged();
     }
 
     internal void CloseWatchers()
     {
         if (_closed || !_watchersOpen) return;
         bool wasActive = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+        _watchersSource = null;
         _watchersOpen = false;
         SyncSearchTabs();
         if (wasActive) QueueSearchInputFocus(SearchTabs.ActiveId);
@@ -408,7 +419,7 @@ internal sealed partial class BooruWorkbenchView
             TabResults? restored = tabs.ActiveId is { } active ? _tabResults.GetValueOrDefault(active) : null;
             _cursorPostId = restored?.Cursor;
             _selectedResults = restored?.Selected ?? new HashSet<string>(StringComparer.Ordinal);
-            _resultsKey = null;
+            _resultsLayout = null;
         }
         _syncingTabs = true;
         try
@@ -527,7 +538,7 @@ internal sealed partial class BooruWorkbenchView
                 BooruSearchTabs.Title(snapshot, Texts.T("booru.tabs.blank"), postId => Texts.T("booru.tabs.post", postId)), snapshot);
         }
         if (_watcherHeader is { } header)
-            RenderTabHeader(_watchersTab, header, Texts.Count("booru.ui.tab.watchers", _model.Watchers.Count));
+            RenderTabHeader(_watchersTab, header, Texts.Count("booru.ui.tab.watchers", DisplayedWatchers.Count));
         int activeWatchers = watchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
         string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);

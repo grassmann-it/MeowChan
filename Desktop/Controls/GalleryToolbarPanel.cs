@@ -12,6 +12,10 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class GalleryToolbarPanel : GeometricCenterPanel
 {
     private const double RegionGap = 8;
+    private bool _wrap;
+    private bool _wrapEdges;
+
+    internal bool WrapWhenNarrow { get; init; }
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -40,7 +44,28 @@ internal sealed class GalleryToolbarPanel : GeometricCenterPanel
                 if (current is Layoutable element) element.InvalidateMeasure();
             changed = true;
         }
-        return changed ? base.MeasureOverride(availableSize) : size;
+        if (changed) size = base.MeasureOverride(availableSize);
+        double edges = Children[0].DesiredSize.Width + Children[2].DesiredSize.Width;
+        _wrap = WrapWhenNarrow && edges + Children[1].DesiredSize.Width + 2 * RegionGap > availableSize.Width;
+        _wrapEdges = _wrap && edges + RegionGap > availableSize.Width;
+        if (!_wrap) return size;
+        double height = _wrapEdges
+            ? Children[0].DesiredSize.Height + Children[2].DesiredSize.Height + 2 * RegionGap
+            : Math.Max(Children[0].DesiredSize.Height, Children[2].DesiredSize.Height) + RegionGap;
+        return new Size(size.Width, height + Children[1].DesiredSize.Height);
+    }
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_wrap) return base.ArrangeOverride(finalSize);
+        Control left = Children[0], center = Children[1], right = Children[2];
+        double rightY = _wrapEdges ? left.DesiredSize.Height + RegionGap : 0;
+        double centerY = Math.Max(left.DesiredSize.Height, rightY + right.DesiredSize.Height) + RegionGap;
+        double centerWidth = Math.Min(center.DesiredSize.Width, finalSize.Width);
+        double rightWidth = Math.Min(right.DesiredSize.Width, finalSize.Width);
+        left.Arrange(new Rect(0, 0, Math.Min(left.DesiredSize.Width, finalSize.Width), left.DesiredSize.Height));
+        right.Arrange(new Rect(finalSize.Width - rightWidth, rightY, rightWidth, right.DesiredSize.Height));
+        center.Arrange(new Rect((finalSize.Width - centerWidth) / 2, centerY, centerWidth, center.DesiredSize.Height));
+        return finalSize;
     }
 }
 

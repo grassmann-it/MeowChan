@@ -24,6 +24,8 @@ public partial class MainWindow
         if (!await EnsureBooruContentChoiceAsync(this) || !_session.ActiveBooruServices.Contains(source)
             || !EnsureBooruPage() || _booruPage is not { } page) return;
 
+        await page.SearchTabsReady;
+        if (_isClosing || !ReferenceEquals(_booruPage, page)) return;
         (bool opened, int? limit) = OpenMediaBooruSearchDraft(page, query, source);
         if (opened) await page.View.SubmitSearchAsync();
         else if (limit is { } count)

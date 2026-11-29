@@ -6,17 +6,27 @@ using MeowChan.Booru;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>
-/// Builds canonical Danbooru post pages from validated post ids. A URL the provider sent with a
+/// Builds canonical post pages from validated post ids. A URL the provider sent with a
 /// post (<see cref="BooruPostView.PostUrl"/>) cannot choose where the browser goes.
 /// </summary>
 internal static class BooruPostLinks
 {
-    /// <summary>The canonical page of a validated post from the default Danbooru instance.</summary>
+    // Only the built-in public instances have canonical browser routes.
     internal static bool TryCanonical(BooruPostView? post, out string url)
     {
-        url = post?.Identity.CanonicalDanbooruUrl?.AbsoluteUri ?? string.Empty;
+        url = post is { } && Host(post.SourceId, post.Identity.InstanceId) is { } host
+            && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}/posts/{post.PostId}" : string.Empty;
         return url.Length > 0;
     }
+
+    internal static string? Host(string sourceId, string instanceId = BooruPostKey.DefaultInstance) =>
+        instanceId != BooruPostKey.DefaultInstance ? null : sourceId switch
+        {
+            DanbooruPostReference.ProviderId => DanbooruPostReference.MetadataHost,
+            "e621" => "e621.net",
+            "e926" => "e926.net",
+            _ => null
+        };
 
     internal static bool TryCanonical(string? postId, out string url)
     {
@@ -31,10 +41,10 @@ internal static class BooruPostLinks
 internal static class BooruSearchLinks
 {
     internal static bool CanOpen(BooruSearchView search) =>
-        search.ProviderId == DanbooruPostReference.ProviderId && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
+        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
 
     internal static string? ForSearch(BooruSearchView search) => CanOpen(search)
-        ? $"https://{DanbooruPostReference.MetadataHost}/posts?tags={Uri.EscapeDataString(search.ExecutedQuery!)}&page={search.Page.ToString(CultureInfo.InvariantCulture)}"
+        ? $"https://{BooruPostLinks.Host(search.ProviderId, search.InstanceId)}/posts?tags={Uri.EscapeDataString(search.ExecutedQuery!)}&page={search.Page.ToString(CultureInfo.InvariantCulture)}"
         : null;
 }
 

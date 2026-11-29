@@ -74,6 +74,13 @@ internal sealed partial class DesktopSessionHost
     internal bool? GetSourceSiteEnabled(string pluginOwnerId, string sourceId) =>
         Plugins?.BooruSiteEnabled(pluginOwnerId, sourceId) ?? GetChanSiteEnabled(pluginOwnerId, sourceId);
 
+    internal bool IsBooruSourceActive(string pluginId, string sourceId)
+    {
+        lock (_booruSync)
+            return _booruCompositions.TryGetValue(sourceId, out var composition)
+                && composition.IsAvailable && composition.Services.PluginId == pluginId;
+    }
+
     internal bool? GetChanSiteEnabled(string pluginOwnerId, string sourceId) => Plugins?.ChanSiteEnabled(pluginOwnerId, sourceId);
 
     /// <summary>Turns one site of an engine-family chan plugin on or off (the plugin stays the master switch).</summary>

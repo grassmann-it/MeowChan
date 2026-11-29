@@ -85,6 +85,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <WrapPanel Classes="workspace-toolbar">
+                        <Button x:Name="SourceBooruWatchersButton" AutomationProperties.AutomationId="SourceBooruWatchersButton" Click="OnBooruWatchersClick" IsVisible="False" />
                         <Button x:Name="SourceOpenWatchButton" Tag="diagnostics.openWatch" Classes="localized" Click="OnOpenWatchClick" />
                         <Button x:Name="SourceAllWatchesButton" Classes="subtle" Click="OnAllWatchesClick" IsVisible="False" />
                     </WrapPanel>

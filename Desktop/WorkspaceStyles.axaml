@@ -1690,7 +1690,7 @@
     <Style Selector="StackPanel.workspace-actions"><Setter Property="HorizontalAlignment" Value="Right" /></Style>
     <Style Selector="TabControl.booru-tabs">
         <Setter Property="ItemsPanel">
-            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" /></ItemsPanelTemplate>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}" KeyboardNavigation.TabNavigation="Continue" /></ItemsPanelTemplate>
         </Setter>
         <Setter Property="Template">
             <ControlTemplate>

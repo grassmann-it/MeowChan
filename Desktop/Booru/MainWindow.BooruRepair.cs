@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -23,7 +24,7 @@ public partial class MainWindow
     private BooruBuildRepairProbe? _booruRepairProbe;
     private PluginSdkMismatchLedger? _booruRepairLedger;
     private long _booruRepairRevision;
-    private bool _booruRepairMismatchSeen;
+    private (string Source, string Instance, bool Mismatch)? _booruRepairObservation;
 
     private async Task ReviewStartupBooruBuildAsync()
     {
@@ -40,17 +41,16 @@ public partial class MainWindow
     /// <summary>Smokes replace the session's probe with one over a fixture store; nothing else does.</summary>
     internal BooruBuildRepairProbe? BooruRepairProbeForTests { get; set; }
 
-    private BooruBuildRepairProbe? BooruRepairProbe
+    private BooruBuildRepairProbe? BooruRepairProbe(BooruPage page)
     {
-        get
-        {
-            if (BooruRepairProbeForTests is { } fixture) return fixture;
-            if (_session.Plugins is not { } plugins || plugins.Booru?.PluginId is not { } pluginId) return null;
-            if (_booruRepairProbe is { } current && current.PluginId == pluginId && ReferenceEquals(current.Ledger, plugins.SdkMismatches))
-                return current;
-            return _booruRepairProbe = new BooruBuildRepairProbe(pluginId, plugins.ProfileStore,
-                () => plugins.RunningExecutionRevision(pluginId), plugins.SdkMismatches);
-        }
+        if (BooruRepairProbeForTests is { } fixture) return fixture;
+        BooruSearchView view = page.Model.Search.View;
+        if (_session.Plugins is not { } plugins || page.Model.Sources.FirstOrDefault(source => source.Search.ProviderId == view.ProviderId
+            && source.Search.InstanceId == view.InstanceId)?.PluginId is not { } pluginId) return null;
+        if (_booruRepairProbe is { } current && current.PluginId == pluginId && ReferenceEquals(current.Ledger, plugins.SdkMismatches))
+            return current;
+        return _booruRepairProbe = new BooruBuildRepairProbe(pluginId, plugins.ProfileStore,
+            () => plugins.RunningExecutionRevision(pluginId), plugins.SdkMismatches);
     }
 
     /// <summary>Wires the route of one page composition; called once per page from <see cref="EnsureBooruPage"/>.</summary>
@@ -60,10 +60,10 @@ public partial class MainWindow
         page.View.OpenPluginDetails = () => OpenBooruPluginDetailsAsync(page, services);
         page.View.ReviewUnavailableReason = () => _pluginsPage is { } plugins && _sourcesPage is not null
             ? plugins.BundledReviewBlockReasonKey() : "booru.ui.repair.notReady";
-        _booruRepairMismatchSeen = false;
+        _booruRepairObservation = null;
         page.Model.Search.Changed += OnBooruSearchChangedForRepair;
         ObservePluginsBusyForBooruRepair();
-        if (BooruRepairProbe?.Ledger is { } ledger && !ReferenceEquals(ledger, _booruRepairLedger))
+        if (BooruRepairProbe(page)?.Ledger is { } ledger && !ReferenceEquals(ledger, _booruRepairLedger))
         {
             if (_booruRepairLedger is { } previous) previous.Changed -= OnBooruRepairLedgerChanged;
             _booruRepairLedger = ledger;
@@ -82,10 +82,11 @@ public partial class MainWindow
     private void OnBooruSearchChangedForRepair() => Dispatcher.UIThread.Post(() =>
     {
         if (_isClosing || _booruPage is not { } page) return;
-        bool seen = BooruText.CanReviewCurrentBuild(page.Model.Search.View);
-        if (seen == _booruRepairMismatchSeen) return;
-        _booruRepairMismatchSeen = seen;
-        if (seen) RequestBooruRepairRefresh();
+        BooruSearchView view = page.Model.Search.View;
+        var observation = (view.ProviderId, view.InstanceId, BooruText.CanReviewCurrentBuild(view));
+        if (observation == _booruRepairObservation) return;
+        _booruRepairObservation = observation;
+        RequestBooruRepairRefresh();
     });
 
     // The Plugins page is built lazily; (re)subscribe whenever the route is shown. Idempotent.
@@ -117,7 +118,7 @@ public partial class MainWindow
         long revision = ++_booruRepairRevision;
         bool known = BooruText.CanReviewCurrentBuild(page.Model.Search.View);
         BooruBuildRepair state;
-        if (BooruRepairProbe is not { } probe) state = known ? new BooruBuildRepair(true, BooruRepairStage.Unknown) : BooruBuildRepair.None;
+        if (BooruRepairProbe(page) is not { } probe) state = known ? new BooruBuildRepair(true, BooruRepairStage.Unknown) : BooruBuildRepair.None;
         else
         {
             try { state = await probe.ReadAsync(known, CancellationToken.None); }
@@ -171,7 +172,10 @@ public partial class MainWindow
     {
         if (_isClosing || !ReferenceEquals(_booruPage, page) || !ReferenceEquals(_session.BooruServices, services)) return;
         if (_sourcesPage is not { } sources) { page.View.ShowRepairNotice("booru.ui.repair.notReady"); return; }
+        BooruSearchView view = page.Model.Search.View;
+        string? owner = page.Model.Sources.FirstOrDefault(source => source.Search.ProviderId == view.ProviderId
+            && source.Search.InstanceId == view.InstanceId)?.PluginId;
         if (!NavigateWorkspace(WorkspacePage.Sources)) { page.View.ShowRepairNotice("booru.ui.repair.busy"); return; }
-        await sources.ShowPlugin(DanbooruPostReference.ProviderId);
+        await sources.ShowPlugin(view.ProviderId, owner);
     }
 }

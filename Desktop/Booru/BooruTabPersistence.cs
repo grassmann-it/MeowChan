@@ -19,7 +19,7 @@ internal sealed class BooruTabPersistence : IDisposable
     private BooruSearchTabState _observedSnapshot;
     private BooruSearchTabState _lastSnapshot;
     private Task<bool> _lastSave = Task.FromResult(true);
-    private bool _inspected;
+    private bool _restoring;
     private bool _loadFailed;
     private bool _disposed;
 
@@ -28,9 +28,6 @@ internal sealed class BooruTabPersistence : IDisposable
         _view = view;
         _store = store;
         _config = config;
-        if (config.RestoreBooruSearchTabs && InspectExisting(migrateLegacy: true) is { } snapshot)
-            view.RestoreSearchTabs(snapshot, config.BooruSavedTabs, config.BooruSavedResultsPerTab);
-
         _observed = view.Model.Search.View;
         _lastSnapshot = _observedSnapshot = Capture(Config.BooruSavedTabsMaximum);
         _debounce = new QueryDebounce(Save, post: callback => view.Dispatcher.Post(callback));
@@ -41,16 +38,33 @@ internal sealed class BooruTabPersistence : IDisposable
     private BooruSearchTabState Capture(int tabLimit) =>
         _view.SearchTabs.CaptureTargets(tabLimit, _config.BooruSavedResultsPerTab);
 
-    private BooruSearchTabState? InspectExisting(bool migrateLegacy)
+    internal async Task RestoreAsync()
     {
-        _inspected = true;
-        try { return _store.Read(migrateLegacy); }
+        if (!_config.RestoreBooruSearchTabs) return;
+        _restoring = true;
+        _view.SetSearchTabsRestoring(true);
+        BooruSearchTabState? snapshot = null;
+        bool failed = false;
+        try { snapshot = await _store.RestoreAsync().ConfigureAwait(false); }
         catch (Exception error) when (BooruSearchTabStore.IsStoreError(error))
         {
-            _loadFailed = true;
+            failed = true;
             Log.Warning("Could not restore local Booru search tabs");
-            return null;
         }
+
+        await _view.Dispatcher.InvokeAsync(() =>
+        {
+            if (_disposed) return;
+            _loadFailed = failed;
+            if (snapshot is not null && _config.RestoreBooruSearchTabs)
+            {
+                _view.RestoreSearchTabs(snapshot, _config.BooruSavedTabs, _config.BooruSavedResultsPerTab);
+                _observed = _view.Model.Search.View;
+                _lastSnapshot = _observedSnapshot = Capture(Config.BooruSavedTabsMaximum);
+            }
+            _restoring = false;
+            _view.SetSearchTabsRestoring(false);
+        });
     }
 
     private void OnSearchChanged()
@@ -64,7 +78,7 @@ internal sealed class BooruTabPersistence : IDisposable
 
     private void Save()
     {
-        if (_loadFailed || !_config.RestoreBooruSearchTabs) return;
+        if (_loadFailed || _restoring || !_config.RestoreBooruSearchTabs) return;
         BooruSearchTabState current = Capture(Config.BooruSavedTabsMaximum);
         // Switching tabs can update the active index without discarding previously saved drafts.
         int tabLimit = current.HasSameTabs(_observedSnapshot)
@@ -74,11 +88,8 @@ internal sealed class BooruTabPersistence : IDisposable
         BooruSearchTabState snapshot = current.Tabs.Length <= tabLimit ? current : Capture(tabLimit);
         if (snapshot.HasSameContent(_lastSnapshot) && (!_lastSave.IsCompleted || _lastSave.IsCompletedSuccessfully && _lastSave.Result))
             return;
-        // On opt-in, inspect the previous file while keeping the current workbench session.
-        if (!_inspected) _ = InspectExisting(migrateLegacy: false);
-        if (_loadFailed) return;
         _lastSnapshot = snapshot;
-        _lastSave = _store.Save(snapshot);
+        _lastSave = _store.Save(snapshot, inspectExisting: true);
     }
 
     public void Dispose()

@@ -28,6 +28,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private const double TagRoom = 96;
     private const double FactsHeight = 112;
     private const int PreviewEdge = 512;
+    private CancellationTokenSource? _previewDecode;
+    internal Task PreviewReady { get; private set; } = Task.CompletedTask;
 
     private readonly TextBlock _title = new()
     {
@@ -181,10 +183,11 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             _previewBytes = row.PreviewBytes;
             _previewMaximumPixels = maximumPixels;
             _previewAnimated = false;
-            Bitmap? preview = row.Preview == BooruPreviewState.Ready && _previewBytes is { Length: > 0 } bytes
-                ? DecodePreview(bytes, maximumPixels, out _previewAnimated) : null;
-            ReplacePicture(preview, preview is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview,
-                _previewAnimated ? _previewBytes : null, maximumPixels);
+            BooruPreviewWork.Cancel(ref _previewDecode);
+            PreviewReady = Task.CompletedTask;
+            ReplacePicture(null, BooruGalleryPicture.None);
+            if (row.Preview == BooruPreviewState.Ready && _previewBytes is { Length: > 0 } bytes)
+                DecodePreviewAsync(target, row.Post, bytes, maximumPixels);
         }
 
         BooruPostView post = row.Post;
@@ -309,6 +312,15 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         Func<bool> current, Action changed)
     {
         if (_disposed || _target != target || !this.IsAttachedToVisualTree() || !IsEffectivelyVisible) return;
+        if (!PreviewReady.IsCompleted && _previewBytes is { } preview && GifFrameDecoder.HasGifHeader(preview))
+        {
+            SampleLoad = OpenActions.StartObserved(async () =>
+            {
+                await PreviewReady;
+                if (!_disposed && _target == target && current()) RequestSample(port, target, limits, current, changed);
+            }, "booru.sidebar.sample-after-preview");
+            return;
+        }
         SampleLoad = _sample.Start(port, target.Post, limits, BooruGallerySampleLoader.DefaultDelay,
             static (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels),
             (image, bytes) =>
@@ -324,6 +336,25 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
                 ReplacePicture(image, BooruGalleryPicture.Sample, gif ? bytes : null, _sample.Limits.MaximumPixels);
                 return true;
             }, changed, SampleDelayAsync) ?? SampleLoad;
+    }
+
+    private void DecodePreviewAsync(BooruResultTarget target, BooruPostView post, byte[] bytes, int maximumPixels)
+    {
+        _previewDecode = new CancellationTokenSource();
+        PreviewReady = OpenActions.StartObserved(() => BooruPreviewWork.RunAsync(Dispatcher,
+            () =>
+            {
+                Bitmap? bitmap = DecodePreview(bytes, maximumPixels, out bool animated);
+                return (Bitmap: bitmap, Animated: animated);
+            }, decoded =>
+            {
+                if (_disposed || _target != target || !ReferenceEquals(_previewBytes, bytes)
+                    || _picture == BooruGalleryPicture.Sample || AllowsMedia?.Invoke(post) == false) return false;
+                _previewAnimated = decoded.Animated;
+                ReplacePicture(decoded.Bitmap, decoded.Bitmap is null ? BooruGalleryPicture.None : BooruGalleryPicture.Preview,
+                    _previewAnimated ? bytes : null, maximumPixels);
+                return true;
+            }, decoded => decoded.Bitmap?.Dispose(), _previewDecode.Token), "booru.sidebar.preview");
     }
 
     private static Bitmap? DecodePreview(byte[] bytes, int maximumPixels, out bool animated)
@@ -410,6 +441,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     internal void Release()
     {
         if (_target is null) return;
+        BooruPreviewWork.Cancel(ref _previewDecode);
+        PreviewReady = Task.CompletedTask;
         _sample.Reset(offered: false);
         SampleLoad = Task.CompletedTask;
         _facts.Content = null;

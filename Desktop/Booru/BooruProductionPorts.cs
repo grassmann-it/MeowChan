@@ -1,3 +1,4 @@
+using MeowChan.PluginSdk;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -26,16 +27,18 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     private readonly BooruOriginalQueue _originals;
     private readonly BooruCatalogStore _catalog;
     private readonly string _sourceId;
+    private readonly BooruSourceProfile? _profile;
     private readonly string _instanceId;
     private readonly BooruPortAvailabilityGate _availability;
     private int _disposed;
 
     internal BooruOriginalQueuePort(BooruOriginalQueue originals, BooruCatalogStore catalog, string sourceId,
-        BooruPortAvailabilityGate? availability = null, string instanceId = BooruPostKey.DefaultInstance)
+        BooruPortAvailabilityGate? availability = null, string instanceId = BooruPostKey.DefaultInstance, BooruSourceProfile? profile = null)
     {
         _originals = originals ?? throw new ArgumentNullException(nameof(originals));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _sourceId = sourceId;
+        _profile = profile;
         _instanceId = instanceId;
         _availability = availability ?? new BooruPortAvailabilityGate();
         _originals.OutcomeChanged += OnOutcomeChanged;
@@ -72,7 +75,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             // The admission writes the catalog synchronously before its first await: never on the UI thread.
             admission = await Task.Run(async () =>
             {
-                if (!operation.TryStart(() => _originals.AdmitAsync(claim, kind, query: Provenance(kind, query),
+                if (!operation.TryStart(() => _originals.AdmitAsync(claim, kind, query: Provenance(kind, query, _sourceId, _profile),
                     cancellationToken: operation.Token), out Task<BooruOriginalAdmission> pending)) return null;
                 return await pending.ConfigureAwait(false);
             }, operation.Token).ConfigureAwait(false);
@@ -161,11 +164,16 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     /// The query a search finding keeps: only the canonical provider query the catalog itself accepts. Anything else (a
     /// one-shot, an empty or not canonical text) is dropped rather than failing the load or storing odd text.
     /// </summary>
-    internal static string? Provenance(BooruFindingKind kind, string? query) =>
-        kind == BooruFindingKind.Search && !string.IsNullOrEmpty(query) && query.Length <= 1024
-            && DanbooruTagQuery.TryParse(query, out DanbooruTagQuery? parsed, out _) && parsed is { IsMd5Lookup: false }
-            && string.Equals(parsed.ProviderQuery, query, StringComparison.Ordinal)
-            ? query : null;
+    internal static string? Provenance(BooruFindingKind kind, string? query,
+        string sourceId = DanbooruPostReference.ProviderId, BooruSourceProfile? profile = null)
+    {
+        if (kind != BooruFindingKind.Search || query is not { Length: > 0 and <= 1024 }) return null;
+        if (sourceId == DanbooruPostReference.ProviderId)
+            return DanbooruTagQuery.TryParse(query, out DanbooruTagQuery? parsed, out _)
+                && parsed is { IsMd5Lookup: false } && parsed.ProviderQuery == query ? query : null;
+        return BooruEndpointPolicy.ParseQuery(sourceId, profile, query, out string canonical) == DanbooruTagQueryError.None
+            && canonical == query ? query : null;
+    }
 
     internal static BooruLoadResult Map(BooruOriginalAdmission admission) => admission.Status switch
     {

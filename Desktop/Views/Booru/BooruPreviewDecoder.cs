@@ -17,18 +17,22 @@ internal sealed class BooruPreviewDecoder
         _decode = decode ?? GalleryImageDecoder.DecodeFit;
 
     internal Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(byte[] bytes,
-        GalleryDecodeRequest request, CancellationToken token) => Task.Run(() =>
+        GalleryDecodeRequest request, CancellationToken token) =>
+        DecodeAsync(bytes, request, BooruGallerySampleLimits.FromSettings(), token);
+
+    internal Task<(Bitmap Bitmap, GalleryImageInfo Info)> DecodeAsync(byte[] bytes,
+        GalleryDecodeRequest request, BooruGallerySampleLimits limits, CancellationToken token) => Task.Run(() =>
     {
         token.ThrowIfCancellationRequested();
-        if (bytes.Length is 0 or > 8388608) throw new InvalidDataException("Invalid Booru preview.");
+        if (bytes.Length == 0 || bytes.Length > limits.Bytes) throw new InvalidDataException("Invalid Booru preview.");
         using MemoryStream stream = new(bytes, writable: false);
-        GalleryImageInfo info = GalleryImageDecoder.Inspect(stream, maximumPixels: 40_000_000) with
+        GalleryImageInfo info = GalleryImageDecoder.Inspect(stream, maximumPixels: limits.MaximumPixels) with
         { Format = "Preview", StillFrame = false };
         token.ThrowIfCancellationRequested();
         // Even detail/actual-size stays a bounded preview, never an original download.
         GalleryDecodeRequest.Fit fit = request is GalleryDecodeRequest.Fit requested
-            ? new(Math.Min(2048, requested.PhysicalWidth), Math.Min(2048, requested.PhysicalHeight))
-            : new(2048, 2048);
+            ? new(Math.Min(limits.MaximumWidth, requested.PhysicalWidth), Math.Min(limits.MaximumWidth, requested.PhysicalHeight))
+            : new(limits.MaximumWidth, limits.MaximumWidth);
         PixelSize target = GalleryFitTarget.Calculate(info, fit);
         stream.Position = 0;
         Bitmap bitmap = _decode(stream, target);

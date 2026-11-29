@@ -88,7 +88,7 @@ public partial class SourcesPage
         catch (Exception exception)
         {
             Log.Warning(exception, "Could not open the frozen source address.");
-            if (!_ended) this.FindControl<TextBlock>("SourcesActionError")!.Text = Texts.T("sources.openFailed");
+            if (!_ended) SetActionError(Texts.T("sources.openFailed"));
         }
     }
 
@@ -122,7 +122,7 @@ public partial class SourcesPage
         builder.Command("watch.show-in-downloads", () =>
         {
             if (_ended || _openWatch?.Invoke(frozen.Target) != false) return;
-            this.FindControl<TextBlock>("SourcesActionError")!.Text = Texts.T("diagnostics.removed");
+            SetActionError(Texts.T("diagnostics.removed"));
         }, CanExecute(), CanExecute() ? null : reason, availableWhen: CanExecute,
             reasonWhen: () => CanExecute() ? null : reason);
         builder.Populate(menu);

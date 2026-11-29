@@ -19,6 +19,8 @@ internal sealed partial class BooruSearchModel
         lock (_gate) _activeSearchTabId = id;
     }
 
+    internal BooruSourceProfile? ProfileFor(BooruSearchView view) => BindingFor(view)?.Source?.BooruProfile;
+
     private bool IsBound(BooruSearchView view) => BindingFor(view) is not null;
 
     private Binding? BindingFor(BooruSearchView view) => BindingFor(view.ProviderId, view.InstanceId);

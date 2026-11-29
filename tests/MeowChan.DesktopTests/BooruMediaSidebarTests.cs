@@ -150,6 +150,7 @@ public sealed class BooruMediaSidebarTests
         Assert.True(ById<CheckBox>(Hit(view, "101"), "BooruSelect:101").IsChecked);
         Assert.False(ById<CheckBox>(Hit(view, "102"), "BooruSelect:102").IsChecked);
         Image preview = ById<Image>(sidebar, "BooruMediaPreview");
+        BooruComponentDispatcher.Wait(Sidebar(view).PreviewReady);
         Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(preview.Source);
         double wide = ById<Control>(Hit(view, "102"), "BooruPreviewFrame:102").Bounds.Width;
 
@@ -182,6 +183,7 @@ public sealed class BooruMediaSidebarTests
         Settle(window);
 
         Image image = ById<Image>(Sidebar(view), "BooruMediaPreview");
+        BooruComponentDispatcher.Wait(Sidebar(view).PreviewReady);
         if (expectedWidth == 0)
             Assert.Null(image.Source);
         else
@@ -213,7 +215,8 @@ public sealed class BooruMediaSidebarTests
         }
         Assert.True(Hit(view, "106").IsFocused);
         Image image = ById<Image>(Sidebar(view), "BooruMediaPreview");
-        var preview = image.Source;
+        BooruComponentDispatcher.Wait(Sidebar(view).PreviewReady);
+        var preview = Assert.IsAssignableFrom<Bitmap>(image.Source);
         Button stage = ById<Button>(Sidebar(view), "BooruMediaOpenGallery");
         double height = stage.Bounds.Height;
         time.Advance(199);
@@ -326,6 +329,7 @@ public sealed class BooruMediaSidebarTests
                 time.Advance(200);
                 Assert.Equal("101", Assert.Single(harness.Previews.SampleRequests));
                 Image image = ById<Image>(sidebar, "BooruMediaPreview");
+                BooruComponentDispatcher.Wait(sidebar.PreviewReady);
                 Bitmap preview = Assert.IsAssignableFrom<Bitmap>(image.Source);
                 Focus(Hit(view, "101"));
                 time.Advance(200);

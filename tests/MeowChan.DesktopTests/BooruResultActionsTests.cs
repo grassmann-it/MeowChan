@@ -32,8 +32,8 @@ public sealed class BooruResultActionsTests
         Assert.True(fixture.View.TryShowQueryInNewTab("cat"));
         fixture.Settle();
         Button plus = ByAutomationId<Button>(fixture.View, BooruWorkbenchView.NewSearchTabName);
-        Assert.False(plus.Focusable);
-        Assert.False(plus.IsTabStop);
+        Assert.True(plus.Focusable);
+        Assert.True(plus.IsTabStop);
         Click(plus);
         fixture.Settle();
         Assert.True(ByAutomationId<TextBox>(fixture.View, BooruWorkbenchView.InputName).IsFocused);
@@ -93,7 +93,7 @@ public sealed class BooruResultActionsTests
             string? accessibleName = AutomationProperties.GetName(tile);
             Assert.False(string.IsNullOrWhiteSpace(accessibleName));
             Assert.Contains(Texts.T("booru.ui.post.title", postId), accessibleName);
-            Assert.Contains(Texts.T("booru.ui.post.rating", BooruText.Rating(row.Post.Rating)), accessibleName);
+            Assert.Contains(BooruText.ProviderRating(row.Post), accessibleName);
             Assert.Single(tile.GetSelfAndVisualDescendants().OfType<Border>(), IsHit);
             Assert.Single(tile.GetSelfAndLogicalDescendants().OfType<Border>(), IsHit);
             Border frame = Assert.Single(tile.GetVisualDescendants().OfType<Border>(),

@@ -297,6 +297,8 @@ public partial class MainWindow
                     if (NavigateWorkspace(WorkspacePage.Rules)) _rulesPage!.EditScope(Rules.MediaRuleScope.ForSource(source));
                 }, sourceId => ShowStatus(StatusSegment.Diagnostics, sourceId), GoToDownloads, () => NavigateWorkspace(WorkspacePage.Downloads))
                 {
+                    OpenBooruWatchers = source => OpenActions.Start(() => ShowBooruSourceWatchersAsync(source), "booru.source.watchers"),
+                    CanOpenBooruWatchers = () => CanOpenBooru,
                     GetWatchPreviewRows = () => _session.Config.SourcesWatchPreviewRows,
                     // The media folders live in Settings › Storage and limits since 14.11.2026; a hint under the source list leads there.
                     OpenMediaFolders = () => ShowSettingsAt(SettingsFieldId.MediaFolders)

@@ -109,6 +109,9 @@ public sealed class BooruListLayoutTests
         foreach (int width in new[] { 800, 1152, 1840 })
         {
             fixture.ResizeViewport(width);
+            BooruComponentDispatcher.WaitUntil(() => new[] { "101", "102", "103" }
+                .All(id => fixture.Frame(id).Child is Image { Source: Bitmap }), "all three decoded thumbnails");
+            fixture.Settle();
             Border landscape = fixture.Frame("101");
             Image image = Assert.IsType<Image>(landscape.Child);
             Near(landscape.Bounds.Width, image.Bounds.Width);
@@ -128,6 +131,8 @@ public sealed class BooruListLayoutTests
         Assert.Equal(1.5, fixture.Window.RenderScaling);
         fixture.ResizeViewport(1840);
         AssertBands(fixture, 224, 150, 168, tagsBelow: false);
+        BooruComponentDispatcher.WaitUntil(() => fixture.Frame("101").Child is Image { Source: Bitmap }, "the scaled decoded thumbnail");
+        fixture.Settle();
         Image scaled = Assert.IsType<Image>(fixture.Frame("101").Child);
         Near(224, scaled.Bounds.Width);
         Assert.Equal(336, Assert.IsAssignableFrom<Bitmap>(scaled.Source).PixelSize.Width);

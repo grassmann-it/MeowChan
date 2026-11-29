@@ -90,7 +90,7 @@ public sealed class BooruCatalogLimitTests
         BooruCatalogStore catalog = new(profile.Path, lease);
         lease.Admission.CompleteStartup();
         catalog.UpsertPost(new BooruPostClaim("danbooru", "5", BooruPostClaimPresence.Tags), DateTimeOffset.UtcNow);
-        DanbooruWatcherScheduler scheduler = new(catalog, new NoSearch(), new NoAdmission());
+        await using DanbooruWatcherScheduler scheduler = new(catalog, new NoSearch(), new NoAdmission());
         scheduler.Load();
         using BooruSchedulerWatcherPort port = new(scheduler, catalog);
         BooruCatalogUsageView usage = Assert.IsType<BooruCatalogUsageView>(await port.GetCatalogUsageAsync(CancellationToken.None));
@@ -168,7 +168,7 @@ public sealed class BooruCatalogLimitTests
                 Texts.SetLanguage(language);
                 string category = Texts.T("settings.storageLimits");
                 string setting = Texts.T("budgets.booruCatalog");
-                string text = Texts.T("booru.ui.watchers.catalogSize", "24 MiB", "32 MiB", 75, 900, category, setting);
+                string text = Texts.T("booru.ui.watchers.catalogSize", "24 MiB", "32 MiB", 75, 900, category, setting, "Danbooru");
                 Assert.Contains(setting, text);
                 Assert.Contains(category, text);
                 Assert.Contains("75", text);

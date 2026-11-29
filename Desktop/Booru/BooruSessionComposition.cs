@@ -169,7 +169,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             SearchPort = new BooruWatcherSearchPort(Search, binding.Services, binding.GetWorkerAsync, sourceId, clock);
             _watcherHost = CreateWatcherHost();
             _previewHttp = new BooruPreviewHttp(binding.Transport, binding.Source, timeProvider: clock);
-            _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability);
+            _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
             _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, _availability,
                 () => binding.Services.BeginCooldownReset(binding.Source.SourceId));
             Services = new BooruWorkbenchServices(
@@ -179,6 +179,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                     () => _previewHttp, content), clock)
             {
                 Source = binding.Source,
+                PluginId = binding.PluginId,
                 Content = content
             };
             _binding.AvailabilityChanged += OnAvailabilityChanged;

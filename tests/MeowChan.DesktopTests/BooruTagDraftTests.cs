@@ -1,3 +1,5 @@
+using MeowChan.Archive;
+using MeowChan.PluginSdk;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -19,6 +21,34 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class BooruTagDraftTests
 {
+    [Theory]
+    [InlineData("e621")]
+    [InlineData("e926")]
+    public void FamilyDraftsAndBrowserLinksUseTheChosenSource(string source)
+    {
+        var profile = new BooruSourceProfile([], new BooruQueryRules(4, ["s", "safe"]), [], [], 750, 75);
+        const string query = "wolf sky cloud rating:safe";
+        const string edited = "wolf sky cloud rating:safe -solo";
+        var draft = BooruTagDraft.Edit(BooruInputMode.Tags, query, "solo", BooruTagDraftAction.Exclude, source, profile);
+        Assert.Equal(edited, draft.Replacement);
+        Assert.Equal(edited, BooruOriginalQueuePort.Provenance(BooruFindingKind.Search, edited, source, profile));
+        Assert.Equal("wolf sky cloud rating:q", BooruRatingDraft.ToggleFamily(query, 'q'));
+        Assert.Equal("wolf sky cloud", BooruRatingDraft.ToggleFamily(query, 's'));
+
+        string host = source + ".net";
+        string url = $"https://{host}/posts/12345";
+        Assert.Equal("12345", BooruInput.Parse(BooruInputMode.Tags, url, source, profile).PostId);
+        Assert.Equal(BooruInputIssue.PostLink, BooruInput.Parse(BooruInputMode.Tags, url.Replace(host, "e621.net.example", StringComparison.Ordinal), source).Issue);
+        Assert.Equal(BooruInputIssue.PostLink, BooruInput.Parse(BooruInputMode.Tags, url, source == "e621" ? "e926" : "e621").Issue);
+        BooruPost post = BooruUiFixtures.Post("12345").Post with { Id = new(source, "12345"), PostUrl = new("https://example.invalid/posts/12345") };
+        Assert.True(BooruPostLinks.TryCanonical(BooruPostView.From(post), out string canonical));
+        Assert.Equal(url, canonical);
+
+        var search = new BooruSearchView(source, source, BooruInputMode.Tags, edited, BooruInput.Parse(BooruInputMode.Tags, edited, source, profile),
+            BooruSearchStatus.Results, edited, null, 4, true, [], null, null, null);
+        Assert.Equal($"https://{host}/posts?tags=wolf%20sky%20cloud%20rating%3Asafe%20-solo&page=4", BooruSearchLinks.ForSearch(search));
+    }
+
     [Fact]
     public void ExclusionAlsoValidatesTheResultingByteLength()
     {

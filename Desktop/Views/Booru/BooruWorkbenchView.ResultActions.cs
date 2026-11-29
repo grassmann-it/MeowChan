@@ -82,7 +82,7 @@ internal sealed partial class BooruWorkbenchView
             string cancel = Texts.T("booru.ui.cancel");
             string cancelName = $"{cancel}: {postTitle}";
             bool withdrawn = row.Post.IsDeleted || row.Post.IsBanned;
-            string original = BooruText.Original(row.Post.OriginalAccess, withdrawn);
+            string original = BooruText.Original(row.Post.OriginalAccess, withdrawn, row.Post.SourceId);
             string? reason = row.Post.OriginalAccess != BooruOriginalAccess.Available ? original : BooruText.Load(row);
             string loadName = Texts.T("booru.ui.loadFor", PostId);
             string retry = BooruText.RetryOriginal(row);
@@ -111,7 +111,7 @@ internal sealed partial class BooruWorkbenchView
             if (_url == null) yield break;
             yield return new(ResultAction.Open, OpenPostPrefix, Texts.T("booru.media.openPost"),
                 Texts.T("booru.ui.post.openFor", PostId), CommandCatalog.Get("post.open-source").Icon,
-                Texts.T("booru.ui.post.openTip", _url), "booru.result.open");
+                Texts.T("booru.ui.post.openTip", _url, BooruText.ProviderName(target.Post.SourceId)), "booru.result.open");
             yield return new(ResultAction.Copy, CopyLinkPrefix, Texts.T("booru.media.copyPost"),
                 Texts.T("booru.ui.post.copyFor", PostId), CommandCatalog.Get("post.copy-link").Icon,
                 Texts.T("booru.ui.post.copy") + Environment.NewLine + _url, "booru.result.copy-link");

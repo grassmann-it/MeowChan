@@ -121,7 +121,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private bool _examinedExisting;
     private bool _preserveExisting;
 
-    private sealed record QueuedSave(BooruSearchTabState State, ProfileAdmissionToken Admission);
+    private sealed record QueuedSave(BooruSearchTabState State, ProfileAdmissionToken Admission, bool InspectExisting);
 
     internal Task<bool> PendingSave
     {
@@ -132,6 +132,17 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     {
         // A replaced page may have queued its final snapshot before this page was created.
         PendingSave.GetAwaiter().GetResult();
+        return ReadUnderLease(migrateLegacy);
+    }
+
+    internal async Task<BooruSearchTabState?> RestoreAsync()
+    {
+        await PendingSave.ConfigureAwait(false);
+        return await Task.Run(() => ReadUnderLease(migrateLegacy: true)).ConfigureAwait(false);
+    }
+
+    private BooruSearchTabState? ReadUnderLease(bool migrateLegacy)
+    {
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
         return lease.RunStoreWrite(admission, () => ReadExisting(migrateLegacy));
     }
@@ -142,7 +153,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         WriteUnderAdmission(admission, state);
     }
 
-    internal Task<bool> Save(BooruSearchTabState state)
+    internal Task<bool> Save(BooruSearchTabState state, bool inspectExisting = false)
     {
         ProfileAdmissionToken admission;
         try
@@ -163,7 +174,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         lock (_saveGate)
         {
             _queuedSave?.Admission.Dispose();
-            _queuedSave = new QueuedSave(state, admission);
+            _queuedSave = new QueuedSave(state, admission, inspectExisting);
             if (_pendingSave.IsCompleted)
             {
                 TaskCompletionSource<bool> drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -197,7 +208,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
                 {
                     try
                     {
-                        saved = WriteUnderAdmission(request.Admission, request.State, coalesce: true);
+                        saved = WriteUnderAdmission(request.Admission, request.State, coalesce: true, request.InspectExisting);
                     }
                     catch (Exception error) when (IsStoreError(error))
                     {
@@ -223,7 +234,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         get { lock (_saveGate) return _queuedSave is not null; }
     }
 
-    private bool WriteUnderAdmission(ProfileAdmissionToken admission, BooruSearchTabState state, bool coalesce = false)
+    private bool WriteUnderAdmission(ProfileAdmissionToken admission, BooruSearchTabState state, bool coalesce = false, bool inspectExisting = false)
     {
         if (coalesce && HasQueuedSave) return false;
         Validate(state);
@@ -233,6 +244,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         };
         return lease.RunStoreWrite(admission, () =>
         {
+            if (inspectExisting && !_examinedExisting) _ = ReadExisting(migrateLegacy: false);
             // A newer snapshot can arrive during preparation or while waiting for the profile.
             if (coalesce && (HasQueuedSave || _preserveExisting || (!_examinedExisting && HasExistingEntry()))) return false;
             Replace(trimmed);

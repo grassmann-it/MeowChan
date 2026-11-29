@@ -28,6 +28,7 @@ internal sealed class BooruWorkbenchModel : IDisposable
     internal IReadOnlyList<BooruWorkbenchServices> Sources { get; }
     internal BooruSearchModel Search { get; }
     internal BooruWatcherListModel Watchers => WatchersFor(Search.View);
+    internal BooruWatcherListModel WatchersFor(IBooruSearchPort source) => _watchers[(source.ProviderId, source.InstanceId)];
     internal event Action? WatchersChanged;
 
     private void OnWatchersChanged() => WatchersChanged?.Invoke();

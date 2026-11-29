@@ -33,13 +33,6 @@ internal sealed partial class BooruWorkbenchView
         }
     }
 
-    private bool UsedDecodeWidth(int width) => _resultView switch
-    {
-        BooruResultView.List => width == _renderedListDecodeEdge,
-        BooruResultView.Grid => width == 0,
-        _ => false
-    };
-
     private void OnListLayoutUpdated(object? sender, EventArgs e)
     {
         // The host has committed its render scaling by the time the new layout is published.
@@ -60,12 +53,6 @@ internal sealed partial class BooruWorkbenchView
             Padding = new Thickness(listInset.Left, 0, listInset.Right, 0)
         };
         Border frame = CreatePreview(row, 0, _renderedListDecodeEdge);
-        if (frame.Child is Image image)
-        {
-            image.HorizontalAlignment = HorizontalAlignment.Center;
-            image.VerticalAlignment = VerticalAlignment.Center;
-            frame[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
-        }
         Control preview = WithPreviewCorners(frame, post, 0);
         if (preview is Panel corners && corners.Children.Count > 1 && corners.Children[1] is Border kind)
         {
@@ -110,7 +97,7 @@ internal sealed partial class BooruWorkbenchView
         if (withdrawn || post.OriginalAccess != BooruOriginalAccess.Available)
             notices.Children.Add(new TextBlock
             {
-                Text = BooruText.Original(post.OriginalAccess, withdrawn), TextWrapping = TextWrapping.Wrap,
+                Text = BooruText.Original(post.OriginalAccess, withdrawn, post.SourceId), TextWrapping = TextWrapping.Wrap,
                 FontWeight = FontWeight.Medium, Classes = { "workspace-warning" }
             });
 

@@ -69,7 +69,7 @@ internal sealed partial class BooruWorkbenchView
                 Texts.T("booru.ui.tile.local") + " · " + Size(bytes),
             BooruRowLoad.AlreadyLoaded => Texts.T("booru.ui.tile.local"),
             BooruRowLoad.Idle when row.Post.IsDeleted || row.Post.IsBanned || row.Post.OriginalAccess != BooruOriginalAccess.Available =>
-                BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned),
+                BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId),
             _ => BooruText.Load(row) ?? BooruResultActionRow.ShortLabel("idle")
         };
         TextBlock status = new()

@@ -193,7 +193,7 @@ internal sealed class BooruMd5BatchWindow : Window
         _runButton.IsEnabled = _enabled && _contentReady && !running && !_saving && _batch.Completed < _batch.Total;
         _stopButton.IsEnabled = running;
         _status.Text = _statusKey == null ? string.Empty
-            : _retryAt is { } until ? Texts.T(_statusKey, BooruText.Time(until)) : Texts.T(_statusKey);
+            : _retryAt is { } until ? Texts.T(_statusKey, BooruText.Time(until), Texts.T("booru.ui.title")) : Texts.T(_statusKey);
         _progress.Text = Texts.T(Key + "progress", _batch.Completed, _batch.Total, _matches.Count, _batch.MissingHash);
     }
 }

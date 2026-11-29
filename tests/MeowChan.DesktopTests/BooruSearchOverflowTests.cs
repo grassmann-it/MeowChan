@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
@@ -53,7 +54,7 @@ public sealed class BooruSearchOverflowTests
                 Assert.True(toolbar.Contains(bounds), $"{width} DIP: {AutomationProperties.GetAutomationId(button)} {bounds} outside {toolbar}");
                 Assert.True(bounds.Width > 0 && prior.Right <= bounds.Left);
                 Assert.InRange(Math.Abs(bounds.Center.Y - prior.Center.Y), 0, 1);
-                Assert.False(button.Focusable || button.IsTabStop);
+                Assert.True(button.Focusable && button.IsTabStop);
                 if (fullWidths.TryGetValue(button, out double fullWidth)) Assert.Equal(fullWidth, bounds.Width, 0);
                 prior = bounds;
             }
@@ -81,6 +82,68 @@ public sealed class BooruSearchOverflowTests
         }
 
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+    });
+
+    [Fact]
+    public void LatePreviewUpdatesItsExistingCardAndKeepsKeyboardFocus() => WithPage(1100, (window, page, harness) =>
+    {
+        TaskCompletionSource<byte[]?> preview = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Previews.OnPreviewAsync = (_, token) => preview.Task.WaitAsync(token);
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post("101"))));
+        page.Model.Search.SetInput("cat");
+        BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+        Settle(window);
+        Border frame = Find<Border>(page, "BooruPreviewFrame:101");
+        Control card = frame.GetVisualAncestors().OfType<Border>().First(item => item.Name == "BooruResult:101");
+        Assert.IsType<TextBlock>(frame.Child);
+        Assert.True(card.Focus());
+
+        preview.SetResult(BooruUiFixtures.Png(1));
+        BooruComponentDispatcher.WaitUntil(() => frame.Child is Image { Source: Bitmap }, "the decoded preview in the existing frame");
+        Assert.Same(frame, Find<Border>(page, "BooruPreviewFrame:101"));
+        Assert.Same(card, window.FocusManager?.GetFocusedElement());
+    });
+
+    [Fact]
+    public void KeyboardCanOpenWatchersAddATabAndReachTheNarrowSearchOverflow() => WithPage(360, (window, page, _) =>
+    {
+        Button watchers = Find<Button>(page, BooruWorkbenchView.OpenWatchersName);
+        Button addTab = Find<Button>(page, BooruWorkbenchView.NewSearchTabName);
+        TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
+        Button overflow = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        Assert.InRange(input.Bounds.Width, 160, 512);
+
+        TabTo(watchers);
+        Press(PhysicalKey.Enter);
+        Assert.Equal(BooruWorkbenchView.WatchersTabName,
+            Assert.IsType<TabItem>(Find<TabControl>(page, BooruWorkbenchView.TabsName).SelectedItem).Name);
+
+        TabTo(addTab);
+        Press(PhysicalKey.Enter);
+        Assert.Single(page.View.SearchTabs.Ids);
+        Assert.Same(input, window.FocusManager?.GetFocusedElement());
+
+        TabTo(overflow);
+        Press(PhysicalKey.Enter);
+        Assert.True(Assert.IsType<MenuFlyout>(overflow.Flyout).IsOpen);
+        Press(PhysicalKey.Escape);
+        Assert.False(Assert.IsType<MenuFlyout>(overflow.Flyout).IsOpen);
+        Assert.Same(overflow, window.FocusManager?.GetFocusedElement());
+
+        void TabTo(Control target)
+        {
+            Assert.True(target.Focusable && target.IsTabStop);
+            for (int attempts = 0; attempts < 30 && !target.IsFocused; attempts++) Press(PhysicalKey.Tab);
+            Assert.Same(target, window.FocusManager?.GetFocusedElement());
+        }
+
+        void Press(PhysicalKey key)
+        {
+            window.KeyPressQwerty(key, RawInputModifiers.None);
+            window.KeyReleaseQwerty(key, RawInputModifiers.None);
+            Settle(window);
+        }
     });
 
     [Theory]
@@ -315,7 +378,7 @@ public sealed class BooruSearchOverflowTests
         Assert.True(input.Focus());
         Assert.Equal(inline, watch.IsEffectivelyVisible);
         Assert.True(watch.IsEffectivelyEnabled);
-        Assert.False(watch.Focusable || watch.IsTabStop);
+        Assert.True(watch.Focusable && watch.IsTabStop);
 
         PressSearchAction(window, PhysicalKey.F7);
 
@@ -340,7 +403,7 @@ public sealed class BooruSearchOverflowTests
         Settle(window);
         Assert.Equal(inline, bulk.IsEffectivelyVisible);
         Assert.True(bulk.IsEffectivelyEnabled);
-        Assert.False(bulk.Focusable || bulk.IsTabStop);
+        Assert.True(bulk.Focusable && bulk.IsTabStop);
 
         TaskCompletionSource<BooruCallResult<BooruResultPage>> provider = new(TaskCreationOptions.RunContinuationsAsynchronously);
         harness.Search.OnSearch = (_, _, token) => provider.Task.WaitAsync(token);

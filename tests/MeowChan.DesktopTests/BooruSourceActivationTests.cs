@@ -227,7 +227,7 @@ public sealed class BooruSourceActivationTests
         await WaitForSourceAsync(restarted, "e621");
         IReadOnlyList<BooruWorkbenchServices> active = restarted.ActiveBooruServices;
         using BooruPage page = new(Source(restarted, "e621"), active);
-        page.RestoreSearchTabs(restarted.CreateBooruSearchTabStore(), restarted.Config);
+        await page.RestoreSearchTabs(restarted.CreateBooruSearchTabStore(), restarted.Config);
         BooruSearchTabs tabs = page.View.SearchTabs;
         Assert.Equal("e621", page.Model.Search.View.ProviderId);
         Assert.NotEqual(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
@@ -295,7 +295,7 @@ public sealed class BooruSourceActivationTests
             AutomationName(button) == Texts.T(enable ? "sources.site.disable" : "sources.site.enable"), "the saved site switch");
         TextBlock summary = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
             text => ControlAutomationPeer.CreatePeerForElement(text).GetAutomationId() == "SourceWatchSummary");
-        Assert.Equal(Texts.T(enable ? "sources.noObservation" : "sources.inactiveHint"), summary.Text);
+        Assert.Equal(Texts.T(enable ? "sources.booruWatchHint" : "sources.inactiveHint"), summary.Text);
     }
 
     private static string AutomationName(Button button) => ControlAutomationPeer.CreatePeerForElement(button).GetName();

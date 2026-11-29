@@ -21,7 +21,7 @@ internal sealed partial class BooruWorkbenchView
     private static readonly string DraftExcluded = "booru-draft-excluded";
     private readonly List<ContextMenuHost> _resultTagMenus = new();
     private readonly List<(Button Button, ChipOutline Outline, BooruTag Tag, string Category)> _resultTagChips = new();
-    private (BooruInputMode Mode, string Input)? _shownTagDraft;
+    private (string Source, string Instance, BooruInputMode Mode, string Input)? _shownTagDraft;
 
     internal ContextMenuBuilder? ComposeTagMenu(string tag, BooruResultTarget? target = null)
     {
@@ -83,9 +83,9 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderTagDraft(BooruSearchView view)
     {
-        if (_shownTagDraft == (view.Mode, view.Input)) return;
-        _shownTagDraft = (view.Mode, view.Input);
-        var query = view.Mode == BooruInputMode.Tags ? BooruInput.ReadTagDraft(view.Input, out _) : null;
+        if (_shownTagDraft == (view.ProviderId, view.InstanceId, view.Mode, view.Input)) return;
+        _shownTagDraft = (view.ProviderId, view.InstanceId, view.Mode, view.Input);
+        var query = view.Mode == BooruInputMode.Tags ? BooruInput.ReadTagDraft(view.Input, out _, view.ProviderId, _model.Search.ProfileFor(view)) : null;
         foreach (var (button, outline, tag, category) in _resultTagChips)
         {
             BooruTagDraftState state = BooruTagDraft.State(query, tag.Name);
@@ -115,7 +115,8 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || (scope is { } bound && !IsCurrentResultLink(bound))) return;
         BooruSearchView view = _model.Search.View;
-        BooruTagDraftEdit edit = BooruTagDraft.Edit(view.Mode, view.Input, tag, action);
+        var profile = _model.Search.ProfileFor(view);
+        BooruTagDraftEdit edit = BooruTagDraft.Edit(view.Mode, view.Input, tag, action, view.ProviderId, profile);
         if (edit.Replacement is { } query)
         {
             _model.Search.SetMode(BooruInputMode.Tags);
@@ -127,7 +128,7 @@ internal sealed partial class BooruWorkbenchView
         (string Key, string Argument, bool Problem)? note = edit switch
         {
             { Issue: BooruInputIssue.TooManyTags } => ("booru.ui.tags.searchFull",
-                BooruSourceTagSearch.MaximumTags.ToString(Texts.Culture), true),
+                BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, profile).ToString(Texts.Culture), true),
             { Issue: not BooruInputIssue.None } => (BooruText.Prefix + "issue." + edit.Issue, string.Empty, true),
             { UnusableTag: true } => ("booru.ui.tags.unusable", tag, true),
             _ when action == BooruTagDraftAction.Remove => null,

@@ -24,6 +24,10 @@ internal static class BooruSourceTagSearch
     /// <summary>The most tags one search takes (the parser's own limit, not a second constant).</summary>
     internal const int MaximumTags = DanbooruTagQuery.MaximumTagTerms;
 
+    internal static int MaximumTagsFor(string sourceId, BooruSourceProfile? profile) =>
+        sourceId == DanbooruPostReference.ProviderId ? MaximumTags
+            : Math.Min(profile?.Query.MaximumTagTerms ?? BooruProfileQuery.MaximumTagTerms, BooruProfileQuery.MaximumTagTerms);
+
     /// <summary>Tag names exactly as the provider spells them, separated by single spaces like Danbooru's own tag string.</summary>
     internal static string Written(IEnumerable<string> names) => string.Join(' ', names);
 
@@ -33,8 +37,7 @@ internal static class BooruSourceTagSearch
     {
         string[] tags = names.Distinct(StringComparer.Ordinal).ToArray();
         if (tags.Length == 0) return new BooruTagSearchPlan(null, BooruTagSearchProblem.NothingSelected);
-        int maximum = sourceId == DanbooruPostReference.ProviderId ? MaximumTags
-            : Math.Min(profile?.Query.MaximumTagTerms ?? BooruProfileQuery.MaximumTagTerms, BooruProfileQuery.MaximumTagTerms);
+        int maximum = MaximumTagsFor(sourceId, profile);
         if (tags.Length > maximum) return new BooruTagSearchPlan(null, BooruTagSearchProblem.TooMany, tags.Length);
         // One tag at a time first, so a tag such as "name_(series)" is named instead of blamed on the whole selection.
         foreach (string tag in tags)

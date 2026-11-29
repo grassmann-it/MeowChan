@@ -383,7 +383,12 @@ public partial class MainWindow
             },
             openedServices is null ? null : query => UseAsBooruSearchForDialog(query, openedServices),
             openedServices is null ? null : () => IsBooruSearchAvailable(openedServices),
-            owner => EnsureBooruContentChoiceAsync(owner));
+            async owner =>
+            {
+                if (!await EnsureBooruContentChoiceAsync(owner) || !EnsureBooruPage() || _booruPage is not { } page) return false;
+                await page.SearchTabsReady;
+                return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
+            }, openedServices?.Search.ProviderName ?? BooruText.ProviderName(identity.SourceId));
         BooruDetailsWindow = dialog;
         try { await dialog.ShowDialog(this); }
         finally

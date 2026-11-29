@@ -334,7 +334,7 @@ internal static class BooruMediaChecks
         Require(host.BooruServices is null && host.Config.ShowBooruTools, phase + ": local details start without a provider composition.");
         BooruMediaDetailsDialog dialog = await OpenDetailsAsync(shell, page, row, phase);
         string post = row.Entry.BooruPostId!;
-        Require(dialog.Title == Texts.T("booru.media.detail.title", post) && shell.OwnedWindows.Contains(dialog), phase + ": details dialog title or owner.");
+        Require(dialog.Title == Texts.T("booru.media.detail.title", post, Texts.T("booru.media.badge")) && shell.OwnedWindows.Contains(dialog), phase + ": details dialog title or owner.");
         // The dialog starts on its first action, not nowhere (1.1.0 audit M6); it has no Close button (modals plan MD2: × and Escape close it).
         await UntilAsync(() => dialog.FocusManager?.GetFocusedElement() is Button { Name: "BooruOpenPost" });
 
@@ -630,7 +630,7 @@ internal static class BooruMediaChecks
         try
         {
             const string originalDraft = "origin_draft", replacementDraft = "replacement_draft";
-            Require(shell.UseAsBooruSearch(originalDraft), phase + ": the originating composition must have a reachable page.");
+            Require(await shell.UseAsBooruSearch(originalDraft), phase + ": the originating composition must have a reachable page.");
             BooruPage originalPage = shell.BooruPageForTests!;
             await originalPage.ActivateAsync().WaitAsync(Deadline);
             await ShowMediaAsync(shell);
@@ -657,7 +657,7 @@ internal static class BooruMediaChecks
                     break;
                 case SearchRevocation.Replaced:
                     host.BooruServices = replacement.Services;
-                    Require(shell.UseAsBooruSearch(replacementDraft), phase + ": the replacement composition must have a reachable page.");
+                    Require(await shell.UseAsBooruSearch(replacementDraft), phase + ": the replacement composition must have a reachable page.");
                     page = shell.BooruPageForTests!;
                     draft = replacementDraft;
                     await page.ActivateAsync().WaitAsync(Deadline);

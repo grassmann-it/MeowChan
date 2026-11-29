@@ -64,8 +64,8 @@ internal static class SourcesChecks
                 + "; visual-text-count=" + selectedCard.GetVisualDescendants().OfType<TextBlock>().Count() + ".");
             // The card name is the plain source name; maintenance, maturity and status are chips, and only where the source deviates.
             var registered = SourcesSnapshot.From(descriptors, window.SessionHost.GetView(), window.SessionHost.GetSourceMediaIntegrityPolicies());
-            SourceListRow selectedRow = SourceListRows.Merge(registered, pluginEntries, livePage.GetSourceSiteEnabled)
-                .Single(row => row.Id == selectedSource.Id);
+            IReadOnlyList<SourceListRow> rows = SourceListRows.Merge(registered, pluginEntries, livePage.IsBooruSourceActive);
+            SourceListRow selectedRow = rows.Single(row => row.Id == selectedSource.Id);
             Require(selectedSource.Id != "e926" || selectedSource.Address == "https://e926.net/" && selectedRow.Plugin?.PluginId == "meowchan.official.e621",
                 "The e926 source lost its own canonical address or bundled plugin association.");
             IEnumerable<string> expectedChips = selectedRow.Badges.Where(badge => badge.Deviates).Select(badge => badge.ChipText);
@@ -87,7 +87,17 @@ internal static class SourcesChecks
             // The page no longer admits anything itself: its button goes to Downloads and focuses the URL field there,
             // and the shared admission/reporting path runs from that field exactly as for any pasted link.
             Button handoff = livePage.FindControl<Button>("SourceAddToDownloadsButton")!;
-            Require(handoff.IsEffectivelyEnabled, "The productive Sources page did not offer its add-in-Downloads button.");
+            if (selectedRow.IsBooruOnly)
+            {
+                Require(!handoff.IsVisible, "The Booru source offered the Chan add-in-Downloads action.");
+                SourceListRow chan = rows.First(row => row.IsActive && !row.IsBooruOnly);
+                SelectionListItem chanCard = livePage.FindControl<SelectionList>("SourceCards")!.Items.OfType<SelectionListItem>()
+                    .Single(card => ((StackPanel)card.Content!).Children.OfType<TextBlock>().Take(2)
+                        .Select(label => label.Text).SequenceEqual([chan.Name, chan.Address]));
+                MergedSourcesSmoke.OpenSourceRow(livePage, chanCard);
+            }
+            Require(handoff.IsEffectivelyVisible && handoff.IsEffectivelyEnabled,
+                "The productive Chan source did not offer its add-in-Downloads button.");
             handoff.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             TextBox downloadsInput = window.FindControl<TextBox>("UrlInput")!;
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads && downloadsInput.IsFocused);

@@ -64,7 +64,7 @@ public sealed class SurfaceStyleTests
         // Cards belong to the shared view; the window is only a host after the workspace extraction.
         string booru = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.cs"));
         Assert.Contains("BooruWatcher:\" + watcher.WatcherId };\n        card.Classes.Add(\"workspace-card\")", booru.Replace("\r\n", "\n"));
-        Assert.Contains("frame.Classes.Add(\"workspace-thumb-placeholder\")", booru);
+        Assert.Contains("preview.Frame.Classes.Set(\"workspace-thumb-placeholder\", bitmap is null)", booru);
         Assert.DoesNotContain("frame.Classes.Add(\"raised\")", booru); // no box around a thumbnail inside a card
     }
 

@@ -74,7 +74,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             // from a worker. Gallery owns cancellation, UI adoption and stale-bitmap disposal.
             if (!ReferenceEquals(_shownEntry, entry) || _shownBytes is not { } bytes)
                 throw new InvalidOperationException("The current Booru preview is unavailable.");
-            return decoder.DecodeAsync(bytes, request, token);
+            return decoder.DecodeAsync(bytes, request, PreviewLimits(), token);
         };
         // This host supplies its own Booru chrome, rather than changing shared gallery behavior.
         // A higher-priority presentation value keeps the gallery's own layout refresh from exposing
@@ -82,6 +82,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _viewer.TemplateApplied += (_, _) => SuppressGalleryChrome();
         _viewer.AddHandler(ContextRequestedEvent, (_, e) => e.Handled = true, RoutingStrategies.Tunnel);
         _viewer.CloseRequested += Close;
+        _viewer.FullscreenRequested += _toolbar.ToggleFullscreen;
         _viewer.MoveRequested += Move;
 
         _toolbar.Move = Move;
@@ -96,6 +97,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
         Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _viewer, _tags } };
         Grid.SetColumn(_tags, 1);
+        _tags.StackWhenNarrow(stage, _tags, 1, inline: false);
         Grid root = new()
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12),
@@ -201,15 +203,22 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         if (!_ended) Refresh();
     }
 
+    private static readonly string[] ImageCommands =
+    [
+        "gallery.fit", "gallery.fit-width", "gallery.fit-height", "gallery.actual-size",
+        "gallery.zoom-in", "gallery.zoom-out", "gallery.rotate", "gallery.flip-horizontal"
+    ];
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || ShortcutService.IsCapturing || BooruGalleryToolbar.ChildOwnsKeys(e)) return;
+        if (e.Handled || ShortcutService.IsCapturing) return;
         _toolbar.RouteKey(e, _viewer);
-        if (e.Handled || e.KeyModifiers == KeyModifiers.None && e.Key is Key.Space or Key.Enter) return;
+        if (e.Handled || BooruGalleryToolbar.ChildOwnsKeys(e)
+            || e.KeyModifiers == KeyModifiers.None && e.Key is Key.Space or Key.Enter) return;
         using var context = EffectiveShortcutBindings.EnterKeyContext("gallery");
         // Permit only image-view commands through to the composed viewer; local-media commands,
         // slideshow, rating and tagging do not apply to a result that has not been downloaded.
-        if (e.Key == Key.Tab || new[] { "gallery.fit", "gallery.actual-size", "gallery.zoom-in", "gallery.zoom-out", "gallery.rotate" }
+        if (e.Key == Key.Tab || ImageCommands
             .Any(id => CommandBindings.Matches(e, id))) return;
         e.Handled = true;
     }
@@ -237,12 +246,14 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         RenderCaption(row);
     }
 
+    private BooruGallerySampleLimits PreviewLimits() => _sampleSettings?.Invoke() ?? BooruGallerySampleLimits.FromSettings();
+
     private void ShowPreview(BooruResultRowView row)
     {
         _shownPreview = row.Preview;
         _shownId = row.Post.PostId;
         _shownBytes = row.PreviewBytes;
-        if (row.Preview != BooruPreviewState.Ready || row.PreviewBytes is not { Length: > 0 and <= 8388608 })
+        if (row.Preview != BooruPreviewState.Ready || row.PreviewBytes is not { Length: > 0 } bytes || bytes.Length > PreviewLimits().Bytes)
         {
             _shownEntry = null;
             OpenActions.Start(() => _viewer.SetEmpty(Texts.T(row.Preview == BooruPreviewState.Loading ? "booru.ui.post.previewLoading"

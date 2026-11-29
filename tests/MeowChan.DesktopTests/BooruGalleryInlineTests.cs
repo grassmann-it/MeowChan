@@ -541,7 +541,8 @@ public sealed class BooruGalleryInlineTests
 
             await SearchAsync(harness, model, view);
             view.OpenGallery("101");
-            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.PixelLimit, "the pixel limit");
+            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.PixelLimit
+                && view.Gallery.Picture == BooruGalleryPicture.Preview, "the pixel limit and the decoded preview");
             Assert.Equal(BooruGalleryPicture.Preview, view.Gallery.Picture);
             Assert.Contains(Texts.T("booru.gallery.sample.pixelLimit", 1_000_000), view.Gallery.StatusText);
 
@@ -554,7 +555,8 @@ public sealed class BooruGalleryInlineTests
 
             harness.Previews.SampleResult = _ => new BooruSampleResult(null, TimedOut: true);
             view.OpenGallery("101");
-            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.TimedOut, "the response timeout");
+            await BooruTestSupport.WaitAsync(() => view.Gallery.SampleState == BooruGallerySampleState.TimedOut
+                && view.Gallery.Picture == BooruGalleryPicture.Preview, "the response timeout and the decoded preview");
             Assert.Equal(BooruGalleryPicture.Preview, view.Gallery.Picture);
             Assert.Contains(Texts.T("booru.gallery.sample.timeout", 3), view.Gallery.StatusText);
         }

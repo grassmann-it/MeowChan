@@ -18,6 +18,9 @@ internal sealed record SourceListRow(SourceRow Source, PluginCatalogEntry? Plugi
     internal string Name => Source.Name;
     internal string Address => Source.Address;
     internal string Summary => Source.Summary;
+    internal bool SupportsPostSearch { get; init; }
+    internal bool IsBooruOnly => SupportsPostSearch && Descriptor.Capabilities is { } capabilities
+        && (capabilities & (ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog | ProviderCapabilities.PostCapture)) == 0;
     internal SourceWatchStats? Stats => Source.Stats;
     internal IReadOnlyList<SourceWatchRow> Watches => Source.Watches;
 }
@@ -37,7 +40,7 @@ internal static class SourceStatFooter
 internal static class SourceListRows
 {
     internal static IReadOnlyList<SourceListRow> Merge(IReadOnlyList<SourceRow> registered, IReadOnlyList<PluginCatalogEntry> entries,
-        Func<string, string, bool?>? getSiteEnabled = null)
+        Func<string, string, bool>? isBooruSourceActive = null)
     {
         // A plugin's files share one set of source rows. Prefer the selected build, then active, then a stable key.
         var described = entries.Where(entry => entry.Description != null)
@@ -66,12 +69,15 @@ internal static class SourceListRows
                 Capabilities(source.Capabilities), source.HttpHosts.Select(host => host.Host).ToArray(), entry.Description!.PluginVersion, false);
             bool active = matches.Length == 1 && source.Capabilities.HasFlag(SourceCapabilities.PostSearch)
                 && entry.PluginId is { } owner && entry.Activation is { Enabled: true, Active: not null }
-                && getSiteEnabled?.Invoke(owner, source.SourceId) == true;
-            var row = new SourceRow(descriptor, Desktop.Localization.Texts.T(active ? "sources.noObservation" : "sources.inactiveHint"),
+                && isBooruSourceActive?.Invoke(owner, source.SourceId) == true;
+            string summary = !active ? "sources.inactiveHint"
+                : source.Capabilities.HasFlag(SourceCapabilities.ThreadRead) ? "sources.noObservation" : "sources.booruWatchHint";
+            var row = new SourceRow(descriptor, Desktop.Localization.Texts.T(summary),
                 Array.Empty<SourceWatchRow>())
             { Classification = SourceWording.Classify(entry.Description, source) };
             // Keep the source visible even if several plugins self-declare its ID, but never attach arbitrary plugin actions.
-            result.Add(new(row, matches.Length == 1 ? entry : null, active));
+            result.Add(new(row, matches.Length == 1 ? entry : null, active)
+            { SupportsPostSearch = source.Capabilities.HasFlag(SourceCapabilities.PostSearch) });
         }
         return result.OrderBy(row => row.IsActive ? 0 : 1).ThenBy(row => SourceWording.MaturityRank(row.Classification))
             .ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();

@@ -17,18 +17,42 @@ internal static partial class BooruRatingDraft
         Match term = RatingTerm().Match(draft);
         string current = Selected(term);
         char[] selected = Codes.Where(code => current.Contains(code) != (code == rating)).ToArray();
-        if (selected.Length == 0)
-        {
-            int start = draft.AsSpan(0, term.Index).TrimEnd(Separators.AsSpan()).Length;
-            int end = term.Index + term.Length;
-            if (start == 0) end = draft.Length - draft.AsSpan(end).TrimStart(Separators.AsSpan()).Length;
-            return draft.Remove(start, end - start);
-        }
+        return selected.Length == 0 ? RemoveTerm(draft, term) : ReplaceTerm(draft, term, "rating:" + string.Join(",", selected));
+    }
 
-        string replacement = "rating:" + string.Join(",", selected);
+    private static string RemoveTerm(string draft, Match term)
+    {
+        int start = draft.AsSpan(0, term.Index).TrimEnd(Separators.AsSpan()).Length;
+        int end = term.Index + term.Length;
+        if (start == 0) end = draft.Length - draft.AsSpan(end).TrimStart(Separators.AsSpan()).Length;
+        return draft.Remove(start, end - start);
+    }
+
+    private static string ReplaceTerm(string draft, Match term, string replacement)
+    {
         if (term.Success) return draft[..term.Index] + replacement + draft[(term.Index + term.Length)..];
         string separator = draft.Length == 0 || Separators.Contains(draft[^1]) ? string.Empty : " ";
         return draft + separator + replacement;
+    }
+
+    internal static char? FamilySelection(string draft)
+    {
+        Match term = RatingTerm().Match(draft);
+        if (!term.Success || term.Value[0] == '-') return null;
+        return term.Value["rating:".Length..] switch
+        {
+            "s" or "safe" => 's',
+            "q" or "questionable" => 'q',
+            "e" or "explicit" => 'e',
+            _ => null
+        };
+    }
+
+    internal static string ToggleFamily(string draft, char rating)
+    {
+        Match term = RatingTerm().Match(draft);
+        if (FamilySelection(draft) == rating) return RemoveTerm(draft, term);
+        return ReplaceTerm(draft, term, "rating:" + rating);
     }
 
     private static string Selected(Match term)

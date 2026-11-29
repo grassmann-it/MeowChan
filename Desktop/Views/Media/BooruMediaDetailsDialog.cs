@@ -52,7 +52,7 @@ internal sealed class BooruMediaDetailsDialog : Window
     /// <param name="prepareSearch">Completes any first-use choice before handing over the query.</param>
     internal BooruMediaDetailsDialog(string postId, IReadOnlyList<string> fileLines, BooruMediaDetails? details,
         Func<Uri, Task> open, Func<Uri, Task> copy, Func<string, Task> copyText, Func<string, (bool Opened, int? Limit)>? useAsSearch,
-        Func<bool>? isSearchAvailable = null, Func<Window, Task<bool>>? prepareSearch = null)
+        Func<bool>? isSearchAvailable = null, Func<Window, Task<bool>>? prepareSearch = null, string? providerName = null)
     {
         _open = open ?? throw new ArgumentNullException(nameof(open));
         _copy = copy ?? throw new ArgumentNullException(nameof(copy));
@@ -61,13 +61,14 @@ internal sealed class BooruMediaDetailsDialog : Window
         _isSearchAvailable = isSearchAvailable;
         _prepareSearch = prepareSearch;
         Name = DialogName;
-        Title = Texts.T("booru.media.detail.title", postId);
+        providerName ??= Texts.T("booru.media.badge");
+        Title = Texts.T("booru.media.detail.title", postId, providerName);
         // Modals plan MD2: a read-only modal details dialog on the form step (fitted to the screen). The title stands in
         // the title bar only, and a lone Close button is left out: × at the top right and Escape close it.
         DialogWindow.Configure(this, DialogSize.M, modal: true);
 
         StackPanel body = new() { Spacing = 8, Margin = new Thickness(16, 0, 16, 16) };
-        body.Children.Add(Badges(details));
+        body.Children.Add(Badges(details, providerName));
         foreach (string line in fileLines)
             body.Children.Add(new SelectableTextBlock { Text = line, TextWrapping = TextWrapping.Wrap });
         if (details == null) body.Children.Add(Note("BooruDetailsUnavailable", Texts.T("booru.media.details.unavailable")));
@@ -117,10 +118,10 @@ internal sealed class BooruMediaDetailsDialog : Window
         _useAsSearchButton.IsVisible = false;
     }
 
-    private static Control Badges(BooruMediaDetails? details)
+    private static Control Badges(BooruMediaDetails? details, string providerName)
     {
         WrapPanel row = new() { Name = "BooruBadges", ItemSpacing = 8, LineSpacing = 8 };
-        row.Children.Add(Chip("BooruBadgeSource", Texts.T("booru.media.badge")));
+        row.Children.Add(Chip("BooruBadgeSource", providerName));
         if (details != null)
         {
             row.Children.Add(Chip("BooruBadgeRating", Texts.T("booru.rating.label") + ": "
