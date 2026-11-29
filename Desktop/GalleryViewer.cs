@@ -461,6 +461,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // go away in focus mode, the toggle must stay.
         StackPanel toggleGroup = ToolGroup("GalleryToolsToggleGroup", rightSide);
         _toolsToggle = (ToggleButton)Command(toggleGroup, "GalleryToolsToggle", string.Empty, () => SetMediaFocus(!_mediaFocus));
+        InitializeCompactTools();
         InitializePlaybackControls(toolbar, _focusTools);
         InitializeGifControls(_focusTools);
         AddOverflowSeparator();

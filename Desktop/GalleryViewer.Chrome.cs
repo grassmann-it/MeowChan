@@ -293,7 +293,7 @@ internal sealed partial class GalleryViewer
         Show(_navigationTools, plan.Nav);
         Show(_zoomTools, plan.Zoom);
         Show(_actual, plan.ActualSize); // S2 stage 4: 1:1 leaves the bar below the tiny width ...
-        _actualRow.IsVisible = plan.Zoom && !plan.ActualSize; // ... and is a row of "More" then (the key 1 stays)
+        _actualRow.IsVisible = plan.More && plan.Tools && !plan.ActualSize; // ... and is a row of "More" then (the key 1 stays)
         Show(_contextToggle, plan.PanelToggle);
         Show(_favorite, plan.Favorite);
         Show(_mediaTools, plan.PanelToggle || plan.Favorite);
@@ -303,6 +303,7 @@ internal sealed partial class GalleryViewer
         Show(_layoutSection, plan.More && !plan.LayoutOnBar);
         Show(_workViewTools, _workViewTools.Children.Count > 0);
         Show(_toolsToggle, plan.ToolsToggle);
+        ApplyCompactTools(plan);
         Show(_taggingStrip, plan.DecisionRow);
         LayOutControls(plan);
         // The legacy action remains routable, but must never reappear as duplicate chrome.

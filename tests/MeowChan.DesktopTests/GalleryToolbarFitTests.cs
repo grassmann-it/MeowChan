@@ -1,3 +1,8 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -75,7 +80,7 @@ public sealed class GalleryToolbarFitTests : IDisposable
 
     // ---- the widths worth checking: both sides of every stage edge, the window's minimum and wide ones -----------------------
 
-    private static readonly double[] Widths = [760, 800, 899, 900, 1099, 1100, 1279, 1280, 1440, 1920];
+    private static readonly double[] Widths = [340, 360, 759, 760, 800, 899, 900, 1099, 1100, 1279, 1280, 1440, 1920];
 
     private static GalleryChromePlan Plan(WorkView view, double width, bool slideshowActive, bool video = false) =>
         GalleryChromePlan.Resolve(new GalleryChromeInput(GalleryChromeMode.View, view, GalleryLayoutChoice.Default, MediaFocus: false,
@@ -114,8 +119,53 @@ public sealed class GalleryToolbarFitTests : IDisposable
         Assert.Equal(3, GalleryChromePlan.OverflowStage(760));
         GalleryChromePlan plan = Plan(WorkView.Advanced, minimum, slideshowActive: true);
         Assert.True(plan.Nav && plan.More && plan.Slideshow);
-        Assert.False(plan.ActualSize);
+        Assert.False(plan.ActualSize || plan.Zoom || plan.ModeSwitch || plan.PanelToggle);
+        Assert.True(plan.MenuTools && plan.ModeSwitchInMenu && plan.FavoriteInMenu);
     }
+
+    [Theory]
+    [InlineData(340)]
+    [InlineData(360)]
+    public void BothNavigationButtonsFitAndCanNavigateBesideTheSlideshow(double width) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Window window = new() { Width = width, Height = 500 };
+        GalleryViewer viewer = new();
+        window.Content = viewer;
+        try
+        {
+            viewer.ApplyWorkView(WorkView.Advanced);
+            viewer.ConfigurePlayback(new GalleryPlaybackPreferences(Mode: GalleryPlaybackMode.Slideshow));
+            viewer.SetPosition("9999 / 9999", previous: true, next: true);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Control toolbar = viewer.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "GalleryToolbar");
+            Button previous = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.previous"));
+            Button next = Assert.IsAssignableFrom<Button>(viewer.WorkViewControl("gallery.nav.next"));
+            Control slideshow = Assert.IsAssignableFrom<Control>(viewer.WorkViewControl("gallery.toolbar.slideshow"));
+            Rect BoundsInToolbar(Control button) => new(Assert.IsType<Point>(button.TranslatePoint(default, toolbar)), button.Bounds.Size);
+
+            Rect left = BoundsInToolbar(previous);
+            Rect right = BoundsInToolbar(next);
+            Assert.True(left.Left >= 0 && left.Right < right.Left && right.Right <= toolbar.Bounds.Width);
+            Assert.True(left.Width >= 30 && right.Width >= 30);
+            Assert.True(right.Right <= BoundsInToolbar(slideshow).Left);
+            Assert.True(slideshow.IsEffectivelyVisible);
+            Assert.True(previous.IsEffectivelyEnabled && next.IsEffectivelyEnabled);
+            List<int> moves = new();
+            viewer.MoveRequested += moves.Add;
+            previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(new[] { -1, 1 }, moves);
+        }
+        finally
+        {
+            window.Close();
+            BooruComponentDispatcher.Wait(viewer.DisposeAsync().AsTask());
+        }
+    });
 
     [Theory]
     [InlineData("de")]

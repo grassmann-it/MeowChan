@@ -243,6 +243,37 @@ internal sealed partial class GalleryViewer
     }
 
     /// <summary>Re-reads labels and shortcut texts of the menu rows; cheap, and safe before the viewer was shown.</summary>
+    private Button _compactFit = null!, _compactContext = null!, _compactFavorite = null!, _compactMode = null!, _compactTools = null!;
+
+    private void InitializeCompactTools()
+    {
+        _compactFit = AddCompactTool("gallery.fit", Fit, _fit);
+        _compactContext = AddCompactTool("gallery.context-toggle", ToggleContext, _contextToggle,
+            () => CompactLabelFor("GalleryToggleContext")!);
+        _compactFavorite = AddCompactTool("favorites.toggle", ToggleFavorite, _favorite,
+            () => CompactLabelFor("GalleryFavorite")!);
+        _compactMode = AddCompactTool("gallery.mode-toggle", () => RequestGalleryMode(!IsTagMode),
+            label: () => Texts.T(IsTagMode ? "gallery.mode.view" : "gallery.mode.tag"));
+        _compactTools = AddCompactTool("gallery.tools-toggle", () => SetMediaFocus(!_mediaFocus), _toolsToggle,
+            () => Texts.T(_mediaFocus ? "viewer.tools.show" : "viewer.tools.hide"));
+    }
+
+    private Button AddCompactTool(string id, Action click, Button? source = null, Func<string>? label = null)
+    {
+        Button button = new() { IsVisible = false };
+        if (source is not null) button.Bind(IsEnabledProperty, source.GetObservable(IsEnabledProperty));
+        button.Click += (_, _) => click();
+        return AddOverflowItem(button, id, label: label ?? (() => CommandCatalog.Label(id)));
+    }
+
+    private void ApplyCompactTools(GalleryChromePlan plan)
+    {
+        _compactFit.IsVisible = _compactContext.IsVisible = plan.MenuTools && plan.More && plan.Tools;
+        _compactFavorite.IsVisible = plan.FavoriteInMenu;
+        _compactMode.IsVisible = plan.ModeSwitchInMenu;
+        _compactTools.IsVisible = plan.ToolsToggleInMenu;
+    }
+
     private void RefreshOverflowItems()
     {
         foreach (Button button in _overflowButtons)

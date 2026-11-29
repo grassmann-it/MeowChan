@@ -86,6 +86,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     internal const double NarrowWidth = 900;
     /// <summary>Below this width the 1:1 button leaves the bar (its key stays). The way back has no stage of its own: it shows only its arrow where its measured label no longer fits (<see cref="GalleryBackLabel"/>).</summary>
     internal const double TinyWidth = 640;
+    internal const double MenuToolsWidth = 760;
     /// <summary>Below this viewer height the filmstrip stays away (GalleryViewer.FilmstripMinimumHeight).</summary>
     internal const double FilmstripMinimumHeight = 420;
 
@@ -148,6 +149,10 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
     /// </summary>
     public bool LayoutOnBar { get; init; }
     public bool ModeSwitch { get; init; }
+    public bool MenuTools { get; init; }
+    public bool ModeSwitchInMenu { get; init; }
+    public bool ToolsToggleInMenu { get; init; }
+    public bool FavoriteInMenu { get; init; }
     public bool InfoQuality { get; init; }
     /// <summary>The tagging mode's strip breaks into two rows below <see cref="WideWidth"/>.</summary>
     public bool StripTwoRows { get; init; }
@@ -209,6 +214,11 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
         bool ViewOffers(string id, bool raised = false) => WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, input.View, raised));
         bool Movable(string id) => bar && tools && ViewOffers(id) && Fits(id);
 
+        bool menuTools = input.Width > 0 && input.Width < MenuToolsWidth;
+        bool toolsToggle = bar && (!tag || input.MediaFocus);
+        bool modeSwitch = bar && ViewOffers("gallery.mode", tag || input.TagAvailable) && (tag || !input.MediaFocus);
+        bool favorite = bar && (tools || tag && !input.MediaFocus && (!input.PanelOpen || !input.PanelDecisions));
+
         GalleryFavoriteSurface favoriteSurface = tag && input.PanelOpen && input.PanelDecisions ? GalleryFavoriteSurface.Panel
             : input.MediaFocus || !bar ? GalleryFavoriteSurface.KeysOnly : GalleryFavoriteSurface.Bar;
         return new GalleryChromePlan(
@@ -226,7 +236,7 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             // Only a walk of the tagging queue has decisions; Tag in any other gallery is the tag panel alone.
             DecisionRow: tag && input.Walk && bar,
             // The way back to hidden tools; in the tagging mode there are no optional tools to hide (unless they are hidden already).
-            ToolsToggle: bar && (!tag || input.MediaFocus),
+            ToolsToggle: toolsToggle && !menuTools,
             FilmstripPeek: filmstrip && dock == GalleryFilmstripDock.Top && input.Overlay,
             BarPriority: Priority)
         {
@@ -234,15 +244,16 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
             Nav = bar,
             More = bar,
             LayoutOnBar = bar && ViewOffers("gallery.toolbar.layout") && (input.Width <= 0 || input.Width >= CompactWidth),
-            Zoom = bar && tools,
+            Zoom = bar && tools && !menuTools,
             // S2 stage 4: below TinyWidth the 1:1 button is a row of "More" (the key 1 stays); Fit stays on the bar.
-            ActualSize = bar && tools && stage < 4,
+            ActualSize = bar && tools && !menuTools && stage < 4,
             // S2 stage 2: below CompactWidth the mode switch shows its icons (eye | tag) instead of its words.
             ModeIcons = input.Width > 0 && input.Width < CompactWidth,
-            PanelToggle = bar && tools,
+            PanelToggle = bar && tools && !menuTools,
             // E1: with the panel's decision row on the screen, the panel is the one favourite surface; without it (panel closed) the
             // button comes back in the tagging mode too, so changing the favourite is never only a key away while the tools show.
-            Favorite = bar && (tools || tag && !input.MediaFocus && favoriteSurface == GalleryFavoriteSurface.Bar),
+            Favorite = favorite && !menuTools,
+            FavoriteInMenu = favorite && menuTools,
             FavoriteSurface = favoriteSurface,
             Tags = Movable("gallery.toolbar.tags"),
             Help = Movable("gallery.toolbar.help"),
@@ -251,7 +262,10 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
                 || tools && ViewOffers("gallery.toolbar.slideshow") && Fits("gallery.toolbar.slideshow")),
             // Barebones (the reduced bar) leaves the switch to its key; the mode and a walkable list raise it (R6).
             // In the tagging mode it is the way out and stays even with hidden tools.
-            ModeSwitch = bar && ViewOffers("gallery.mode", tag || input.TagAvailable) && (tag || !input.MediaFocus),
+            ModeSwitch = modeSwitch && !menuTools,
+            MenuTools = menuTools,
+            ModeSwitchInMenu = modeSwitch && menuTools,
+            ToolsToggleInMenu = toolsToggle && menuTools,
             InfoQuality = info,
             // The queue decisions/status keep their own row so the gallery toolbar retains the same full-width geometry in both modes.
             StripTwoRows = tag && input.Walk
