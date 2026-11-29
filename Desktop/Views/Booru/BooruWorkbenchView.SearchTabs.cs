@@ -244,7 +244,9 @@ internal sealed partial class BooruWorkbenchView
         if (alternate && SearchTabs.ActiveId.HasValue)
         {
             BooruSearchView draft = search.View;
+            bool isSafebooru = SearchTabs.ActiveIsSafebooru;
             if (!OpenSearchTab()) return;
+            if (isSafebooru) SearchTabs.MarkActiveAsSafebooru();
             search.SetMode(draft.Mode);
             search.SetInput(draft.Input);
         }

@@ -19,6 +19,21 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruSearchDestinationTests
 {
+    [Fact]
+    public void AlternateSubmissionPreservesSafebooruOrigin() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Serve(pages: 1, perPage: 1);
+        using BooruPage page = new(harness.Services);
+        Assert.True(page.View.TryShowQueryInNewTab("wolf", isSafebooru: true));
+        BooruComponentDispatcher.Wait(page.View.SubmitSearchAsync(alternate: true));
+        Assert.Equal(2, page.View.SearchTabs.Ids.Count);
+        Assert.True(page.View.SearchTabs.ActiveIsSafebooru);
+        Assert.Equal("Safe: wolf", page.View.SearchTabs.Title(page.View.SearchTabs.ActiveId!.Value,
+            new Config(), "New search", id => id));
+    });
+
     [Theory]
     [InlineData("menu")]
     [InlineData("double tap")]

@@ -58,6 +58,8 @@ internal sealed class BooruSearchTabs
         return true;
     }
 
+    internal bool ActiveIsSafebooru => Find(_activeId)?.IsSafebooru == true;
+
     internal void MarkActiveAsSafebooru()
     {
         if (Find(_activeId) is not { IsSafebooru: false } slot || _search.View.ProviderId != DanbooruPostReference.ProviderId) return;
