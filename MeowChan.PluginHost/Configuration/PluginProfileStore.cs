@@ -57,6 +57,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     /// pinned release that was moved to its rebuilt build of the same version (#130).</summary>
     public Serilog.ILogger? Logger { get; init; }
 
+    internal Func<PluginReleaseSnapshot, PluginCandidateSnapshot?, CancellationToken, Task<string?>>? CheckReleaseAsync { get; init; }
+
     public string StorePath => path;
     /// <summary>Immutable original v1 envelope, not an automatic recovery source. Restore only
     /// with the application closed and the matching full profile snapshot; older readers reject v2.</summary>
@@ -377,6 +379,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                 next = next with { Problem = "Settings correction required: " + string.Join("; ", migration.Issues.Select(issue => issue.Path + ": " + issue.Message)) };
                             else release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, migration.Configuration);
                         }
+                    }
+                }
+                if (release is not null && CheckReleaseAsync is { } checkRelease)
+                {
+                    PluginCandidateSnapshot? candidate = inventory.FirstOrDefault(item => item.CandidateId == release.CandidateId);
+                    if (await checkRelease(release, candidate, cancellationToken).ConfigureAwait(false) is { } problem)
+                    {
+                        next = next with { Problem = problem };
+                        release = null;
                     }
                 }
                 if (release is not null)
@@ -736,7 +747,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         ValidateState(next);
         BundledCandidateMigration.Validate(updated);
         bool deliveredFormat = originalVersion == DeliveredFormatVersion || updated.Provenance.Count != 0 || updated.Bindings.Count != 0 || updated.RestrictedSourceIds.Count != 0;
-        byte[] payload = deliveredFormat ? SdkJson.Serialize(updated) : SdkJson.Serialize(next);
+        byte[] payload = deliveredFormat ? JsonSerializer.SerializeToUtf8Bytes(updated, PayloadJsonOptions)
+            : JsonSerializer.SerializeToUtf8Bytes(next, PayloadJsonOptions);
         if (payload.Length > SdkLimits.MaximumMetadataBytes * 2) throw new IOException("Plugin profile payload exceeds its bounded store size.");
         Envelope envelope = new(deliveredFormat ? DeliveredFormatVersion : FormatVersion, Convert.ToHexString(SHA256.HashData(payload)), payload);
         byte[] bytes = SdkJson.Serialize(envelope);
@@ -813,7 +825,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 if (envelope.Version != FormatVersion || envelope.Payload is null ||
                     envelope.Sha256 != Convert.ToHexString(SHA256.HashData(envelope.Payload)))
                     throw new JsonException("Invalid pre-v2 backup envelope.");
-                ValidateState(SdkJson.Deserialize<PluginProfileSnapshot>(envelope.Payload));
+                ValidateState(ReadPayload<PluginProfileSnapshot>(envelope.Payload));
             }
             catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException or OverflowException or NullReferenceException)
             { throw new IOException("Pre-v2 backup is invalid; state was not published.", exception); }
@@ -883,8 +895,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 !string.Equals(envelope.Sha256, Convert.ToHexString(SHA256.HashData(envelope.Payload)), StringComparison.Ordinal))
                 throw new JsonException("Store version or integrity check failed.");
             BundledProfileDocument document = envelope.Version == FormatVersion
-                ? new(SdkJson.Deserialize<PluginProfileSnapshot>(envelope.Payload), [], [], [])
-                : SdkJson.Deserialize<BundledProfileDocument>(envelope.Payload);
+                ? new(ReadPayload<PluginProfileSnapshot>(envelope.Payload), [], [], [])
+                : ReadPayload<BundledProfileDocument>(envelope.Payload);
             ValidateState(document.Profile);
             BundledCandidateMigration.Validate(document);
             validatedEnvelope?.Invoke(bytes, envelope.Version);

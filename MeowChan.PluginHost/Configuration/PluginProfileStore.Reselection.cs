@@ -152,10 +152,10 @@ public sealed partial class PluginProfileStore
             Envelope envelope = JsonSerializer.Deserialize<Envelope>(bytes, SdkJson.CreateOptions()) ?? throw new JsonException("Null envelope.");
             if (envelope.Payload is null || envelope.Sha256 != Convert.ToHexString(SHA256.HashData(envelope.Payload)))
                 throw new JsonException("Backup integrity differs.");
-            if (envelope.Version == FormatVersion) ValidateState(SdkJson.Deserialize<PluginProfileSnapshot>(envelope.Payload));
+            if (envelope.Version == FormatVersion) ValidateState(ReadPayload<PluginProfileSnapshot>(envelope.Payload));
             else if (envelope.Version == DeliveredFormatVersion)
             {
-                BundledProfileDocument document = SdkJson.Deserialize<BundledProfileDocument>(envelope.Payload);
+                BundledProfileDocument document = ReadPayload<BundledProfileDocument>(envelope.Payload);
                 ValidateState(document.Profile); BundledCandidateMigration.Validate(document);
             }
             else throw new JsonException("Unsupported backup envelope.");

@@ -242,7 +242,23 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
     }
 
     internal async Task<MarketplaceApprovedPlugin[]> ReadStartupPluginsAsync(CancellationToken token) =>
-        (await _store.ReadPluginsAsync(token).ConfigureAwait(false)).Where(package => package.Receipt.RuntimeIdentifier == _rid).ToArray();
+        (await _store.ReadPluginsAsync(token).ConfigureAwait(false)).Where(IsCurrentRuntime).ToArray();
+
+    private bool IsCurrentRuntime(MarketplaceApprovedPlugin package) => package.Receipt.RuntimeIdentifier == _rid;
+
+    internal async Task<string?> CheckReleaseAsync(PluginReleaseSnapshot release, PluginCandidateSnapshot? candidate, CancellationToken token)
+    {
+        // Rollback can retain a cached executable even when its package was excluded from startup inventory.
+        if (candidate?.CandidatePath is not { } path || !_store.OwnsPluginPath(path)) return null;
+        try
+        {
+            if (await _store.ReadPluginAsync(path, token).ConfigureAwait(false) is { } package &&
+                package.Receipt.Id == release.Description.PluginId && package.Receipt.ExecutionRevision == release.ExecutionRevision)
+                return IsCurrentRuntime(package) ? null : "Marketplace plugin was installed for a different runtime identifier.";
+        }
+        catch (Exception error) when (MarketplaceStore.IsDataError(error)) { }
+        return "Marketplace plugin has no matching installation receipt.";
+    }
 
     internal static async Task<PluginBuildResult> ImportApprovedAsync(MarketplaceApprovedPlugin package,
         IPluginBundleImportBatch imports, CancellationToken token)

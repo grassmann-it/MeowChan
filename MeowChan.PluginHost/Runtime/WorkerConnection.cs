@@ -91,6 +91,17 @@ internal sealed class WorkerConnection : IAsyncDisposable
                 WorkingDirectory = workingDirectory
             };
             foreach (string argument in launch.Arguments) start.ArgumentList.Add(argument);
+            start.Environment.Clear();
+            // Framework-dependent apphosts may need the installed runtime location.
+            string dotnetRoot = "DOTNET_ROOT_" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToUpperInvariant();
+            foreach (string name in OperatingSystem.IsWindows() ? new[] { "SystemRoot", "DOTNET_ROOT", dotnetRoot } : ["DOTNET_ROOT", dotnetRoot])
+                if (Environment.GetEnvironmentVariable(name) is { } value) start.Environment[name] = value;
+            if (OperatingSystem.IsWindows())
+            {
+                start.Environment["TEMP"] = workingDirectory;
+                start.Environment["TMP"] = workingDirectory;
+            }
+            else start.Environment["TMPDIR"] = workingDirectory;
             start.Environment["DOTNET_GCHeapHardLimit"] = options.HeapLimitBytes.ToString("X");
             start.Environment["DOTNET_EnableDiagnostics"] = "0";
             start.Environment["MEOWCHAN_WORKSPACE_BYTE_QUOTA"] = workspaceQuota.ToString(System.Globalization.CultureInfo.InvariantCulture);

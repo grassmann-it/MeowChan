@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -10,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Distribution;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Compilation;
@@ -308,6 +310,200 @@ public sealed class MarketplaceTests
         Assert.Equal(MarketplaceAvailability.Installed, installed.Availability);
         Assert.Equal("1.0.0", installed.InstalledVersion);
         fixture.AssertUnpublished();
+    }
+
+    [Legacy113WriterFact]
+    public async Task TaggerInstallAndUpdateKeepTheStoreReadableToTheReleased113Validator()
+    {
+        using Fixture fixture = new();
+        using Legacy113ProfileWriter legacy = new();
+        await using PluginCompilationService compiler = CreateCompiler(fixture.Root);
+        await using PluginWorkerManager workers = new();
+        PluginWorkerLaunch launch = new(TestApphost, [ProcessEntry.WorkerSwitch], Path.Combine(fixture.Root, "test-workers"));
+        MarketplaceSession session = fixture.NewSession(compiler, (artifact, token) => workers.DescribeAsync(launch, artifact, token));
+
+        await PublishTaggerInCatalogAsync(fixture.Http, compiler, fixture.Root, "1.0.0");
+        Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(session, MarketplaceAvailability.Install));
+        Assert.Equal([TaggerId], await legacy.ReadPluginIdsAsync(fixture.Root));
+        PluginProfileSnapshot snapshot = await fixture.Profile.ReadAsync();
+        PluginCandidateSnapshot first = Assert.Single(Assert.Single(snapshot.Plugins).Candidates);
+        AssertTaggerOnly(first.Description);
+        snapshot = await fixture.Profile.ApplyStartupAsync(
+            [new(first.CandidateId, first.PluginId, first.Artifact, first.Description, CandidatePath: first.CandidatePath)], snapshot.Revision);
+        AssertTaggerOnly(Assert.Single(snapshot.Plugins).Active?.Description);
+
+        await PublishTaggerInCatalogAsync(fixture.Http, compiler, fixture.Root, "1.0.1");
+        Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(session, MarketplaceAvailability.Update));
+        Assert.Equal([TaggerId], await legacy.ReadPluginIdsAsync(fixture.Root));
+        PluginActivationSnapshot updated = Assert.Single((await fixture.Profile.ReadAsync()).Plugins);
+        AssertTaggerOnly(updated.Active?.Description);
+        AssertTaggerOnly(Assert.Single(updated.Candidates, candidate => candidate.Description?.PluginVersion == "1.0.1").Description);
+    }
+
+    [Fact]
+    public async Task DownloadedTaggerHasNoAppSecretsAtFirstDescribeOrRegularWorkerStart()
+    {
+        using TempDirectory profile = new();
+        ConfigureProfile(profile.Path);
+        using FakeHttp http = new();
+        await using PluginCompilationService compiler = CreateCompiler(profile.Path);
+        await PublishTaggerInCatalogAsync(http, compiler, profile.Path, "1.0.0");
+        string[] variables = ["MEOWCHAN_MARKETPLACE_FIXTURE_SECRET", "GITHUB_TOKEN", "HTTPS_PROXY"];
+        string?[] previous = variables.Select(Environment.GetEnvironmentVariable).ToArray();
+        try
+        {
+            foreach (string variable in variables) Environment.SetEnvironmentVariable(variable, "https://fixture:secret@example.test:1234");
+            await using (DesktopSessionHost host = new(profile.Path))
+            {
+                await host.StartAsync();
+                Assert.Null(host.StartupError);
+                PluginSession plugins = host.Plugins!;
+                MarketplaceSession marketplace = CreateMarketplace(host, http);
+                Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(marketplace, MarketplaceAvailability.Install));
+                PluginActivationSnapshot saved = Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, plugin => plugin.PluginId == TaggerId);
+                Assert.Equal("Worker environment is clean.", Assert.Single(saved.Candidates).Description?.Description);
+            }
+            await using (DesktopSessionHost host = new(profile.Path))
+            {
+                await host.StartAsync();
+                Assert.Null(host.StartupError);
+                await using IPluginWorkerClient worker = await host.Plugins!.GetWorkerAsync(TaggerId, CancellationToken.None);
+                Assert.Equal("Worker environment is clean.", worker.Description.Description);
+            }
+        }
+        finally
+        {
+            for (int index = 0; index < variables.Length; index++) Environment.SetEnvironmentVariable(variables[index], previous[index]);
+        }
+    }
+
+    [Fact]
+    public async Task PinnedMarketplaceReleaseWithIntactCacheCannotStartOnAnotherRid()
+    {
+        using TempDirectory profile = new();
+        ConfigureProfile(profile.Path);
+        using FakeHttp http = new();
+        await using PluginCompilationService compiler = CreateCompiler(profile.Path);
+        await PublishTaggerInCatalogAsync(http, compiler, profile.Path, "1.0.0");
+        string receiptPath;
+        PluginReleaseSnapshot pinned;
+        await using (DesktopSessionHost host = new(profile.Path))
+        {
+            await host.StartAsync();
+            Assert.Null(host.StartupError);
+            MarketplaceSession marketplace = CreateMarketplace(host, http);
+            Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(marketplace, MarketplaceAvailability.Install));
+            MarketplaceApprovedPlugin package = Assert.Single(await marketplace.ReadStartupPluginsAsync(CancellationToken.None));
+            receiptPath = Path.Combine(Path.GetDirectoryName(package.ManifestPath)!, ".receipt.json");
+        }
+        await using (DesktopSessionHost host = new(profile.Path))
+        {
+            await host.StartAsync();
+            Assert.Null(host.StartupError);
+            IPluginProfileStore store = host.Plugins!.ProfileStore;
+            PluginProfileSnapshot snapshot = await store.ReadAsync();
+            Assert.NotNull(Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId).Active);
+            snapshot = await store.SelectRollbackAsync(TaggerId, snapshot.Revision);
+            pinned = Assert.IsType<PluginReleaseSnapshot>(Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId).Pinned);
+            await ArtifactVerifier.VerifyAsync(pinned.Artifact, CancellationToken.None);
+        }
+
+        JsonObject receipt = JsonNode.Parse(await File.ReadAllTextAsync(receiptPath))!.AsObject();
+        receipt["runtimeIdentifier"] = RuntimeInformation.RuntimeIdentifier == "win-x64" ? "linux-x64" : "win-x64";
+        await File.WriteAllTextAsync(receiptPath, receipt.ToJsonString());
+        using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-rid", "", "");
+        await using (DesktopSessionHost host = new(profile.Path))
+        {
+            await host.StartAsync();
+            Assert.Null(host.StartupError);
+            PluginSession plugins = host.Plugins!;
+            PluginActivationSnapshot state = Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, plugin => plugin.PluginId == TaggerId);
+            Assert.Equal(pinned.ExecutionRevision, state.Pinned?.ExecutionRevision);
+            Assert.Null(state.Active);
+            PluginWorkerException error = await Assert.ThrowsAsync<PluginWorkerException>(() => plugins.GetWorkerAsync(TaggerId, CancellationToken.None));
+            Assert.Equal("source_unavailable", error.Code);
+            Assert.Contains("different runtime identifier", error.Message, StringComparison.Ordinal);
+            Assert.Empty(plugins.Runtime.GetSnapshots());
+        }
+        Assert.DoesNotContain(trace.Snapshot().Events, item => item.Phase == "plugin.worker.spawn" && item.Asset == pinned.ExecutionRevision);
+    }
+
+    private const string TaggerId = "fixture.marketplace.tagger";
+    private static string TestApphost => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "MeowChan.exe" : "MeowChan");
+
+    private static void ConfigureProfile(string profile) =>
+        new Config { DownloadPath = Path.Combine(profile, "media"), AutomaticUpdateChecks = false, DownloadsPaused = true }.SaveConfig(profile);
+
+    private static MarketplaceSession CreateMarketplace(DesktopSessionHost host, FakeHttp http)
+    {
+        PluginSession plugins = host.Plugins!;
+        return new(host.ProfileLeaseForTests, plugins.ProfileStore, (IPluginBundleInstaller)plugins.CompilationService,
+            plugins.LocalTaggerModels, plugins.DescribeTestAsync, () => new HttpClient(http, disposeHandler: false));
+    }
+
+    private static PluginCompilationService CreateCompiler(string profile) => new(new PluginCompilerOptions(TestApphost,
+        Path.Combine(AppContext.BaseDirectory, "plugin-compiler"), Path.Combine(profile, "plugin-cache"))
+    { EntryArgument = ProcessEntry.CompilerSwitch });
+
+    private static async Task PublishTaggerInCatalogAsync(FakeHttp http, PluginCompilationService compiler, string directory, string version)
+    {
+        string sourcePath = Path.Combine(directory, "MarketplaceTagger.cs");
+        await File.WriteAllTextAsync(sourcePath, $$"""
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using MeowChan.PluginSdk;
+
+            public sealed class MarketplaceTagger : ITaggerPlugin
+            {
+                public PluginDescription Describe()
+                {
+                    bool leaked = Environment.GetEnvironmentVariable("MEOWCHAN_MARKETPLACE_FIXTURE_SECRET") is not null ||
+                        Environment.GetEnvironmentVariable("GITHUB_TOKEN") is not null ||
+                        Environment.GetEnvironmentVariable("HTTPS_PROXY") is not null;
+                    return new("{{TaggerId}}", "Marketplace tagger", "{{version}}", SdkContract.Version,
+                        leaked ? "Worker inherited app variables." : "Worker environment is clean.", [], [], new("1", []), [])
+                    {
+                        Taggers = [new("fixture-tagger", "Fixture tagger", "Test declaration", TaggerContract.Version,
+                            TaggerMediaKind.Image, ["image/png"], [], new("1", []))]
+                    };
+                }
+
+                public Task<TaggerBatchResult> TagAsync(TaggerBatchRequest request, PluginCallContext context,
+                    IProgress<TaggerBatchProgress>? progress = null, CancellationToken cancellationToken = default) =>
+                    throw new NotSupportedException();
+            }
+            """);
+        PluginBuildResult compiled = await compiler.BuildAsync(sourcePath);
+        Assert.True(compiled.Succeeded, string.Join(Environment.NewLine, compiled.Diagnostics.Select(item => item.Message)));
+        PluginArtifact artifact = Assert.IsType<PluginArtifact>(compiled.Artifact);
+        byte[] assembly = await File.ReadAllBytesAsync(artifact.AssemblyPath);
+        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new PluginBundleManifest(1, "plugin.dll",
+            artifact.AssemblySha256, artifact.SdkFingerprint, artifact.CompilerFingerprint, []));
+        JsonObject entry = PluginEntry(TaggerId);
+        entry["version"] = version;
+        entry["files"] = new JsonArray(
+            ArtifactFile("bundle", "plugin.plugin.json", "plugin.plugin.json", manifest.Length, MarketplaceStore.Hash(manifest)),
+            ArtifactFile("assembly", "plugin.dll", "plugin.dll", assembly.Length, MarketplaceStore.Hash(assembly)));
+        http.Content["index.json"] = Index(entry);
+        http.Content["plugin.plugin.json"] = manifest;
+        http.Content["plugin.dll"] = assembly;
+    }
+
+    private static async Task<MarketplaceInstallResult> InstallCatalogPluginAsync(MarketplaceSession marketplace, MarketplaceAvailability availability)
+    {
+        MarketplaceItem item = Assert.Single((await marketplace.LoadCatalogAsync(CancellationToken.None)).Items);
+        Assert.Equal(availability, item.Availability);
+        return await marketplace.InstallAsync(item.Entry, (_, _) => Task.FromResult(true), CancellationToken.None);
+    }
+
+    private static void AssertTaggerOnly(PluginDescription? description)
+    {
+        Assert.NotNull(description);
+        Assert.Equal(PluginDeclarationStatus.Available, description.DeclarationStatus);
+        Assert.Empty(description.Sources);
+        Assert.Empty(description.Filters);
+        Assert.Equal("fixture-tagger", Assert.Single(description.Taggers!).Key);
     }
 
     [Fact]

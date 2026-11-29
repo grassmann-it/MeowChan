@@ -114,7 +114,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
             lock (_state)
                 return Sources.Where(source => source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy && policy.GetView().IsGranted)
                     .Select(source => source.Name).Concat(Volatile.Read(ref _repairRestrictedSourceIds)).Distinct(StringComparer.Ordinal).ToArray();
-        }, sourcePermissionCommitGate) { SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger };
+        }, sourcePermissionCommitGate)
+        {
+            SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger,
+            CheckReleaseAsync = (release, candidate, token) => Marketplace!.CheckReleaseAsync(release, candidate, token)
+        };
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);
         Runtime = new PluginWorkerManager(new PluginWorkerOptions
         {
@@ -437,7 +441,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
                         async (artifact, ct) =>
                         {
                             PluginDescription description = await DescribeStartupAsync(previous, candidate.CandidateId,
-                                artifact with { VerifyAssemblyOnLoad = true }, ct).ConfigureAwait(false);
+                                artifact with { VerifyAssemblyOnLoad = true }, approved.Receipt, ct).ConfigureAwait(false);
                             return approved.Receipt.Matches(description) ? description
                                 : throw new InvalidDataException("The approved marketplace declaration changed.");
                         }, _logger, token).ConfigureAwait(false);
@@ -445,7 +449,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
                     ct => candidate.Kind == PluginCandidateKind.PrebuiltManifest
                         ? imports.ImportBundleAsync(candidate.Path, ct)
                         : CompilationService.BuildAsync(candidate.Path, cancellationToken: ct),
-                    (artifact, ct) => DescribeStartupAsync(previous, candidate.CandidateId, artifact, ct), _logger, token).ConfigureAwait(false);
+                    (artifact, ct) => DescribeStartupAsync(previous, candidate.CandidateId, artifact, null, ct), _logger, token).ConfigureAwait(false);
             }
             finally { lanes.Release(); }
         })).ConfigureAwait(false);
@@ -470,9 +474,10 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private const int StartupProbeLanes = 2;
 
     private Task<PluginDescription> DescribeStartupAsync(PluginProfileSnapshot previous, string candidateId,
-        PluginArtifact artifact, CancellationToken cancellationToken)
+        PluginArtifact artifact, MarketplaceReceipt? receipt, CancellationToken cancellationToken)
     {
-        if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known)
+        if (PluginStartupDiagnostics.ReusableDescription(previous, candidateId, artifact) is not { } known ||
+            (receipt is not null && !receipt.Matches(known)))
             return DescribeTestAsync(artifact, cancellationToken);
         _logger.Debug("Plugin startup description reused candidate {PluginStartupCandidateId}", candidateId);
         return Task.FromResult(known);
@@ -498,7 +503,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         finally { http?.Dispose(); }
     }
 
-    private async Task<IPluginWorkerClient> GetWorkerAsync(string pluginId, CancellationToken cancellationToken)
+    internal async Task<IPluginWorkerClient> GetWorkerAsync(string pluginId, CancellationToken cancellationToken)
     {
         SemaphoreSlim gate;
         lock (_state) gate = _clientGates[pluginId];

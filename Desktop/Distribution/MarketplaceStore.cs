@@ -48,6 +48,7 @@ internal sealed class MarketplaceStore(ProfileLease lease)
     private const string ReceiptName = ".receipt.json";
     private const int ReceiptBytes = 16 * 1024;
     private readonly string _root = Path.Combine(lease.ProfileDirectory, "distribution");
+    private readonly string _packages = Path.Combine(lease.ProfileDirectory, "distribution", "packages");
 
     internal async Task<MarketplaceSettings> ReadSettingsAsync(CancellationToken token)
     {
@@ -121,11 +122,10 @@ internal sealed class MarketplaceStore(ProfileLease lease)
     internal string PublishPlugin(string stage, MarketplaceReceipt receipt, CancellationToken token)
     {
         AtomicJsonFile.ReplaceAllText(Path.Combine(stage, ReceiptName), JsonSerializer.Serialize(receipt, JsonOptions), token);
-        string root = Path.Combine(_root, "packages");
-        string destination = Path.Combine(root, Path.GetFileName(stage));
+        string destination = Path.Combine(_packages, Path.GetFileName(stage));
         WithWriter(() =>
         {
-            EnsureDirectory(root);
+            EnsureDirectory(_packages);
             Directory.Move(stage, destination);
         }, token);
         return Path.Combine(destination, receipt.ManifestName!);
@@ -148,22 +148,40 @@ internal sealed class MarketplaceStore(ProfileLease lease)
 
     internal async Task<MarketplaceApprovedPlugin[]> ReadPluginsAsync(CancellationToken token)
     {
-        string directory = Path.Combine(_root, "packages");
-        if (!Directory.Exists(directory)) return [];
+        if (!Directory.Exists(_packages)) return [];
         RequireRealDirectory(_root);
-        RequireRealDirectory(directory);
+        RequireRealDirectory(_packages);
         List<MarketplaceApprovedPlugin> packages = [];
-        foreach (string package in Directory.EnumerateDirectories(directory).Take(MaximumInstalledPlugins))
+        foreach (string package in Directory.EnumerateDirectories(_packages).Take(MaximumInstalledPlugins))
         {
             token.ThrowIfCancellationRequested();
-            if (!Guid.TryParseExact(Path.GetFileName(package), "N", out _) || !IsRealDirectory(package)) continue;
-            MarketplaceReceipt? receipt = await ReadReceiptAsync(Path.Combine(package, ReceiptName), token).ConfigureAwait(false);
-            if (receipt?.ManifestName is not { } name || !MarketplaceIndex.SafePath(name) || name.Contains('/') ||
-                !name.EndsWith(".plugin.json", StringComparison.Ordinal) || !MarketplaceIndex.IsHash(receipt.ExecutionRevision) ||
-                !MarketplaceIndex.IsHash(receipt.DescriptionSha256)) continue;
-            packages.Add(new(Path.Combine(package, name), receipt));
+            if (await ReadPackageAsync(package, token).ConfigureAwait(false) is { } approved) packages.Add(approved);
         }
         return packages.ToArray();
+    }
+
+    internal bool OwnsPluginPath(string path) => path.StartsWith(_packages + Path.DirectorySeparatorChar,
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    internal async Task<MarketplaceApprovedPlugin?> ReadPluginAsync(string manifestPath, CancellationToken token)
+    {
+        string? package = Path.GetDirectoryName(manifestPath);
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (package is null || !string.Equals(Path.GetDirectoryName(package), _packages, comparison)) return null;
+        RequireRealDirectory(_root);
+        RequireRealDirectory(_packages);
+        MarketplaceApprovedPlugin? approved = await ReadPackageAsync(package, token).ConfigureAwait(false);
+        return string.Equals(approved?.ManifestPath, manifestPath, comparison) ? approved : null;
+    }
+
+    private static async Task<MarketplaceApprovedPlugin?> ReadPackageAsync(string package, CancellationToken token)
+    {
+        if (!Guid.TryParseExact(Path.GetFileName(package), "N", out _) || !IsRealDirectory(package)) return null;
+        MarketplaceReceipt? receipt = await ReadReceiptAsync(Path.Combine(package, ReceiptName), token).ConfigureAwait(false);
+        if (receipt?.ManifestName is not { } name || !MarketplaceIndex.SafePath(name) || name.Contains('/') ||
+            !name.EndsWith(".plugin.json", StringComparison.Ordinal) || !MarketplaceIndex.IsHash(receipt.ExecutionRevision) ||
+            !MarketplaceIndex.IsHash(receipt.DescriptionSha256)) return null;
+        return new(Path.Combine(package, name), receipt);
     }
 
     private static async Task<MarketplaceReceipt?> ReadReceiptAsync(string path, CancellationToken token)
