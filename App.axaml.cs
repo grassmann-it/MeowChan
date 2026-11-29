@@ -301,7 +301,7 @@ public partial class App : Application
             string title = ProfileUpgradeCatalog.Title;
             string close = Texts.T("profile.switch.close");
             if (!await DialogPrompt.ConfirmAsync(main, title,
-                string.Format(Texts.Culture, ProfileUpgradeCatalog.Return, savedAt, directory), ProfileUpgradeCatalog.Restore, close,
+                ProfileUpgradeCatalog.Return(savedAt, directory), ProfileUpgradeCatalog.Restore, close,
                 danger: false, automationId: "ProfileUpgradeReturn")) return;
 
             while (main.IsVisible)

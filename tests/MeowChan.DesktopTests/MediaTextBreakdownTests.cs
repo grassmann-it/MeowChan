@@ -256,7 +256,7 @@ public sealed class MediaTextBreakdownTests : IDisposable
     [Fact]
     public void ThePartSentencesReadAsWholeSentencesInEnglishAndGerman()
     {
-        Assert.Equal("All 57", Texts.Count("media.breakdown.all", 57));
+        Assert.Equal("Total: 57", Texts.Count("media.breakdown.all", 57));
         Assert.Equal("12 in file names", Texts.Count("media.breakdown.field.name", 12));
         Assert.Equal("1 in a file name", Texts.Count("media.breakdown.field.name", 1));
         Assert.Equal("1 in a thread title", Texts.Count("media.breakdown.field.title", 1));
@@ -265,7 +265,7 @@ public sealed class MediaTextBreakdownTests : IDisposable
         Assert.Equal("“cat” in tags, thread titles", Texts.T("media.filter.nameChipScoped", "cat", "tags, thread titles"));
         Assert.Equal("3 fields", Texts.Count("search.scope.media.some", 3));
         Texts.SetLanguage("de");
-        Assert.Equal("Alle 57", Texts.Count("media.breakdown.all", 57));
+        Assert.Equal("Gesamt: 57", Texts.Count("media.breakdown.all", 57));
         Assert.Equal("12 in Dateinamen", Texts.Count("media.breakdown.field.name", 12));
         Assert.Equal("1 in einem Dateinamen", Texts.Count("media.breakdown.field.name", 1));
         Assert.Equal("1 in einer Quelle", Texts.Count("media.breakdown.field.source", 1));

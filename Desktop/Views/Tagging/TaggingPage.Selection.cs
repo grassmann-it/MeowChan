@@ -20,6 +20,7 @@ public sealed partial class TaggingPage
     private readonly TextBlock _selectionText = new() { Name = "TaggingSelectionStatus", Classes = { "tnum" }, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _selTag = new TaggingActivationButton() { Name = "TaggingSelectionTag", Classes = { "bar-button" } };
     private readonly Button _selDone = new TaggingActivationButton() { Name = "TaggingSelectionDone", Classes = { "bar-button" } };
+    private readonly Button _selSuggestions = new TaggingActivationButton() { Name = "TaggingSelectionSuggestions", Classes = { "bar-button" } };
     private readonly Button _selMore = new TaggingActivationButton() { Name = "TaggingSelectionMore", Classes = { "bar-button" } };
     private readonly TaggingControlRow _selectionRow = new() { Name = "TaggingSelectionRow" };
     private readonly Button _selClear = new TaggingActivationButton() { Name = "TaggingSelectionClear", Classes = { "bar-button" } };
@@ -38,6 +39,13 @@ public sealed partial class TaggingPage
         _selTag.Click += (_, _) => OpenActions.Start(() => CanRowCommand(SelectionTagCommand)
             ? TagSelectionAsync(_selTag) : System.Threading.Tasks.Task.CompletedTask, "tagging.selection.tag");
         _selDone.Click += (_, _) => OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.MarkDone), "tagging.selection.done");
+        _selSuggestions.Click += (_, _) =>
+        {
+            if (Lead?.Item is { } item) OpenActions.Start(() => ShowTagSuggestionsAsync(item), "tagging.suggestions");
+        };
+        AutomationProperties.SetAutomationId(_selSuggestions, "tagging.selection.suggestions");
+        CommandBindings.ShowIconBeforeText(_selSuggestions, "search",
+            showLabel: _selectionRow.GetObservable(TaggingControlRow.ShowActionLabelsProperty));
         PopupToggle.Prepare(_selMore);
         _selectionMenuHost = new ContextMenuHost(_selMore, ComposeSelectionMenu, fallbackFocus: () => FocusContent(), toggle: true);
         _selMore.Click += (_, _) => ShowSelectionMenu();
@@ -52,7 +60,7 @@ public sealed partial class TaggingPage
         };
 
         StackPanel actions = new() { Name = "TaggingSelectionActions", Orientation = Orientation.Horizontal, Spacing = 8,
-            Children = { _selTag, _selDone, _selMore } };
+            Children = { _selTag, _selDone, _selSuggestions, _selMore } };
         _selectionRow.Children.AddRange([_selectionText, actions, _selClear]);
         _selectionRow.CompactActions = actions;
         _selectionRow.TrailingChild = _selClear;
@@ -64,6 +72,10 @@ public sealed partial class TaggingPage
     private void LocalizeSelection()
     {
         AutomationProperties.SetName(_selectionBar, Texts.T("tagging.page.selection.name"));
+        string suggestions = Texts.T("tagging.page.suggestions.open");
+        _selSuggestions.Content = suggestions;
+        AutomationProperties.SetName(_selSuggestions, suggestions);
+        ToolTip.SetTip(_selSuggestions, suggestions);
         string more = Texts.T("workview.more");
         _selMore.Content = more;
         ToolTip.SetTip(_selMore, more);
@@ -103,6 +115,7 @@ public sealed partial class TaggingPage
         TaggingCommandContext context = CommandContext();
         SetSelectionAction(_selTag, SelectionTagCommand, context);
         SetSelectionAction(_selDone, TaggingCommands.MarkDone, context);
+        _selSuggestions.IsVisible = count == 1;
         if (count == 0) _selectionMenuHost?.Close();
         WorkViewGate.Apply(_selectionBar, _workView, stateVisible: count > 0);
         _selClear.IsEnabled = count > 0;

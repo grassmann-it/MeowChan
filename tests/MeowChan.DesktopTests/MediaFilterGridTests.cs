@@ -437,12 +437,12 @@ public sealed class MediaFilterGridTests : IDisposable
     }
 
     [Fact]
-    public void ThePageWidthChoosesTheColumnsAndThePageHeightTheMostTheSectionTakes()
+    public void TheFilterWidthChoosesTheColumnsAndThePageHeightLimitsTheSection()
     {
         string grid = Source(Grid_), surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
-        Assert.Contains("SizeChanged += (_, e) => ApplyFilterSurfaceSize(e.NewSize.Width, e.NewSize.Height);", grid);
-        Assert.Contains("_filterGrid.Columns = MediaFilterGridLayout.Columns(width);", grid);
-        Assert.Contains("ApplyFilterSurfaceHeight(height);", grid);
+        Assert.Contains("_filterGrid.SizeChanged +=", grid);
+        Assert.Contains("_filterGrid.Columns = MediaFilterGridLayout.Columns(e.NewSize.Width);", grid);
+        Assert.Contains("ApplyFilterSurfaceHeight(e.NewSize.Height);", grid);
         Assert.Contains("_filterScroll.MaxHeight = MediaFilterGridLayout.MaxHeight(pageHeight, FilterSectionMaxHeight);", surface);
         Assert.Equal(260, MediaPage.FilterSectionMaxHeight);
     }

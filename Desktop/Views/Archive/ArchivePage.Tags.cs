@@ -314,8 +314,7 @@ public partial class ArchivePage
         }
         catch (Exception error)
         {
-            // Store and host messages are constant texts without names or paths.
-            _privateTagMessage = Texts.T("tags.error.other") + "\n" + error.Message;
+            _privateTagMessage = Texts.T("tags.error.other") + "\n" + UserFacingError.Report(error, "Saving archive tags");
         }
         finally
         {

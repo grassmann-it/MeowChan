@@ -121,7 +121,13 @@ internal sealed class ManualImportDialog : Window, IDisposable
 
         _subfolders.IsCheckedChanged += (_, _) => { if (!_syncing) _session.IncludeSubfolders = _subfolders.IsChecked == true; };
         _otherFiles.IsCheckedChanged += (_, _) => { if (!_syncing) _session.IncludeOtherFiles = _otherFiles.IsChecked == true; };
-        _name.TextChanged += (_, _) => { if (!_syncing) { _session.BatchName = _name.Text ?? string.Empty; Refresh(); } };
+        _name.TextChanged += (_, _) =>
+        {
+            if (_syncing) return;
+            _session.BatchName = _name.Text ?? string.Empty;
+            _import.IsEnabled = _session.CanImport;
+            RefreshStatus();
+        };
         _addFiles.Click += OnAddFiles; _addFolder.Click += OnAddFolder;
         _import.Click += OnImport; _cancel.Click += OnCancel; _close.Click += OnClose; _showBatch.Click += OnShowBatch;
         _tagAdd.Click += OnTagAdd;
@@ -134,6 +140,12 @@ internal sealed class ManualImportDialog : Window, IDisposable
             if (!_session.Busy) return false;
             _session.Cancel(); return true;
         });
+        Closing += (_, args) =>
+        {
+            if (args.CloseReason != WindowCloseReason.WindowClosing || _closingForLifetime || !_session.Busy) return;
+            args.Cancel = true;
+            _session.Cancel();
+        };
         // The open dialog is itself a drop target: more dropped files join the selection.
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
@@ -199,7 +211,17 @@ internal sealed class ManualImportDialog : Window, IDisposable
 
     private async void OnImport(object? sender, RoutedEventArgs e)
     {
-        try { await _session.ImportAsync(); }
+        try
+        {
+            if (!_session.CanImport) return;
+            Task import = _session.ImportAsync();
+            _cancel.IsVisible = _session.Busy;
+            if (_cancel.IsVisible) _cancel.Focus();
+            await import;
+            if (_closed || !_cancel.IsFocused) return;
+            Refresh();
+            (_showBatch.IsVisible ? _showBatch : _import.IsEnabled ? _import : _close).Focus();
+        }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "import.run")) { }
     }
 
@@ -353,7 +375,12 @@ internal sealed class ManualImportDialog : Window, IDisposable
         _cancel.IsVisible = _session.Busy;
         _showBatch.IsVisible = done && _session.Outcome is { Batch: var batch } && batch.Count(ManualImportItemState.Committed) > 0 && ShowBatch != null;
 
-        _status.Text = done ? Summary(_session.Outcome!) : _session.MessageKey != null
+        RefreshStatus();
+    }
+
+    private void RefreshStatus()
+    {
+        _status.Text = _session.Stage == ManualImportStage.Done ? Summary(_session.Outcome!) : _session.MessageKey != null
             ? ManualImportSession.MessageText(_session.MessageKey, _session.MessageArguments) : !_session.BatchNameValid ? Texts.T("import.batch.invalid") : string.Empty;
         _status.IsVisible = _status.Text.Length > 0;
     }
@@ -421,7 +448,13 @@ internal sealed class ManualImportDialog : Window, IDisposable
         return Texts.T("import.done.tagsPartial", string.Join(", ", added), string.Join(", ", missing));
     }
 
-    internal void CloseForLifetime() { if (!_closed) Close(); }
+    private bool _closingForLifetime;
+    internal void CloseForLifetime()
+    {
+        if (_closed) return;
+        _closingForLifetime = true;
+        Close();
+    }
 
     private void OnClosed(object? sender, EventArgs e)
     {

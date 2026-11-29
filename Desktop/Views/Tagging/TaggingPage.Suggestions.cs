@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -28,7 +29,11 @@ public sealed partial class TaggingPage
             if (IsSuggestionTargetCurrent(item)) ShowStatus(Texts.T("tagging.page.suggestions.unavailable"));
             return;
         }
-        if (IsSuggestionTargetCurrent(item)) await CreateSuggestionsDialog(item.Name, suggestions).ShowDialog(owner);
+        if (!IsSuggestionTargetCurrent(item)) return;
+        Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
+        await CreateSuggestionsDialog(item.Name, suggestions).ShowDialog(owner);
+        if (IsSuggestionTargetCurrent(item) && (origin is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+            || !origin.Focus())) ActiveList.Focus();
     }
 
     private bool IsSuggestionTargetCurrent(TagQueueItem item) => !_queueWork.Ended && IsEffectivelyVisible && SelectedCount == 1
@@ -44,12 +49,15 @@ public sealed partial class TaggingPage
             body = new TextBlock { Text = Texts.T("tagging.page.suggestions.empty"), TextWrapping = TextWrapping.Wrap };
         else
         {
+            SuggestionPresentation[] rows = suggestions.Select(PresentSuggestion).ToArray();
             ListBox list = new()
             {
                 Name = "TaggingModelSuggestions",
-                ItemsSource = suggestions,
-                ItemTemplate = new FuncDataTemplate<StoredTagSuggestion>((row, _) => row is null ? null : SuggestionRow(row))
+                ItemsSource = rows,
+                ItemTemplate = new FuncDataTemplate<SuggestionPresentation>((row, _) => row is null ? null : SuggestionRow(row))
             };
+            list.ContainerPrepared += (_, e) => AutomationProperties.SetName(e.Container, rows[e.Index].AccessibleName);
+            ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
             AutomationProperties.SetName(list, title);
             body = list;
         }
@@ -58,10 +66,16 @@ public sealed partial class TaggingPage
         close.Click += (_, _) => dialog.Close();
         DialogWindow.Frame(dialog, DialogFrame.Build(medium, body, DialogFooter.Build(close), fillBody: suggestions.Count > 0), modal: true);
         DialogEscape.Attach(dialog, close: () => dialog.Close());
+        dialog.Opened += (_, _) => (body is ListBox list ? list : (Control)close).Focus();
         return dialog;
     }
 
-    private static StackPanel SuggestionRow(StoredTagSuggestion row)
+    private sealed record SuggestionPresentation(string Name, string Details, string Origin)
+    {
+        internal string AccessibleName => string.Join(Environment.NewLine, Name, Details, Origin);
+    }
+
+    private static SuggestionPresentation PresentSuggestion(StoredTagSuggestion row)
     {
         TagSuggestionProvenance source = row.Provenance;
         string categoryKey = "booru.tagCategory." + row.Category;
@@ -71,14 +85,16 @@ public sealed partial class TaggingPage
             Texts.T("tagging.page.suggestions.state." + row.State));
         string origin = Texts.T("tagging.page.suggestions.origin", source.ModelId, source.ModelRevision,
             source.PluginId, source.PluginVersion, source.TaggerKey);
-        return new StackPanel
+        return new(row.Name, details, origin);
+    }
+
+    private static StackPanel SuggestionRow(SuggestionPresentation row) => new()
         {
             Children =
             {
                 new TextBlock { Text = row.Name, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } },
-                new TextBlock { Text = origin, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } }
+                new TextBlock { Text = row.Details, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } },
+                new TextBlock { Text = row.Origin, TextWrapping = TextWrapping.Wrap, Classes = { "muted" } }
             }
         };
-    }
 }

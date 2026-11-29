@@ -15,6 +15,7 @@ internal static class WorkViewCatalog
         ("workview.moreCount.one", "More, {0} action", "Mehr, {0} Aktion"),
         // Header counters of a collapsed section or settings group (R6).
         ("workview.collapsedChanged", "{0} changed", "{0} geändert"),
+        ("workview.activeCount.one", "{0} active", "{0} aktiv"),
         ("workview.activeCount", "{0} active", "{0} aktiv"),
         ("workview.moreSettings", "More settings", "Weitere Einstellungen"),
         ("workview.moreFilters", "More filters", "Weitere Filter"),

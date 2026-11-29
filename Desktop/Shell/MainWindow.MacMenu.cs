@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
@@ -92,7 +94,19 @@ public partial class MainWindow
         return menu;
     }
 
-    private bool CanRunMacMenuNode(MacMenuNode node) => _workspaceInitialized && !_isClosing && IsEnabled && !HasVisibleShellDialog()
+    private Window ActiveMacWindow =>
+        (Avalonia.Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows
+            .FirstOrDefault(window => window.IsActive) ?? this;
+
+    private bool CanRunMacMenuNode(MacMenuNode node) => node.CommandId switch
+    {
+        "window.close" => ActiveMacWindow.IsEnabled,
+        "window.minimize" => ActiveMacWindow is { IsEnabled: true, CanMinimize: true } window
+            && !HasVisibleShellDialog() && window.ShowInTaskbar,
+        _ => CanRunMainMacMenuNode(node)
+    };
+
+    private bool CanRunMainMacMenuNode(MacMenuNode node) => _workspaceInitialized && !_isClosing && IsEnabled && !HasVisibleShellDialog()
         && (node.CommandId != "navigation.continue-reading" || CanResumeReading)
         && (node.CommandId is not ("profile.new" or "profile.switch") || CanUseProfiles);
 
@@ -113,6 +127,12 @@ public partial class MainWindow
         if (!CanRunMacMenuNode(node)) return;
         switch (node.CommandId)
         {
+            case "window.close": ActiveMacWindow.Close(); return;
+            case "window.minimize":
+                if (ActiveMacWindow == this) MinimizeWindow(toTray: false);
+                else ActiveMacWindow.WindowState = WindowState.Minimized;
+                return;
+            case "help.user-guide": OpenTarget(HelpGuide.Address); return;
             case "navigation.about": WorkspaceControl<MenuItem>("AboutMenuItem").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); return;
             case "updates.check": MeowChan.Desktop.OpenActions.Start(() => ShowUpdatesAsync(check: true), "updates.check"); return;
             case "profile.new": MeowChan.Desktop.OpenActions.Start(OpenNewProfileDialogAsync, "profile.new"); return;

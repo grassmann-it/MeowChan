@@ -843,7 +843,7 @@ public partial class MainWindow
         DisposeMacMenu();
         _pluginsPage?.EndLifetime();
         _statisticsPage?.Dispose();
-        _diagnosticsPage?.EndLifetime();
+        _diagnosticsPage?.Dispose();
         DisposeStatusPage();
         if (_sourcesPage != null) { _sourcesPage.BusyChanged -= OnSettingsBusyChanged; _sourcesPage.EndLifetime(); }
         _archivePage?.EndLifetime();

@@ -82,7 +82,7 @@ public sealed partial class TaggingPage
         // Ursa's More toggle precedes its items in the visual tree. Keep tab
         // order local to the header and follow the visual order across lines.
         KeyboardNavigation.SetTabNavigation(_header, KeyboardNavigationMode.Local);
-        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _columnsButton, _viewToggle.First, _viewToggle.Second];
+        Control[] stops = [_start, _add, _help, _stampButton, _group, _filter, _columnsButton, _viewToggle.First, _viewToggle.Second, _panelToggle];
         for (int i = 0; i < stops.Length; i++) stops[i].TabIndex = 2 * i;
         _actions.TemplateApplied += (_, _) =>
         {

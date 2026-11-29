@@ -3,26 +3,8 @@ namespace MeowChan.Desktop.Localization;
 /// <summary>Texts of the media page. Registered in BuiltInCatalog.</summary>
 internal static class MediaLibraryCatalog
 {
-    internal static string ContentBoundaryCount(int count)
-    {
-        // Keep the translations together until the bundled language packs take over this text.
-        string format = Texts.Language switch
-        {
-            "cs" => "{0} nad tvým limitem obsahu",
-            "de" => "{0} über deiner Inhaltsgrenze",
-            "es" => "{0} por encima de tu límite de contenido",
-            "fr" => "{0} au-dessus de ta limite de contenu",
-            "it" => "{0} oltre il tuo limite di contenuti",
-            "ja" => "コンテンツ制限を超えた項目が{0}件",
-            "ko" => "콘텐츠 제한을 초과한 항목 {0}개",
-            "pl" => "{0} ponad twój limit treści",
-            "pt-BR" => "{0} acima do seu limite de conteúdo",
-            "ru" => "{0} выше твоего ограничения по содержимому",
-            "zh-Hans" => "{0} 项超出你的内容限制",
-            _ => "{0} above your content limit"
-        };
-        return string.Format(Texts.Culture, format, count.ToString("N0", Texts.Culture));
-    }
+    internal static string ContentBoundaryCount(int count) =>
+        Texts.T("media.contentBoundaryCount", count.ToString("N0", Texts.Culture));
 
     internal static readonly (string Key, string English, string German)[] Entries =
     {
@@ -51,6 +33,7 @@ internal static class MediaLibraryCatalog
         ("media.filter.missingChip", "Including missing files", "Mit fehlenden Dateien"),
         ("media.refresh", "Refresh", "Aktualisieren"),
         ("media.indexing", "Reading archive… {0} of {1} threads", "Archiv wird gelesen… {0} von {1} Threads"),
+        ("media.contentBoundaryCount", "{0} above your content limit", "{0} über deiner Inhaltsgrenze"),
         ("media.count", "{0} {1}", "{0} {1}"),
         ("media.count.media", "{0} media", "{0} Medien"),
         ("media.count.threads", "in {0} threads", "in {0} Threads"),
@@ -62,7 +45,7 @@ internal static class MediaLibraryCatalog
         ("media.cache.loading", "Loading the saved media index…", "Gespeicherter Medienindex wird geladen…"),
         ("media.cache.nearLimit", "The saved media index uses {0} of its {1} limit (“{2}” under {3}).", "Der gespeicherte Medienindex belegt {0} von {1} („{2}“ unter {3})."),
         ("media.cache.overLimit", "The media index is larger than its limit of {0} and was not saved, so opening Media after a restart takes longer. Raise “{1}” under {2}.", "Der Medienindex ist größer als seine Grenze von {0} und wurde nicht gespeichert; Medien öffnen nach einem Neustart dauert daher länger. Erhöhe „{1}“ unter {2}."),
-        ("media.cache.tooMany", "The media index is larger than its limits (entries: {0}, threads: {1}) and was not saved, so opening Media after a restart takes longer. Raise “{2}” or “{3}” under {4}.", "Der Medienindex ist größer als seine Grenzen (Einträge: {0}, Threads: {1}) und wurde nicht gespeichert; Medien öffnen nach einem Neustart dadurch langsamer. Erhöhe „{2}“ oder „{3}“ unter {4}."),
+        ("media.cache.tooMany", "The media index is larger than its limits (entries: {0}, threads: {1}) and was not saved, so opening Media after a restart takes longer. Raise “{2}” or “{3}” under {4}.", "Der Medienindex ist größer als seine Grenzen (Einträge: {0}, Threads: {1}) und wurde nicht gespeichert; die Medienseite öffnet sich nach einem Neustart dadurch langsamer. Erhöhe „{2}“ oder „{3}“ unter {4}."),
         ("budgets.mediaIndexCache", "Media index cache limit (MiB)", "Grenze des Medienindex-Caches (MiB)"),
         ("budgets.mediaIndexCacheHint", "The saved copy of the Media page index, so opening Media does not read every thread again. A larger index is not saved and the Media page says so; opening Media after a restart then reads the archive again. A larger saved index stays readable. Allowed: 16 to 1024 MiB.", "Die gespeicherte Kopie des Index der Medienseite, damit Medien öffnen nicht jeden Thread neu liest. Ein größerer Index wird nicht gespeichert, und die Medienseite sagt das; Medien öffnen liest nach einem Neustart dann das Archiv neu. Ein größerer gespeicherter Index bleibt lesbar. Erlaubt: 16 bis 1024 MiB."),
         ("media.tile.missing", "Not saved", "Nicht gespeichert"),

@@ -37,7 +37,7 @@ internal static partial class MediaPageChecks
             Require(CommandCatalog.Get("media.rating.manage").Scope.HasFlag(CommandScope.Media)
                 && !CommandCatalog.Get("media.rating.manage").Scope.HasFlag(CommandScope.Diagnostics),
                 "The ratings manager command is still scoped to Diagnostics.");
-            DiagnosticsPage diagnostics = new();
+            using DiagnosticsPage diagnostics = new();
             Require(diagnostics.FindControl<Button>("ManageMediaRatingsButton") == null, "The Diagnostics page still offers the ratings manager.");
             // Language switch keeps the entry labelled.
             string before = Texts.Language;

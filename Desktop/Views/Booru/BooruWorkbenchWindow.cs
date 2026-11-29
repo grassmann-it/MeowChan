@@ -88,6 +88,7 @@ internal sealed class BooruWorkbenchWindow : Window, IDisposable
             DialogFrame.Build(header, new Border { Child = body, Classes = { "workspace-dialog-body" } },
                 BuildFooter(footer), DialogFrame.ErrorStrip(new TextBlock()), fillBody: true));
         DialogWindow.Frame(this, _view, modal: false);
+        _view.KeyDown += (_, e) => _view.TryCloseActiveTab(e);
         _view.ChromeChanged += OnChromeChanged;
         OnChromeChanged();
         _close.Click += (_, _) => Close();

@@ -15,6 +15,7 @@ using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interop.Links;
 using MeowChan.PluginHost.Http;
+using MeowChan.PluginHost.Taggers;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 using Microsoft.CodeAnalysis;
@@ -34,6 +35,26 @@ public sealed class HelpDocumentationTests
     private const string DanbooruGuide = "docs/user-guide/danbooru.md";
     private const string SettingsLimitsGuide = "docs/user-guide/settings-export-and-limits.md";
 
+    [Fact]
+    public void InAppGuideTargetsTheReleaseAndHasTheGermanUpgradeAnchor()
+    {
+        const string address = "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/Help.md";
+        string help = Read(Help);
+        try
+        {
+            Texts.SetLanguage("en");
+            Assert.Equal(address, HelpGuide.Address);
+            Texts.SetLanguage("de");
+            Assert.Equal(address + "#erste-schritte-mit-120", HelpGuide.Address);
+            Assert.Contains("erste-schritte-mit-120", HeadingAnchors(help));
+            Assert.Contains("--profile", Section(help, "Zu 1.1.3 zurückkehren"));
+            Assert.Contains("MeowChan \"<Ordner>\"", Section(help, "Ordnerstart und lokaler Bildtagger"));
+            Assert.Contains("releases/tag/v1.2.0", help);
+            Assert.DoesNotContain("releases/tag/v1.1.0", help);
+        }
+        finally { Texts.SetLanguage("en"); }
+    }
+
     public static TheoryData<string, int, int, int> Limits()
     {
         // An unbound Config supplies real defaults without loading or saving a profile. Explicit
@@ -41,6 +62,20 @@ public sealed class HelpDocumentationTests
         Config c = new();
         return new()
         {
+            { "Shutdown time limit (seconds)", c.ShutdownTimeLimitSeconds, Config.ShutdownTimeLimitSecondsMinimum, Config.ShutdownTimeLimitSecondsMaximum },
+            { "Known profiles", c.ProfileRegistryLimit, Config.ProfileRegistryLimitMinimum, Config.ProfileRegistryLimitMaximum },
+            { "Folder sources: files", c.FolderSourceMaxFiles, Config.FolderSourceMaxFilesMinimum, Config.FolderSourceMaxFilesMaximum },
+            { "Folder sources: roots", c.FolderSourceMaxRoots, Config.FolderSourceMaxRootsMinimum, Config.FolderSourceMaxRootsMaximum },
+            { "Folder sources: parallel hashing", c.FolderSourceHashParallelism, Config.FolderSourceHashParallelismMinimum, Config.FolderSourceHashParallelismMaximum },
+            { "Folder sources: largest file to hash (GiB)", c.FolderSourceHashMaxFileGiB, Config.FolderSourceHashMaxFileGiBMinimum, Config.FolderSourceHashMaxFileGiBMaximum },
+            { "Folder sources: rescan interval (minutes)", c.FolderSourceRescanMinutes, Config.FolderSourceRescanMinutesMinimum, Config.FolderSourceRescanMinutesMaximum },
+            { "Folder sources: catalog size (MiB)", c.FolderSourceCatalogLimitMiB, Config.FolderSourceCatalogLimitMiBMinimum, Config.FolderSourceCatalogLimitMiBMaximum },
+            { "Folder sources: gallery hash window", c.FolderSourceGalleryHashWindow, Config.FolderSourceGalleryHashWindowMinimum, Config.FolderSourceGalleryHashWindowMaximum },
+            { "Local image tagger: manifest size (KiB)", c.LocalTaggerManifestKiB, LocalTaggerModelSettings.ManifestKiBRange.Minimum, LocalTaggerModelSettings.ManifestKiBRange.Maximum },
+            { "Local image tagger: model weights (MiB)", c.LocalTaggerWeightsMiB, LocalTaggerModelSettings.WeightsMiBRange.Minimum, LocalTaggerModelSettings.WeightsMiBRange.Maximum },
+            { "Local image tagger: input tensor (MiB)", c.LocalTaggerInputTensorMiB, LocalTaggerModelSettings.InputTensorMiBRange.Minimum, LocalTaggerModelSettings.InputTensorMiBRange.Maximum },
+            { "Minimum confidence for model tag suggestions (%)", c.TagSuggestionConfidencePercent, TagSuggestionSettings.ConfidenceThresholdRange.Minimum, TagSuggestionSettings.ConfidenceThresholdRange.Maximum },
+            { "Model tag suggestion store limit (MiB)", c.TagSuggestionStoreMiB, TagSuggestionSettings.StoreLimitMiBRange.Minimum, TagSuggestionSettings.StoreLimitMiBRange.Maximum },
             { "Free-space reserve (GiB)", c.MinimumFreeSpaceGiB, Config.MinimumFreeSpaceGiBMinimum, Config.MinimumFreeSpaceGiBMaximum },
             { "Danbooru catalog limit (MiB)", c.BooruCatalogLimitMiB, Config.BooruCatalogMinimumLimitMiB, Config.BooruCatalogMaximumLimitMiB },
             { "Own tag limit", c.PrivateTagLimit, Config.PrivateTagMinimumLimit, Config.PrivateTagMaximumLimit },
@@ -160,7 +195,8 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Simplified Chinese", text);
         Assert.Contains("**Plugins → Review bundled repairs**", text);
         Assert.DoesNotContain("Review bundled updates", text);
-        Assert.Contains("not a claim of release acceptance", text);
+        Assert.Contains("[1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0)\nfor published builds and release information", text);
+        Assert.DoesNotContain("not a claim of release acceptance", text);
     }
 
     [Fact]
@@ -788,8 +824,11 @@ public sealed class HelpDocumentationTests
         Assert.Contains("return isBusy?.Invoke() == true ? DialogEscapeOutcome.Busy : DialogEscapeOutcome.Close;", escape, StringComparison.Ordinal);
         Assert.Contains("if (outcome != DialogEscapeOutcome.Close) return;", escape, StringComparison.Ordinal);
         string settings = Read("Desktop/Views/Settings/SettingsWindow.axaml.cs");
-        Assert.Contains("tryCancelLocal: AskBeforeDiscardingOnEscape, isBusy: () => Editor.IsBusy", settings, StringComparison.Ordinal);
-        Assert.Contains("if (discard && !Editor.IsBusy) Close();", settings, StringComparison.Ordinal);
+        Assert.Contains("DialogEscape.Attach(this, isBusy: () => Editor.IsBusy);", settings, StringComparison.Ordinal);
+        Assert.Contains("protected override void OnClosing(WindowClosingEventArgs e)", settings, StringComparison.Ordinal);
+        Assert.Contains("if (Editor.IsBusy) { e.Cancel = true; return; }", settings, StringComparison.Ordinal);
+        Assert.Contains("if (!IsVisible || !Editor.HasUnsavedChanges) return;\n        e.Cancel = true;", settings, StringComparison.Ordinal);
+        Assert.Contains("if (discard && !Editor.IsBusy) CloseWithoutAsking();", settings, StringComparison.Ordinal);
         Assert.True(HeaderBar.BackGap > 0 && HeaderBar.BackSpacing > 0);
 
         // Every button the Help names is declared in a HeaderBar: the ways back of pages in the back slot, the inline tool rows' closes in

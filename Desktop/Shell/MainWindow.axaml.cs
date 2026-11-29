@@ -1153,6 +1153,8 @@ public partial class MainWindow : Window
         if (!_isClosing && !_sessionRowsApplying && SelectedBoard is BoardRow row) OpenTarget(row.Url);
     }
 
+    private void OnUserGuideClick(object? sender, RoutedEventArgs e) => OpenTarget(HelpGuide.Address);
+
     private void OpenTarget(string target) => OpenTarget(target, null);
     private async void OpenTarget(string target, Action<string>? localError)
     {

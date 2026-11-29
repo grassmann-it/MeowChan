@@ -24,6 +24,10 @@
     <UserControl.Styles>
         <Style Selector="DataGridCell TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
         <Style Selector="DataGridColumnHeader TextBlock"><Setter Property="TextWrapping" Value="NoWrap" /></Style>
+        <Style Selector="Button.diagnostic-group-toggle">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
         <Style Selector="PathIcon.diagnostic-group-chevron"><Setter Property="Data" Value="M 0,0 L 4,4 L 0,8 Z" /></Style>
         <Style Selector="DataGridRowGroupHeader:expanded /template/ PathIcon.diagnostic-group-chevron">
             <Setter Property="Data" Value="M 0,0 L 8,0 L 4,4 Z" />
@@ -37,7 +41,7 @@
     <DockPanel x:Name="DiagnosticsLayout" Margin="{StaticResource Workspace.Inset.Page}" LastChildFill="True" VerticalSpacing="{StaticResource Workspace.Space.8}">
         <StackPanel x:Name="DiagnosticsActions" DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" TabIndex="1" Spacing="{StaticResource Workspace.Space.8}">
             <ScrollViewer x:Name="DiagnosticsActionErrorScroll" MaxHeight="64" HorizontalScrollBarVisibility="Disabled">
-                <TextBlock x:Name="DiagnosticsActionError" wv:WorkViewElement.Id="diagnostics.error" Classes="workspace-error" TextWrapping="Wrap" VerticalAlignment="Center" />
+                <TextBlock x:Name="DiagnosticsActionError" wv:WorkViewElement.Id="diagnostics.error" TextWrapping="Wrap" VerticalAlignment="Center" />
             </ScrollViewer>
             <!-- Work views: the three error-path actions never move; "retry filtered" and "copy details" sit under More where the view says so.
                  The row keeps wrapping like before (no width-driven overflow); More lists exactly what the view moved. -->

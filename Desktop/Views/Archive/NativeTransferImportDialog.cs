@@ -99,12 +99,20 @@ internal sealed class NativeTransferImportDialog : Window
         Border footer = DialogFooter.Build(_close, new Control[] { _choose, _cancel, _apply, _recheck, _conflicts }, _state, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error)), modal: true);
 
+        Opened += (_, _) => _choose.Focus();
+        Closing += (_, args) =>
+        {
+            if (args.CloseReason != WindowCloseReason.WindowClosing || !_applyPending) return;
+            args.Cancel = true;
+            if (_cancel.IsEnabled) OnCancel();
+        };
         Closed += (_, _) => _ = TerminateAsync();
         // Escape first cancels a running read or apply, then closes.
         DialogEscape.Attach(this, () =>
         {
             if (!CanCancel()) return false;
-            OnCancel(); return true;
+            if (_cancel.IsEnabled) OnCancel();
+            return true;
         });
         Texts.Changed += OnLanguageChanged;
         IsLanguageSubscribedForTests = true;

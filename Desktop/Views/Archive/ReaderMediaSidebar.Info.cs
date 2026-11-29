@@ -221,8 +221,8 @@ internal sealed partial class ReaderMediaSidebar
             item.Header = label;
             item.Icon ??= CommandBindings.Icon(commandId);
             item.IsChecked = isChecked;
-            item.InputGesture = bindings.For(commandId)
-                .FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(commandId, gesture, keyContext, bindings))?.Resolve(bindings.Platform);
+            CommandBindings.SetMenuGesture(item, bindings.For(commandId)
+                .FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(commandId, gesture, keyContext, bindings)), bindings.Platform);
             string tip = CommandBindings.Tooltip(commandId, visibleLabel: label, keyContext: keyContext);
             ToolTip.SetTip(item, tip);
             AutomationProperties.SetName(item, label);
@@ -490,7 +490,8 @@ internal sealed partial class ReaderMediaSidebar
     internal void ObserveIdle(long now)
     {
         if (!UseOverlayBars) return;
-        bool popup = ((Pinned || TagsRequested) && _expandedRows.IsVisible) || _hoverPopup.IsOpen || HasBarPopup() || _details.IsKeyboardFocusWithin;
+        bool popup = ((Pinned || TagsRequested) && _expandedRows.IsVisible) || _hoverPopup.IsOpen || HasBarPopup()
+            || _details.IsKeyboardFocusWithin || _headBar.IsKeyboardFocusWithin || _closeFace.IsKeyboardFocusWithin;
         _idle = _idle.Observe(now, _infoPreferences.ControlsIdleHideMs, _headBar.IsPointerOver || _details.IsPointerOver || _closeFace.IsPointerOver,
             _pressedPointers.Count != 0, popup, out bool hide);
         if (!hide || _decisionError.IsVisible || _status.IsVisible)

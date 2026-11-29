@@ -354,11 +354,13 @@ public partial class ArchivePage
         TextBlock hint = new() { Text = Texts.T("export.originalHint"), TextWrapping = TextWrapping.Wrap };
         hint.Classes.Add("workspace-help");
         CheckBox writeSidecar = OriginalExportOption("OriginalExportHydrusSidecar", "export.sidecar.write");
-        writeSidecar.IsEnabled = assets.Length > 0;
         CheckBox privateTags = OriginalExportOption("OriginalExportPrivateTags", "export.sidecar.privateTags");
         privateTags.IsEnabled = _loadPrivateTags != null;
         CheckBox sourceTags = OriginalExportOption("OriginalExportSourceTags", "export.sidecar.sourceTags");
         sourceTags.IsEnabled = _sourceTagSuggestions.Read != null && assets.Any(asset => BooruMediaIdentity.IsBooruThread(asset.Key.Thread));
+        writeSidecar.IsEnabled = assets.Length > 0 && (privateTags.IsEnabled || sourceTags.IsEnabled);
+        bool sidecarAvailable = writeSidecar.IsEnabled;
+        TextBlock sidecarHint = new() { Text = Texts.T("export.sidecar.chooseTags"), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
         TextBlock pairLimitLabel = new() { Text = Texts.T("export.sidecar.pairLimit"), TextWrapping = TextWrapping.Wrap };
         pairLimitLabel.Classes.Add("workspace-field-label");
         SettingsNumberInput pairLimit = new()
@@ -368,7 +370,7 @@ public partial class ArchivePage
         };
         AutomationProperties.SetAutomationId(pairLimit, "OriginalExportSidecarPairLimit");
         AutomationProperties.SetLabeledBy(pairLimit, pairLimitLabel);
-        StackPanel sidecarFields = new() { Spacing = 4, IsVisible = false, Children = { privateTags, sourceTags, pairLimitLabel, pairLimit } };
+        StackPanel sidecarFields = new() { Spacing = 4, IsVisible = false, Children = { sidecarHint, privateTags, sourceTags, pairLimitLabel, pairLimit } };
         writeSidecar.IsCheckedChanged += (_, _) => sidecarFields.IsVisible = writeSidecar.IsChecked == true;
         TextBlock targetLabel = new() { Text = Texts.T("export.target") }; targetLabel.Classes.Add("section-title");
         TextBlock unavailable = new() { Text = Texts.Count("viewer.favorites.unavailable", missingCount), TextWrapping = TextWrapping.Wrap, IsVisible = missingCount > 0 };
@@ -443,6 +445,12 @@ public partial class ArchivePage
         {
             if (running || string.IsNullOrWhiteSpace(destination.Text)) return;
             bool withSidecar = writeSidecar.IsChecked == true;
+            if (withSidecar && privateTags.IsChecked != true && sourceTags.IsChecked != true)
+            {
+                Fail(Texts.T("export.sidecar.chooseTags"));
+                (privateTags.IsEnabled ? privateTags : sourceTags).Focus();
+                return;
+            }
             int limit = OriginalExportSidecarOptions.DefaultPairLimit;
             if (withSidecar && (!int.TryParse(pairLimit.Text, System.Globalization.NumberStyles.Integer, pairLimit.NumberFormat, out limit)
                 || limit is < OriginalExportSidecarOptions.MinPairLimit or > OriginalExportSidecarOptions.MaxPairLimit))
@@ -454,6 +462,7 @@ public partial class ArchivePage
             running = true; start.IsEnabled = browse.IsEnabled = openFolder.IsEnabled = false;
             writeSidecar.IsEnabled = sidecarFields.IsEnabled = false;
             CommandBindings.Apply(cancel, "export.cancel");
+            cancel.Focus();
             Notice(Texts.T("viewer.export.running"));
             bool exportStarted = false;
             try
@@ -493,13 +502,15 @@ public partial class ArchivePage
             {
                 running = false;
                 CommandBindings.Apply(cancel, "export.close");
-                writeSidecar.IsEnabled = sidecarFields.IsEnabled = !exportStarted && !run.IsCancellationRequested;
+                sidecarFields.IsEnabled = !exportStarted && !run.IsCancellationRequested;
+                writeSidecar.IsEnabled = sidecarAvailable && sidecarFields.IsEnabled;
                 start.IsEnabled = !exportStarted && !run.IsCancellationRequested;
                 browse.IsEnabled = assets.Length > 0;
                 openFolder.IsEnabled = !string.IsNullOrWhiteSpace(destination.Text);
             }
         };
         cancel.Click += (_, _) => { if (running) run.Cancel(); else dialog.Close(); };
+        dialog.Opened += (_, _) => (browse.IsEnabled ? browse : cancel).Focus();
         await dialog.ShowDialog(owner);
     }
 

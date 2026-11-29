@@ -128,8 +128,8 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
             showFacts.Header = label;
             showFacts.Icon ??= CommandBindings.Icon(command);
             showFacts.IsChecked = _facts.IsVisible;
-            showFacts.InputGesture = bindings.For(command)
-                .FirstOrDefault(gesture => ShortcutHelp.ActsHere(command, gesture, "booru", bindings))?.Resolve(bindings.Platform);
+            CommandBindings.SetMenuGesture(showFacts, bindings.For(command)
+                .FirstOrDefault(gesture => ShortcutHelp.ActsHere(command, gesture, "booru", bindings)), bindings.Platform);
             AutomationProperties.SetName(showFacts, label);
             string tip = CommandBindings.Tooltip(command, visibleLabel: label, keyContext: "booru");
             AutomationProperties.SetHelpText(showFacts, tip);
@@ -231,7 +231,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
         _header.Describe(file.Length > 0 ? file : extension ?? "",
             string.Join(" · ", new[] { provider, bytesText }.Where(part => !string.IsNullOrWhiteSpace(part))), hasPostTitle: true);
         string ratingLabel = Texts.T("booru.rating.label");
-        string? ratingName = rating is null ? null : Texts.T("media.breakdown.summary", ratingLabel, rating);
+        string? ratingName = rating is null ? null : Texts.T("booru.rating.badge", rating);
         string? scoreName = score is null ? null : Texts.T("booru.media.provider.score", score);
         PresentStats(post, rating, ratingName, score, scoreName);
 

@@ -93,6 +93,9 @@ public partial class AboutWindow : Window
         DescriptionText.Text = Texts.T("about.description");
         AuthorText.Text = Texts.T("about.author");
         ProjectLink.Content = Texts.T("about.project");
+        UserGuideLink.Content = Texts.T("help.userGuide");
+        UserGuideLink.Tag = HelpGuide.Address;
+        AutomationProperties.SetName(UserGuideLink, Texts.T("help.userGuide"));
         AuthorLink.Content = Texts.T("about.authorLink");
         SupportTitle.Text = Texts.T("about.supportTitle");
         SupportDescription.Text = Texts.T("about.supportDescription");

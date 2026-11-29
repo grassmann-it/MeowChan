@@ -100,7 +100,7 @@ public partial class ArchivePage
         {
             if (dialog != null)
             {
-                await dialog.TerminateAsync();
+                await dialog.DisposeAsync();
                 if (!_ended && !cancellation.IsCancellationRequested && owner.IsVisible
                     && dialog.Operation.Result is { Status: UrlTextExportFileWriteStatus.PartialRetained } result)
                     Message(Texts.T(result.Error == UrlTextExportFileWriteError.CreationUncertain

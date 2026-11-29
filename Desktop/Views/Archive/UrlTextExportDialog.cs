@@ -105,21 +105,25 @@ internal sealed class UrlTextExportOperation : IDisposable
 
     internal Task CancelAsync()
     {
-        if (!_started || _ended || Completion.IsCompleted) return Completion;
-        if (!_canceling)
-        {
-            _canceling = true;
-            Status("canceling");
-            _lifetime.Cancel();
-        }
+        TryCancel();
         return Completion;
+    }
+
+    internal bool TryCancel()
+    {
+        if (!_started || _ended || Completion.IsCompleted) return false;
+        if (_canceling) return true;
+        _canceling = true;
+        Status("canceling");
+        _lifetime.Cancel();
+        return true;
     }
 
     internal Task TerminateAsync() { _ended = true; _lifetime.Cancel(); return Completion; }
     public void Dispose() { _lifetime.Dispose(); }
 }
 
-internal sealed class UrlTextExportDialog : Window
+internal sealed class UrlTextExportDialog : Window, IAsyncDisposable
 {
     private readonly ArchiveUrlTextExportPlan _plan;
     private readonly UrlTextExportOperation _operation;
@@ -157,7 +161,12 @@ internal sealed class UrlTextExportDialog : Window
         DialogWindow.Frame(this, frame, modal: true, captionName: "UrlTextExportChrome");
         _save.Click += OnSave;
         _close.Click += OnClose;
-        DialogEscape.Attach(this);
+        DialogEscape.Attach(this, tryCancelLocal: _operation.TryCancel);
+        Closing += (_, e) =>
+        {
+            if (e.CloseReason == WindowCloseReason.WindowClosing && _operation.TryCancel()) e.Cancel = true;
+        };
+        Opened += (_, _) => _save.Focus();
         Closed += OnClosed;
         _operation.Changed += Refresh;
         Texts.Changed += OnTextsChanged;
@@ -184,7 +193,8 @@ internal sealed class UrlTextExportDialog : Window
         Add("url", _plan.Url); Add("scope"); Add("excluded"); Add("privacy"); Add("noClient"); Add("availability");
         _save.Content = Texts.T("urltext.export.save");
         _save.IsEnabled = !_operation.Started && !_operation.Ended;
-        _close.Content = Texts.T(_operation.Started ? "action.close" : "urltext.export.cancel");
+        bool cancelAction = !_operation.Started || _operation.StatusKey is "urltext.export.choosing" or "urltext.export.writing" or "urltext.export.canceling";
+        _close.Content = Texts.T(cancelAction ? "urltext.export.cancel" : "action.close");
         _close.IsEnabled = !_operation.IsCanceling;
         AutomationProperties.SetName(_save, (string)_save.Content!);
         AutomationProperties.SetName(_close, (string)_close.Content!);
@@ -194,20 +204,20 @@ internal sealed class UrlTextExportDialog : Window
         _status.Text = failed ? string.Empty : message;
         _error.Text = failed ? message : string.Empty;
     }
-    private async void OnSave(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await _operation.ConfirmAsync();
-    private async void OnClose(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void OnSave(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (_operation.Started && !_operation.Ended && !_operation.Completion.IsCompleted)
-        {
-            // Once writing started, keep the dialog alive for the owned drain. This
-            // exposes canceling and the final partial/saved receipt instead of making
-            // Close look like a successful or silent retry boundary.
-            await _operation.CancelAsync();
-            return;
-        }
-        Close();
+        _close.Focus();
+        await _operation.ConfirmAsync();
+        if (!_terminated && FocusManager?.GetFocusedElement() is null) _close.Focus();
+    }
+
+    private void OnClose(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (!_operation.TryCancel()) Close();
     }
     private void OnClosed(object? sender, EventArgs e) => _ = TerminateAsync();
+    public ValueTask DisposeAsync() => new(TerminateAsync());
+
     internal Task TerminateAsync()
     {
         if (_termination != null) return _termination;

@@ -25,6 +25,7 @@ internal sealed class BooruMd5BatchWindow : Window
     private readonly ObservableCollection<BooruMd5Match> _matches = [];
     private readonly CheckBox _optIn;
     private readonly ListBox _results;
+    private readonly Button _close = new();
     private readonly Button _runButton;
     private readonly Button _stopButton;
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-meta" } };
@@ -61,8 +62,7 @@ internal sealed class BooruMd5BatchWindow : Window
         _stopButton = new Button();
         AutomationProperties.SetAutomationId(_stopButton, Key + "stop");
         _stopButton.Click += (_, _) => _run?.Cancel();
-        Button close = new();
-        close.Click += (_, _) => Close();
+        _close.Click += (_, _) => Close();
         Closing += (_, e) => e.Cancel = _saving;
         DialogEscape.Attach(this, tryCancelLocal: () =>
         {
@@ -87,7 +87,7 @@ internal sealed class BooruMd5BatchWindow : Window
         body.Children.Add(details);
         StackPanel header = new() { Spacing = 8, Children = { _optIn, _progress } };
         DialogWindow.Frame(this, DialogFrame.Build(header, body,
-            DialogFooter.Build(_runButton, [close, _stopButton], _status), fillBody: true), modal: true);
+            DialogFooter.Build(_runButton, [_close, _stopButton], _status), fillBody: true), modal: true);
         Opened += (_, _) =>
         {
             Texts.Changed -= OnLanguageChanged;
@@ -116,7 +116,7 @@ internal sealed class BooruMd5BatchWindow : Window
             optInLabel.Text = Texts.T(Key + "optIn");
             AutomationProperties.SetName(_optIn, optInLabel.Text);
             _stopButton.Content = Texts.T(Key + "stop");
-            close.Content = Texts.T("action.close");
+            _close.Content = Texts.T("action.close");
             AutomationProperties.SetName(_results, Texts.T(Key + "matches"));
             tagsLabel.Text = Texts.T("booru.ui.tags.label");
             AutomationProperties.SetName(details, tagsLabel.Text);
@@ -129,6 +129,7 @@ internal sealed class BooruMd5BatchWindow : Window
         if (_saving || _run is not null || _closed) return;
         _saving = true;
         Render();
+        _close.Focus();
         try
         {
             await _saveOptIn(enabled);
@@ -154,6 +155,7 @@ internal sealed class BooruMd5BatchWindow : Window
         _statusKey = null;
         _retryAt = null;
         Render();
+        _stopButton.Focus();
         try
         {
             BooruCallStatus outcome = await _batch.RunAsync(ShowProgress, run.Token);
@@ -172,7 +174,12 @@ internal sealed class BooruMd5BatchWindow : Window
         finally
         {
             _run = null;
-            if (!_closed) Render();
+            if (!_closed)
+            {
+                bool restore = _stopButton.IsFocused;
+                Render();
+                if (restore) (_runButton.IsEnabled ? _runButton : _close).Focus();
+            }
         }
     }
 

@@ -146,7 +146,7 @@ internal sealed class ArchiveCleanupDialog : Window
                     directory = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(directory)) ?? directory;
                 _openFolder?.Invoke(directory);
             }
-            catch (Exception error) { _error.Text = Texts.T("archive.cleanup.error.openFolder") + "\n" + Texts.T("error.detail", error.Message); }
+            catch (Exception error) { _error.Text = Texts.T("archive.cleanup.error.openFolder") + "\n" + Texts.T("error.detail", UserFacingError.Report(error, "Opening an archive folder")); }
         };
         Named(_hint, "Hint");
         // Fixed header: task, protection rules and archive scope stay in view while the inventory scrolls.
@@ -407,7 +407,7 @@ internal sealed class ArchiveCleanupDialog : Window
         catch (OperationCanceledException) when (operation.IsCancellationRequested)
         { if (!_closed) _status.Text = Texts.T("archive.cleanup.status.checkCanceled"); }
         catch (Exception error)
-        { if (!_closed) _error.Text = Texts.T("archive.cleanup.error.inventory") + "\n" + Texts.T("error.detail", error.Message); }
+        { if (!_closed) _error.Text = Texts.T("archive.cleanup.error.inventory") + "\n" + Texts.T("error.detail", UserFacingError.Report(error, "Reading the archive cleanup inventory")); }
         finally { EndOperation(operation); if (!_closed) { RenderRows(); FocusAfterLayout(_refresh, _outcome); } }
     }
     private async Task ReviewAsync()

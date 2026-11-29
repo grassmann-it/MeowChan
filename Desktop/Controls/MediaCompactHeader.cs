@@ -37,7 +37,8 @@ internal sealed class MediaCompactHeader : Grid
         Name = "ReaderMediaSidebarMeta", Classes = { "workspace-meta" }, MaxLines = 1, Height = 16
     };
 
-    internal MediaCompactHeader(TextBlock title, MediaPositionPill pill, ArchiveFavoriteButton favorite, ToggleButton info, Button? open, Button? settings, PanelCloseButton close)
+    internal MediaCompactHeader(TextBlock title, MediaPositionPill pill, ArchiveFavoriteButton favorite, ToggleButton info, Button? open, Button? settings,
+        PanelCloseButton close, bool keyboardActions = false)
     {
         _title = title;
         _pill = pill;
@@ -54,7 +55,7 @@ internal sealed class MediaCompactHeader : Grid
             button.Padding = default;
             button.Classes.Add(WorkspaceIcons.SquareClass);
             button.Classes.Add("media-header-action");
-            button.Focusable = button.IsTabStop = false;
+            button.Focusable = button.IsTabStop = keyboardActions;
             _actions.Children.Add(button);
         }
         SetColumn(_actions, 2);

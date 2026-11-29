@@ -57,8 +57,16 @@ public sealed partial class MediaPage
         _audioNote.HorizontalAlignment = HorizontalAlignment.Stretch;
         StackPanel fields = new() { Name = "MediaFilterFields", Spacing = 8 };
         fields.Children.Add(_filterGrid); fields.Children.Add(tagRow); fields.Children.Add(_moreFilters); fields.Children.Add(_audioNote);
-        // The page width decides the columns, the page height the most the section may take (M5).
-        SizeChanged += (_, e) => ApplyFilterSurfaceSize(e.NewSize.Width, e.NewSize.Height);
+        // Sidebar changes can resize just the filter column without changing the window size.
+        _filterGrid.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged && !_lifetime.IsCancellationRequested)
+                _filterGrid.Columns = MediaFilterGridLayout.Columns(e.NewSize.Width);
+        };
+        SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged && !_lifetime.IsCancellationRequested) ApplyFilterSurfaceHeight(e.NewSize.Height);
+        };
         return fields;
     }
 
@@ -116,13 +124,5 @@ public sealed partial class MediaPage
         _tagMode.SetItems(Texts.T("media.filter.match.all"), Texts.T("media.filter.match.any"),
             Texts.T("tags.filter.matchAll"), Texts.T("tags.filter.matchAny"));
         AutomationProperties.SetLabeledBy(_tagAdd, _tagLabel);
-    }
-
-    /// <summary>Lays the section out for the size of the page: the column count by the width, the height the section may take by the height.</summary>
-    internal void ApplyFilterSurfaceSize(double width, double height)
-    {
-        if (_lifetime.IsCancellationRequested) return;
-        _filterGrid.Columns = MediaFilterGridLayout.Columns(width);
-        ApplyFilterSurfaceHeight(height);
     }
 }

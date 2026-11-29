@@ -32,6 +32,7 @@ internal static class ExportCatalog
         ("export.link.review", "Review link file…", "Linkdatei prüfen…"),
         ("export.scopeDetails", "Included threads", "Enthaltene Threads"),
         ("export.originalHint", "Copy this frozen selection of verified local originals. Nothing is downloaded.", "Diese eingefrorene Auswahl verifizierter lokaler Originale kopieren. Es wird nichts heruntergeladen."),
+        ("export.sidecar.chooseTags", "Select at least one tag source for the sidecar.", "Wähle mindestens eine Tagquelle für die Begleitdatei."),
         ("export.sidecar.write", "Write Hydrus sidecars", "Hydrus-Sidecar mitschreiben"),
         ("export.sidecar.privateTags", "Include own tags", "Eigene Tags aufnehmen"),
         ("export.sidecar.sourceTags", "Include Booru source tags with namespaces", "Booru-Quelltags mit Namensräumen aufnehmen"),

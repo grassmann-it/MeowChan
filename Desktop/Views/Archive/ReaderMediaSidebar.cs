@@ -290,7 +290,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private readonly MediaCompactHeader _header;
     // Polite live region: the page sets its text once the selection rested (AnnounceDelayMs).
     private readonly TextBlock _live = new() { Name = "ReaderMediaSidebarLive", Classes = { "workspace-meta" }, Opacity = 0, IsHitTestVisible = false, Height = 0 };
-    private readonly GalleryDecisionRow _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true);
+    private readonly GalleryDecisionRow _decision;
     private readonly TextBlock _decisionError = new()
     {
         Name = "ReaderMediaSidebarDecisionError", Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false,
@@ -470,8 +470,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateInfoLayout();
     }
 
-    internal ReaderMediaSidebar()
+    internal ReaderMediaSidebar(bool keyboardActions = false)
     {
+        _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale);
         Name = "ReaderMediaSidebar";
         Padding = new Thickness(WorkspaceMetrics.MediaFirstInset);
@@ -528,7 +529,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         };
         _info.Children.Add(_facts);
         _extraFacts.Children.Add(_provenanceNote);
-        _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags) { TagChipCreated = InstallTagMenu };
+        _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags, keyboardActions) { TagChipCreated = InstallTagMenu };
         AutomationProperties.SetLiveSetting(_decisionError, AutomationLiveSetting.Assertive);
         _headerFavorite.TargetSaving = () => _pendingWrites.Contains(DecisionTarget);
         _decision.RatingRequested += value =>
@@ -553,7 +554,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         DetachedFromVisualTree += (_, _) => { _decisionPresses.Clear(); InvalidateDecisionTarget(); };
         Open.PropertyChanged += (_, e) => { if (e.Property == IsEnabledProperty) UpdateFrameCursor(); };
-        _header = new MediaCompactHeader(_heading, _positionPill, _headerFavorite, InfoToggle, Open, SettingsButton, Close) { Name = "ReaderMediaSidebarHeaderRow" };
+        _header = new MediaCompactHeader(_heading, _positionPill, _headerFavorite, InfoToggle, Open, SettingsButton, Close, keyboardActions)
+            { Name = "ReaderMediaSidebarHeaderRow" };
         _header.ReserveCloseSpace(Close);
         foreach (Control control in new Control[] { _header, _heading, _header.Meta, _headerFavorite, InfoToggle, Open, SettingsButton,
             Close, _details, _decision, _decisionError, _facts, _infoBar, _card, _videoRow, _stripRow, _play, _badges })

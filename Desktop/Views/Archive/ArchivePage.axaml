@@ -327,7 +327,7 @@
                                     </ursa:Pagination>
                                     <TextBlock x:Name="ArchiveThreadPage" Classes="workspace-meta tnum" />
                                 </desktop:ArchiveFooterLayout>
-                                <TextBlock x:Name="ArchiveSelectionSummary" Classes="workspace-meta tnum" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
+                                <controls:TrimTipTextBlock x:Name="ArchiveSelectionSummary" Classes="workspace-meta tnum" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
                                 <Button x:Name="PreviousThreadsButton" IsVisible="False" Click="OnPreviousThreads" />
                                 <Button x:Name="NextThreadsButton" IsVisible="False" Click="OnNextThreads" />
                             </StackPanel>
@@ -884,7 +884,7 @@
                     <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                         <ursa:LoadingIcon x:Name="ArchiveContentLoading" Width="16" Height="16" Focusable="False" IsVisible="False" VerticalAlignment="Center" />
                         <TextBlock x:Name="ArchiveContentLoadingText" Classes="muted" TextWrapping="Wrap" IsVisible="False" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="ArchiveMessage" Classes="muted" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" IsVisible="False" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                        <controls:TrimTipTextBlock x:Name="ArchiveMessage" Classes="muted" TextWrapping="Wrap" MaxLines="3" IsVisible="False" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                         <ursa:LoadingIcon x:Name="ArchiveMediaLoading" Width="16" Height="16" Focusable="False" IsVisible="False" VerticalAlignment="Center" />
                         <TextBlock x:Name="ArchiveMediaLoadingText" Classes="muted" TextWrapping="Wrap" IsVisible="False" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
                     </WrapPanel>

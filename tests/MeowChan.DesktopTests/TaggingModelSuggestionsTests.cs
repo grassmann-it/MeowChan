@@ -52,6 +52,10 @@ public sealed class TaggingModelSuggestionsTests
                 Assert.Contains("long_hair", texts);
                 Assert.Contains(string.Join(" · ", Texts.T("booru.tagCategory.Character"), 0.876.ToString("P1", Texts.Culture), "Rejected"), texts);
                 Assert.Contains("Model test-model, revision r3 · test-adapter 1.2 / test-tagger", texts);
+                ListBox list = Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(),
+                    control => control.Name == "TaggingModelSuggestions");
+                ListBoxItem item = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+                Assert.StartsWith("long_hair" + Environment.NewLine, Avalonia.Automation.AutomationProperties.GetName(item));
             }
             finally { dialog.Close(); }
         });

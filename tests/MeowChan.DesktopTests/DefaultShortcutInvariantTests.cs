@@ -111,7 +111,7 @@ public sealed class DefaultShortcutInvariantTests
         foreach (string id in new[] { "navigation.media", "navigation.booru", "navigation.plugins", "thread.favorite-toggle", "thread.tags", "media.tags.edit",
             "media.select-all", "reader.find-next", "reader.find-previous", "gallery.slideshow-toggle", "media.details", "media.rating.edit",
             "media.export-original", "media.show-in-folder", "reader.history-back", "gallery.return", "pagination.previous", "pagination.next",
-            "window.minimize", "menu.context-open", "video.mute", "video.seek-back", "video.seek-forward", "video.seek-back-far",
+            "window.minimize", "window.close", "menu.context-open", "video.mute", "video.seek-back", "video.seek-forward", "video.seek-back-far",
             "video.seek-forward-far", "video.speed-down", "video.speed-up", "video.speed-reset", "video.snapshot",
             "video.ab-loop", "video.frame-step", "gallery.rotate", "gallery.mode-toggle",
             // Revisions 12, 17 and 18: the video keys that the reader (17) and the Media page's panel (18) share with the gallery.

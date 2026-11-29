@@ -11,7 +11,7 @@ internal enum HeaderMenuGroup
     Read,
     /// <summary>"Collection": import, Booru, profile.</summary>
     Collection,
-    /// <summary>"App": pause, appearance, settings, shortcuts, updates, about.</summary>
+    /// <summary>"App": pause, appearance, settings, shortcuts, guide, updates, about.</summary>
     App,
     /// <summary>Exit, set apart by a separator and without a label of its own.</summary>
     Exit
@@ -34,7 +34,7 @@ internal static class HeaderMenuGroups
     [
         (HeaderMenuGroup.Read, ["resume", "history", "postBookmarks", "readerGroups"]),
         (HeaderMenuGroup.Collection, ["import", "booru", "profile"]),
-        (HeaderMenuGroup.App, ["pause", "theme", "fullscreen", "view", "settings", "shortcuts", "updates", "about"]),
+        (HeaderMenuGroup.App, ["pause", "theme", "fullscreen", "view", "settings", "shortcuts", "guide", "updates", "about"]),
         (HeaderMenuGroup.Exit, ["exit"])
     ];
 

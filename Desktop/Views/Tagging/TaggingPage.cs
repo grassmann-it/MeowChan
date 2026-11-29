@@ -636,6 +636,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _panelLoading?.Cancel();
         _panelLoading?.Dispose();
         _panelLoading = null;
+        _panelPointerFocus?.Dispose();
         StopPanel();
         _menuHost?.Dispose();
         _gridMenuHost?.Dispose();

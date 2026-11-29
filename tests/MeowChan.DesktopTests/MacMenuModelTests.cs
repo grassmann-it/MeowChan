@@ -11,7 +11,7 @@ public sealed class MacMenuModelTests
     public MacMenuModelTests() => Texts.SetLanguage("en");
 
     private static readonly string[] Direct = { "navigation.about", "app.quit", "navigation.continue-reading", "workspace.view-cycle",
-        "updates.check", "profile.new", "profile.switch", "profile.open-folder" };
+        "updates.check", "profile.new", "profile.switch", "profile.open-folder", "help.user-guide" };
     private static readonly EffectiveShortcutBindings Mac = EffectiveShortcutBindings.Build(null, ShortcutPlatform.MacOS);
 
     private static IEnumerable<MacMenuNode> Entries(IEnumerable<MacMenuNode> nodes) => nodes.SelectMany(node =>
@@ -93,11 +93,40 @@ public sealed class MacMenuModelTests
     [InlineData("archive.previous-page", "⌥⌘← / ⌥⇞")]
     [InlineData("archive.next-page", "⌥⌘→ / ⌥⇟")]
     [InlineData("window.minimize", "⌘M")]
+    [InlineData("window.close", "⌘W")]
     [InlineData("viewer.shortcut-help", "⌘?")]
     [InlineData("window.fullscreen", "⌃⌘F")]
     [InlineData("navigation.settings", "⌘,")]
     public void MacShortcutTextOfKeyEntries(string id, string text) =>
         Assert.Equal(text, MacMenuModel.Shortcut(Mac, AllEntries().Single(node => node.CommandId == id)));
+
+    [Fact]
+    public void WindowCyclingStaysReservedAndContextMenuHasAnFnFreeShortcut()
+    {
+        Assert.Equal("⌃⌘K", Mac.For("menu.context-open")[0].Display(ShortcutPlatform.MacOS));
+        Assert.Equal("reservedMacSystem", EffectiveShortcutBindings.InvalidIssueReason(
+            ShortcutGesture.Parse("Primary+OemTilde"), ShortcutPlatform.MacOS)?.Code);
+        Assert.DoesNotContain(Mac.Issues, issue => issue.BlocksSave
+            && (issue.CommandId is "window.close" or "menu.context-open" || issue.OtherCommandId is "window.close" or "menu.context-open"));
+    }
+
+    [Fact]
+    public void PopupMenuUsesLocalizedKeyNamesAndTheOriginalSymbol()
+    {
+        try
+        {
+            Texts.SetLanguage("de");
+            Assert.Equal("Strg+Umschalt+T", MenuShortcutText.Format(
+                new Avalonia.Input.KeyGesture(Avalonia.Input.Key.T, Avalonia.Input.KeyModifiers.Control | Avalonia.Input.KeyModifiers.Shift),
+                ShortcutPlatform.Linux));
+            var item = new Avalonia.Controls.MenuItem();
+            ShortcutGesture help = Mac.For("viewer.shortcut-help")[0];
+            CommandBindings.SetMenuGesture(item, help, ShortcutPlatform.MacOS);
+            Assert.Equal("⌘?", MenuShortcutText.GetText(item));
+            Assert.Equal(help.Resolve(ShortcutPlatform.MacOS), item.InputGesture);
+        }
+        finally { Texts.SetLanguage("en"); }
+    }
 
     [Fact]
     public void AContextDependentGestureIsOneEntryWhoseCommandsShareIt()

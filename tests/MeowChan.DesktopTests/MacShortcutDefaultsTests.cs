@@ -94,8 +94,7 @@ public sealed class MacShortcutDefaultsTests
         var onlyFn = CommandCatalog.All.Where(c => c.IsImplemented)
             .Where(c => EffectiveShortcutBindings.Defaults(c, ShortcutPlatform.MacOS) is { Count: > 0 } list && list.All(NeedsFn))
             .Select(c => c.Id).ToArray();
-        // The context menu has no ⌘ standard on macOS (Control-click); Shift+F10 and the Menu key are extras there.
-        Assert.Equal(new[] { "menu.context-open" }, onlyFn);
+        Assert.Empty(onlyFn);
     }
 
     [Fact]
@@ -108,6 +107,8 @@ public sealed class MacShortcutDefaultsTests
         Assert.DoesNotContain(mac.For("watch.remove"), gesture => gesture.Key == "Back" && gesture.Modifiers.Count == 0);
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.Back, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Shift }, "archive.delete-permanently"));
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Control }, "window.fullscreen"));
+        Assert.True(mac.Matches(new KeyEventArgs { Key = Key.W, KeyModifiers = KeyModifiers.Meta }, "window.close"));
+        Assert.True(mac.Matches(new KeyEventArgs { Key = Key.K, KeyModifiers = KeyModifiers.Control | KeyModifiers.Meta }, "menu.context-open"));
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.Left, KeyModifiers = KeyModifiers.Meta }, "media.return"));
         Assert.False(mac.Matches(new KeyEventArgs { Key = Key.Left, KeyModifiers = KeyModifiers.Alt }, "media.return"));
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.R, KeyModifiers = KeyModifiers.Meta | KeyModifiers.Alt }, "watch.check"));

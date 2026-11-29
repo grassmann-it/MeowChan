@@ -224,7 +224,7 @@ public partial class ArchivePage
             if (!_ended && request == _referenceRequest) _ = FlashPostAsync(resolved.Post.PostId);
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-        catch (Exception exception) { if (!_ended && request == _referenceRequest) OperationMessage("reference", exception.Message, true); }
+        catch (Exception exception) { if (!_ended && request == _referenceRequest) OperationMessage("reference", UserFacingError.Report(exception, "Opening an archive reference"), true); }
         finally { if (ReferenceEquals(_referenceCancellation, loading)) _referenceCancellation = null; }
     }
     /// <summary>
@@ -344,7 +344,7 @@ public partial class ArchivePage
             if (_referenceTotal == 0) ArchiveContentTabs.SelectedIndex = 0;
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
-        catch (Exception exception) { if (!_ended && request == _referenceRequest) OperationMessage("reference", exception.Message, true); }
+        catch (Exception exception) { if (!_ended && request == _referenceRequest) OperationMessage("reference", UserFacingError.Report(exception, "Opening an archive reference"), true); }
         finally { if (ReferenceEquals(_referenceCancellation, loading)) _referenceCancellation = null; }
     }
     private async void OnPreviousReferences(object? sender, RoutedEventArgs e)

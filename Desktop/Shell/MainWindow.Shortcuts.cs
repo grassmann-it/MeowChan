@@ -135,7 +135,14 @@ public partial class MainWindow
     private bool TryRunUnroutedShellCommand(KeyEventArgs e)
     {
         if (CommandBindings.Matches(e, "window.maximize")) { e.Handled = true; ToggleWindowMaximized(); return true; }
-        if (CommandBindings.Matches(e, "window.close")) { e.Handled = true; Close(); return true; }
+        if (CommandBindings.Matches(e, "window.close"))
+        {
+            if (_selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen
+                && _booruPage?.View.TryCloseActiveTab(e) == true) return true;
+            e.Handled = true;
+            Close();
+            return true;
+        }
         if (CommandBindings.Matches(e, "app.show")) { e.Handled = true; RestoreWindow(); return true; }
         MenuItem[] hits = WorkspaceMenuItem.GetLogicalDescendants().OfType<MenuItem>()
             .Where(item => item.ItemCount == 0 && (item.IsVisible || WorkViewGate.HiddenByView(item))

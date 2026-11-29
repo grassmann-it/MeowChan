@@ -24,7 +24,7 @@ public sealed class DiagnosticsFooterLayoutTests
             using IDisposable scope = AvaloniaLocator.EnterScope();
             AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
             TokenApplication.Bind();
-            DiagnosticsPage page = new();
+            using DiagnosticsPage page = new();
             try
             {
                 Panel layout = Assert.IsAssignableFrom<Panel>(page.Content);
@@ -69,7 +69,7 @@ public sealed class DiagnosticsFooterLayoutTests
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         TokenApplication.Bind();
-        DiagnosticsPage page = new();
+        using DiagnosticsPage page = new();
         try
         {
             DockPanel layout = Assert.IsType<DockPanel>(page.Content);

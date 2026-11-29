@@ -34,17 +34,19 @@ internal sealed class MediaInfoBar : Grid
     private bool _expanded = true;
     private bool _canEdit;
     private bool _inline;
+    private readonly bool _keyboardActions;
 
-    internal MediaInfoBar(GalleryDecisionRow rating, Button editTags, Action<Control> edit, Action showAllTags)
+    internal MediaInfoBar(GalleryDecisionRow rating, Button editTags, Action<Control> edit, Action showAllTags, bool keyboardActions = false)
     {
         Name = "ReaderMediaSidebarInfoBar";
         RowDefinitions = new RowDefinitions("Auto,Auto");
         _rating = rating;
         _edit = editTags;
+        _keyboardActions = keyboardActions;
         _rating.FavoriteVisible = false;
         _rating.ClearButton.IsVisible = false;
         _rating.ClearGap = 0;
-        _edit.Focusable = _edit.IsTabStop = false;
+        _edit.Focusable = _edit.IsTabStop = keyboardActions;
         _edit.Height = 32;
         _edit.MinWidth = 0;
         _edit.Classes.Add("panel-action");
@@ -58,7 +60,7 @@ internal sealed class MediaInfoBar : Grid
         foreach (Button button in new Button[] { _toggle, _empty })
         {
             button.Classes.Add("ghost");
-            button.Focusable = button.IsTabStop = false;
+            button.Focusable = button.IsTabStop = keyboardActions;
             button.Height = 24;
             button.MinHeight = 0;
             button.MinWidth = WorkspaceMetrics.RatingStarMinWidth;
@@ -67,6 +69,7 @@ internal sealed class MediaInfoBar : Grid
             ToolTip.SetShowOnDisabled(button, true);
         }
         _chips = new TagLine(showAllTags, (chip, tag) => TagChipCreated?.Invoke(chip, tag)) { Name = "ReaderMediaSidebarTags" };
+        Expand.Focusable = Expand.IsTabStop = keyboardActions;
         foreach (Control control in new Control[] { _edit, _toggle, _empty, _chips })
             AutomationProperties.SetAutomationId(control, control.Name);
         _toggle.Click += (_, _) =>
@@ -113,7 +116,7 @@ internal sealed class MediaInfoBar : Grid
     internal void SetTags(IReadOnlyList<string>? tags, string? blocked, bool canEdit)
     {
         _tagCount = tags?.Count ?? 0;
-        Expand.Focusable = Expand.IsTabStop = _tagCount != 0;
+        Expand.Focusable = Expand.IsTabStop = _keyboardActions || _tagCount != 0;
         _blocked = blocked;
         _canEdit = canEdit;
         _edit.IsEnabled = canEdit;

@@ -117,7 +117,7 @@ public sealed class EffectiveShortcutBindings
     private static long _nextVersion;
     /// <summary>Revision of the default table. Raise it, and list the command in
     /// <see cref="DefaultChangedInRevision"/>, whenever a default gesture is added to or changed on a command.</summary>
-    public const int DefaultsRevision = 32;
+    public const int DefaultsRevision = 33;
     /// <summary>Command ids that existed in an earlier build and were removed on purpose (the previous/next media-panel keys).
     /// A saved binding for one is dead data, not a typo: <see cref="Build"/> skips it without an issue and the next save drops it
     /// (<see cref="ShortcutBindingsSection.WithoutRetired"/>). A truly unknown id is still reported and kept. The defaults revision does not change.</summary>
@@ -131,6 +131,7 @@ public sealed class EffectiveShortcutBindings
     /// saved binding can date from any earlier revision (including frozen "add another shortcut" lists).</summary>
     private static readonly IReadOnlyDictionary<string, int> DefaultChangedInRevision = new Dictionary<string, int>(StringComparer.Ordinal)
     {
+        ["window.close"] = 33, ["menu.context-open"] = 33,
         ["gallery.background"] = 32,
         ["reader.thread-menu"] = 31,
         ["booru.search.watch"] = 30, ["booru.search.download-all"] = 30,
@@ -151,7 +152,7 @@ public sealed class EffectiveShortcutBindings
         // (navigation.media, rules and sources: revision 2, now listed with revision 15 below.)
         ["navigation.statistics"] = 2, ["input.focus-media-search"] = 2, ["input.focus-settings-search"] = 2, ["input.focus-diagnostics-search"] = 2,
         ["thread.favorite-toggle"] = 2, ["thread.tags"] = 2,
-        ["archive.filters-toggle"] = 2, ["board.filters"] = 2, ["media.select-all"] = 2, ["menu.context-open"] = 2,
+        ["archive.filters-toggle"] = 2, ["board.filters"] = 2, ["media.select-all"] = 2,
         // macOS standards of revision 2 (Defaults(command, MacOS)).
         ["window.fullscreen"] = 2, ["viewer.shortcut-help"] = 2, ["watch.remove"] = 2, ["archive.delete-permanently"] = 2,
         ["thread.details"] = 2, ["watch.check"] = 2, ["watch.retry-media"] = 2, ["archive.previous-page"] = 2,
@@ -302,7 +303,7 @@ public sealed class EffectiveShortcutBindings
     private static readonly HashSet<string> MacOnlyDefaultChanges = new(StringComparer.Ordinal)
     {
         "window.fullscreen", "viewer.shortcut-help", "watch.remove", "archive.delete-permanently", "thread.details",
-        "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize"
+        "watch.check", "watch.retry-media", "archive.previous-page", "archive.next-page", "media.return", "window.minimize", "window.close"
     };
     /// <summary>Whether the default of <paramref name="id"/> yields to saved bindings on <paramref name="platform"/>.</summary>
     public static bool YieldsOn(string id, ShortcutPlatform platform) =>
@@ -439,6 +440,8 @@ public sealed class EffectiveShortcutBindings
             "archive.next-page" => Of("Primary+Alt+Right", "Alt+PageDown"),
             "media.return" or "reader.history-back" or "gallery.return" => Of("Primary+Left"),
             "window.minimize" => Of("Primary+M"),
+            "window.close" => Of("Primary+W"),
+            "menu.context-open" => Of("Control+Primary+K", "Shift+F10", "Apps"),
             // Revision 20: F5 needs Fn on an Apple keyboard, so the Plugins page's refresh gets Cmd+Option+R first, like "Check now" (watch.check); F5 stays an
             // extra. Not Cmd+R: that is rules.edit-scope, also on the Plugins page.
             "plugins.refresh" => Of("Primary+Alt+R", "F5"),
@@ -496,6 +499,7 @@ public sealed class EffectiveShortcutBindings
         {
             (Cmd, Key.H) or (Cmd | Opt, Key.H) => true,
             (Cmd, Key.Q) or (Cmd | Shift, Key.Q) or (Cmd | Ctrl, Key.Q) => true,
+            (Cmd or (Cmd | Shift), Key.OemTilde) => true,
             (Cmd | Opt, Key.D) => true,
             (Cmd | Shift, Key.D3 or Key.D4 or Key.D5) => true,
             (Ctrl, Key.Left or Key.Right or Key.Up or Key.Down) => true,

@@ -20,7 +20,7 @@ internal static class DiagnosticsFeedbackChecks
         object? previous = host.Content;
         TaskCompletionSource? pendingCopy = null;
         SessionFeedbackStore feedback = new();
-        DiagnosticsPage page = new(_ => false, _ => pendingCopy?.Task ?? Task.FromException(new IOException("Copy fixture")));
+        using DiagnosticsPage page = new(_ => false, _ => pendingCopy?.Task ?? Task.FromException(new IOException("Copy fixture")));
         page.AttachFeedback(feedback);
         host.Content = page;
         DesktopThreadEntry first = SnapshotFixtures.Thread(9461, "123", "Feedback owner A");
@@ -118,7 +118,7 @@ internal static class DiagnosticsFeedbackChecks
         TaskCompletionSource<CheckRequestStatus>? pendingRetry = null;
         bool retryFinished = false;
         string? copied = null;
-        DiagnosticsPage page = new(_ => false,
+        using DiagnosticsPage page = new(_ => false,
             details => { copied = details; return pendingCopy?.Task ?? Task.FromException(new IOException("Menu copy fixture")); },
             async _ => { try { return await pendingRetry!.Task; } finally { retryFinished = true; } }, _ => true);
         page.AttachFeedback(feedback);

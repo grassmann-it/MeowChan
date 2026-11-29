@@ -154,7 +154,7 @@ internal static class TaggingPageCatalog
         ("tagging.page.selection.skip", "Skip", "Überspringen"),
         ("tagging.page.selection.editable", "Taggable: {0} · Selected: {1}", "Taggbar: {0} · Ausgewählt: {1}"),
         ("tagging.page.selection.state", "State", "Zustand"),
-        ("tagging.page.selection.moreState", "More status", "Mehr Status"),
+        ("tagging.page.selection.moreState", "More status", "Weitere Statusoptionen"),
         ("tagging.page.selection.state.hint", "Mark the selected entries as finished, open or skipped", "Die ausgewählten Einträge als erledigt, offen oder übersprungen markieren"),
         ("tagging.page.selection.remove", "Remove", "Entfernen")
     };

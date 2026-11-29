@@ -272,7 +272,7 @@ public sealed class ToolbarVisualIconAuditTests
         SettingsEditor settings = new() { IsAvailable = true };
         StatusPage status = new();
         using StatisticsPage statistics = new();
-        DiagnosticsPage diagnostics = new();
+        using DiagnosticsPage diagnostics = new();
         diagnostics.FindControl<SearchBox>("DiagnosticTextFilter")!.ShowSearchIcon = false;
         foreach (SearchBox input in settings.GetLogicalDescendants().OfType<SearchBox>()) input.ShowSearchIcon = false;
         status.AttachStatistics(statistics);

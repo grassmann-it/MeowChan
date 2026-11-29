@@ -100,6 +100,7 @@ internal static class BooruStatusCatalog
         ("booru.original.problem.unknown", "The original file cannot be used.", "Die Originaldatei kann nicht verwendet werden."),
         ("booru.original.problem.MissingIntegrityClaims", "The provider gave no size or checksum for the original file, so MeowChan cannot verify the download.", "Der Anbieter hat keine Größe oder Prüfsumme für die Originaldatei angegeben, daher kann MeowChan den Download nicht überprüfen."),
         ("booru.original.problem.MediaHostNotAllowed", "The address of the original file is not on the provider's approved media hosts.", "Die Adresse der Originaldatei liegt nicht auf den freigegebenen Medien-Hosts des Anbieters."),
+        ("booru.rating.badge", "Provider rating: {0}", "Anbieter-Einstufung: {0}"),
         ("booru.rating.label", "Provider rating", "Anbieter-Einstufung"),
         ("booru.rating.Unknown", "Unknown", "Unbekannt"),
         ("booru.rating.General", "General", "Allgemein"),

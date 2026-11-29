@@ -342,7 +342,7 @@ public partial class MainWindow
         {
             if (_session.ReadBooruCatalog() is { } catalog && BooruMediaProjection.Find(catalog, identity) is { } details)
             {
-                lines.Add(Texts.T("booru.rating.label") + ": " + (details.RatingKnown ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent")));
+                lines.Add(Texts.T("booru.rating.badge", details.RatingKnown ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent")));
                 if (details.Tags.Count > 0) lines.Add(Texts.Count("booru.media.gallery.tags", details.Tags.Count));
             }
         }

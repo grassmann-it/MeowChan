@@ -23,7 +23,7 @@ public sealed class CatalogShortcutGapTests
             yield return new object[] { platform, "media.tags.edit", mac ? "⇧⌘T" : "Ctrl+Shift+T" };
             yield return new object[] { platform, "archive.filters-toggle", mac ? "⇧⌘F" : "Ctrl+Shift+F" };
             yield return new object[] { platform, "board.filters", mac ? "⇧⌘F" : "Ctrl+Shift+F" };
-            yield return new object[] { platform, "menu.context-open", mac ? "⇧F10 (Fn) / Menu" : "Shift+F10 / Menu" };
+            yield return new object[] { platform, "menu.context-open", mac ? "⌃⌘K / ⇧F10 (Fn) / Menu" : "Shift+F10 / Menu" };
         }
     }
 
@@ -38,11 +38,11 @@ public sealed class CatalogShortcutGapTests
     }
 
     [Fact]
-    public void TheMediaPageSelectAllIsACatalogCommandThatMatchesTheOldHardWiredKey()
+    public void MediaAndGallerySelectAllShareTheCatalogShortcut()
     {
         var bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.Linux);
         Assert.True(bindings.Matches(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Control }, "media.select-all"));
-        Assert.Equal(new[] { "media" }, CommandCatalog.Get("media.select-all").ExecutionContexts);
+        Assert.Equal(new[] { "media", "gallery" }, CommandCatalog.Get("media.select-all").ExecutionContexts);
         var mac = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS);
         Assert.True(mac.Matches(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Meta }, "media.select-all"));
         Assert.False(mac.Matches(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Control }, "media.select-all"));

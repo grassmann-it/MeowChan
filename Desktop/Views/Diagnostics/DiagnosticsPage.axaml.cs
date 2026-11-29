@@ -14,8 +14,9 @@ using MeowChan.Interfaces;
 
 namespace MeowChan;
 
-public partial class DiagnosticsPage : UserControl
+public sealed partial class DiagnosticsPage : UserControl, IDisposable
 {
+    private readonly IDisposable _keyContext;
     private readonly Func<DiagnosticTarget, bool>? _openWatch;
     private readonly Func<string, Task>? _copy;
     private IReadOnlyList<DiagnosticEntry> _entries = Array.Empty<DiagnosticEntry>();
@@ -43,7 +44,7 @@ public partial class DiagnosticsPage : UserControl
     {
         // Every key of the Status page's diagnostics segment runs in the "diagnostics" context (S3 P2-4): a default that a saved binding took away only
         // elsewhere (a partial yield, Shift+F10 after a saved archive command) stays active here (EffectiveShortcutBindings.EnterKeyContext).
-        MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
+        _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
         InitializeComponent(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
         // A page that is shown before its first session refresh still carries its labels and headers.
         ApplyStaticLabels();
@@ -200,8 +201,6 @@ public partial class DiagnosticsPage : UserControl
         string? messageKey = null)
     {
         if (_ended || generation != _actionGeneration) return;
-        if (context.Kind == ActionContextKind.SessionFeedback)
-            AutomationProperties.SetLiveSetting(this.FindControl<TextBlock>("DiagnosticsActionError")!, AutomationLiveSetting.Assertive);
         _actionFeedback = new(context, message, failed, messageKey);
         RenderDiagnosticActionFeedback();
     }
@@ -216,6 +215,11 @@ public partial class DiagnosticsPage : UserControl
             _ => false
         });
         TextBlock text = this.FindControl<TextBlock>("DiagnosticsActionError")!;
+        bool failed = current && _actionFeedback!.Failed;
+        text.Classes.Set("workspace-error", failed);
+        text.Classes.Set("workspace-meta", current && !failed);
+        AutomationProperties.SetLiveSetting(text, !current ? AutomationLiveSetting.Off
+            : failed ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
         text.Text = !current ? string.Empty
             : _actionFeedback!.MessageKey is { } key ? Texts.T(key) : _actionFeedback.Message;
     }
@@ -245,5 +249,14 @@ public partial class DiagnosticsPage : UserControl
         }
         if (selected != null) await RetryFrozenDiagnosticAsync(selected);
     }
-    internal void EndLifetime() { _ended = true; _available = false; if (_feedback != null) _feedback.Changed -= RefreshFeedback; }
+    internal void EndLifetime()
+    {
+        if (_ended) return;
+        _ended = true;
+        _available = false;
+        _keyContext.Dispose();
+        if (_feedback != null) _feedback.Changed -= RefreshFeedback;
+    }
+
+    public void Dispose() => EndLifetime();
 }

@@ -42,7 +42,8 @@ public static class MacMenuModel
         {
             MacMenuNode.Command("location.open-folder"), MacMenuNode.Command("location.open-source"), MacMenuNode.Separator,
             MacMenuNode.Command("export.open-html-dialog"), MacMenuNode.Separator,
-            MacMenuNode.Command("session.pause")
+            MacMenuNode.Command("session.pause"), MacMenuNode.Separator,
+            MacMenuNode.Command("window.close")
         }),
         new MacTopMenu("macmenu.edit", "edit", new[]
         {
@@ -66,7 +67,7 @@ public static class MacMenuModel
             MacMenuNode.Command("navigation.continue-reading"), MacMenuNode.Command("input.focus-url")
         }),
         new MacTopMenu("macmenu.window", "window", new[] { MacMenuNode.Command("window.minimize") }),
-        new MacTopMenu("macmenu.help", "help", new[] { MacMenuNode.Command("viewer.shortcut-help") })
+        new MacTopMenu("macmenu.help", "help", new[] { MacMenuNode.Command("help.user-guide"), MacMenuNode.Command("viewer.shortcut-help") })
     };
 
     /// <summary>Every command id the menu refers to (entries and what they resolve).</summary>

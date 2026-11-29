@@ -447,7 +447,7 @@ internal sealed partial class BoardAdmissionWindow : Window, IDisposable
     {
         if (draft.RulesSection is not { } section) return;
         int count = draft.Editors.Count;
-        section.Header = Texts.T("wizard.rulesTitle") + (count > 0 ? " · " + Texts.T("workview.activeCount", count) : string.Empty);
+        section.Header = Texts.T("wizard.rulesTitle") + (count > 0 ? " · " + Texts.Count("workview.activeCount", count) : string.Empty);
         if (!valid) section.IsExpanded = true;
     }
 

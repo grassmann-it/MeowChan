@@ -894,7 +894,7 @@ public partial class MainWindow
         if (CommandBindings.Matches(e, "viewer.shortcut-help") && (_gallery == null || _gallerySuspended))
         { e.Handled = true; ShowShellHelp(); return; }
         // Command-M on macOS (the Window menu entry): the menu bar never owns a key equivalent, the window resolves it.
-        if (CommandBindings.Matches(e, "window.minimize") && !CommandRouter.IsNativeInput(e.Source, e.Key))
+        if (CommandBindings.Matches(e, "window.minimize"))
         { e.Handled = true; MinimizeWindow(toTray: false); return; }
         if (_archivePage?.IsReaderDialogOpen == true) return;
         if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended)
@@ -1034,7 +1034,7 @@ public partial class MainWindow
         // The help's close cross in its header bar: the catalog icon, the same name and tooltip as the former footer button.
         CommandBindings.Apply(ShellHelpClose, "window.close", iconOnly: true);
         foreach (var pair in new[] { ("ManualImportMenuItem", "import.open"), ("SettingsMenuItem", "navigation.settings"), ("AboutMenuItem", "navigation.about"),
-            ("ShortcutHelpMenuItem", "viewer.shortcut-help"), ("ExitMenuItem", "app.quit") })
+            ("ShortcutHelpMenuItem", "viewer.shortcut-help"), ("UserGuideMenuItem", "help.user-guide"), ("ExitMenuItem", "app.quit") })
             CommandBindings.Apply(WorkspaceControl<MenuItem>(pair.Item1), pair.Item2);
         if (ToolsNavigationButton.Flyout is MenuFlyout tools)
             foreach (MenuItem item in tools.Items.OfType<MenuItem>())

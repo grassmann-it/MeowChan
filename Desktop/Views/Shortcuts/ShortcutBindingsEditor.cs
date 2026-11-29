@@ -443,8 +443,7 @@ public sealed partial class ShortcutBindingsEditor : UserControl, IDisposable
             (2, () => Texts.T("shortcuts.window.status")),
         })
         {
-            var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold,
-                TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+            var text = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
             text.Classes.Add("workspace-meta");
             AutomationProperties.SetControlTypeOverride(text, AutomationControlType.HeaderItem);
             void Refresh()

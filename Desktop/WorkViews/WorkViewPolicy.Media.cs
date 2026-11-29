@@ -70,6 +70,8 @@ public static partial class WorkViewPolicy
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.more", WorkViewPage.Media, WorkViewKind.Element, Required),
+        new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Element, Hidden, Direct, Direct,
+            CommandId: "thread.stamp-media", Alternative: "thread.stamp-media"),
         new("media.selection.tag", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 10),
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.
         new("media.selection.queue", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 5),

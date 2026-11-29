@@ -496,6 +496,18 @@ internal sealed partial class BooruWorkbenchView
         if (addIndex > 0 && ReferenceEquals(_tabs.Items[addIndex - 1], item)) _newTabButton.BringIntoView();
     }, DispatcherPriority.Loaded);
 
+    internal bool TryCloseActiveTab(KeyEventArgs e)
+    {
+        if (e.Handled || ShortcutService.Current.Platform != ShortcutPlatform.MacOS
+            || e.Source is not Visual source || (source != this && !this.IsVisualAncestorOf(source))
+            || !CommandBindings.Matches(e, "window.close")) return false;
+        if (_tabs.SelectedItem is TabItem { Tag: int id }) CloseSearchTab(id);
+        else if (ReferenceEquals(_tabs.SelectedItem, _watchersTab)) CloseWatchers();
+        else return false;
+        e.Handled = true;
+        return true;
+    }
+
     private void CloseSearchTab(int id)
     {
         if (_closed || _searchTabs is not { } tabs) return;

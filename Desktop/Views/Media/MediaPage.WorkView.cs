@@ -48,6 +48,7 @@ public sealed partial class MediaPage
         _workView = view;
         if (viewChanged) _moreFilters.IsChecked = false;
         RefreshWorkView();
+        ApplyMediaStampView();
     }
 
     private void RegisterWorkViewIds()

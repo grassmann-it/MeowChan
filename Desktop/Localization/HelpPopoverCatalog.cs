@@ -67,7 +67,8 @@ internal static class HelpPopoverCatalog
         ("help.taggingPage.li3", "The list shortcuts in this help can be changed in the shortcut settings.", "Die hier gezeigten Listenkürzel lassen sich in den Einstellungen unter „Tastenkürzel“ ändern."),
         ("help.taggingStamp.title", "Stamp", "Stempel"),
         ("help.taggingStamp.p1", "The stamp holds the tags you give most media. They come first in every tag panel, in the order shown here.", "Der Stempel enthält die Tags, die du den meisten Medien gibst. Sie stehen in jedem Tag-Panel zuerst, in der hier gezeigten Reihenfolge."),
-        ("help.taggingStamp.li1", "“Apply stamp” gives all of them to the selected entries at once; tags an entry already has are not written again.", "„Stempel setzen“ gibt sie allen ausgewählten Einträgen auf einmal; was ein Eintrag schon hat, wird nicht erneut geschrieben."),
+        ("help.userGuide", "User guide", "Anleitung"),
+        ("help.taggingStamp.li1", "“Apply stamp” gives all of them to the selected entries at once; tags an entry already has are not written again.", "„Stempel anwenden“ gibt sie allen ausgewählten Einträgen auf einmal; was ein Eintrag schon hat, wird nicht erneut geschrieben."),
         ("help.taggingStamp.li2", "The stamp holds at most as many tags as the stamp size in the settings allows.", "Der Stempel nimmt höchstens so viele Tags auf, wie die Stempelgröße in den Einstellungen erlaubt."),
         // TH5: the help button of the colour dialog ("Customize colors…").
         ("help.themeColors.title", "How colors work", "So funktionieren die Farben"),

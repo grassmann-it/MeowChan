@@ -11,6 +11,7 @@ public static class CommandCatalog
 {
     private static readonly CommandDefinition[] Entries =
     {
+        new("help.user-guide", "help.userGuide", "User guide", "Anleitung", "book-open", null, CommandScope.Application, new[] { "shell" }),
         new("sections.open-navigation", "command.sections.open-navigation", "Navigate sections", "Abschnitte öffnen", "list", null, CommandScope.Settings, new[] { "settings" }),
         new("sections.go-to", "command.sections.go-to", "Go to selected section", "Ausgewählten Abschnitt öffnen", "arrow-right", null, CommandScope.Settings, new[] { "settings-sections" }),
         new("reader.skip-unavailable-group-member", "command.reader.skip-unavailable-group-member", "Skip unavailable member", "Fehlendes Mitglied überspringen", "arrow-right", null, CommandScope.Reader, new[] { "large-reader-navigation" }),

@@ -364,6 +364,7 @@ public sealed partial class MediaPage
     private async Task ExportTilesAsync(IReadOnlyList<MediaLibraryTile> tiles, string scope, int? preparing = null)
     {
         if (ExportOriginals is not { } export) return;
+        Control? origin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         DismissExportAllAsk();
         _selectionBusy = true;
         UpdateSelectionBar();
@@ -383,7 +384,11 @@ public sealed partial class MediaPage
         finally
         {
             _selectionBusy = false;
-            if (!_lifetime.IsCancellationRequested) UpdateSelectionBar();
+            if (!_lifetime.IsCancellationRequested)
+            {
+                UpdateSelectionBar();
+                if (origin != null && !OwnedWindowOpen()) RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen());
+            }
         }
     }
 
@@ -484,6 +489,7 @@ public sealed partial class MediaPage
         Func<bool>? isCurrent = null)
     {
         if ((_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
+        Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         tiles = await WithHashedFolderFilesAsync(tiles);
         if (_lifetime.IsCancellationRequested || isCurrent?.Invoke() == false) return;
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
@@ -500,6 +506,7 @@ public sealed partial class MediaPage
             {
                 RefreshUserData(); // The new tags show at once in filters and details.
                 UpdateSelectionBar();
+                RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen());
             }
         }
     }

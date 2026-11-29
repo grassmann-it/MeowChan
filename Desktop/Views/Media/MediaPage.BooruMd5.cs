@@ -45,16 +45,18 @@ public sealed partial class MediaPage
         Func<Func<Task>, Task> run)
     {
         if (TopLevel.GetTopLevel(this) is not MainWindow { CanOfferMd5Batch: true } window) return;
+        static bool IsOriginal(MediaLibraryEntry entry) =>
+            entry is { Presence: MediaLibraryPresence.Present, Variant: "original", Directory: not null, AssetId: not null };
         void Add(string key, Func<IEnumerable<MediaLibraryEntry>> entries)
         {
             items.Add(MediaMenuBuilder.ContextItem(session, key, () => window.OpenMd5BatchAsync(entries()
-                .Where(entry => entry.Presence == MediaLibraryPresence.Present && entry.Variant == "original")
+                .Where(IsOriginal)
                 .DistinctBy(entry => (entry.Directory, entry.AssetId)).ToArray(), ReadBatchMd5Async, _lifetime.Token),
                 () => window.CanOfferMd5Batch, run, icon: "search"));
         }
 
-        if (selection.Any(entry => entry.Presence == MediaLibraryPresence.Present)) Add("booru.md5.batch.selected", () => selection);
-        if (_snapshot?.Entries.Any(entry => entry.Presence == MediaLibraryPresence.Present) == true)
+        if (selection.Any(IsOriginal)) Add("booru.md5.batch.selected", () => selection);
+        if (_snapshot?.Entries.Any(IsOriginal) == true)
             Add("booru.md5.batch.all", () => _snapshot?.Entries ?? []);
     }
 }

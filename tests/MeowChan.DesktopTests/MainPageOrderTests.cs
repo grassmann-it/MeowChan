@@ -91,7 +91,7 @@ public sealed class MainPageOrderTests
         Assert.Equal("ManualImportMenuItem", Name(menu.Elements().First())); // the tool entries insert themselves in front of it (MainWindow.MenuToolsAnchor)
         // Tools, then the application's own entries, then Exit.
         string[] rest = menu.Elements().Select(e => e.Name.LocalName == "Separator" ? "|" : Name(e) ?? "?").SkipWhile(item => item != "ManualImportMenuItem").ToArray();
-        Assert.Equal(new[] { "ManualImportMenuItem", "ReaderGroupsMenuItem", "|", "PauseMenuItem", "SettingsMenuItem", "ShortcutHelpMenuItem", "AboutMenuItem", "|", "ExitMenuItem" }, rest);
+        Assert.Equal(new[] { "ManualImportMenuItem", "ReaderGroupsMenuItem", "|", "PauseMenuItem", "SettingsMenuItem", "ShortcutHelpMenuItem", "UserGuideMenuItem", "AboutMenuItem", "|", "ExitMenuItem" }, rest);
     }
 
     [Fact]

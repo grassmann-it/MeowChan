@@ -126,6 +126,7 @@
                             <MenuItem x:Name="PauseMenuItem" Header="Pause downloads" Click="OnPauseClick" />
                             <MenuItem x:Name="SettingsMenuItem" Tag="nav.settings" Classes="localized" Header="Settings" />
                             <MenuItem x:Name="ShortcutHelpMenuItem" Header="Keyboard shortcuts" ToggleType="CheckBox" />
+                            <MenuItem x:Name="UserGuideMenuItem" Click="OnUserGuideClick" />
                             <MenuItem x:Name="AboutMenuItem" Tag="nav.about" Classes="localized" Header="About" />
                             <Separator />
                             <MenuItem x:Name="ExitMenuItem" Tag="action.exit" Classes="localized" Header="Exit" />
@@ -436,7 +437,7 @@
                         <controls:HeaderBar x:Name="DownloadSearchBar" Grid.Row="1" Margin="8,2,8,8" IsVisible="False">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
                                 <controls:SearchBox x:Name="DownloadSearchInput" AutomationProperties.AutomationId="DownloadSearchInput" MinWidth="100" TextChanged="OnDownloadSearchChanged" />
-                                <TextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                                <controls:TrimTipTextBlock x:Name="DownloadSearchSummary" Grid.Column="1" VerticalAlignment="Center" MaxWidth="220" />
                             </Grid>
                             <Button x:Name="DownloadSearchClear" Focusable="False" controls:HeaderBar.IsEnd="True" Classes="localized subtle" Tag="downloads.searchClear" Click="OnDownloadSearchClear" />
                         </controls:HeaderBar>

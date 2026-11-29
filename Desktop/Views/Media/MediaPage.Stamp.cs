@@ -9,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -26,8 +27,12 @@ public sealed partial class MediaPage
     internal MediaSelectionTagServices? ViewTagServices { get; init; }
     internal int StampScopeTotal => _tiles.Count + _stampOmittedTiles;
 
-    private Control BuildMediaStampBar() => _mediaStampBar = new("MediaStamp", "media", StartMediaStampCommand, StartMediaStampUndo)
-        { IsVisible = false };
+    private MediaStampBar BuildMediaStampBar()
+    {
+        _mediaStampBar = new("MediaStamp", "media", StartMediaStampCommand, StartMediaStampUndo) { IsVisible = false };
+        WorkViewElement.SetId(_mediaStampBar, "media.selection.stamp");
+        return _mediaStampBar;
+    }
 
     private static bool CanTagTile(MediaLibraryTile tile) =>
         tile.Occurrences.Any(entry => MediaTagSubjects.Of(entry) != null);
@@ -37,7 +42,7 @@ public sealed partial class MediaPage
     private void UpdateMediaStampBar(int notSaved)
     {
         if (_mediaStampBar == null || _lifetime.IsCancellationRequested) return;
-        _mediaStampBar.IsVisible = TagServices != null && (StampScopeTotal > 0 || _mediaStampRun != null);
+        RefreshMediaStampVisibility();
         if (!_mediaStampBar.IsVisible) return;
         if (_mediaStamp == null && TagPopoverOptions?.Invoke(TagContext.Empty).Stamp is { } stamp)
         {
@@ -58,6 +63,23 @@ public sealed partial class MediaPage
             : notSaved == selected ? Texts.T("media.selection.note.noneSaved") : null);
         _mediaStampBar.Show(MediaStampRun.ScopeLabel(_taggableTiles.Length, StampScopeTotal),
             _mediaStamp?.Resolve(loaded?.Snapshot).Count ?? 0, allReason, selectionReason, _mediaStampRun, _selectionBusy);
+    }
+
+    private void RefreshMediaStampVisibility()
+    {
+        if (_mediaStampBar is not { } bar) return;
+        bool active = _grid.Selection.Count > 0 || _mediaStampRun != null;
+        bool hadFocus = bar.IsKeyboardFocusWithin;
+        WorkViewGate.Apply(bar, _workView, stateVisible: TagServices != null
+            && (StampScopeTotal > 0 || _mediaStampRun != null) && (!_focusMode || active), nonDefaultState: active);
+        if (hadFocus && !bar.IsVisible) FocusGrid();
+    }
+
+    private void ApplyMediaStampView()
+    {
+        bool wasVisible = _mediaStampBar?.IsVisible == true;
+        RefreshMediaStampVisibility();
+        if (!wasVisible && _mediaStampBar?.IsVisible == true) UpdateMediaStampBar();
     }
 
     private string? MediaStampBlocked(PrivateTagLoadSnapshot? loaded)

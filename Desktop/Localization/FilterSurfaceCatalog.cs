@@ -75,7 +75,7 @@ internal static class FilterSurfaceCatalog
         // Where the text was found (the row below the search field, MediaPage.Breakdown.cs). The counts are media (tiles) and do not add up:
         // one medium can hit in several fields, and words can be spread over fields. {0} of the field texts is the count (CountCatalog: .one).
         ("media.breakdown.name", "Where “{0}” was found", "Wo „{0}“ gefunden wurde"),
-        ("media.breakdown.all", "All {0}", "Alle {0}"),
+        ("media.breakdown.all", "Total: {0}", "Gesamt: {0}"),
         ("media.breakdown.field.name", "{0} in file names", "{0} in Dateinamen"),
         ("media.breakdown.field.title", "{0} in thread titles", "{0} in Thread-Titeln"),
         ("media.breakdown.field.board", "{0} in boards", "{0} in Boards"),

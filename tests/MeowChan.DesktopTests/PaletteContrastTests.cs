@@ -13,6 +13,26 @@ public sealed class PaletteContrastTests
     private static readonly XNamespace A = "https://github.com/avaloniaui";
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
+    [Theory]
+    [InlineData("#000000")]
+    [InlineData("#FFFFFF")]
+    public void PressedGalleryFavoriteBadgeKeepsWhiteAndRedReadable(string image)
+    {
+        XElement styles = Styles();
+        XElement pressed = Assert.Single(styles.Elements(A + "Style"), element =>
+            ((string?)element.Attribute("Selector"))?.StartsWith("ToggleButton.gallery-favorite-badge:pressed ", StringComparison.Ordinal) == true);
+        Assert.Contains("gallery-favorite-badge:checked:pressed", (string?)pressed.Attribute("Selector"));
+        XElement setter = Assert.Single(pressed.Elements(A + "Setter"), element => (string?)element.Attribute("Property") == "Background");
+        string reference = (string)setter.Attribute("Value")!;
+        Assert.StartsWith("{DynamicResource ", reference);
+        string key = reference["{DynamicResource ".Length..^1];
+        string scrim = Assert.Single(styles.Descendants(A + "SolidColorBrush"), element => (string?)element.Attribute(X + "Key") == key).Value.Trim();
+        string background = ContrastRules.CompositeOver(scrim, image);
+        Assert.True(Contrast("#FFFFFF", background) >= 4.5);
+        var favorite = MeowChan.Desktop.VideoPlayMark.FavoriteColor;
+        Assert.True(Contrast($"#{favorite.R:X2}{favorite.G:X2}{favorite.B:X2}", background) >= 3);
+    }
+
     private static readonly string[] TextSurfaces =
     {
         "Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Hover", "Workspace.Overlay",

@@ -319,10 +319,10 @@ internal sealed partial class BooruWorkbenchView
         WorkspaceChips.SetCornerMark(local, result.IsAvailable(ResultAction.ShowInMedia, row) ? BooruTileMetrics.LocalMark : null, Texts.T("booru.ui.tile.local"));
         frame.Children.Add(local);
 
-        TextBlock line = new()
+        TrimTipTextBlock line = new()
         {
             Name = "BooruTileLine:" + postId, Text = BooruTileMetrics.Line(postId, post.Rating, post.Score),
-            Classes = { "workspace-meta", "tnum" }, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
+            Classes = { "workspace-meta", "tnum" }, HorizontalAlignment = HorizontalAlignment.Center
         };
         AutomationProperties.SetAccessibilityView(line, AccessibilityView.Raw);
 

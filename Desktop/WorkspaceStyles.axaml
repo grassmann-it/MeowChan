@@ -7,6 +7,7 @@
                 <ResourceInclude Source="avares://MeowChan/Desktop/MenuItemTemplate.axaml" />
             </ResourceDictionary.MergedDictionaries>
             <SolidColorBrush x:Key="Workspace.MediaScrim">#D2181A1F</SolidColorBrush>
+            <SolidColorBrush x:Key="Workspace.MediaScrimPressed">#EE262A33</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.GalleryBackground.White">White</SolidColorBrush>
             <DrawingBrush x:Key="Workspace.GalleryBackground.Checkerboard" SourceRect="0,0,16,16" DestinationRect="0,0,16,16" TileMode="Tile">
                 <DrawingBrush.Drawing>
@@ -1645,7 +1646,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <Style Selector="ToggleButton.gallery-favorite-badge:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.gallery-favorite-badge:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaScrimPressed}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
     <!-- Disabled: the dark scrim stays (a Muted label would be dark on dark in Light), dimmed to 0.75 with no hover, focus or pressed state. -->
     <Style Selector="ToggleButton.gallery-favorite-badge:disabled, ToggleButton.gallery-favorite-badge:checked:disabled, ToggleButton.gallery-favorite-badge:disabled:pointerover, ToggleButton.gallery-favorite-badge:checked:disabled:pointerover, ToggleButton.gallery-favorite-badge:disabled:pressed, ToggleButton.gallery-favorite-badge:checked:disabled:pressed"><Setter Property="Opacity" Value="0.75" /></Style>

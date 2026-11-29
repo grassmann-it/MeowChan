@@ -22,7 +22,7 @@ public sealed class DiagnosticsKeyboardMenuTests
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Application.Current!.Styles.Add(new DataGridSemiTheme());
         ShortcutBindingsSection previous = ShortcutService.CurrentSection;
-        DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask);
+        using DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask);
         Window window = new() { Width = 1100, Height = 800, Content = page };
         try
         {
@@ -54,6 +54,51 @@ public sealed class DiagnosticsKeyboardMenuTests
         for (int attempt = 0; attempt < 20; attempt++) Dispatcher.UIThread.RunJobs();
 
         Assert.Contains("diagnostics.copy", grid.ContextMenu.Items.OfType<MenuItem>().Select(item => (string?)item.Tag));
+    });
+
+    [Fact]
+    public void SingleMediaFailureCanBeRetriedFromTheFooterAndSuccessIsPolite() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Application.Current!.Styles.Add(new DataGridSemiTheme());
+        using DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask);
+        Window window = new() { Width = 1100, Height = 800, Content = page };
+        DiagnosticTarget target = new(DiagnosticTargetKind.Thread, 19);
+        DiagnosticEntry problem = new("failed-media", "Media", "/g/19", "Failed", "Failed", target)
+        {
+            Kind = DiagnosticKind.Media,
+            ResourceId = new("4chan", "g", "19")
+        };
+        page.CanRetryMedia = candidate => candidate == target;
+        DiagnosticTarget? retried = null;
+        page.RetryMediaAsync = candidate =>
+        {
+            retried = candidate;
+            return Task.FromResult(1);
+        };
+        try
+        {
+            DesktopSessionView view = new([], [], [], DesktopSessionState.Ready, null);
+            DiagnosticsSnapshot snapshot = new(0, 0, 1, 0, [problem]);
+            page.Refresh(view, available: true, snapshot: snapshot);
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var grid = page.FindControl<DataGrid>("DiagnosticsGrid")!;
+            grid.SelectedItem = problem;
+            Assert.Same(problem, grid.SelectedItem);
+            page.Refresh(view, available: true, snapshot: snapshot);
+
+            Button retry = page.FindControl<Button>("RetryDiagnosticSelectionButton")!;
+            Assert.True(retry.IsVisible);
+            Assert.True(retry.IsEnabled);
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(target, retried);
+            TextBlock feedback = page.FindControl<TextBlock>("DiagnosticsActionError")!;
+            Assert.Contains("workspace-meta", feedback.Classes);
+            Assert.DoesNotContain("workspace-error", feedback.Classes);
+            Assert.Equal(Avalonia.Automation.AutomationLiveSetting.Polite, Avalonia.Automation.AutomationProperties.GetLiveSetting(feedback));
+        }
+        finally { window.Close(); }
     });
 
     [Fact]
@@ -123,7 +168,7 @@ public sealed class DiagnosticsKeyboardMenuTests
         TokenApplication.Bind();
         Texts.Initialize(); Texts.SetLanguage("en");
         Root root = new();
-        DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask, _ => Task.FromResult(CheckRequestStatus.Scheduled), canRetry);
+        using DiagnosticsPage page = new(_ => true, _ => Task.CompletedTask, _ => Task.FromResult(CheckRequestStatus.Scheduled), canRetry);
         root.Child = page;
         page.Refresh(new DesktopSessionView([], [], [], DesktopSessionState.Ready, null), available: true);
         try { test(page); }

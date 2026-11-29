@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
@@ -95,8 +96,26 @@ public sealed class WindowChromeBar : UserControl
         _window = window;
         window.PropertyChanged += OnWindowPropertyChanged;
         window.Closed += OnWindowClosed;
+        window.KeyDown += OnWindowKeyDown;
         Texts.Changed += OnTextsChanged;
         Refresh();
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_window is not { IsEnabled: true } window || e.Handled
+            || ShortcutService.Current.Platform != ShortcutPlatform.MacOS) return;
+        if (CommandBindings.Matches(e, "window.close"))
+        {
+            e.Handled = true;
+            window.Close();
+        }
+        else if (Kind == WindowChromeKind.Window && window.CanMinimize
+            && CommandBindings.Matches(e, "window.minimize"))
+        {
+            e.Handled = true;
+            window.WindowState = WindowState.Minimized;
+        }
     }
 
     private static Button CaptionButton(string name, string path, WindowDecorationsElementRole role)
@@ -192,6 +211,7 @@ public sealed class WindowChromeBar : UserControl
         if (_window is not { } window) return;
         window.PropertyChanged -= OnWindowPropertyChanged;
         window.Closed -= OnWindowClosed;
+        window.KeyDown -= OnWindowKeyDown;
         Texts.Changed -= OnTextsChanged;
         _window = null;
     }

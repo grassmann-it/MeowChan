@@ -98,7 +98,7 @@ public partial class DiagnosticsPage
     private void RefreshWorkViewTexts()
     {
         int active = ActiveDiagnosticFilterCount;
-        FiltersSection.Header = Texts.T("media.filters") + (active > 0 ? " · " + Texts.T("workview.activeCount", active) : string.Empty);
+        FiltersSection.Header = Texts.T("media.filters") + (active > 0 ? " · " + Texts.Count("workview.activeCount", active) : string.Empty);
         // "Clear filters" is for a set filter; without one there is nothing to clear.
         this.FindControl<Button>("DiagnosticClearFilters")!.IsEnabled = active > 0;
         RefreshMoreButton();

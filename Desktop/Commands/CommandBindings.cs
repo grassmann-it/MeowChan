@@ -159,9 +159,9 @@ public static class CommandBindings
         item.Header = visibleLabel;
         item.Icon = Icon(id, state: state?.Invoke());
         EffectiveShortcutBindings bindings = ShortcutService.Current;
-        item.InputGesture = showShortcut
-            ? bindings.For(definition.Id).FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(id, gesture, keyContext, bindings))?.Resolve(bindings.Platform)
-            : null;
+        SetMenuGesture(item, showShortcut
+            ? bindings.For(definition.Id).FirstOrDefault(gesture => keyContext == null || ShortcutHelp.ActsHere(id, gesture, keyContext, bindings))
+            : null, bindings.Platform);
         string? reason = unavailableReason?.Invoke();
         var tip = showShortcut ? Tooltip(id, reason, visibleLabel, keyContext)
             : string.IsNullOrWhiteSpace(reason) ? visibleLabel : visibleLabel + " · " + reason;
@@ -596,6 +596,12 @@ public static class CommandBindings
     }
 
     /// <summary>Resolves the same platform gesture used by menu and help presentations.</summary>
+    internal static void SetMenuGesture(MenuItem item, ShortcutGesture? gesture, ShortcutPlatform platform)
+    {
+        item.InputGesture = gesture?.Resolve(platform);
+        MenuShortcutText.SetText(item, gesture?.Display(platform));
+    }
+
     public static bool Matches(KeyEventArgs e, string id)
     {
         if (ShortcutService.IsCapturing) return false;
@@ -652,6 +658,7 @@ public static class CommandBindings
         bool functionKey = e.Key >= Key.F1 && e.Key <= Key.F24;
         bool primaryModifier = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (IsShellNavigationCommand(id) && IsTextSafeChord(e)) return true;
+        if (id is "window.close" or "window.minimize" && e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return true;
         // macOS full screen (⌃⌘F) and help (⌘?) have no F-key: two or more modifiers, one of them Ctrl/⌘, cannot be typed text.
         bool chorded = primaryModifier && System.Numerics.BitOperations.PopCount(
             (uint)(e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta | KeyModifiers.Alt | KeyModifiers.Shift))) >= 2;

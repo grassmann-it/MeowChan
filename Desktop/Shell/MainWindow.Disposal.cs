@@ -53,6 +53,7 @@ public partial class MainWindow : IAsyncDisposable
         _readingHistoryFlyout?.Dispose();
         _booruPage?.Dispose();
         _taggingPage?.Dispose();
+        _diagnosticsPage?.Dispose();
         _statisticsPage?.Dispose();
         _settingsEditor?.Dispose();
         _manualImportDialog?.Dispose();

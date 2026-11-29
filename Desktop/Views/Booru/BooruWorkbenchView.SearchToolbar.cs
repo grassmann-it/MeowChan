@@ -281,9 +281,8 @@ internal sealed partial class BooruWorkbenchView
             if (Command is not { } command) return;
             MenuItem item = Items[0];
             item.Icon ??= CommandBindings.Icon(command);
-            item.InputGesture = bindings.For(command)
-                .FirstOrDefault(gesture => ShortcutHelp.ActsHere(command, gesture, "booru", bindings))
-                ?.Resolve(bindings.Platform);
+            CommandBindings.SetMenuGesture(item, bindings.For(command)
+                .FirstOrDefault(gesture => ShortcutHelp.ActsHere(command, gesture, "booru", bindings)), bindings.Platform);
         }
 
         internal void SetInline(bool inline)

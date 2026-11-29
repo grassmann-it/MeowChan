@@ -222,8 +222,8 @@ public partial class DiagnosticsPage
             AutomationProperties.SetHelpText(button, scopeHelp);
         }
         RefreshDiagnosticOverview(Selected != null);
-        // One selected target does what "Check now" does: the selection button only exists for a set of several targets.
-        this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible = selection.Length > 1;
+        this.FindControl<Button>("RetryDiagnosticSelectionButton")!.IsVisible =
+            selection.Length > 1 || selection is [{ Media: true }];
         TextBlock summary = this.FindControl<TextBlock>("DiagnosticFilterSummary")!;
         summary.IsVisible = ActiveDiagnosticFilterCount > 0 || _visibleDiagnostics.Count > 0;
         summary.Text = summary.IsVisible

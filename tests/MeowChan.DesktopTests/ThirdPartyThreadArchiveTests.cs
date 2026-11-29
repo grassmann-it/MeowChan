@@ -150,7 +150,7 @@ public sealed class ThirdPartyThreadArchiveTests
         EffectiveShortcutBindings bindings = EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS);
         // Paket X2, UX-Spezifikation Z2: "Kein Tastenkürzel."
         Assert.DoesNotContain(CommandCatalog.All, command => command.Id == ActionId);
-        Assert.Equal(new[] { new KeyGesture(Key.F10, KeyModifiers.Shift), new KeyGesture(Key.Apps) },
+        Assert.Equal(new[] { new KeyGesture(Key.K, KeyModifiers.Control | KeyModifiers.Meta), new KeyGesture(Key.F10, KeyModifiers.Shift), new KeyGesture(Key.Apps) },
             bindings.For("menu.context-open").Select(gesture => gesture.Resolve(ShortcutPlatform.MacOS)));
         Assert.Equal(new KeyGesture(Key.J, KeyModifiers.Meta | KeyModifiers.Shift),
             Assert.Single(bindings.For("reader.thread-menu")).Resolve(ShortcutPlatform.MacOS));

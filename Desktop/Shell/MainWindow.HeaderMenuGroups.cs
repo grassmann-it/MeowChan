@@ -25,7 +25,8 @@ public partial class MainWindow
             ["resume"] = _resumeReadingMenu, ["history"] = _readingHistoryMenu, ["postBookmarks"] = _postBookmarksMenu,
             ["readerGroups"] = ReaderGroupsMenuItem, ["import"] = ManualImportMenuItem, ["booru"] = _booruMenu, ["profile"] = _profileMenu,
             ["pause"] = PauseMenuItem, ["theme"] = _themeMenu, ["fullscreen"] = _fullscreenMenu, ["view"] = _workViewGroupMenu,
-            ["settings"] = SettingsMenuItem, ["shortcuts"] = ShortcutHelpMenuItem, ["updates"] = _checkUpdatesMenu, ["about"] = AboutMenuItem,
+            ["settings"] = SettingsMenuItem, ["shortcuts"] = ShortcutHelpMenuItem, ["guide"] = UserGuideMenuItem,
+            ["updates"] = _checkUpdatesMenu, ["about"] = AboutMenuItem,
             ["exit"] = ExitMenuItem
         };
         // Whatever else is in the menu (an entry a later change adds) is kept, behind the collection's own entries.

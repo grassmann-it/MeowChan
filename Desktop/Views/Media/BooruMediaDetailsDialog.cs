@@ -124,8 +124,7 @@ internal sealed class BooruMediaDetailsDialog : Window
         row.Children.Add(Chip("BooruBadgeSource", providerName));
         if (details != null)
         {
-            row.Children.Add(Chip("BooruBadgeRating", Texts.T("booru.rating.label") + ": "
-                + (details.RatingKnown ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent"))));
+            row.Children.Add(Chip("BooruBadgeRating", RatingText(details)));
             row.Children.Add(Chip("BooruBadgeOriginal", VariantText(details.Original)));
             if (details.IsDeleted) row.Children.Add(Chip("BooruBadgeDeleted", Texts.T("booru.post.deleted")));
             if (details.IsBanned) row.Children.Add(Chip("BooruBadgeBanned", Texts.T("booru.post.banned")));
@@ -179,10 +178,12 @@ internal sealed class BooruMediaDetailsDialog : Window
         return string.Join(" · ", parts);
     });
 
+    private static string RatingText(BooruMediaDetails details) => Texts.T("booru.rating.badge",
+        details.RatingKnown ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent"));
+
     private static IEnumerable<string> ProviderLines(BooruMediaDetails details)
     {
-        yield return Texts.T("booru.rating.label") + ": " + (details.RatingKnown
-            ? BooruMessages.Rating(details.Rating) : Texts.T("booru.field.absent"));
+        yield return RatingText(details);
         yield return details.Score is int score ? Texts.T("booru.media.provider.score", score) : Texts.T("booru.media.provider.score", Texts.T("booru.field.absent"));
         if (details.FavoriteCount is int favorites) yield return Texts.T("booru.media.provider.favorites", favorites);
         if (details.CreatedAtUtc is { } created) yield return Texts.T("booru.media.provider.created", created.ToLocalTime());

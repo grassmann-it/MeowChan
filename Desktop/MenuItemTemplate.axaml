@@ -1,8 +1,8 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:controls="clr-namespace:MeowChan.Desktop.Controls"
-                    xmlns:converters="using:Avalonia.Controls.Converters">
-    <converters:PlatformKeyGestureConverter x:Key="Workspace.MenuKeyGestureConverter" />
+                    xmlns:commands="clr-namespace:MeowChan.Desktop.Commands">
+    <commands:MenuShortcutText x:Key="Workspace.MenuKeyGestureConverter" />
 
     <ControlTheme x:Key="{x:Type controls:MenuStateChip}" TargetType="controls:MenuStateChip">
         <Setter Property="Template">
@@ -32,7 +32,7 @@
         </Style>
     </ControlTheme>
 
-    <!-- Popup wiring follows Semi 12.1.0.1. Retain its part names, shared size scopes, row states and platform gesture converter. -->
+    <!-- Popup wiring follows Semi 12.1.0.1. Retain its part names, shared size scopes and row states. -->
     <ControlTemplate x:Key="Workspace.PopupMenuItemTemplate" TargetType="MenuItem">
         <Panel>
             <Border Name="PART_LayoutRoot" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
@@ -53,8 +53,14 @@
                                       ContentTemplate="{TemplateBinding HeaderTemplate}" />
                     <TextBlock Name="PART_InputGestureText" Grid.Column="2" HorizontalAlignment="Right"
                                VerticalAlignment="Center" Margin="{DynamicResource MenuItemInputGestureTextMargin}"
-                               Foreground="{DynamicResource MenuItemInputGestureTextForeground}"
-                               Text="{TemplateBinding InputGesture, Converter={StaticResource Workspace.MenuKeyGestureConverter}}" />
+                               Foreground="{DynamicResource MenuItemInputGestureTextForeground}">
+                        <TextBlock.Text>
+                            <MultiBinding Converter="{StaticResource Workspace.MenuKeyGestureConverter}">
+                                <TemplateBinding Property="{x:Static commands:MenuShortcutText.TextProperty}" />
+                                <TemplateBinding Property="InputGesture" />
+                            </MultiBinding>
+                        </TextBlock.Text>
+                    </TextBlock>
                     <PathIcon Name="PART_ExpandIcon" Grid.Column="3" Theme="{DynamicResource InnerPathIcon}"
                               VerticalAlignment="Center" Margin="{DynamicResource MenuItemExpandIconMargin}"
                               Data="{DynamicResource MenuItemExpandIconGlyph}"

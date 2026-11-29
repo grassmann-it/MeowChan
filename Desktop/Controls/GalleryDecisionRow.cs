@@ -27,6 +27,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     private readonly TranslateTransform _starOffset = new();
     private readonly bool _popover;
     private readonly bool _sidebar;
+    private readonly bool _keyboardRating;
     private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _unavailable = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -45,12 +46,13 @@ internal sealed class GalleryDecisionRow : StackPanel
     private bool _attached;
     private string? _keyContext;
 
-    internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false)
+    internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false, bool keyboardInSidebar = false)
     {
         Name = name;
         _starGlyphSize = compact ? 20 : 24;
         _popover = !compact;
         _sidebar = sidebar;
+        _keyboardRating = !sidebar || keyboardInSidebar;
         Spacing = 4;
         _group.Children.Add(_bar);
         FavoriteVisible = favorite;
@@ -65,7 +67,7 @@ internal sealed class GalleryDecisionRow : StackPanel
             int number = index + 1;
             ToggleButton star = _stars[index] = new ToggleButton { Name = name + "Rating" + number, Classes = { "rating-star" } };
             AutomationProperties.SetAutomationId(star, star.Name);
-            if (sidebar) star.Focusable = false;
+            star.Focusable = _keyboardRating;
             star.Click += (_, _) => OnStar(number);
             TransientHover.Attach(star, over => { if (over) Preview(number); else if (_preview == number) Preview(null); });
             _bar.Children.Add(star);
@@ -223,7 +225,7 @@ internal sealed class GalleryDecisionRow : StackPanel
             ToggleButton star = _stars[index];
             star.IsEnabled = view.Available;
             star.IsChecked = view.Available && !view.RatingMixed && rating == index + 1;
-            star.IsTabStop = !_sidebar && index == stopIndex;
+            star.IsTabStop = _keyboardRating && index == stopIndex;
         }
         _clear.IsTabStop = false;
         _clear.IsEnabled = view.Available && (view.Rating.HasValue || view.RatingMixed);

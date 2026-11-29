@@ -134,6 +134,7 @@ public sealed partial class MediaPage
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
         _title.IsVisible = !on;
         ApplyLayoutPlan();
+        ApplyMediaStampView();
         if (!on) ToolTip.SetIsOpen(_focusFilters, false);
         RefreshFocusRow();
         if (announce) _focusAnnouncement.Text = MediaFocusMode.Announcement(on);

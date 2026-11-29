@@ -182,12 +182,14 @@ public sealed class TaggingPagePanelTests
         Assert.Contains("R", fixture.Find<TextBlock>(fixture.Window, "TaggingStatus").Text);
 
         ToggleButton star = fixture.Star();
-        Assert.False(star.Focusable);
+        Assert.True(star.Focusable);
+        Assert.False(star.IsTabStop);
         fixture.Click(star);
         FavoriteAssetKey key = AssetKey(fixture.Items[3]);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "the cursor rating");
         Assert.Equal(key, Assert.Single(fixture.Session.GetMediaRatings()).Key);
         await fixture.WaitAsync(() => fixture.Star().IsChecked == true, "the selected third star");
+        Assert.True(fixture.Star().IsTabStop);
         Assert.Equal(4, fixture.FocusedNumber());
         if (fixture.FindOrDefault<Control>(fixture.Panel, "ReaderMediaSidebarInfoBar") != null)
         {
@@ -425,7 +427,7 @@ public sealed class TaggingPagePanelTests
     }
 
     [Fact]
-    public void ToggleAndCloseUsePointerInputAndNarrowingKeepsTheChoice() => WithPage(false, async fixture =>
+    public void ToggleAndCloseSupportKeyboardInputAndNarrowingKeepsTheChoice() => WithPage(false, async fixture =>
     {
         Rect header = fixture.Find<Control>(fixture.Window, "TaggingHeader").Bounds;
         BooruReviewTestPlatform.Resize(fixture.Window, 900);
@@ -438,14 +440,16 @@ public sealed class TaggingPagePanelTests
             Assert.IsType<string>(ToolTip.GetTip(toggle)));
         BooruReviewTestPlatform.Resize(fixture.Window, 1400);
         await fixture.WaitAsync(() => fixture.Panel.IsEffectivelyVisible, "sidebar after widening");
-        Assert.All(fixture.Panel.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible),
-            button => Assert.False(button.Focusable, AutomationProperties.GetAutomationId(button)));
-        fixture.Click(toggle);
+        Assert.True(toggle.IsTabStop && toggle.Focus(NavigationMethod.Tab));
+        fixture.Key(PhysicalKey.Space);
         Assert.False(fixture.Panel.IsEffectivelyVisible);
         Assert.Equal(header, fixture.Find<Control>(fixture.Window, "TaggingHeader").Bounds);
         fixture.Click(toggle);
         await fixture.ShowsAsync(1);
-        fixture.Click(fixture.Find<Button>(fixture.Panel, CloseId));
+        Button close = fixture.Find<Button>(fixture.Panel, CloseId);
+        Assert.True(close.IsTabStop);
+        Assert.True(close.Focus(NavigationMethod.Tab));
+        fixture.Key(PhysicalKey.Space);
         Assert.False(fixture.Panel.IsEffectivelyVisible);
         Assert.True(fixture.List.IsKeyboardFocusWithin);
         await fixture.WaitAsync(() => !fixture.Session.Config.TaggingPagePanel, "saved off preference");

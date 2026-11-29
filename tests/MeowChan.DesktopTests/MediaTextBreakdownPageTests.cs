@@ -92,7 +92,7 @@ public sealed class MediaTextBreakdownPageTests
         Assert.False(f.Page.Breakdown.IsVisible); // no text
         f.Type("cat");
         Assert.True(f.Page.Breakdown.IsVisible);
-        Assert.Equal(["All 3", "1 in a file name", "1 in a thread title", "1 as tag"], f.Parts());
+        Assert.Equal(["Total: 3", "1 in a file name", "1 in a thread title", "1 as tag"], f.Parts());
         Assert.Equal(["1", "2", "3"], f.Shown());
         Assert.Equal("Where “cat” was found", Avalonia.Automation.AutomationProperties.GetName(f.Page.Breakdown));
         Assert.Equal(MediaTextFields.All, f.Page.TextScope);
@@ -124,7 +124,7 @@ public sealed class MediaTextBreakdownPageTests
         f.Click(MediaTextFields.Tag);
         Assert.Equal(MediaTextFields.Tag, f.Page.TextScope);
         Assert.Equal(["3"], f.Shown());
-        Assert.Equal(["All 3", "1 in a file name", "1 in a thread title", "1 as tag"], f.Parts()); // the parts do not shrink with the scope
+        Assert.Equal(["Total: 3", "1 in a file name", "1 in a thread title", "1 as tag"], f.Parts()); // the parts do not shrink with the scope
         Assert.Equal([false, false, false, true], f.Page.Breakdown.PartButtons.Select(button => button.IsChecked == true));
         f.Click(MediaTextFields.Title); // further fields toggle on
         Assert.Equal(MediaTextFields.Title | MediaTextFields.Tag, f.Page.TextScope);
@@ -241,11 +241,11 @@ public sealed class MediaTextBreakdownPageTests
     {
         using Fixture f = new();
         f.Type("birds"); // only in a thread title
-        Assert.Equal(["All 1", "1 in a thread title"], f.Parts());
+        Assert.Equal(["Total: 1", "1 in a thread title"], f.Parts());
         f.Page.SetTextScope(MediaTextFields.Tag);
         Assert.Empty(f.Shown());
         Assert.Equal("Nothing in tags · 1 elsewhere", f.Page.Breakdown.ElsewhereText);
-        Assert.Equal(["All 1", "1 in a thread title", "0 as tag"], f.Parts()); // the selected field stays, as 0, so it can be undone
+        Assert.Equal(["Total: 1", "1 in a thread title", "0 as tag"], f.Parts()); // the selected field stays, as 0, so it can be undone
         f.Page.Breakdown.EverywhereButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(MediaTextFields.All, f.Page.TextScope);
         Assert.Equal(["3"], f.Shown());
@@ -257,7 +257,7 @@ public sealed class MediaTextBreakdownPageTests
     {
         using Fixture f = new();
         f.Type("dogs cat2"); // the title of B and the name of B: every word hits, but no single field holds both
-        Assert.Equal(["All 1"], f.Parts());
+        Assert.Equal(["Total: 1"], f.Parts());
         Assert.Equal("The words only match across several fields.", f.Page.Breakdown.NoteText);
         f.Type("cat"); // one word: no note
         Assert.Null(f.Page.Breakdown.NoteText);
@@ -273,7 +273,7 @@ public sealed class MediaTextBreakdownPageTests
         Assert.Null(f.Page.AddFilterTerm(MediaFilterTerm.InQueue()));
         f.Type("cat");
         Assert.Equal(["1"], f.Shown());
-        Assert.Equal(["All 1", "1 in a thread title"], f.Parts());
+        Assert.Equal(["Total: 1", "1 in a thread title"], f.Parts());
     });
 
     [Fact]
@@ -316,15 +316,15 @@ public sealed class MediaTextBreakdownPageTests
         f.Type("cat");
         Assert.Null(f.Page.BreakdownAnnouncement); // typing says nothing while it goes on
         f.Page.FlushBreakdownAnnouncement();
-        Assert.Equal("Where “cat” was found: All 3, 1 in a file name, 1 in a thread title, 1 as tag", f.Page.BreakdownAnnouncement);
+        Assert.Equal("Where “cat” was found: Total: 3, 1 in a file name, 1 in a thread title, 1 as tag", f.Page.BreakdownAnnouncement);
         // The same result again changes nothing.
         f.Present();
         f.Page.FlushBreakdownAnnouncement();
-        Assert.Equal("Where “cat” was found: All 3, 1 in a file name, 1 in a thread title, 1 as tag", f.Page.BreakdownAnnouncement);
+        Assert.Equal("Where “cat” was found: Total: 3, 1 in a file name, 1 in a thread title, 1 as tag", f.Page.BreakdownAnnouncement);
         // Choosing a field changes what is on, not what was found: the summary is the same and says nothing again.
         f.Click(MediaTextFields.Tag);
         f.Page.FlushBreakdownAnnouncement();
-        Assert.Equal("Where “cat” was found: All 3, 1 in a file name, 1 in a thread title, 1 as tag", f.Page.BreakdownAnnouncement);
+        Assert.Equal("Where “cat” was found: Total: 3, 1 in a file name, 1 in a thread title, 1 as tag", f.Page.BreakdownAnnouncement);
         // The row goes: the summary is cleared, so the next one is heard again.
         f.Type(string.Empty);
         Assert.Null(f.Page.BreakdownAnnouncement);
@@ -338,7 +338,7 @@ public sealed class MediaTextBreakdownPageTests
         f.Click(MediaTextFields.Tag);
         Texts.SetLanguage("de");
         f.Page.GetType().GetMethod("LocalizeFilters", InstanceNonPublic)!.Invoke(f.Page, null);
-        Assert.Equal("Alle 3", f.Parts()[0]);
+        Assert.Equal("Gesamt: 3", f.Parts()[0]);
         Assert.Equal("Tags", f.Page.NameFilter.ScopeChip!.LabelOverride);
         Assert.Equal("Wo „cat“ gefunden wurde", Avalonia.Automation.AutomationProperties.GetName(f.Page.Breakdown));
     });

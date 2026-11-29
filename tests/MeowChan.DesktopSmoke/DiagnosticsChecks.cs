@@ -39,7 +39,7 @@ internal static class DiagnosticsChecks
         // Keep the isolated fixture as a retained page without introducing another native window.
         DiagnosticTarget? requested = null;
         Func<DiagnosticTarget, Task<CheckRequestStatus>> retryOperation = _ => Task.FromResult(CheckRequestStatus.Stale);
-        DiagnosticsPage page = new DiagnosticsPage(_ => false, _ => Task.CompletedTask, target =>
+        using DiagnosticsPage page = new DiagnosticsPage(_ => false, _ => Task.CompletedTask, target =>
         {
             requested = target;
             return retryOperation(target);

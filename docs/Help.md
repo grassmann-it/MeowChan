@@ -1,13 +1,11 @@
 # Using MeowChan
 
 MeowChan watches imageboard boards or threads, saves selected original media,
-and optionally captures posts for local reading and search. This guide follows the
-**MeowChan 1.1.0**, published on 2026-11-19. For the previous 1.0.2 behavior,
-use the [1.0.2 guide](https://github.com/grassmann-it/MeowChan/blob/v1.0.2/docs/Help.md)
-and [release notes](releases/v1.0.2.md). The 1.1.0 packages were built without the
-full validation sweep being green, so features below are described from the released
-source and are not a claim of release acceptance; see the
-[1.1.0 release notes](releases/v1.1.0.md) for the known limitations.
+and optionally captures posts for local reading and search. This guide covers
+**MeowChan 1.2.0**. See the [1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0)
+for published builds and release information. For 1.1.3, see the
+[1.1.3 guide](https://github.com/grassmann-it/MeowChan/blob/v1.1.3/docs/Help.md)
+and [release notes](releases/v1.1.3.md).
 
 For the separate collection-workflow and transfer preview, see
 [English](user-guide/collection-workflow-preview.en.md) /
@@ -17,7 +15,7 @@ is not the same as [importing your own files](#importing-your-own-files).
 [Moving from GChan](#moving-from-gchan) · [Deutsche Anleitung](user-guide/gchan-umstieg.md)
 
 Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
-Booru setup and the profile restore procedure.
+Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
 
 The supplied payload contains **19 plugins**, including **14 source-plugin entries**
 and **5 image filters**. It includes
@@ -117,9 +115,88 @@ to the current content rules.
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
 
+### Open a local folder and set up a local image tagger
+
+Run `MeowChan "<folder>"` with the path to an existing directory (use
+`MeowChan.exe` on Windows). The startup window lets you decide whether to open
+it in a temporary session or in a profile. Choose a profile if you want to
+keep using the folder source after this session.
+
+In **Plugins**, open **Local image tagger** to manage local models. Select a
+model manifest and review it before importing the model. The model and its
+manifest must fit the configured limits in Settings. A model import installs
+files in the active profile. Changes to the model limits take effect at the
+next profile start. MeowChan 1.2.0 ships model management. Generating tag
+suggestions for real images requires a separately approved model and
+CPU inference adapter.
+
+## Erste Schritte mit 1.2.0
+
+### Profil aus 1.1.3 übernehmen
+
+1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
+   Sichere Profil und Medienordner separat, besonders extern gespeicherte
+   Medien. Starte dann 1.2.0 mit dem bestehenden Profil.
+2. Beim ersten Start mit diesem Profil prüft MeowChan die Sicherung und
+   öffnet eine separate Arbeitskopie. Heißt der bisherige Ordner `MyProfile`,
+   liegt die Sicherung daneben unter `MyProfile.1.2.0/before-upgrade` und das
+   aktive Profil unter `MyProfile.1.2.0/profile`. Sicherung, Arbeitskopie und
+   eine spätere Wiederherstellung enthalten jeweils eigene Kopien der
+   übernommenen verwalteten Medien.
+3. **Zu MeowChan 1.1.3 zurückkehren** zeigt Zeitpunkt und Speicherort der
+   Sicherung. Wähle **Schließen**, um in 1.2.0 weiterzuarbeiten.
+
+### Booru einrichten
+
+1. Öffne **Booru** über die Fußleiste oder **Mehr**. Beim ersten Öffnen
+   wählst du eine Inhaltsgrenze und speicherst die **Inhaltsregeln**.
+   **Allgemein und sensibel (g/s)** ist vorausgewählt. Die Grenze gilt für
+   Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
+2. Wähle zum Beispiel **e926**, gib einen Tag ein und wähle **Suchen**.
+   Danbooru und e926 sind standardmäßig aktiv. Für e621 schaltest du die
+   Quelle zunächst unter **Plugins → Quellen** ein und wählst sie in Booru.
+   Die mitgelieferten Booru-Quellen senden anonyme Anfragen.
+3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
+   ändern. Ausgefilterte Treffer werden gezählt. Bereits gespeicherte
+   Originale bleiben auf der Festplatte. Die Vorschläge im Suchfeld stammen
+   aus dem lokalen Katalog der ausgewählten Quelle. Eine abgeschlossene Suche
+   lässt sich in einem neuen Tab für eine andere Quelle wiederverwenden.
+
+Über das Menü einer gespeicherten Datei kannst du deren MD5-Prüfsumme bei
+einer aktiven Quelle mit MD5-Unterstützung suchen. Die Danbooru-Stapelprüfung
+erfordert die Freigabe zum Senden der Prüfsummen. **Alle Fundstellen…** zeigt
+Quelle, Instanz und Post. Identische Dateien können mehrere Fundstellen haben.
+Bei verifizierten Booru-Originalen gelten für sichtbare Quell-Tags die
+aktuellen Inhaltsregeln.
+
+### Zu 1.1.3 zurückkehren
+
+1. Öffne im App-Menü **Profil → Zu MeowChan 1.1.3 zurückkehren…** und
+   wähle **Kopie wiederherstellen…**. Wähle als Ziel einen übergeordneten
+   Ordner außerhalb des alten Profils, des 1.2.0-Ordners und der
+   verwalteten Medienordner. MeowChan zeigt danach den neuen Profilpfad.
+2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
+   `--profile "<wiederhergestellter Ordner>"`. Die Kopie entspricht dem
+   angezeigten Sicherungszeitpunkt. Spätere Änderungen bleiben in der
+   1.2.0-Arbeitskopie.
+
+### Ordnerstart und lokaler Bildtagger
+
+Starte `MeowChan "<Ordner>"` mit einem vorhandenen Verzeichnis. Unter
+Windows heißt das Programm `MeowChan.exe`. Im Startfenster entscheidest du,
+ob der Ordner vorübergehend oder in einem Profil geöffnet wird. Wähle ein
+Profil, wenn du den Ordner nach dieser Sitzung als Quelle weiterverwenden willst.
+
+Unter **Plugins → Lokaler Bildtagger** kannst du ein Modellmanifest auswählen,
+prüfen und das Modell in das aktive Profil importieren. Die Grenzwerte für
+Manifest, Modellgewichte und Eingabetensor stehen in den Einstellungen.
+Geänderte Grenzwerte gelten ab dem nächsten Profilstart. MeowChan 1.2.0
+liefert die Modellverwaltung aus. Für Tag-Vorschläge zu echten Bildern
+braucht es ein separat freigegebenes Modell und einen CPU-Inferenzadapter.
+
 ## From a package to an offline picture
 
-1. For the published 1.1.0 build, choose the package for your OS and CPU on the [1.1.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.1.0). Extract the **whole** archive, including native libraries and notices. Start `MeowChan.exe` on Windows, `MeowChan` from a Linux archive, or the executable Linux AppImage. On macOS, open the DMG, drag `MeowChan.app` to Applications, and launch it there. Desktop packages include .NET; source builds require the pinned .NET 10 SDK. Linux requires glibc and X11/XWayland with native graphics/font dependencies. The macOS apps are ad-hoc signed and not notarized; see [macOS first-launch guidance](macos-signing.md) for manual approval in Privacy & Security. See [platform requirements](platform-support.md).
+1. For 1.2.0, choose the package for your OS and CPU on the [1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0). Extract the **whole** archive, including native libraries and notices. Start `MeowChan.exe` on Windows, `MeowChan` from a Linux archive, or the executable Linux AppImage. On macOS, open the DMG, drag `MeowChan.app` to Applications, and launch it there. Desktop packages include .NET; source builds require the pinned .NET 10 SDK. Linux requires glibc and X11/XWayland with native graphics/font dependencies. The macOS apps are ad-hoc signed and not notarized; see [macOS first-launch guidance](macos-signing.md) for manual approval in Privacy & Security. See [platform requirements](platform-support.md).
 2. Open Settings, choose your download folder and media rules, and Save. Changing the folder affects newly admitted watches; existing watches keep their assigned folders, including threads later found by an already watched board.
 3. Paste a thread or board URL into Downloads and choose Add. Commas and newlines separate multiple URLs. Enter imports; Shift+Enter inserts a newline. Each URL receives its own result. Plugins lists the registered adapters and their capabilities; registration does not prove the site is currently reachable.
 4. Let media download. Progress means **saved / selected media**, with rule exclusions separate. A living thread remains watched even at 100%. New watches capture posts by default; older restored watches can be media-only until capture is explicitly enabled. Pause now requests a full pause of source checks and active transfers. The Pausing state remains until cancellation has quiesced; Resume retries unfinished work.
@@ -793,7 +870,7 @@ The platform-specific exceptions are listed below:
 | Ctrl+D | Favorite or unfavorite the thread in Archive or the reader |
 | Ctrl+Shift+F | Open a board's **Thread filters…**; in the Archive, **Filters and sorting** |
 | Ctrl+O / Ctrl+Shift+O | Open the lead entry's folder / open its source in the browser |
-| Shift+F10 or the Menu key | Open the list's context menu |
+| Shift+F10 or the Menu key. On macOS, Control+Command+K | Open the list's context menu |
 | Ctrl+A | Select all entries in the focused Downloads list, all entries on the current Archive results page, or all media |
 | Alt+PageUp / Alt+PageDown | Previous / next results page, only with focus in the results list |
 
@@ -1114,6 +1191,20 @@ of the limit; do not delete their files to get past an error.
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | Free-space reserve (GiB) | 1 | 0 to 65536 |
+| Shutdown time limit (seconds) | 30 | 5 to 600 |
+| Known profiles | 32 | 1 to 256 |
+| Folder sources: files | 200000 | 1000 to 2000000 |
+| Folder sources: roots | 8 | 1 to 64 |
+| Folder sources: parallel hashing | 2 | 1 to 8 |
+| Folder sources: largest file to hash (GiB) | 8 | 1 to 1024 |
+| Folder sources: rescan interval (minutes) | 0 | 0 to 1440 |
+| Folder sources: catalog size (MiB) | 256 | 16 to 4096 |
+| Folder sources: gallery hash window | 16 | 0 to 200 |
+| Local image tagger: manifest size (KiB) | 1024 | 64 to 8192 |
+| Local image tagger: model weights (MiB) | 1024 | 64 to 2048 |
+| Local image tagger: input tensor (MiB) | 64 | 1 to 256 |
+| Minimum confidence for model tag suggestions (%) | 35 | 5 to 95 |
+| Model tag suggestion store limit (MiB) | 32 | 4 to 256 |
 | Danbooru catalog limit (MiB) | 32 | 8 to 128 |
 | Own tag limit | 1024 | 256 to 20000 |
 | Own tag file limit (MiB) | 32 | 8 to 128 |
@@ -1517,7 +1608,7 @@ explicit layout can select Network, Disk or text without summing the categories 
 claiming system-wide traffic. The visible header keeps **Down / Up** and **Read / Write** in solid-series / dashed-series order, with no Network or Disk headings, even when the graph layout
 changes. The Statistics page keeps its directional histories regardless of this
 setting.
-Right-click the header display (or use the Menu key / Shift+F10) to choose Auto,
+Right-click the header display (or use the Menu key / Shift+F10, or Control+Command+K on macOS) to choose Auto,
 Network, Disk, stacked, side-by-side, text only or **Off**, or open its settings or
 Statistics. The display choice is saved. Off hides the display and stops its
 own sampling claim, not downloads or other statistics sampling. Restore it in
@@ -1601,13 +1692,13 @@ updates yourself.
 
 ## Linux packages and startup
 
-For either `linux-x64` or `linux-arm64`, choose a package from the [1.1.0 release](https://github.com/grassmann-it/MeowChan/releases/tag/v1.1.0):
+For either `linux-x64` or `linux-arm64`, choose a package from the [1.2.0 release](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0):
 
-Release download names carry numeric prefixes. The archive suffixes below apply to either CPU; AppImage commands use the actual public x64 filename.
+The archive suffixes below apply to either CPU.
 
-- `MeowChan-1.1.0-<RID>-bundled-vlc.tar.gz` suffix: VLC and .NET included; extract everything and run `./MeowChan`.
-- `MeowChan-1.1.0-<RID>-system-vlc.tar.gz` suffix: .NET included; install **LibVLC 3, at least 3.0.20**, with Matroska/WebM, VP8/VP9, Vorbis/Opus and audio/video output plugins through your distribution first.
-- `.AppImage`: VLC and .NET included. On x64, run `chmod +x 04-MeowChan-1.1.0-linux-x64.AppImage`, then `./04-MeowChan-1.1.0-linux-x64.AppImage`. If FUSE is unavailable, use `./04-MeowChan-1.1.0-linux-x64.AppImage --appimage-extract-and-run`. On ARM64, use `05-MeowChan-1.1.0-linux-arm64.AppImage` instead.
+- `MeowChan-1.2.0-<RID>-bundled-vlc.tar.gz` suffix: VLC and .NET included; extract everything and run `./MeowChan`.
+- `MeowChan-1.2.0-<RID>-system-vlc.tar.gz` suffix: .NET included; install **LibVLC 3, at least 3.0.20**, with Matroska/WebM, VP8/VP9, Vorbis/Opus and audio/video output plugins through your distribution first.
+- `.AppImage`: VLC and .NET included. On x64, run `chmod +x MeowChan-1.2.0-linux-x64.AppImage`, then `./MeowChan-1.2.0-linux-x64.AppImage`. If FUSE is unavailable, use `./MeowChan-1.2.0-linux-x64.AppImage --appimage-extract-and-run`. On ARM64, use `MeowChan-1.2.0-linux-arm64.AppImage` instead.
 
 Bundled archives and AppImages avoid a separate VLC installation. Linux still needs a compatible glibc desktop with X11/XWayland and native graphics/font dependencies. Before any session starts, the application checks the selected VLC backend. Missing, unsupported or unusable system VLC opens a dismissible installation hint; closing it exits with code **2**. Install a supported VLC 3 runtime and plugins, then start again. On Debian-derived distributions, relevant package families include `libvlc5`, `libvlccore9`, `vlc-plugin-base` and `vlc-plugin-video-output`; distribution versions must meet the minimum. Development-package symlinks are not required.
 
@@ -2873,6 +2964,10 @@ still apply only to the current results page.
 
 ## Upgrading and backups
 
+For a 1.1.3 profile, [follow the 1.2.0 upgrade and restore steps](#upgrade-a-113-profile).
+Use the verified pre-upgrade snapshot to restore a separate copy for 1.1.3.
+Back up external media folders separately before starting the upgrade.
+
 Close every older application and library writer before upgrading. Back up the
 complete profile and media directories, including manifests and any network-share
 media. Preserve export folders separately. A fresh profile is
@@ -2892,7 +2987,7 @@ downgrade of data changed by 1.0. If you need the
 an untouched profile or restore a pre-upgrade backup to a separate location;
 keep the 1.0 data for investigating the problem.
 
-MeowChan 1.1.0 migrates `archive.db` to schema 13 on first open.
+The 1.1.0 release introduced archive schema 13.
 Schema 13 adds nullable provider-reported `width` and `height` columns to captured
 attachments; old captures and non-image media retain null values. A 1.0.2 build refuses the
 upgraded archive, so keep a complete pre-upgrade backup and do not use an upgraded profile
@@ -2924,11 +3019,10 @@ manufacture an old v1 copy. Keep `private-tags.v1.bak` with your profile backups
 This is **not a full-profile backup** and does not make downgrading a modified
 profile supported.
 
-Before trying 1.1.0, retain a complete separate 1.0.2 profile/media backup. Preserve
-the Booru catalog, private tags, import catalog and imported media with the rest
-of the profile and media roots. To go back, close all writers and restore a
-matching pre-upgrade backup to a separate location, not pieces of an active
-1.1.0 profile.
+Keep the Booru catalog, private tags, import catalog and imported media with
+the rest of the profile and media roots when backing up an existing profile.
+For a downgrade, close all writers and restore the matching full pre-upgrade
+backup to a separate location.
 
 ### In-place bundled-plugin rebuilds
 

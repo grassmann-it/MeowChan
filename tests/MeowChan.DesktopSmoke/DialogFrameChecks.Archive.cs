@@ -44,9 +44,10 @@ internal static partial class DialogFrameChecks
 
     private static async Task CleanupFrameAsync(MainWindow owner)
     {
+        const string rawFailure = "fixture cleanup inventory failure";
         int previews = 0;
         ArchiveCleanupDialog dialog = new((ids, token) => ++previews == 1
-                ? Task.FromException<ArchiveCleanupPreview>(new IOException("fixture cleanup inventory failure"))
+                ? Task.FromException<ArchiveCleanupPreview>(new IOException(rawFailure))
                 : owner.SessionHost.PrepareArchiveCleanupAsync(ids, token),
             (_, _, _) => Task.FromException<ArchiveCleanupExecutionPlan>(new InvalidOperationException("No cleanup plan in frame smoke.")),
             (_, _) => Task.FromException<ArchiveCleanupExecutionResult>(new InvalidOperationException("No cleanup execution in frame smoke.")),
@@ -54,7 +55,10 @@ internal static partial class DialogFrameChecks
         Button refresh = dialog.FindControl<Button>("ArchiveCleanupRefresh")!;
         Task closed = dialog.ShowDialog(owner);
         await Program.WaitUntilAsync(() => dialog.IsVisible && previews == 1 && refresh.IsEnabled);
-        await VerifyErrorStripAsync(dialog, "archive cleanup inventory failure", "fixture cleanup inventory failure");
+        string expected = Texts.T("archive.cleanup.error.inventory") + "\n" + Texts.T("error.detail", Texts.T("error.cause.io"));
+        await VerifyErrorStripAsync(dialog, "archive cleanup inventory failure", expected);
+        Require(dialog.FindControl<TextBlock>("ArchiveCleanupError")!.Text?.Contains(rawFailure, StringComparison.Ordinal) == false,
+            "Cleanup displayed the raw inventory error.");
         Capture(dialog, "archive-cleanup-error");
         Click(refresh);
         await Program.WaitUntilAsync(() => previews == 2 && refresh.IsEnabled);
@@ -75,7 +79,7 @@ internal static partial class DialogFrameChecks
             ?? throw new InvalidOperationException("URL text fixture plan was rejected.");
         string target = Path.Combine(root, "urltext-target.txt");
         int writes = 0;
-        UrlTextExportDialog dialog = new(plan, () => Task.FromResult<string?>(target), (_, _, _) =>
+        await using UrlTextExportDialog dialog = new(plan, () => Task.FromResult<string?>(target), (_, _, _) =>
         {
             writes++;
             return Task.FromResult(new UrlTextExportFileWriteResult(UrlTextExportFileWriteStatus.Failed, UrlTextExportFileWriteError.DestinationExists));

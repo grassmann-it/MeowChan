@@ -46,7 +46,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     public void WorkspaceMoreClosesOnTheSecondPointerClickAndEscape(string id) => OnUi(async () =>
     {
         await using RulesPage rules = new() { IsAvailable = true };
-        DiagnosticsPage diagnostics = new();
+        using DiagnosticsPage diagnostics = new();
         SettingsEditor settings = new(new Config());
         using PluginsPage plugins = new();
         rules.ApplyWorkView(WorkView.Barebones, true);
@@ -100,7 +100,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     [Fact]
     public void DiagnosticsFilterTogglePreservesTheQueryAndReturnsToResults() => OnUi(() =>
     {
-        DiagnosticsPage page = new();
+        using DiagnosticsPage page = new();
         page.ApplyWorkView(WorkView.Barebones);
         Window window = Show(page);
         try

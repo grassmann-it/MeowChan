@@ -11,7 +11,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -34,10 +33,11 @@ public sealed partial class TaggingPage
         Name = "TaggingPanelHandle", Width = MediaPage.HandleWidth, IsVisible = false,
         ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext
     };
-    private readonly ToggleButton _panelToggle = new() { Name = "TaggingPanelToggle", Focusable = false };
+    private readonly ToggleButton _panelToggle = new() { Name = "TaggingPanelToggle" };
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly HeldKeyLatch _panelFavoriteKey = new();
     private ContextMenuHost? _panelPictureMenu;
+    private PointerFocusReclaim? _panelPointerFocus;
     private ReaderMediaSidebar? _taggingPanel;
     private DispatcherTimer? _panelAnnounceTimer;
     private CancellationTokenSource? _panelFollowDelay;
@@ -208,14 +208,13 @@ public sealed partial class TaggingPage
     private ReaderMediaSidebar EnsureTaggingPanel()
     {
         if (_taggingPanel is { } existing) return existing;
-        ReaderMediaSidebar panel = _taggingPanel = new()
+        ReaderMediaSidebar panel = _taggingPanel = new(keyboardActions: true)
         {
             Name = "TaggingPanel", IsVisible = false, TitleKey = "media.layout.panel", EmptyKey = "tagging.page.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = PanelCommand, DecisionKeyContext = "tagging",
             ShowEmptyTitle = true, SingleClickActs = true
         };
         panel[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.CardEdge");
-        panel.Styles.Add(new Style(selector => selector.OfType<Button>()) { Setters = { new Setter(FocusableProperty, false) } });
         panel.ConfigureInfo(_panelInfo);
         panel.SidebarVideoSettings = SidebarVideoSettings;
         panel.SaveSidebarSetting = update =>
@@ -238,6 +237,10 @@ public sealed partial class TaggingPage
             TogglePanel();
             FocusContent(cursor);
         };
+        _panelPointerFocus = PointerFocusReclaim.Attach(panel, () =>
+        {
+            if (IsPanelShown) FocusContent(_panelRow?.Key);
+        });
         panel.AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Tunnel);
         panel.Frame.SizeChanged += (_, _) =>
         {
