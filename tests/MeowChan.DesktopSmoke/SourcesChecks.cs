@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Http;
 using Ursa.Controls;
 using SourceMaturity = MeowChan.PluginSdk.SourceMaturity;
@@ -45,17 +46,10 @@ internal static class SourcesChecks
                 && !window.SessionRowsApplying
                 && !string.IsNullOrEmpty(livePage.FindControl<TextBlock>("SourceIdentity")!.Text));
             string? selectedIdentity = livePage.FindControl<TextBlock>("SourceIdentity")!.Text;
-            // Sources includes plugin-described sites, even when they are not registered thread providers.
             IReadOnlyList<ProviderDescriptor> descriptors = window.SessionHost.GetProviderDescriptors();
             var pluginEntries = livePage.PluginManagement.CatalogEntries;
-            var providerIds = descriptors.Select(provider => provider.SourceId).ToHashSet(StringComparer.Ordinal);
-            var identities = descriptors.Select(provider => (Id: provider.SourceId, Name: provider.DisplayName, Address: provider.BaseUri.AbsoluteUri))
-                .Concat(pluginEntries.Where(entry => entry.Description != null)
-                    .SelectMany(entry => entry.Description!.Sources)
-                    .Where(source => !providerIds.Contains(source.SourceId))
-                    .Select(source => (Id: source.SourceId, Name: source.Name, Address: source.BaseUri.AbsoluteUri))
-                    .Distinct());
-            var matches = identities.Where(source => selectedIdentity == Texts.T("sources.identity", source.Id, source.Address)).ToArray();
+            var matches = CanonicalSourceIdentities(descriptors, pluginEntries)
+                .Where(source => selectedIdentity == Texts.T("sources.identity", source.Id, source.Address)).ToArray();
             Require(matches.Length == 1, "The productive Sources selection did not identify a unique canonical source: " + selectedIdentity);
             var selectedSource = matches[0];
             SelectionListItem selectedCard = livePage.FindControl<SelectionList>("SourceCards")!.Items.OfType<SelectionListItem>()
@@ -283,6 +277,28 @@ internal static class SourcesChecks
         }
         Console.WriteLine("SMOKE sources: passive capabilities, current cooldowns, exact watch actions, the Downloads hand-off and compact EN/DE views passed.");
     }
+
+    private static IEnumerable<(string Id, string Name, string Address)> CanonicalSourceIdentities(
+        IReadOnlyList<ProviderDescriptor> providers, IReadOnlyList<PluginCatalogEntry> pluginEntries)
+    {
+        // Resolve build precedence before reading IDs and URLs from the original descriptors.
+        var selectedBuilds = pluginEntries.Where(entry => entry.Description != null)
+            .GroupBy(entry => entry.PluginId ?? entry.Key, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(entry => entry.CandidateId != null && entry.CandidateId == entry.Activation?.SelectedCandidateId ? 0
+                    : entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 1 : 2)
+                .ThenBy(entry => entry.Key, StringComparer.Ordinal).First());
+        var providerIds = providers.Select(provider => provider.SourceId).ToHashSet(StringComparer.Ordinal);
+        var pluginSources = selectedBuilds
+            .SelectMany(entry => entry.Description!.Sources.Select(source => (Entry: entry, Source: source)))
+            .Where(item => !providerIds.Contains(item.Source.SourceId))
+            .GroupBy(item => item.Source.SourceId, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(item => item.Entry.PluginId, StringComparer.Ordinal)
+                .ThenBy(item => item.Entry.Key, StringComparer.Ordinal).First().Source);
+
+        return providers.Select(provider => (provider.SourceId, provider.DisplayName, provider.BaseUri.AbsoluteUri))
+            .Concat(pluginSources.Select(source => (source.SourceId, source.Name, source.BaseUri.AbsoluteUri)));
+    }
+
     private static async Task CheckMergedCommandRoutesAsync(MainWindow window, SourcesPage page)
     {
         var original = window.SessionHost.Config.ShortcutBindings;
