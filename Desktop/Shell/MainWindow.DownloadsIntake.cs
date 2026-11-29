@@ -213,6 +213,11 @@ public partial class MainWindow
     private bool IsFromAdmissionStatus(object? source) => source is Control control
         && control.GetSelfAndVisualAncestors().Contains(AdmissionStatusButton);
 
-    private bool IsAdmissionDismissSource(object? source) => source is Control control
-        && control.GetSelfAndVisualAncestors().Any(parent => ReferenceEquals(parent, _admissionFlyout.Content));
+    private bool IsAdmissionDismissSource(object? source)
+    {
+        if (source is not Control control) return false;
+        bool intakeHasStep = _admissionFlyout.IsOpen || _admissionPending || _showAdmissionStatus || !string.IsNullOrEmpty(UrlInput.Text);
+        return control.GetSelfAndVisualAncestors().Any(parent => ReferenceEquals(parent, _admissionFlyout.Content)
+            || intakeHasStep && (ReferenceEquals(parent, UrlInput) || ReferenceEquals(parent, AdmissionStatusButton)));
+    }
 }

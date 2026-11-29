@@ -436,7 +436,8 @@ internal static class PresentationChecks
             "The inspector hid or changed the selected thread's retained status.");
         Require(window.FindControl<TextBlock>("WorkspaceCounts")!.Text == Texts.T("downloads.statusSummary", 1, 1, 3, 2),
             "The summary confused tracked watch counts with queued or running downloads.");
-        Require(window.FindControl<TextBlock>("InspectorQueue")!.Text == Texts.T("detail.queue") + ": 3 / 2",
+        Require(window.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == Texts.T("detail.statistics",
+                thread.CompletedMedia, thread.SelectedMedia, Math.Max(0, thread.SelectedMedia - thread.CompletedMedia), 3, 2),
             "The inspector omitted typed queued and active counts.");
         Program.CaptureWindow(window, "smoke-inspector.png");
         Click(window.FindControl<Button>("DetailsToggleButton")!);

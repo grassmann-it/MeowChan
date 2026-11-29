@@ -188,7 +188,8 @@ public sealed class GallerySlideshowSplitTests : IDisposable
     public void TheMenuButtonUsesTokensAndAnIconInsteadOfAGlyphCharacter()
     {
         string menu = ReadSource("Desktop/GalleryViewer.SlideshowMenu.cs");
-        Assert.Contains("WorkspaceIcons.ChevronDown", menu);
+        Assert.Contains("WorkspaceIcons.CreateChevron()", menu);
+        Assert.Contains("Create(ChevronDown)", ReadSource("Desktop/Controls/WorkspaceIcons.cs"));
         Assert.DoesNotContain("Brush.Parse", menu);
         Assert.DoesNotContain("Color.Parse", menu);
         Assert.DoesNotContain("Colors.", menu);

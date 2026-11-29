@@ -2233,6 +2233,8 @@ namespace MeowChan
                 RememberReadingPosition = RememberReadingPosition,
                 MonitorClipboardUrls = MonitorClipboardUrls,
                 SubmitUrlsOnPaste = SubmitUrlsOnPaste,
+                InspectorTileCount = InspectorTileCount,
+                InspectorTileSize = InspectorTileSize,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
@@ -2557,6 +2559,8 @@ namespace MeowChan
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
+            InspectorTileCount = source.InspectorTileCount;
+            InspectorTileSize = source.InspectorTileSize;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
@@ -2832,6 +2836,8 @@ namespace MeowChan
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
             SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
+            InspectorTileCount = source.InspectorTileCount;
+            InspectorTileSize = source.InspectorTileSize;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;

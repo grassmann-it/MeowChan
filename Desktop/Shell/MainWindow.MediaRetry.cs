@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
@@ -14,7 +15,7 @@ public partial class MainWindow
 
     private async void OnRetryMissingMediaClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem)
+        if (sender is MenuItem && (!ReferenceEquals(sender, InspectorRetryMenu) || SelectedThreads().Length > 1))
         {
             await CheckDownloadSelectionAsync(false, retry: true);
             return;
@@ -42,9 +43,12 @@ public partial class MainWindow
 
     private void RefreshMediaRetryControls()
     {
-        bool enabled = _restoreCompleted && !RowCommandBusy && GetWorkspaceSelection() is ThreadRow row
+        bool enabled = _restoreCompleted && !WorkspaceCommandBusy && GetWorkspaceSelection() is ThreadRow row
             && row.CanRetryMedia && !_mediaRetryCommands.Contains(row.WatchId);
-        if (this.FindControl<Button>("InspectorMediaRetryButton") is Button button) button.IsEnabled = enabled;
-
+        if (InspectorMediaRetryButton.IsEnabled != enabled) InspectorMediaRetryButton.IsEnabled = enabled;
+        if (!InspectorMoreActions.IsEffectivelyVisible) return;
+        bool menuEnabled = enabled || (_restoreCompleted && !WorkspaceCommandBusy && DownloadsTabs.SelectedIndex == 0
+            && SelectedThreads().Any(thread => thread.CanRetryMedia && !_mediaRetryCommands.Contains(thread.WatchId)));
+        if (InspectorRetryMenu.IsEnabled != menuEnabled) InspectorRetryMenu.IsEnabled = menuEnabled;
     }
 }

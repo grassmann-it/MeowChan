@@ -50,6 +50,7 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
 
     /// <summary>Share the available width across the same column axes in every row.</summary>
     internal bool FillColumns { get; init; }
+    internal bool AppendWithoutReset { get; init; }
 
     private double _columnWidth = CellWidth;
 
@@ -147,7 +148,9 @@ public sealed class MediaTilePanel : VirtualizingUniformGrid
         // Ursa's incremental bookkeeping does not shift its realized first index.
         // Reset preserves the owning ListBox selection while recycling containers.
         CancelResizeRestore();
-        base.OnItemsChanged(items, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+        bool append = AppendWithoutReset && e.Action == NotifyCollectionChangedAction.Add
+            && e.NewItems != null && e.NewStartingIndex == items.Count - e.NewItems.Count;
+        base.OnItemsChanged(items, append ? e : new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 
     private bool IsExtentReady(ScrollContentPresenter presenter) =>

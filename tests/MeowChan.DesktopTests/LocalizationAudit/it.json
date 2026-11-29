@@ -21,8 +21,6 @@
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "command.navigation.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "command.navigation.tagging": {"text": "Tagging", "reason": "Existing tagging feature label in the Italian preview."},
-  "detail.board": {"text": "Board", "reason": "Imageboard term retained in this locale."},
-  "detail.thread": {"text": "Thread", "reason": "Existing Italian imageboard terminology carried over from the audited preview."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.resource": {"text": "Thread / board", "reason": "Existing Italian diagnostics label for the imageboard resource."},
   "feedback.severity.announce": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},

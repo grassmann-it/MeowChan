@@ -61,7 +61,8 @@ internal static class UrlDropChecks
 
         // A folder as Avalonia's X11 target reports it (file: item) plus its path as text, as file managers add.
         string folder = Path.Combine(Path.GetTempPath(), "meowchan drop folder");
-        using DataTransfer files = Transfer(DataTransferItem.CreateFile(new FixtureFolder(new Uri(folder))), DataTransferItem.CreateText(folder));
+        using FixtureFolder folderItem = new(new Uri(folder));
+        using DataTransfer files = Transfer(DataTransferItem.CreateFile(folderItem), DataTransferItem.CreateText(folder));
         // Files and folders are the import's drop: Copy with the import overlay, and the drop opens the import dialog
         // with exactly that folder selected (here a missing one, so the check reports it unreadable). No admission.
         if (Raise(window, RawDragEventType.DragEnter, input, files) != DragDropEffects.Copy

@@ -30,7 +30,7 @@ public partial class MainWindow
     private TextBox? _admissionReport;
     private readonly Button _copyAdmissionReport = new();
     private readonly TextBlock _admissionHelp = new() { TextWrapping = TextWrapping.Wrap };
-    private DispatcherTimer? _admissionStatusTimeout;
+    private IDisposable? _admissionStatusTimeout;
     private Control? _admissionAnchor;
 
     internal Flyout AdmissionFlyoutForTests => _admissionFlyout;
@@ -198,7 +198,7 @@ public partial class MainWindow
 
     private void StopAdmissionStatusTimeout()
     {
-        _admissionStatusTimeout?.Stop();
+        _admissionStatusTimeout?.Dispose();
         _admissionStatusTimeout = null;
     }
 

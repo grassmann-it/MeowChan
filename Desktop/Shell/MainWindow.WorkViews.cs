@@ -31,7 +31,6 @@ public partial class MainWindow
         // R13 and the reading action follow a view change at once; the first view needs neither.
         _workViews.Changed += (_, view) =>
         {
-            ApplyDownloadsSections(view, viewChanged: true);
             RefreshReadingResumePresentation();
         };
         _workViews.Changed += (_, view) => ApplyWorkViewToRulesSourcesPlugins(view, viewChanged: true);

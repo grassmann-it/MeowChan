@@ -155,9 +155,8 @@ internal static class ClipboardChecks
         if (clipboard.ReadCount != 0 || input.Text != "https://unsupported.invalid/entered")
             throw new InvalidOperationException("Enter submission did not retain the rejected URL or read the clipboard.");
 
-        TaskCompletionSource<IAsyncDataTransfer?> clipboardRead = new TaskCompletionSource<IAsyncDataTransfer?>(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        clipboard.Read = () => clipboardRead.Task;
+        TaskCompletionSource<string> clipboardRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        clipboard.Read = async () => TextData(await clipboardRead.Task);
         input.Text = " ";
         Click(add);
         if (add.IsEnabled || clipboard.ReadCount != 1)
@@ -165,7 +164,7 @@ internal static class ClipboardChecks
         Click(add);
         if (clipboard.ReadCount != 1)
             throw new InvalidOperationException("An Add action overlapped the pending clipboard import.");
-        clipboardRead.SetResult(TextData("https://unsupported.invalid/first\r\nnot a URL\n https://unsupported.invalid/second "));
+        clipboardRead.SetResult("https://unsupported.invalid/first\r\nnot a URL\n https://unsupported.invalid/second ");
         await RequireReportAsync(window, ("https://unsupported.invalid/first", "admission.unsupported"),
             ("not a URL", "admission.invalid"), ("https://unsupported.invalid/second", "admission.unsupported"));
         if (clipboard.ReadCount != 1)

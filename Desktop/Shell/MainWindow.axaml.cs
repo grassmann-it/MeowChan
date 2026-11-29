@@ -414,7 +414,6 @@ public partial class MainWindow : Window
             (row, entry) => row.UpdateSnapshot(entry),
             row => { _boardFilterExclusions.Remove(row.WatchId); row.Dispose(); }, projection.Epoch, projection.Version);
         // Existing selection and focus stay owned by the grids; commands/filter/inspector cannot consume a partial frame.
-        RefreshMediaRetryControls();
         RefreshClipboardMonitor();
     }
 

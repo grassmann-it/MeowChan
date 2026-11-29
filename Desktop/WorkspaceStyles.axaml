@@ -1243,6 +1243,51 @@
          text colour. Each state keeps a 1-px outline in its tone, as the banner variants (workspace-error, workspace-warning) do:
          Warning 5.61:1, Error 5.65:1, Success 5.72:1 and Accent 5.72:1 on their own tint in Light. -->
     <Style Selector="Border.workspace-status-active"><Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="BorderThickness" Value="1" /></Style>
+    <Style Selector="Border.workspace-status-chip">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.ChipCompact}" />
+        <Setter Property="Padding" Value="8,2" />
+    </Style>
+    <Style Selector="Border.workspace-status-chip SelectableTextBlock">
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+    </Style>
+    <Style Selector="Border.workspace-status-chip.workspace-status-accent">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.inspector-labeled:not(.icon-square)">
+        <Setter Property="Padding" Value="2,0" /><Setter Property="MaxWidth" Value="74" />
+    </Style>
+    <Style Selector="Button.inspector-labeled StackPanel > TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis" /><Setter Property="MaxWidth" Value="48" />
+    </Style>
+    <Style Selector="ListBox.inspector-media-grid">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.inspector-media-grid > ListBoxItem">
+        <Setter Property="Padding" Value="0,0,4,4" /><Setter Property="Margin" Value="0" /><Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Border.inspector-preview-tile">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Border}" />
+        <Setter Property="BorderThickness" Value="1" /><Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Control}" />
+    </Style>
+    <Style Selector="Border.inspector-video-badge">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" /><Setter Property="Padding" Value="4,2" />
+        <Setter Property="CornerRadius" Value="{StaticResource Workspace.Radius.Badge}" />
+    </Style>
+    <Style Selector="ToggleButton.inspector-media-toggle">
+        <Setter Property="Padding" Value="4,0" /><Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="ToggleButton.inspector-media-toggle /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-media-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.inspector-media-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.inspector-media-toggle:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
+    </Style>
     <Style Selector="Border.workspace-status-warning"><Setter Property="Background" Value="{DynamicResource Workspace.WarningSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Warning}" /><Setter Property="BorderThickness" Value="1" /></Style>
     <Style Selector="Border.workspace-status-error"><Setter Property="Background" Value="{DynamicResource Workspace.ErrorSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Error}" /><Setter Property="BorderThickness" Value="1" /></Style>
     <Style Selector="Border.workspace-status-success"><Setter Property="Background" Value="{DynamicResource Workspace.SuccessSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Success}" /><Setter Property="BorderThickness" Value="1" /></Style>

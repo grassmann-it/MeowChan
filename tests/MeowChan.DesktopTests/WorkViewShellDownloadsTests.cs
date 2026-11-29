@@ -105,16 +105,15 @@ public sealed class WorkViewShellDownloadsTests
         Assert.All(Across("downloads.inspector.next-step"), presence => Assert.Equal(Presence.Required, presence));
         foreach (string id in new[] { "downloads.inspector.local-actions", "downloads.inspector.folder", "downloads.inspector.browser", "downloads.inspector.remove" })
             Assert.All(Across(id), presence => Assert.True(WorkViewPolicy.OnSurface(presence) && presence != Presence.Collapsed, id));
-        // Only the source details are folded, as they always were; the capture report is available in the on-demand flyout.
-        Assert.All(Across("downloads.inspector.source-details"), presence => Assert.Equal(Presence.Collapsed, presence));
+        Assert.All(Across("downloads.inspector.source-details"), presence => Assert.Equal(Presence.Direct, presence));
         Assert.All(Across("downloads.results.panel"), presence => Assert.Equal(Presence.Collapsed, presence));
     }
 
     [Fact]
-    public void SectionsFoldOnlyWhenTheViewChanges()
+    public void TheResultsPanelFoldsOnlyWhenTheViewChanges()
     {
         Avalonia.Controls.Expander details = new() { IsExpanded = true };
-        WorkViewElement.SetId(details, "downloads.inspector.source-details");
+        WorkViewElement.SetId(details, "downloads.results.panel");
         WorkViewPresenter.ApplyExpander(details, WorkView.Simple, viewChanged: false);
         Assert.True(details.IsExpanded);
         WorkViewPresenter.ApplyExpander(details, WorkView.Simple, viewChanged: true);

@@ -38,8 +38,6 @@ internal static class WorkViewCaptures
     private static readonly (string Name, double Width, double Height)[] Sizes = [("wide", 1380, 850), ("minimum", 640, 480)];
     // A bindable gesture without a default owner; the probe binds it and restores the profile's bindings afterwards.
     private const string ProbeGesture = "Primary+Shift+F9";
-    // Before the foundation this was recorded only (a closed-overflow shortcut did not run); now it is required.
-    private const bool RequireReducedShortcuts = true;
 
     private sealed record Cell(string Page, string View, string Theme, string Language, string Size, string File, string Client);
 
@@ -342,7 +340,7 @@ internal static class WorkViewCaptures
                 ?? throw new InvalidOperationException("The probe gesture was not published.");
             // Observe the existing executor without copying anything to the clipboard.
             copy.Command = new DelegateCommand(() => executed++);
-            foreach ((string view, string expected) in new[] { ("Advanced", "direct"), ("Barebones", "overflow") })
+            foreach (string view in new[] { "Advanced", "Simple", "Barebones" })
             {
                 await PresentationChecks.SwitchModeAsync(window, view);
                 for (int pass = 0; pass < 3; pass++)
@@ -350,8 +348,8 @@ internal static class WorkViewCaptures
                 bool inOverflow = toolbar.OverflowHost?.Children.Contains(copy) == true;
                 bool popupOpen = toolbar.More?.IsChecked == true;
                 string placement = inOverflow ? (popupOpen ? "overflow-open" : "overflow-closed") : "direct";
-                if (placement != (expected == "direct" ? "direct" : "overflow-closed"))
-                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is {placement}, expected {expected}.");
+                if (placement != "overflow-closed")
+                    throw new InvalidOperationException($"Shortcut probe {view}: Copy URLs is {placement}, expected closed overflow.");
                 Control source = window.FindControl<DataGrid>("ThreadsDataGrid")!;
                 int before = executed;
                 KeyEventArgs press = new() { RoutedEvent = InputElement.KeyDownEvent, Key = gesture.Key, KeyModifiers = gesture.KeyModifiers };
@@ -361,8 +359,20 @@ internal static class WorkViewCaptures
                 findings.Add($"{view}:{placement}:handled={press.Handled}:ran={ran}");
                 Console.WriteLine($"SMOKE work-views shortcut probe: view={view}; Copy URLs placement={placement}; "
                     + $"bound {ProbeGesture} handled={press.Handled}; action ran={ran}; effectively visible={copy.IsEffectivelyVisible}.");
-                if (!ran && (expected == "direct" || RequireReducedShortcuts))
+                if (!ran)
                     throw new InvalidOperationException($"Shortcut probe {view}: the bound shortcut did not run the {placement} action.");
+
+                Button search = window.FindControl<Button>("DownloadSearchButton")!;
+                TextBox input = window.FindControl<TextBox>("DownloadSearchInput")!;
+                KeyGesture find = CommandBindings.Gesture("input.focus-download-search")
+                    ?? throw new InvalidOperationException("Downloads search has no effective shortcut.");
+                if (!search.IsEffectivelyVisible)
+                    throw new InvalidOperationException($"Shortcut probe {view}: the search button is not directly visible.");
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = find.Key, KeyModifiers = find.KeyModifiers });
+                await Program.WaitUntilAsync(() => input.IsEffectivelyVisible && input.IsKeyboardFocusWithin);
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await Program.WaitUntilAsync(() => !input.IsEffectivelyVisible);
+
             }
             // "K": omitted from bar and popup (a context or app menu carries it), and hidden by WorkViewGate.
             foreach (string reduction in new[] { "omitted", "gate-hidden" })
@@ -441,9 +451,12 @@ internal static class WorkViewCaptures
     {
         WorkView workView = WorkViewSetting.Parse(view);
         string scene = "downloads/" + view;
-        foreach (string name in new[] { "TransferSpeed", "PauseButton", "FullscreenButton", "ThemeToggleButton" })
+        foreach (string name in new[] { "PauseButton", "FullscreenButton", "ThemeToggleButton" })
             if (!window.FindControl<Control>(name)!.IsEffectivelyVisible)
                 throw new InvalidOperationException($"{scene}: the neutral header element {name} is not visible.");
+        bool monitorFits = MainWindow.HeaderMonitorShown(hiddenBySetting: false, window.Bounds.Width, optionalIcons: 0);
+        if (window.FindControl<Control>("TransferSpeed")!.IsEffectivelyVisible != monitorFits)
+            throw new InvalidOperationException($"{scene}: transfer monitor visibility does not match the fixture width {window.Bounds.Width}.");
         MenuItem appMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
         // F1: the ⋯ menu lists the tools and the application, no pages (those are the footer buttons, the footer's More menu and the digits).
         string[] required = ["ManualImportMenuItem", "PauseMenuItem", "ThemeMenuItem", "FullscreenMenuItem",
@@ -551,7 +564,8 @@ internal static class WorkViewCaptures
         Control owner = control is SearchScopeChip { Owner: { } field } chip && ReferenceEquals(field.ScopeChip, chip)
             ? field : control;
         return ReferenceEquals(TopLevel.GetTopLevel(owner), window)
-            || owner.FindLogicalAncestorOfType<MainWindow>() == window;
+            || owner.FindLogicalAncestorOfType<MainWindow>() == window
+            || ReferenceEquals(owner, window.AdmissionFlyoutForTests.Content);
     }
 
     // The media page has no ActionToolBar: its header and selection bar keep what the view reduces under their own "More"

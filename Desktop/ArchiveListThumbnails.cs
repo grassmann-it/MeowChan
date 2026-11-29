@@ -25,18 +25,23 @@ internal static class ArchiveListThumbnails
     };
 
     internal static async Task<Bitmap?> LoadAsync(ArchiveAssetRow row, string posterCacheDirectory, CancellationToken token,
-        ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null)
+        ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false)
     {
         token.ThrowIfCancellationRequested();
         if (Kind(row) == SavedMediaKind.Video)
-            return await MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory,
-                MaximumWidth, MaximumHeight, CacheKey(row), token, gate, allowsMedia: allowsMedia).ConfigureAwait(false);
+        {
+            Task<Bitmap?> Poster(ThumbnailDecodeGate? decodeGate) => MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory,
+                MaximumWidth, MaximumHeight, CacheKey(row), token, decodeGate, allowsMedia: allowsMedia);
+            return await (lowPriority && gate != null
+                ? gate.RunAsync(ThumbnailDecodePriority.Prefetch, () => Poster(null), token)
+                : Poster(gate)).ConfigureAwait(false);
+        }
         if (Kind(row) != SavedMediaKind.Image) return null;
         Task<Bitmap?> Decode() => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-            : ArchivePage.DecodeThumbnailAsync(row, token, MaximumWidth, MaximumHeight);
+            : ArchivePage.DecodeThumbnailAsync(row, token, MaximumWidth, MaximumHeight, lowPriority ? MediaTileThumbnails.Verified : null);
         return gate == null
             ? await MediaTileThumbnails.KeepAsync(CacheKey(row), Decode).ConfigureAwait(false)
-            : await MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, CacheKey(row), Decode, token).ConfigureAwait(false);
+            : await MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch : ThumbnailDecodePriority.Image, CacheKey(row), Decode, token).ConfigureAwait(false);
     }
 
     // The byte path is also testable without Avalonia or a native decoder: a verified cached poster is enough.

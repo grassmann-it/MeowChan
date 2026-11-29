@@ -94,7 +94,7 @@ public sealed class GalleryToolbarFitTests : IDisposable
     }
 
     [Theory, MemberData(nameof(Cases))]
-    public void TheBarOfEveryViewAndLanguageFitsOnOneRowAtEveryWidthFromTheWindowMinimum(WorkView view, string language, double width, bool slideshow)
+    public void TheBarOfEveryViewAndLanguageFitsOnOneRowAtTheMeasuredWidths(WorkView view, string language, double width, bool slideshow)
     {
         Texts.SetLanguage(language);
         GalleryChromePlan plan = Plan(view, width, slideshow);
@@ -105,13 +105,16 @@ public sealed class GalleryToolbarFitTests : IDisposable
     }
 
     [Fact]
-    public void TheWindowMinimumIsTheNarrowestBarAndItIsStageThree()
+    public void CompactShellMinimumUsesStageFourAndKeepsGalleryNavigation()
     {
-        // MainWindow.axaml: MinWidth 760. The gallery is as wide as the window, so 760 is the narrowest bar there is (stage 4 is only
-        // reached by a viewer hosted in something narrower than the window).
+        const double minimum = 340;
         string window = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml"));
-        Assert.Contains("MinWidth=\"760\"", window);
+        Assert.Contains($"MinWidth=\"{minimum}\"", window);
+        Assert.Equal(4, GalleryChromePlan.OverflowStage(minimum));
         Assert.Equal(3, GalleryChromePlan.OverflowStage(760));
+        GalleryChromePlan plan = Plan(WorkView.Advanced, minimum, slideshowActive: true);
+        Assert.True(plan.Nav && plan.More && plan.Slideshow);
+        Assert.False(plan.ActualSize);
     }
 
     [Theory]

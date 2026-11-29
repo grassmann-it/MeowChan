@@ -14,6 +14,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Interfaces;
 
 namespace MeowChan;
 
@@ -49,7 +50,8 @@ public partial class MainWindow
         InitializeFooterDisplays();
         InitializeDownloadsHeader();
         InitializeWorkViews();
-        SetupInspectorLocalActions();
+        InitializeInspectorMedia();
+        WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
         WorkspaceVersion.Text = "v" + (typeof(MainWindow).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
             ?? typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? string.Empty);
@@ -69,6 +71,8 @@ public partial class MainWindow
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
         _workspaceInitialized = false;
+        ClearInspectorMedia();
+        WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
         DisposeWorkspacePages();
@@ -311,7 +315,7 @@ public partial class MainWindow
         RefreshWorkViewNotice();
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
         ToolTip.SetTip(WorkspaceModeComboBox, Texts.T("shell.mode"));
-        SetupInspectorLocalActions();
+        LocalizeInspectorActions();
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
@@ -320,15 +324,13 @@ public partial class MainWindow
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
         CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links", Texts.T("downloads.copySessionUrls", UrlList.Count + BoardsList.Count));
-        CommandBindings.ApplyLabeled(InspectorOpenFolderButton, "location.open-folder", Texts.T("action.openFolder"));
-        CommandBindings.ApplyLabeled(InspectorOpenBrowserButton, "location.open-source", Texts.T("action.openBrowser"));
+        CommandBindings.Apply(InspectorOpenFolderButton, "location.open-folder", iconOnly: true);
+        CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source", iconOnly: true);
         CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
         // Offers and notices of the shell that carried a word only: the same catalog icons as the rest of the page.
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionAccept, "plus");
         CommandBindings.EnsureIconBeforeText(ClipboardSuggestionDismiss, "x");
         CommandBindings.EnsureIconBeforeText(DownloadSearchClear, "x");
-        CommandBindings.EnsureIconBeforeText(InspectorCopyUrlButton, "copy");
-        CommandBindings.EnsureIconBeforeText(InspectorCopyDirectoryButton, "copy");
         CommandBindings.EnsureIconBeforeText(WorkViewNoticeAdvanced, "eye");
         CommandBindings.EnsureIconBeforeText(WorkViewNoticeDismiss, "check");
         LocalizeShellFeedbackAction();
@@ -339,7 +341,6 @@ public partial class MainWindow
         ToolTip.SetTip(InspectorCloseButton, Texts.T("action.hideDetails") + " · Esc");
         AutomationProperties.SetName(InspectorCloseButton, Texts.T("action.hideDetails"));
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
-        ToolTip.SetTip(InspectorProgressBar, Texts.T("detail.knownHint"));
         UpdateWindowControls();
         RefreshSourcesPage();
         UpdateDownloadsHeaderLayout();
@@ -462,21 +463,23 @@ public partial class MainWindow
 
     private void RefreshWorkspaceInspector()
     {
-        if (_sessionRowsApplying) return;
-        RefreshInspectorLocalActions();
-        object? selected = GetWorkspaceSelection();
-        bool hasSelection = selected != null;
-        InspectorEmptyState.IsVisible = !hasSelection;
-        InspectorSelection.IsVisible = hasSelection;
-        int removeCount = selected switch
+        if (!_workspaceInitialized || _sessionRowsApplying || _galleryCoversWorkspace) return;
+        RefreshInspectorRemoveLabel();
+        if (!WorkspaceInspector.IsVisible || _selectedPage != WorkspacePage.Downloads)
         {
-            ThreadRow => SelectedThreads().Length,
-            BoardRow => SelectedBoards().Length,
-            _ => 0
-        };
-        string removeLabel = CommandCatalog.Label("watch.remove");
-        if (removeCount > 1) removeLabel += $" ({removeCount})";
-        CommandBindings.ApplyLabeled(InspectorRemoveButton, "watch.remove", removeLabel);
+            ClearInspectorMedia();
+            return;
+        }
+
+        object? selected = GetWorkspaceSelection();
+        ThreadRow[] threads = selected is ThreadRow ? SelectedThreads() : [];
+        BoardRow[] boards = selected is BoardRow ? SelectedBoards() : [];
+        int count = threads.Length + boards.Length;
+        bool single = count == 1;
+        InspectorEmptyState.IsVisible = selected == null;
+        InspectorSummaryScroll.IsVisible = selected != null;
+        InspectorFooter.IsVisible = selected != null;
+        RefreshInspectorMedia(single ? selected as ThreadRow : null);
         if (selected == null)
         {
             BindInspectorCopyValues(null, null, null);
@@ -484,68 +487,96 @@ public partial class MainWindow
         }
 
         bool isThread = selected is ThreadRow;
-        string title;
-        string source;
-        string status;
-        string url;
-        string directory;
-        string error;
-        string context = string.Empty;
+        RefreshInspectorLocalActions(isThread, single);
+        InspectorSourceDetails.IsVisible = single;
+        InspectorMediaSection.IsVisible = isThread;
+        InspectorStatusChip.IsVisible = single;
+        InspectorMoreActions.IsVisible = isThread || single;
+        InspectorOpenFolderButton.IsVisible = single;
+        InspectorOpenBrowserButton.IsVisible = single;
+        InspectorOpenFolderButton.IsEnabled = InspectorOpenBrowserButton.IsEnabled = !WorkspaceCommandBusy;
+
+        string title, source, status, error, context, url, directory;
         if (selected is ThreadRow thread)
         {
             title = string.IsNullOrWhiteSpace(thread.Title) ? "#" + thread.ThreadId : thread.Title;
             source = thread.HostName + " · " + thread.BoardName + " · #" + thread.ThreadId;
-            status = thread.Status;
-            url = thread.Url;
-            directory = thread.DownloadDirectory;
-            error = thread.IssueDetails;
-            context = thread.ContextDetails;
-            InspectorProgress.Text = thread.Progress;
-            InspectorProgressBar.Value = thread.Completion;
-            AutomationProperties.SetName(InspectorProgressBar, thread.Progress);
-            InspectorKnownMedia.Text = Texts.T("detail.knownMedia", thread.KnownMedia, thread.ExcludedMedia);
-            InspectorQueue.Text = Texts.T("detail.queue") + ": " + thread.Queued + " / " + thread.Active;
+            (status, error, context, url, directory) = (thread.Status, thread.IssueDetails, thread.ContextDetails, thread.Url, thread.DownloadDirectory);
+            RefreshInspectorProgress(threads);
         }
         else
         {
             BoardRow board = (BoardRow)selected;
-            title = board.NiceName;
-            source = board.HostName;
-            status = board.Status;
-            url = board.Url;
-            directory = board.DownloadDirectory;
-            error = board.ErrorDetails;
+            (title, source, status, error, context, url, directory) =
+                (board.NiceName, board.HostName, board.Status, board.ErrorDetails, string.Empty, board.Url, board.DownloadDirectory);
         }
-        InspectorKind.Text = Texts.T(isThread ? "detail.thread" : "detail.board");
+
+        if (!single)
+        {
+            title = Texts.Count(isThread ? "detail.threadSelection" : "detail.boardSelection", count);
+            source = status = error = context = string.Empty;
+        }
+        if (single && _session.Projection.IsPaused) status = Texts.T("work.paused");
         InspectorTitle.Text = title;
+        ToolTip.SetTip(InspectorTitle, title);
         InspectorSource.Text = source;
+        InspectorSource.IsVisible = single;
+        ToolTip.SetTip(InspectorSource, source);
         InspectorStatus.Text = status;
-        BindInspectorCopyValues(selected, url, directory);
-        InspectorMediaSection.IsVisible = isThread;
-        SelectableTextBlock workContext = InspectorContext;
-        workContext.Text = context;
-        workContext.IsVisible = !string.IsNullOrWhiteSpace(context);
-        SelectableTextBlock errors = InspectorError;
-        errors.Text = string.IsNullOrWhiteSpace(error) ? Texts.T("detail.noError") : error;
-        InspectorErrorSection.IsVisible = !string.IsNullOrWhiteSpace(error);
-        // A retry is the one useful action when the work needs it: it gets the primary look and a named next step.
-        bool needsRetry = selected is ThreadRow { NeedsIntervention: true } && !_isClosing;
-        InspectorMediaRetryButton.Classes.Set("primary", needsRetry);
-        InspectorMediaRetryButton.Classes.Set("subtle", !needsRetry);
+        ToolTip.SetTip(InspectorStatusChip, string.IsNullOrWhiteSpace(context) ? status : status + Environment.NewLine + context);
+        SetInspectorStatusTone(error.Length > 0, selected as ThreadRow);
+        BindInspectorCopyValues(single ? selected : null, single ? url : null, single ? directory : null);
+
+        InspectorContext.Text = context;
+        InspectorContext.IsVisible = !string.IsNullOrWhiteSpace(context);
+        bool needsRetry = single && selected is ThreadRow { NeedsIntervention: true };
+        InspectorError.Text = error;
+        InspectorError.IsVisible = !string.IsNullOrWhiteSpace(error);
+        InspectorErrorSection.IsVisible = InspectorError.IsVisible || needsRetry;
+        InspectorMediaRetryButton.IsVisible = needsRetry && selected is ThreadRow { CanRetryMedia: true };
         InspectorNextStep.IsVisible = needsRetry;
         InspectorNextStep.Text = needsRetry ? WorkNextStep.Text(CommandCatalog.Label("watch.retry-media"),
             CommandCatalog.ShortcutDisplay("watch.retry-media")) : string.Empty;
+
         InspectorRemoveHint.Text = Texts.T(isThread ? "detail.removeHint" : "detail.boardRemoveHint");
-        foreach (string name in new[] { "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
-            WorkspaceControl<Button>(name).IsEnabled = !_isClosing;
+        ToolTip.SetTip(InspectorRemoveHint, InspectorRemoveHint.Text);
         InspectorRemoveButton.IsEnabled = _restoreCompleted && !_isClosing;
-        DiagnosticTarget target = selected is ThreadRow selectedThread
-            ? new DiagnosticTarget(DiagnosticTargetKind.Thread, selectedThread.WatchId)
-            : new DiagnosticTarget(DiagnosticTargetKind.Board, ((BoardRow)selected).WatchId);
-        CommandBindings.ApplyLabeled(InspectorCheckButton, "watch.check",
-            Texts.T(isThread ? "check.action" : "check.boardAction"));
-        InspectorCheckButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy
-            && _session.CanRequestCheck(target);
+        bool canCheck = isThread
+            ? threads.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Thread, row.WatchId)))
+            : boards.Any(row => _session.CanRequestCheck(new(DiagnosticTargetKind.Board, row.WatchId)));
+        InspectorCheckButton.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy && canCheck;
+        if (_inspectorCheckIsThread != isThread)
+        {
+            _inspectorCheckIsThread = isThread;
+            LocalizeInspectorCheck();
+        }
+    }
+
+    private void RefreshInspectorProgress(ThreadRow[] threads)
+    {
+        long saved = threads.Sum(row => (long)row.CompletedMedia);
+        long selected = threads.Sum(row => (long)row.SelectedMedia);
+        long queued = threads.Sum(row => (long)row.Queued);
+        long active = threads.Sum(row => (long)row.Active);
+        long excluded = threads.Sum(row => (long)row.ExcludedMedia);
+        long known = threads.Sum(row => (long)row.KnownMedia);
+        string stats = Texts.T("detail.statistics", saved, selected, Math.Max(0, selected - saved), queued, active);
+        string availability = excluded > 0 ? Texts.T("detail.knownMedia", known, excluded) : Texts.T("detail.knownOnly", known);
+        InspectorProgress.Text = stats;
+        InspectorProgressBar.Value = selected == 0 ? 0 : Math.Min(100, 100d * saved / selected);
+        AutomationProperties.SetName(InspectorProgressBar, stats);
+        ToolTip.SetTip(InspectorProgressBar, availability + Environment.NewLine + Texts.T("detail.knownHint"));
+        ToolTip.SetTip(InspectorProgress, stats + Environment.NewLine + availability);
+    }
+
+    private void SetInspectorStatusTone(bool error, ThreadRow? thread)
+    {
+        bool paused = _session.Projection.IsPaused || _isClosing;
+        InspectorStatusChip.Classes.Set("workspace-status-error", !paused && error);
+        InspectorStatusChip.Classes.Set("workspace-status-warning", !paused && !error
+            && thread is { NeedsIntervention: true } or { Activity: ThreadActivity.SourceUnavailable });
+        InspectorStatusChip.Classes.Set("workspace-status-success", !paused && !error && thread is { Activity: ThreadActivity.Finished });
+        InspectorStatusChip.Classes.Set("workspace-status-accent", !paused && !error && thread is { NeedsIntervention: false, Activity: not (ThreadActivity.Finished or ThreadActivity.SourceUnavailable or ThreadActivity.Stopped) });
     }
 
     // Same value as the Workspace.Inset.Page token (12): every work view has the same page margin.
@@ -595,7 +626,12 @@ public partial class MainWindow
                 _workspaceInspectorWidth = Math.Clamp(content.ColumnDefinitions[2].ActualWidth, 260, 520);
             _workspaceNarrowLayout = narrow;
             bool visible = narrow ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
-            inspector.IsVisible = visible;
+            if (inspector.IsVisible != visible)
+            {
+                inspector.IsVisible = visible;
+                if (!visible) ClearInspectorMedia();
+            }
+            ApplyInspectorHeight(shortWindow);
             splitter.IsVisible = visible && !narrow;
             // A narrow window opens details over the right side of the table. Reserving a
             // fixed lower row would consume the entire list at small window heights.

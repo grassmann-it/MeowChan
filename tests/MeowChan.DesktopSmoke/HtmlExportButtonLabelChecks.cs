@@ -48,7 +48,8 @@ internal static class HtmlExportButtonLabelChecks
                 await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(owner, 1440, 920));
                 if (!owner.FindControl<Border>("WorkspaceInspector")!.IsVisible)
                     SmokeActionClick.Execute(owner.FindControl<Button>("DetailsToggleButton")!);
-                Button inspector = owner.FindControl<Button>("InspectorHtmlExport")!;
+                Button more = owner.FindControl<Button>("InspectorMoreActions")!;
+                MenuItem inspector = owner.FindControl<MenuItem>("InspectorHtmlExport")!;
                 foreach (string code in new[] { "en", "de", "es", "fr", "ru" })
                 {
                     Texts.SetLanguage(code);
@@ -57,11 +58,14 @@ internal static class HtmlExportButtonLabelChecks
                         Require(CommandCatalog.Label("export.open-html-dialog") != "Export",
                             code + ": HTML export command silently fell back to English; bundled pack coverage is not exercised.");
                     await SettleAsync(owner);
-                    inspector.BringIntoView();
+                    more.BringIntoView();
+                    more.Flyout!.ShowAt(more);
                     await SettleAsync(owner);
-                    CheckButton(inspector, CommandCatalog.Label("export.open-html-dialog"), code + "/inspector");
+                    Require(inspector.IsEffectivelyVisible && Equals(inspector.Header, CommandCatalog.Label("export.open-html-dialog")),
+                        code + ": the inspector overflow lost its full export label.");
                     Require(Equals(ToolTip.GetTip(inspector), CommandBindings.Tooltip("export.open-html-dialog")), "Inspector tooltip changed.");
                     Program.CaptureWindow(owner, "smoke-html-label-inspector-" + code + ".png");
+                    more.Flyout.Hide();
                 }
             }
 

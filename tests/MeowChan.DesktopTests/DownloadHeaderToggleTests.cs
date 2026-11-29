@@ -185,18 +185,27 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void DownloadsSourceExpanderCentersItsVectorChevronAgainstItsLabel() => RunWithGrid(fixture =>
+    public void DownloadsInspectorSourceShowsBothCopyActionsWithoutAnExpander() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
         fixture.Select(1);
         var details = fixture.Find<ToggleButton>("DetailsToggleButton");
         if (details.IsChecked != true) Click(fixture, details);
-        var source = fixture.Find<Expander>("InspectorSourceDetails");
+        var source = fixture.Find<StackPanel>("InspectorSourceDetails");
         fixture.Layout();
-        PathIcon chevron = Assert.Single(source.GetVisualDescendants().OfType<PathIcon>(), icon => icon.Name == "PART_PathIcon");
-        var label = Assert.IsType<TextBlock>(source.Header);
-        Assert.NotNull(chevron.Data);
-        Assert.InRange(Math.Abs(CenterY(chevron, source) - CenterY(label, source)), 0, 1);
+        Assert.True(source.IsEffectivelyVisible);
+        foreach (var (textName, buttonName) in new[]
+        {
+            ("InspectorUrl", "InspectorCopyUrlButton"),
+            ("InspectorDirectory", "InspectorCopyDirectoryButton")
+        })
+        {
+            var text = fixture.Find<SelectableTextBlock>(textName);
+            var button = fixture.Find<Button>(buttonName);
+            Assert.True(text.IsEffectivelyVisible && button.IsEffectivelyVisible);
+            Assert.InRange(Math.Abs(CenterY(text, source) - CenterY(button, source)), 0, 1);
+            Assert.Contains("icon-square", button.Classes);
+        }
         return Task.CompletedTask;
     });
 

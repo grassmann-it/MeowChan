@@ -21,7 +21,6 @@
   "command.video.pause": {"text": "Pause", "reason": "Same-spelling French term “Pause” in this context."},
   "ctxmenu.name.notification": {"text": "Notification", "reason": "Same-spelling French term “Notification” in this context."},
   "density.compact": {"text": "Compact", "reason": "Same-spelling French term “Compact” in this context."},
-  "detail.source": {"text": "Source", "reason": "Same-spelling French term “Source” in this context."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "diagnostics.message": {"text": "Message", "reason": "Same-spelling French term “Message” in this context."},
   "diagnostics.session": {"text": "Session", "reason": "Same-spelling French term “Session” in this context."},

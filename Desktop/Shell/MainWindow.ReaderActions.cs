@@ -12,13 +12,6 @@ namespace MeowChan;
 
 public partial class MainWindow
 {
-    private void SetupInspectorLocalActions()
-    {
-        CommandBindings.Apply(InspectorReadPosts, "thread.read", InspectorReadReason, iconWithLabel: true);
-        CommandBindings.Apply(InspectorGallery, "gallery.open", iconWithLabel: true);
-        CommandBindings.Apply(InspectorHtmlExport, "export.open-html-dialog", iconWithLabel: true);
-    }
-
     private ThreadRow? LeadRowOf(DownloadMenuTarget frozen) => _threadRows.TryGetValue(frozen.LeadWatch, out ThreadRow? row) ? row : null;
 
     // DL-01: a row whose thread was never captured has no reader (see DownloadReaderGate); the menu entry and the button are disabled with this
@@ -36,13 +29,12 @@ public partial class MainWindow
         return true;
     }
 
-    private void RefreshInspectorLocalActions()
+    private void RefreshInspectorLocalActions(bool thread, bool single)
     {
-        bool thread = GetWorkspaceSelection() is Desktop.ThreadRow;
-        InspectorLocalActions.IsVisible = thread;
-        bool ready = thread && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
+        InspectorLocalActions.IsVisible = thread && single;
+        bool ready = thread && single && _restoreCompleted && !WorkspaceCommandBusy && !_selectionCommandRunning;
         string? uncaptured = ready ? InspectorReadReason() : null;
-        InspectorReadPosts.IsEnabled = ready && SelectedThreads().Length == 1 && uncaptured == null;
+        InspectorReadPosts.IsEnabled = ready && uncaptured == null;
         // The reason stands in the tip of the disabled button; the command's own tip returns with the next capture.
         string readTip = CommandBindings.Tooltip("thread.read", uncaptured);
         ToolTip.SetTip(InspectorReadPosts, readTip);
@@ -71,6 +63,6 @@ public partial class MainWindow
     {
         DownloadMenuTarget? target = CaptureDownloadMenu(false);
         if (target == null || WorkspaceCommandBusy || _selectionCommandRunning) return;
-        await ExportFrozenThreadsAsync(new[] { target.Lead }, sender as Control);
+        await ExportFrozenThreadsAsync(new[] { target.Lead }, InspectorMoreActions);
     }
 }

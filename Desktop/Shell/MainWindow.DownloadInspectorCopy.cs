@@ -32,6 +32,8 @@ public partial class MainWindow
         ToolTip.SetTip(InspectorDirectory, hasDirectory ? directory : null);
         InspectorCopyUrlButton.IsEnabled = !_isClosing && !string.IsNullOrWhiteSpace(url);
         InspectorCopyDirectoryButton.IsEnabled = !_isClosing && hasDirectory;
+        InspectorCopyUrlMenu.IsEnabled = InspectorCopyUrlButton.IsEnabled;
+        InspectorCopyDirectoryMenu.IsEnabled = InspectorCopyDirectoryButton.IsEnabled;
     }
 
     private void OnInspectorCopyUrlClick(object? sender, RoutedEventArgs e) =>

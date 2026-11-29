@@ -21,7 +21,7 @@ using MeowChan.Storage;
 namespace MeowChan.DesktopSmoke;
 
 /// <summary>The normal application with a caller-owned offline transport, selected only by the smoke executable.</summary>
-internal sealed class DownloadSessionSmokeApp : App
+internal sealed class DownloadSessionSmokeApp : App, IDisposable
 {
     internal static DownloadSessionSmokeApp? Fixture { get; private set; }
     private readonly HttpClient _client;
@@ -29,12 +29,8 @@ internal sealed class DownloadSessionSmokeApp : App
 
     public DownloadSessionSmokeApp() => _client = new HttpClient(Transport);
 
-    protected override MainWindow CreateMainWindow()
-    {
-        DesktopSessionHost session = new DesktopSessionHost(Config.GetConfigDirectory(),
-            new IImageBoard[] { new FourChanImageBoard(_client) });
-        return new MainWindow(session);
-    }
+    protected override MainWindow CreateMainWindow() => MainWindow.CreateWithSessionFactory(() =>
+        new DesktopSessionHost(Config.GetConfigDirectory(), new IImageBoard[] { new FourChanImageBoard(_client) }));
 
     internal MainWindow CreateRestoredWindow() => CreateMainWindow();
     internal MainWindow CreateFixtureWindow() => CreateMainWindow();
@@ -45,11 +41,11 @@ internal sealed class DownloadSessionSmokeApp : App
     }
     internal static void Uninstall()
     {
-        Fixture?.DisposeFixture();
+        Fixture?.Dispose();
         Fixture = null;
         App.SmokeMainWindowFactory = null;
     }
-    internal void DisposeFixture()
+    public void Dispose()
     {
         Transport.AllowMedia();
         _client.Dispose();
@@ -200,7 +196,8 @@ internal static class DownloadSessionChecks
             Require(app.Transport.MediaRequests == 2 && (await File.ReadAllBytesAsync(savedFile)).SequenceEqual(DownloadSessionTransport.Payload),
                 "The real download queue did not produce exactly one verified fixture file.");
             string assignedDirectory = retained.DownloadDirectory;
-            await Program.WaitUntilAsync(() => initial.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == retained.Progress);
+            await Program.WaitUntilAsync(() => initial.FindControl<SelectableTextBlock>("InspectorProgress")!.Text == Texts.T("detail.statistics",
+                retained.CompletedMedia, retained.SelectedMedia, Math.Max(0, retained.SelectedMedia - retained.CompletedMedia), retained.Queued, retained.Active));
             Program.CaptureWindow(initial, "smoke-download-saved.png");
             Console.WriteLine("SMOKE download session: native Add/alias, real provider/queue/storage, retained page drafts during background download, in-flight preferences, dispatcher updates and verified saved file passed.");
 
@@ -275,7 +272,7 @@ internal static class DownloadSessionChecks
             {
                 if (current.IsVisible) await CloseNormallyAsync(current);
             }
-            finally { app.DisposeFixture(); }
+            finally { app.Dispose(); }
         }
     }
 
