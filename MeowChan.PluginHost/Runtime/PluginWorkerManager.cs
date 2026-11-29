@@ -10,7 +10,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
 {
     private readonly PluginWorkerOptions _options;
     internal FilterTemporaryBudget TemporaryBudget { get; }
-    private readonly SemaphoreSlim _temporaryInventoryGate = new(1, 1);
+    private readonly AsyncAdmission _temporaryInventoryGate;
     private readonly HashSet<string> _inventoriedRoots = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly AsyncAdmission _production;
     private readonly AsyncAdmission _tests;
@@ -34,6 +34,7 @@ public sealed class PluginWorkerManager : IAsyncDisposable
         _production = new(_options.MaximumProductionWorkers, _options.MaximumQueuedCalls);
         _tests = new(_options.MaximumTestWorkers, _options.MaximumQueuedCalls);
         _starts = new(_options.MaximumConcurrentStarts, _options.MaximumQueuedCalls);
+        _temporaryInventoryGate = new(1, _options.MaximumConcurrentStarts);
         Calls = new(_options.MaximumConcurrentCalls, _options.MaximumQueuedCalls);
         OutstandingCalls = new(_options.MaximumConcurrentCalls + _options.MaximumQueuedCalls, 0);
         _eviction = EvictLoopAsync();
@@ -93,24 +94,16 @@ public sealed class PluginWorkerManager : IAsyncDisposable
     internal async Task InventoryTemporaryRootAsync(string directory, CancellationToken token)
     {
         string root = Path.GetFullPath(directory);
-        await _temporaryInventoryGate.WaitAsync(token).ConfigureAwait(false);
-        try
+        using IDisposable inventory = await _temporaryInventoryGate.EnterAsync(token).ConfigureAwait(false);
+        if (!_inventoriedRoots.Contains(root))
         {
-            if (!_inventoriedRoots.Contains(root))
-            {
-                // Pre-existing workspaces have no live client to report them. Preserve
-                // them and charge the bounded initial inventory for this manager's life.
-                long bytes = WorkerConnection.ScanWorkspaceBytes(root, _options.MaximumTemporaryBytes, token);
-                TemporaryBudget.ObserveWorker(root, bytes);
-                _inventoriedRoots.Add(root);
-            }
-            if (!TemporaryBudget.Fits()) throw new PluginWorkerException("temporary-limit", "Existing worker temporary data exceeds the shared budget.");
+            // Pre-existing workspaces have no live client to report them. Preserve
+            // them and charge the bounded initial inventory for this manager's life.
+            long bytes = WorkerConnection.ScanWorkspaceBytes(root, _options.MaximumTemporaryBytes, token);
+            TemporaryBudget.ObserveWorker(root, bytes);
+            _inventoriedRoots.Add(root);
         }
-        finally { _temporaryInventoryGate.Release(); }
-    }
-    public IReadOnlyList<PluginWorkerSnapshot> GetSnapshots()
-    {
-        lock (_sync) return _clients.Select(client => client.Snapshot).ToArray();
+        if (!TemporaryBudget.Fits()) throw new PluginWorkerException("temporary-limit", "Existing worker temporary data exceeds the shared budget.");
     }
 
     internal async Task<WorkerConnection> StartConnectionAsync(PluginWorkerClient owner, PluginWorkerLaunch launch,
