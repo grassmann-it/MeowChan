@@ -94,7 +94,7 @@ internal static class QuickTagCatalog
         ("tags.quick.archive.noSaved", "No saved media are shown for this thread.", "Für diesen Thread werden keine gespeicherten Medien angezeigt."),
         ("tags.quick.archive.emptyStamp", "The stamp is empty. Right-click a tag chip to add it.", "Stempel ist leer – Rechtsklick auf einen Tag-Chip fügt ihn hinzu."),
         ("tags.quick.archive.filesOfTotal", "{0} of {1} in this thread", "{0} von {1} im Thread"),
-        ("tags.quick.scope.filesOfTotal", "{0} of {1} media files", "{0} von {1} Medien"),
+        ("tags.quick.scope.filesOfTotal", "Media files: {0} of {1}", "Medien: {0} von {1}"),
         ("tags.quick.archive.filesAndPositions", "{0} · Attachment positions: {1} of {2}", "{0} · Fundstellen: {1} von {2}"),
         ("tags.quick.archive.tagAll", "Tag all media… ({0})", "Alle Medien taggen… ({0})"),
         ("tags.quick.archive.stampTags", "{0} tags", "{0} Tags"),

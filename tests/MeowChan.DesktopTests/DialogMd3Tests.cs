@@ -1,13 +1,18 @@
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
 // Modals plan MD3: the ad-hoc windows, the XAML dialogs and the tool windows on the dialog factory, the footer and the
-// Escape policy. A Window needs a platform backend, so these are footer-model and source-seam tests; the shown windows are
-// DesktopSmoke's dialog-frame, dialog-gallery and window-chrome runs.
+// Escape policy. The Settings behavior runs with the headless window platform.
+[Collection("Localization")]
 public sealed class DialogMd3Tests
 {
     [Fact]
@@ -149,20 +154,71 @@ public sealed class DialogMd3Tests
     }
 
     [Fact]
-    public void SettingsEscapeAsksBeforeDiscardingUnsavedChangesAndIsSwallowedWhileSaving()
+    public void SettingsEscapeAsksBeforeDiscardingUnsavedChangesAndIsSwallowedWhileSaving() => BooruComponentDispatcher.Run(async () =>
     {
-        string code = File.ReadAllText(Source("Desktop/Views/Settings/SettingsWindow.axaml.cs"));
-        Assert.Contains("DialogEscape.Attach(this, tryCancelLocal: AskBeforeDiscardingOnEscape, isBusy: () => Editor.IsBusy);", code);
-        Assert.Contains("if (_asking || !Editor.HasUnsavedChanges) return false;", code);
-        Assert.Contains("DialogPrompt.ConfirmAsync(", code);
-        Assert.Contains("\"settings.discardQuestion\"", code);
-        // Without a draft Escape closes, with one it is a local cancel (the question) and the window stays open.
-        bool asked = false;
-        Assert.Equal(DialogEscapeOutcome.Close, DialogEscape.Decide(Avalonia.Input.Key.Escape, Avalonia.Input.KeyModifiers.None, false, () => false, () => false));
-        Assert.Equal(DialogEscapeOutcome.CancelledLocal, DialogEscape.Decide(Avalonia.Input.Key.Escape, Avalonia.Input.KeyModifiers.None, false, () => asked = true, () => false));
-        Assert.True(asked);
-        Assert.Equal(DialogEscapeOutcome.Busy, DialogEscape.Decide(Avalonia.Input.Key.Escape, Avalonia.Input.KeyModifiers.None, false, () => false, () => true));
-        Assert.Contains("internal bool HasUnsavedChanges", File.ReadAllText(Source("Desktop/Views/Settings/SettingsEditor.WorkViews.cs")));
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory downloads = new();
+        Config config = new() { DownloadPath = downloads.Path };
+        SettingsWindow clean = new(config);
+        clean.Show();
+        try
+        {
+            Assert.False(clean.Editor.HasUnsavedChanges);
+            PressEscape(clean);
+            Assert.False(clean.IsVisible);
+        }
+        finally { if (clean.IsVisible) clean.CloseWithoutAsking(); }
+
+        TaskCompletionSource save = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Config> saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        SettingsWindow window = new(config, candidate => { saving.SetResult(candidate); return save.Task; });
+        window.Show();
+        try
+        {
+            int draft = config.RecheckTimer + 1;
+            window.Editor.RecheckTimer = draft;
+            Assert.True(window.Editor.HasUnsavedChanges);
+            PressEscape(window);
+            Assert.True(window.IsVisible);
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(candidate => candidate.IsVisible), "discard confirmation");
+            Window prompt = Assert.Single(window.OwnedWindows, candidate => candidate.IsVisible);
+            Assert.Contains(prompt.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("settings.discardQuestion"));
+            Button keep = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, Texts.T("dialog.keepEditing")));
+            keep.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => window.IsEnabled && !prompt.IsVisible, "return to the Settings draft");
+            Assert.True(window.Editor.HasUnsavedChanges);
+            Assert.Equal(draft, window.Editor.RecheckTimer);
+
+            window.Editor.FindControl<Button>("SaveSettingsButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await BooruTestSupport.WaitAsync(() => saving.Task.IsCompleted, "the in-flight Settings save");
+            Assert.Equal(draft, (await saving.Task).RecheckTimer);
+            Assert.True(window.Editor.IsBusy);
+            int closeRequests = 0;
+            window.Closing += (_, _) => closeRequests++;
+            PressEscape(window);
+            Assert.Equal(0, closeRequests);
+            Assert.True(window.IsVisible);
+            Assert.Empty(window.OwnedWindows);
+            Assert.True(window.Editor.IsBusy);
+            save.SetResult();
+            await BooruTestSupport.WaitAsync(() => !window.IsVisible, "Settings closing after save");
+            Assert.Equal(draft, config.RecheckTimer);
+        }
+        finally
+        {
+            save.TrySetResult();
+            if (window.Editor.IsBusy)
+                await BooruTestSupport.WaitAsync(() => !window.Editor.IsBusy, "the Settings save to finish");
+            if (window.IsVisible) window.CloseWithoutAsking();
+        }
+    });
+
+    private static void PressEscape(Window window)
+    {
+        KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+        window.RaiseEvent(escape);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(escape.Handled);
     }
 
     [Fact]

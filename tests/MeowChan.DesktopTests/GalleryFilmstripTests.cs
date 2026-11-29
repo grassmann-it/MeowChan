@@ -1,8 +1,14 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Gallery;
+using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
 
@@ -380,7 +386,6 @@ public sealed class GalleryFilmstripTests : IDisposable
         // A tile has no border of its own: the frame is an overlay, 2 dip accent when shown, 1 dip when hovered, nothing at rest.
         Assert.DoesNotContain("BorderThickness = new Thickness(2);", strip);
         Assert.Contains("_frame.BorderThickness = new Thickness(_current ? 2 : _hover ? 1 : 0);", strip);
-        Assert.Contains("CornerRadius = new CornerRadius(4)", strip);
         // 32 dip arrows over the strip's ends, shown only where there is somewhere to scroll and the pointer or keyboard is in the band.
         Assert.Contains("button.Width = 32; button.Height = 32;", strip);
         Assert.Contains("_backShown = active && _back.IsEnabled;", strip);
@@ -389,6 +394,48 @@ public sealed class GalleryFilmstripTests : IDisposable
         Assert.Equal(24, GalleryFilmstrip.EdgeFadeWidth);
         Assert.Contains("_strip.OpacityMask = mask;", strip);
     }
+
+    [Fact]
+    public void TheStripAndItsTileClippingAndOutlineFollowTheControlRadius() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        const string radiusKey = "Workspace.Radius.Control";
+        GalleryFilmstrip strip = new() { ThumbnailLoader = (_, _, _) => Task.FromResult<Bitmap?>(null) };
+        Window window = new() { Width = 400, Height = 160, Content = strip };
+        window.Resources[radiusKey] = new CornerRadius(7);
+        MediaAssetReference asset = new("1", "1", "original", "cat.png", "cat.png", 1,
+            new string('a', 64), "https://offline.invalid/cat.png", "cat.png", true);
+        MediaAssetSnapshot manifest = new(".", MediaManifestStatus.Available, 1, "fixture", [asset]);
+        strip.SetEntries([new GalleryEntry(new(new("fixture", "b", "1"), ".", asset.AssetId), manifest, asset, null, null,
+            Historical: false, Unassigned: true)], 1);
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Border tile = Assert.IsAssignableFrom<Border>(strip.TileControl(0));
+            Border clip = Assert.IsType<Border>(tile.Child);
+            Border outline = Assert.Single(Assert.IsType<Grid>(clip.Child).Children.OfType<Border>());
+            Assert.True(clip.ClipToBounds);
+            AssertRadii(new CornerRadius(7));
+
+            window.Resources[radiusKey] = new CornerRadius(13);
+            Dispatcher.UIThread.RunJobs();
+            AssertRadii(new CornerRadius(13));
+
+            void AssertRadii(CornerRadius expected)
+            {
+                Assert.Equal(expected, strip.CornerRadius);
+                Assert.Equal(expected, tile.CornerRadius);
+                Assert.Equal(expected, clip.CornerRadius);
+                Assert.Equal(expected, outline.CornerRadius);
+            }
+        }
+        finally
+        {
+            window.Close();
+            strip.Retire();
+        }
+    });
 
     // ---- policy, command, texts ----
 

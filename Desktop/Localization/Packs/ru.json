@@ -4775,7 +4775,7 @@
     "tags.quick.archive.noSaved": "Сохранённые медиафайлы этого треда не отображаются.",
     "tags.quick.archive.emptyStamp": "Штамп пуст. Щёлкните тег правой кнопкой, чтобы добавить его.",
     "tags.quick.archive.filesOfTotal": "{0} из {1} в треде",
-    "tags.quick.scope.filesOfTotal": "{0} из {1} медиафайлов",
+    "tags.quick.scope.filesOfTotal": "Медиафайлы: {0} из {1}",
     "tags.quick.archive.filesAndPositions": "{0} · Позиции вложений: {1} из {2}",
     "tags.quick.archive.tagAll": "Назначить теги всем медиафайлам… ({0})",
     "tags.quick.archive.stampTags": "{0} тегов",

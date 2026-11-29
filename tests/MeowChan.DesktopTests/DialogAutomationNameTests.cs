@@ -1,14 +1,18 @@
 using System.Runtime.CompilerServices;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
 /// <summary>
 /// UI catalog C10: accessible names in the six dialogs that had at most two (StartupErrorWindow, ShortcutsWindow,
 /// ExperimentalActivationDialog, InterruptedTransfersDialog, MediaOccurrencesWindow, MediaConflictsDialog). A Window needs a
-/// platform backend, so the wiring is pinned in the sources and the shown dialogs stay DesktopSmoke's dialog-frame runs; the
-/// row names are pure and checked directly. Live status lines keep their live setting and the name of their own text.
+/// platform backend. The occurrence names are checked on a window using the headless platform. Live status lines keep
+/// their live setting and the name of their own text.
 /// </summary>
 [Collection("Localization")]
 public sealed class DialogAutomationNameTests : IDisposable
@@ -84,16 +88,42 @@ public sealed class DialogAutomationNameTests : IDisposable
     }
 
     [Fact]
-    public void OccurrenceRowsNameTheirShowActionAfterTheOccurrenceAndTheListAfterTheFile()
+    public void OccurrenceListRowAndShowActionNamesFollowTheLanguage() => BooruComponentDispatcher.Run(() =>
     {
-        Assert.Equal("Show in thread, /b/ on 4chan · Cats", MediaOccurrencesWindow.ShowName("Show in thread", "/b/ on 4chan · Cats"));
         Assert.Equal("Show in thread", MediaOccurrencesWindow.ShowName("Show in thread", null));
-        string source = Source("Desktop/Views/Media/MediaOccurrencesWindow.cs");
-        Assert.Contains("AutomationProperties.SetName(show, ShowName((string)show.Content, where.Text));", source);
-        Assert.Contains("AutomationProperties.SetName(rows, Title);", source);
-        // The row's own description stays its name.
-        Assert.Contains("AutomationProperties.SetName(row, description);", source);
-    }
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaLibraryEntry entry = new(new("4chan", "b", "123"), "Cats", 1, DateTimeOffset.UnixEpoch, null,
+            null, null, null, null, null, null, null, null, null, "42", "original", "cat.png", SavedMediaKind.Image,
+            MediaLibraryPresence.Present, Unassigned: true, Historical: false);
+        MediaOccurrencesWindow window = new(new MediaLibraryTile(entry, [entry]), _ => "cat, pet", _ => true, _ => { });
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            StackPanel row = Assert.Single(window.GetVisualDescendants().OfType<StackPanel>(), panel => panel.Name == "MediaOccurrence");
+            Border card = Assert.IsType<Border>(row.GetVisualParent());
+            StackPanel rows = Assert.IsType<StackPanel>(card.GetVisualParent());
+            Button show = Assert.Single(row.Children.OfType<Button>());
+            AutomationPeer listPeer = ControlAutomationPeer.CreatePeerForElement(rows);
+            AutomationPeer rowPeer = ControlAutomationPeer.CreatePeerForElement(row);
+            AutomationPeer showPeer = ControlAutomationPeer.CreatePeerForElement(show);
+
+            AssertNames("Occurrences: cat.png", "No post", "Show in thread");
+            Texts.SetLanguage("de");
+            BooruComponentDispatcher.WaitUntil(() => window.Title == "Fundstellen: cat.png", "the occurrence window to relocalize");
+            AssertNames("Fundstellen: cat.png", "Ohne Post", "Im Thread anzeigen");
+
+            void AssertNames(string title, string postStatus, string action)
+            {
+                const string location = "/b/ (4chan) · Cats";
+                Assert.Equal(title, window.Title);
+                Assert.Equal(title, listPeer.GetName());
+                Assert.Equal(string.Join(Environment.NewLine, location, "cat.png · " + postStatus, "cat, pet"), rowPeer.GetName());
+                Assert.Equal(action + ", " + location, showPeer.GetName());
+            }
+        }
+        finally { window.Close(); }
+    });
 
     [Fact]
     public void ConflictRowActionsSayWhichAlternativeTheyDecideAndTheFooterActionsFollowTheirWords()
