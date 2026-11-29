@@ -82,8 +82,11 @@ internal static class BooruCompositionChecks
             await RequireEntryVisibleAsync(menu, visible: false);
             // A Danbooru address in the Add line while the plugin is disabled: the normal "no source" feedback plus the hint, no request.
             await SubmitAddLineAsync(shell, "https://danbooru.donmai.us/posts/8003?q=secret");
-            Require(Find<SelectableTextBlock>(shell, "AdmissionRepairText").Text?.Contains("enable the Danbooru plugin under Plugins") == true,
-                "The disabled Danbooru address lacks the enable hint: " + Find<SelectableTextBlock>(shell, "AdmissionRepairText").Text);
+            ScrollViewer report = await DownloadsFeedbackChecks.OpenReportAsync(shell);
+            string? repair = report.GetVisualDescendants().OfType<SelectableTextBlock>().Single(block => block.Name == "AdmissionRepairText").Text;
+            Require(repair?.Contains("enable the Danbooru plugin under Plugins") == true,
+                "The disabled Danbooru address lacks the enable hint: " + repair);
+            shell.AdmissionFlyoutForTests.Hide();
             Require(stub.Requests.IsEmpty && host.BooruServices is null && page is null, "A disabled Danbooru address caused a request or a page.");
             Require(shell.FindControl<TextBox>("UrlInput")!.Text == "https://danbooru.donmai.us/posts/8003?q=secret", "A refused address was cleared from the Add line.");
             shell.FindControl<TextBox>("UrlInput")!.Text = string.Empty;
@@ -343,13 +346,13 @@ internal static class BooruCompositionChecks
         await Program.WaitUntilAsync(() => add.IsEffectivelyVisible && add.IsEffectivelyEnabled,
             () => "Add is not ready: visible=" + add.IsEffectivelyVisible + ", enabled=" + add.IsEnabled);
         Click(add);
-        await Program.WaitUntilAsync(() => !add.IsEnabled || shell.FindControl<Border>("AdmissionResultsPanel")!.IsVisible
+        await Program.WaitUntilAsync(() => !add.IsEnabled || DownloadsFeedbackChecks.Status(shell).IsVisible
             || (shell.SelectedPage == MainWindow.WorkspacePage.Booru && shell.BooruPageForTests is not null), () => "Add did not start");
         await Program.WaitUntilAsync(() => add.IsEnabled, () => "Add stayed busy");
         await SettleAsync();
     }
 
-    private static string AdmissionSummary(MainWindow shell) => shell.FindControl<TextBlock>("AdmissionResultsTitle")?.Text ?? string.Empty;
+    private static string AdmissionSummary(MainWindow shell) => shell.FindControl<TextBlock>("AdmissionStatusText")?.Text ?? string.Empty;
 
     private static MenuItem Entry(MenuItem menu) => menu.Items.OfType<MenuItem>()
         .FirstOrDefault(item => item.Header as string == MeowChan.Desktop.Commands.CommandCatalog.Label("booru.open"))

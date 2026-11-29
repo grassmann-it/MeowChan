@@ -228,6 +228,7 @@ public partial class MainWindow
             var booruViewerBounds = _booruPage?.View.OpenViewerBounds;
             _isClosing = true;
             _shutdownRunning = true;
+            ClearInspectorPreviews();
             budget.Run("clipboard-monitor", StopClipboardMonitor);
             budget.Run("session-rows", DropPendingSessionRowsForShutdown);
             budget.Run("bookmark-dialogs", () =>

@@ -103,7 +103,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
     public string IssueDetails { get; private set; } = string.Empty;
     public string ContextDetails { get; private set; } = string.Empty;
     public string ErrorDetails { get; private set; } = string.Empty;
-    public bool CanRetryMedia => Snapshot.Work != null && WorkStatusFormatter.Format(Snapshot.Work, _isPaused).CanRetry;
+    public bool CanRetryMedia { get; private set; }
     public string StatusDetails => string.IsNullOrEmpty(ErrorDetails) ? Status : Status + Environment.NewLine + ErrorDetails;
     public double Completion { get; private set; }
     public int Queued { get; private set; }
@@ -203,10 +203,12 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         IssueDetails = ErrorDetails;
         ContextDetails = string.Empty;
         NeedsIntervention = false;
+        CanRetryMedia = false;
         if (snapshot.Work is ThreadWorkSnapshot work)
         {
             WorkStatusPresentation presentation = WorkStatusFormatter.Format(work, _isPaused);
             NeedsIntervention = presentation.NeedsIntervention;
+            CanRetryMedia = presentation.CanRetry;
             Status = presentation.Status;
             IssueDetails = string.Join(Environment.NewLine, new[] { presentation.IssueDetails, ErrorDetails }.Where(value => !string.IsNullOrEmpty(value)));
             ContextDetails = presentation.ContextDetails;

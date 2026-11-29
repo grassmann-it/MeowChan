@@ -266,9 +266,11 @@ public sealed class DownloadsSelectionMenuTests
             Assert.Equal(Texts.T("watch.removed", urls.Length), undo.Message);
             await undo.RunActionAsync().WaitAsync(Deadline);
             DesktopSessionProjection restored = await host.CaptureProjectionAsync().WaitAsync(Deadline);
-            FindByAutomationId<Expander>(window, "AdmissionResultsExpander").IsExpanded = true;
+            Assert.True(Press(FindByAutomationId<TextBox>(window, "UrlInput"), Key.F6, KeyModifiers.None));
             fixture.Layout();
-            TextBox report = FindByAutomationId<TextBox>(window, "AdmissionReport");
+            var flyout = window.AdmissionFlyoutForTests;
+            Assert.True(flyout.IsOpen);
+            TextBox report = FindByAutomationId<TextBox>((Control)flyout.Content!, "admission.results");
             string[] reportLines = report.Text!.Split(["\r\n", "\n"], StringSplitOptions.None);
             Assert.Equal(urls.Select(url => $"{Texts.T("admission.added")} · {url}").Order(), reportLines.Order());
             Assert.Equal(urls.Append(WatchUrl(1005)).Order(), restored.View.Threads.Select(row => row.Snapshot.Url).Order());
@@ -354,7 +356,7 @@ public sealed class DownloadsSelectionMenuTests
         Assert.Single(root.GetVisualDescendants().OfType<T>(),
             control => ControlAutomationPeer.CreatePeerForElement(control)?.GetAutomationId() == id);
 
-    private static bool Press(DataGrid grid, Key key, KeyModifiers modifiers)
+    private static bool Press(Control grid, Key key, KeyModifiers modifiers)
     {
         KeyEventArgs input = new() { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
         grid.RaiseEvent(input);

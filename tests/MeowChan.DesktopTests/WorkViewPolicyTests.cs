@@ -166,21 +166,20 @@ public sealed class WorkViewPolicyTests
     }
 
     [Fact]
-    public void ToolbarsAndShellKeepTheirFormerPlacement()
+    public void DownloadsToolsUseOverflowAndShellKeepsItsPlacement()
     {
         foreach (WorkView view in WorkViewSetting.All)
         {
             bool barebones = view == WorkView.Barebones, advanced = view == WorkView.Advanced;
             Ursa.Controls.OverflowMode former = barebones ? Ursa.Controls.OverflowMode.Always : Ursa.Controls.OverflowMode.AsNeeded;
-            // WV1: Columns… and Copy URLs also move under More in Simple (plan §1.3); the archive bar is unchanged here.
-            Ursa.Controls.OverflowMode downloadsTools = advanced ? Ursa.Controls.OverflowMode.AsNeeded : Ursa.Controls.OverflowMode.Always;
+            Ursa.Controls.OverflowMode downloadsTools = Ursa.Controls.OverflowMode.Always;
             Assert.Equal(downloadsTools, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("downloads.toolbar.columns", view)));
             Assert.Equal(downloadsTools, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("downloads.toolbar.copy-urls", view)));
             Assert.Equal(former, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("archive.results.other", view)));
             Assert.Equal(Ursa.Controls.OverflowMode.AsNeeded, WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("archive.results.gallery", view)));
             // WV2: the List/Table choice is no longer fixed on the bar in Barebones (plan §1.4); WorkViewArchiveTests covers the archive rows.
             Assert.Equal(!barebones, WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve("downloads.header.heading", view)));
-            Assert.Equal(advanced, WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve("downloads.intake.url-hint", view)));
+            Assert.Null(WorkViewPolicy.Find("downloads.intake.url-hint"));
             // Footer (Tom 15.11.): Archive and Media are direct in every view, Barebones included; Tagging, Booru and Status from Simple on;
             // Rules and Plugins only in Advanced.
             foreach (string page in MainPageOrder.CommandIds.Skip(1))

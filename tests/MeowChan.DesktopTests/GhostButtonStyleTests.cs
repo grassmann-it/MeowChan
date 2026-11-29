@@ -60,9 +60,13 @@ public sealed class GhostButtonStyleTests
     {
         XElement[] buttons = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "Button").ToArray();
         string[] Classes(string name) => ((string?)buttons.Single(button => (string?)button.Attribute(X + "Name") == name).Attribute("Classes") ?? "").Split(' ');
-        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorHtmlExport", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
+        foreach (string name in new[] { "InspectorReadPosts", "InspectorGallery", "InspectorOpenFolderButton", "InspectorOpenBrowserButton" })
             Assert.Contains("ghost", Classes(name));
-        Assert.DoesNotContain("ghost", Classes("InspectorCheckButton"));
+        Assert.Contains("subtle", Classes("InspectorCheckButton"));
+        Assert.Contains("icon-square", Classes("InspectorCheckButton"));
+        Assert.Contains("primary", Classes("InspectorMediaRetryButton"));
+        Assert.Contains(XDocument.Load(Root("Desktop/Shell/MainWindow.axaml")).Descendants(A + "MenuItem"),
+            item => (string?)item.Attribute(X + "Name") == "InspectorHtmlExport" && item.Ancestors(A + "MenuFlyout").Any());
         // The post-capture switch left the reader bar for the Thread menu (R2): no button of that name remains.
         Assert.DoesNotContain(XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml")).Descendants(A + "Button"),
             button => (string?)button.Attribute(X + "Name") == "CapturePostsButton");

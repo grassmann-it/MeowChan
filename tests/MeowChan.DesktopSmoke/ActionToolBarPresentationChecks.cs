@@ -274,6 +274,13 @@ internal static class ActionToolBarPresentationChecks
     {
         foreach (Button button in toolbar.Items.OfType<Button>().Where(button => button.IsVisible))
         {
+            if (button.Name == "DownloadSearchButton")
+            {
+                Require(button.Content is Control && Label(button) == string.Empty
+                    && AutomationProperties.GetName(button) == CommandCatalog.Label("input.focus-download-search")
+                    && ToolTip.GetTip(button) is string { Length: > 0 }, "The Downloads search icon lost its name or tooltip.");
+                continue;
+            }
             string? id = button.Name switch
             {
                 "ArchiveReaderGroups" => "reader-groups.open-manager",

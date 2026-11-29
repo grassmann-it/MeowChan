@@ -36,6 +36,7 @@ public partial class ArchivePage : UserControl
     private readonly Func<string, CancellationToken, Task<MediaAssetSnapshot>> _openMedia = MediaAssetReader.OpenAsync;
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly ThumbnailDecodeGate _thumbnailGate = new ThumbnailDecodeGate(ThumbnailDecodeGate.ArchiveSlots);
+    internal ThumbnailDecodeGate ListThumbnailGate => _thumbnailGate;
     // Rows keep their thread's read. A retry replaces the attempt inside it without rebuilding the posts.
     private sealed class MediaRead
     {

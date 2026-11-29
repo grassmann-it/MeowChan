@@ -36,6 +36,7 @@ public partial class MainWindow
                 present: () =>
                 {
                     _largeReaderOpen = true;
+                    PauseInspectorPreviews();
                     RefreshReadingResumePresentation();
                 },
                 scope: () =>
@@ -47,6 +48,7 @@ public partial class MainWindow
         catch (Exception error)
         {
             _largeReaderOpen = false;
+            if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
             Exception failure = ArchivePage.RollBackReaderHosting(error,
                 () => ArchivePage.SetReaderCloseTarget(null),
                 RefreshReadingResumePresentation);
@@ -90,6 +92,7 @@ public partial class MainWindow
         ArchivePage.AttachReader(pane);
         _largeReaderOpen = false;
         ArchivePage.SetReaderCloseTarget(null);
+        if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         RefreshReadingResumePresentation();
         if (restoreOrigin)
         {

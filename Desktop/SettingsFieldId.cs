@@ -9,6 +9,8 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class SettingsFieldId
 {
+    internal const string SubmitUrlsOnPaste = nameof(SubmitUrlsOnPaste);
+    internal const string MonitorClipboardUrls = nameof(MonitorClipboardUrls);
     internal const string ReadingFontSize = nameof(ReadingFontSize);
     internal const string ReaderPostWidth = nameof(ReaderPostWidth);
     internal const string ReaderThumbnailWidth = nameof(ReaderThumbnailWidth);

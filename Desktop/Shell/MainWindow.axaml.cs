@@ -133,6 +133,7 @@ public partial class MainWindow : Window
             };
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.pages")) InitializeWorkspacePages();
             InitializeReaderGroups(); // URSA-12 shared initialization hunk.
+            InitializeDownloadsIntake();
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.workspace")) InitializeWorkspace();
             RegisterReadingResumeCommand();
             RegisterManualImportCommand();
@@ -148,9 +149,6 @@ public partial class MainWindow : Window
             WireWorkspaceCommands();
             InitializeSelectionCommands();
             InitializeStatusColumnRedundancy();
-            InitializeArchiveBridgeHint();
-            InitializeAdmissionProblemTools();
-            InitializeAdmissionFollowUp();
             Texts.Changed += OnLanguageChanged;
             RecordStartupTiming(StartupTimingPoint.TrayBegin);
             try { using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("startup.ctor.tray")) SetupTrayIcon(); }
@@ -276,6 +274,7 @@ public partial class MainWindow : Window
             _archivePage.IsReadable = !_isClosing && _session.CatalogReadable;
         }
         AddUrlButton.IsEnabled = ready && !_importing;
+        UpdateIntakeSettingsAvailability();
         ThreadsEmptyImportButton.IsEnabled = ready && !_importing;
         BoardsEmptyImportButton.IsEnabled = ready && !_importing;
         UrlInput.IsEnabled = ready;
@@ -420,7 +419,6 @@ public partial class MainWindow : Window
             (row, entry) => row.UpdateSnapshot(entry),
             row => { _boardFilterExclusions.Remove(row.WatchId); row.Dispose(); }, projection.Epoch, projection.Version);
         // Existing selection and focus stay owned by the grids; commands/filter/inspector cannot consume a partial frame.
-        RefreshMediaRetryControls();
         RefreshClipboardMonitor();
     }
 
@@ -596,7 +594,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnAddUrl(object? sender, RoutedEventArgs e)
+    private async void OnAddUrl(object? sender, RoutedEventArgs e) => await SubmitUrlFieldAsync();
+
+    private async Task SubmitUrlFieldAsync()
     {
         if (!_restoreCompleted || _isClosing || _importing || _applyingPreferences) return;
         TextBox urlInput = UrlInput;
@@ -615,7 +615,9 @@ public partial class MainWindow : Window
             accepted = await SubmitInputAsync(enteredText);
             if (!string.IsNullOrWhiteSpace(enteredText) && accepted && urlInput.Text == enteredText)
             {
-                urlInput.Text = string.Empty;
+                _clearingAcceptedInput = true;
+                try { urlInput.Text = string.Empty; }
+                finally { _clearingAcceptedInput = false; }
             }
         }
         finally
@@ -650,18 +652,27 @@ public partial class MainWindow : Window
         NoteAdmissionStart();
         _admissionResults.Clear();
         _admissionProblemsOnly = false;
-        _admissionRepairDismissed = false;
+        _admissionFailure = false;
+        _admissionPending = true;
+        StopAdmissionStatusTimeout();
+        _admissionFlyout.Hide();
+        _showAdmissionStatus = true;
+        RefreshAdmissionStatus(announce: true);
         _admissionReveal.Cancel();
         _admissionSubmittedInput = input;
         bool allAccepted = true;
         try
         {
             allAccepted = await SubmitAdmissionBatchAsync(input);
-            if (_admissionResults.Count == 0 && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
+            bool fromClipboard = string.IsNullOrWhiteSpace(input);
+            bool noUrls = _admissionResults.Count == 0
+                || fromClipboard && _admissionResults.All(result => result.Status == AdmissionStatus.Invalid);
+            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
             {
-                bool fromClipboard = string.IsNullOrWhiteSpace(input);
+                _admissionFailure = fromClipboard;
                 ShowNotification(Texts.T(fromClipboard ? "clipboard.title" : "admission.results"),
-                    Texts.T(fromClipboard ? "clipboard.empty" : "admission.empty"), NotificationType.Information, operation: "admission.empty");
+                    Texts.T(fromClipboard ? "clipboard.empty" : "admission.empty"),
+                    fromClipboard ? NotificationType.Error : NotificationType.Information, operation: "admission.empty");
             }
             return allAccepted && (_admissionResults.Count != 0 || _admissionBooruOpened || _admissionArchiveOpened);
         }
@@ -671,6 +682,7 @@ public partial class MainWindow : Window
         }
         catch (DesktopSessionBusyException exception)
         {
+            _admissionFailure = true;
             Log.Warning(exception, "The session was busy while adding URLs.");
             ShowNotification(Texts.T("notification.error"), Texts.T("admission.sessionBusy"), NotificationType.Error,
                 context: MeowChan.Booru.DanbooruAddress.RedactForLog(input), operation: "admission.busy");
@@ -678,6 +690,7 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
+            _admissionFailure = true;
             Log.Error(exception, "Failed to read URLs from the clipboard.");
             ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.readFailed"), NotificationType.Error, operation: "clipboard.read");
             return false;
@@ -689,58 +702,6 @@ public partial class MainWindow : Window
                 RefreshAdmissionResults();
                 RequestAdmissionReveal();
             }
-        }
-    }
-
-    private void RefreshAdmissionResults()
-    {
-        string? repairSources = RefreshAdmissionRepair();
-        Border panel = AdmissionResultsPanel;
-        StackPanel rows = AdmissionResultRows;
-        panel.IsVisible = _admissionResults.Count > 0;
-        rows.Children.Clear();
-        int added = _admissionResults.Count(item => item.Status == AdmissionStatus.Added);
-        int duplicate = _admissionResults.Count(item => item.Status == AdmissionStatus.AlreadyPresent);
-        int rejected = _admissionResults.Count - added - duplicate;
-        AdmissionResultsTitle.Text = Texts.T("admission.summary", added, duplicate, rejected);
-        RefreshAdmissionProblemTools(rejected, _admissionResults.Count);
-        bool problemsOnly = _admissionProblemsOnly && rejected > 0 && rejected < _admissionResults.Count;
-        OfferArchiveBridgeHint(added);
-        // A URL that is already watched says where: one link per duplicate (the first few) selects its row. The links sit below the
-        // result line, so they work with the report collapsed.
-        RefreshAdmissionDuplicateLinks(problemsOnly);
-        if (_admissionResults.Count == 0) return;
-        // One selectable, scrollable report keeps large imports from creating a control per URL.
-        TextBox report = new TextBox
-        {
-            Name = "AdmissionReport", IsReadOnly = true, AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap, MaxHeight = 150,
-            Text = string.Join(Environment.NewLine, _admissionResults.Where(item => !problemsOnly || IsRejectedAdmission(item)).Select(item =>
-            {
-                string key = item.Skipped ? "activation.skippedLabel" : item.Status switch
-                {
-                    AdmissionStatus.Added => "admission.added",
-                    AdmissionStatus.AlreadyPresent => "admission.alreadyPresent",
-                    AdmissionStatus.Invalid => "admission.invalid",
-                    AdmissionStatus.Unsupported => "admission.unsupported",
-                    _ => "admission.failed"
-                };
-                return DesktopLog.RedactText(Texts.T(key) + " · " + item.Url + (item.Error == null ? string.Empty : " · " + item.Error));
-            }))
-        };
-        // The read-only report is a bare TextBox: without a name a screen reader announces only "edit, read only".
-        // Register directly as well as on the results surface: TextBox key handling can stop the
-        // bubbling route before the surrounding Expander sees an already-handled Escape.
-        report.AddHandler(InputElement.KeyDownEvent, OnAdmissionResultsKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
-        Avalonia.Automation.AutomationProperties.SetName(report, Texts.T("admission.results"));
-        rows.Children.Add(report);
-        if (repairSources != null)
-        {
-            rows.Children.Add(new SelectableTextBlock
-            {
-                Name = "AdmissionSourcesHelp", Text = repairSources,
-                TextWrapping = TextWrapping.Wrap
-            }.MetaText());
         }
     }
 
@@ -759,7 +720,7 @@ public partial class MainWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(link, DesktopLog.RedactText(label + ": " + duplicate.Url));
         ToolTip.SetTip(link, DesktopLog.RedactText(duplicate.Url));
         long watchId = duplicate.WatchId!.Value;
-        link.Click += (_, _) => ShowAdmissionDuplicate(watchId);
+        link.Click += (_, _) => { _admissionFlyout.Hide(); ShowAdmissionDuplicate(watchId); };
         return link;
     }
 
@@ -789,15 +750,6 @@ public partial class MainWindow : Window
         }
 
         return await Clipboard.TryGetTextAsync();
-    }
-
-    private void OnUrlInputKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
-        {
-            e.Handled = true;
-            OnAddUrl(sender, new RoutedEventArgs());
-        }
     }
 
     private async void OnKeyDown(object? sender, KeyEventArgs e)
@@ -1363,7 +1315,7 @@ public partial class MainWindow : Window
         if (_isClosing) return;
         if (_gallery != null) { UpdateGalleryScope(); UpdateGalleryPosition(); }
         _sessionRefresh.Request();
-        RefreshAdmissionResults();
+        RefreshAdmissionStatus();
         RefreshClipboardMonitor();
         RefreshTrayMenuIcons();
     }

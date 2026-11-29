@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -30,7 +31,6 @@ public sealed class DownloadsInspectorCopyTests
             fixture.ShowThreads([first, second]);
             fixture.Select(1);
             fixture.CallWindow("OpenWorkspaceDetails");
-            fixture.Find<Expander>("InspectorSourceDetails").IsExpanded = true;
             fixture.Layout();
             Border panel = fixture.Find<Border>("WorkspaceInspector");
             Button copyUrl = fixture.Find<Button>("InspectorCopyUrlButton");
@@ -95,8 +95,8 @@ public sealed class DownloadsInspectorCopyTests
                 Texts.SetLanguage(language);
                 fixture.Layout();
                 Assert.Equal(language, Texts.Language);
-                Assert.Equal(Texts.T("action.copyUrl"), copyUrl.Content);
-                Assert.Equal(Texts.T("detail.copyDirectory"), copyFolder.Content);
+                Assert.Equal(Texts.T("action.copyUrl"), AutomationProperties.GetName(copyUrl));
+                Assert.Equal(Texts.T("detail.copyDirectory"), AutomationProperties.GetName(copyFolder));
                 Assert.Equal(Texts.T("detail.urlCopied"), urlStatus.Text);
                 Point rightEdge = copyFolder.TranslatePoint(new Point(copyFolder.Bounds.Width, 0), panel)!.Value;
                 Assert.InRange(rightEdge.X, copyFolder.Bounds.Width, panel.Bounds.Width + 1);

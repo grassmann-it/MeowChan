@@ -111,12 +111,7 @@ internal sealed partial class GalleryViewer
         PresentSlideshowMenu();
     }
 
-    private static Control ChevronDown()
-    {
-        var icon = MeowChan.Desktop.Controls.WorkspaceIcons.Create(MeowChan.Desktop.Controls.WorkspaceIcons.ChevronDown);
-        icon.Width = 16; icon.Height = 16; // the 16 dip icon size of the bar's other tools
-        return icon;
-    }
+    private static Control ChevronDown() => MeowChan.Desktop.Controls.WorkspaceIcons.CreateChevron();
 
     private void ReturnSlideshowHome() => _slideshowLoan?.Return();
 

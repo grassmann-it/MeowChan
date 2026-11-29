@@ -41,7 +41,7 @@ created, rewritten or deleted by initialization.
   "strings": {
     "settings.title": "Préférences",
     "action.add": "Ajouter",
-    "admission.summary": "{0} ajoutées · {1} présentes · {2} refusées"
+    "admission.status.rejected": "{0} refusées"
   }
 }
 ```

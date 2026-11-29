@@ -172,6 +172,7 @@ public partial class SettingsEditor
             Flag(ShowFooterDiskInput, () => ShowFooterDisk, value => ShowFooterDisk = value, config => config.ShowFooterDisk),
             Flag(ShowFooterStatusInput, () => ShowFooterStatus, value => ShowFooterStatus = value, config => config.ShowFooterStatus),
             Flag(RememberReadingPositionInput, () => RememberReadingPosition, value => RememberReadingPosition = value, config => config.RememberReadingPosition),
+            Flag(SubmitUrlsOnPasteInput, () => SubmitUrlsOnPaste, value => SubmitUrlsOnPaste = value, config => config.SubmitUrlsOnPaste),
             Flag(MonitorClipboardUrlsInput, () => MonitorClipboardUrls, value => MonitorClipboardUrls = value, config => config.MonitorClipboardUrls),
             Flag(AutomaticUpdatesInput, () => AutomaticUpdateChecks, value => AutomaticUpdateChecks = value, config => config.AutomaticUpdateChecks),
             Flag(PrereleaseUpdatesInput, () => IncludePrereleaseUpdates, value => IncludePrereleaseUpdates = value, config => config.IncludePrereleaseUpdates),

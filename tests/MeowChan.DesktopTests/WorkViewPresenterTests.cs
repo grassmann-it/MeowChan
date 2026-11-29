@@ -20,9 +20,9 @@ public sealed class WorkViewPresenterTests
         foreach (WorkView view in WorkViewSetting.All)
         {
             OverflowMode expected = view == WorkView.Barebones ? OverflowMode.Always : OverflowMode.AsNeeded;
-            // Columns… is under More in Barebones and Simple (plan §1.3), on the bar in Advanced.
+            // Columns… is under More in every Downloads view.
             Assert.True(WorkViewPresenter.ApplyToolBarItem(columns, view));
-            Assert.Equal(view == WorkView.Advanced ? OverflowMode.AsNeeded : OverflowMode.Always, ToolBar.GetOverflowMode(columns));
+            Assert.Equal(OverflowMode.Always, ToolBar.GetOverflowMode(columns));
             Assert.False(WorkViewPresenter.ApplyToolBarItem(plain, view));
             Assert.Equal(OverflowMode.Never, ToolBar.GetOverflowMode(plain));
             Assert.True(WorkViewPresenter.ApplyToolBarItem(later, view, "archive.results.other"));
@@ -67,16 +67,16 @@ public sealed class WorkViewPresenterTests
     public void GateCombinesStateAndViewAndRemembersTheState()
     {
         TextBlock hint = new();
-        WorkViewElement.SetId(hint, "downloads.intake.url-hint"); // Hidden, Hidden, Direct
+        WorkViewElement.SetId(hint, "downloads.header.heading"); // Hidden, Direct, Direct
         WorkViewGate.Apply(hint, WorkView.Advanced);
         Assert.True(hint.IsVisible);
-        WorkViewGate.Apply(hint, WorkView.Simple);
+        WorkViewGate.Apply(hint, WorkView.Barebones);
         Assert.False(hint.IsVisible);
         Assert.True(WorkViewGate.HiddenByView(hint)); // its state wants it: a shortcut on it stays reachable
         WorkViewGate.Apply(hint, WorkView.Advanced, stateVisible: false);
         Assert.False(hint.IsVisible);
         Assert.False(WorkViewGate.HiddenByView(hint)); // hidden by its own state, not by the view
-        WorkViewGate.Apply(hint, WorkView.Simple, nonDefaultState: true);
+        WorkViewGate.Apply(hint, WorkView.Barebones, nonDefaultState: true);
         Assert.True(hint.IsVisible);
         Assert.Throws<InvalidOperationException>(() => WorkViewGate.Visible(new TextBlock(), WorkView.Simple));
     }

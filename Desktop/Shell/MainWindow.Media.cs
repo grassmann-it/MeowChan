@@ -201,6 +201,7 @@ public partial class MainWindow
     private void PostLocalMediaBoundaryRefresh(bool localRatingsChanged) => Dispatcher.UIThread.Post(() =>
     {
         if (_isClosing) return;
+        RefreshInspectorContentBoundary();
         _mediaPage?.RefreshContentBoundary(localRatingsChanged);
         RefreshLocalGalleryContentBoundary();
     }, DispatcherPriority.Send);

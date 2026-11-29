@@ -408,6 +408,8 @@ public partial class MainWindow
         _selectedPage = page;
         UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
+        if (page == WorkspacePage.Downloads) RefreshWorkspaceInspector();
+        else if (_workspaceInitialized) ClearInspectorPreviews();
         SettingsPageHost.IsVisible = page == WorkspacePage.Settings;
         StatusPageHost.IsVisible = page == WorkspacePage.Status;
         RulesPageHost.IsVisible = page == WorkspacePage.Rules;

@@ -18,7 +18,7 @@ public partial class MainWindow
 
     private void InitializeDownloadsHeader()
     {
-        DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumns, () => !_isClosing);
+        DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyAllUrlsButton.Command = new DelegateCommand(
             async () => await CopyUrlsAsync(UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url))),
             () => !_isClosing && (UrlList.Count > 0 || BoardsList.Count > 0));

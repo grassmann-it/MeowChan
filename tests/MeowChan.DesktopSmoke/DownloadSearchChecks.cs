@@ -110,18 +110,16 @@ internal static class DownloadSearchChecks
             url.Text = "not-a-valid-url";
             Button add = window.FindControl<Button>("AddUrlButton")!;
             Click(add);
-            // A previous admission can already have left this panel visible.
-            // Wait for this submission's completed feedback, not the old panel.
-            await Program.WaitUntilAsync(() => add.IsEnabled
-                && window.FindControl<Control>("AdmissionRepairPanel")!.IsVisible
-                && AutomationProperties.GetName(window.FindControl<SelectableTextBlock>("AdmissionRepairText")!)
-                    ?.StartsWith("not-a-valid-url · ", StringComparison.Ordinal) == true);
+            Button status = DownloadsFeedbackChecks.Status(window);
+            await Program.WaitUntilAsync(() => add.IsEnabled && status.IsEffectivelyVisible
+                && AutomationProperties.GetLiveSetting(status) == AutomationLiveSetting.Assertive);
             Require(url.Text == "not-a-valid-url", "Rejected input was lost.");
-            Require(window.FindControl<SelectableTextBlock>("AdmissionRepairText")!.Text?.Contains("HTTP") == true,
+            ScrollViewer report = await DownloadsFeedbackChecks.OpenReportAsync(window);
+            SelectableTextBlock repair = report.GetVisualDescendants().OfType<SelectableTextBlock>().Single(block => block.Name == "AdmissionRepairText");
+            Require(repair.Text?.StartsWith("not-a-valid-url · ", StringComparison.Ordinal) == true && repair.Text.Contains("HTTP", StringComparison.Ordinal),
                 "URL rejection did not expose the cause and repair form.");
             Program.CaptureWindow(window, "smoke-download-url-repair.png");
-            window.FindControl<Control>("AdmissionRepairPanel")!.IsVisible = false;
-            window.FindControl<Border>("AdmissionResultsPanel")!.IsVisible = false;
+            window.AdmissionFlyoutForTests.Hide();
             url.Text = "";
             await PresentationChecks.SwitchModeAsync(window, "Advanced");
             DataGridColumn missingColumn = grid.Columns.Single(column => column.SortMemberPath == nameof(ThreadRow.MissingMedia));
@@ -199,13 +197,8 @@ internal static class DownloadSearchChecks
                         var more = toolbar.More!;
                         bool columnsOverflow = toolbar.OverflowHost!.Children.Contains(columns);
                         bool copyOverflow = toolbar.OverflowHost!.Children.Contains(copy);
-                        Require(mode != "Barebones" || more.IsEffectivelyVisible && columnsOverflow && copyOverflow,
-                            "Barebones exposed rare actions outside More after resizing.");
-                        // WV1 (46d79bf3): Columns and Copy URLs are Direct only in Advanced; Simple keeps them under More at any width.
-                        Require(mode == "Barebones" || width < 1380 || (mode == "Simple"
-                                ? columnsOverflow && copyOverflow && more.IsEffectivelyVisible
-                                : !columnsOverflow && !copyOverflow && !more.IsVisible),
-                            "A wide " + mode + " header does not follow the work-view matrix (Simple: Columns and Copy URLs under More; Advanced: no overflow menu).");
+                        Require(more.IsEffectivelyVisible && columnsOverflow && copyOverflow,
+                            "The Downloads header exposed rare actions outside More after resizing in " + mode + ".");
                         Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible
                             && window.FindControl<Button>("DetailsToggleButton")!.IsEffectivelyVisible,
                             "Header resizing hid a primary action.");

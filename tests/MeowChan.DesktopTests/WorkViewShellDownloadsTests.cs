@@ -38,12 +38,12 @@ public sealed class WorkViewShellDownloadsTests
         Assert.All(Across("shell.footer.view-switch"), presence => Assert.Equal(Presence.Required, presence));
     }
 
-    // Plan §1.3 table: Search is under More only in Barebones, Details likewise, Columns… and Copy URLs until Advanced.
+    // Plan §1.3 table: Search and Details stay direct. Columns… and Copy URLs live in More.
     [Theory]
-    [InlineData("downloads.toolbar.search", Presence.Overflow, Presence.Direct, Presence.Direct, "input.focus-download-search")]
-    [InlineData("downloads.toolbar.details", Presence.Overflow, Presence.Direct, Presence.Direct, "thread.details")]
-    [InlineData("downloads.toolbar.columns", Presence.Overflow, Presence.Overflow, Presence.Direct, "table.choose-columns")]
-    [InlineData("downloads.toolbar.copy-urls", Presence.Overflow, Presence.Overflow, Presence.Direct, "watch.copy-all-links")]
+    [InlineData("downloads.toolbar.search", Presence.Direct, Presence.Direct, Presence.Direct, "input.focus-download-search")]
+    [InlineData("downloads.toolbar.details", Presence.Direct, Presence.Direct, Presence.Direct, "thread.details")]
+    [InlineData("downloads.toolbar.columns", Presence.Overflow, Presence.Overflow, Presence.Overflow, "table.choose-columns")]
+    [InlineData("downloads.toolbar.copy-urls", Presence.Overflow, Presence.Overflow, Presence.Overflow, "watch.copy-all-links")]
     public void DownloadsToolbarFollowsThePlanMatrix(string id, Presence barebones, Presence simple, Presence advanced, string command)
     {
         WorkViewEntry entry = WorkViewPolicy.Get(id);
@@ -51,7 +51,7 @@ public sealed class WorkViewShellDownloadsTests
         Assert.Equal(command, entry.CommandId);
         // A shortcut command keeps its default or assignment whatever the placement (R2): the row only names the command.
         Assert.True(CommandCatalog.TryGet(command, out _));
-        Assert.Equal(OverflowMode.Always, WorkViewPresenter.ToolBarMode(entry.Barebones));
+        Assert.Equal(barebones == Presence.Direct ? OverflowMode.AsNeeded : OverflowMode.Always, WorkViewPresenter.ToolBarMode(entry.Barebones));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class WorkViewShellDownloadsTests
         });
     }
 
-    // R4/R5: errors, the next step, the check/retry way out and the repair banner are in every view; the inspector is opened on purpose.
+    // R4/R5: errors, the next step, the check/retry way out and the standing rejection warning are in every view; the inspector is opened on purpose.
     [Fact]
     public void ErrorsRepairAndTheInspectorAreNeverReduced()
     {
@@ -105,16 +105,15 @@ public sealed class WorkViewShellDownloadsTests
         Assert.All(Across("downloads.inspector.next-step"), presence => Assert.Equal(Presence.Required, presence));
         foreach (string id in new[] { "downloads.inspector.local-actions", "downloads.inspector.folder", "downloads.inspector.browser", "downloads.inspector.remove" })
             Assert.All(Across(id), presence => Assert.True(WorkViewPolicy.OnSurface(presence) && presence != Presence.Collapsed, id));
-        // Only the source details are folded, as they always were; the capture report is the collapsed section of the intake card.
-        Assert.All(Across("downloads.inspector.source-details"), presence => Assert.Equal(Presence.Collapsed, presence));
+        Assert.All(Across("downloads.inspector.source-details"), presence => Assert.Equal(Presence.Direct, presence));
         Assert.All(Across("downloads.results.panel"), presence => Assert.Equal(Presence.Collapsed, presence));
     }
 
     [Fact]
-    public void SectionsFoldOnlyWhenTheViewChanges()
+    public void TheResultsPanelFoldsOnlyWhenTheViewChanges()
     {
         Avalonia.Controls.Expander details = new() { IsExpanded = true };
-        WorkViewElement.SetId(details, "downloads.inspector.source-details");
+        WorkViewElement.SetId(details, "downloads.results.panel");
         WorkViewPresenter.ApplyExpander(details, WorkView.Simple, viewChanged: false);
         Assert.True(details.IsExpanded);
         WorkViewPresenter.ApplyExpander(details, WorkView.Simple, viewChanged: true);

@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:MeowChan" xmlns:desktop="clr-namespace:MeowChan.Desktop" xmlns:controls="clr-namespace:MeowChan.Desktop.Controls" xmlns:ursa="https://irihi.tech/ursa" xmlns:wv="using:MeowChan.Desktop.WorkViews"
         x:Class="MeowChan.MainWindow" x:DataType="local:MainWindow"
-        Width="1380" Height="850" MinWidth="760" MinHeight="500"
+        Width="1380" Height="850" MinWidth="340" MinHeight="500"
         WindowDecorations="BorderOnly" ExtendClientAreaToDecorationsHint="True" ExtendClientAreaTitleBarHeightHint="{x:Static desktop:WorkspaceMetrics.TitleBarHeight}"
         Title="MeowChan" TextOptions.TextRenderingMode="Antialias">
     <!-- Paint the complete allocated client root explicitly. Template/native decoration
@@ -196,47 +196,40 @@
             <Grid x:Name="WorkspaceHeading" wv:WorkViewElement.Id="downloads.header.heading">
                 <TextBlock Tag="downloads.title" Classes="localized page-title" Text="Downloads" />
             </Grid>
-            <ScrollViewer x:Name="WorkspaceIntakeScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-            <Border x:Name="WorkspaceIntakeCard" Classes="workspace-section" Padding="12">
-                <StackPanel x:Name="WorkspaceIntakeStack" Spacing="{StaticResource Workspace.Space.8}">
-                    <!-- Display-only last session: rows below come from a disposable cache, not from the session. -->
-                    <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
-                        <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                            <TextBlock x:Name="StartupPreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock x:Name="StartupPreviewDetails" Classes="workspace-meta" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                        <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" PlaceholderText="Paste thread or board URLs" AcceptsReturn="True" TextWrapping="NoWrap"
-                                 MinHeight="{StaticResource Workspace.Size.InputProminent}" MaxHeight="72" VerticalContentAlignment="Center" />
-                        <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1" Classes="primary localized" Tag="action.add" Content="Add"
-                                MinWidth="100" MinHeight="{StaticResource Workspace.Size.InputProminent}" VerticalAlignment="Stretch" Click="OnAddUrl" />
-                    </Grid>
-                    <TextBlock x:Name="UrlInputHint" wv:WorkViewElement.Id="downloads.intake.url-hint" Tag="downloads.inputHint" Classes="localized workspace-help" TextWrapping="Wrap" />
-                    <controls:WorkspaceBanner x:Name="AdmissionRepairPanel" wv:WorkViewElement.Id="downloads.results.repair" IsVisible="False" Type="Error">
-                        <!-- DL-04: the banner has a way out of its own (close button and Esc while focus is in it); the next submission clears it as before. -->
-                        <Grid ColumnDefinitions="*,Auto">
-                            <ScrollViewer x:Name="AdmissionRepairScroll" MaxHeight="84" HorizontalScrollBarVisibility="Disabled"><SelectableTextBlock x:Name="AdmissionRepairText" TextWrapping="Wrap" FontSize="{StaticResource Workspace.Text.Meta}" /></ScrollViewer>
-                            <Button x:Name="AdmissionRepairDismiss" AutomationProperties.AutomationId="AdmissionRepairDismiss" Grid.Column="1" Classes="subtle icon-square" Margin="8,0,0,0" VerticalAlignment="Top" Click="OnAdmissionRepairDismiss" />
-                        </Grid>
-                    </controls:WorkspaceBanner>
-                    <Border x:Name="AdmissionResultsPanel" IsVisible="False">
-                        <Expander x:Name="AdmissionResultsExpander" wv:WorkViewElement.Id="downloads.results.panel" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" IsExpanded="False">
-                            <Expander.Header>
-                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                    <TextBlock x:Name="AdmissionResultsTitle" Text="URL results" VerticalAlignment="Center" />
-                                    <controls:HelpButton x:Name="AdmissionResultsHelpButton" Grid.Column="1" HelpKey="help.admissionResults" />
-                                    <Button x:Name="AdmissionResultsDismiss" AutomationProperties.AutomationId="AdmissionResultsDismiss" Grid.Column="2" Classes="subtle icon-square" VerticalAlignment="Center" Click="OnAdmissionResultsDismiss" />
+            <StackPanel Grid.Row="1" Spacing="{StaticResource Workspace.Space.8}">
+                <Border x:Name="StartupPreviewPanel" Classes="workspace-section" Padding="12,8" IsVisible="False">
+                    <StackPanel Spacing="{StaticResource Workspace.Space.2}">
+                        <TextBlock x:Name="StartupPreviewTitle" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="StartupPreviewDetails" Classes="workspace-meta" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Grid x:Name="DownloadsIntake" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                    <TextBox x:Name="UrlInput" AutomationProperties.AutomationId="UrlInput" AcceptsReturn="True" TextWrapping="NoWrap"
+                             Height="{StaticResource Workspace.Size.Input}" VerticalContentAlignment="Center">
+                        <TextBox.InnerRightContent>
+                            <Button x:Name="AdmissionStatusButton" AutomationProperties.AutomationId="AdmissionStatusButton"
+                                    wv:WorkViewElement.Id="downloads.results.repair" Classes="subtle intake-status"
+                                    IsVisible="False" VerticalAlignment="Center" Click="OnAdmissionStatusClick">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                    <ContentControl x:Name="AdmissionStatusIcon" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="AdmissionStatusText" Grid.Column="1" Classes="workspace-meta"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    <ContentControl x:Name="AdmissionStatusChevron" Grid.Column="2" VerticalAlignment="Center" />
                                 </Grid>
-                            </Expander.Header>
-                            <ScrollViewer x:Name="AdmissionResultsScroll" MaxHeight="140" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel x:Name="AdmissionResultRows" Spacing="{StaticResource Workspace.Space.8}" Margin="0,8,0,0" />
-                            </ScrollViewer>
-                        </Expander>
-                    </Border>
-                </StackPanel>
-            </Border>
-            </ScrollViewer>
+                            </Button>
+                        </TextBox.InnerRightContent>
+                    </TextBox>
+                    <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
+                            Classes="primary" Height="{StaticResource Workspace.Size.Input}" Click="OnAddUrl" />
+                    <CheckBox x:Name="SubmitUrlsOnPasteCheckBox" AutomationProperties.AutomationId="SubmitUrlsOnPasteCheckBox"
+                              Grid.Column="2" Height="{StaticResource Workspace.Size.Input}" Click="OnIntakeSettingClick">
+                        <TextBlock x:Name="SubmitUrlsOnPasteCheckBoxLabel" Classes="workspace-meta" TextTrimming="CharacterEllipsis" MaxWidth="280" />
+                    </CheckBox>
+                    <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
+                            Grid.Column="3" Classes="subtle icon-square" />
+                    <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
+                </Grid>
+            </StackPanel>
             <Grid x:Name="WorkspaceContentGrid" Grid.Row="2" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">
                     <Grid RowDefinitions="Auto,Auto,*">
@@ -259,7 +252,7 @@
                                     <TabItem x:Name="ThreadsTab" Header="Threads" />
                                     <TabItem x:Name="BoardsTab" Header="Boards" />
                                 </TabControl>
-                                <!-- Design language (UX-LEDGER-01): Search/Copy URLs are the primary actions on the left; Columns and Details are layout actions and dock to the right edge. -->
+                                <!-- Search starts the bar; the inspector toggle and overflow sit at its end. -->
                                 <desktop:ActionToolBar x:Name="WorkspaceListActions" AutomationProperties.AutomationId="WorkspaceListActions" Grid.Column="1"
                                             HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                     <desktop:ActionToolBar.Styles>
@@ -270,10 +263,10 @@
                                             <Setter Property="Spacing" Value="{StaticResource Workspace.Space.8}" />
                                         </Style>
                                     </desktop:ActionToolBar.Styles>
-                                    <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" Focusable="False" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="localized toolbar-toggle surface-toggle" Tag="downloads.search" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
+                                    <controls:DisclosureButton x:Name="DownloadSearchButton" AutomationProperties.AutomationId="DownloadSearchButton" wv:WorkViewElement.Id="downloads.toolbar.search" Classes="toolbar-toggle surface-toggle icon-square" Click="OnDownloadSearchClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
                                     <Button x:Name="CopyAllUrlsButton" desktop:ActionToolBar.Group="1" wv:WorkViewElement.Id="downloads.toolbar.copy-urls" Tag="action.copyAllUrls" Classes="localized" Content="Copy URLs" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{StaticResource Workspace.Text.Meta}" />
                                     <ToggleButton x:Name="DownloadsColumnsButton" AutomationProperties.AutomationId="DownloadsColumnsButton" Focusable="False" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.columns" Content="Columns" ursa:ToolBar.OverflowMode="AsNeeded" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                    <controls:DisclosureButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Focusable="False" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.details" Content="Details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
+                                    <ToggleButton x:Name="DetailsToggleButton" AutomationProperties.AutomationId="DetailsToggleButton" Classes="toolbar-toggle surface-toggle" desktop:ActionToolBar.Group="2" desktop:ActionToolBar.End="True" wv:WorkViewElement.Id="downloads.toolbar.details" Click="OnDetailsToggleClick" ursa:ToolBar.OverflowMode="Never" FontSize="{StaticResource Workspace.Text.Meta}" />
                                 </desktop:ActionToolBar>
                             </Grid>
                         </Border>
@@ -446,89 +439,195 @@
                 <GridSplitter x:Name="WorkspaceInspectorSplitter" Grid.Column="1" Width="6" HorizontalAlignment="Stretch"
                               ResizeDirection="Columns" Background="Transparent" />
                 <Border x:Name="WorkspaceInspector" Grid.Column="2" Classes="workspace-section-flush" MinWidth="260">
-                    <Grid RowDefinitions="Auto,*">
-                        <controls:HeaderBar Margin="16,8,8,8">
+                    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
+                        <controls:HeaderBar Margin="12,8,8,4">
                             <TextBlock Tag="detail.title" Classes="localized section-title" Text="Details" VerticalAlignment="Center" />
-                            <Button x:Name="InspectorCloseButton" Focusable="False" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
+                            <Button x:Name="InspectorCloseButton" Classes="subtle icon-square" controls:HeaderBar.IsEnd="True" Click="OnDetailsToggleClick" />
                         </controls:HeaderBar>
-                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Margin="16,2,16,16" Spacing="{StaticResource Workspace.Space.12}">
-                                <TextBlock x:Name="InspectorEmptyState" Tag="detail.empty" Classes="localized muted" TextWrapping="Wrap" />
-                                <StackPanel x:Name="InspectorSelection" Classes="workspace-section-body" IsVisible="False">
+                        <TextBlock x:Name="InspectorEmptyState" Grid.Row="1" Grid.RowSpan="3" Margin="12"
+                                   Tag="detail.empty" Classes="localized muted" TextWrapping="Wrap"
+                                   TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <ScrollViewer x:Name="InspectorSummaryScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto" Focusable="False" IsVisible="False">
+                            <StackPanel x:Name="InspectorSelection" Margin="12,4,12,8" Spacing="{StaticResource Workspace.Space.8}">
+                                <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                    <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="Wrap"
+                                                         MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    <controls:ShrinkRowPanel FillFirst="True" Spacing="{StaticResource Workspace.Space.4}">
+                                        <TextBlock x:Name="InspectorSource" Classes="workspace-meta" TextWrapping="NoWrap"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <Border x:Name="InspectorStatusChip" Classes="workspace-status-chip">
+                                            <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                        </Border>
+                                    </controls:ShrinkRowPanel>
+                                </StackPanel>
+                                <StackPanel x:Name="InspectorMediaSection" Spacing="{StaticResource Workspace.Space.4}">
+                                    <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap"
+                                                         MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" />
+                                </StackPanel>
+                                <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
+                                <Border x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error"
+                                        Classes="workspace-status-warning" Padding="8" CornerRadius="{StaticResource Workspace.Radius.Control}"
+                                        AutomationProperties.LiveSetting="Polite" IsVisible="False">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                        <TextBlock x:Name="InspectorKind" Classes="muted" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                        <SelectableTextBlock x:Name="InspectorTitle" Classes="card-title" TextWrapping="Wrap" />
-                                        <SelectableTextBlock x:Name="InspectorSource" Classes="muted" TextWrapping="Wrap" />
+                                        <SelectableTextBlock x:Name="InspectorError" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                        <TextBlock x:Name="InspectorNextStep" wv:WorkViewElement.Id="downloads.inspector.next-step"
+                                                   Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
+                                        <Button x:Name="InspectorMediaRetryButton" wv:WorkViewElement.Id="downloads.inspector.retry-media"
+                                                Classes="primary" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnRetryMissingMediaClick" />
                                     </StackPanel>
-                                    <StackPanel Classes="workspace-field">
-                                        <TextBlock Tag="detail.status" Classes="localized workspace-meta" />
-                                        <SelectableTextBlock x:Name="InspectorStatus" TextWrapping="Wrap" />
+                                </Border>
+                                <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                    <StackPanel x:Name="InspectorLocalActions" wv:WorkViewElement.Id="downloads.inspector.local-actions"
+                                                Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
+                                        <Button x:Name="InspectorReadPosts" Classes="ghost inspector-labeled" Click="OnInspectorReadPosts" />
+                                        <Button x:Name="InspectorGallery" Classes="ghost inspector-labeled" Click="OnInspectorGallery" />
                                     </StackPanel>
-                                    <StackPanel x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error" Spacing="{StaticResource Workspace.Space.8}">
-                                        <TextBlock Tag="detail.error" Classes="localized muted" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                        <SelectableTextBlock x:Name="InspectorError" Classes="workspace-error" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-warning" TextWrapping="Wrap" IsVisible="False" />
-                                    <TextBlock x:Name="InspectorNextStep" wv:WorkViewElement.Id="downloads.inspector.next-step" Classes="muted" TextWrapping="Wrap" IsVisible="False" />
-                                    <WrapPanel Classes="workspace-toolbar" Orientation="Horizontal">
-                                        <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check" Tag="check.action" Classes="localized subtle" Content="Check now / retry missing" Click="OnCheckSelectionClick" />
-                                        <Button x:Name="InspectorMediaRetryButton" wv:WorkViewElement.Id="downloads.inspector.retry-media" Tag="work.retry" Classes="localized subtle" Content="Retry missing media" Click="OnRetryMissingMediaClick" />
-                                    </WrapPanel>
-                                    <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                        <WrapPanel x:Name="InspectorLocalActions" wv:WorkViewElement.Id="downloads.inspector.local-actions" Classes="workspace-toolbar" Orientation="Horizontal" IsVisible="False">
-                                            <Button x:Name="InspectorReadPosts" Classes="ghost" Click="OnInspectorReadPosts" />
-                                            <Button x:Name="InspectorGallery" Classes="ghost" Click="OnInspectorGallery" />
-                                            <Button x:Name="InspectorHtmlExport" Classes="ghost" Click="OnInspectorHtmlExport" />
-                                        </WrapPanel>
-                                        <WrapPanel Classes="workspace-toolbar" Orientation="Horizontal">
-                                            <Button x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder" Tag="action.openFolder" Classes="localized ghost" Content="Open folder" Click="OnInspectorOpenFolderClick" />
-                                            <Button x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser" Tag="action.openBrowser" Classes="localized ghost" Content="Open in browser" Click="OnInspectorOpenBrowserClick" />
-                                        </WrapPanel>
-                                    </StackPanel>
-                                    <StackPanel x:Name="InspectorMediaSection" Classes="workspace-section-header">
-                                        <TextBlock Tag="detail.progress" Classes="localized muted" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                        <SelectableTextBlock x:Name="InspectorProgress" FontWeight="Medium" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="InspectorKnownMedia" Classes="muted" TextWrapping="Wrap" />
-                                        <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="4" MinHeight="0" MaxHeight="4" />
-                                        <TextBlock x:Name="InspectorQueue" Classes="muted" />
-                                    </StackPanel>
-                                    <Expander x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details">
-                                        <Expander.Header><TextBlock Tag="detail.source" Classes="localized" /></Expander.Header>
-                                        <StackPanel Spacing="{StaticResource Workspace.Space.12}">
-                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                                    <TextBlock Tag="detail.url" Classes="localized workspace-meta" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                                    <Button x:Name="InspectorCopyUrlButton" Grid.Column="1" Tag="action.copyUrl" Classes="localized subtle"
-                                                            Click="OnInspectorCopyUrlClick" />
-                                                </Grid>
-                                                <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
-                                                           IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                                <SelectableTextBlock x:Name="InspectorUrl" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                                     MaxLines="2" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                            </StackPanel>
-                                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
-                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
-                                                    <TextBlock Tag="detail.directory" Classes="localized workspace-meta" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                                    <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="1" Tag="detail.copyDirectory" Classes="localized subtle"
-                                                            Click="OnInspectorCopyDirectoryClick" />
-                                                </Grid>
-                                                <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
-                                                           IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                                                <SelectableTextBlock x:Name="InspectorDirectory" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                                                     MaxLines="2" FontSize="{StaticResource Workspace.Text.Meta}" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Expander>
-
-                                    <Border BorderBrush="{DynamicResource Workspace.Border}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
-                                        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-                                            <Button x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove" Tag="command.watch.remove" Classes="localized subtle danger" Content="Stop watching" Click="OnInspectorRemoveClick" />
-                                            <TextBlock x:Name="InspectorRemoveHint" Classes="workspace-meta" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Border>
+                                    <Button x:Name="InspectorCheckButton" wv:WorkViewElement.Id="downloads.inspector.check"
+                                            Classes="subtle icon-square" Click="OnCheckSelectionClick" />
+                                    <Button x:Name="InspectorOpenFolderButton" wv:WorkViewElement.Id="downloads.inspector.folder"
+                                            Classes="ghost icon-square" Click="OnInspectorOpenFolderClick" />
+                                    <Button x:Name="InspectorOpenBrowserButton" wv:WorkViewElement.Id="downloads.inspector.browser"
+                                            Classes="ghost icon-square" Click="OnInspectorOpenBrowserClick" />
+                                    <Button x:Name="InspectorMoreActions" Classes="ghost icon-square">
+                                        <Button.Flyout>
+                                            <MenuFlyout Opening="OnInspectorMoreActionsOpening">
+                                                <MenuItem x:Name="InspectorHtmlExport" Click="OnInspectorHtmlExport" />
+                                                <MenuItem x:Name="InspectorCopyUrlMenu" Click="OnInspectorCopyUrlClick" />
+                                                <MenuItem x:Name="InspectorCopyDirectoryMenu" Click="OnInspectorCopyDirectoryClick" />
+                                                <MenuItem x:Name="InspectorPriorityMenu" />
+                                                <MenuItem x:Name="InspectorRetryMenu" Click="OnRetryMissingMediaClick" />
+                                            </MenuFlyout>
+                                        </Button.Flyout>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel x:Name="InspectorSourceDetails" wv:WorkViewElement.Id="downloads.inspector.source-details">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                        <ContentControl x:Name="InspectorUrlIcon" VerticalAlignment="Center" />
+                                        <SelectableTextBlock x:Name="InspectorUrl" Grid.Column="1" Classes="workspace-meta"
+                                                             TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <Button x:Name="InspectorCopyUrlButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
+                                    </Grid>
+                                    <TextBlock x:Name="InspectorCopyUrlStatus" Classes="localized workspace-meta"
+                                               IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                        <ContentControl x:Name="InspectorDirectoryIcon" VerticalAlignment="Center" />
+                                        <SelectableTextBlock x:Name="InspectorDirectory" Grid.Column="1" Classes="workspace-meta"
+                                                             TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <Button x:Name="InspectorCopyDirectoryButton" Grid.Column="2" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
+                                    </Grid>
+                                    <TextBlock x:Name="InspectorCopyDirectoryStatus" Classes="localized workspace-meta"
+                                               IsVisible="False" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
+                        <Border x:Name="InspectorPreviewHeader" Grid.Row="2" Margin="12,0" BorderBrush="{DynamicResource Workspace.Border}"
+                                BorderThickness="0,1,0,0" Padding="0,4" IsVisible="False">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                <TabControl x:Name="InspectorPreviewTabs" Classes="inspector-preview-tabs" Padding="0"
+                                            SelectionChanged="OnInspectorPreviewTabChanged" SelectedIndex="0">
+                                    <TabControl.ItemsPanel>
+                                        <ItemsPanelTemplate><UniformGrid Rows="1" Columns="2" /></ItemsPanelTemplate>
+                                    </TabControl.ItemsPanel>
+                                    <TabItem x:Name="InspectorPostTab">
+                                        <TabItem.Header><TextBlock x:Name="InspectorPostTabLabel" TextTrimming="CharacterEllipsis" /></TabItem.Header>
+                                    </TabItem>
+                                    <TabItem x:Name="InspectorMediaTab">
+                                        <TabItem.Header><TextBlock x:Name="InspectorMediaTabLabel" TextTrimming="CharacterEllipsis" /></TabItem.Header>
+                                    </TabItem>
+                                </TabControl>
+                                <Button x:Name="InspectorMediaSettings" Grid.Column="1" Classes="ghost icon-square">
+                                    <Button.Flyout>
+                                        <Flyout Opening="OnInspectorMediaSettingsOpening">
+                                            <StackPanel Spacing="{StaticResource Workspace.Space.8}" MinWidth="190">
+                                                <TextBlock x:Name="InspectorPostCountLabel" Classes="localized workspace-meta" Tag="detail.postLimit" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorPostCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorPostCountLabel}" />
+                                                <TextBlock x:Name="InspectorTileCountLabel" Classes="localized workspace-meta" Tag="detail.tileCount" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorTileCount" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileCountLabel}" />
+                                                <TextBlock x:Name="InspectorTileSizeLabel" Classes="localized workspace-meta" Tag="detail.tileSize" />
+                                                <desktop:SettingsNumberInput x:Name="InspectorTileSize" AutomationProperties.LabeledBy="{Binding ElementName=InspectorTileSizeLabel}" />
+                                                <Button x:Name="InspectorMediaApply" Classes="localized primary" Tag="settings.save" Click="OnInspectorMediaSettingsSave" />
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <ToggleButton x:Name="InspectorPreviewToggle" Grid.Column="2" Classes="inspector-preview-toggle"
+                                              Click="OnInspectorPreviewToggleClick" />
+                            </Grid>
+                        </Border>
+                        <Grid x:Name="InspectorPostBody" Grid.Row="3" RowDefinitions="Auto,Auto,*"
+                              RowSpacing="{StaticResource Workspace.Space.4}" Margin="12,0,12,8" IsVisible="False">
+                            <TextBlock x:Name="InspectorPostNotice" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <Border x:Name="InspectorOpeningPost" Grid.Row="1" Classes="inspector-preview-tile"
+                                    Padding="8" IsVisible="False">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.8}">
+                                    <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                        <TextBlock x:Name="InspectorPostSubject" Classes="card-title" MaxLines="2"
+                                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="InspectorPostMetadata" Classes="workspace-meta" TextTrimming="CharacterEllipsis" />
+                                        <ScrollViewer x:Name="InspectorPostScroll" Focusable="False"
+                                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+                                            <desktop:ReaderBodyTextBlock x:Name="InspectorPostText" TextWrapping="Wrap" />
+                                        </ScrollViewer>
+                                        <Button x:Name="InspectorPostMore" Classes="ghost" HorizontalAlignment="Left"
+                                                IsVisible="{Binding #InspectorPostText.IsFoldable}" Content="{Binding #InspectorPostText.FoldLabel}"
+                                                Click="OnInspectorPostMoreClick" />
+                                    </StackPanel>
+                                    <controls:InspectorMediaGrid x:Name="InspectorOpeningMedia" Grid.Column="1" Classes="inspector-media-grid"
+                                                                 VerticalAlignment="Top" AutoScrollToSelectedItem="False"
+                                                                 KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                                 ScrollViewer.VerticalScrollBarVisibility="Disabled" IsVisible="False" />
+                                </Grid>
+                            </Border>
+                            <Grid x:Name="InspectorRecentPosts" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
+                                <TextBlock x:Name="InspectorRecentHeading" Classes="section-title" Margin="0,4" AutomationProperties.LiveSetting="Polite" />
+                                <ListBox x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts"
+                                         KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                    <ListBox.Styles>
+                                        <Style Selector="ListBoxItem" x:DataType="desktop:InspectorRecentPost">
+                                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                                            <Setter Property="ToolTip.Tip" Value="{Binding PostedFull}" />
+                                        </Style>
+                                    </ListBox.Styles>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="desktop:InspectorRecentPost">
+                                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                                <TextBlock Classes="workspace-meta" Text="{Binding Metadata}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Classes="workspace-meta" Text="{Binding MediaCount}" />
+                                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Excerpt}" TextWrapping="Wrap"
+                                                           MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+                        </Grid>
+                        <Grid x:Name="InspectorMediaBody" Grid.Row="3" RowDefinitions="Auto,*" Margin="12,0,4,8" IsVisible="False">
+                            <Grid ColumnDefinitions="*,Auto" Margin="0,0,8,0" ColumnSpacing="{StaticResource Workspace.Space.4}">
+                                <TextBlock x:Name="InspectorMediaNotice" Classes="workspace-meta" Margin="0,4"
+                                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" />
+                                <Button x:Name="InspectorMediaShowAll" Grid.Column="1" Classes="ghost" Click="OnInspectorShowAllMedia" />
+                            </Grid>
+                            <controls:InspectorMediaGrid x:Name="InspectorMediaGrid" Grid.Row="1" Classes="inspector-media-grid" AutoScrollToSelectedItem="False"
+                                     KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto" IsVisible="False" />
+                            <ItemsControl x:Name="InspectorMediaSkeleton" Grid.Row="1" IsVisible="False" IsHitTestVisible="False"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                        </Grid>
+                        <Border x:Name="InspectorFooter" Grid.Row="4" Padding="12,8" BorderBrush="{DynamicResource Workspace.Border}"
+                                BorderThickness="0,1,0,0" IsVisible="False">
+                            <StackPanel Spacing="{StaticResource Workspace.Space.4}">
+                                <Button x:Name="InspectorRemoveButton" wv:WorkViewElement.Id="downloads.inspector.remove"
+                                        Classes="subtle danger" HorizontalAlignment="Stretch" Click="OnInspectorRemoveClick" />
+                                <TextBlock x:Name="InspectorRemoveHint" Classes="workspace-meta" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Border>
                     </Grid>
                 </Border>
             </Grid>

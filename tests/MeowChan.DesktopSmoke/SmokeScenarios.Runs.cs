@@ -341,6 +341,17 @@ internal static partial class SmokeScenarios
         ["action-dynamic"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ActionToolBarDynamicChecks.RunAsync(mainWindow)),
         ["action-overflow"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ActionToolBarPresentationChecks.RunAsync(mainWindow)),
         ["download-search"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DownloadSearchChecks.RunAsync(mainWindow)),
+        ["downloads-inspector"] = new(SmokeStage.AfterCommandRefresh, DownloadsInspectorChecks.RunAsync)
+        {
+            App = AppBuilder.Configure<ShowcaseSmokeApp>,
+            Seed = ShowcaseData.SeedAsync
+        },
+        ["downloads-intake"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
+        {
+            await DownloadsFeedbackChecks.RunAsync(mainWindow);
+            await ClipboardChecks.RunAsync(mainWindow);
+            await UrlDropChecks.RunAsync(mainWindow);
+        }),
         ["settings-footer"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsPageChecks.RunFooterOverlapDiagnosticAsync(mainWindow)),
         ["ui-refinement"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {

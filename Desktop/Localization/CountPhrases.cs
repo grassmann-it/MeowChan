@@ -1,8 +1,19 @@
+using System.Collections.Generic;
+
 namespace MeowChan.Desktop.Localization;
 
 /// <summary>Independent counters are closed phrases, never one shared plural category.</summary>
 internal static class CountPhrases
 {
+    internal static string AdmissionSummary(int added, int duplicate, int rejected)
+    {
+        List<string> phrases = new(3);
+        if (rejected > 0) phrases.Add(Texts.Count("admission.status.rejected", rejected));
+        if (added > 0) phrases.Add(Texts.Count("admission.status.added", added));
+        if (duplicate > 0) phrases.Add(Texts.Count("admission.status.duplicate", duplicate));
+        return string.Join(" · ", phrases);
+    }
+
     internal static string MediaSummary(long media, long threads, long missing = 0)
     {
         string mediaPhrase = Texts.Count("media.count.media", media);

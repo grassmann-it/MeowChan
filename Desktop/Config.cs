@@ -26,6 +26,10 @@ namespace MeowChan
         public bool DiagnosticsProblemsCollapsed { get; set; }
         public bool DiagnosticsActivityCollapsed { get; set; }
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool InspectorShowsMedia { get; set; }
+
         // Legacy profiles store the same numeric width for automatic sizing and a drag to the default.
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
@@ -59,6 +63,7 @@ namespace MeowChan
             ArchiveSplitWidthIsExplicit = ArchiveSplitWidthIsExplicit,
             DiagnosticsProblemsCollapsed = DiagnosticsProblemsCollapsed,
             DiagnosticsActivityCollapsed = DiagnosticsActivityCollapsed,
+            InspectorShowsMedia = InspectorShowsMedia,
             ColumnWidths = ColumnWidths == null ? new(StringComparer.Ordinal) : new(ColumnWidths, StringComparer.Ordinal),
             ColumnVisibility = ColumnVisibility == null ? new(StringComparer.Ordinal) : new(ColumnVisibility, StringComparer.Ordinal),
             ColumnOrder = ColumnOrder == null ? new(StringComparer.Ordinal) : new(ColumnOrder, StringComparer.Ordinal)
@@ -204,6 +209,7 @@ namespace MeowChan
         public bool RememberReadingPosition { get; set; }
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool MonitorClipboardUrls { get; set; }
+        public bool SubmitUrlsOnPaste { get; set; }
         public bool DownloadsPaused { get; set; }
         public bool MinimizeToTray { get; set; }
         public bool CloseToTray { get; set; }
@@ -2232,6 +2238,10 @@ namespace MeowChan
                     ? FooterDisplayPreferences.FromConfig(this) : SettingsBaselineFooterDisplays,
                 RememberReadingPosition = RememberReadingPosition,
                 MonitorClipboardUrls = MonitorClipboardUrls,
+                SubmitUrlsOnPaste = SubmitUrlsOnPaste,
+                InspectorTileCount = InspectorTileCount,
+                InspectorTileSize = InspectorTileSize,
+                InspectorPostLimit = InspectorPostLimit,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
@@ -2557,6 +2567,10 @@ namespace MeowChan
             ShowFooterStatus = source.ShowFooterStatus;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
+            InspectorTileCount = source.InspectorTileCount;
+            InspectorTileSize = source.InspectorTileSize;
+            InspectorPostLimit = source.InspectorPostLimit;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
@@ -2832,6 +2846,9 @@ namespace MeowChan
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
+            InspectorTileCount = source.InspectorTileCount;
+            InspectorTileSize = source.InspectorTileSize;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;

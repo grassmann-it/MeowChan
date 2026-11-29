@@ -17,7 +17,6 @@
   "command.navigation.downloads": {"text": "Downloads", "reason": "Established download term in Brazilian Portuguese."},
   "command.navigation.sources": {"text": "Plugins", "reason": "Established extension term in Brazilian Portuguese."},
   "command.navigation.status": {"text": "Status", "reason": "Same-spelling Brazilian Portuguese term “Status” in this context."},
-  "detail.board": {"text": "Board", "reason": "Imageboard term retained in this locale."},
   "detail.status": {"text": "Status", "reason": "Same-spelling Brazilian Portuguese term “Status” in this context."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},
   "downloads.boards": {"text": "Boards", "reason": "Imageboard term retained in this locale."},

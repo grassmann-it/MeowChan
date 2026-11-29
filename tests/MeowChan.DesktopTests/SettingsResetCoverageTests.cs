@@ -70,6 +70,20 @@ public sealed class SettingsResetCoverageTests : IDisposable
         }
     });
 
+    [Fact]
+    public void BehaviorResetReturnsSubmitOnPasteToOff()
+    {
+        WithEditors(new Config { SubmitUrlsOnPaste = true }, (editor, _) =>
+        {
+            editor.IsAvailable = true;
+            var toggle = editor.FindControl<ToggleSwitch>("SubmitUrlsOnPasteInput")!;
+            Assert.True(toggle.IsChecked);
+            editor.ResetDraft(SettingsEditor.SettingsResetScope.Behavior);
+            Assert.False(editor.SubmitUrlsOnPaste);
+            Assert.False(toggle.IsChecked);
+        });
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

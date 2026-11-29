@@ -733,6 +733,8 @@ public partial class MainWindow
     {
         if (_galleryCoversWorkspace == covers) return;
         _galleryCoversWorkspace = covers;
+        if (covers) PauseInspectorPreviews();
+        else if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
         SidebarGifPlayback.SetSuspended(this, covers);
         if (covers)
         {

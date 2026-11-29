@@ -48,6 +48,34 @@ internal static class DownloadsFeedbackChecks
         Console.WriteLine("SMOKE downloads feedback: undo toast with action, tray pause entry, show-in-list link, one-time Archive hint, empty toolbar and the problems-only filter with put-back passed.");
     }
 
+    internal static Button Status(MainWindow window) => window.FindControl<Button>("AdmissionStatusButton")!;
+
+    internal static async Task<ScrollViewer> OpenReportAsync(MainWindow window)
+    {
+        if (!window.AdmissionFlyoutForTests.IsOpen)
+        {
+            if (Status(window).IsEffectivelyVisible)
+                Press(window.FindControl<TextBox>("UrlInput")!, Key.F6);
+            else
+            {
+                Button anchor = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
+                var menu = (MenuFlyout)anchor.Flyout!;
+                menu.ShowAt(anchor);
+                SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().Last());
+                menu.Hide();
+            }
+        }
+        var scroll = (ScrollViewer)window.AdmissionFlyoutForTests.Content!;
+        await Program.WaitUntilAsync(() => window.AdmissionFlyoutForTests.IsOpen && scroll.IsEffectivelyVisible && scroll.Bounds.Height > 0);
+        return scroll;
+    }
+
+    internal static TextBox Report(ScrollViewer scroll) => scroll.GetVisualDescendants().OfType<TextBox>()
+        .Single(box => AutomationProperties.GetAutomationId(box) == "admission.results");
+
+    internal static void Press(Control source, Key key) =>
+        source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+
     private static NotificationCard[] Cards(MainWindow window) => window.GetVisualDescendants().OfType<NotificationCard>().ToArray();
 
     private static async Task CheckActionToastAsync(MainWindow window, string language)
@@ -128,13 +156,13 @@ internal static class DownloadsFeedbackChecks
         results.Add(Activator.CreateInstance(feedbackType, entry.Snapshot.Url, MeowChan.AdmissionStatus.AlreadyPresent, null, false, (long?)entry.WatchId));
         try
         {
-            window.FindControl<Expander>("AdmissionResultsExpander")!.IsExpanded = false;
             refresh.Invoke(window, null);
-            // DL-02: the link sits below the result line, outside the (collapsed) report.
+            Require(Status(window).IsEffectivelyVisible && !window.AdmissionFlyoutForTests.IsOpen,
+                "The duplicate status did not stay inline.");
+            await OpenReportAsync(window);
             StackPanel strip = window.AdmissionLinkStripForTests ?? throw new InvalidOperationException("The show-in-list strip was not built.");
             Button link = strip.Children.OfType<Button>().Single(button => button.Name == "AdmissionShowInListButton");
-            Require(strip.IsVisible && !link.GetVisualAncestors().Contains(window.FindControl<Expander>("AdmissionResultsExpander")!),
-                "The show-in-list link is hidden inside the collapsed report.");
+            Require(link.IsEffectivelyVisible, "The show-in-list link is missing from the report.");
             Require(AutomationProperties.GetName(link) == Texts.T("admission.showInList") + ": " + entry.Snapshot.Url,
                 "The show-in-list link has no accessible name with its address.");
             SmokeActionClick.Execute(link);
@@ -151,51 +179,47 @@ internal static class DownloadsFeedbackChecks
         }
     }
 
-    /// <summary>
-    /// DL-04: the rejection banner and the results can be dismissed with their close button and with Esc while focus is inside;
-    /// a language refresh does not bring a dismissed banner back. Fake admission results only.
-    /// </summary>
     private static async Task CheckAdmissionDismissAsync(MainWindow window)
     {
         Type feedbackType = typeof(MainWindow).GetNestedType("AdmissionFeedback", BindingFlags.NonPublic)!;
         System.Collections.IList results = (System.Collections.IList)typeof(MainWindow).GetField("_admissionResults", Instance)!.GetValue(window)!;
         MethodInfo refresh = typeof(MainWindow).GetMethod("RefreshAdmissionResults", Instance)!;
-        Control banner = window.FindControl<Control>("AdmissionRepairPanel")!;
-        Border panel = window.FindControl<Border>("AdmissionResultsPanel")!;
-        Button repairClose = window.FindControl<Button>("AdmissionRepairDismiss")!;
-        Button resultsClose = window.FindControl<Button>("AdmissionResultsDismiss")!;
-        void Fill()
-        {
-            results.Clear();
-            results.Add(Activator.CreateInstance(feedbackType, "https://boards.4chan.org/g/thread/1", MeowChan.AdmissionStatus.Added, null, false, (long?)null));
-            results.Add(Activator.CreateInstance(feedbackType, "not a url", MeowChan.AdmissionStatus.Invalid, null, false, (long?)null));
-            refresh.Invoke(window, null);
-        }
-        void Escape(Control source) => source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Button status = Status(window);
+        TextBox input = window.FindControl<TextBox>("UrlInput")!;
+        string? draft = input.Text;
+        string language = Texts.Language;
         try
         {
-            Fill();
-            Require(banner.IsVisible && panel.IsVisible, "The rejection banner or the results did not show.");
-            Require(AutomationProperties.GetName(repairClose) == Texts.T("feedback.dismiss") && AutomationProperties.GetName(resultsClose) == Texts.T("feedback.dismiss")
-                && ToolTip.GetTip(repairClose) is string && ToolTip.GetTip(resultsClose) is string, "The dismiss buttons have no name or tooltip.");
-            SmokeActionClick.Execute(repairClose);
-            Require(!banner.IsVisible && panel.IsVisible, "Dismissing the banner did not hide it alone.");
+            input.Text = "not a url";
+            results.Clear();
+            results.Add(Activator.CreateInstance(feedbackType, "https://boards.4chan.org/g/thread/1", MeowChan.AdmissionStatus.Added, null, false, (long?)null));
+            results.Add(Activator.CreateInstance(feedbackType, input.Text, MeowChan.AdmissionStatus.Invalid, null, false, (long?)null));
             refresh.Invoke(window, null);
-            Require(!banner.IsVisible, "A refresh brought the dismissed banner back.");
-            SmokeActionClick.Execute(resultsClose);
-            Require(!panel.IsVisible && results.Count == 0 && !banner.IsVisible, "Dismissing the results left them on screen.");
-            // Esc while focus is inside either surface.
-            Fill();
-            Escape(banner);
-            Require(!banner.IsVisible && panel.IsVisible, "Esc in the banner did not dismiss it.");
-            Escape(window.FindControl<TextBox>("AdmissionReport") ?? window.FindControl<StackPanel>("AdmissionResultRows")!.Children.OfType<TextBox>().Single());
-            Require(!panel.IsVisible && results.Count == 0, "Esc in the results did not dismiss them.");
-            await Task.CompletedTask;
+            Require(status.IsEffectivelyVisible && AutomationProperties.GetLiveSetting(status) == AutomationLiveSetting.Assertive
+                && !window.AdmissionFlyoutForTests.IsOpen, "The inline rejection does not announce itself or opens the report by itself.");
+            Texts.SetLanguage(language == "en" ? "de" : "en");
+            await Task.Delay(3500);
+            Require(status.IsEffectivelyVisible, "The standing rejection disappeared after the language refresh.");
+            ScrollViewer scroll = await OpenReportAsync(window);
+            TextBox report = Report(scroll);
+            Require(report.Text?.Contains("not a url", StringComparison.Ordinal) == true, "The rejected URL could not be retrieved.");
+            Press(report, Key.Escape);
+            Require(status.IsEffectivelyVisible && !window.AdmissionFlyoutForTests.IsOpen && status.IsKeyboardFocusWithin,
+                "Escape did not close only the flyout and return focus to the standing warning.");
+            Press(status, Key.Escape);
+            Require(!status.IsEffectivelyVisible && input.Text == "not a url", "Escape did not dismiss the inline status alone.");
+            Press(input, Key.Escape);
+            Require(string.IsNullOrEmpty(input.Text), "The last Escape did not clear the draft.");
+            Require(Report(await OpenReportAsync(window)).Text?.Contains("not a url", StringComparison.Ordinal) == true,
+                "The rejected URL disappeared from the last-results menu after dismissing its status.");
         }
         finally
         {
+            window.AdmissionFlyoutForTests.Hide();
+            input.Text = draft;
             results.Clear();
             refresh.Invoke(window, null);
+            Texts.SetLanguage(language);
         }
     }
 
@@ -244,7 +268,6 @@ internal static class DownloadsFeedbackChecks
         string language = Texts.Language;
         void Add(string url, MeowChan.AdmissionStatus status) =>
             results.Add(Activator.CreateInstance(feedbackType, url, status, null, false, (long?)null));
-        TextBox Report() => window.FindControl<StackPanel>("AdmissionResultRows")!.Children.OfType<TextBox>().Single(box => box.Name == "AdmissionReport");
         try
         {
             foreach (string current in new[] { "en", "de" })
@@ -256,15 +279,16 @@ internal static class DownloadsFeedbackChecks
                 Add("not a url", MeowChan.AdmissionStatus.Invalid);
                 Add("https://example.invalid/x", MeowChan.AdmissionStatus.Unsupported);
                 refresh.Invoke(window, null);
+                TextBox report = Report(await OpenReportAsync(window));
                 CheckBox problemsOnly = tools.Children.OfType<CheckBox>().Single();
                 Button putBack = tools.Children.OfType<Button>().Single(button => button is not Avalonia.Controls.Primitives.ToggleButton);
                 Require(tools.IsVisible && problemsOnly.IsVisible, "The problem tools are hidden although URLs were rejected.");
-                Require(Equals(problemsOnly.Content, Texts.T("admission.problemsOnly", 2)) && Equals(putBack.Content, Texts.T("admission.putBack")),
+                Require(Equals(problemsOnly.Content, Texts.T("admission.problemsOnly", 2)) && Equals(AutomationProperties.GetName(putBack), Texts.T("admission.putBack")),
                     "The problem tools do not show their " + current + " labels.");
-                Require(window.FindControl<TextBlock>("AdmissionResultsTitle")!.Text == Texts.T("admission.summary", 6, 0, 2), "The result counters changed.");
-                Require(Report().Text!.Split('\n').Length == 8, "The unfiltered report does not list all eight results.");
+                Require(AutomationProperties.GetName(Status(window)) == Texts.T("admission.details.open", CountPhrases.AdmissionSummary(6, 0, 2)), "The result counters changed.");
+                Require(report.Text!.Split('\n').Length == 8, "The unfiltered report does not list all eight results.");
                 problemsOnly.IsChecked = true;
-                Require(Report().Text!.Split('\n').Length == 2 && window.FindControl<Expander>("AdmissionResultsExpander")!.IsExpanded,
+                Require(report.Text!.Split('\n').Length == 2 && window.AdmissionFlyoutForTests.IsOpen,
                     "The filter does not reduce the visible report to the two rejected URLs.");
                 SmokeActionClick.Execute(putBack);
                 Require(field.Text == "not a url" + Environment.NewLine + "https://example.invalid/x", "The rejected URLs were not put back into the Add field.");
@@ -272,15 +296,17 @@ internal static class DownloadsFeedbackChecks
                 results.Clear();
                 for (int index = 1; index <= 3; index++) Add("https://boards.4chan.org/g/thread/" + index, MeowChan.AdmissionStatus.Added);
                 refresh.Invoke(window, null);
+                await OpenReportAsync(window);
                 Require(!tools.IsVisible, "The problem tools stay visible without a rejected URL.");
+                window.AdmissionFlyoutForTests.Hide();
             }
             await Task.CompletedTask;
         }
         finally
         {
             results.Clear();
+            window.AdmissionFlyoutForTests.Hide();
             field.Text = fieldText;
-            window.FindControl<Expander>("AdmissionResultsExpander")!.IsExpanded = false;
             refresh.Invoke(window, null);
             Texts.SetLanguage(language);
         }
@@ -326,10 +352,11 @@ internal static class DownloadsFeedbackChecks
             bool startedEmpty = (bool)typeof(MainWindow).GetField("_admissionStartedEmpty", Instance)!.GetValue(window)!;
             if (startedEmpty)
             {
-                Require(hint.IsVisible, "The first successful Add did not show the Archive hint.");
+                await OpenReportAsync(window);
+                Require(hint.IsEffectivelyVisible, "The first successful Add did not offer the Archive hint in its report.");
                 string text = Part<TextBlock>("ArchiveBridgeHintText").Text ?? string.Empty;
                 Require(text.Contains(CommandCatalog.Label("navigation.archive"), StringComparison.Ordinal), "The hint does not name the Archive: " + text);
-                Require(Part<Button>("ArchiveBridgeHintOpen").Content as string == Texts.T("downloads.archiveHint.open"), "The hint action is not 'Open in Archive'.");
+                Require(Part<Button>("ArchiveBridgeHintOpen").GetVisualDescendants().OfType<TextBlock>().Single().Text == Texts.T("downloads.archiveHint.open"), "The hint action is not 'Open in Archive'.");
                 Texts.SetLanguage("de");
                 await Task.Yield();
                 Require((Part<TextBlock>("ArchiveBridgeHintText").Text ?? string.Empty).Contains("Archiv", StringComparison.Ordinal),

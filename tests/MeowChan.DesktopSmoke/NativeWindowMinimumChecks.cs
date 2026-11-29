@@ -112,7 +112,7 @@ internal static class NativeWindowMinimumChecks
                     await Task.Delay(300);
                     window.UpdateLayout();
                     Log(window, $"settled mode={mode} direction={direction} steps={steps}");
-                    Size nominal = mode == "Barebones" ? new Size(640, 480) : new Size(760, 500);
+                    Size nominal = mode == "Barebones" ? new Size(340, 480) : new Size(340, 500);
                     Screen screen = window.Screens.ScreenFromWindow(window)!;
                     Size minimum = WindowStartupGeometry.Fit(window.ClientSize, window.FrameSize, nominal,
                         screen.WorkingArea, window.RenderScaling, window.Position).Minimum;

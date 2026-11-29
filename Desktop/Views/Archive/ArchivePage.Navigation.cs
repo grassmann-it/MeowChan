@@ -191,7 +191,7 @@ public partial class ArchivePage
     {
         if (sender is Button { DataContext: ArchiveQuoteRow row }) await NavigateQuoteAsync(row);
     }
-    internal async Task NavigateQuoteAsync(ArchiveQuoteRow row)
+    internal async Task NavigateQuoteAsync(ArchiveQuoteRow row, bool reveal = true)
     {
         if (_ended || IsFilenameSearchOpen || _busy || !CanRead || _openReader == null) return;
         ReaderAnchor? originAnchor = row.Backlink && ArchiveContentTabs.SelectedIndex == 2
@@ -220,7 +220,8 @@ public partial class ArchivePage
                 _history.AddLast(new ReaderHistoryEntry(_thread, originAnchor, CaptureInlineReplyState()));
             }
             ShowCapturedView(resolved.View, resolved.Post!.PostId);
-            await FocusPostAsync(resolved.Post.PostId);
+            if (reveal) await FocusPostAsync(resolved.Post.PostId);
+            else await FocusPostAsync(resolved.Post.PostId, null);
             if (!_ended && request == _referenceRequest) _ = FlashPostAsync(resolved.Post.PostId);
         }
         catch (OperationCanceledException) when (loading.IsCancellationRequested) { }
@@ -239,6 +240,19 @@ public partial class ArchivePage
         ReaderAnchor? kept = !_largeReader && !_busy && !_ended && _thread?.Summary.Id == id ? CaptureReaderAnchor() : null;
         openReader();
         return LoadThreadAsync(id, resetPage: kept == null, preparedThread, null, entryAnchor: kept);
+    }
+
+    internal async Task<bool> OpenReaderAtPostAsync(ArchivedThreadView view, string postId, Func<bool> openReader, Func<bool> filtersCurrent)
+    {
+        if (_ended || IsFilenameSearchOpen || _busy || !_available || view.FindPostIndex(postId) < 0 || !openReader())
+            return false;
+        _history.Clear();
+        CancelReferences();
+        ShowCapturedView(view, postId);
+        bool Current() => !_ended && _largeReader && ReferenceEquals(_thread, view) && filtersCurrent();
+        await RevealPostAsync(postId, Current);
+        await RestoreReaderAnchorAsync(new ReaderAnchor(view.Summary.Id, postId, 0, postId), stillRequested: Current);
+        return Current();
     }
 
     private void ShowCapturedView(ArchivedThreadView view, string? postId) => ShowCapturedViewWithReplies(view, postId, null);

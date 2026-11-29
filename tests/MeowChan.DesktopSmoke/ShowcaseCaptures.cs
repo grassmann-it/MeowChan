@@ -225,8 +225,8 @@ internal static class ShowcaseCaptures
                 SelectableTextBlock context = window.FindControl<SelectableTextBlock>("InspectorContext")!;
                 return window.FindControl<Border>("WorkspaceInspector")!.IsEffectivelyVisible
                     && progress.IsEffectivelyVisible && progress.Bounds.Width > 0
-                    && progress.Text == waiting.Progress
-                    && progress.Text!.Contains("1 waiting (404)", StringComparison.Ordinal)
+                    && progress.Text == Texts.T("detail.statistics", waiting.CompletedMedia, waiting.SelectedMedia,
+                        Math.Max(0, waiting.SelectedMedia - waiting.CompletedMedia), waiting.Queued, waiting.Active)
                     && error.IsEffectivelyVisible && error.Text == waiting.IssueDetails
                     && error.Text!.Contains("404", StringComparison.Ordinal)
                     && !error.Text.Contains("Earliest retry:", StringComparison.Ordinal)
