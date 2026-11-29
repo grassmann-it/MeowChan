@@ -605,6 +605,66 @@ public sealed class ProfileUpgradeReturnTests
         using WatchTransport transport = new(bytes);
         using HttpClient client = new(transport, disposeHandler: false);
         await using DesktopSessionHost host = new(source, providers: [new FourChanImageBoard(client)], admitProfileUpgrade: true);
+        string directory = await StartAndWaitForDownload(host);
+        Assert.StartsWith(host.ProfileDirectory + Path.DirectorySeparatorChar, directory, StringComparison.Ordinal);
+        Assert.NotEqual(host.Config.DownloadPath, directory);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(directory, "777.png")));
+        Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(host.Config.DownloadPath, "current.txt")));
+        Assert.Equal("previous marker", await File.ReadAllTextAsync(Assert.Single(
+            Directory.EnumerateFiles(host.ProfileDirectory, "previous.txt", SearchOption.AllDirectories))));
+        await host.StopAsync();
+        Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(current, "current.txt")));
+        Assert.Equal("previous marker", await File.ReadAllTextAsync(Path.Combine(previous, "previous.txt")));
+        Assert.Equal(Path.Combine(current, "current.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(current)));
+        Assert.Equal(Path.Combine(previous, "previous.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(previous)));
+    }
+
+    [UnixLinksFact]
+    public async Task ResumedWatchWritesOnlyToTheWorkingCopyOfTheLinkedDownloadRoot()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string physical = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
+        string downloads = Path.Combine(root.Path, "downloads");
+        Directory.CreateSymbolicLink(downloads, physical);
+        await File.WriteAllTextAsync(Path.Combine(physical, "original.png"), "original");
+        using (ProfileLease lease = ProfileLease.Acquire(source))
+        {
+            Config settings = Config.LoadConfig(source, lease);
+            settings.DownloadPath = downloads;
+            settings.SaveConfig(source);
+            lease.Admission.CompleteStartup();
+            new WorkStateStore(source, lease).CommitIntent(new WorkResource
+            {
+                Url = "https://boards.4chan.org/g/thread/123", OutputRoot = downloads,
+                Generation = 2, Intent = WorkIntent.Watching, IsThread = true
+            });
+        }
+
+        byte[] bytes = BooruUiFixtures.Png(6);
+        using WatchTransport transport = new(bytes);
+        using HttpClient client = new(transport, disposeHandler: false);
+        await using DesktopSessionHost host = new(source, providers: [new FourChanImageBoard(client)], admitProfileUpgrade: true);
+        string directory = await StartAndWaitForDownload(host);
+        Assert.StartsWith(host.Config.DownloadPath + Path.DirectorySeparatorChar, directory + Path.DirectorySeparatorChar,
+            StringComparison.Ordinal);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(directory, "777.png")));
+        Assert.Equal("original", await File.ReadAllTextAsync(Path.Combine(host.Config.DownloadPath, "original.png")));
+        await host.StopAsync();
+
+        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(host.ProfileDirectory));
+        Assert.Equal(Path.Combine(physical, "original.png"), Assert.Single(Directory.EnumerateFileSystemEntries(physical)));
+        Directory.Move(physical, Path.Combine(root.Path, "detached"));
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        string restoredDownloads = JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "settings.json")))!
+            ["DownloadPath"]!.GetValue<string>();
+        Assert.Equal("original", await File.ReadAllTextAsync(Path.Combine(restoredDownloads, "original.png")));
+        Assert.Empty(Directory.EnumerateFiles(restoredDownloads, "777.png", SearchOption.AllDirectories));
+    }
+
+    private static async Task<string> StartAndWaitForDownload(DesktopSessionHost host)
+    {
         TaskCompletionSource<string> downloaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
         void ReadSnapshot()
         {
@@ -616,20 +676,9 @@ public sealed class ProfileUpgradeReturnTests
         {
             await host.StartAsync();
             ReadSnapshot();
-            string directory = await downloaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.StartsWith(host.ProfileDirectory + Path.DirectorySeparatorChar, directory, StringComparison.Ordinal);
-            Assert.NotEqual(host.Config.DownloadPath, directory);
-            Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(directory, "777.png")));
-            Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(host.Config.DownloadPath, "current.txt")));
-            Assert.Equal("previous marker", await File.ReadAllTextAsync(Assert.Single(
-                Directory.EnumerateFiles(host.ProfileDirectory, "previous.txt", SearchOption.AllDirectories))));
+            return await downloaded.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally { host.StateChanged -= ReadSnapshot; }
-        await host.StopAsync();
-        Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(current, "current.txt")));
-        Assert.Equal("previous marker", await File.ReadAllTextAsync(Path.Combine(previous, "previous.txt")));
-        Assert.Equal(Path.Combine(current, "current.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(current)));
-        Assert.Equal(Path.Combine(previous, "previous.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(previous)));
     }
 
     [Fact]

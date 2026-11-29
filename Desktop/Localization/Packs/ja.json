@@ -3,6 +3,7 @@
   "code": "ja",
   "nativeName": "日本語 (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "リンク先のダウンロードフォルダー「{0}」にアクセスできません。ドライブを再接続するかリンクを修正してから、MeowChan を再起動してアップグレードをやり直してください。",
     "export.sidecar.chooseTags": "サイドカーファイルに含めるタグの出所を少なくとも1つ選択してください。",
     "profile.upgrade.title": "MeowChan 1.1.3 に戻る",
     "profile.upgrade.return": "{0} のバックアップを新しいフォルダーに復元し、そのフォルダーを MeowChan 1.1.3 で開いてください。1.2.0 で行った変更は、そのバージョンのプロファイルに残ります。\n\nバックアップフォルダー\n{1}",

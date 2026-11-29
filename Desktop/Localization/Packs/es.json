@@ -3,6 +3,7 @@
   "code": "es",
   "nativeName": "Español (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "La carpeta de descargas enlazada «{0}» no está disponible. Vuelve a conectar su unidad o corrige el enlace y reinicia MeowChan para volver a intentar la actualización.",
     "export.sidecar.chooseTags": "Seleccione al menos un origen de etiquetas para el archivo adjunto.",
     "profile.upgrade.title": "Volver a MeowChan 1.1.3",
     "profile.upgrade.return": "Restaure la copia de seguridad del {0} en una carpeta nueva y ábrala con MeowChan 1.1.3. Los cambios realizados en la versión 1.2.0 se conservan en su perfil.\n\nCarpeta de la copia de seguridad\n{1}",

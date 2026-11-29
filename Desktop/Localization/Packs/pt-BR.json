@@ -3,6 +3,7 @@
   "code": "pt-BR",
   "nativeName": "Português (Brasil) (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "A pasta de downloads vinculada “{0}” está indisponível. Reconecte a unidade ou corrija o link e reinicie o MeowChan para tentar a atualização novamente.",
     "export.sidecar.chooseTags": "Selecione pelo menos uma fonte de tags para o arquivo auxiliar.",
     "profile.upgrade.title": "Voltar para o MeowChan 1.1.3",
     "profile.upgrade.return": "Restaure o backup de {0} em uma nova pasta e abra essa pasta com o MeowChan 1.1.3. As alterações feitas na versão 1.2.0 ficam no perfil dessa versão.\n\nPasta do backup\n{1}",

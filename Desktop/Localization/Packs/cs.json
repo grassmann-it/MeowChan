@@ -3,6 +3,7 @@
   "code": "cs",
   "nativeName": "Čeština (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "Propojená složka pro stahování „{0}“ není dostupná. Znovu připojte její disk nebo opravte odkaz a potom restartujte MeowChan, aby se upgrade zopakoval.",
     "export.sidecar.chooseTags": "Pro doprovodný soubor vyberte alespoň jeden zdroj štítků.",
     "profile.upgrade.title": "Návrat k MeowChan 1.1.3",
     "profile.upgrade.return": "Obnovte zálohu z {0} do nové složky. Poté ji otevřete v MeowChan 1.1.3. Změny z verze 1.2.0 zůstanou v jejím profilu.\n\nSložka zálohy\n{1}",

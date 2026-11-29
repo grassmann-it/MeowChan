@@ -41,8 +41,12 @@ internal static class ProfileUpgrade
         string manifestPath = Path.Combine(directory, ProfileManifest.FileName);
         ProfileSnapshot.CheckProfileEntry(manifestPath);
         // Acquiring the lease can create protocol and lock files in the original profile.
+        Dictionary<string, string>? resolvedDownloadRoots = null;
         if (!temporary && Directory.Exists(directory) && !File.Exists(manifestPath))
+        {
             ProfileSnapshot.CheckProfileTree(directory, token);
+            resolvedDownloadRoots = ProfileMediaRelocation.ResolveConfiguredDownloadRoots(directory);
+        }
         ProfileLease? source = null;
         try
         {
@@ -65,7 +69,7 @@ internal static class ProfileUpgrade
 
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
-                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
+                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation, resolvedDownloadRoots);
             return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
                 out legacySourceChanged);
         }
@@ -124,7 +128,8 @@ internal static class ProfileUpgrade
             ? parent.FullName : null;
 
     private static void Prepare(ProfileLease source, string generation, string legacyDownloads,
-        Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
+        Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation,
+        Dictionary<string, string>? resolvedDownloadRoots)
     {
         string staging = generation + ".pending-" + Guid.NewGuid().ToString("N");
         try
@@ -139,11 +144,12 @@ internal static class ProfileUpgrade
             var initial = ProfileManifest.New(id, ProfileManifest.Preparing, new(), []);
             string defaultDownloads = ProfileLease.NormalizeDirectory(legacyDownloads);
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, snapshotPath, initial, defaultDownloads,
-                availableBytes, operation);
+                availableBytes, operation, resolvedDownloadRoots);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
             var originalParts = ProfileManifest.Inspect(prepared, operation.Token);
             var excludedLinks = new HashSet<string>(snapshot.ExcludedMediaLinks ?? [], ProfileSnapshot.PathComparer);
-            string[] external = snapshot.ManagedMedia!.Where(media => !ProfileMediaRelocation.IncludesPath(excludedLinks, media.Root))
+            string[] external = snapshot.ManagedMedia!.Where(media => !ProfileMediaRelocation.IncludesPath(excludedLinks,
+                    media.PhysicalRoot ?? media.Root))
                 .SelectMany(media => media.SelectedNames is null ? new[] { media.Root }
                     : media.Files.Select(file => Path.Combine(media.Root, file.Name))).ToArray();
             string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, external);

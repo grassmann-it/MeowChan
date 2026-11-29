@@ -22,24 +22,42 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
     private static readonly string[] Suffixes = ["", ".bak"];
     private static readonly string[] WorkDatabases = ["work-state.sqlite", "work-state.before-prune.sqlite"];
 
+    internal static Dictionary<string, string> ResolveConfiguredDownloadRoots(string source)
+    {
+        var resolved = new Dictionary<string, string>(PathComparer);
+        foreach (string suffix in Suffixes)
+        {
+            if (ReadDocument(Path.Combine(source, "settings.json" + suffix), "settings.json", readUtf8Bom: true) is JsonObject settings
+                && settings.ContainsKey("DownloadPath") && SettingsDownloadRoot(settings, source) is { } root
+                && !resolved.ContainsKey(root) && ProfileSnapshot.ResolveDownloadRoot(root, source) is { } physical)
+                resolved.Add(root, physical);
+        }
+        return resolved;
+    }
+
     internal static (ProfileMediaSelection[] Selections, Dictionary<string, string> SettingsDownloadRoots,
         Dictionary<string, JsonNode?> SettingsDownloadValues) ManagedRoots(
-        string source, string legacyDownloads, CancellationToken token)
+        string source, string legacyDownloads, CancellationToken token, Dictionary<string, string>? resolvedDownloadRoots)
     {
         HashSet<string> directories = new(PathComparer) { source };
         HashSet<string> files = new(PathComparer);
         Dictionary<string, string> settingsDownloadRoots = new(StringComparer.Ordinal);
         Dictionary<string, JsonNode?> settingsDownloadValues = new(StringComparer.Ordinal);
+        Dictionary<string, string> physicalRoots = new(PathComparer);
         VisitDocuments(source, (name, fileName, document) =>
         {
             if (name == "settings.json")
             {
-                if (document.TryGetPropertyValue("DownloadPath", out JsonNode? value))
+                bool explicitlyConfigured = document.TryGetPropertyValue("DownloadPath", out JsonNode? value);
+                if (explicitlyConfigured)
                     settingsDownloadValues.Add(fileName, value?.DeepClone());
                 if (SettingsDownloadRoot(document, legacyDownloads) is { } root)
                 {
                     directories.Add(root);
                     settingsDownloadRoots.Add(fileName, root);
+                    if (explicitlyConfigured && !physicalRoots.ContainsKey(root)
+                        && (resolvedDownloadRoots?.GetValueOrDefault(root) ?? ProfileSnapshot.ResolveDownloadRoot(root, source)) is { } physical)
+                        physicalRoots.Add(root, physical);
                 }
             }
             foreach (var (row, field) in PathFields(name, document))
@@ -62,8 +80,9 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         });
         foreach (string name in WorkDatabases) ReadWorkPaths(Path.Combine(source, name), directories, files, token);
         ReadArchivePaths(Path.Combine(source, "archive.db"), directories, files, token);
-        var trees = directories.Where(root => !PathComparer.Equals(root, source) && !HasParentIn(directories, root))
-            .Select(root => new ProfileMediaSelection(root));
+        var trees = directories.Where(root => !PathComparer.Equals(root, source)
+                && (physicalRoots.ContainsKey(root) || !HasParentIn(directories, root)))
+            .Select(root => new ProfileMediaSelection(root, PhysicalRoot: physicalRoots.GetValueOrDefault(root)));
         var individual = files.Where(file => !HasParentIn(directories, file))
             .GroupBy(file => Path.GetDirectoryName(file)!, PathComparer)
             .Select(group => new ProfileMediaSelection(group.Key, group.Select(file => Path.GetFileName(file))

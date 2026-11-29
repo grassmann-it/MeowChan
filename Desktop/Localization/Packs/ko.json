@@ -3,6 +3,7 @@
   "code": "ko",
   "nativeName": "한국어 (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "연결된 다운로드 폴더 ‘{0}’에 접근할 수 없습니다. 드라이브를 다시 연결하거나 링크를 수정한 뒤 MeowChan을 다시 시작하여 업그레이드를 재시도하세요.",
     "export.sidecar.chooseTags": "사이드카 파일에 넣을 태그 출처를 하나 이상 선택하세요.",
     "profile.upgrade.title": "MeowChan 1.1.3으로 돌아가기",
     "profile.upgrade.return": "{0}의 백업을 새 폴더에 복원한 다음 MeowChan 1.1.3에서 그 폴더를 여세요. 1.2.0에서 변경한 내용은 해당 버전의 프로필에 남습니다.\n\n백업 폴더\n{1}",

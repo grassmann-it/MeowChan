@@ -206,6 +206,7 @@ public partial class App : Application
         BoardAdmissionStartupException board => board.LocalizedMessage(),
         ProfileCopySpaceException space => ProfileCopySpaceMessage(space),
         ProfileLinkedEntryException linked => ProfileUpgradeCatalog.LinkedProfileEntry(linked.Path),
+        ProfileDownloadRootUnavailableException downloads => ProfileUpgradeCatalog.DownloadRootUnavailable(downloads.Path),
         IOException io when ProfileLease.IsLockConflict(io) => Texts.T("profile.status.inUse"),
         _ => Texts.T("profile.status.unexpected")
     };

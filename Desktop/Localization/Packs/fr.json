@@ -3,6 +3,7 @@
   "code": "fr",
   "nativeName": "Français (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "Le dossier de téléchargement lié « {0} » est inaccessible. Reconnectez son disque ou corrigez le lien, puis redémarrez MeowChan pour réessayer la mise à niveau.",
     "export.sidecar.chooseTags": "Sélectionnez au moins une source de tags pour le fichier annexe.",
     "profile.upgrade.title": "Revenir à MeowChan 1.1.3",
     "profile.upgrade.return": "Restaurez la sauvegarde du {0} dans un nouveau dossier, puis ouvrez-le avec MeowChan 1.1.3. Les modifications effectuées dans la version 1.2.0 restent dans son profil.\n\nDossier de sauvegarde\n{1}",

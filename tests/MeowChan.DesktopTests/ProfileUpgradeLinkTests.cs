@@ -117,35 +117,79 @@ public sealed class ProfileUpgradeLinkTests
         Assert.Equal("private", File.ReadAllText(linked));
     }
 
-    [LinuxLinksFact]
-    public void LinkedRootItsDescendantAndDanglingRootAreLeftAlone()
+    [UnixLinksFact]
+    public void ExplicitLinkedRootAndLinkedAncestorKeepRegularMediaInBothCopies()
+    {
+        AssertLinkedRootIsCopied(PathThroughLink);
+        AssertLinkedRootIsCopied((parent, target) =>
+            Path.Combine(PathThroughLink(parent, Path.GetDirectoryName(target)!), Path.GetFileName(target)));
+
+        static string PathThroughLink(string parent, string target)
+        {
+            string link = Path.Combine(parent, "root-link");
+            Directory.CreateSymbolicLink(link, Path.GetRelativePath(parent, target));
+            return link;
+        }
+    }
+
+    [UnixLinksFact]
+    public void OfflineAndCyclicDownloadRootsLeaveTheSourceUnchangedAndCanRetry()
+    {
+        AssertUnavailableRootCanRetry(cycle: false);
+        AssertUnavailableRootCanRetry(cycle: true);
+    }
+
+    private static void AssertUnavailableRootCanRetry(bool cycle)
     {
         using TempDirectory root = new();
-        string target = Directory.CreateDirectory(Path.Combine(root.Path, "target")).FullName;
-        string nested = Directory.CreateDirectory(Path.Combine(target, "nested")).FullName;
-        File.WriteAllText(Path.Combine(target, "outside.png"), "outside");
-        File.WriteAllText(Path.Combine(nested, "outside.png"), "outside");
         string link = Path.Combine(root.Path, "root-link");
-        Directory.CreateSymbolicLink(link, target);
-        AssertSkippedRoot(root.Path, "root", link, link);
-        AssertSkippedRoot(root.Path, "ancestor", Path.Combine(link, "nested"), link);
-        Assert.Equal(target, new DirectoryInfo(link).LinkTarget);
+        string target = Path.Combine(root.Path, "drive");
+        Directory.CreateSymbolicLink(link, cycle ? link : target);
+        string downloads = Path.Combine(link, "downloads");
+        string source = WriteLegacyProfile(root.Path, downloads);
+        string settings = File.ReadAllText(Path.Combine(source, "settings.json"));
+        var error = Assert.Throws<ProfileDownloadRootUnavailableException>(() => ProfileUpgrade.Open(source, root.Path));
+        Assert.Equal(downloads, error.Path);
+        Assert.Contains(downloads, App.StartupFailureMessage(error), StringComparison.Ordinal);
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
+        Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
+        Assert.Equal(Path.Combine(source, "settings.json"), Assert.Single(Directory.EnumerateFileSystemEntries(source)));
+        Assert.Equal(settings, File.ReadAllText(Path.Combine(source, "settings.json")));
+        Assert.Equal(cycle ? link : target, new DirectoryInfo(link).LinkTarget);
 
-        string dangling = Path.Combine(root.Path, "dangling");
-        Directory.CreateSymbolicLink(dangling, target + ".missing");
-        AssertSkippedRoot(root.Path, "dangling-profile", dangling, dangling);
-        Assert.Equal(target + ".missing", new DirectoryInfo(dangling).LinkTarget);
-        Assert.Equal("outside", File.ReadAllText(Path.Combine(target, "outside.png")));
-        Assert.Equal("outside", File.ReadAllText(Path.Combine(nested, "outside.png")));
+        Directory.CreateDirectory(Path.Combine(target, "downloads"));
+        File.WriteAllText(Path.Combine(target, "downloads", "original.png"), "original");
+        if (cycle)
+        {
+            Directory.Delete(link);
+            Directory.CreateSymbolicLink(link, target);
+        }
+        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(ReadDownloadPath(working.ProfileDirectory), "original.png")));
+    }
+
+    [UnixLinksFact]
+    public void PhysicalDownloadRootCannotOverlapTheSourceProfile()
+    {
+        using TempDirectory root = new();
+        string link = Path.Combine(root.Path, "root-link");
+        string source = WriteLegacyProfile(root.Path, link);
+        Directory.CreateSymbolicLink(link, root.Path);
+        var error = Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(source, root.Path));
+        Assert.Contains(link, error.Message, StringComparison.Ordinal);
+        Assert.Contains("overlaps the source profile", error.Message, StringComparison.Ordinal);
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
+        Assert.Equal(Path.Combine(source, "settings.json"), Assert.Single(Directory.EnumerateFileSystemEntries(source)));
     }
 
     [WindowsJunctionFact]
-    public void WindowsJunctionRootUsesTheSameExclusion()
+    public void WindowsJunctionRootIsCopiedAndNestedLinksStayExcluded()
     {
-        using TempDirectory root = new();
-        string target = Directory.CreateDirectory(Path.Combine(root.Path, "target")).FullName;
-        File.WriteAllText(Path.Combine(target, "outside.png"), "outside");
-        string link = Path.Combine(root.Path, "junction");
+        AssertLinkedRootIsCopied((parent, target) => CreateJunction(Path.Combine(parent, "root-link"), target));
+    }
+
+    private static string CreateJunction(string link, string target)
+    {
         using Process process = Process.Start(new ProcessStartInfo("cmd.exe")
         {
             ArgumentList = { "/d", "/c", "mklink", "/J", link, target },
@@ -154,9 +198,8 @@ public sealed class ProfileUpgradeLinkTests
         })!;
         Assert.True(process.WaitForExit(10_000));
         Assert.Equal(0, process.ExitCode);
-        AssertSkippedRoot(root.Path, "profile", link, link);
         Assert.True(File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint));
-        Assert.Equal("outside", File.ReadAllText(Path.Combine(target, "outside.png")));
+        return link;
     }
 
     [LinuxLinksFact]
@@ -195,6 +238,7 @@ public sealed class ProfileUpgradeLinkTests
                 Assert.NotNull(Texts.Own("profile.upgrade.startupTitle"));
                 Assert.NotNull(Texts.Own("profile.upgrade.mediaLinksSkipped"));
                 Assert.NotNull(Texts.Own("profile.upgrade.linkedProfileEntry"));
+                Assert.NotNull(Texts.Own("profile.upgrade.downloadRootUnavailable"));
                 Assert.Contains(4.ToString(Texts.Culture), ProfileUpgradeCatalog.MediaLinksSkipped(4), StringComparison.Ordinal);
                 const string path = "profile/nested/link";
                 string message = App.StartupFailureMessage(new ProfileLinkedEntryException(path));
@@ -209,24 +253,46 @@ public sealed class ProfileUpgradeLinkTests
         finally { Texts.SetLanguage(previous); }
     }
 
-    private static void AssertSkippedRoot(string parent, string name, string downloads, string link)
+    private static void AssertLinkedRootIsCopied(Func<string, string, string> linkDownloads)
     {
-        string source = WriteLegacyProfile(parent, downloads, name);
-        using ProfileLease working = ProfileUpgrade.Open(source, parent);
+        using TempDirectory root = new();
+        string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
+        string physical = Directory.CreateDirectory(Path.Combine(drive, "downloads")).FullName;
+        string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside")).FullName;
+        File.WriteAllText(Path.Combine(physical, "original.png"), "original");
+        File.WriteAllText(Path.Combine(outside, "private.png"), "private");
+        string nestedLink = Path.Combine(physical, "FK");
+        if (OperatingSystem.IsWindows()) CreateJunction(nestedLink, outside);
+        else Directory.CreateSymbolicLink(nestedLink, outside);
+        string downloads = linkDownloads(root.Path, physical);
+        string source = WriteLegacyProfile(root.Path, downloads);
+        File.WriteAllText(Path.Combine(source, "booru-catalog.json"), JsonSerializer.Serialize(new
+        {
+            version = 1, posts = new[] { new { localAssetId = "asset", localPath = Path.Combine(downloads, "original.png") } }
+        }));
+        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
         var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(link, Assert.Single(snapshot.ExcludedMediaLinks!));
+        Assert.Equal(nestedLink, Assert.Single(snapshot.ExcludedMediaLinks!));
         var media = Assert.Single(snapshot.ManagedMedia!);
-        Assert.Empty(media.Files);
-        Assert.Empty(media.Directories!);
+        Assert.Equal(downloads, media.Root);
+        Assert.Equal(physical, media.PhysicalRoot);
+        Assert.Equal("original.png", Assert.Single(media.Files).Name);
         snapshot.VerifyExternalMedia(backup);
-        string restored = Path.Combine(parent, name + "-restored");
+        Assert.Throws<ProfileRestoreOverlapException>(() => snapshot.Restore(backup, Path.Combine(physical, "restore")));
+        Directory.Move(drive, Path.Combine(root.Path, "detached"));
+        Assert.False(Directory.Exists(downloads));
+        string restored = Path.Combine(root.Path, "restored");
         snapshot.Restore(backup, restored);
         foreach (string profile in new[] { working.ProfileDirectory, restored })
         {
             string owned = ReadDownloadPath(profile);
             Assert.StartsWith(profile + Path.DirectorySeparatorChar, owned, StringComparison.Ordinal);
-            Assert.Empty(Directory.EnumerateFileSystemEntries(owned));
+            string original = JsonNode.Parse(File.ReadAllText(Path.Combine(profile, "booru-catalog.json")))!
+                ["posts"]![0]!["localPath"]!.GetValue<string>();
+            Assert.Equal(Path.Combine(owned, "original.png"), original);
+            Assert.Equal("original", File.ReadAllText(original));
+            Assert.False(Path.Exists(Path.Combine(owned, "FK")));
         }
         Assert.Equal(downloads, ReadDownloadPath(source));
     }
@@ -254,6 +320,14 @@ internal sealed class LinuxLinksFactAttribute : FactAttribute
     public LinuxLinksFactAttribute()
     {
         if (!OperatingSystem.IsLinux()) Skip = "Exercises Linux filesystem symlinks.";
+    }
+}
+
+internal sealed class UnixLinksFactAttribute : FactAttribute
+{
+    public UnixLinksFactAttribute()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) Skip = "Exercises Unix filesystem symlinks.";
     }
 }
 

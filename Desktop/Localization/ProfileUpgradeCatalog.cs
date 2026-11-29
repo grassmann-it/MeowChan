@@ -13,6 +13,7 @@ internal static class ProfileUpgradeCatalog
     internal static string UpgradeTitle => Texts.T("profile.upgrade.startupTitle");
     internal static string MediaLinksSkipped(int count) => Texts.Count("profile.upgrade.mediaLinksSkipped", count);
     internal static string LinkedProfileEntry(string path) => Texts.T("profile.upgrade.linkedProfileEntry", path);
+    internal static string DownloadRootUnavailable(string path) => Texts.T("profile.upgrade.downloadRootUnavailable", path);
 
     internal static readonly (string Key, string English, string German)[] Entries =
     {
@@ -28,5 +29,6 @@ internal static class ProfileUpgradeCatalog
         ("profile.upgrade.mediaLinksSkipped", "{0} linked entries were left unchanged.", "{0} verknüpfte Einträge wurden unverändert gelassen."),
         ("profile.upgrade.mediaLinksSkipped.one", "{0} linked entry was left unchanged.", "{0} verknüpfter Eintrag wurde unverändert gelassen."),
         ("profile.upgrade.linkedProfileEntry", "The profile contains a symbolic link or junction at “{0}”. Move the link outside the profile folder, then restart MeowChan. The profile is unchanged.", "Das Profil enthält unter „{0}“ einen symbolischen Link oder eine Verzeichnisverknüpfung. Verschiebe die Verknüpfung aus dem Profilordner und starte MeowChan neu. Das Profil ist unverändert."),
+        ("profile.upgrade.downloadRootUnavailable", "The linked download folder “{0}” is unavailable. Reconnect its drive or fix the link, then restart MeowChan to retry the upgrade.", "Der verknüpfte Download-Ordner „{0}“ ist nicht erreichbar. Schließe das Laufwerk wieder an oder korrigiere die Verknüpfung. Starte MeowChan danach neu, um das Upgrade erneut zu versuchen."),
     };
 }

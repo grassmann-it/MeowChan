@@ -3,6 +3,7 @@
   "code": "it",
   "nativeName": "Italiano (Untested)",
   "strings": {
+    "profile.upgrade.downloadRootUnavailable": "La cartella di download collegata «{0}» non è disponibile. Ricollega l’unità o correggi il collegamento, quindi riavvia MeowChan per riprovare l’aggiornamento.",
     "export.sidecar.chooseTags": "Seleziona almeno una fonte di tag per il file associato.",
     "profile.upgrade.title": "Torna a MeowChan 1.1.3",
     "profile.upgrade.return": "Ripristina il backup del {0} in una nuova cartella, quindi aprila con MeowChan 1.1.3. Le modifiche apportate nella versione 1.2.0 rimangono nel relativo profilo.\n\nCartella del backup\n{1}",

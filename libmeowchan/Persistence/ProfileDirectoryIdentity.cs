@@ -51,6 +51,8 @@ internal sealed class ProfileDirectoryIdentity
         if (_volume != current._volume || _file != current._file) throw Invalid();
     }
 
+    internal bool Matches(string path) => TryCapture(path) is { } current && _volume == current._volume && _file == current._file;
+
     internal void EnsureMatches(SafeFileHandle handle)
     {
         ProfileDirectoryIdentity current = Capture(handle);

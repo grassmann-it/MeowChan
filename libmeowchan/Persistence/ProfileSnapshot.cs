@@ -13,9 +13,9 @@ namespace MeowChan.Persistence;
 
 internal sealed record ProfileSnapshotFile(string Name, long Length, string Sha256, DateTime? LastWriteUtc = null);
 internal sealed record ProfileExternalMedia(string Root, ProfileSnapshotFile[] Files, string[]? Directories = null,
-    string[]? SelectedNames = null);
+    string[]? SelectedNames = null, string? PhysicalRoot = null);
 
-internal sealed record ProfileMediaSelection(string Root, string[]? Names = null);
+internal sealed record ProfileMediaSelection(string Root, string[]? Names = null, string? PhysicalRoot = null);
 
 internal sealed class ProfileCopySpaceException(string message, long requiredBytes, long availableBytes) : IOException(message)
 {
@@ -28,6 +28,12 @@ internal sealed class ProfileRestoreOverlapException()
 
 internal sealed class ProfileLinkedEntryException(string path)
     : IOException($"The profile contains a symbolic link or reparse point at '{path}'.")
+{
+    internal string Path { get; } = path;
+}
+
+internal sealed class ProfileDownloadRootUnavailableException(string path, Exception error)
+    : IOException($"The linked download folder '{path}' could not be resolved or accessed.", error)
 {
     internal string Path { get; } = path;
 }
@@ -127,7 +133,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     internal static ProfileSnapshot CaptureUpgrade(ProfileLease source, string destination, ProfileManifest profile,
-        string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation)
+        string legacyDownloads, Func<string, long>? availableBytes, ProfileCopyOperation operation,
+        Dictionary<string, string>? resolvedDownloadRoots = null)
     {
         return source.RunExclusive(() =>
         {
@@ -136,7 +143,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // Like 1.1.3 and the base: an upgrade keeps every regular profile file, including a stray backup-request name.
             var profileTree = Inventory(root, operation);
             var (selections, settingsDownloadRoots, settingsDownloadValues) =
-                ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token);
+                ProfileMediaRelocation.ManagedRoots(root, legacyDownloads, operation.Token, resolvedDownloadRoots);
+            foreach (var selection in selections)
+                if (selection.PhysicalRoot is { } physical && OverlapsDirectory(physical, destination))
+                    throw new InvalidDataException($"The linked download folder '{selection.Root}' resolves to '{physical}', which overlaps the snapshot directory.");
             var mediaTrees = selections.Select(selection => InventoryMedia(selection, operation)).ToArray();
             var excluded = new HashSet<string>(PathComparer);
             long bytes = profileTree.Files.Sum(file => file.Length);
@@ -152,8 +162,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 var tree = mediaTrees[index];
                 var selection = selections[index];
-                var files = CaptureTree(selection.Root, MediaTree(destination, index), (tree.Directories, tree.Files), operation);
-                media[index] = new(selection.Root, files, tree.Directories, selection.Names);
+                var files = CaptureTree(selection.PhysicalRoot ?? selection.Root, MediaTree(destination, index),
+                    (tree.Directories, tree.Files), operation);
+                media[index] = new(selection.Root, files, tree.Directories, selection.Names, selection.PhysicalRoot);
                 var current = InventoryMedia(selection, operation);
                 if (!tree.Directories.SequenceEqual(current.Directories) || !tree.Files.SequenceEqual(current.Files)
                     || !tree.Links.SetEquals(current.Links))
@@ -173,15 +184,18 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         ProfileMediaSelection selection, ProfileCopyOperation operation)
     {
         var links = new HashSet<string>(PathComparer);
-        if (FindLinkedEntry(selection.Root) is { } linkedRoot)
+        string root = selection.PhysicalRoot ?? selection.Root;
+        if (selection.PhysicalRoot is not null)
+            RequirePhysicalDownloadRoot(selection.Root, root);
+        else if (FindLinkedEntry(root) is { } linkedRoot)
         {
             links.Add(linkedRoot);
             return ([], [], links);
         }
-        if (!MediaRootExists(selection.Root)) return ([], [], links);
+        else if (!MediaRootExists(root)) return ([], [], links);
         if (selection.Names is null)
         {
-            var tree = Inventory(selection.Root, operation, mediaLinks: links);
+            var tree = Inventory(root, operation, mediaLinks: links);
             return (tree.Directories, tree.Files, links);
         }
         List<InventoryFile> files = [];
@@ -202,6 +216,44 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             catch (FileNotFoundException) { } // A planned download or optional manifest can be absent.
         }
         return ([], files, links);
+    }
+
+    internal static string? ResolveDownloadRoot(string root, string source)
+    {
+        string? link = FindLinkedEntry(root);
+        if (link is null) return null;
+        string physical = root;
+        try
+        {
+            for (int hops = 0; link is not null; hops++)
+            {
+                if (hops == 40 || Directory.ResolveLinkTarget(link, returnFinalTarget: false) is not { } target)
+                    throw new IOException($"Cannot resolve the link at '{link}'.");
+                physical = ProfileLease.NormalizeDirectory(Path.Combine(target.FullName, Path.GetRelativePath(link, physical)));
+                link = FindLinkedEntry(physical);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new ProfileDownloadRootUnavailableException(root, error);
+        }
+        RequirePhysicalDownloadRoot(root, physical);
+        if (Path.GetDirectoryName(physical) is null || OverlapsDirectory(physical, source))
+            throw new InvalidDataException($"The linked download folder '{root}' resolves to '{physical}', which overlaps the source profile or is a filesystem root.");
+        return physical;
+    }
+
+    private static void RequirePhysicalDownloadRoot(string root, string physical)
+    {
+        try
+        {
+            if (FindLinkedEntry(physical) is not null || !MediaRootExists(physical))
+                throw new DirectoryNotFoundException($"The physical download directory '{physical}' is unavailable.");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            throw new ProfileDownloadRootUnavailableException(root, error);
+        }
     }
 
     private static ProfileSnapshotFile[] CaptureTree(string root, string destination,
@@ -267,7 +319,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             && entry.Sha256 is { Length: 64 } && entry.Sha256.All(Uri.IsHexDigit));
 
     private static bool ValidMedia(ProfileExternalMedia? media) => media is not null
-        && !string.IsNullOrWhiteSpace(media.Root) && Path.IsPathFullyQualified(media.Root) && ValidFiles(media.Files);
+        && !string.IsNullOrWhiteSpace(media.Root) && Path.IsPathFullyQualified(media.Root) && ValidFiles(media.Files)
+        && (media.PhysicalRoot is null || media.SelectedNames is null && Path.IsPathFullyQualified(media.PhysicalRoot));
 
     internal void Restore(string snapshotDirectory, string destination, Action<string, long>? progress = null, CancellationToken token = default)
     {
@@ -276,6 +329,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         string? generation = Path.GetDirectoryName(ProfileLease.NormalizeDirectory(snapshotDirectory));
         if (Overlaps(SourceDirectory, target) || generation is not null && Overlaps(generation, target)
             || ManagedMedia?.Any(media => media.SelectedNames is null ? Overlaps(media.Root, target)
+                || media.PhysicalRoot is { } physical && Overlaps(physical, target)
                 : media.SelectedNames.Any(name => Overlaps(SafeChildPath(media.Root, name), target))) == true)
             throw new ProfileRestoreOverlapException();
         ProfileCopyOperation operation = new(progress, null, token);
@@ -348,6 +402,18 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         return Contains(first, second) || Contains(second, first);
     }
 
+    private static bool OverlapsDirectory(string first, string second)
+    {
+        static bool HasDirectory(string path, string directory)
+        {
+            if (ProfileDirectoryIdentity.TryCapture(directory) is not { } identity) return false;
+            for (string? parent = path; parent is not null; parent = Path.GetDirectoryName(parent))
+                if (identity.Matches(parent)) return true;
+            return false;
+        }
+        return Overlaps(first, second) || HasDirectory(first, second) || HasDirectory(second, first);
+    }
+
     internal bool LegacyInventoryMatches(string directory, ProfileCopyOperation operation)
     {
         // A snapshot created before X06 may have recorded files with these names as payload.
@@ -397,7 +463,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         foreach (ProfileExternalMedia media in ManagedMedia!)
         {
             if (media.Directories!.Concat(media.Files.Select(file => file.Name))
-                .Any(name => ProfileMediaRelocation.IncludesPath(excluded, SafeChildPath(media.Root, name))))
+                .Any(name => ProfileMediaRelocation.IncludesPath(excluded, SafeChildPath(media.PhysicalRoot ?? media.Root, name))))
                 throw new InvalidDataException("The media inventory contains an excluded link or a descendant.");
         }
         return excluded;
