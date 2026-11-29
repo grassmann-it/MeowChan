@@ -164,7 +164,8 @@ public partial class MainWindow
 
         // The marked media as one selection: one admitted write for all of them, bound to the revision the panel shows (the same
         // services as "Tag the selection" on the media page).
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason)
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null)
         {
             PrivateTagLoadSnapshot loaded = window._session.GetPublishedPrivateTagSnapshot();
             if (loaded.State != PrivateTagLoadState.Ready || loaded.Snapshot == null)
@@ -173,9 +174,8 @@ public partial class MainWindow
                 return null;
             }
             unavailableReason = null;
-            return QuickTagTarget.For(MediaSelectionTagSession.ForSubjects(subjects, window._session.GetPublishedPrivateTagSnapshot,
-                (name, many, revision, token) => window._session.DefineAndSetMediaSubjectTagsAsync(name, many, revision, token),
-                (tag, many, assigned, revision, token) => window._session.SetMediaSubjectTagsAsync(tag, many, assigned, revision, token)));
+            MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite);
+            return QuickTagTarget.For(MediaSelectionTagSession.ForSubjects(subjects, services.Load, services.DefineAndSetMany, services.SetMany));
         }
 
         public IReadOnlyList<GalleryEntry> Entries => window._galleryEntries;

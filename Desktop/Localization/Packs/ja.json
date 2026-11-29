@@ -4673,6 +4673,7 @@
     "tags.quick.archive.noSaved": "このスレッドに表示できる保存済みメディアはありません。",
     "tags.quick.archive.emptyStamp": "スタンプは空です。タグを右クリックして追加してください。",
     "tags.quick.archive.filesOfTotal": "{1}件中{0}件のメディアファイル",
+    "tags.quick.scope.filesOfTotal": "全{1}件中{0}件のメディア",
     "tags.quick.archive.filesAndPositions": "{0} · 添付箇所{2}件中{1}件",
     "tags.quick.archive.tagAll": "すべてのメディアにタグを付ける…（{0}）",
     "tags.quick.archive.stampTags": "{0}件のタグ",

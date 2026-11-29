@@ -4673,6 +4673,7 @@
     "tags.quick.archive.noSaved": "이 스레드에 표시할 저장된 미디어가 없습니다.",
     "tags.quick.archive.emptyStamp": "스탬프가 비어 있습니다. 태그를 마우스 오른쪽 버튼으로 눌러 추가하세요.",
     "tags.quick.archive.filesOfTotal": "미디어 파일 {1}개 중 {0}개",
+    "tags.quick.scope.filesOfTotal": "미디어 {1}개 중 {0}개",
     "tags.quick.archive.filesAndPositions": "{0} · 첨부 위치 {2}곳 중 {1}곳",
     "tags.quick.archive.tagAll": "모든 미디어에 태그 지정… ({0})",
     "tags.quick.archive.stampTags": "태그 {0}개",

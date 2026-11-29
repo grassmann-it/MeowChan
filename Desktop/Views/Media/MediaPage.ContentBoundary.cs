@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan
 {
@@ -13,6 +16,7 @@ namespace MeowChan
     {
         private BooruContentProfileSnapshot? _contentProfile;
         private int _boundaryHidden;
+        private long _stampBoundaryVersion;
 
         internal Func<BooruContentProfileSnapshot>? ReadContentProfile { get; set; }
         internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? TileThumbnailDecoder { get; set; }
@@ -24,6 +28,10 @@ namespace MeowChan
             bool active = MediaContentBoundary.RatingFilter(profile) != null;
             if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !(active && localRatingsChanged)) return;
             _contentProfile = profile;
+            _stampBoundaryVersion++;
+            _mediaStampWrite?.Cancel();
+            _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+            _selectionTag?.CloseForLifetime();
             _presentIndex = null;
             if (_providerEntries > 0)
                 Present(keepView: true, boundaryChanged: active);
@@ -52,5 +60,17 @@ namespace MeowChan.Desktop
         internal Booru.BooruWorkspaceContent LocalMediaContent => Booru.BooruWorkspaceContent.ForProfile(_profileLease);
         internal BooruCatalogStore? LocalMediaCatalog => _registry.BooruCatalog;
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
+
+        internal bool AllowsLocalMediaSubjects(IReadOnlyList<MediaTagSubject> subjects)
+        {
+            if (MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter) return true;
+            MediaContentBoundary boundary = new(filter, ReadBooruCatalog);
+            return subjects.All(subject => subject switch
+            {
+                MediaTagSubject.Local local => boundary.Allows(local.Observation.Locator.Thread),
+                MediaTagSubject.Bound bound => boundary.Allows(bound.Target.Reference.Resource),
+                _ => false
+            });
+        }
     }
 }

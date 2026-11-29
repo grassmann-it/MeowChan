@@ -864,7 +864,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             unavailableReason = null;
             return QuickTagTarget.For(QuickTagSurfaceTests.Single(store, QuickTagSurfaceTests.Entry("a", 'a')));
         }
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
         public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => new(thread,
@@ -890,7 +891,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             unavailableReason = "No tag store";
             return null;
         }
-        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason) =>
+        public IQuickTagTarget? OpenSelectionTarget(IReadOnlyList<MediaTagSubject> subjects, out string? unavailableReason,
+            Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
         public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();

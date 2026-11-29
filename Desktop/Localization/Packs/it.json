@@ -4724,6 +4724,7 @@
     "tags.quick.archive.noSaved": "Per questa discussione non sono mostrati file multimediali salvati.",
     "tags.quick.archive.emptyStamp": "Il timbro è vuoto. Fai clic con il pulsante destro su un tag per aggiungerlo.",
     "tags.quick.archive.filesOfTotal": "{0} file multimediali su {1}",
+    "tags.quick.scope.filesOfTotal": "{0} file su {1}",
     "tags.quick.archive.filesAndPositions": "{0} · {1} occorrenze di allegati su {2}",
     "tags.quick.archive.tagAll": "Aggiungi tag a tutti i file multimediali… ({0})",
     "tags.quick.archive.stampTags": "{0} tag multimediali",
