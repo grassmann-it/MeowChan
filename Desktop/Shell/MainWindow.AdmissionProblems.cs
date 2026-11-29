@@ -11,9 +11,6 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
-// UX flows AP16: a large Add can leave a few rejected URLs between many accepted ones. Next to the results the user
-// gets a "Problems only (n)" filter for the report and an action that puts the rejected URLs back into the Add field.
-// Built in code beside the results panel (like the Archive hint), so the shared window layout stays untouched.
 public partial class MainWindow
 {
     private StackPanel? _admissionProblemTools;
@@ -34,18 +31,14 @@ public partial class MainWindow
         {
             if (_admissionProblemToolsSyncing) return;
             _admissionProblemsOnly = _admissionProblemsOnlyBox.IsChecked == true;
-            // The report sits in the collapsed results expander: filtering without showing the report would look broken.
-            if (_admissionProblemsOnly) AdmissionResultsExpander.IsExpanded = true;
-            RefreshAdmissionResults();
+            RefreshAdmissionReport();
         };
         _admissionPutBackButton = new Button { Name = "AdmissionPutBack", VerticalAlignment = VerticalAlignment.Center };
         _admissionPutBackButton.Classes.Add("subtle");
         _admissionPutBackButton.Click += (_, _) => PutRejectedBackIntoField();
-        _admissionProblemTools = new StackPanel { Name = "AdmissionProblemTools", Orientation = Orientation.Horizontal, Spacing = 12, IsVisible = false };
+        _admissionProblemTools = new StackPanel { Name = "AdmissionProblemTools", Spacing = 4, IsVisible = false };
         _admissionProblemTools.Children.Add(_admissionProblemsOnlyBox);
         _admissionProblemTools.Children.Add(_admissionPutBackButton);
-        int after = WorkspaceIntakeStack.Children.IndexOf(AdmissionResultsPanel);
-        WorkspaceIntakeStack.Children.Insert(after < 0 ? WorkspaceIntakeStack.Children.Count : after + 1, _admissionProblemTools);
     }
 
     /// <summary>Shows or hides the two tools for the finished results and refreshes their language.</summary>
@@ -72,6 +65,7 @@ public partial class MainWindow
         if (_isClosing) return;
         IReadOnlyList<string> rejected = AdmissionProblemPlan.RejectedUrls(_admissionResults.Select(item => (item.Url, IsRejectedAdmission(item))));
         if (rejected.Count == 0) return;
+        _admissionFlyout.Hide();
         TextBox field = UrlInput;
         field.Text = AdmissionProblemPlan.FieldText(field.Text, _admissionSubmittedInput, rejected);
         field.Focus();

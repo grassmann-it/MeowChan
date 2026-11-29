@@ -15,20 +15,19 @@ public static partial class WorkViewPolicy
         new("downloads.header.heading", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Direct, Direct,
             Alternative: "shell.footer.downloads"),
         // The URL field's own tooltip carries the hint where the line is off.
-        new("downloads.intake.url-hint", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Hidden, Direct,
+        new("downloads.intake.url-hint", WorkViewPage.Downloads, WorkViewKind.Element, Hidden, Hidden, Hidden,
             Alternative: "downloads.intake.url"),
         // List toolbar (plan §1.3). Hidden tools sit under "More" of the same bar; their shortcuts keep working (R2).
         // The bar itself appears only once the list has rows or a search runs (state, not view).
-        new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Direct, Direct,
+        new("downloads.toolbar.search", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "input.focus-download-search", OverflowOrder: 5),
-        new("downloads.toolbar.columns", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Direct,
+        new("downloads.toolbar.columns", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "table.choose-columns", OverflowOrder: 10),
-        new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Direct,
+        new("downloads.toolbar.copy-urls", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "watch.copy-all-links", OverflowOrder: 20),
-        new("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Overflow, Direct, Direct,
+        new("downloads.toolbar.details", WorkViewPage.Downloads, WorkViewKind.Action, Direct, Direct, Direct,
             "thread.details", OverflowOrder: 30),
-        // Capture result (R4/R5): the counter line and the repair banner with the first problem are never reduced; the full
-        // report (successes included) is the collapsed section, as it always was.
+        // A standing inline warning exposes rejections in every view. Its flyout carries the repair text and full report.
         Same("downloads.results.panel", WorkViewPage.Downloads, WorkViewKind.Section, Collapsed),
         Same("downloads.results.repair", WorkViewPage.Downloads, WorkViewKind.Element, Required, safety: true),
         // Inspector: it is opened on purpose, so nothing is reduced inside it except the source details (collapsed, as before).

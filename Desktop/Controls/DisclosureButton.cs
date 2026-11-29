@@ -12,11 +12,10 @@ namespace MeowChan.Desktop.Controls;
 /// <summary>A toggle that expands a region outside the button.</summary>
 internal sealed class DisclosureButton : ToggleButton
 {
-    private readonly Control _chevron = WorkspaceIcons.Create(WorkspaceIcons.ChevronDown);
+    private readonly Control _chevron = WorkspaceIcons.CreateChevron();
 
     public DisclosureButton()
     {
-        _chevron.Classes.Add("glyph-small");
         _chevron.RenderTransformOrigin = RelativePoint.Center;
     }
 

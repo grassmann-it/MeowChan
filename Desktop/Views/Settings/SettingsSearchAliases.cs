@@ -85,6 +85,7 @@ internal static class SettingsSearchAliases
         ["Reserve"] = "disk space free space harddisk festplatte speicherplatz frei",
         ["ClipboardUrlLimit"] = "clipboard paste zwischenablage einfügen",
         ["ClipboardTextLimitKiB"] = "clipboard paste zwischenablage einfügen",
+        ["SubmitUrlsOnPaste"] = "clipboard paste url automatic zwischenablage einfügen automatisch übernehmen",
         ["MonitorClipboardUrls"] = "clipboard paste watch automatic zwischenablage einfügen automatisch",
         ["AutomaticUpdates"] = "update upgrade version aktualisierung",
         ["PrereleaseUpdates"] = "beta preview vorabversion testversion",

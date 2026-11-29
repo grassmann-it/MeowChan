@@ -77,8 +77,8 @@ internal static class WorkspaceIcons
         [StarClear] = new("M8,1.6 L9.9,5.8 L14.4,6.3 L11.1,9.4 L12,13.8 L8,11.6 L4,13.8 L4.9,9.4 L1.6,6.3 L6.1,5.8 Z M2.5,2.5 L13.5,13.5"),
         [Check] = new("M3,8.5 L6.5,12 L13,4.5"),
         [ChevronLeft] = new("M10,3.5 L5.5,8 L10,12.5", HeavyClass),
-        [ChevronUp] = new("M3.5,10 L8,5.5 L12.5,10", HeavyClass),
-        [ChevronDown] = new("M3.5,6 L8,10.5 L12.5,6", HeavyClass),
+        [ChevronUp] = new("M3.5,10.25 L8,5.75 L12.5,10.25", HeavyClass),
+        [ChevronDown] = new("M3.5,5.75 L8,10.25 L12.5,5.75", HeavyClass),
         [ArrowDown] = new("M8,3 L8,13 M3,8 L8,13 L13,8"),
         [ArrowUp] = new("M8,13 L8,3 M3,8 L8,3 L13,8"),
         [Refresh] = new("M13.5,8 A5.5,5.5 0 1 1 11.9,4.1 M11.9,1.5 L11.9,4.1 L9.3,4.1"),
@@ -112,6 +112,13 @@ internal static class WorkspaceIcons
         Dictionary<string, Geometry> icons = Built.GetOrCreateValue(Dispatcher.CurrentDispatcher);
         if (!icons.TryGetValue(key, out Geometry? geometry)) icons.Add(key, geometry = Geometry.Parse(DataOf(key)));
         return geometry;
+    }
+
+    internal static Path CreateChevron()
+    {
+        Path icon = Create(ChevronDown);
+        icon.Classes.Add("disclosure-chevron");
+        return icon;
     }
 
     /// <summary>

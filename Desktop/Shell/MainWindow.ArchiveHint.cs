@@ -30,21 +30,14 @@ public partial class MainWindow
         AutomationProperties.SetLiveSetting(_archiveBridgeHintText, AutomationLiveSetting.Polite);
         _archiveBridgeHintOpen = new Button { Name = "ArchiveBridgeHintOpen", VerticalAlignment = VerticalAlignment.Center };
         _archiveBridgeHintOpen.Classes.Add("primary");
-        _archiveBridgeHintOpen.Click += (_, _) => { MarkArchiveBridgeHintSeen(); NavigateWorkspace(WorkspacePage.Archive); };
+        _archiveBridgeHintOpen.Click += (_, _) => { MarkArchiveBridgeHintSeen(); _admissionFlyout.Hide(); NavigateWorkspace(WorkspacePage.Archive); };
         _archiveBridgeHintDismiss = new Button { Name = "ArchiveBridgeHintDismiss", VerticalAlignment = VerticalAlignment.Center };
         _archiveBridgeHintDismiss.Click += (_, _) => MarkArchiveBridgeHintSeen();
-        Grid layout = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
-        layout.Children.Add(_archiveBridgeHintText);
-        Grid.SetColumn(_archiveBridgeHintOpen, 1);
-        Grid.SetColumn(_archiveBridgeHintDismiss, 2);
-        layout.Children.Add(_archiveBridgeHintOpen);
-        layout.Children.Add(_archiveBridgeHintDismiss);
+        var actions = new WrapPanel { ItemSpacing = 8, Children = { _archiveBridgeHintOpen, _archiveBridgeHintDismiss } };
+        var layout = new StackPanel { Spacing = 8, Children = { _archiveBridgeHintText, actions } };
         _archiveBridgeHint = new Border { Name = "ArchiveBridgeHint", IsVisible = false, Child = layout };
         _archiveBridgeHint.Classes.Add("workspace-section");
         _archiveBridgeHint[!Border.PaddingProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Inset.Message");
-        // Right below the Add results: the line answers "and now?" at the place the user just looked at.
-        int after = WorkspaceIntakeStack.Children.IndexOf(AdmissionResultsPanel);
-        WorkspaceIntakeStack.Children.Insert(after < 0 ? WorkspaceIntakeStack.Children.Count : after + 1, _archiveBridgeHint);
         RefreshArchiveBridgeHint();
     }
 
@@ -54,7 +47,7 @@ public partial class MainWindow
     /// <summary>Called when an Add starts: remembers whether the profile had any download before it.</summary>
     private void NoteAdmissionStart() => _admissionStartedEmpty = !_admissionIsUndo && UrlList.Count == 0 && BoardsList.Count == 0;
 
-    /// <summary>Called with the finished Add results: the first successful Add of a profile shows the line.</summary>
+    /// <summary>Offers the Archive shortcut in the first successful Add report of the profile.</summary>
     private void OfferArchiveBridgeHint(int added)
     {
         if (added <= 0 || !_admissionStartedEmpty || _config.ArchiveBridgeHintSeen || _isClosing) return;

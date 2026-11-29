@@ -89,21 +89,22 @@ internal static partial class UiCatalogChecks
         await Help("statistics", "StatisticsHelpButton", "help-popover-stats", x => x);
         await Help("rules", "RulesHelpButton", "help-popover-rules", x => x);
         await Help("plugins", "PluginsHelpButton", "help-popover-plugins", x => x);
-        // The Downloads results note (paragraph plus two long bullets: the hanging indent and the list rhythm). Its panel only shows
-        // after an admission, so the step shows it for the capture and hides it again.
         await StepAsync("help-popover-admission-results", async () =>
         {
             await Enter(w, "downloads");
-            Border panel = Need<Border>(w, "AdmissionResultsPanel");
-            bool shown = panel.IsVisible;
-            panel.IsVisible = true;
+            TextBox input = Need<TextBox>(w, "UrlInput");
+            string? draft = input.Text;
             try
             {
-                await Settle(w, 200);
-                HelpButton help = w.FindControl<HelpButton>("AdmissionResultsHelpButton") ?? throw new InvalidOperationException("No help button AdmissionResultsHelpButton");
-                await FlyoutAsync(w, help.Flyout!, help, () => ((Flyout)help.Flyout!).Content as Control, "help-popover-admission-results", "popover", "Help popover AdmissionResultsHelpButton");
+                input.Text = "not a URL";
+                Button add = Need<Button>(w, "AddUrlButton");
+                SmokeActionClick.Execute(add);
+                Button status = DownloadsFeedbackChecks.Status(w);
+                await Program.WaitUntilAsync(() => add.IsEnabled && status.IsEffectivelyVisible);
+                await FlyoutAsync(w, w.AdmissionFlyoutForTests, status, () => w.AdmissionFlyoutForTests.Content as Control,
+                    "help-popover-admission-results", "popover", "Downloads admission report with repair guidance");
             }
-            finally { panel.IsVisible = shown; }
+            finally { input.Text = draft; }
         });
         // The plain "?" itself, four times enlarged beside its neighbours: rest, hover and pressed (pseudo classes set for the capture),
         // then keyboard focus as a window image (the focus ring lives in the adorner layer, not in the button).

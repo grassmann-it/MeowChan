@@ -36,6 +36,7 @@ namespace MeowChan
         private readonly bool _closeOnDiscard;
         private bool _rememberReadingPosition;
         private bool _monitorClipboardUrls;
+        private bool _submitUrlsOnPaste;
         private string _downloadPath = string.Empty;
         private decimal? _recheckTimer;
         private decimal? _maxParallelDownloads;
@@ -258,6 +259,7 @@ namespace MeowChan
             ShowShortcutHelp = config.ShowShortcutHelp;
             RememberReadingPosition = config.RememberReadingPosition;
             MonitorClipboardUrls = config.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = config.SubmitUrlsOnPaste;
             AutomaticUpdateChecks = config.AutomaticUpdateChecks;
             ShowInformationNotifications = config.ShowInformationNotifications;
             ShowWarningNotifications = config.ShowWarningNotifications;
@@ -486,6 +488,8 @@ namespace MeowChan
         }
         public string RestoreSessionLabel => Texts.T("settings.restoreSession");
         public string BoardAdmissionWizardLabel => Texts.T("settings.boardAdmissionWizard");
+        public string SubmitUrlsOnPasteLabel => Texts.T("downloads.pasteSubmits");
+        public string SubmitUrlsOnPasteHint => Texts.T("downloads.pasteSubmits.hint");
         public string MonitorClipboardLabel => Texts.T("settings.monitorClipboard");
         public string MonitorClipboardHint => Texts.T("settings.monitorClipboardHint");
         public string CloseToTrayLabel => Texts.T("settings.closeToTray");
@@ -650,6 +654,12 @@ namespace MeowChan
         }
 
         // Opt-in stays in this draft until the explicit Save commits its candidate.
+        public bool SubmitUrlsOnPaste
+        {
+            get => _submitUrlsOnPaste;
+            set => SetField(ref _submitUrlsOnPaste, value, nameof(SubmitUrlsOnPaste));
+        }
+
         public bool MonitorClipboardUrls
         {
             get => _monitorClipboardUrls;
@@ -817,6 +827,7 @@ namespace MeowChan
             ShowShortcutHelp = _config.ShowShortcutHelp;
             RememberReadingPosition = _config.RememberReadingPosition;
             MonitorClipboardUrls = _config.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);
@@ -959,7 +970,7 @@ namespace MeowChan
                     nameof(GalleryAutoHideControlsLabel), nameof(GalleryOverlayPostContextLabel), nameof(GalleryOverlayHelp), nameof(GalleryPlaybackProfileHelp),
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
                     nameof(RecheckLabel), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
-                    nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint),
+                    nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
                     nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(ThemeColorsLabel), nameof(ThemeColorsHint), nameof(ThemeColorsOpenLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
                     nameof(DensityLabel), nameof(CompactLabel), nameof(ModeHint), nameof(SaveLabel),
@@ -1252,6 +1263,7 @@ namespace MeowChan
                 candidate.ShowShortcutHelp = ShowShortcutHelp;
                 candidate.RememberReadingPosition = RememberReadingPosition;
                 candidate.MonitorClipboardUrls = MonitorClipboardUrls;
+                candidate.SubmitUrlsOnPaste = SubmitUrlsOnPaste;
                 candidate.AutomaticUpdateChecks = AutomaticUpdateChecks;
                 candidate.ShowInformationNotifications = ShowInformationNotifications;
                 ApplyWorkViewSwitchNoticeDraft(candidate);
@@ -1385,6 +1397,7 @@ namespace MeowChan
             ShowShortcutHelp = _config.ShowShortcutHelp;
             RememberReadingPosition = _config.RememberReadingPosition;
             MonitorClipboardUrls = _config.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
             AutomaticUpdateChecks = _config.AutomaticUpdateChecks;
             ShowInformationNotifications = _config.ShowInformationNotifications;
             LoadWorkViewSwitchNoticeDraft(_config);

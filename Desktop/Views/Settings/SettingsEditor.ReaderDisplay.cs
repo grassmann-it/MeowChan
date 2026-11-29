@@ -660,6 +660,12 @@ public partial class SettingsEditor
         {
             switch (id)
             {
+                case SettingsFieldId.SubmitUrlsOnPaste:
+                    SubmitUrlsOnPaste = _config.SubmitUrlsOnPaste;
+                    break;
+                case SettingsFieldId.MonitorClipboardUrls:
+                    MonitorClipboardUrls = _config.MonitorClipboardUrls;
+                    break;
                 case SettingsFieldId.ReadingFontSize:
                     _initialReadingFontSize = _config.ReadingFontSize;
                     SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == _config.ReadingFontSize) ?? SelectedReadingFontSize;

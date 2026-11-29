@@ -161,7 +161,6 @@ public partial class MainWindow
     /// <summary>R13: on entering a view the Downloads sections return to the policy's state (collapsed); the user's later choice stays.</summary>
     private void ApplyDownloadsSections(WorkView view, bool viewChanged)
     {
-        WorkViewPresenter.ApplyExpander(AdmissionResultsExpander, view, viewChanged);
         WorkViewPresenter.ApplyExpander(InspectorSourceDetails, view, viewChanged);
     }
 }

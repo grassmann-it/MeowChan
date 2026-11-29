@@ -1,0 +1,218 @@
+using System;
+using System.Linq;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using Serilog;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private readonly MenuItem _submitOnPasteItem = new() { ToggleType = MenuItemToggleType.CheckBox };
+    private readonly MenuItem _monitorClipboardItem = new() { ToggleType = MenuItemToggleType.CheckBox };
+    private readonly MenuItem _importClipboardItem = new();
+    private readonly MenuItem _lastAdmissionItem = new();
+    private bool _intakeSettingSaving;
+    private int _urlInputRevision;
+    private bool _clearingAcceptedInput;
+    private bool _intakeCompact;
+
+    private void InitializeDownloadsIntake()
+    {
+        InitializeAdmissionFlyout();
+        UrlInput.SizeChanged += (_, e) => AdmissionStatusButton.MaxWidth = Math.Floor(e.NewSize.Width * 0.45);
+        UrlInput.TextChanging += (_, _) =>
+        {
+            _urlInputRevision++;
+            if (!_clearingAcceptedInput && !_admissionPending) HideAdmissionStatus();
+        };
+        UrlInput.PastingFromClipboard += OnUrlInputPaste;
+        AdmissionStatusButton.AddHandler(KeyDownEvent, OnAdmissionStatusKeyDown, RoutingStrategies.Tunnel);
+        AdmissionStatusButton.GotFocus += (_, _) => StopAdmissionStatusTimeout();
+        AdmissionStatusButton.LostFocus += (_, _) =>
+        {
+            if (!_admissionFlyout.IsOpen) ScheduleAdmissionStatusTimeout();
+        };
+
+        var menu = new MenuFlyout
+        {
+            Placement = PlacementMode.BottomEdgeAlignedRight,
+            ItemsSource = new Control[] { _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _lastAdmissionItem }
+        };
+        menu.Opening += (_, _) => RefreshIntakeMenu();
+        DownloadsIntakeMenuButton.Flyout = menu;
+        _submitOnPasteItem.Click += OnIntakeSettingClick;
+        _monitorClipboardItem.Click += OnIntakeSettingClick;
+        _importClipboardItem.Click += OnEmptyStateImportClick;
+        _lastAdmissionItem.Click += (_, _) =>
+            Dispatcher.UIThread.Post(() => ShowAdmissionFlyout(AdmissionStatusButton.IsVisible ? AdmissionStatusButton : DownloadsIntakeMenuButton),
+                DispatcherPriority.Input);
+    }
+
+    private void LocalizeDownloadsIntake()
+    {
+        string hint = Texts.T("downloads.inputHint");
+        ToolTip.SetTip(UrlInput, hint);
+        AutomationProperties.SetHelpText(UrlInput, hint);
+        AutomationProperties.SetName(UrlInput, Texts.T("downloads.urlPlaceholder"));
+        UpdatePastePlaceholder();
+        WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
+        _submitOnPasteItem.Header = Texts.T("downloads.pasteSubmits");
+        _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
+        CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
+        _lastAdmissionItem.Header = Texts.T("admission.details.last");
+        LocalizeAdmissionFlyout();
+        RefreshAdmissionStatus();
+        UpdateAddUrlButton();
+    }
+
+    private void UpdatePastePlaceholder() =>
+        UrlInput.PlaceholderText = Texts.T(_config.SubmitUrlsOnPaste ? "downloads.pasteSubmits.placeholder" : "downloads.urlPlaceholder");
+
+    private void UpdateDownloadsIntakeLayout()
+    {
+        if (_admissionFlyout is { IsOpen: true, Content: Control content }) SizeAdmissionFlyout(content);
+        bool compact = Bounds.Width > 0 && Bounds.Width < 720;
+        if (_intakeCompact == compact) return;
+        _intakeCompact = compact;
+        UpdateAddUrlButton();
+        RefreshAdmissionStatus();
+    }
+
+    private void UpdateAddUrlButton()
+    {
+        string name = Texts.T("action.add");
+        string tip = Texts.T("downloads.addHint");
+        AddUrlButton.Classes.Set("icon-square", _intakeCompact);
+        if (_intakeCompact) CommandBindings.Apply(AddUrlButton, "watch.add-url", iconOnly: true);
+        else CommandBindings.ApplyLabeled(AddUrlButton, "watch.add-url", name, _ => tip);
+        ToolTip.SetTip(AddUrlButton, tip);
+        AutomationProperties.SetName(AddUrlButton, name);
+        AutomationProperties.SetHelpText(AddUrlButton, tip);
+    }
+
+    private void RefreshIntakeMenu()
+    {
+        _submitOnPasteItem.IsChecked = _config.SubmitUrlsOnPaste;
+        _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
+        _submitOnPasteItem.IsEnabled = _monitorClipboardItem.IsEnabled = _restoreCompleted && !_intakeSettingSaving && !_applyingPreferences;
+        _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
+        _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
+    }
+
+    private async void OnIntakeSettingClick(object? sender, RoutedEventArgs e)
+    {
+        if (_intakeSettingSaving) return;
+        var item = (MenuItem)sender!;
+        bool submit = ReferenceEquals(item, _submitOnPasteItem);
+        bool enabled = item.IsChecked;
+        _intakeSettingSaving = true;
+        try
+        {
+            await _session.SaveViewPreferencesAsync(config =>
+            {
+                if (submit) config.SubmitUrlsOnPaste = enabled;
+                else config.MonitorClipboardUrls = enabled;
+            });
+            if (_isClosing) return;
+            UpdatePastePlaceholder();
+            RefreshClipboardMonitor();
+            _settingsEditor?.RefreshConfirmedSettings([submit ? SettingsFieldId.SubmitUrlsOnPaste : SettingsFieldId.MonitorClipboardUrls]);
+        }
+        catch (Exception error)
+        {
+            Log.Warning(error, "Could not save the Downloads clipboard preference.");
+            if (!_isClosing)
+                ShowNotification(Texts.T("notification.error"), Texts.T("settings.saveFailed", error.Message), Avalonia.Controls.Notifications.NotificationType.Error,
+                    operation: "downloads.clipboard-setting");
+        }
+        finally
+        {
+            _intakeSettingSaving = false;
+            if (!_isClosing) RefreshIntakeMenu();
+        }
+    }
+
+    private async void OnUrlInputPaste(object? sender, RoutedEventArgs e)
+    {
+        if (e.Handled || !_config.SubmitUrlsOnPaste || !string.IsNullOrEmpty(UrlInput.Text) || !AddUrlButton.IsEnabled || Clipboard is not { } clipboard)
+            return;
+
+        // The native paste event is shared by the platform gesture and the text box's context menu.
+        e.Handled = true;
+        int revision = _urlInputRevision;
+        string? text;
+        try { text = await clipboard.TryGetTextAsync(); }
+        catch (Exception error)
+        {
+            Log.Debug(error, "Could not read pasted URL text.");
+            return;
+        }
+        if (_isClosing || string.IsNullOrEmpty(text) || UrlInput.IsReadOnly) return;
+        bool submit = revision == _urlInputRevision && string.IsNullOrEmpty(UrlInput.Text)
+            && _config.SubmitUrlsOnPaste && AddUrlButton.IsEnabled && _selectedPage == WorkspacePage.Downloads
+            && IsSinglePastedUrl(text);
+        // SelectedText uses the TextBox's regular edit and undo path.
+        UrlInput.SelectedText = text;
+        if (submit) await SubmitUrlFieldAsync();
+    }
+
+    internal static bool IsSinglePastedUrl(string text)
+    {
+        if (text.Any(c => c is '\r' or '\n' or '\u0085' or '\u2028' or '\u2029')) return false;
+        string url = text.Trim();
+        return !url.Any(char.IsWhiteSpace) && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+            && uri.IsWellFormedOriginalString() && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && AddInput.Split(url).SequenceEqual([url], StringComparer.Ordinal);
+    }
+
+    private void OnUrlInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        // A button inside the text box owns its own Enter and Space.
+        if (IsFromAdmissionStatus(e.Source)) return;
+        if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            OnAddUrl(sender, new RoutedEventArgs());
+        }
+        else if (IsAdmissionDetailsKey(e) && AdmissionStatusButton.IsVisible && AdmissionStatusButton.Focusable)
+        {
+            e.Handled = true;
+            ShowAdmissionFlyout(AdmissionStatusButton);
+        }
+        else if (IsIntakeEscape(e) && !e.Handled)
+        {
+            e.Handled = DismissIntakeStep();
+        }
+    }
+
+    private void OnAdmissionStatusKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (IsIntakeEscape(e)) e.Handled = DismissIntakeStep();
+        else if (IsAdmissionDetailsKey(e))
+        {
+            e.Handled = true;
+            ShowAdmissionFlyout(AdmissionStatusButton);
+        }
+    }
+
+    private static bool IsIntakeEscape(KeyEventArgs e) => e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
+    private static bool IsAdmissionDetailsKey(KeyEventArgs e) =>
+        (e.Key == Key.F6 && e.KeyModifiers == KeyModifiers.None) || (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.Alt);
+
+    private bool IsFromAdmissionStatus(object? source) => source is Control control
+        && control.GetSelfAndVisualAncestors().Contains(AdmissionStatusButton);
+
+    private bool IsAdmissionDismissSource(object? source) => source is Control control
+        && control.GetSelfAndVisualAncestors().Any(parent => ReferenceEquals(parent, _admissionFlyout.Content));
+}

@@ -20,7 +20,7 @@ using static MeowChan.DesktopTests.DownloadWindowFixture;
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
+public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
 {
     [Fact]
     public void SearchClickShortcutAndEscapeFoldOnlyTheEditor() => RunWithGrid(async fixture =>
@@ -32,7 +32,7 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
         var field = ById<TextBox>(window, "DownloadSearchInput");
         var details = ById<ToggleButton>(window, "DetailsToggleButton");
         var disclosure = Assert.IsAssignableFrom<IExpandCollapseProvider>(ControlAutomationPeer.CreatePeerForElement(button));
-        Assert.False(button.Focusable);
+        Assert.True(button.Focusable);
 
         Click(fixture, button);
         Assert.True(field.IsVisible && field.IsKeyboardFocusWithin && button.IsChecked == true);
@@ -81,33 +81,127 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
-    public void EscapeDismissesOnlyTheFocusedAdmissionSurfaceBeforeTheSearch() => RunWithGrid(async fixture =>
+    public void DownloadsAdmissionEscapeClosesFlyoutThenStatusThenClearsDraft() => RunWithGrid(async fixture =>
     {
         MainWindow window = fixture.Window;
         TextBox url = ById<TextBox>(window, "UrlInput");
-        url.Text = "https://admission.invalid/a/thread/123";
+        const string draft = "https://admission.invalid/a/thread/123";
+        url.Text = draft;
         Click(fixture, ById<Button>(window, "AddUrlButton"));
+        Button status = fixture.Find<Button>("AdmissionStatusButton");
         using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
-        while (!window.GetVisualDescendants().OfType<Button>().Any(button =>
-            AutomationProperties.GetAutomationId(button) == "AdmissionResultsDismiss" && button.IsEffectivelyVisible))
+        while (!status.IsVisible || AutomationProperties.GetLiveSetting(status) != AutomationLiveSetting.Assertive)
             await Task.Delay(10, deadline.Token);
-
-        Button repair = ById<Button>(window, "AdmissionRepairDismiss");
-        Button report = ById<Button>(window, "AdmissionResultsDismiss");
+        TextBlock live = fixture.Find<TextBlock>("AdmissionLiveStatus");
+        Assert.Equal(AutomationLiveSetting.Assertive, AutomationProperties.GetLiveSetting(live));
+        Assert.Equal(AutomationProperties.GetName(status), live.Text);
         TextBox field = ById<TextBox>(window, "DownloadSearchInput");
         window.FocusDownloadSearch();
         fixture.Layout();
         Assert.True(field.IsKeyboardFocusWithin);
-        Assert.True(repair.Focus());
-        Press(fixture, window, new KeyGesture(Key.Escape));
-        Assert.False(repair.IsEffectivelyVisible);
-        Assert.True(report.IsEffectivelyVisible && field.IsEffectivelyVisible && url.IsKeyboardFocusWithin);
 
+        Flyout flyout = window.AdmissionFlyoutForTests;
+        Assert.False(flyout.IsOpen);
+        Assert.True(url.Focus());
+        Press(fixture, window, new KeyGesture(Key.Tab));
+        Assert.True(status.IsKeyboardFocusWithin);
+        Press(fixture, window, new KeyGesture(Key.Tab));
+        Assert.True(fixture.Find<Button>("AddUrlButton").IsKeyboardFocusWithin);
+        Press(fixture, window, new KeyGesture(Key.Tab));
+        Assert.True(fixture.Find<Button>("DownloadsIntakeMenuButton").IsKeyboardFocusWithin);
+        Assert.True(url.Focus());
+        Press(fixture, window, new KeyGesture(Key.F6));
+        Assert.True(flyout.IsOpen);
+        Control content = Assert.IsAssignableFrom<Control>(flyout.Content);
+        TextBox report = ById<TextBox>(content, "admission.results");
+        Assert.Contains(draft, report.Text);
         Assert.True(report.Focus());
+        Press(fixture, TopLevel.GetTopLevel(report)!, new KeyGesture(Key.Escape));
+        Assert.False(flyout.IsOpen);
+        Assert.True(status.IsEffectivelyVisible && status.IsKeyboardFocusWithin && field.IsEffectivelyVisible);
         Press(fixture, window, new KeyGesture(Key.Escape));
-        Assert.False(report.IsEffectivelyVisible);
-        Assert.True(field.IsEffectivelyVisible && url.IsKeyboardFocusWithin);
+        Assert.False(status.IsEffectivelyVisible);
+        Assert.Equal(draft, url.Text);
+        Assert.True(url.IsKeyboardFocusWithin);
+        Press(fixture, window, new KeyGesture(Key.Escape));
+        Assert.True(string.IsNullOrEmpty(url.Text));
+        Assert.True(field.IsEffectivelyVisible);
+
+        Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
+        menu.ShowAt(menuButton);
+        MenuItem last = menu.Items.OfType<MenuItem>().Last();
+        Assert.True(last.IsEnabled);
+        last.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        menu.Hide();
+        fixture.Layout();
+        Assert.True(flyout.IsOpen);
+        Assert.Contains(draft, ById<TextBox>((Control)flyout.Content!, "admission.results").Text);
+        flyout.Hide();
     });
+
+    [Theory]
+    [InlineData(700)]
+    [InlineData(350)]
+    public void DownloadsIntakeFitsOnOneLineAndWarningsKeepTheirVectorChevron(double width) => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        window.Width = width;
+        fixture.Layout();
+        TextBox url = fixture.Find<TextBox>("UrlInput");
+        Button add = fixture.Find<Button>("AddUrlButton");
+        Button menu = fixture.Find<Button>("DownloadsIntakeMenuButton");
+        url.Text = "not a URL";
+        Click(fixture, add);
+        Button status = fixture.Find<Button>("AdmissionStatusButton");
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(5));
+        while (!status.IsVisible || AutomationProperties.GetLiveSetting(status) != AutomationLiveSetting.Assertive)
+            await Task.Delay(10, deadline.Token);
+        fixture.Layout();
+
+        Assert.InRange(window.Bounds.Width, width - 1, width + 1);
+        Assert.All(new Control[] { url, add, menu, status }, control =>
+        {
+            Point origin = control.TranslatePoint(default, window)!.Value;
+            Assert.InRange(origin.X, 0, width - control.Bounds.Width + 1);
+            Assert.InRange(Math.Abs(CenterY(control, window) - CenterY(url, window)), 0, 1);
+        });
+        Assert.InRange(add.Bounds.Width, 31, 33);
+        Assert.InRange(menu.Bounds.Width, 31, 33);
+        Assert.InRange(status.Bounds.Width, 1, url.Bounds.Width * 0.45 + 1);
+        var chevron = Assert.Single(status.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
+            path => Equals(path.Tag, "chevron-down"));
+        Assert.InRange(Math.Abs(CenterY(chevron, status) - CenterY(fixture.Find<TextBlock>("AdmissionStatusText"), status)), 0, 1);
+
+        Rect table = fixture.Threads.Bounds;
+        Assert.True(url.Focus());
+        Press(fixture, window, new KeyGesture(Key.F6));
+        Flyout flyout = window.AdmissionFlyoutForTests;
+        Assert.True(flyout.IsOpen);
+        Assert.InRange(((Control)flyout.Content!).Bounds.Width, 1, width - 16);
+        Assert.InRange(((Control)flyout.Content!).Bounds.Height, 1, 240);
+        Assert.Equal(table, fixture.Threads.Bounds);
+        flyout.Hide();
+    });
+
+    [Fact]
+    public void DownloadsSourceExpanderCentersItsVectorChevronAgainstItsLabel() => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)]);
+        fixture.Select(1);
+        var details = fixture.Find<ToggleButton>("DetailsToggleButton");
+        if (details.IsChecked != true) Click(fixture, details);
+        var source = fixture.Find<Expander>("InspectorSourceDetails");
+        fixture.Layout();
+        PathIcon chevron = Assert.Single(source.GetVisualDescendants().OfType<PathIcon>(), icon => icon.Name == "PART_PathIcon");
+        var label = Assert.IsType<TextBlock>(source.Header);
+        Assert.NotNull(chevron.Data);
+        Assert.InRange(Math.Abs(CenterY(chevron, source) - CenterY(label, source)), 0, 1);
+        return Task.CompletedTask;
+    });
+
+    private static double CenterY(Control control, Visual relativeTo) =>
+        control.TranslatePoint(new Point(0, control.Bounds.Height / 2), relativeTo)!.Value.Y;
 
     [Fact]
     public void DownloadsSearchLeavesItsTextAndFocusWithAnActiveComposition() => RunWithGrid(fixture =>
@@ -164,8 +258,10 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
         fixture.Select(1);
         var button = ById<ToggleButton>(fixture.Window, "DetailsToggleButton");
         var panel = fixture.Find<Border>("WorkspaceInspector");
-        var disclosure = Assert.IsAssignableFrom<IExpandCollapseProvider>(ControlAutomationPeer.CreatePeerForElement(button));
-        Assert.False(button.Focusable);
+        var toggle = Assert.IsAssignableFrom<IToggleProvider>(ControlAutomationPeer.CreatePeerForElement(button));
+        Assert.True(button.Focusable);
+        Assert.DoesNotContain(button.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
+            path => Equals(path.Tag, "chevron-down"));
         foreach (double width in new[] { 1240d, 840d })
         {
             fixture.Window.Width = width;
@@ -173,7 +269,7 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
             if (panel.IsVisible) Click(fixture, button);
             Click(fixture, button);
             Assert.True(panel.IsVisible && button.IsChecked == true);
-            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            Assert.Equal(ToggleState.On, toggle.ToggleState);
 
             Point point = button.TranslatePoint(new Rect(button.Bounds.Size).Center, fixture.Window)!.Value;
             IInputElement? hit = fixture.Window.InputHitTest(point);
@@ -215,51 +311,10 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
             new(control.TranslatePoint(default, fixture.Window)!.Value, control.Bounds.Size);
     });
 
-    [Fact]
-    public void ColumnsClosesOnSecondPointerClickAndUsesTheCurrentTabWhenReopened() => RunWithGrid(fixture =>
-    {
-        fixture.ShowThreads([Thread(1)]);
-        var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
-        Assert.False(columns.Focusable);
-        Click(fixture, columns);
-        var threadsMenu = Assert.IsType<ContextMenu>(columns.ContextMenu);
-        Assert.True(threadsMenu.IsOpen && columns.IsChecked == true);
-        Assert.Contains(threadsMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "ThreadsDataGrid.ThreadNumber"));
-        Click(fixture, columns);
-        Assert.True(!threadsMenu.IsOpen && columns.IsChecked == false,
-            $"width={fixture.Window.Width}, threadsMenu.IsOpen={threadsMenu.IsOpen}, columns.IsChecked={columns.IsChecked}, " +
-            $"columns.ContextMenu != null={columns.ContextMenu != null}");
-        Assert.Null(columns.ContextMenu);
-
-        fixture.Find<TabControl>("DownloadsTabs").SelectedIndex = 1;
-        fixture.Layout();
-        Click(fixture, columns);
-        var boardsMenu = Assert.IsType<ContextMenu>(columns.ContextMenu);
-        Assert.True(boardsMenu.IsOpen);
-        Assert.Contains(boardsMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "BoardsDataGrid.NiceName"));
-        Press(fixture, TopLevel.GetTopLevel(boardsMenu)!, new KeyGesture(Key.Escape));
-        Assert.True(!boardsMenu.IsOpen && columns.IsChecked == false);
-        Assert.Null(columns.ContextMenu);
-
-        ShortcutBindingsSection original = ShortcutService.CurrentSection;
-        try
-        {
-            ShortcutService.Publish(original.Set("table.choose-columns", [ShortcutGesture.Parse("F8")]));
-            Assert.True(fixture.Find<DataGrid>("BoardsDataGrid").Focus());
-            var gesture = new KeyGesture(Key.F8);
-            Press(fixture, fixture.Window, gesture);
-            var shortcutMenu = Assert.IsType<ContextMenu>(columns.ContextMenu);
-            Assert.True(shortcutMenu.IsOpen);
-            Press(fixture, TopLevel.GetTopLevel(shortcutMenu)!, gesture);
-            Assert.True(!shortcutMenu.IsOpen && columns.IsChecked == false);
-        }
-        finally { ShortcutService.Publish(original); }
-        return Task.CompletedTask;
-    });
-
     [Theory]
     [InlineData("Barebones")]
     [InlineData("Simple")]
+    [InlineData("Advanced")]
     public void ColumnsShortcutOpensAtAVisibleAnchorWhileColumnsSitsUnderTheClosedMore(string mode) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1), Thread(2)]);
@@ -284,6 +339,7 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
                     $"{mode}: menu.IsOpen={menu.IsOpen}, anchor={Describe(anchor)}, attached={anchor?.IsAttachedToVisualTree()}, " +
                     $"visible={anchor?.IsEffectivelyVisible}, bounds={anchor?.Bounds}");
                 Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "archive.columnsReset"));
+                if (mode == "Advanced") Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "ThreadsDataGrid.ThreadNumber"));
                 Assert.True(menu.IsKeyboardFocusWithin, $"{mode}: the opened menu takes the keyboard, focus is on {Focused()}.");
 
                 Press(fixture, TopLevel.GetTopLevel(menu)!, closing);
@@ -303,6 +359,7 @@ public sealed class DownloadHeaderToggleTests(ITestOutputHelper output)
     [Theory]
     [InlineData("Barebones")]
     [InlineData("Simple")]
+    [InlineData("Advanced")]
     public void ColumnsShortcutWorksFromTheOpenDownloadsOverflow(string mode) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);

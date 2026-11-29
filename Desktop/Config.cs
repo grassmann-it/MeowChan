@@ -204,6 +204,7 @@ namespace MeowChan
         public bool RememberReadingPosition { get; set; }
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool MonitorClipboardUrls { get; set; }
+        public bool SubmitUrlsOnPaste { get; set; }
         public bool DownloadsPaused { get; set; }
         public bool MinimizeToTray { get; set; }
         public bool CloseToTray { get; set; }
@@ -2231,6 +2232,7 @@ namespace MeowChan
                     ? FooterDisplayPreferences.FromConfig(this) : SettingsBaselineFooterDisplays,
                 RememberReadingPosition = RememberReadingPosition,
                 MonitorClipboardUrls = MonitorClipboardUrls,
+                SubmitUrlsOnPaste = SubmitUrlsOnPaste,
                 DownloadsPaused = DownloadsPaused,
                 MinimizeToTray = MinimizeToTray,
                 CloseToTray = CloseToTray,
@@ -2554,6 +2556,7 @@ namespace MeowChan
             ShowFooterStatus = source.ShowFooterStatus;
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             DownloadsPaused = source.DownloadsPaused;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
@@ -2828,6 +2831,7 @@ namespace MeowChan
             FooterDisplayPreferences.FromConfig(source).ApplyChangesTo(this, source.SettingsBaselineFooterDisplays);
             RememberReadingPosition = source.RememberReadingPosition;
             MonitorClipboardUrls = source.MonitorClipboardUrls;
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste;
             MinimizeToTray = source.MinimizeToTray;
             CloseToTray = source.CloseToTray;
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds;

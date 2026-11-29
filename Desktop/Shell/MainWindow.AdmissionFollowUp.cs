@@ -1,120 +1,21 @@
 using System;
 using System.Linq;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Layout;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Controls;
-using MeowChan.Desktop.Localization;
 using Serilog;
 
 namespace MeowChan;
 
-// What the Downloads page does after an Add, beyond the report itself (final UX review of 1.1.0):
-//  DL-02  the new row is selected and scrolled into view (keyboard focus stays where the user typed), and the "Show in list"
-//         link of a duplicate sits right below the result line, not inside the collapsed report;
-//  DL-04  the rejection banner and the results can be dismissed (close button, Esc while focus is in them). The next
-//         submission clears both as before.
 public partial class MainWindow
 {
     private StackPanel? _admissionLinkStrip;
-    private bool _admissionRepairDismissed;
     private readonly AdmissionReveal _admissionReveal = new();
     // How long a just added watch may take to appear in the rows (the projection is applied in slices); after that nothing is moved.
     private const int RevealWindowMilliseconds = 8000;
 
     internal StackPanel? AdmissionLinkStripForTests => _admissionLinkStrip;
 
-    private void InitializeAdmissionFollowUp()
-    {
-        // Built in code beside the results panel (like the Archive hint and the problem tools): the shared window layout stays untouched.
-        _admissionLinkStrip = new StackPanel { Name = "AdmissionShowInListLinks", Spacing = 4, IsVisible = false };
-        int after = WorkspaceIntakeStack.Children.IndexOf(AdmissionResultsPanel);
-        WorkspaceIntakeStack.Children.Insert(after < 0 ? WorkspaceIntakeStack.Children.Count : after + 1, _admissionLinkStrip);
-        // Esc in the banner or anywhere in the results (report, links, problem tools) dismisses it; the key bubbles up from the focused control.
-        // TextBox and other child controls may mark Escape handled before it bubbles.
-        // Observe handled bubbling events so the results surface can always dismiss.
-        AdmissionRepairPanel.AddHandler(InputElement.KeyDownEvent, OnAdmissionRepairKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
-        AdmissionResultsPanel.AddHandler(InputElement.KeyDownEvent, OnAdmissionResultsKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
-        _admissionLinkStrip.AddHandler(InputElement.KeyDownEvent, OnAdmissionResultsKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
-        if (_admissionProblemTools != null) _admissionProblemTools.AddHandler(InputElement.KeyDownEvent, OnAdmissionResultsKeyDown, RoutingStrategies.Bubble, handledEventsToo: true);
-        LocalizeAdmissionDismiss();
-    }
-
-    // ---- DL-04: dismiss -------------------------------------------------------------------------------------------------------
-
-    private void LocalizeAdmissionDismiss()
-    {
-        string name = Texts.T("feedback.dismiss");
-        string tip = name + " · Esc";
-        WorkspaceIcons.MakeSquare(AdmissionRepairDismiss, WorkspaceIcons.Close, name, tip);
-        WorkspaceIcons.MakeSquare(AdmissionResultsDismiss, WorkspaceIcons.Close, name, tip);
-    }
-
-    // The 32 dip square would double the header of the one-row report in the compact layout.
-    private void SizeAdmissionDismiss(bool compact)
-    {
-        foreach (Button button in new[] { AdmissionRepairDismiss, AdmissionResultsDismiss })
-        {
-            if (compact) { button.Width = 24; button.Height = 24; }
-            else { button.ClearValue(Layoutable.WidthProperty); button.ClearValue(Layoutable.HeightProperty); }
-        }
-    }
-
-    private static bool IsDismissKey(KeyEventArgs e) => e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None;
-
-    // Leave Escape on its existing route so the focused admission surface dismisses itself first.
-    private bool IsAdmissionDismissSource(object? source) => source is Avalonia.Visual visual
-        && visual.GetSelfAndVisualAncestors().Any(parent => ReferenceEquals(parent, AdmissionRepairPanel)
-            || ReferenceEquals(parent, AdmissionResultsPanel) || ReferenceEquals(parent, _admissionLinkStrip)
-            || ReferenceEquals(parent, _admissionProblemTools));
-
-    private void OnAdmissionRepairKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (!IsDismissKey(e)) return;
-        e.Handled = true;
-        DismissAdmissionRepair();
-    }
-
-    private void OnAdmissionResultsKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (!IsDismissKey(e)) return;
-        e.Handled = true;
-        DismissAdmissionResults();
-    }
-
-    private void OnAdmissionRepairDismiss(object? sender, RoutedEventArgs e) => DismissAdmissionRepair();
-    private void OnAdmissionResultsDismiss(object? sender, RoutedEventArgs e) => DismissAdmissionResults();
-
-    /// <summary>Hides the red banner only; the report and its counters stay until the next submission or their own dismissal.</summary>
-    internal void DismissAdmissionRepair()
-    {
-        if (_isClosing) return;
-        bool hadFocus = AdmissionRepairPanel.IsKeyboardFocusWithin;
-        _admissionRepairDismissed = true;
-        AdmissionRepairPanel.IsVisible = false;
-        // The field is the place to fix the address; the focused close button is gone with the banner.
-        if (hadFocus) UrlInput.Focus();
-    }
-
-    /// <summary>Clears the results with their banner, links and problem tools. The rejected addresses can still be put back only while they are shown.</summary>
-    internal void DismissAdmissionResults()
-    {
-        if (_isClosing) return;
-        bool hadFocus = AdmissionResultsPanel.IsKeyboardFocusWithin || AdmissionRepairPanel.IsKeyboardFocusWithin
-            || _admissionLinkStrip?.IsKeyboardFocusWithin == true || _admissionProblemTools?.IsKeyboardFocusWithin == true;
-        _admissionResults.Clear();
-        _admissionProblemsOnly = false;
-        RefreshAdmissionResults();
-        if (hadFocus) UrlInput.Focus();
-    }
-
-    // ---- DL-02: the way to the duplicate --------------------------------------------------------------------------------------
-
-    // One link per duplicate (the first few), below the result line so it works without opening the report.
     private void RefreshAdmissionDuplicateLinks(bool problemsOnly)
     {
         if (_admissionLinkStrip == null) return;

@@ -62,6 +62,8 @@ public partial class MainWindow
     private void DisposeWorkspace()
     {
         // Pages install this before InitializeWorkspace: also release it on partial construction and before fallible cleanup.
+        StopAdmissionStatusTimeout();
+        _admissionFlyout.Hide();
         DisposeMediaFocusChrome();
         CloseGallery(restoreOrigin: false);
         CloseLargeReader(restoreOrigin: false);
@@ -152,6 +154,7 @@ public partial class MainWindow
             }
             if (_mediaPage != null) _mediaPage.ArchiveTagFilterTagsPerListPreference = _config.ArchiveTagFilterTagsPerList;
             ApplyFooterDisplayPreferences();
+            UpdatePastePlaceholder();
             UpdateMediaFocusChrome(); // the "hide the app header" setting applies to a focus mode that is already on
             if (_gallery?.TagPanelController is { } tagPanel
                 && tagPanel.Suggestions.Options.SlashSuggestionCount != _config.SlashTagSuggestionCount)
@@ -303,22 +306,19 @@ public partial class MainWindow
                 if (key != null) column.Header = Texts.T(key);
             }
         }
-        UrlInput.PlaceholderText = Texts.T("downloads.urlPlaceholder");
-        AutomationProperties.SetName(UrlInput, Texts.T("downloads.urlPlaceholder"));
+        LocalizeDownloadsIntake();
         RefreshWorkspaceModeDescriptions();
         RefreshWorkViewNotice();
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
         ToolTip.SetTip(WorkspaceModeComboBox, Texts.T("shell.mode"));
         SetupInspectorLocalActions();
-        RefreshAdmissionResults();
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
         LocalizeDownloadsColumnsButton();
-        CommandBindings.ApplyLabeled(AddUrlButton, "watch.add-url", Texts.T("action.add"));
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
-        CommandBindings.ApplyLabeled(DownloadSearchButton, "input.focus-download-search", Texts.T("downloads.search"));
+        CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
         CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links", Texts.T("downloads.copySessionUrls", UrlList.Count + BoardsList.Count));
         CommandBindings.ApplyLabeled(InspectorOpenFolderButton, "location.open-folder", Texts.T("action.openFolder"));
         CommandBindings.ApplyLabeled(InspectorOpenBrowserButton, "location.open-source", Texts.T("action.openBrowser"));
@@ -336,7 +336,6 @@ public partial class MainWindow
         RefreshSpeedLabel();
         ShowStoreLimitWarning();
         LocalizeHeaderTagline();
-        LocalizeAdmissionDismiss();
         ToolTip.SetTip(InspectorCloseButton, Texts.T("action.hideDetails") + " · Esc");
         AutomationProperties.SetName(InspectorCloseButton, Texts.T("action.hideDetails"));
         AutomationProperties.SetName(WorkspaceMenuItem, CommandCatalog.Label("navigation.app-menu")); // A24: the application menu, not "Settings"
@@ -427,9 +426,9 @@ public partial class MainWindow
     {
         bool visible = WorkspaceInspector.IsVisible;
         DetailsToggleButton.IsChecked = visible;
-        CommandBindings.ApplyLabeled(DetailsToggleButton,
-            visible ? "inspector.close" : "thread.details",
-            Texts.T(visible ? "action.hideDetails" : "action.showDetails"));
+        CommandBindings.ApplyLabeled(DetailsToggleButton, "thread.details", Texts.T("detail.title"),
+            tip => visible ? Texts.T("action.hideDetails") + " · Esc" : tip);
+        DetailsToggleButton.Classes.Set("compact-details", _intakeCompact);
         if (_workspaceInitialized) RefreshDownloadsToolbarEmptiness(!string.IsNullOrWhiteSpace(DownloadSearchText));
     }
 
@@ -563,7 +562,6 @@ public partial class MainWindow
             GridSplitter splitter = WorkspaceInspectorSplitter;
             bool narrow = Bounds.Width > 0 && Bounds.Width < 1120;
             bool shortWindow = Bounds.Height > 0 && Bounds.Height < 760;
-            bool compactIntake = Bounds.Height > 0 && Bounds.Height < 840;
             WorkView view = ConfiguredWorkView;
             bool barebones = WorkViewDensity.Compact(view);
             bool reducedChrome = barebones || shortWindow;
@@ -582,7 +580,6 @@ public partial class MainWindow
             shellError.MaxHeight = retainedErrorLayout ? 32 : 64;
             ShellActionErrorBanner.Padding = retainedErrorLayout ? new Thickness(8, 4) : new Thickness(12);
             WorkspaceHeading.IsVisible = !shortWindow && WorkViewGate.Visible(WorkspaceHeading, view);
-            UrlInputHint.IsVisible = !shortWindow && WorkViewGate.Visible(UrlInputHint, view);
             UpdatePageNavigation();
             // All pages and the mode selector remain reachable in compact windows.
             WorkspaceNavigationButtons.IsVisible = true;
@@ -591,42 +588,9 @@ public partial class MainWindow
             body.RowSpacing = retainedErrorLayout ? 4 : 8;
             body.Margin = retainedErrorLayout ? new Thickness(barebones ? 8 : WorkspacePageInset, 8)
                 : new Thickness(WorkspacePageInset);
-            // Keep intake and the latest results usable without allowing large pasted
-            // batches to push the table's header and first complete row offscreen.
-            UrlInput.MaxHeight = retainedErrorLayout ? 36 : compactIntake ? 40 : 72;
-            WorkspaceIntakeCard.Padding = retainedErrorLayout ? new Thickness(4)
-                : compactIntake ? new Thickness(8) : new Thickness(12);
-            WorkspaceIntakeStack.Spacing = retainedErrorLayout ? 4 : 8;
-            // Reserve tabs, the column header and one complete data row. Extra-long
-            // repair/report content scrolls in intake instead of reducing the table to zero.
+            UpdateDownloadsIntakeLayout();
             double rowHeight = barebones || _config.CompactDensity ? 32 : 44;
-            // The grid's actual header+first-row footprint includes the row spacing already; the extra
-            // four-DIP gap used here previously let the intake child overlap the content grid by two DIP at 640×480.
-            double tableMinimum = Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2;
-            bool reserveTable = retainedErrorLayout || compactIntake;
-            content.MinHeight = reserveTable ? tableMinimum : 0;
-            WorkspaceIntakeScroll.MaxHeight = reserveTable
-                ? Math.Max(0, body.Bounds.Height - 2 * body.RowSpacing - tableMinimum)
-                : double.PositiveInfinity;
-            AdmissionRepairPanel.Padding = compactIntake ? new Thickness(8, 4) : new Thickness(12);
-            SizeAdmissionDismiss(compactIntake);
-            Expander admissionResults = AdmissionResultsExpander;
-            // The 32 dip help button would double the header of the compact one-row report; the popover returns with the normal layout.
-            AdmissionResultsHelpButton.IsVisible = !compactIntake;
-            // Semi's expander spaces its header/content through resource keys rather
-            // than the control's Padding. Scope compact spacing to this one report.
-            if (compactIntake)
-            {
-                admissionResults.Resources["ExpanderHeaderMargin"] = new Thickness(0);
-                admissionResults.Resources["ExpanderContentPadding"] = new Thickness(8, 0, 8, 4);
-            }
-            else
-            {
-                admissionResults.Resources.Remove("ExpanderHeaderMargin");
-                admissionResults.Resources.Remove("ExpanderContentPadding");
-            }
-            AdmissionResultRows.Margin = new Thickness(0, compactIntake ? 4 : 8, 0, 0);
-            AdmissionResultsScroll.MaxHeight = compactIntake ? 32 : 140;
+            content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2 : 0;
             if (!_workspaceNarrowLayout && content.ColumnDefinitions[2].ActualWidth > 0)
                 _workspaceInspectorWidth = Math.Clamp(content.ColumnDefinitions[2].ActualWidth, 260, 520);
             _workspaceNarrowLayout = narrow;
@@ -638,7 +602,7 @@ public partial class MainWindow
             Grid.SetColumn(inspector, narrow ? 0 : 2);
             Grid.SetColumnSpan(inspector, narrow ? 3 : 1);
             inspector.HorizontalAlignment = narrow ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
-            inspector.Width = narrow ? 320 : double.NaN;
+            inspector.Width = narrow ? Math.Min(320, Math.Max(inspector.MinWidth, Bounds.Width - 2 * WorkspacePageInset)) : double.NaN;
             content.ColumnDefinitions[1].Width = new GridLength(visible && !narrow ? 6 : 0);
             content.ColumnDefinitions[2].Width = new GridLength(visible && !narrow ? _workspaceInspectorWidth : 0);
             content.RowDefinitions[1].Height = new GridLength(0);
@@ -656,12 +620,17 @@ public partial class MainWindow
         RefreshWorkspace();
     }
 
-    private void OnDetailsToggleClick(object? sender, RoutedEventArgs e) => ToggleWorkspaceDetails();
+    private void OnDetailsToggleClick(object? sender, RoutedEventArgs e)
+    {
+        bool closingFromInspector = ReferenceEquals(sender, InspectorCloseButton);
+        ToggleWorkspaceDetails();
+        if (closingFromInspector && DetailsToggleButton.IsEffectivelyVisible) DetailsToggleButton.Focus();
+    }
 
     private void ToggleWorkspaceDetails()
     {
         bool closing = WorkspaceInspector.IsVisible;
-        if (closing) DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
+        if (closing && WorkspaceInspector.IsKeyboardFocusWithin) DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
         if (_workspaceNarrowLayout) _workspaceNarrowInspectorVisible = !_workspaceNarrowInspectorVisible;
         else _workspaceInspectorVisible = !_workspaceInspectorVisible;
         UpdateWorkspaceLayout();

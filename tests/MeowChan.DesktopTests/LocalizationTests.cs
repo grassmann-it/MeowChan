@@ -149,13 +149,13 @@ public sealed class LocalizationTests : IDisposable
         using TempDirectory directory = new TempDirectory();
         WritePack(directory, "fr", new Dictionary<string, string>
         {
-            ["admission.summary"] = "{{Résultat}} {2} refusées, {0} ajoutées, {1} présentes"
+            ["diagnostics.filterCount"] = "{{Résultat}} {2} refusées, {0} ajoutées, {1} présentes"
         });
         Texts.InitializeWithoutBundlesForTests(directory.Path);
         Texts.SetLanguage("fr");
 
         Assert.Empty(Texts.Warnings);
-        Assert.Equal("{Résultat} 3 refusées, 1 ajoutées, 2 présentes", Texts.T("admission.summary", 1, 2, 3));
+        Assert.Equal("{Résultat} 3 refusées, 1 ajoutées, 2 présentes", Texts.T("diagnostics.filterCount", 1, 2, 3));
     }
 
     [Theory]

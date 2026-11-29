@@ -25,7 +25,6 @@ internal static class UrlDropChecks
         Grid overlay = window.FindControl<Grid>("DropOverlay")!;
         TextBlock title = window.FindControl<TextBlock>("DropOverlayTitle")!;
         Button add = window.FindControl<Button>("AddUrlButton")!;
-        Expander report = (Expander)window.FindControl<Border>("AdmissionResultsPanel")!.Child!;
         int? clipboardReads = ClipboardChecks.FixtureReadCount;
         const string draft = "https://unsupported.invalid/draft";
         input.Text = draft;
@@ -49,16 +48,16 @@ internal static class UrlDropChecks
                 + $"title={title.Text}, target={reached?.GetType().Name ?? "none"}, refused={window.DropAvailabilityForTests}, {HitDiagnostics(window, archive)}.");
         if (Raise(window, RawDragEventType.DragOver, window.FindControl<Control>("WorkspaceTitleBar")!, text) != DragDropEffects.Copy)
             throw new InvalidOperationException("Moving the link drag across controls lost the drop target.");
-        report.IsExpanded = true;
         if (Raise(window, RawDragEventType.Drop, null, text) != DragDropEffects.Copy || overlay.IsVisible)
             throw new InvalidOperationException("The link drop was not accepted or left the overlay visible.");
-        await WaitUntilAsync(() => add.IsEnabled && ReportLines(window).Length == 3);
+        await WaitUntilAsync(() => add.IsEnabled && DownloadsFeedbackChecks.Status(window).IsEffectivelyVisible);
+        string[] report = await ReportLinesAsync(window);
         string[] expected = [Texts.T("admission.unsupported") + " · https://unsupported.invalid/dropped-one",
             Texts.T("admission.invalid") + " · not a URL", Texts.T("admission.unsupported") + " · https://unsupported.invalid/dropped-two"];
-        if (!ReportLines(window).SequenceEqual(expected, StringComparer.Ordinal) || window.SelectedPage != MainWindow.WorkspacePage.Downloads
+        if (!report.SequenceEqual(expected, StringComparer.Ordinal) || window.SelectedPage != MainWindow.WorkspacePage.Downloads
             || input.Text != draft || ClipboardChecks.FixtureReadCount != clipboardReads)
             throw new InvalidOperationException("Dropped links did not get the Add line's results on Downloads, kept no draft or read the clipboard: "
-                + string.Join(" | ", ReportLines(window)));
+                + string.Join(" | ", report));
 
         // A folder as Avalonia's X11 target reports it (file: item) plus its path as text, as file managers add.
         string folder = Path.Combine(Path.GetTempPath(), "meowchan drop folder");
@@ -72,11 +71,12 @@ internal static class UrlDropChecks
             throw new InvalidOperationException("The folder drop was not accepted or left the overlay visible.");
         await WaitUntilAsync(() => window.ManualImportWindow is { IsVisible: true } dialog && dialog.Session.Plan != null);
         ManualImportDialog import = window.ManualImportWindow!;
-        if (!import.Session.Roots.SequenceEqual(new[] { folder }) || import.Session.UnreadableCount != 1 || import.Session.CanImport
-            || ReportLines(window).Length != 3)
+        if (!import.Session.Roots.SequenceEqual(new[] { folder }) || import.Session.UnreadableCount != 1 || import.Session.CanImport)
             throw new InvalidOperationException("The folder drop did not open the import dialog with that folder only.");
         import.Close();
         await WaitUntilAsync(() => window.ManualImportWindow == null);
+        if (!(await ReportLinesAsync(window)).SequenceEqual(report, StringComparer.Ordinal))
+            throw new InvalidOperationException("The folder drop replaced the prior link admission report.");
 
         using DataTransfer blank = Transfer(DataTransferItem.CreateText(" \r\n "));
         if (Raise(window, RawDragEventType.DragEnter, input, blank) != DragDropEffects.None || title.Text != Texts.T("drop.empty.title"))
@@ -95,7 +95,6 @@ internal static class UrlDropChecks
         finally { window.IsEnabled = true; }
         if (ClipboardChecks.FixtureReadCount != clipboardReads)
             throw new InvalidOperationException("A drop read the clipboard.");
-        report.IsExpanded = false;
         foreach (NotificationCard card in window.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
         input.Text = string.Empty;
         Console.WriteLine("SMOKE URL drop: managed raw drag events; links from another page got the Add line's ordered results on Downloads without clipboard read or draft change; a folder drop opened the import dialog prefilled with it; blank and unavailable drops refused with overlay/notice; no native XDND/OLE/Cocoa drag.");
@@ -133,9 +132,13 @@ internal static class UrlDropChecks
         return transfer;
     }
 
-    private static string[] ReportLines(MainWindow window) => window.GetVisualDescendants().OfType<TextBox>()
-        .SingleOrDefault(box => box.Name == "AdmissionReport")?.Text?.Split(
-            ['\r', '\n'], StringSplitOptions.RemoveEmptyEntries) ?? [];
+    private static async Task<string[]> ReportLinesAsync(MainWindow window)
+    {
+        ScrollViewer scroll = await DownloadsFeedbackChecks.OpenReportAsync(window);
+        string[] lines = DownloadsFeedbackChecks.Report(scroll).Text!.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        window.AdmissionFlyoutForTests.Hide();
+        return lines;
+    }
 
     private static string?[] Notifications(Window window) => window.GetVisualDescendants().OfType<NotificationCard>()
         .Where(card => !card.IsClosing && !card.IsClosed)

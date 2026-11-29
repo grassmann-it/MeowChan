@@ -51,8 +51,7 @@ public partial class MainWindow
         }, DispatcherPriority.Loaded);
     }
 
-    private Size WorkspaceMinimumSize => WorkViewDensity.Compact(ConfiguredWorkView)
-        ? new Size(640, 480) : new Size(760, 500);
+    private Size WorkspaceMinimumSize => new(340, WorkViewDensity.Compact(ConfiguredWorkView) ? 480 : 500);
 
     private Size FitWorkspaceMinimum(Screen screen) => WindowStartupGeometry.Fit(
         ClientSize, FrameSize, WorkspaceMinimumSize, screen.WorkingArea, RenderScaling,

@@ -93,6 +93,7 @@ public static class SettingsTransfer
             ShowBoardAdmissionWizard = source.ShowBoardAdmissionWizard,
             RememberReadingPosition = source.RememberReadingPosition,
             MonitorClipboardUrls = source.MonitorClipboardUrls,
+            SubmitUrlsOnPaste = source.SubmitUrlsOnPaste,
             MinimizeToTray = source.MinimizeToTray,
             CloseToTray = source.CloseToTray,
             ShutdownTimeLimitSeconds = source.ShutdownTimeLimitSeconds,

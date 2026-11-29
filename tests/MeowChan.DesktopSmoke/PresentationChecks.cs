@@ -230,9 +230,9 @@ internal static class PresentationChecks
         Button add = window.FindControl<Button>("AddUrlButton")!;
         DataGrid grid = window.FindControl<DataGrid>("ThreadsDataGrid")!;
         Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
-        ScrollViewer intake = window.FindControl<ScrollViewer>("WorkspaceIntakeScroll")!;
-        Border results = window.FindControl<Border>("AdmissionResultsPanel")!;
-        ScrollViewer resultViewport = window.FindControl<ScrollViewer>("AdmissionResultsScroll")!;
+        Grid intake = window.FindControl<Grid>("DownloadsIntake")!;
+        Button status = DownloadsFeedbackChecks.Status(window);
+        ScrollViewer resultViewport = (ScrollViewer)window.AdmissionFlyoutForTests.Content!;
         Border downloads = window.FindControl<Border>("DownloadsPanel")!;
         string? draft = input.Text;
         try
@@ -257,24 +257,19 @@ internal static class PresentationChecks
             string rejectedInput = string.Join(Environment.NewLine, Enumerable.Range(1, 6)
                 .Select(index => "https://unsupported.invalid/small-window-" + index));
             input.Text = rejectedInput;
-            Expander resultExpander = results.Child as Expander
-                ?? throw new InvalidOperationException("The URL results expander is missing.");
-            resultExpander.IsExpanded = true;
             Click(add);
-            await WaitForLayoutAsync(window, () => add.IsEnabled && results.IsEffectivelyVisible && results.Bounds.Height > 0
-                && resultViewport.Bounds.Height > 0 && InViewport(window, resultViewport)
-                && FitsVertically(resultViewport, results)
-                && results.GetVisualDescendants().OfType<TextBox>().Any(box => box.Name == "AdmissionReport"
-                    && box.IsEffectivelyVisible && box.Bounds.Height > 0 && !string.IsNullOrWhiteSpace(box.Text)));
-            Require(resultExpander.IsExpanded, "The small-window fixture did not exercise expanded URL results.");
-            SelectableTextBlock repair = window.FindControl<SelectableTextBlock>("AdmissionRepairText")!;
-            ScrollViewer repairViewport = window.FindControl<ScrollViewer>("AdmissionRepairScroll")!;
-            TextBox report = results.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "AdmissionReport");
+            await WaitForLayoutAsync(window, () => add.IsEnabled && status.IsEffectivelyVisible && status.Bounds.Height > 0);
+            Require(!window.AdmissionFlyoutForTests.IsOpen, "The repair opened without a user action.");
+            double heightWithoutReport = grid.Bounds.Height;
+            await DownloadsFeedbackChecks.OpenReportAsync(window);
+            SelectableTextBlock repair = resultViewport.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Single(block => block.Name == "AdmissionRepairText");
+            TextBox report = DownloadsFeedbackChecks.Report(resultViewport);
             SelectableTextBlock sources = resultViewport.GetVisualDescendants().OfType<SelectableTextBlock>()
                 .Single(block => block.Name == "AdmissionSourcesHelp");
             Require(input.Text == rejectedInput, "The small-window rejection discarded the editable URL batch.");
             string repairText = repair.Text ?? string.Empty;
-            string repairPrefix = Texts.T("admission.repairUnsupported") + Environment.NewLine
+            string repairPrefix = "https://unsupported.invalid/small-window-1 · " + Texts.T("admission.repairUnsupported") + Environment.NewLine
                 + Texts.T("admission.repairFormat", string.Empty);
             Require(repairText.StartsWith(repairPrefix, StringComparison.Ordinal),
                 "The small-window repair did not retain its complete immediate cause and localized URL-example label.");
@@ -289,23 +284,24 @@ internal static class PresentationChecks
                 && example != null && example.Url == exampleUrl
                 && exampleUri.Host == "boards.4chan.org" && exampleUri.AbsolutePath.StartsWith("/board/", StringComparison.Ordinal),
                 "The displayed repair example was not a canonical URL accepted by a registered source: " + exampleUrl);
-            Require(InViewport(window, repairViewport) && FitsVertically(repair, repairViewport),
-                "The small-window repair clipped the immediate cause or URL example.");
+            Require(FitsVertically(repair, resultViewport) && resultViewport.Bounds.Height <= 240
+                && resultViewport.Bounds.Width <= window.Bounds.Width - 16, "The small-window popup clipped the immediate cause or exceeds its bounds.");
             Require(Enumerable.Range(1, 6).All(index => report.Text?.Contains("https://unsupported.invalid/small-window-" + index, StringComparison.Ordinal) == true)
                 && sources.Text?.Contains("https://boards.4chan.org/", StringComparison.Ordinal) == true
                 && sources.Text.Contains("https://8kun.top/", StringComparison.Ordinal)
                 && providers.All(provider => sources.Text.Contains(provider.DisplayName + " (" + provider.BaseUri.AbsoluteUri + ")", StringComparison.Ordinal)),
                 "The scrollable results lost rejected URLs or the separate registered-source help.");
-            // The intake clips its scrollable content. Compare the visible viewports with the table.
+            // Opening feedback overlays the list and leaves its first complete row in place.
             await WaitForLayoutAsync(window, () => InViewport(window, input) && InViewport(window, add)
                 && FitsVertically(input, intake) && FitsVertically(add, intake)
                 && grid.IsEffectivelyVisible && grid.Bounds.Height >= grid.RowHeight
-                && FitsVertically(resultViewport, intake) && IsBelow(intake, downloads, window)
+                && Math.Abs(heightWithoutReport - grid.Bounds.Height) <= 1 && IsBelow(intake, downloads, window)
                 && grid.GetVisualDescendants().OfType<DataGridRow>().Any(row => row.IsEffectivelyVisible
                     && ReferenceEquals(row.DataContext, selected) && FitsVertically(row, grid)));
             double tableHeight = grid.Bounds.Height;
-            Console.WriteLine($"SMOKE {scenario} compact admission: repair={repairViewport.Bounds.Height}; results={resultViewport.Bounds.Height}; table={tableHeight}; row={grid.GetVisualDescendants().OfType<DataGridRow>().Single(row => row.IsEffectivelyVisible && ReferenceEquals(row.DataContext, selected)).Bounds.Height}.");
+            Console.WriteLine($"SMOKE {scenario} compact admission: repair={repair.Bounds.Height}; results={resultViewport.Bounds.Height}; table={tableHeight}; row={grid.GetVisualDescendants().OfType<DataGridRow>().Single(row => row.IsEffectivelyVisible && ReferenceEquals(row.DataContext, selected)).Bounds.Height}.");
             Program.CaptureWindow(window, "smoke-" + scenario + "-window.png");
+            window.AdmissionFlyoutForTests.Hide();
 
             Click(window.FindControl<Button>("DetailsToggleButton")!);
             Button close = window.FindControl<Button>("InspectorCloseButton")!;
@@ -322,7 +318,7 @@ internal static class PresentationChecks
             await Program.WaitUntilAsync(() => !inspector.IsVisible);
             Require(ReferenceEquals(grid.SelectedItem, selected), "Closing compact details discarded the selection.");
             Console.WriteLine("SMOKE " + scenario + " window: " + width + "×" + height
-                + " with expanded batch results retains intake and a visible table row; details Close/Escape remains reachable.");
+                + " with the admission flyout retains intake and a visible table row; details Close/Escape remains reachable.");
         }
         catch
         {
@@ -335,7 +331,7 @@ internal static class PresentationChecks
                 inputInViewport = InViewport(window, input), addInViewport = InViewport(window, add),
                 grid.IsEffectivelyVisible, gridHeight = grid.Bounds.Height.ToString(), rowHeight = grid.RowHeight.ToString(),
                 gridAtLeastOneRow = grid.Bounds.Height >= grid.RowHeight,
-                reportViewportFitsIntake = FitsVertically(resultViewport, intake),
+                reportOpen = window.AdmissionFlyoutForTests.IsOpen,
                 intakeBeforeDownloads = IsBelow(intake, downloads, window),
                 selectedMatches = ReferenceEquals(grid.SelectedItem, selected),
                 selectedRows = grid.GetVisualDescendants().OfType<DataGridRow>()
@@ -348,14 +344,13 @@ internal static class PresentationChecks
                             control.ClipToBounds, clip = control.Clip?.Bounds.ToString() }).ToArray()
                     }).ToArray()
             }));
-            foreach (string name in new[] { "WorkspaceHeader", "WorkspacePages", "ShellActionErrorBanner", "WorkspaceBody", "WorkspaceIntakeCard",
-                "WorkspaceContentGrid", "WorkspaceIntakeScroll", "UrlInput", "AddUrlButton", "AdmissionResultsPanel",
-                "AdmissionResultsScroll", "DownloadsPanel", "DownloadsTabs", "ThreadsDataGrid", "WorkspaceInspector", "InspectorCloseButton" })
+            foreach (string name in new[] { "WorkspaceHeader", "WorkspacePages", "ShellActionErrorBanner", "WorkspaceBody", "DownloadsIntake",
+                "WorkspaceContentGrid", "UrlInput", "AddUrlButton", "AdmissionStatusButton", "DownloadsPanel", "DownloadsTabs", "ThreadsDataGrid", "WorkspaceInspector", "InspectorCloseButton" })
             {
                 Control? control = window.FindControl<Control>(name);
                 if (control != null) DumpLayout(window, name, control);
             }
-            foreach (TextBox report in results.GetVisualDescendants().OfType<TextBox>().Where(box => box.Name == "AdmissionReport"))
+            foreach (TextBox report in resultViewport.GetVisualDescendants().OfType<TextBox>().Where(box => box.Name == "AdmissionReport"))
                 DumpLayout(window, "AdmissionReport", report);
             foreach (DataGridRow row in grid.GetVisualDescendants().OfType<DataGridRow>())
                 DumpLayout(window, "DataGridRow " + (row.DataContext as ThreadRow)?.ThreadId, row);
@@ -364,9 +359,7 @@ internal static class PresentationChecks
         }
         finally
         {
-            Expander? resultExpander = results.GetVisualDescendants().OfType<Expander>().FirstOrDefault();
-            if (resultExpander != null)
-                resultExpander.IsExpanded = false;
+            window.AdmissionFlyoutForTests.Hide();
             input.Text = draft;
             window.WindowState = WindowState.Normal;
             window.Width = originalWidth;

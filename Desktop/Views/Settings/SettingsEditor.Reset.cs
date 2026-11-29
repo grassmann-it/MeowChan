@@ -304,6 +304,7 @@ public partial class SettingsEditor
         ShowBoardAdmissionWizard = defaults.ShowBoardAdmissionWizard;
         LoadBoardSuggestionDraft(defaults);
         MonitorClipboardUrls = defaults.MonitorClipboardUrls;
+        SubmitUrlsOnPaste = defaults.SubmitUrlsOnPaste;
         MinimizeToTray = defaults.MinimizeToTray;
         CloseToTray = defaults.CloseToTray;
         LoadShutdownLimitDraft(defaults);

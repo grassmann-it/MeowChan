@@ -300,6 +300,7 @@ internal static partial class SmokeScenarios
         Root("action-dynamic", "MEOWCHAN_ACTION_DYNAMIC_ONLY"),
         Root("action-overflow", "MEOWCHAN_ACTION_OVERFLOW_ONLY") with { NightlySkip = Provenance },
         Root("download-search", "MEOWCHAN_DOWNLOAD_SEARCH_ONLY"),
+        Root("downloads-intake", "MEOWCHAN_DOWNLOADS_INTAKE_ONLY", "Downloads intake: inline warning, on-demand report and focus, isolated clipboard paste matrix, routed URL drop"),
         Root("settings-footer", "MEOWCHAN_SETTINGS_FOOTER_ONLY"),
         Root("ui-refinement", "MEOWCHAN_UI_REFINEMENT_ONLY"),
         Root("plugin-menu-language", "MEOWCHAN_PLUGIN_MENU_LANGUAGE_ONLY", "plugin menu language: passive real menu reload, transient status/discard cancellation and raw draft retention"),
