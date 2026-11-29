@@ -27,6 +27,12 @@ internal sealed partial class BooruWorkbenchView
     private bool IsCurrentResultLink(ResultLinkScope scope) =>
         !_closed && ReferenceEquals(scope.Tab, _tabs.SelectedItem) && _model.Search.ResultRow(scope.Target) != null;
 
+    private Task ShowResultInMediaAsync(BooruResultTarget target)
+    {
+        ResultLinkScope scope = new(target, _tabs.SelectedItem);
+        return ShowInMediaAsync(target.Post.Identity, () => IsCurrentResultLink(scope), scope);
+    }
+
     /// <summary>One binding shared by the tile or list row and every surface that acts on it.</summary>
     private sealed class ResultActions(BooruWorkbenchView owner, BooruResultTarget target)
     {
@@ -53,7 +59,7 @@ internal sealed partial class BooruWorkbenchView
             ResultAction.Cancel => row.CanCancel,
             ResultAction.Retry => row.CanRetry,
             ResultAction.ShowInMedia => row.Load == BooruRowLoad.AlreadyLoaded && owner._showInMedia != null
-                && (owner._isPostSavedInMedia == null || owner._isPostSavedInMedia(PostId)),
+                && (owner._isPostSavedInMedia == null || owner._isPostSavedInMedia(target.Post.Identity)),
             ResultAction.Open or ResultAction.Copy => _url != null,
             _ => false
         };
@@ -70,7 +76,7 @@ internal sealed partial class BooruWorkbenchView
             ResultAction.Load => owner._model.Search.LoadOriginalAsync(PostId, target),
             ResultAction.Cancel => owner._model.Search.CancelOriginalAsync(PostId, target),
             ResultAction.Retry => owner._model.Search.RetryOriginalAsync(PostId, target),
-            ResultAction.ShowInMedia => owner.ShowInMediaAsync(PostId, target),
+            ResultAction.ShowInMedia => owner.ShowResultInMediaAsync(target),
             ResultAction.Open => owner.OpenLinkAsync(_url!, target),
             ResultAction.Copy => owner.CopyLinkAsync(_url!, target),
             _ => Task.CompletedTask

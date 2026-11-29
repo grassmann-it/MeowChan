@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
@@ -11,6 +14,74 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class BooruSearchTabIdentityTests
 {
+    [Theory]
+    [InlineData(BooruPostKey.DefaultInstance, "https://e926.net/posts/42")]
+    [InlineData("other", null)]
+    public void WatcherActionsUseTheObservationSourceForEqualPostIds(string instance, string? expectedUrl)
+    {
+        BooruComponentDispatcher.Run(() =>
+        {
+            BooruUiHarness danbooru = new();
+            BooruUiHarness e926 = new();
+            danbooru.Watchers.Seed(BooruUiFixtures.Watcher("danbooru-watch", "cat", clock: danbooru.Clock) with { LatestPostId = "42" });
+            e926.Watchers.Seed(BooruUiFixtures.Watcher("e926-watch", "cat", clock: e926.Clock) with { LatestPostId = "42" });
+            FakeBooruSearchPort source = new() { ProviderId = "e926", ProviderName = "e926", InstanceId = instance };
+            BooruWorkbenchServices other = new(source, e926.Queue, e926.Watchers, e926.Previews, e926.Clock);
+            using BooruPage page = new(danbooru.Services, [danbooru.Services, other]);
+            BooruPostKey expected = new("e926", instance, "42");
+            Dictionary<BooruPostKey, string> saved = new()
+            {
+                [BooruPostKey.FromLegacy("danbooru", "42")] = "danbooru-asset",
+                [expected] = "e926-asset"
+            };
+            List<string> shown = [];
+            page.View.IsPostSavedInMedia = saved.ContainsKey;
+            page.View.ShowInMedia = (identity, isCurrent) =>
+            {
+                Assert.True(isCurrent());
+                shown.Add(saved[identity]);
+                return Task.FromResult(true);
+            };
+            BooruComponentDispatcher.Wait(page.View.ActivateAsync());
+            Assert.True(page.View.TryShowQueryInNewTab("cat"));
+            Dispatcher.UIThread.RunJobs();
+            TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
+            TabItem search = Assert.IsType<TabItem>(tabs.SelectedItem);
+            int searchTab = Assert.IsType<int>(search.Tag);
+            Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+            Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
+
+            page.View.ShowWatchers(source);
+            Dispatcher.UIThread.RunJobs();
+            TabItem watchers = Assert.IsType<TabItem>(tabs.SelectedItem);
+            Assert.NotSame(search, watchers);
+            Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+            Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
+            Control body = Assert.IsAssignableFrom<Control>(watchers.Content);
+            Border card = Assert.Single(body.GetLogicalDescendants().OfType<Border>(), border => border.Name == "BooruWatcher:e926-watch");
+            Button? Action(string prefix) => card.GetLogicalDescendants().OfType<Button>()
+                .SingleOrDefault(button => button.Name == prefix + "e926-watch");
+            static void Click(Button? button) => Assert.IsType<Button>(button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            if (expectedUrl is null)
+            {
+                Assert.Null(Action(BooruWorkbenchView.WatcherOpenPrefix));
+                Assert.Null(Action(BooruWorkbenchView.WatcherCopyPrefix));
+            }
+            else
+            {
+                Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
+                Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Opened));
+                Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Copied));
+            }
+            Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
+            Assert.Equal("e926-asset", Assert.Single(shown));
+            Assert.Equal(0, source.Requests);
+            Assert.Equal(0, danbooru.Search.Requests);
+        });
+    }
+
     [Fact]
     public void SourcePickerRoutesEqualPostIdsAndRestoresTheirOwnRows()
     {

@@ -110,7 +110,7 @@ public sealed class BooruHitKeyboardTests
         using (model) using (view)
         {
             harness.Queue.States["101"] = BooruLocalState.Loaded;
-            view.ShowInMedia = _ => Task.FromResult(true);
+            view.ShowInMedia = (_, _) => Task.FromResult(true);
             List<Border> cards = await SearchAsync(harness, model, view);
             Assert.Equal(3, cards.Count);
             foreach (Border card in cards)
@@ -146,7 +146,7 @@ public sealed class BooruHitKeyboardTests
         {
             harness.Queue.States["101"] = BooruLocalState.Loaded;
             List<string> shown = new();
-            view.ShowInMedia = id => { shown.Add(id); return Task.FromResult(true); };
+            view.ShowInMedia = (identity, _) => { shown.Add(identity.PostId); return Task.FromResult(true); };
             List<Border> cards = await SearchAsync(harness, model, view);
 
             TextBlock savedTitle = cards[0].GetLogicalDescendants().OfType<TextBlock>().First();

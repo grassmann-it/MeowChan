@@ -726,7 +726,7 @@ public sealed class BooruListLayoutTests
             }
 
             Window.Activate();
-            View.ShowInMedia = id => { ShownLocally.Add(id); return Task.FromResult(true); };
+            View.ShowInMedia = (identity, _) => { ShownLocally.Add(identity.PostId); return Task.FromResult(true); };
             View.Gallery.SampleDelay = TimeSpan.Zero;
             ResizeViewport(1152);
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(Model.Search, "1boy"));

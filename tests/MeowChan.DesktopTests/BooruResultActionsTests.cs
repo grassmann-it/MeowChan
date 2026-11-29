@@ -131,7 +131,7 @@ public sealed class BooruResultActionsTests
     {
         using Fixture fixture = new();
         fixture.Queue.States["101"] = BooruLocalState.Loaded;
-        fixture.View.ShowInMedia = id => { fixture.LocallyOpened.Add(id); return Task.FromResult(true); };
+        fixture.View.ShowInMedia = (identity, _) => { fixture.LocallyOpened.Add(identity.PostId); return Task.FromResult(true); };
         fixture.Search("cat");
         Texts.SetLanguage(language);
         fixture.Settle();

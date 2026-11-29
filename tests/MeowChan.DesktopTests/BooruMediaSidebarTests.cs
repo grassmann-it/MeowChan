@@ -351,7 +351,7 @@ public sealed class BooruMediaSidebarTests
     {
         harness.Serve(pages: 1, perPage: 2);
         List<string> shown = new();
-        view.ShowInMedia = id => { shown.Add(id); return Task.FromResult(true); };
+        view.ShowInMedia = (identity, _) => { shown.Add(identity.PostId); return Task.FromResult(true); };
         Search(model, view);
         Focus(Hit(view, "101"));
         Hit(view, "101").RaiseEvent(KeyPress(Key.Space, Hit(view, "101")));

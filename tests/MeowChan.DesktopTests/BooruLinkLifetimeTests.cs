@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Tests.Shared;
@@ -30,7 +31,7 @@ public sealed class BooruLinkLifetimeTests
         using BooruWorkbenchView view = new(model, ownsModel: false);
         TaskCompletionSource<bool> release = NewSource<bool>();
         Action? cancelNotice = null;
-        view.ShowInMedia = _ =>
+        view.ShowInMedia = (_, _) =>
         {
             cancelNotice = view.CaptureLinkActionCancellation();
             return release.Task;
@@ -54,7 +55,7 @@ public sealed class BooruLinkLifetimeTests
         TaskCompletionSource<bool> second = NewSource<bool>();
         Action? cancelFirst = null;
         int calls = 0;
-        view.ShowInMedia = _ =>
+        view.ShowInMedia = (_, _) =>
         {
             if (++calls == 1)
             {
@@ -86,7 +87,7 @@ public sealed class BooruLinkLifetimeTests
         BooruUiHarness harness = new();
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
-        view.ShowInMedia = _ => Task.FromResult(false);
+        view.ShowInMedia = (_, _) => Task.FromResult(false);
         ShowInMediaButton(view).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await AwaitClickHandlersAsync();
         Assert.Equal(Texts.T("booru.crossLinks.missingLocal", PostId), LinkNote(view).Text);
@@ -100,9 +101,9 @@ public sealed class BooruLinkLifetimeTests
         using BooruWorkbenchView view = new(model, ownsModel: false);
         TaskCompletionSource<bool> started = NewSource<bool>();
         TaskCompletionSource<bool> release = NewSource<bool>();
-        view.ShowInMedia = id =>
+        view.ShowInMedia = (identity, _) =>
         {
-            Assert.Equal(PostId, id);
+            Assert.Equal(PostId, identity.PostId);
             started.TrySetResult(true);
             return release.Task;
         };
@@ -124,7 +125,7 @@ public sealed class BooruLinkLifetimeTests
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
         TaskCompletionSource<bool> invoked = NewSource<bool>();
-        view.ShowInMedia = _ =>
+        view.ShowInMedia = (_, _) =>
         {
             invoked.TrySetResult(true);
             return Task.FromException<bool>(new InvalidOperationException("retired media page"));
@@ -148,7 +149,7 @@ public sealed class BooruLinkLifetimeTests
         using BooruWorkbenchView view = new(model, ownsModel: false);
         TaskCompletionSource<bool> started = NewSource<bool>();
         TaskCompletionSource<bool> release = NewSource<bool>();
-        view.ShowInMedia = async _ =>
+        view.ShowInMedia = async (_, _) =>
         {
             started.TrySetResult(true);
             await release.Task;
@@ -178,7 +179,7 @@ public sealed class BooruLinkLifetimeTests
         using BooruWorkbenchView view = new(model, ownsModel: false);
         TaskCompletionSource<bool> started = NewSource<bool>();
         TaskCompletionSource<bool> release = NewSource<bool>();
-        view.ShowInMedia = async _ =>
+        view.ShowInMedia = async (_, _) =>
         {
             started.TrySetResult(true);
             await release.Task;
@@ -285,7 +286,7 @@ public sealed class BooruLinkLifetimeTests
 
     private static Button ShowInMediaButton(BooruWorkbenchView view) =>
         (Button)(typeof(BooruWorkbenchView).GetMethod("CreateShowInMediaAction", Private)!
-            .Invoke(view, new object[] { "test-show", "Show post 42", PostId })!);
+            .Invoke(view, new object[] { "test-show", "Show post 42", BooruPostKey.FromLegacy("danbooru", PostId), (Func<bool>)(() => true) })!);
 
     private static Task InvokeLink(BooruWorkbenchView view, string method, string url)
     {

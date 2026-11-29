@@ -11,7 +11,9 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal sealed class BooruWorkbenchModel : IDisposable
 {
-    private readonly Dictionary<(string Source, string Instance), BooruWatcherListModel> _watchers;
+    internal sealed record WatcherBinding(IBooruSearchPort Source, BooruWatcherListModel List);
+
+    private readonly Dictionary<(string Source, string Instance), WatcherBinding> _watchers;
 
     internal BooruWorkbenchModel(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null)
     {
@@ -20,25 +22,26 @@ internal sealed class BooruWorkbenchModel : IDisposable
         Search = new BooruSearchModel(Sources.Select(source => new BooruSearchModel.Binding(
             source.Search, source.Queue, source.Previews, source.Source, source.Content)).ToArray(), services.Clock);
         _watchers = Sources.ToDictionary(source => (source.Search.ProviderId, source.Search.InstanceId),
-            source => new BooruWatcherListModel(source.Watchers, source.Clock));
-        foreach (BooruWatcherListModel watchers in _watchers.Values) watchers.Changed += OnWatchersChanged;
+            source => new WatcherBinding(source.Search, new BooruWatcherListModel(source.Watchers, source.Clock)));
+        foreach (WatcherBinding binding in _watchers.Values) binding.List.Changed += OnWatchersChanged;
     }
 
     internal BooruWorkbenchServices Services { get; }
     internal IReadOnlyList<BooruWorkbenchServices> Sources { get; }
     internal BooruSearchModel Search { get; }
-    internal BooruWatcherListModel Watchers => WatchersFor(Search.View);
-    internal BooruWatcherListModel WatchersFor(IBooruSearchPort source) => _watchers[(source.ProviderId, source.InstanceId)];
+    internal BooruWatcherListModel Watchers => WatchersFor(Search.View).List;
+    internal WatcherBinding WatchersFor(IBooruSearchPort? source) =>
+        source is null ? WatchersFor(Search.View) : _watchers[(source.ProviderId, source.InstanceId)];
     internal event Action? WatchersChanged;
 
     private void OnWatchersChanged() => WatchersChanged?.Invoke();
 
-    private BooruWatcherListModel WatchersFor(BooruSearchView view) =>
+    private WatcherBinding WatchersFor(BooruSearchView view) =>
         _watchers.GetValueOrDefault((view.ProviderId, view.InstanceId))
             ?? _watchers[(Services.Search.ProviderId, Services.Search.InstanceId)];
 
     /// <summary>Reads the stored watcher lists locally on first show.</summary>
-    internal Task InitializeAsync() => Task.WhenAll(_watchers.Values.Select(watchers => watchers.RefreshAsync()));
+    internal Task InitializeAsync() => Task.WhenAll(_watchers.Values.Select(binding => binding.List.RefreshAsync()));
 
     /// <summary>
     /// Stores a watcher for the exact query shown in the field. The watcher starts from now (the first
@@ -53,7 +56,7 @@ internal sealed class BooruWorkbenchModel : IDisposable
             Search.SetNotice(new BooruNotice(BooruNoticeKind.Warning, "booru.ui.watcher.createNeedsTags"));
             return false;
         }
-        BooruWatcherListModel watchers = WatchersFor(view);
+        BooruWatcherListModel watchers = WatchersFor(view).List;
         if (watchers.HasWatcherFor(query))
         {
             Search.SetNotice(new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.duplicate", new object?[] { query }));
@@ -76,10 +79,10 @@ internal sealed class BooruWorkbenchModel : IDisposable
     public void Dispose()
     {
         Search.Dispose();
-        foreach (BooruWatcherListModel watchers in _watchers.Values)
+        foreach (WatcherBinding binding in _watchers.Values)
         {
-            watchers.Changed -= OnWatchersChanged;
-            watchers.Dispose();
+            binding.List.Changed -= OnWatchersChanged;
+            binding.List.Dispose();
         }
     }
 }

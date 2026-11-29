@@ -622,7 +622,7 @@ public sealed class BooruGalleryInlineTests
             window.PlatformImpl!.Activated?.Invoke();
             harness.Queue.States["102"] = BooruLocalState.Loaded;
             List<string> media = [];
-            view.ShowInMedia = id => { media.Add(id); return Task.FromResult(true); };
+            view.ShowInMedia = (identity, _) => { media.Add(identity.PostId); return Task.FromResult(true); };
             await SearchAsync(harness, model, view);
             await BooruTestSupport.WaitAsync(() => model.Search.View.Rows.Any(row => row.Post.PostId == "102" && row.Load == BooruRowLoad.AlreadyLoaded),
                 "the saved result");

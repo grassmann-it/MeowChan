@@ -12,9 +12,12 @@ namespace MeowChan.Desktop.Booru;
 internal static class BooruPostLinks
 {
     // Only the built-in public instances have canonical browser routes.
-    internal static bool TryCanonical(BooruPostView? post, out string url)
+    internal static bool TryCanonical(BooruPostView? post, out string url) =>
+        TryCanonical(post?.Identity ?? default, out url);
+
+    internal static bool TryCanonical(BooruPostKey post, out string url)
     {
-        url = post is { } && Host(post.SourceId, post.Identity.InstanceId) is { } host
+        url = Host(post.SourceId, post.InstanceId) is { } host
             && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}/posts/{post.PostId}" : string.Empty;
         return url.Length > 0;
     }
@@ -28,14 +31,8 @@ internal static class BooruPostLinks
             _ => null
         };
 
-    internal static bool TryCanonical(string? postId, out string url)
-    {
-        url = string.Empty;
-        if (!DanbooruPostReference.TryCreateFromId(postId, out DanbooruPostReference? reference, out _) || reference is null)
-            return false;
-        url = reference.CanonicalUrl.AbsoluteUri;
-        return true;
-    }
+    internal static bool TryCanonical(string? postId, out string url) =>
+        TryCanonical(BooruPostKey.FromLegacy(DanbooruPostReference.ProviderId, postId ?? string.Empty), out url);
 }
 
 internal static class BooruSearchLinks

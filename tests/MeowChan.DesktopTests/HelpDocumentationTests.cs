@@ -1727,7 +1727,7 @@ public sealed class HelpDocumentationTests
             Assert.Contains(phrase, text, StringComparison.Ordinal);
         string media = Read("Desktop/Booru/MainWindow.BooruMedia.cs");
         Assert.Contains("ConfigureBooruMediaLinks(BooruPage page) => ConfigureBooruMediaLinks(page.View)", media, StringComparison.Ordinal);
-        Assert.Contains("view.ShowInMedia = postId => ShowBooruPostInMediaAsync(view, postId);", media, StringComparison.Ordinal);
+        Assert.Contains("view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);", media, StringComparison.Ordinal);
         Assert.Contains("page.AttachBooruOverflow(() => CanOpenBooru, ShowBooruWorkbench)", media, StringComparison.Ordinal);
         // Parent's origin-aware callback and cancellation chain: static contracts, not an async/runtime acceptance test.
         Assert.Contains("Action cancelNotice = origin.CaptureLinkActionCancellation();", media, StringComparison.Ordinal);

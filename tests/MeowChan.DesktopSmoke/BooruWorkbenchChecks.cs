@@ -119,9 +119,11 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 3 && Previews(page) == 3,
                 () => "cards=" + Cards(page, "BooruResult:").Count + " previews=" + Previews(page));
             Require(h.Search.Searches.Single() == ("cat blue_eyes", 1), "The search did not send the exact query.");
+            BooruSearchView searchView = page.Model.Search.View;
+            int sourceLimit = BooruSourceTagSearch.MaximumTagsFor(searchView.ProviderId, page.Model.Search.ProfileFor(searchView));
             Require(!AutomationProperties.GetHelpText(input)!.Contains("Draft:")
                 && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.sent", "cat blue_eyes"))
-                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint")),
+                && AutomationProperties.GetHelpText(input)!.Contains(Texts.T("booru.ui.query.hint", sourceLimit)),
                 "The submitted query and syntax guidance must remain in the search field's accessible help.");
             Require(!h.Search.Searches[0].Query.Contains("rating"), "A rating term was added to the query.");
             string text = Text(page);
@@ -135,8 +137,8 @@ internal static partial class BooruWorkbenchChecks
             Require(details.IsEffectivelyVisible && facts.Contains("General (g)") && facts.Contains("1920×1080 png")
                 && facts.Contains("1.2 MiB") && facts.Contains("Score 12") && facts.Contains("Favs 3"),
                 "The visible facts are missing or incomplete: " + details.Text);
-            Require(detailName.Contains("Danbooru rating: General (g)", StringComparison.Ordinal)
-                && detailName.Contains("Danbooru score: 12", StringComparison.Ordinal)
+            Require(detailName.Contains("Source rating: General (g)", StringComparison.Ordinal)
+                && detailName.Contains("Source score: 12", StringComparison.Ordinal)
                 && detailName.Contains("1920×1080 png 1.2 MiB", StringComparison.Ordinal)
                 && detailName.Contains(Texts.T("booru.ui.post.field.favorites") + ": 3", StringComparison.Ordinal)
                 && detailName.Contains(Texts.T("booru.ui.post.field.created") + ": ", StringComparison.Ordinal)
@@ -274,7 +276,7 @@ internal static partial class BooruWorkbenchChecks
                 "Original availability is not explained.");
             TextBlock restrictedFacts = FindById<TextBlock>(page, BooruWorkbenchView.DetailsPrefix + "303");
             Require(restrictedFacts.IsEffectivelyVisible && restrictedFacts.Text?.StartsWith("Explicit (e)", StringComparison.Ordinal) == true
-                && AutomationProperties.GetName(restrictedFacts)?.StartsWith("Danbooru rating: Explicit (e)", StringComparison.Ordinal) == true,
+                && AutomationProperties.GetName(restrictedFacts)?.StartsWith("Source rating: Explicit (e)", StringComparison.Ordinal) == true,
                 "The provider rating is missing from the visible facts or accessible metadata.");
             Require(h.Queue.Loads.Count == 1, "A search or a disabled button queued something.");
 
@@ -737,9 +739,10 @@ internal static partial class BooruWorkbenchChecks
                         "Search actions did not overflow from the right: " + measured);
                     if (overflow.IsEffectivelyVisible)
                     {
-                        Require(Math.Abs(SearchLayoutBounds(overflow, window).Left - submitBounds.Right - 8) <= 1,
-                            "The overflow button is not next to Search: " + measured);
-                        Require(ToolTip.GetTip(overflow) as string == Texts.T("booru.tabs.moreActions"),
+                        Button lastInline = inlineCount == 0 ? submit : secondary[inlineCount - 1];
+                        Require(Math.Abs(SearchLayoutBounds(overflow, window).Left - SearchLayoutBounds(lastInline, window).Right - 8) <= 1,
+                            "The overflow button is not next to the last inline action: " + measured);
+                        Require(ToolTip.GetTip(overflow) as string == Texts.T("workview.more"),
                             "The overflow button has the wrong tooltip: " + measured);
                     }
 
@@ -753,10 +756,10 @@ internal static partial class BooruWorkbenchChecks
                     else Require(Math.Abs(inputBounds.Width - wideWidth) <= 1 && (!post || wideWidth > 240),
                         "The input did not recover its wider size: " + measured);
                     Rect prior = inputBounds;
-                    foreach (Button action in new[] { submit, overflow }.Concat(secondary).Where(action => action.IsEffectivelyVisible))
+                    foreach (Button action in secondary.Prepend(submit).Append(overflow).Where(action => action.IsEffectivelyVisible))
                     {
                         Rect bounds = SearchLayoutBounds(action, window);
-                        Require(!action.Focusable && !action.IsTabStop && bounds.Width > 0 && bounds.Left >= prior.Right - 1
+                        Require(bounds.Width > 0 && bounds.Left >= prior.Right - 1
                             && bounds.Right <= rowBounds.Right + 1 && bounds.Top >= rowBounds.Top - 1
                             && bounds.Bottom <= rowBounds.Bottom + 1 && Math.Abs(bounds.Center.Y - prior.Center.Y) <= 1
                             && ToolTip.GetTip(action) is string { Length: > 0 },
@@ -764,7 +767,9 @@ internal static partial class BooruWorkbenchChecks
                         int secondaryIndex = Array.IndexOf(secondary, action);
                         if (secondaryIndex >= 0)
                             Require(Math.Abs(bounds.Width - fullWidths[secondaryIndex]) <= 1, "Search action lost width: " + measured);
-                        Require(!action.Focus(NavigationMethod.Tab), "Search action took keyboard focus: " + AutomationProperties.GetAutomationId(action));
+                        Require(action.Focusable && action.IsTabStop
+                            && action.Focus(NavigationMethod.Tab) == action.IsEffectivelyEnabled,
+                            "Search action has incorrect keyboard focus behavior: " + AutomationProperties.GetAutomationId(action));
                         prior = bounds;
                     }
                     Capture(window, shots, $"search-layout-{nextLanguage}-{requestedWidth}" + (pass == 2 ? "-restored" : ""));
@@ -786,9 +791,13 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => alternate.IsEnabled);
             await native.ClickAsync(overflow);
             await Program.WaitUntilAsync(() => menu.IsOpen);
-            string[] entryIds = secondary.Select(button => AutomationProperties.GetAutomationId(button) + "Overflow").ToArray();
+            string[] entryIds = secondary.Select(AutomationProperties.GetAutomationId)
+                .Append(BooruWorkbenchView.OpenSearchName)
+                .Concat("gsqe".Select(rating => BooruWorkbenchView.RatingSwitchPrefix + rating))
+                .Select(id => id + "Overflow").ToArray();
             MenuItem[] entries = menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible).ToArray();
-            Require(entries.Select(AutomationProperties.GetAutomationId).SequenceEqual(entryIds), "Narrow overflow did not list all three search actions.");
+            Require(entries.Select(AutomationProperties.GetAutomationId).SequenceEqual(entryIds),
+                "Narrow overflow did not list the search actions, browser link and ratings in order.");
             MenuItem alternateEntry = entries.Single(item => AutomationProperties.GetAutomationId(item) == BooruWorkbenchView.AlternateSubmitName + "Overflow");
             Require(alternateEntry.InputGesture is { Key: Key.Enter, KeyModifiers: KeyModifiers.Shift }, "The alternate-search menu gesture is missing.");
             Capture(window, shots, "search-overflow-en-640");

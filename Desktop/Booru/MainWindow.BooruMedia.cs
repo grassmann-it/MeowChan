@@ -27,8 +27,8 @@ public partial class MainWindow
 
     private void ConfigureBooruMediaLinks(BooruWorkbenchView view)
     {
-        view.ShowInMedia = postId => ShowBooruPostInMediaAsync(view, postId);
-        view.IsPostSavedInMedia = postId => IsSavedBooruPost(ViewPostKey(view, postId));
+        view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
+        view.IsPostSavedInMedia = IsSavedBooruPost;
         view.ResultTagsShown = () => _session.Config.BooruResultTagsShown;
         view.SearchTabsLimit = () => _session.Config.BooruSearchTabs;
         view.Model.Search.ReadPagerLimits = () => new(_session.Config.BooruSearchPages, _session.Config.BooruSearchPostsPerPage);
@@ -75,12 +75,6 @@ public partial class MainWindow
     private static bool CatalogHasSavedBooruPost(BooruCatalogSnapshot? catalog, BooruPostKey identity) =>
         identity.IsValid && catalog?.TryGetPost(identity) is { LocalAssetId.Length: > 0 };
 
-    private static BooruPostKey ViewPostKey(BooruWorkbenchView origin, string postId)
-    {
-        BooruSearchView view = origin.Model.Search.View;
-        return new(view.ProviderId, view.InstanceId, postId);
-    }
-
     private bool IsSavedBooruPost(BooruPostKey identity)
     {
         if (_isClosing || !CatalogHasSavedBooruPost(SafeReadBooruCatalog(), identity)) return false;
@@ -96,14 +90,13 @@ public partial class MainWindow
         { return null; }
     }
 
-    private async Task<bool> ShowBooruPostInMediaAsync(BooruWorkbenchView origin, string postId)
+    private async Task<bool> ShowBooruPostInMediaAsync(BooruWorkbenchView origin, BooruPostKey identity, Func<bool> isCurrent)
     {
         Action cancelNotice = origin.CaptureLinkActionCancellation();
         bool Cancelled() { cancelNotice(); return false; }
         if (!CanOpenBooru || _mediaPage is not { } page || _booruPage is not { } sourcePage
             || !ReferenceEquals(sourcePage.View, origin)) return Cancelled();
         // Only an admitted, current click may report that its saved original is missing.
-        BooruPostKey identity = ViewPostKey(origin, postId);
         BooruCatalogSnapshot catalog = _session.ReadBooruCatalog()
             ?? throw new InvalidOperationException("The local Booru catalog is unavailable.");
         if (!CatalogHasSavedBooruPost(catalog, identity)) return false;
@@ -113,7 +106,7 @@ public partial class MainWindow
         Func<bool> interactionCurrent = page.CaptureBooruHandoffInteraction();
         bool Current() => navigationCurrent() && CanOpenBooru
             && ReferenceEquals(_booruPage, sourcePage) && ReferenceEquals(_session.BooruServices, services)
-            && ViewPostKey(origin, postId) == identity;
+            && isCurrent();
         // This is a local page-to-page handoff. If navigation or source composition changes
         // while Media activates, the old click must not reset the user's new filters or focus.
         try

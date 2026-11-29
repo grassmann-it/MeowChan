@@ -259,7 +259,7 @@ public sealed class BooruTileGridTests
         harness.Queue.States["101"] = BooruLocalState.Loaded;
         using BooruWorkbenchModel model = new(harness.Services);
         using BooruWorkbenchView view = new(model, ownsModel: false);
-        view.ShowInMedia = _ => Task.FromResult(true);
+        view.ShowInMedia = (_, _) => Task.FromResult(true);
         List<BooruResultView> savedViews = new();
         List<MediaTileSize> savedSizes = new();
         view.SaveResultView = savedViews.Add;

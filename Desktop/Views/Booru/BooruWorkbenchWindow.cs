@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -99,8 +100,8 @@ internal sealed class BooruWorkbenchWindow : Window, IDisposable
     }
 
     internal BooruWorkbenchModel Model => _view.Model;
-    internal Func<string, Task<bool>>? ShowInMedia { get => _view.ShowInMedia; set => _view.ShowInMedia = value; }
-    internal Func<string, bool>? IsPostSavedInMedia { get => _view.IsPostSavedInMedia; set => _view.IsPostSavedInMedia = value; }
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? ShowInMedia { get => _view.ShowInMedia; set => _view.ShowInMedia = value; }
+    internal Func<BooruPostKey, bool>? IsPostSavedInMedia { get => _view.IsPostSavedInMedia; set => _view.IsPostSavedInMedia = value; }
     internal void ApplyListProfile(Config config) => _view.ApplyListProfile(config);
     internal void ApplyWorkView(WorkView view, bool viewChanged) => _view.ApplyWorkView(view, viewChanged);
     internal void ShowQuery(string query) => _view.ShowQuery(query);

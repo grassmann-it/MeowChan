@@ -47,7 +47,9 @@ public sealed class BooruSearchDestinationTests
             TextBox input = SearchControl<TextBox>(view, BooruWorkbenchView.InputName);
             Assert.Equal("cat", input.Text);
             Assert.True(input.IsKeyboardFocusWithin);
-            Assert.False(button.Focusable);
+            Assert.True(button.IsTabStop);
+            Assert.True(button.Focus(NavigationMethod.Tab));
+            Assert.True(button.IsKeyboardFocusWithin);
         }
         finally { window.Close(); }
     });

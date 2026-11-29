@@ -171,8 +171,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     // A focused control that a running command disabled; focus returns to it once it is enabled again.
     private (Panel Panel, string Name, int Card)? _pendingFocus;
     private string? _watchersKey;
-    private Func<string, Task<bool>>? _showInMedia;
-    private Func<string, bool>? _isPostSavedInMedia;
+    private Func<BooruPostKey, Func<bool>, Task<bool>>? _showInMedia;
+    private Func<BooruPostKey, bool>? _isPostSavedInMedia;
     private bool _paused;
     private string _cooling = string.Empty;
     private bool _applying;
@@ -295,7 +295,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal Func<Task>? ReviewCurrentBuild { get; set; }
 
     /// <summary>Host navigation to the local media entry of an already saved post. The callback never performs provider I/O.</summary>
-    internal Func<string, Task<bool>>? ShowInMedia
+    internal Func<BooruPostKey, Func<bool>, Task<bool>>? ShowInMedia
     {
         get => _showInMedia;
         set
@@ -319,8 +319,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     private int TagsShown() => Math.Clamp(ResultTagsShown?.Invoke() ?? _listProfile?.BooruResultTagsShown ?? MeowChan.Config.BooruResultTagsShownDefault,
         MeowChan.Config.BooruResultTagsShownMinimum, MeowChan.Config.BooruResultTagsShownMaximum);
 
-    /// <summary>Passive local predicate for a saved post in the current source and instance.</summary>
-    internal Func<string, bool>? IsPostSavedInMedia
+    /// <summary>Passive local predicate for a saved post with the given source and instance.</summary>
+    internal Func<BooruPostKey, bool>? IsPostSavedInMedia
     {
         get => _isPostSavedInMedia;
         set { _isPostSavedInMedia = value; Render(force: true); }
@@ -759,10 +759,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         try
         {
             BooruSearchView search = _model.Search.View;
-            BooruWatcherListView watchers = DisplayedWatchers.View;
+            BooruWorkbenchModel.WatcherBinding watcherBinding = DisplayedWatcherBinding;
+            BooruWatcherListView watchers = watcherBinding.List.View;
             RenderChrome();
             RenderSearch(search, force);
-            RenderWatchers(watchers, force);
+            RenderWatchers(watcherBinding, watchers, force);
             RenderSearchTabs(search, watchers);
             RefreshWorkViewPresentation();
         }
@@ -940,10 +941,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         return false;
     }
 
-    private void RenderWatchers(BooruWatcherListView view, bool force)
+    private void RenderWatchers(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherListView view, bool force)
     {
-        BooruWatcherListModel model = DisplayedWatchers;
-        string provider = _watchersSource?.ProviderName ?? _model.Search.View.ProviderName;
+        BooruWatcherListModel model = binding.List;
+        string provider = binding.Source.ProviderName;
         _watchersIntro.Text = Texts.T("booru.ui.watchers.intro", provider);
         RenderWatcherRepair();
         _removeNote.Text = Texts.T("booru.ui.watchers.removeNote");
@@ -993,9 +994,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _watchersReload.IsVisible = view.Status == BooruWatcherListStatus.Failed;
 
         _cooling = string.Join('|', view.Rows.Where(row => model.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
-        BooruSearchView search = _model.Search.View;
-        string key = string.Join('\n', Texts.Language, _watchersSource?.ProviderId ?? search.ProviderId,
-            _watchersSource?.InstanceId ?? search.InstanceId, _cooling, string.Join('|',
+        string key = string.Join('\n', Texts.Language, binding.Source.ProviderId,
+            binding.Source.InstanceId, _cooling, string.Join('|',
             view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, row.Busy, row.ConfirmingRemoval,
                 row.Message?.Key, row.Message is { } message
                 ? string.Join(',', message.Args.Select(arg => arg?.ToString())) : string.Empty))));
@@ -1011,7 +1011,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             _watchersKey = key;
             _watcherWorkViewActions.Clear();
-            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(CreateWatcherCard).ToList()), moveTo, () => _watchersTab, waitWhileDisabled: true);
+            RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row)).ToList()),
+                moveTo, () => _watchersTab, waitWhileDisabled: true);
         }
     }
 
@@ -1104,71 +1105,53 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- result cards ----------------------------------------------------------------------------------
 
-    private Button CreateShowInMediaAction(string name, string accessibleName, string postId)
+    private Button CreateShowInMediaAction(string name, string accessibleName, BooruPostKey identity, Func<bool> isCurrent)
     {
-        BooruSearchView scope = _model.Search.View;
         Button show = new() { Name = name, Content = Texts.T("booru.ui.result.showInMedia") };
         CommandBindings.EnsureIconBeforeText(show, CommandCatalog.Get("thread.show-in-media").Icon);
         show.Classes.Add("ghost");
         AutomationProperties.SetName(show, accessibleName);
         ToolTip.SetTip(show, accessibleName);
         AutomationProperties.SetAutomationId(show, name);
-        show.Click += async (_, _) =>
-        {
-            BooruSearchView current = _model.Search.View;
-            if (current.ProviderId == scope.ProviderId && current.InstanceId == scope.InstanceId)
-                await ShowInMediaAsync(postId);
-        };
+        show.Click += async (_, _) => await ShowInMediaAsync(identity, isCurrent);
         return show;
     }
 
-    private async Task ShowInMediaAsync(string postId, BooruResultTarget? target = null)
+    private async Task ShowInMediaAsync(BooruPostKey identity, Func<bool> isCurrent, ResultLinkScope? scope = null)
     {
-        ResultLinkScope? scope = CaptureResultLink(target);
-        if (scope is { } result && !IsCurrentResultLink(result)) return;
+        if (!isCurrent()) return;
         if (_showInMedia is not { } navigate || !TryBeginLinkAction(out long revision)) return;
         try
         {
-            if (!await navigate(postId))
-                SetLinkNote(("booru.crossLinks.missingLocal", postId, true), revision, scope);
+            if (!await navigate(identity, isCurrent))
+                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            Log.Warning(exception, "Could not show a Danbooru post in local media");
-            SetLinkNote(("booru.crossLinks.navigationFailed", postId, true), revision, scope);
+            Log.Warning(exception, "Could not show a Booru post in local media");
+            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope);
         }
     }
 
     /// <summary>"Open in browser" and "Copy link" for one canonical post URL; nothing else is ever opened or copied.</summary>
     private Control CreateLinkActions(string openName, string copyName, string url, string openAccessibleName, string copyAccessibleName,
-        ICollection<Button> workViewActions)
-    {
-        WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
-        foreach (Button button in CreateLinkButtons(openName, copyName, url, openAccessibleName, copyAccessibleName, workViewActions))
-            actions.Children.Add(button);
-        return actions;
-    }
-
-    // The buttons without a panel of their own: a card that already has a toolbar adds them to it. Handing out the panel's children instead
-    // would reparent controls that still belong to it, which Avalonia refuses ("already has a visual parent").
-    private IReadOnlyList<Button> CreateLinkButtons(string openName, string copyName, string url, string openAccessibleName, string copyAccessibleName,
-        ICollection<Button> workViewActions)
+        string provider)
     {
         Button open = new() { Name = openName, Content = Texts.T("booru.ui.post.open") };
         open.Classes.Add("ghost");
         CommandBindings.ShowIconBeforeText(open, "external-link");
-        RegisterWorkViewAction(open, "booru.result.open", workViewActions);
+        RegisterWorkViewAction(open, "booru.result.open", _watcherWorkViewActions);
         AutomationProperties.SetName(open, openAccessibleName);
-        ToolTip.SetTip(open, Texts.T("booru.ui.post.openTip", url, _watchersSource?.ProviderName ?? _model.Search.View.ProviderName));
+        ToolTip.SetTip(open, Texts.T("booru.ui.post.openTip", url, provider));
         open.Click += async (_, _) => await OpenLinkAsync(url);
         Button copy = new() { Name = copyName, Content = Texts.T("booru.ui.post.copy") };
         copy.Classes.Add("ghost");
         CommandBindings.ShowIconBeforeText(copy, "copy");
-        RegisterWorkViewAction(copy, "booru.result.copy-link", workViewActions);
+        RegisterWorkViewAction(copy, "booru.result.copy-link", _watcherWorkViewActions);
         AutomationProperties.SetName(copy, copyAccessibleName);
         ToolTip.SetTip(copy, url);
         copy.Click += async (_, _) => await CopyLinkAsync(url);
-        return new[] { open, copy };
+        return new WrapPanel { Classes = { "workspace-toolbar" }, Children = { open, copy } };
     }
 
     private async Task OpenLinkAsync(string url, BooruResultTarget? target = null,
@@ -1384,9 +1367,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- watcher cards ------------------------------------------------------------------------------------
 
-    private Control CreateWatcherCard(BooruWatcherRowView row)
+    private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row)
     {
-        BooruWatcherListModel model = DisplayedWatchers;
+        BooruWatcherListModel model = binding.List;
         BooruWatcherView watcher = row.Watcher;
         DateTimeOffset? cooling = model.ActiveCooldown(watcher);
         // The query line names the card; the border itself carries no name, so the query is read once.
@@ -1430,15 +1413,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (watcher.LatestPostId is { } latest)
         {
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.latest", latest), Classes = { "workspace-meta" } });
-            BooruSearchView view = _model.Search.View;
-            if (_showInMedia != null && _model.Sources.Any(source => source.Search.ProviderId == view.ProviderId
-                    && source.Search.InstanceId == view.InstanceId) && _isPostSavedInMedia?.Invoke(latest) == true)
+            BooruPostKey identity = new(binding.Source.ProviderId, binding.Source.InstanceId, latest);
+            if (_showInMedia != null && _isPostSavedInMedia?.Invoke(identity) == true)
                 panel.Children.Add(CreateShowInMediaAction(WatcherShowInMediaPrefix + watcher.WatcherId,
-                    Texts.T("booru.ui.watcher.showInMediaFor", latest, watcher.Query), latest));
-            if (MeowChan.Booru.BooruPostKey.IsLegacyScope(view.ProviderId, view.InstanceId)
-                && BooruPostLinks.TryCanonical(latest, out string latestUrl))
+                    Texts.T("booru.ui.watcher.showInMediaFor", latest, watcher.Query), identity,
+                    () => !_closed && ReferenceEquals(DisplayedWatcherBinding, binding)));
+            if (BooruPostLinks.TryCanonical(identity, out string latestUrl))
                 panel.Children.Add(CreateLinkActions(WatcherOpenPrefix + watcher.WatcherId, WatcherCopyPrefix + watcher.WatcherId, latestUrl,
-                    Texts.T("booru.ui.watcher.latestOpenFor", latest, watcher.Query), Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), _watcherWorkViewActions));
+                    Texts.T("booru.ui.watcher.latestOpenFor", latest, watcher.Query),
+                    Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), binding.Source.ProviderName));
         }
         if (!watcher.BaselineEstablished)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.baseline"), Classes = { "workspace-help" } });
