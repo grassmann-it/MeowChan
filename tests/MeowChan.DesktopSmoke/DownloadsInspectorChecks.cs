@@ -45,6 +45,20 @@ internal static class DownloadsInspectorChecks
             await Program.WaitUntilAsync(() => Loaded(openingMedia), Details);
             await CaptureThemesAsync(window, "post");
 
+            ReaderBodyTextBlock body = window.FindControl<ReaderBodyTextBlock>("InspectorPostText")!;
+            ReaderBodyDocument document = body.Document!;
+            body.Expanded = true;
+            object? posts = recent.ItemsSource;
+            await synthetic.UpdateAsync(first with { Snapshot = first.Snapshot with { CompletedMedia = 7 } });
+            Require(body.Expanded && ReferenceEquals(document, body.Document) && ReferenceEquals(posts, recent.ItemsSource),
+                "A media completion replaced or folded the post projection.");
+            window.ArchivePage.ReaderView.HideMedia = true;
+            Require(!openingMedia.IsVisible && openingMedia.ItemCount == 0 && body.Expanded && ReferenceEquals(document, body.Document),
+                "Hiding reader media did not retire only the opening thumbnail.");
+            window.ArchivePage.ReaderView.HideMedia = false;
+            await Program.WaitUntilAsync(() => Loaded(openingMedia), Details);
+            body.Expanded = false;
+
             ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
             openingMedia.SelectedIndex = 0;
             ListBoxItem openingTile = (ListBoxItem)openingMedia.ContainerFromIndex(0)!;
