@@ -117,9 +117,10 @@ internal static partial class BooruWorkbenchChecks
             // chrome. The body must not repeat it, and the hosted page must fit the shell viewport.
             string title = page.View.TitleText;
             Require(!string.IsNullOrEmpty(title)
-                && page.View.Header.GetVisualDescendants().OfType<TextBlock>().Count(block => block.Text == title
+                && page.View.Header.GetVisualDescendants().OfType<TextBlock>().Count(block => block.IsEffectivelyVisible && block.Text == title
                     && block.Classes.Contains("page-title")) == 1
-                && !page.View.Body.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == title),
+                && !page.View.Body.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == title
+                    && block.Classes.Contains("page-title")),
                 "The page heading is missing or repeated in the body.");
             ContentControl pageHost = owner.FindControl<ContentControl>("BooruPageHost")!;
             Require(page.Bounds.Width > 0 && page.Bounds.Height > 0

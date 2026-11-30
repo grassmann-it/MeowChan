@@ -113,7 +113,7 @@ class NormalSplitTests(unittest.TestCase):
         self.assertCountEqual(observed, expected)
         self.assertEqual(len(observed), len(set(observed)))
         self.assertIn('RunSelectedAsync(SmokeStage.NormalHead, mainWindow)', tail)
-        self.assertIn('["normal-core"] = new(SmokeStage.NormalHead, _ => Task.CompletedTask)', runs)
+        self.assertIn('["normal-core"] = new(SmokeStage.NormalHead, ShellPresentationChecks.CheckFullscreenFooterAsync)', runs)
 
     def test_normal_core_preserves_manual_diagnostics_and_caption_close(self):
         program = (SMOKE / 'Program.cs').read_text()
