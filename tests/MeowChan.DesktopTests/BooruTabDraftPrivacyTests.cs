@@ -84,7 +84,7 @@ public sealed class BooruTabDraftPrivacyTests
     {
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
-        string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backup")).FullName;
+        string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", upgrade ? "upgrade" : "manual")).FullName;
         string downloads = Path.Combine(root.Path, "downloads");
         using ProfileLease lease = ProfileLease.Acquire(profile);
         lease.Admission.CompleteStartup();
@@ -148,7 +148,8 @@ public sealed class BooruTabDraftPrivacyTests
         File.WriteAllText(path, $$"""
             {"version":1,"providerId":"danbooru","activeIndex":0,"tabs":[null],"allTabsClosable":true,"draft":{
               "mode":1,"input":"{{encoded}}","query":null,"postId":null,"page":1,"isEnd":true,"empty":false,"rows":[]
-            }}
+              }
+            }
             """);
 
         BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(await new BooruSearchTabStore(lease).RestoreAsync());
