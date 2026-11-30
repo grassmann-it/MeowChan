@@ -41,7 +41,7 @@ public partial class SourcesPage
         SourceList.Opened += row => SelectSource(row.Id);
         SourceList.AddHandler(KeyDownEvent, OnSourceListKeyDown, RoutingStrategies.Tunnel);
         SourceList.AddHandler(PointerPressedEvent, OnSourceContextPointer, RoutingStrategies.Tunnel);
-        SourceList.AddHandler(ContextRequestedEvent, (_, e) => { if (e.TryGetPosition(SourceList, out _)) e.Handled = true; }, RoutingStrategies.Tunnel);
+        SourceList.AddHandler(ContextRequestedEvent, (sender, e) => { if (e.TryGetPosition(SourceList, out _)) e.Handled = true; }, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Handled || e.Key != Key.Escape || IsBusy || SourcePluginManagement.ShowingSourcePluginDetails) return;

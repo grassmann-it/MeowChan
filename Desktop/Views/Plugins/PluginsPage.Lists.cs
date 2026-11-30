@@ -228,7 +228,7 @@ public partial class PluginsPage
         IReadOnlyList<PluginListRow> rows = list == PluginList ? _pluginRows ?? (IReadOnlyList<PluginListRow>)Array.Empty<PluginListRow>() : _sourceRows;
         string query = Query;
         PluginListFilter filter = ListFilter;
-        bool filtered = query.Length > 0 || filter != PluginListFilter.All;
+        bool filtered = query.Length > 0 || filter != Desktop.Plugins.PluginListFilter.All;
         var matches = rows.Where(row => row.Matches(query, filter))
             .Select(row => row with { Marked = _bulkMode && _bulkMarks.Contains(row.Id), ShowMark = _bulkMode }).ToArray();
         list.Present(matches, filtered);
