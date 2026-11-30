@@ -689,6 +689,19 @@ public sealed class MoebooruSourceTests
         Assert.Equal("malformed", await MalformedCode("{\"posts\":[{\"id\":7,\"status\":true}]}"));
     }
 
+    [Theory]
+    [InlineData("deleted", "active", true)]
+    [InlineData("active", "deleted", true)]
+    [InlineData("deleted", "deleted", true)]
+    [InlineData("pending", "active", true)]
+    [InlineData("active", "active", false)]
+    public async Task ConflictingStatusesAreTreatedAsDeleted(string first, string second, bool deleted)
+    {
+        BooruPost post = await PostFrom($"\"status\":\"{first}\",\"status\":\"{second}\"");
+        Assert.True(post.Fields.HasFlag(BooruFieldPresence.IsDeleted));
+        Assert.Equal(deleted, post.IsDeleted);
+    }
+
     [Fact]
     public async Task TagsKeepProviderOrderAndTheFirstOccurrenceOfADuplicate()
     {
@@ -740,6 +753,16 @@ public sealed class MoebooruSourceTests
         BooruPost array = await PostFrom("\"tags\":[\"a\"]");
         Assert.False(array.Fields.HasFlag(BooruFieldPresence.Tags));
         Assert.Null(array.Tags);
+    }
+
+    [Theory]
+    [InlineData("blocked_tag", "")]
+    [InlineData("", "blocked_tag")]
+    public async Task DuplicateTagsAreUnknown(string first, string second)
+    {
+        BooruPost post = await PostFrom($"\"tags\":\"{first}\",\"tags\":\"{second}\"");
+        Assert.False(post.Fields.HasFlag(BooruFieldPresence.Tags));
+        Assert.Null(post.Tags);
     }
 
     [Theory]

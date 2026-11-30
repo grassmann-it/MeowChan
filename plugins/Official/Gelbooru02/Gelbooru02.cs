@@ -451,7 +451,8 @@ internal static class Gelbooru02Parser
         if (element.TryGetProperty("score", out JsonElement scoreElement)) { fields |= BooruFieldPresence.Score; score = IntOrNull(scoreElement); }
 
         IReadOnlyList<BooruTag>? tags = null;
-        if (element.TryGetProperty("tags", out JsonElement tagsElement) && tagsElement.ValueKind == JsonValueKind.String)
+        if (element.TryGetProperty("tags", out JsonElement tagsElement) && tagsElement.ValueKind == JsonValueKind.String
+            && element.EnumerateObject().Count(property => property.NameEquals("tags")) == 1)
         {
             fields |= BooruFieldPresence.Tags;
             tags = ParseTags(tagsElement.GetString()!);
@@ -466,10 +467,15 @@ internal static class Gelbooru02Parser
         }
 
         bool isDeleted = false;
-        if (element.TryGetProperty("status", out JsonElement statusElement) && statusElement.ValueKind == JsonValueKind.String)
+        if (element.TryGetProperty("status", out JsonElement statusElement))
         {
-            fields |= BooruFieldPresence.IsDeleted;
-            isDeleted = string.Equals(statusElement.GetString(), "deleted", StringComparison.OrdinalIgnoreCase);
+            bool conflictingStatus = element.EnumerateObject().Any(property => property.NameEquals("status")
+                && !JsonElement.DeepEquals(property.Value, statusElement));
+            if (conflictingStatus || statusElement.ValueKind == JsonValueKind.String)
+            {
+                fields |= BooruFieldPresence.IsDeleted;
+                isDeleted = conflictingStatus || string.Equals(statusElement.GetString(), "deleted", StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         IReadOnlyList<BooruMediaVariant>? media = ParseMedia(instance, element, ref fields);

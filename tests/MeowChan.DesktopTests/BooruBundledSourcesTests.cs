@@ -120,19 +120,23 @@ public sealed class BooruBundledSourcesTests
         foreach (var (id, _, name, _) in Sources.Where(source => source.Id != "yandere"))
         {
             Picker(page).SelectedItem = Assert.Single(PickerItems(page), item => item.IsEnabled && (string?)item.Content == name);
-            await BooruTestSupport.SearchAsync(search, "unknown_tags");
-            Assert.Equal(BooruSearchStatus.Results, search.View.Status);
-            Assert.Equal(1, search.View.HiddenCount);
-            Assert.Empty(search.View.Rows);
             BooruWorkbenchServices ports = page.Model.Sources.Single(item => item.Search.ProviderId == id);
-            var result = await ports.Search.SearchAsync("unknown_tags", 1, 1, default);
-            Assert.Equal(BooruCallStatus.Ok, result.Status);
-            BooruPostView post = Assert.Single(result.Value!.Posts);
-            BooruPostClaim claim = BooruClaimMapper.Map(post.Post, id, post.Identity.InstanceId);
-            Assert.Equal(BooruContentReason.InsufficientMetadata, content.Snapshot.Filter.Evaluate(claim).Reason);
-            Assert.NotNull(post.PreviewUrl);
-            Assert.Null(await ports.Previews.LoadPreviewAsync(post, default));
-            await search.LoadOriginalAsync("42");
+            foreach (string query in new[] { "unknown_tags", "duplicate_tags" })
+            {
+                await BooruTestSupport.SearchAsync(search, query);
+                Assert.Equal(BooruSearchStatus.Results, search.View.Status);
+                Assert.Equal(1, search.View.HiddenCount);
+                Assert.Empty(search.View.Rows);
+                var result = await ports.Search.SearchAsync(query, 1, 1, default);
+                Assert.Equal(BooruCallStatus.Ok, result.Status);
+                BooruPostView post = Assert.Single(result.Value!.Posts);
+                Assert.Equal(BooruRating.General, post.Post.Rating);
+                BooruPostClaim claim = BooruClaimMapper.Map(post.Post, id, post.Identity.InstanceId);
+                Assert.Equal(BooruContentReason.InsufficientMetadata, content.Snapshot.Filter.Evaluate(claim).Reason);
+                Assert.NotNull(post.PreviewUrl);
+                Assert.Null(await ports.Previews.LoadPreviewAsync(post, default));
+                await search.LoadOriginalAsync("42");
+            }
         }
         Assert.Equal(0, network.Requests.Count(item => item.IsMedia));
 
@@ -183,9 +187,11 @@ public sealed class BooruBundledSourcesTests
             Assert.Null(paused.HttpStatusCode);
             if (uncached is not null)
             {
+                // Let the one-second start interval elapse while Retry-After is still in effect.
+                await Task.Delay(TimeSpan.FromMilliseconds(1100), BooruComponentDispatcher.Cancellation);
                 Assert.Null(await ports.Previews.LoadPreviewAsync(uncached, default));
                 using HttpClient original = binding.CreateOriginalMediaClient(binding.Transport);
-                using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(100));
+                using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(200));
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                     original.GetAsync(uncached.Original!.Url, cancellation.Token));
             }
@@ -283,10 +289,14 @@ public sealed class BooruBundledSourcesTests
                     """,
                 _ => throw new InvalidOperationException("An unexpected request reached the offline transport.")
             };
-            if (url.Query.Contains("tags=unknown_tags", StringComparison.Ordinal))
-                body = body.Replace(url.Host == "konachan.com" ? "\"rating\":\"e\"" : "\"rating\":\"s\"",
-                    url.Host == "konachan.com" ? "\"rating\":\"s\",\"tags\":null" : "\"rating\":\"safe\",\"tags\":null",
-                    StringComparison.Ordinal);
+            bool duplicateTags = url.Query.Contains("tags=duplicate_tags", StringComparison.Ordinal);
+            if (duplicateTags || url.Query.Contains("tags=unknown_tags", StringComparison.Ordinal))
+            {
+                bool konachan = url.Host == "konachan.com";
+                string rating = konachan ? "\"rating\":\"s\"" : "\"rating\":\"safe\"";
+                string tags = duplicateTags ? "\"tags\":\"blocked_tag\",\"tags\":\"\"" : "\"tags\":null";
+                body = body.Replace(konachan ? "\"rating\":\"e\"" : "\"rating\":\"s\"", rating + "," + tags, StringComparison.Ordinal);
+            }
             if (url.Query.Contains("tags=allowed_previews", StringComparison.Ordinal))
                 body = "[" + string.Join(",", Enumerable.Range(42, 3).Reverse().Select(id => $$"""
                     {"id":{{id}},"rating":"s","tags":"","md5":"{{Md5}}","file_size":4,"file_ext":"png","file_url":"https://konachan.com/image/{{id}}.png","preview_url":"https://konachan.com/data/preview/{{id}}.jpg"}

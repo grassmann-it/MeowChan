@@ -434,10 +434,18 @@ internal static class MoebooruParser
             if (sourceClaim?.Length > 4096) throw Malformed();
         }
 
-        // status: active, deleted, flagged or pending. Only "deleted" is a deletion.
         bool isDeleted = false;
-        if (element.TryGetProperty("status", out JsonElement statusElement) && StringOrNull(statusElement) is string status)
-        { fields |= BooruFieldPresence.IsDeleted; isDeleted = status == "deleted"; }
+        if (element.TryGetProperty("status", out JsonElement statusElement))
+        {
+            bool conflictingStatus = element.EnumerateObject().Any(property => property.NameEquals("status")
+                && !JsonElement.DeepEquals(property.Value, statusElement));
+            string? status = conflictingStatus ? null : StringOrNull(statusElement);
+            if (conflictingStatus || status is not null)
+            {
+                fields |= BooruFieldPresence.IsDeleted;
+                isDeleted = conflictingStatus || status == "deleted";
+            }
+        }
 
         IReadOnlyList<BooruMediaVariant>? media = ParseMedia(instance, element, ref fields);
 
@@ -454,7 +462,8 @@ internal static class MoebooruParser
 
     private static IReadOnlyList<BooruTag>? ParseTags(JsonElement element, Dictionary<string, string>? tagTypes, ref BooruFieldPresence fields)
     {
-        if (!element.TryGetProperty("tags", out JsonElement value) || value.ValueKind != JsonValueKind.String) return null;
+        if (!element.TryGetProperty("tags", out JsonElement value) || value.ValueKind != JsonValueKind.String
+            || element.EnumerateObject().Count(property => property.NameEquals("tags")) != 1) return null;
         fields |= BooruFieldPresence.Tags;
         string text = value.GetString()!;
         List<BooruTag> tags = new();
