@@ -110,22 +110,23 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Assert.True(fixture.Find<Button>("AddUrlButton").IsKeyboardFocusWithin);
         Press(fixture, window, new KeyGesture(Key.Tab));
         Assert.True(fixture.Find<Button>("DownloadsIntakeMenuButton").IsKeyboardFocusWithin);
+
+        window.WindowState = WindowState.FullScreen;
+        fixture.Layout();
+        Assert.True(status.Focus());
+        Press(fixture, window, new KeyGesture(Key.F6));
+        Assert.True(flyout.IsOpen);
+        Assert.Contains(draft, ById<TextBox>((Control)flyout.Content!, "admission.results").Text);
+        flyout.Hide();
+        window.WindowState = WindowState.Normal;
+        fixture.Layout();
+
         Assert.True(url.Focus());
         Press(fixture, window, new KeyGesture(Key.F6));
         Assert.True(flyout.IsOpen);
         Control content = Assert.IsAssignableFrom<Control>(flyout.Content);
         TextBox report = ById<TextBox>(content, "admission.results");
         Assert.Contains(draft, report.Text);
-        flyout.Hide();
-        window.WindowState = WindowState.FullScreen;
-        fixture.Layout();
-        Assert.True(status.Focus());
-        Press(fixture, window, new KeyGesture(Key.F6));
-        Assert.True(flyout.IsOpen);
-        report = ById<TextBox>((Control)flyout.Content!, "admission.results");
-        Assert.Contains(draft, report.Text);
-        window.WindowState = WindowState.Normal;
-        fixture.Layout();
         Assert.True(report.Focus());
         Press(fixture, TopLevel.GetTopLevel(report)!, new KeyGesture(Key.Escape));
         Assert.False(flyout.IsOpen);
