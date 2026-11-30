@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Booru;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
 
@@ -192,8 +193,9 @@ internal sealed class BooruSearchTabs
         return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
 
-    private static string BoundedInput(BooruSearchView view) => view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength
-        ? view.Input : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
+    private static string? BoundedInput(BooruSearchView view) => BooruTabDraftPrivacy.HasAccountFields(view.Input) ? null
+        : view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength ? view.Input
+        : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
 
     private static BooruSearchTabTarget CaptureView(BooruSearchView view, int resultLimit)
     {

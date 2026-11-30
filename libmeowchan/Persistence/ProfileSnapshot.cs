@@ -6,13 +6,16 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Secrets;
 
 namespace MeowChan.Persistence;
 
-internal sealed record ProfileSnapshotFile(string Name, long Length, string Sha256, DateTime? LastWriteUtc = null);
+// Transformed snapshots retain the source length for legacy generation checks.
+internal sealed record ProfileSnapshotFile(string Name, long Length, string Sha256, DateTime? LastWriteUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? SourceLength = null);
 internal sealed record ProfileExternalMedia(string Root, ProfileSnapshotFile[] Files, string[]? Directories = null,
     string[]? SelectedNames = null, string? PhysicalRoot = null);
 
@@ -68,13 +71,19 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
         return Convert.ToHexString(hash.GetHashAndReset());
     }
 
-    internal string Copy(string source, string destination, long length)
+    internal string Copy(string source, string destination, long length, byte[]? sanitized = null)
     {
         using FileStream input = RegularProfileFile.OpenRead(source);
         if (input.Length != length) throw new InvalidDataException("A profile file changed length during the snapshot.");
         using FileStream output = new(destination, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-        Transfer(source, input, null, output);
-        if (output.Length != length) throw new InvalidDataException("A profile file changed length during the snapshot.");
+        if (sanitized is null) Transfer(source, input, null, output);
+        else
+        {
+            Report(source);
+            output.Write(sanitized);
+        }
+        if (output.Length != (sanitized?.LongLength ?? length))
+            throw new InvalidDataException("A profile file changed length during the snapshot.");
         output.Flush(flushToDisk: true);
         output.Position = 0;
         return Hash(destination, output);
@@ -126,7 +135,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
-            var tree = Inventory(root, operation, excludeRequestMetadata: true, excludedDirectories: excluded, excludeAccounts: true);
+            var tree = Inventory(root, operation, excludeRequestMetadata: true, excludedDirectories: excluded,
+                excludeAccounts: true, excludeTabResidue: true);
             if ((availableBytes ?? FreeSpace)(destination) / 2 < tree.Files.Sum(file => file.Length))
                 throw new IOException("There is insufficient space for the profile snapshot and its trial restore.");
 
@@ -147,7 +157,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // Keep legacy profile payload even when it shares a name with a current backup request.
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
-            var tree = Inventory(root, operation, excludedDirectories: excluded, excludeAccounts: true);
+            var tree = Inventory(root, operation, excludedDirectories: excluded, excludeAccounts: true, excludeTabResidue: true);
             long bytes = tree.Files.Sum(file => file.Length);
             long free = (availableBytes ?? FreeSpace)(destination);
             if (free / 2 < bytes)
@@ -174,17 +184,26 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             operation.Token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Child(destination, directory));
         }
+        var replacements = BooruTabDraftPrivacy.PrepareSnapshotFiles(root, tree.Files.Select(file => file.Name), operation);
+        // The source is still verified against its original checksums.
         var copied = new ProfileSnapshotFile[tree.Files.Count];
+        var originals = new ProfileSnapshotFile[tree.Files.Count];
         for (int index = 0; index < copied.Length; index++)
         {
             var (name, length, lastWriteUtc) = tree.Files[index];
-            string hash = operation.Copy(Child(root, name), Child(destination, name), length);
-            copied[index] = new(name, length, hash, lastWriteUtc);
+            replacements.TryGetValue(name, out var replacement);
+            if (replacement is not null && replacement.SourceLength != length)
+                throw new InvalidDataException("The Booru document changed during the snapshot.");
+            byte[]? sanitized = replacement?.Bytes;
+            string hash = operation.Copy(Child(root, name), Child(destination, name), length, sanitized);
+            originals[index] = new(name, length, replacement?.SourceHash ?? hash, lastWriteUtc);
+            copied[index] = sanitized is null ? originals[index] : new(name, sanitized.LongLength, hash, lastWriteUtc, length);
         }
         VerifyDownloadPathUnchanged(settingsValues, ProfileMediaRelocation.ReadDownloadValues(destination));
-        VerifyFiles(root, copied, operation);
+        VerifyFiles(root, originals, operation);
         VerifyExclusions();
-        VerifyInventory(root, tree.Directories, copied, operation, excludeRequestMetadata, excludedDirectories, excludeAccounts: true);
+        VerifyInventory(root, tree.Directories, originals, operation, excludeRequestMetadata, excludedDirectories,
+            excludeAccounts: true, excludeTabResidue: true);
         return copied;
 
         void VerifyExclusions()
@@ -239,7 +258,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     private static bool ValidFiles(ProfileSnapshotFile[]? files) =>
         files is not null && files.All(entry => entry is not null && entry.Length >= 0
-            && entry.Sha256 is { Length: 64 } && entry.Sha256.All(Uri.IsHexDigit));
+            && (entry.SourceLength is null or >= 0) && entry.Sha256 is { Length: 64 } && entry.Sha256.All(Uri.IsHexDigit));
 
     private static bool ValidMedia(ProfileExternalMedia? media) => media is not null
         && !string.IsNullOrWhiteSpace(media.Root) && Path.IsPathFullyQualified(media.Root) && ValidFiles(media.Files)
@@ -335,7 +354,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         var inventory = Inventory(directory, operation,
             excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)),
             excludedDirectories: excluded,
-            excludeAccounts: !Files.Any(file => BooruSecretReference.IsLocalProfileFile(file.Name)));
+            excludeAccounts: !Files.Any(file => BooruSecretReference.IsLocalProfileFile(file.Name)),
+            excludeTabResidue: !Files.Any(file => BooruTabDraftPrivacy.IsLocalResidue(file.Name)));
         // Earlier snapshots could include media directories in the profile payload itself.
         var captureEntry = operation.CaptureEntryIdentity ?? ProfileDirectoryIdentity.TryCaptureEntry;
         var identities = CaptureMediaDirectoryIdentities(excluded, captureEntry);
@@ -354,7 +374,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         // Older snapshots recorded only their completion time. For those, a newer timestamp is
         // evidence of a change. New snapshots can also detect a restored or backdated timestamp.
         return directories.SequenceEqual(inventory.Directories) && files.Length == inventory.Files.Count
-            && files.Zip(inventory.Files).All(pair => pair.First.Name == pair.Second.Name && pair.First.Length == pair.Second.Length
+            && files.Zip(inventory.Files).All(pair => pair.First.Name == pair.Second.Name
+                && (pair.First.SourceLength ?? pair.First.Length) == pair.Second.Length
                 && (pair.First.LastWriteUtc is { } saved ? saved == pair.Second.LastWriteUtc : pair.Second.LastWriteUtc <= CreatedUtc.UtcDateTime));
     }
 
@@ -369,9 +390,9 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
 
     private static void VerifyInventory(string directory, string[] directories, ProfileSnapshotFile[] files,
         ProfileCopyOperation operation, bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null,
-        bool excludeAccounts = false)
+        bool excludeAccounts = false, bool excludeTabResidue = false)
     {
-        var inventory = Inventory(directory, operation, excludeRequestMetadata, excludedDirectories, excludeAccounts);
+        var inventory = Inventory(directory, operation, excludeRequestMetadata, excludedDirectories, excludeAccounts, excludeTabResidue);
         if (!directories.SequenceEqual(inventory.Directories)
             || !files.Select(file => (file.Name, file.Length)).SequenceEqual(inventory.Files.Select(file => (file.Name, file.Length))))
             throw new InvalidDataException("The profile snapshot inventory changed during verification.");
@@ -414,7 +435,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
-        bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false)
+        bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false,
+        bool excludeTabResidue = false)
     {
         List<string> directories = new();
         List<InventoryFile> files = new();
@@ -427,6 +449,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 using FileStream stream = RegularProfileFile.OpenRead(entry);
                 if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
+                if (excludeTabResidue && BooruTabDraftPrivacy.IsLocalResidue(name)) continue;
                 files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
             }
         }
