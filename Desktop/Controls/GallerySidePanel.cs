@@ -73,6 +73,13 @@ internal sealed class GallerySidePanel : MediaSidebarHeader
         Name = name, Focusable = false, Margin = new Thickness(0, 12, 0, 0)
     };
 
+    internal void ReserveContentInsets()
+    {
+        // The slot's presenter clips its children to the slot. Extend the slot itself so it can paint the scroll bar and dock rule.
+        _postSlot.Margin = new Thickness(0, 12, -WorkspaceMetrics.PanelScrollGutter, 0);
+        _tagSlot.Margin = new Thickness(-SlotInset, 12, -SlotInset, 0);
+    }
+
     internal ToggleButton PostButton => _tabs.Post;
     internal ToggleButton TagsButton => _tabs.Tags;
     internal PanelCloseButton CloseButton { get; }
