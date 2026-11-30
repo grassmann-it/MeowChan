@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -60,7 +61,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         AutomationProperties.SetLiveSetting(_result, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_feedback, AutomationLiveSetting.Polite);
         _sources.SelectionChanged += (_, _) => SelectSource((_sources.SelectedItem as SourceChoice)?.Entry);
-        _help.Click += (_, _) => _ = OpenHelpAsync();
+        _help.Click += (_, _) => OpenActions.Start(OpenHelpAsync, "booru.accounts.help");
         _save.Click += (_, _) => _ = SaveAsync();
         _test.Click += (_, _) => _ = TestAsync();
         _foreground.Click += (_, _) => _ = GrantAsync(BooruAccountGrant.Foreground);

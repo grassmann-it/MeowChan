@@ -60,7 +60,7 @@ internal sealed partial class BooruWorkbenchView
             return item;
         })).ToArray();
         _sourcePicker.ItemsSource = items;
-        _sourcePicker.IsVisible = _model.Sources.Count > 1;
+        _sourcePicker.IsVisible = items.Length > 1;
         if (!_sourcePicker.IsVisible) return _sourcePicker;
         _sourcePicker.SelectionChanged += (_, _) =>
         {

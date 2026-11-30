@@ -471,6 +471,7 @@ public sealed class SourceOnboardingTests : IDisposable
         {
             window.UpdateLayout();
             ComboBox picker = Assert.Single(page.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "BooruSourcePicker");
+            Assert.True(picker.IsEffectivelyVisible);
             ComboBoxItem[] items = Assert.IsType<ComboBoxItem[]>(picker.ItemsSource);
             ComboBoxItem disabledItem = Assert.Single(items, item => item.Tag is BooruDisabledSourceInfo info && info.Source.SourceId == "konachan");
             Assert.True(disabledItem.IsEnabled);
