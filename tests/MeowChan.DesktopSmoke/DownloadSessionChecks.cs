@@ -309,9 +309,18 @@ internal static class DownloadSessionChecks
     private static async Task CheckCompactIntakeAsync(MainWindow window)
     {
         double width = window.Width;
-        var label = window.FindControl<TextBlock>("SubmitUrlsOnPasteCheckBoxLabel")!;
+        Grid intake = window.FindControl<Grid>("DownloadsIntake")!;
+        TextBox url = window.FindControl<TextBox>("UrlInput")!;
+        Button add = window.FindControl<Button>("AddUrlButton")!;
+        Button menu = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
         window.Width = 620;
-        await Program.WaitUntilAsync(() => window.Bounds.Width < 720 && !label.IsVisible);
+        await Program.WaitUntilAsync(() => window.Bounds.Width < 720 && menu.IsEffectivelyVisible);
+        Require(url.IsEffectivelyVisible && add.IsEffectivelyVisible
+            && url.Bounds.Right <= add.Bounds.Left && add.Bounds.Right <= menu.Bounds.Left
+            && menu.Bounds.Right <= intake.Bounds.Width + 1
+            && Math.Abs(url.Bounds.Center.Y - add.Bounds.Center.Y) <= 1
+            && Math.Abs(url.Bounds.Center.Y - menu.Bounds.Center.Y) <= 1,
+            "Compact Downloads intake must fit the URL field, Add and its menu in one row.");
         await ClipboardChecks.RunAsync(window);
         window.Width = width;
         await Program.WaitUntilAsync(() => Math.Abs(window.Bounds.Width - width) <= 1);
