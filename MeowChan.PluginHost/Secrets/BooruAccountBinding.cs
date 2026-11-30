@@ -32,7 +32,7 @@ internal sealed class BooruAccountRequiredException() : InvalidOperationExceptio
 
 internal sealed class BooruAccountChangedException() : InvalidOperationException("The Booru account operation is no longer current.");
 
-/// <summary>One host-owned account selection for a leased profile. Instantiate once per profile session.</summary>
+/// <summary>Host-owned account selections for a leased profile. Instantiate once per session.</summary>
 internal sealed partial class BooruAccountBinding
 {
     internal const int ScopeFingerprintBytes = 32;

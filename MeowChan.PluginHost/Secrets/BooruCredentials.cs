@@ -35,7 +35,7 @@ internal sealed class BooruCredentials : IDisposable
         }
     }
 
-    internal string? Login => _descriptor?.Fields.SingleOrDefault(field => field.Kind == BooruAccountFieldKind.LoginName)
+    internal string? Login => _descriptor?.Fields.SingleOrDefault(accountField => accountField.Kind == BooruAccountFieldKind.LoginName)
         is { } login ? _values.GetValueOrDefault(login.Id) : null;
 
     internal static byte[] Encode(BooruAccountScope scope, BooruAccountDescriptor descriptor,

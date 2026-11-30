@@ -13,22 +13,31 @@ internal sealed class BooruCredentialTransport : DelegatingHandler
 
     internal static HttpClient Create()
     {
-        HttpMessageHandler? handler = new SocketsHttpHandler
+        SocketsHttpHandler? sockets = new()
         {
             AllowAutoRedirect = false,
             UseCookies = false,
             UseProxy = false,
             ActivityHeadersPropagator = null
         };
+        MeteringHandler? metering = null;
+        BooruCredentialTransport? credentialHandler = null;
         try
         {
-            handler = new MeteringHandler(handler);
-            handler = new BooruCredentialTransport(handler);
-            var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-            handler = null;
+            metering = new MeteringHandler(sockets);
+            sockets = null;
+            credentialHandler = new BooruCredentialTransport(metering);
+            metering = null;
+            var client = new HttpClient(credentialHandler) { Timeout = Timeout.InfiniteTimeSpan };
+            credentialHandler = null;
             return client;
         }
-        finally { handler?.Dispose(); }
+        finally
+        {
+            credentialHandler?.Dispose();
+            metering?.Dispose();
+            sockets?.Dispose();
+        }
     }
 
     internal static Task<HttpResponseMessage> SendAsync(HttpClient client, HttpRequestMessage request,
