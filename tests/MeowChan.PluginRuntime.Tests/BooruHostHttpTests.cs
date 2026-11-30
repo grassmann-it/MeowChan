@@ -24,8 +24,10 @@ public sealed class BooruHostHttpTests
         Assert.Throws<ArgumentException>(() => BooruUserAgent.Build("1.1.0", "1234567890123"));
     }
 
-    [Fact]
-    public async Task BooruRouteUsesExactUserAgentAndRejectsHeadBeforeTransport()
+    [Theory]
+    [InlineData("danbooru.donmai.us", " (user #42)")]
+    [InlineData("danbooru.test", "")]
+    public async Task BooruRouteUsesExactUserAgentAndRejectsHeadBeforeTransport(string host, string userIdSuffix)
     {
         List<HttpRequestMessage> sent = [];
         using Handler transportHandler = new((request, _) =>
@@ -35,21 +37,23 @@ public sealed class BooruHostHttpTests
         });
         using HttpClient transport = new(transportHandler, disposeHandler: false);
         RequestPolicyState policy = new();
-        using BooruHostHttp http = new(transport, policy, [Source()], productVersion: "1.1.0", danbooruUserId: "42");
+        SourceDescription source = Source() with { BaseUri = new Uri($"https://{host}/"), HttpHosts = [new(host, HttpHostPurpose.Metadata)] };
+        Uri endpoint = new(source.BaseUri, "posts.json");
+        using BooruHostHttp http = new(transport, policy, [source], productVersion: "1.1.0", danbooruUserId: "42");
         BooruHostServices services = new(new Inner(), http);
         BooruJob job = services.OpenJob();
         try
         {
-            HostHttpResponse result = Assert.IsType<HostHttpResponse>(await services.SendHttpAsync(Get(), job.Operation, default));
+            HostHttpResponse result = Assert.IsType<HostHttpResponse>(await services.SendHttpAsync(Get() with { Url = endpoint }, job.Operation, default));
             Assert.Equal(200, result.StatusCode);
             HttpRequestMessage request = Assert.Single(sent);
             Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan) (user #42)", request.Headers.UserAgent.ToString());
+            Assert.Equal("MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan)" + userIdSuffix, request.Headers.UserAgent.ToString());
             Assert.False(request.Headers.Contains("Authorization"));
             Assert.False(request.Headers.Contains("Cookie"));
 
             HostHttpFailure head = Assert.IsType<HostHttpFailure>(await services.SendHttpAsync(
-                new("danbooru", HostHttpMethod.Head, new("https://danbooru.test/posts.json")), job.Operation, default));
+                new("danbooru", HostHttpMethod.Head, endpoint), job.Operation, default));
             Assert.Equal("http-request", head.Failure.Code);
             Assert.Single(sent);
         }
