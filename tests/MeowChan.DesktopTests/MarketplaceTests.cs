@@ -475,6 +475,7 @@ public sealed class MarketplaceTests
         // A profile copy keeps the package receipt, while its saved candidate and cache paths
         // can still refer to the original profile.
         using TempDirectory copied = new();
+        ConfigureProfile(copied.Path);
         string packageDirectory = Path.GetDirectoryName(receiptPath)!;
         string relativePackage = Path.GetRelativePath(profile.Path, packageDirectory);
         IEnumerable<string> files = Directory.EnumerateFiles(Path.Combine(profile.Path, "plugin-state"), "*.json*")
@@ -485,7 +486,6 @@ public sealed class MarketplaceTests
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(source, target);
         }
-        ConfigureProfile(copied.Path);
         await SetOtherRidAsync(Path.Combine(copied.Path, relativePackage, ".receipt.json"));
         using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-rid", "", "");
         await using (DesktopSessionHost host = new(copied.Path))
