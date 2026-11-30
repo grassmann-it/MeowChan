@@ -48,6 +48,8 @@ internal sealed class PluginManagementServices
     /// <summary>Session evidence that the plugin's exact running build (plugin ID, execution revision) failed with sdk-mismatch.</summary>
     internal Func<string, string, bool>? HasSdkMismatch { get; init; }
     internal Func<string, bool, long, CancellationToken, Task<PluginProfileSnapshot>> SetPluginEnabledAsync { get; init; }
+    internal Func<string, string, bool, long, CancellationToken, Task<SourceToggleResult>>? SetSourceEnabledAsync { get; init; }
+    internal Func<string, string, bool?>? GetSourceSiteEnabled { get; init; }
     internal Func<PluginArtifact, CancellationToken, Task<PluginDescription>> DescribeTestAsync { get; }
     internal Func<PluginArtifact, PluginConfiguration, CancellationToken, Task<IPluginWorkerClient>> StartTestWorkerAsync { get; }
     internal Func<PluginDescription, string, IPluginWorkerClient, PluginOperationContext, CancellationToken, Task<object>> ProbeAsync { get; }
@@ -63,10 +65,19 @@ internal sealed class PluginManagementServices
         DescribeTestAsync = describeTest; StartTestWorkerAsync = startTestWorker; ProbeAsync = probe;
     }
 
-    internal async Task<PluginCatalogSnapshot> ReadCatalogAsync(CancellationToken cancellationToken)
+    internal Task<PluginCatalogSnapshot> ReadCatalogAsync(CancellationToken cancellationToken) =>
+        Task.Run(() => ReadCatalogCoreAsync(cancellationToken), cancellationToken);
+
+    private async Task<PluginCatalogSnapshot> ReadCatalogCoreAsync(CancellationToken cancellationToken)
     {
-        PluginProfileSnapshot profile = await ProfileStore.ReadAsync(cancellationToken).ConfigureAwait(false);
-        PluginInventory inventory = await Inventory.ScanAsync(PluginDirectory, cancellationToken).ConfigureAwait(false);
+        using var measurement = MeowChan.Diagnostics.PerformanceDiagnostics.Measure("ui.plugins.catalog.read");
+        PluginProfileSnapshot profile;
+        using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("ui.plugins.profile.read"))
+            profile = await ProfileStore.ReadAsync(cancellationToken).ConfigureAwait(false);
+        PluginInventory inventory;
+        using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("ui.plugins.inventory.scan"))
+            inventory = await Inventory.ScanAsync(PluginDirectory, cancellationToken).ConfigureAwait(false);
+        var installedById = inventory.Candidates.ToLookup(item => item.CandidateId, StringComparer.Ordinal);
         List<PluginCatalogEntry> entries = new();
         HashSet<string> seen = new(StringComparer.Ordinal);
         // A bundled identity that a delivered family plugin replaced is history, not a plugin to manage or repair.
@@ -75,7 +86,7 @@ internal sealed class PluginManagementServices
         {
             foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
             {
-                PluginInstallationCandidate? installed = inventory.Candidates.FirstOrDefault(item => item.CandidateId == candidate.CandidateId);
+                PluginInstallationCandidate? installed = installedById[candidate.CandidateId].FirstOrDefault();
                 entries.Add(new(candidate.CandidateId, plugin.PluginId, candidate.CandidateId,
                     installed?.Kind == PluginCandidateKind.Source ? installed.Path : candidate.CandidatePath is { } candidatePath && Path.GetExtension(candidatePath).Equals(".cs", StringComparison.OrdinalIgnoreCase) ? candidatePath : null,
                     candidate.Description ?? plugin.Active?.Description ?? plugin.LastGood?.Description,

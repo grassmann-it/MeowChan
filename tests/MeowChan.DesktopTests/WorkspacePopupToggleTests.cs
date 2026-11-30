@@ -731,7 +731,10 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.False(watches.Focusable);
             List<string> opened = [];
             plugins.OpenSourceWatches = opened.Add;
-            await plugins.ExecuteSelectedPluginActionAsync("plugins.watches");
+            TextBlock heading = Find<TextBlock>(window, "PluginHeading");
+            heading.Focusable = true;
+            Assert.True(heading.Focus());
+            await plugins.ExecutePluginShortcutAsync("plugins.watches");
             Assert.Equal(TwoSourcePluginSource + "-c", Assert.Single(opened));
         }
         finally

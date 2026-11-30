@@ -6,24 +6,21 @@
              x:Class="MeowChan.SourcesPage" SizeChanged="OnPageSizeChanged">
     <local:PluginsPage x:Name="SourcePluginManagement">
       <local:PluginsPage.SourceContent>
-    <ScrollViewer x:Name="SourcesScroll" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Spacing="{StaticResource Workspace.Space.8}">
-            <Grid x:Name="SourcesSplit" ColumnDefinitions="280,*" ColumnSpacing="{StaticResource Workspace.Space.Card}">
-              <StackPanel x:Name="SourcesListPane" Grid.Column="0" Spacing="{StaticResource Workspace.Space.Card}">
+    <Grid x:Name="SourcesSplit" ColumnDefinitions="280,*" ColumnSpacing="{StaticResource Workspace.Space.Card}">
+              <Grid x:Name="SourcesListPane" Grid.Column="0" RowDefinitions="Auto,*,Auto">
                 <!-- No source at all: the one empty-state pattern, with the one next step (a source comes with a plugin). -->
                 <controls:WorkspaceEmptyState x:Name="SourcesEmptyState" IsVisible="False">
                     <TextBlock x:Name="SourcesEmpty" Tag="sources.empty" Classes="workspace-empty-text localized" />
                     <Button x:Name="SourcesEmptyAdd" Classes="primary" HorizontalAlignment="Center" Click="OnSourcesEmptyAddClick" />
                 </controls:WorkspaceEmptyState>
-                <plugins:PluginSelectionList x:Name="SourceCards" Classes="workspace-card-list" SelectionChanged="OnSourceSelectionChanged" KeyDown="OnSourceListKeyDown">
-                    <plugins:PluginSelectionList.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Workspace.Space.Card}" /></ItemsPanelTemplate></plugins:PluginSelectionList.ItemsPanel>
-                </plugins:PluginSelectionList>
+                <plugins:PluginSelectionList x:Name="SourceCards" Grid.Row="1" />
                 <!-- Read-only media folders are no longer a section here (Settings › Storage and limits, 14.11.2026): one quiet pointer for people who look for them. -->
-                <Button x:Name="SourcesMediaFoldersLink" Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="False" Click="OnMediaFoldersLinkClick">
+                <Button x:Name="SourcesMediaFoldersLink" Grid.Row="2" Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" IsVisible="False" Click="OnMediaFoldersLinkClick">
                     <TextBlock Tag="sources.mediaFoldersLink" Classes="workspace-help localized" TextWrapping="Wrap" />
                 </Button>
-              </StackPanel>
+              </Grid>
               <Border x:Name="SourceDetailsPanel" Grid.Column="1" Classes="workspace-section">
+                <ScrollViewer x:Name="SourcesScroll" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                     <!-- The way back at the far left, then the heading (HeaderBar back slot, Tom's rule 14.11.). -->
                     <controls:HeaderBar>
@@ -49,6 +46,8 @@
                             </ScrollViewer>
                         </controls:WorkspaceBanner>
                     </StackPanel>
+                    <TextBlock x:Name="SourceAccountHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
+                    <Button x:Name="SourceAccountButton" HorizontalAlignment="Left" IsVisible="False" Click="OnSourceAccountClick" />
                     <Button x:Name="SourceWebsiteButton" wv:WorkViewElement.Id="sources.detail.website" HorizontalAlignment="Left" Click="OnWebsiteClick" />
                     <!-- The capability cards fold in Barebones; whether capture works at all stays visible below them. -->
                     <Expander x:Name="CapabilitiesExpander" wv:WorkViewElement.Id="sources.detail.capabilities" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
@@ -71,6 +70,7 @@
                         <Button x:Name="SourcesMoreButton" Classes="bar-flat icon-square" IsVisible="False" Click="OnSourcesMoreClick" />
                     </WrapPanel>
                     <TextBlock Tag="sources.watches" Classes="section-title localized" TextWrapping="Wrap" />
+                    <controls:StatFooterRow x:Name="SourceStats" IsVisible="False" />
                     <TextBlock x:Name="SourceWatchSummary" Classes="workspace-help" TextWrapping="Wrap" />
                     <ListBox x:Name="SourceWatchesList" wv:WorkViewElement.Id="sources.detail.watches" SelectionMode="Single" ScrollViewer.VerticalScrollBarVisibility="Disabled"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="OnWatchSelectionChanged"
@@ -110,10 +110,9 @@
                         <ScrollViewer MaxHeight="120" HorizontalScrollBarVisibility="Disabled"><TextBlock x:Name="SourcesActionError" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" /></ScrollViewer>
                     </controls:WorkspaceBanner>
                 </StackPanel>
+                </ScrollViewer>
               </Border>
-            </Grid>
-        </StackPanel>
-    </ScrollViewer>
+    </Grid>
       </local:PluginsPage.SourceContent>
     </local:PluginsPage>
 </UserControl>

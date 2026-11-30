@@ -29,7 +29,8 @@ public sealed class SourcesPluginsDesktopContractTests
         Assert.Same(source.Root, host.Parent);
         XElement slot = Assert.Single(host.Elements());
         Assert.Equal(host.Name.Namespace + "PluginsPage.SourceContent", slot.Name);
-        Assert.Same(slot, Named(source, "SourcesScroll", "ScrollViewer").Parent);
+        Assert.Same(slot, Named(source, "SourcesSplit", "Grid").Parent);
+        Assert.Same(Named(source, "SourceDetailsPanel", "Border"), Named(source, "SourcesScroll", "ScrollViewer").Parent);
         Assert.DoesNotContain(source.Descendants(), e => (string?)e.Attribute(X + "Name") == "PluginApproveSdkTransition");
         Assert.DoesNotContain(management.Descendants(), e => (string?)e.Attribute(X + "Name") == "SourceAllowProviderMismatch");
         XElement contentHost = Named(management, "SourceContentHost", "ContentControl");
@@ -42,6 +43,7 @@ public sealed class SourcesPluginsDesktopContractTests
 
     [Theory]
     [InlineData(Sources, "SourceAllowProviderMismatch", "CheckBox", "OnSourceMediaPermissionClick")]
+    [InlineData(Sources, "SourceAccountButton", "Button", "OnSourceAccountClick")]
     [InlineData(Sources, "SourcePluginEnabled", "Button", "OnSourcePluginEnabledClick")]
     [InlineData(Sources, "SourcePluginCandidate", "Button", "OnSourcePluginCandidateClick")]
     [InlineData(Sources, "SourcePluginSdk", "Button", "OnSourcePluginSdkClick")]
@@ -83,10 +85,25 @@ public sealed class SourcesPluginsDesktopContractTests
         Assert.Contains("if (_ended || _busy || IsDiscardConfirmationOpen) return;", management);
         Assert.Contains("if (_busy || IsDiscardConfirmationOpen) return;", management);
         Assert.Contains("SourceOverviewRequested?.Invoke(this, EventArgs.Empty);", management);
-        XElement cards = Named(Markup(Sources), "SourceCards", "PluginSelectionList");
-        Assert.Equal("OnSourceSelectionChanged", (string?)cards.Attribute("SelectionChanged"));
-        Assert.Equal("OnSourceListKeyDown", (string?)cards.Attribute("KeyDown"));
-        Assert.Contains("SelectionListItem selected", sourceLayers); // no stale StackPanel/Button list assumption
+        Assert.Contains("SourceList.Opened += row => SelectSource(row.Id);", sourceLayers);
+        Assert.Contains("SourceList.AddHandler(KeyDownEvent, OnSourceListKeyDown, RoutingStrategies.Tunnel)", sourceLayers);
+    }
+
+    [Theory]
+    [InlineData(Sources, "SourceCards", "SourcesListPane")]
+    [InlineData(Management, "PluginCards", "PluginListPane")]
+    public void BothListsUseTheirOwnBoundedVirtualizingViewport(string path, string name, string paneName)
+    {
+        var markup = Markup(path);
+        var pane = Named(markup, paneName, "Grid");
+        var list = Named(markup, name, "PluginSelectionList");
+        Assert.Same(pane, list.Parent);
+        Assert.Equal("*", ((string?)pane.Attribute("RowDefinitions"))!.Split(',')[1]);
+        Assert.Equal("1", (string?)list.Attribute("Grid.Row"));
+        Assert.DoesNotContain(list.Ancestors(), element => element.Name.LocalName is "ScrollViewer" or "StackPanel");
+        var implementation = Read("Desktop/Plugins/PluginSelectionList.cs");
+        Assert.Contains("new VirtualizingStackPanel()", implementation);
+        Assert.Contains("ItemsSource = _visible", implementation);
     }
 
     [Fact]

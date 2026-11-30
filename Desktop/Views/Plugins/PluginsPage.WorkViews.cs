@@ -14,6 +14,7 @@ public partial class PluginsPage
     // A page without a main window (fixtures, tests) shows everything, as before work views; the window sets its own view.
     private WorkView _workView = WorkView.Advanced;
     private bool _developerRevealed;
+    private bool _filterRevealed;
 
     internal WorkView WorkView => _workView;
 
@@ -25,11 +26,12 @@ public partial class PluginsPage
         _workView = view;
         if (changed)
         {
-            _developerRevealed = false;
+            _developerRevealed = _filterRevealed = false;
             _pluginExpansionStates.Clear();
             ResetSelectedPluginDisclosures();
         }
         RefreshWorkViewPresentation(changed);
+        if (Selected is { } entry) PopulateOpenSections(entry);
         RefreshPluginActions();
     }
 
@@ -41,7 +43,7 @@ public partial class PluginsPage
         WorkView view = _workView;
         Button[] header = HeaderMovableActions();
         foreach (Button button in header) WorkViewGate.Apply(button, view);
-        WorkViewMoreSurface.Configure(C<Button>("PluginsMoreButton"), WorkViewMoreSurface.ForButtons(header, view).Count());
+        RefreshListToolsWorkView();
         // The developer area: a build error, candidate diagnostics, a probe result or any problem of the plugin keeps it on the page (R6).
         WorkViewGate.Apply(C<Expander>("PluginDeveloperExpander"), view, nonDefaultState: _developerRevealed || DeveloperAreaNeedsAttention());
     }
@@ -61,6 +63,7 @@ public partial class PluginsPage
         _restoringPluginTools = true;
         try
         {
+            C<Expander>("PluginSettingsExpander").IsExpanded = false;
             C<Expander>("PluginInfoExpander").IsExpanded = DefaultOpen("plugins.detail.info");
             C<Expander>("PluginGrantExpander").IsExpanded = DefaultOpen("plugins.detail.grants");
             C<Expander>("PluginDeveloperExpander").IsExpanded = DefaultOpen("plugins.detail.developer");
@@ -77,6 +80,28 @@ public partial class PluginsPage
         if (expand) C<Expander>("PluginDeveloperExpander").IsExpanded = true;
     }
 
+    private void RefreshListToolsWorkView()
+    {
+        WorkViewGate.Apply(C<ComboBox>("PluginListFilter"), _workView, nonDefaultState: _filterRevealed || ListFilter != Desktop.Plugins.PluginListFilter.All);
+        WorkViewGate.Apply(C<Button>("PluginListSelect"), _workView, nonDefaultState: _bulkMode);
+        WorkViewMoreSurface.Configure(C<Button>("PluginsMoreButton"), HeaderMoreEntries().Count());
+    }
+
+    private IEnumerable<WorkViewMoreSurface.Entry> HeaderMoreEntries()
+    {
+        foreach (var item in WorkViewMoreSurface.ForButtons(HeaderMovableActions(), _workView)) yield return item;
+        if (_workView == WorkView.Barebones && !C<ComboBox>("PluginListFilter").IsVisible)
+            yield return new(25, null, () => Desktop.Localization.Texts.T("plugins.list.filter"), () =>
+            {
+                _filterRevealed = true;
+                RefreshListToolsWorkView();
+                C<ComboBox>("PluginListFilter").Focus();
+            }, CanUseLists) { Id = "plugins.list.filter" };
+        if (_workView == WorkView.Barebones && !_bulkMode)
+            yield return new(30, null, () => Desktop.Localization.Texts.T("plugins.list.selection"),
+                () => OnListSelectMode(this, new RoutedEventArgs()), CanUseLists) { Id = "plugins.list.selection" };
+    }
+
     private void OnPluginsMoreClick(object? sender, RoutedEventArgs e) =>
-        WorkViewMoreSurface.Open(C<Button>("PluginsMoreButton"), WorkViewMoreSurface.ForButtons(HeaderMovableActions(), _workView));
+        WorkViewMoreSurface.Open(C<Button>("PluginsMoreButton"), HeaderMoreEntries());
 }

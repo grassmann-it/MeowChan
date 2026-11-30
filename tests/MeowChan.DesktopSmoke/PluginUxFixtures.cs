@@ -29,10 +29,11 @@ internal sealed class PluginUxFixture
     internal PluginCandidateObservation Source { get; }
     internal PluginCandidateObservation Filter { get; }
     internal int ForbiddenCalls { get; private set; }
+    internal int InventoryReads => _inventory.Reads;
     private readonly Inventory _inventory;
     private readonly string _root;
 
-    private PluginUxFixture(string root)
+    private PluginUxFixture(string root, int inventoryRows, bool conflictAfterFirstChange)
     {
         _root = root;
         Store = new(root);
@@ -64,18 +65,32 @@ internal sealed class PluginUxFixture
             new PluginInstallationCandidate(FilterKey, Filter.CandidatePath!, PluginCandidateKind.PrebuiltManifest, 100, Array.Empty<PluginBuildDiagnostic>()),
             new PluginInstallationCandidate(UnknownKey, Path.Combine(root, "not yet described ü.cs"), PluginCandidateKind.Source, 10,
                 Array.Empty<PluginBuildDiagnostic>()) });
+        for (int i = 3; i < inventoryRows; i++)
+            _inventory.Add(new("fixture-" + i, Path.Combine(root, $"Synthetic plugin {i:D4}.cs"), PluginCandidateKind.Source, 10, []));
         Services = new(Store, new ForbiddenCompiler(() => ForbiddenCalls++), _inventory, root,
             (_, _) => { ForbiddenCalls++; throw new InvalidOperationException("UX display unexpectedly described a worker."); },
             (_, _, _) => { ForbiddenCalls++; throw new InvalidOperationException("UX display unexpectedly started a worker."); },
-            (_, _, _, _, _) => { ForbiddenCalls++; throw new InvalidOperationException("UX display unexpectedly probed a site."); });
+            (_, _, _, _, _) => { ForbiddenCalls++; throw new InvalidOperationException("UX display unexpectedly probed a site."); })
+        {
+            SetPluginEnabledAsync = conflictAfterFirstChange ? ChangeWithConflictAsync : Store.SetEnabledAsync
+        };
     }
 
-    internal static async Task<PluginUxFixture> CreateAsync(string root)
+    private int _changes;
+
+    private async Task<PluginProfileSnapshot> ChangeWithConflictAsync(string id, bool enabled, long revision, CancellationToken token)
+    {
+        var saved = await Store.SetEnabledAsync(id, enabled, revision, token);
+        if (++_changes == 1) await Store.SetEnabledAsync(id, enabled, saved.Revision, token);
+        return saved;
+    }
+
+    internal static async Task<PluginUxFixture> CreateAsync(string root, int inventoryRows = 3, bool conflictAfterFirstChange = false)
     {
         Directory.CreateDirectory(root);
-        PluginUxFixture fixture = new(root);
+        PluginUxFixture fixture = new(root, inventoryRows, conflictAfterFirstChange);
         PluginProfileSnapshot state = await fixture.Store.ApplyStartupAsync(new[] { fixture.Source, fixture.Filter }, 0);
-        await fixture.Store.SetEnabledAsync(FilterPluginId, false, state.Revision);
+        if (!conflictAfterFirstChange) await fixture.Store.SetEnabledAsync(FilterPluginId, false, state.Revision);
         return fixture;
     }
 
@@ -89,13 +104,15 @@ internal sealed class PluginUxFixture
     }
 
     /// <summary>A second file for the source plugin (same plugin ID, another build): the page must show one card for both files.</summary>
-    internal async Task AddSecondSourceFileAsync()
+    internal async Task AddSecondSourceFileAsync(bool observeOnly = false)
     {
         PluginCandidateObservation second = Source with { CandidateId = SecondSourceKey, Artifact = Artifact(_root, 'c'),
+            Description = Source.Description! with { PluginVersion = "2.0.0" },
             CandidatePath = Path.Combine(_root, "source files", "discussion reader v2.cs") };
         _inventory.Add(new PluginInstallationCandidate(SecondSourceKey, second.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()));
         PluginProfileSnapshot state = await Store.ReadAsync();
-        await Store.ApplyStartupAsync(new[] { Source, second, Filter }, state.Revision);
+        if (observeOnly) await Store.ObserveCandidateAsync(second, state.Revision);
+        else await Store.ApplyStartupAsync(new[] { Source, second, Filter }, state.Revision);
     }
 
     internal async Task FailSourceAsync(bool missing)
@@ -122,8 +139,13 @@ internal sealed class PluginUxFixture
         private readonly List<PluginInstallationCandidate> _candidates = candidates.ToList();
         internal void Add(PluginInstallationCandidate candidate) => _candidates.Add(candidate);
         internal void Remove(string key) => _candidates.RemoveAll(c => c.CandidateId == key);
+        private int _reads;
+        internal int Reads => Volatile.Read(ref _reads);
         public Task<PluginInventory> ScanAsync(string directory, CancellationToken cancellationToken = default)
-            => Task.FromResult(new PluginInventory(_candidates.ToArray(), false, Array.Empty<PluginBuildDiagnostic>()));
+        {
+            Interlocked.Increment(ref _reads);
+            return Task.FromResult(new PluginInventory(_candidates.ToArray(), false, Array.Empty<PluginBuildDiagnostic>()));
+        }
     }
 
     private sealed class ForbiddenCompiler(Action called) : IPluginCompilationService

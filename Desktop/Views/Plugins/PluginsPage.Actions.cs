@@ -29,18 +29,21 @@ public partial class PluginsPage
         "plugins.select-candidate", "plugins.rollback", "plugins.show-grants", "plugins.show-developer-tools", "plugins.actions"
     };
 
-    private sealed record PluginActionInvocation(string CommandId, PluginActionTarget Target, long OperationGeneration, string? SourceId = null);
-    private PluginActionInvocation CapturePluginActionInvocation(string id, PluginActionTarget target, string? sourceId = null) =>
-        new(id, target, _operationGeneration, sourceId);
+    private sealed record ListActionContext(PluginSelectionList List, string RowId);
+    private sealed record PluginActionInvocation(string CommandId, PluginActionTarget Target, long OperationGeneration,
+        string? SourceId = null, ListActionContext? ListContext = null);
+    private PluginActionInvocation CapturePluginActionInvocation(string id, PluginActionTarget target) =>
+        new(id, target, _operationGeneration);
     internal ContextMenu? PluginActionMenu { get; private set; }
     private PluginActionTarget? _pluginMenuTarget;
+    private ListActionContext? _pluginMenuListContext;
     private bool _pluginMenuWasBusy;
     private bool _pluginMenuReturnFocus;
     private string? _pluginMenuLanguage;
 
     private void InitializePluginActions()
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         list.AddHandler(PointerPressedEvent, OnPluginActionPointerPressed, RoutingStrategies.Tunnel);
         list.AddHandler(ContextRequestedEvent, OnPluginActionContextRequested, RoutingStrategies.Tunnel);
         // Both menu buttons are the "⋯" overflow of the shell header: the catalog's more-horizontal icon, the label
@@ -55,17 +58,45 @@ public partial class PluginsPage
     }
 
     private PluginCatalogEntry? PluginActionEntry(PluginActionTarget target) =>
-        _catalog?.Entries.FirstOrDefault(entry => entry.Key == target.Key);
+        _entries.GetValueOrDefault(target.Key);
 
     private PluginActionTarget? CaptureSelectedPluginActionTarget() =>
         Selected is { } entry && _catalog != null && Included(entry)
             ? PluginActionTarget.Capture(entry, _catalog.Profile.Revision) : null;
 
-    internal bool CanExecutePluginAction(string id) => CaptureSelectedPluginActionTarget() is { } target &&
-        PluginActionUnavailableReason(CapturePluginActionInvocation(id, target)) == null;
+    // A group can keep its chosen candidate. The cursor decides which group or source owns the shortcut.
+    private PluginCatalogEntry? ListActionEntry(PluginSelectionList list, PluginListRow row) =>
+        list == PluginList ? _entries.GetValueOrDefault(EntryKeyForRow(row)) : ResolveSourcePlugin?.Invoke(row.Id);
 
-    internal string? PluginActionDisabledReason(string id) => CaptureSelectedPluginActionTarget() is { } target
-        ? PluginActionUnavailableReason(CapturePluginActionInvocation(id, target)) : Texts.T("plugins.reason.noActivation");
+    private PluginActionInvocation? CaptureShortcutAction(string id)
+    {
+        if (_catalog == null || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not Visual focus) return null;
+        var list = ActiveList;
+        if (focus.GetSelfAndVisualAncestors().Contains(list))
+        {
+            if (!list.IsEffectivelyVisible || !MainWindow.IsListCommandSource(focus, list)
+                || list.Current is not { IsGroup: false } row
+                || ItemActivation.ItemAt<PluginListRow>(focus, list) is { } focusedRow && focusedRow.Id != row.Id
+                || ListActionEntry(list, row) is not { } entry || !Included(entry))
+                return null;
+            return CapturePluginActionInvocation(id, PluginActionTarget.Capture(entry, _catalog.Profile.Revision))
+                with { ListContext = new(list, row.Id) };
+        }
+        bool detail = IsFocusInPluginDetail() || FocusedSourcePluginKey?.Invoke() is { } sourceKey && sourceKey == _selectedKey;
+        return detail && CaptureSelectedPluginActionTarget() is { } target ? CapturePluginActionInvocation(id, target) : null;
+    }
+
+    private bool IsCurrentActionTarget(PluginActionTarget target, ListActionContext? listContext) =>
+        listContext is { List: var list, RowId: var id }
+            ? ReferenceEquals(ActiveList, list) && list.IsEffectivelyVisible && list.Current is { IsGroup: false } row
+                && row.Id == id && ListActionEntry(list, row)?.Key == target.Key
+            : _selectedKey == target.Key;
+
+    internal bool CanExecutePluginAction(string id) => CaptureShortcutAction(id) is { } action &&
+        PluginActionUnavailableReasonKey(action) == null;
+
+    internal string? PluginActionDisabledReason(string id) => CaptureShortcutAction(id) is { } action
+        ? PluginActionUnavailableReason(action) : Texts.T("plugins.reason.noActivation");
 
     private string? PluginActionUnavailableReason(PluginActionInvocation action) =>
         PluginActionUnavailableReasonKey(action) is { } key ? Texts.T(key) : null;
@@ -73,15 +104,14 @@ public partial class PluginsPage
     // Resolve provenance before translating; never infer keys from menu text.
     private string? PluginActionUnavailableReasonKey(PluginActionInvocation action)
     {
-        if (_ended || !IsEffectivelyVisible || !IsEffectivelyEnabled || IsDiscardConfirmationOpen)
+        if (_ended || !IsEffectivelyVisible || !IsEffectivelyEnabled || IsDiscardConfirmationOpen || _sourceOperationBusy)
             return "plugins.unavailable";
-        if (action.CommandId == "plugins.actions")
-            return PluginActionEntry(action.Target) is { } menuEntry && Included(menuEntry) ? null : "plugins.reason.targetChanged";
-        if (_busy) return "plugins.reason.busy";
+        if (_busy && action.CommandId != "plugins.actions") return "plugins.reason.busy";
         if (action.OperationGeneration != _operationGeneration || _catalog == null || PluginActionEntry(action.Target) is not { } entry || !Included(entry)
-            || _selectedKey != action.Target.Key || !action.Target.Matches(entry, _catalog.Profile.Revision))
+            || !IsCurrentActionTarget(action.Target, action.ListContext) || !action.Target.Matches(entry, _catalog.Profile.Revision))
             return "plugins.reason.targetChanged";
-        PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry);
+        if (action.CommandId == "plugins.actions") return null;
+        var presentation = ListPresentation(entry);
         return action.CommandId switch
         {
             "plugins.enable" => _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
@@ -111,7 +141,7 @@ public partial class PluginsPage
             || PluginActionEntry(_pluginMenuTarget) is not { } menuEntry || !Included(menuEntry)
             || !_pluginMenuTarget.Matches(menuEntry, _catalog.Profile.Revision)
             || _pluginMenuWasBusy != _busy || _pluginMenuLanguage != Texts.Language || !IsEffectivelyEnabled
-            || !_busy && _selectedKey != _pluginMenuTarget.Key))
+            || !_busy && !IsCurrentActionTarget(_pluginMenuTarget, _pluginMenuListContext)))
             ClosePluginActionMenu();
 
         UpdateAddAction();
@@ -130,7 +160,7 @@ public partial class PluginsPage
         BindAction("PluginRollback", "plugins.rollback");
         BindAction("PluginWatches", "plugins.watches");
         if (this.FindControl<Button>("PluginSettingsAction") != null) BindAction("PluginSettingsAction", "plugins.show-settings");
-        PluginEntryPresentation view = PluginEntryPresentation.Create(entry, sdkMismatch: _services?.HasSdkMismatch);
+        PluginEntryPresentation view = ListPresentation(entry);
         C<Button>("PluginSelectCandidate").IsVisible = view.CandidateChoiceRequired;
         Button sdkTransition = C<Button>("PluginApproveSdkTransition");
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
@@ -180,8 +210,14 @@ public partial class PluginsPage
     private Task ExecutePluginControlActionAsync(string controlName) => this.FindControl<Button>(controlName)?.Tag is PluginActionInvocation action
         ? ExecutePluginActionAsync(action, C<Button>(controlName)) : Task.CompletedTask;
 
-    internal Task ExecuteSelectedPluginActionAsync(string id) => CaptureSelectedPluginActionTarget() is { } target
-        ? ExecutePluginActionAsync(CapturePluginActionInvocation(id, target), PluginActionOrigin(target.Key)) : Task.CompletedTask;
+    internal Task ExecutePluginShortcutAsync(string id)
+    {
+        if (CaptureShortcutAction(id) is not { } action) return Task.CompletedTask;
+        Control origin = action.ListContext is { } context
+            ? (Control?)context.List.Realized(context.RowId) ?? context.List
+            : TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control ?? C<Button>("PluginMoreActions");
+        return ExecutePluginActionAsync(action, origin);
+    }
 
     private async Task ExecutePluginActionAsync(PluginActionInvocation action, Control origin)
     {
@@ -190,10 +226,10 @@ public partial class PluginsPage
         // Do not let a detached popup or a background window invoke a stale command.
         if (!CommandRouter.IsRoutingContextActive(this, this)) return;
         if (action.CommandId == "plugins.actions")
-        { OpenPluginActionMenu(action.Target.Key, origin, details: _showDetails); return; }
+        { OpenPluginActionMenu(action.Target.Key, origin, details: action.ListContext == null && _showDetails); return; }
         if (action.CommandId == "plugins.watches" && action.SourceId == null
             && PluginActionEntry(action.Target) is { } sourceEntry && PluginEntryPresentation.Create(sourceEntry).Sources.Count > 1)
-        { OpenPluginSourcesMenu(action.Target, origin); return; }
+        { OpenPluginSourcesMenu(action, origin); return; }
 
         ClosePluginActionMenu();
         switch (action.CommandId)
@@ -202,23 +238,24 @@ public partial class PluginsPage
             case "plugins.disable":
                 // The captured command is the intent. Never invert a later mutable Enabled value.
                 bool enabled = action.CommandId == "plugins.enable";
-                await CommandAsync((services, revision, token) => services.SetPluginEnabledAsync(action.Target.PluginId!, enabled, revision, token));
-                RestorePluginActionFocus(action.Target, origin);
+                await CommandAsync((services, _, token) => services.SetPluginEnabledAsync(
+                    action.Target.PluginId!, enabled, action.Target.ProfileRevision, token));
+                RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.select-candidate":
-                await CommandAsync((services, revision, token) => services.ProfileStore.SelectCandidateAsync(
-                    action.Target.PluginId!, action.Target.CandidateId!, revision, token));
-                RestorePluginActionFocus(action.Target, origin);
+                await CommandAsync((services, _, token) => services.ProfileStore.SelectCandidateAsync(
+                    action.Target.PluginId!, action.Target.CandidateId!, action.Target.ProfileRevision, token));
+                RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.rollback":
-                await CommandAsync((services, revision, token) => services.ProfileStore.SelectRollbackAsync(action.Target.PluginId!, revision, token));
-                RestorePluginActionFocus(action.Target, origin);
+                await CommandAsync((services, _, token) => services.ProfileStore.SelectRollbackAsync(
+                    action.Target.PluginId!, action.Target.ProfileRevision, token));
+                RestorePluginActionFocus(action, origin);
                 break;
             case "plugins.details": Select(action.Target.Key); break;
             case "plugins.show-settings":
                 Select(action.Target.Key);
-                if (_editors.Values.FirstOrDefault(editor => editor.Draft.Schema.Fields.Count > 0) is { } editor)
-                    RevealPluginActionSection(action.Target, editor.GetVisualAncestors().OfType<Expander>().FirstOrDefault() ?? (Control)editor);
+                RevealPluginActionSection(action.Target, C<Expander>("PluginSettingsExpander"));
                 break;
             case "plugins.show-grants":
                 Select(action.Target.Key); RevealPluginActionSection(action.Target, C<Expander>("PluginGrantExpander")); break;
@@ -246,42 +283,38 @@ public partial class PluginsPage
 
     private void OnPluginMoreActionsClick(object? sender, RoutedEventArgs e)
     { if (_selectedKey is { } key) OpenPluginActionMenu(key, C<Button>("PluginMoreActions"), details: true); }
-    private Control PluginActionOrigin(string key) => _cards.TryGetValue(CardKey(key), out var card) && card.IsEffectivelyVisible
-        ? card : this.FindControl<Button>("PluginMoreActions") ?? (Control)C<ComboBox>("PluginCategory");
 
     private void OnPluginActionPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         if (!ContextClick.IsPress(e, list) || !MainWindow.IsListCommandSource(e.Source, list)) return;
         e.Handled = true;
-        SelectionListItem? row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<SelectionListItem>().FirstOrDefault();
-        string? key = row == null ? null : _cards.FirstOrDefault(pair => ReferenceEquals(pair.Value, row)).Key;
-        if (key == null) { ClosePluginActionMenu(); return; }
-        // The card stands for all files of its plugin: on the shown plugin the menu is that of the file shown.
-        if (_selectedKey != null && CardKey(_selectedKey) == key) key = _selectedKey;
+        if (ItemActivation.ItemAt<PluginListRow>(e.Source, list) is not { IsGroup: false } data
+            || list.Realized(data.Id) is not { } row) { ClosePluginActionMenu(); return; }
+        string key = EntryKeyForRow(data);
         OpenPluginActionMenu(key, row!, anchor: e.GetPosition(row!));
     }
 
     private void OnPluginActionContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         if (!MainWindow.IsListCommandSource(e.Source, list)) return;
         e.Handled = true;
         // Pointer requests were resolved against a real row in PointerPressed, never the old selection.
         if (e.TryGetPosition(list, out _)) return;
-        if (_selectedKey is { } key && _cards.TryGetValue(CardKey(key), out var row) && list.Items.Contains(row))
-            OpenPluginActionMenu(key, row, openerCommand: "menu.context-open");
+        if (list.Current is { IsGroup: false } data && list.Realized(data.Id) is { } row)
+            OpenPluginActionMenu(EntryKeyForRow(data), row, openerCommand: "menu.context-open");
     }
 
     private bool TryHandlePluginActionKeyDown(KeyEventArgs e)
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         if (e.Handled || ShortcutService.IsCapturing || !MainWindow.IsListCommandSource(e.Source, list)) return false;
         if (CommandBindings.Matches(e, "menu.context-open") || e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
-            if (_selectedKey is { } key && list.SelectedItem != null)
-                OpenPluginActionMenu(key, PluginActionOrigin(key), openerCommand: "menu.context-open");
+            if (list.Current is { IsGroup: false } data && list.Realized(data.Id) is { } row)
+                OpenPluginActionMenu(EntryKeyForRow(data), row, openerCommand: "menu.context-open");
             ContextClick.ConsumeOpeningKeyRelease(PluginActionMenu, e.Key, list);
             return true;
         }
@@ -293,7 +326,7 @@ public partial class PluginsPage
     internal void OpenPluginActionMenu(string key, Control origin, bool details = false, Point? anchor = null, string openerCommand = "plugins.actions")
     {
         if (_ended || IsDiscardConfirmationOpen || !IsEffectivelyVisible || _catalog == null
-            || _catalog.Entries.FirstOrDefault(entry => entry.Key == key) is not { } entry || !Included(entry)) return;
+            || _entries.GetValueOrDefault(key) is not { } entry || !Included(entry)) return;
         if (anchor == null && TryClosePluginMenu(origin, key, openerCommand)) return;
         ClosePluginActionMenu();
         // Inspecting another row while busy must not call SelectCore, which cancels the operation.
@@ -329,7 +362,8 @@ public partial class PluginsPage
         if (sources.Count > 1 && menu.Items.OfType<MenuItem>().FirstOrDefault(item => Equals(item.Tag, "plugins.watches")) is { } watches)
         {
             watches.Command = null;
-            watches.ItemsSource = ContextMenuBuilder.BuildItems(BuildPluginSourcesMenu(target, origin, sources).ToModel());
+            watches.ItemsSource = ContextMenuBuilder.BuildItems(BuildPluginSourcesMenu(
+                CapturePluginActionInvocation("plugins.watches", target), origin, sources).ToModel());
         }
         OpenPreparedPluginMenu(menu, target, origin, openerCommand, anchor);
 
@@ -352,13 +386,13 @@ public partial class PluginsPage
         }
     }
 
-    private ContextMenuBuilder BuildPluginSourcesMenu(PluginActionTarget target, Control origin, IReadOnlyList<SourceDescription> sources)
+    private ContextMenuBuilder BuildPluginSourcesMenu(PluginActionInvocation invocation, Control origin, IReadOnlyList<SourceDescription> sources)
     {
         ContextMenuBuilder builder = new ContextMenuBuilder();
         for (int index = 0; index < sources.Count; index++)
         {
             SourceDescription source = sources[index];
-            PluginActionInvocation action = CapturePluginActionInvocation("plugins.watches", target, source.SourceId);
+            PluginActionInvocation action = invocation with { SourceId = source.SourceId };
             bool CanExecute() => PluginActionUnavailableReason(action) == null;
             // The general Watches shortcut opens the chooser. A particular source has no separate gesture.
             builder.Command("plugins.watches",
@@ -370,13 +404,14 @@ public partial class PluginsPage
         return builder;
     }
 
-    private void OpenPluginSourcesMenu(PluginActionTarget target, Control origin)
+    private void OpenPluginSourcesMenu(PluginActionInvocation action, Control origin)
     {
+        var target = action.Target;
         if (TryClosePluginMenu(origin, target.Key, "plugins.watches")) return;
         ClosePluginActionMenu();
         IReadOnlyList<SourceDescription> sources = PluginEntryPresentation.Create(PluginActionEntry(target)!).Sources;
-        if (BuildPluginSourcesMenu(target, origin, sources).Build() is { } menu)
-            OpenPreparedPluginMenu(menu, target, origin, "plugins.watches");
+        if (BuildPluginSourcesMenu(action, origin, sources).Build() is { } menu)
+            OpenPreparedPluginMenu(menu, target, origin, "plugins.watches", listContext: action.ListContext);
     }
 
     private static Control PluginMenuInformation(string text)
@@ -414,13 +449,15 @@ public partial class PluginsPage
         return true;
     }
 
-    private void OpenPreparedPluginMenu(ContextMenu menu, PluginActionTarget target, Control origin, string command, Point? anchor = null)
+    private void OpenPreparedPluginMenu(ContextMenu menu, PluginActionTarget target, Control origin, string command,
+        Point? anchor = null, ListActionContext? listContext = null)
     {
         PluginActionMenu = menu; _pluginMenuTarget = target; _pluginMenuCommand = command; _pluginMenuLanguage = Texts.Language;
+        _pluginMenuListContext = listContext;
         _pluginMenuReturnFocus = true; _pluginMenuWasBusy = _busy;
         string? returnKey = _selectedKey;
         Control returnOrigin = _busy && returnKey != target.Key
-            ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control ?? C<SelectionList>("PluginCards")
+            ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control ?? PluginList
             : origin;
         origin.BringIntoView();
         menu.PlacementTarget = origin;
@@ -467,7 +504,8 @@ public partial class PluginsPage
             if (!ReferenceEquals(PluginActionMenu, menu)) return;
             bool restore = _pluginMenuReturnFocus;
             PluginActionMenu = null; _pluginMenuTarget = null; _pluginMenuLanguage = null; _pluginMenuCommand = null;
-            if (restore) RestorePluginMenuFocus(returnKey, returnOrigin);
+            _pluginMenuListContext = null;
+            if (restore) RestorePluginMenuFocus(returnKey, returnOrigin, listContext);
         };
         // Explicit Open bypasses Opening in Avalonia 12: all items and targets are ready now.
         if (origin is Button button) PopupToggle.Track(button, menu, (target.Key, command));
@@ -480,18 +518,24 @@ public partial class PluginsPage
         PluginActionMenu?.Close();
     }
 
-    private void RestorePluginActionFocus(PluginActionTarget target, Control origin)
-        => RestorePluginMenuFocus(target.Key, origin);
+    private void RestorePluginActionFocus(PluginActionInvocation action, Control origin)
+        => RestorePluginMenuFocus(action.Target.Key, origin, action.ListContext);
 
-    private void RestorePluginMenuFocus(string? key, Control origin)
+    private void RestorePluginMenuFocus(string? key, Control origin, ListActionContext? listContext = null)
     {
         Dispatcher.UIThread.Post(() =>
         {
             if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen) return;
+            if (listContext is { List: var list, RowId: var id })
+            {
+                if (ActiveList == list && list.Current?.Id == id) list.FocusId(id);
+                return;
+            }
+            if (_selectedKey == key && origin is ListBoxItem { DataContext: PluginListRow data } && data.Id != CardKey(key)
+                && !Equals(data.Target, key) && PluginList.FocusId(CardKey(key))) return;
             if (_selectedKey == key && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focusable)
             { origin.Focus(); return; }
-            if (_selectedKey == key && key != null && _cards.TryGetValue(CardKey(key), out var row) && row.IsEffectivelyVisible)
-            { row.BringIntoView(); row.Focus(); return; }
+            if (_selectedKey == key && PluginList.FocusId(CardKey(key))) return;
             if (Selected == null) FocusListOrFilter();
         }, DispatcherPriority.Loaded);
     }

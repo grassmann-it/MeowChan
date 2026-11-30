@@ -1,24 +1,321 @@
 using System;
-using Avalonia.Automation.Peers;
-using Ursa.Controls;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Plugins;
 
-// Ursa supplies the selection behavior and visuals. Its generic controls do not
-// supply list/selection automation peers, so expose the existing Avalonia pattern.
-public sealed class PluginSelectionList : SelectionList
+internal enum PluginListGroup { Chans, Boorus, Taggers, Other }
+internal enum PluginListFilter { All, Active, Inactive, Problems, Account }
+
+internal sealed record PluginListRow(string Id, string Target, PluginListGroup Group, string Name, string Search,
+    string Status, bool Active, bool Problem, bool AccountRequired, bool? Enabled, string? ToggleHelp = null,
+    string? Details = null, bool Warning = false, bool Dirty = false, bool Marked = false, bool ShowMark = false, bool CanToggle = true, bool Repair = false, bool IsGroup = false, bool Expanded = true)
 {
-    protected override Type StyleKeyOverride => typeof(SelectionList);
-    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
-    private sealed class Peer : SelectingItemsControlAutomationPeer
+    internal bool Matches(string query, PluginListFilter filter) =>
+        query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(word => Search.Contains(word, StringComparison.OrdinalIgnoreCase)) && (filter switch
+        {
+            PluginListFilter.Active => Active,
+            PluginListFilter.Inactive => !Active,
+            PluginListFilter.Problems => Problem,
+            PluginListFilter.Account => AccountRequired,
+            _ => true
+        });
+
+    internal static PluginListGroup Classify(IEnumerable<SourceCapabilities> sources, bool hasTaggers = false)
     {
-        public Peer(PluginSelectionList owner) : base(owner) { }
-        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.List;
+        SourceCapabilities capabilities = sources.Aggregate(SourceCapabilities.None, (all, next) => all | next);
+        if (capabilities.HasFlag(SourceCapabilities.PostSearch)) return PluginListGroup.Boorus;
+        if ((capabilities & (SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog)) != 0) return PluginListGroup.Chans;
+        return hasTaggers ? PluginListGroup.Taggers : PluginListGroup.Other;
     }
 }
 
-internal sealed class PluginSelectionItem : SelectionListItem
+/// <summary>One finite viewport over group headers and data rows. IDs outlive recycled containers and candidate changes.</summary>
+public sealed class PluginSelectionList : ListBox
 {
-    protected override Type StyleKeyOverride => typeof(SelectionListItem);
-    protected override AutomationPeer OnCreateAutomationPeer() => new ListItemAutomationPeer(this);
+    private readonly ObservableCollection<PluginListRow> _visible = new();
+    private readonly HashSet<PluginListGroup> _collapsed = new();
+    private readonly HashSet<PluginListGroup> _collapsedDuringSearch = new();
+    private IReadOnlyList<PluginListRow> _matches = Array.Empty<PluginListRow>();
+    private string? _selectedId;
+    private bool _searching;
+    private bool _updating;
+    private int _focusRequest;
+
+    protected override Type StyleKeyOverride => typeof(ListBox);
+    internal event Action<PluginListRow>? Opened;
+    internal event Action<PluginListRow, Control>? ToggleRequested;
+    internal event Action<PluginListRow>? MarkRequested;
+    internal event Action<PluginListRow>? RepairRequested;
+    internal event Action<Control>? RowClearing;
+    internal IReadOnlyList<PluginListRow> Matches => _matches;
+    internal PluginListRow? Current => SelectedItem as PluginListRow;
+    internal Func<bool>? CanInteract { get; set; }
+
+    public PluginSelectionList()
+    {
+        Classes.Add("plugin-data-list");
+        AutoScrollToSelectedItem = false;
+        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+        ItemTemplate = new FuncDataTemplate<PluginListRow>((_, _) => new RowView(this), supportsRecycling: true);
+        ScrollViewer.SetHorizontalScrollBarVisibility(this, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        ItemsSource = _visible;
+        ContainerPrepared += (_, e) =>
+        {
+            if (e.Container is not ListBoxItem item || item.DataContext is not PluginListRow row) return;
+            item.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            AutomationProperties.SetAutomationId(item, "PluginListRow:" + Uri.EscapeDataString(row.Id));
+            AutomationProperties.SetName(item, AccessibleName(row));
+        };
+        ContainerClearing += (_, e) =>
+        {
+            e.Container.ContextMenu?.Close();
+            RowClearing?.Invoke(e.Container);
+        };
+        SelectionChanged += (_, _) => { if (!_updating && Current is { IsGroup: false } row) _selectedId = row.Id; };
+        AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
+        AddHandler(TappedEvent, OnTapped, RoutingStrategies.Bubble);
+    }
+
+    internal void Present(IReadOnlyList<PluginListRow> matches, bool searching)
+    {
+        _matches = matches;
+        if (searching != _searching) _collapsedDuringSearch.Clear();
+        _searching = searching;
+        Rebuild();
+    }
+
+    internal void SelectId(string? id, bool reveal = false)
+    {
+        _selectedId = id;
+        if (reveal && _matches.FirstOrDefault(row => row.Id == id) is { } row && Collapsed.Remove(row.Group)) Rebuild();
+        SetSelection(id);
+    }
+
+    private HashSet<PluginListGroup> Collapsed => _searching ? _collapsedDuringSearch : _collapsed;
+
+    private void Rebuild()
+    {
+        var next = new List<PluginListRow>();
+        foreach (var group in _matches.GroupBy(row => row.Group).OrderBy(group => group.Key))
+        {
+            bool expanded = !Collapsed.Contains(group.Key);
+            string name = Texts.T("plugins.list.group." + group.Key);
+            next.Add(new("group:" + group.Key, "", group.Key, Texts.T("plugins.list.groupCount", name, group.Count()), "", "",
+                false, false, false, null, IsGroup: true, Expanded: expanded));
+            if (expanded) next.AddRange(group);
+        }
+        if (_visible.SequenceEqual(next)) return;
+
+        var focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+        var focusedId = ItemActivation.ItemAt<PluginListRow>(focused, this)?.Id;
+        var focusPart = focused is Control control && AutomationProperties.GetAutomationId(control) is { } id ? id : null;
+        string? cursor = Current?.Id ?? _selectedId;
+        var anchor = GetRealizedContainers().OfType<ListBoxItem>()
+            .Select(item => (Row: item.DataContext as PluginListRow, Position: item.TranslatePoint(default, this)))
+            .Where(item => item.Position is { Y: >= 0 } && item.Row is not null)
+            .OrderBy(item => item.Position!.Value.Y).FirstOrDefault().Row?.Id;
+        bool sameOrder = _visible.Count == next.Count && _visible.Select(row => row.Id).SequenceEqual(next.Select(row => row.Id));
+        _updating = true;
+        try
+        {
+            if (sameOrder)
+            {
+                for (int i = 0; i < next.Count; i++)
+                    if (_visible[i] != next[i]) _visible[i] = next[i];
+            }
+            else
+            {
+                // Keep unchanged data items so virtualization can preserve their containers and anchor.
+                var wanted = next.Select(row => row.Id).ToHashSet(StringComparer.Ordinal);
+                for (int i = _visible.Count - 1; i >= 0; i--)
+                    if (!wanted.Contains(_visible[i].Id)) _visible.RemoveAt(i);
+                for (int i = 0; i < next.Count; i++)
+                {
+                    if (i == _visible.Count || _visible[i].Id != next[i].Id)
+                    {
+                        int from = i == _visible.Count ? -1 : FindIndex(next[i].Id, i + 1);
+                        if (from < 0) _visible.Insert(i, next[i]); else _visible.Move(from, i);
+                    }
+                    if (_visible[i] != next[i]) _visible[i] = next[i];
+                }
+            }
+            int selected = FindIndex(cursor);
+            SelectedIndex = selected >= 0 ? selected : FindIndex(_selectedId);
+        }
+        finally { _updating = false; }
+        if (focusedId != null && FindIndex(focusedId) >= 0 && !ReferenceEquals(TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement(), focused)) FocusId(focusedId, focusPart);
+        else if (!sameOrder && FindIndex(anchor) is int at && at >= 0 && IsEffectivelyVisible) ScrollIntoView(at);
+    }
+
+    private int FindIndex(string? id, int start = 0)
+    {
+        if (id is null) return -1;
+        for (int i = start; i < _visible.Count; i++) if (_visible[i].Id == id) return i;
+        return -1;
+    }
+
+    private void SetSelection(string? id)
+    {
+        _updating = true;
+        try { SelectedIndex = FindIndex(id); }
+        finally { _updating = false; }
+    }
+
+    internal ListBoxItem? Realized(string? id) => FindIndex(id) is int index && index >= 0 ? ContainerFromIndex(index) as ListBoxItem : null;
+
+    internal bool FocusId(string? id, string? part = null)
+    {
+        int index = FindIndex(id);
+        if (!IsEffectivelyVisible || index < 0) return false;
+        ScrollIntoView(index);
+        int request = ++_focusRequest;
+        bool FocusContainer()
+        {
+            if (Realized(id) is not { IsEffectivelyVisible: true } item) return false;
+            if (part != null && item.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(child => AutomationProperties.GetAutomationId(child) == part && child.IsEffectivelyVisible) is { } child
+                && child.Focus()) return true;
+            return item.Focus(NavigationMethod.Directional);
+        }
+        if (!FocusContainer()) Dispatcher.UIThread.Post(() =>
+        {
+            if (request == _focusRequest && IsEffectivelyVisible) FocusContainer();
+        }, DispatcherPriority.Loaded);
+        return true;
+    }
+
+    internal bool FocusCursor() => FocusId(Current?.Id ?? _selectedId) || FocusId(_visible.FirstOrDefault()?.Id);
+
+    internal void AttachTypeAhead()
+    {
+        PluginListRow[] rows = [];
+        TypeAheadSearch.Attach(this,
+            () => { rows = _visible.Where(row => !row.IsGroup).ToArray(); return rows.Select(row => row.Name).ToArray(); },
+            () => Current is { } current ? Array.IndexOf(rows, current) : -1,
+            index => { SelectedItem = rows[index]; FocusId(rows[index].Id); },
+            source => MainWindow.IsListCommandSource(source, this),
+            () => IsEffectivelyVisible && CanInteract?.Invoke() != false);
+    }
+
+    private void OnKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || CanInteract?.Invoke() == false
+            || ItemActivation.IsOwnedByInteractivePart(e.Source, this)) return;
+        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End && _visible.Count > 0)
+        {
+            SelectedIndex = e.Key switch
+            {
+                Key.Home => 0, Key.End => _visible.Count - 1, Key.Up => Math.Max(0, SelectedIndex - 1),
+                _ => Math.Min(_visible.Count - 1, SelectedIndex + 1)
+            };
+            FocusCursor();
+            e.Handled = true;
+        }
+        else if (ItemActivation.IsPrimaryKey(e) && Current is { } row)
+        {
+            Activate(row);
+            e.Handled = true;
+        }
+    }
+
+    private void OnTapped(object? sender, TappedEventArgs e)
+    {
+        if (CanInteract?.Invoke() == false || ItemActivation.IsOwnedByInteractivePart(e.Source, this)
+            || ItemActivation.ItemAt<PluginListRow>(e.Source, this) is not { } row) return;
+        Activate(row);
+        e.Handled = true;
+    }
+
+    private void Activate(PluginListRow row)
+    {
+        if (!row.IsGroup) { Opened?.Invoke(row); return; }
+        if (!Collapsed.Add(row.Group)) Collapsed.Remove(row.Group);
+        Rebuild();
+        FocusId(row.Id);
+    }
+
+    private static string AccessibleName(PluginListRow row) => row.IsGroup
+        ? Texts.T(row.Expanded ? "plugins.list.expanded" : "plugins.list.collapsed", row.Name)
+        : string.Join(" · ", new[] { row.Name, row.Status, row.Details, row.Dirty ? Texts.T("plugins.draft") : null }
+            .Where(value => !string.IsNullOrEmpty(value)));
+
+    private sealed class RowView : Grid
+    {
+        private readonly TextBlock _name = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _status = new() { Classes = { "chip-label" }, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        private readonly Border _chip = new() { Classes = { "chip", "chip-badge", "chip-neutral" }, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 116 };
+        private readonly Button _repair = new() { Classes = { "chip" }, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 116 };
+        private readonly CheckBox _mark = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 0 };
+        private readonly ToggleSwitch _toggle = new() { OnContent = null, OffContent = null, VerticalAlignment = VerticalAlignment.Center };
+
+        internal RowView(PluginSelectionList list)
+        {
+            ColumnDefinitions = new("Auto,*,Auto,Auto");
+            ColumnSpacing = 6;
+            Background = Brushes.Transparent;
+            _chip.Child = _status;
+            SetColumn(_name, 1); SetColumn(_chip, 2); SetColumn(_repair, 2); SetColumn(_toggle, 3);
+            Children.AddRange([_mark, _name, _chip, _repair, _toggle]);
+            AutomationProperties.SetAutomationId(_toggle, "PluginRowSwitch");
+            AutomationProperties.SetAutomationId(_mark, "PluginRowMark");
+            AutomationProperties.SetAutomationId(_repair, "PluginRowRepair");
+            _repair.Click += (_, _) =>
+            {
+                if (DataContext is PluginListRow row && list.CanInteract?.Invoke() != false) list.RepairRequested?.Invoke(row);
+            };
+            _toggle.Click += (_, _) =>
+            {
+                if (DataContext is not PluginListRow row) return;
+                _toggle.IsChecked = row.Enabled;
+                if (list.CanInteract?.Invoke() != false) list.ToggleRequested?.Invoke(row, _toggle);
+            };
+            _mark.Click += (_, _) =>
+            {
+                if (DataContext is PluginListRow row && list.CanInteract?.Invoke() != false) list.MarkRequested?.Invoke(row);
+            };
+            DataContextChanged += (_, _) =>
+            {
+                if (DataContext is not PluginListRow row) return;
+                _name.Text = row.IsGroup ? (row.Expanded ? "▾  " : "▸  ") + row.Name : row.Name + (row.Dirty ? " *" : "");
+                _name.FontWeight = row.IsGroup || row.Warning ? FontWeight.SemiBold : FontWeight.Normal;
+                ToolTip.SetTip(_name, row.Name);
+                _status.Text = row.Status;
+                ToolTip.SetTip(_chip, row.Details ?? row.Status);
+                _chip.Classes.Set("chip-warning", row.Warning);
+                _chip.IsVisible = !row.IsGroup && !row.Repair;
+                _repair.IsVisible = !row.IsGroup && row.Repair;
+                if (row.Repair)
+                {
+                    _repair.Content = new TextBlock { Text = row.Status, TextWrapping = TextWrapping.Wrap, Classes = { "chip-label" } };
+                    AutomationProperties.SetName(_repair, row.Name + " · " + Texts.T("plugins.repair.review"));
+                }
+                _toggle.IsVisible = !row.IsGroup && row.CanToggle;
+                _toggle.IsEnabled = row.Enabled.HasValue;
+                _toggle.IsChecked = row.Enabled;
+                ToolTip.SetTip(_toggle, row.ToggleHelp);
+                AutomationProperties.SetName(_toggle, row.Name);
+                AutomationProperties.SetHelpText(_toggle, row.ToggleHelp ?? string.Empty);
+                _mark.IsVisible = !row.IsGroup && row.ShowMark;
+                _mark.IsChecked = row.Marked;
+                AutomationProperties.SetName(_mark, Texts.T("plugins.list.mark", row.Name));
+                AutomationProperties.SetName(this, AccessibleName(row));
+            };
+        }
+    }
 }

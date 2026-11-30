@@ -147,25 +147,27 @@ internal sealed partial class PluginSession
 
     // The host serializes site changes. For a combined change, the store also holds the master switch's writer lease
     // from the revision check through commit or site rollback, before it publishes the new plugin lifecycle.
-    internal async Task SetSourceSwitchesAsync(string pluginId, string sourceId, bool enabled, bool pluginEnabled,
+    internal async Task<long> SetSourceSwitchesAsync(string pluginId, string sourceId, bool enabled, bool pluginEnabled,
         long profileRevision, CancellationToken cancellationToken = default)
     {
+        long revision = profileRevision;
         bool? booruSite = BooruSiteEnabled(pluginId, sourceId);
         bool? siteEnabled = booruSite ?? ChanSiteEnabled(pluginId, sourceId);
         bool changePlugin = (enabled || siteEnabled is null) && pluginEnabled != enabled;
         if (siteEnabled is bool previous && previous != enabled)
         {
             if (changePlugin)
-                await ProfileStore.SetEnabledWithPreparationAsync(pluginId, enabled, profileRevision, () =>
+                revision = (await ProfileStore.SetEnabledWithPreparationAsync(pluginId, enabled, profileRevision, () =>
                 {
                     SaveSite(enabled);
                     return () => SaveSite(previous);
-                }, cancellationToken).ConfigureAwait(false);
+                }, cancellationToken).ConfigureAwait(false)).Revision;
             else
                 SaveSite(enabled);
         }
         else if (changePlugin)
-            await SetPluginEnabledAsync(pluginId, enabled, profileRevision, cancellationToken).ConfigureAwait(false);
+            revision = (await SetPluginEnabledAsync(pluginId, enabled, profileRevision, cancellationToken).ConfigureAwait(false)).Revision;
+        return revision;
 
         void SaveSite(bool value)
         {

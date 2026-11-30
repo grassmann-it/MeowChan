@@ -32,6 +32,15 @@
         <!-- The count is a statement about the list, not an action: muted, outside the button row (as the Status line). -->
         <TextBlock x:Name="PluginsCount" controls:PageHeader.Role="Aside" AutomationProperties.LiveSetting="Polite" Classes="muted tnum" TextWrapping="Wrap" Margin="0,4,0,0" />
       </controls:PageHeader>
+      <WrapPanel x:Name="PluginListTools" Classes="workspace-toolbar" Margin="0,8,0,0">
+        <TextBox x:Name="PluginListSearch" MinWidth="180" TextChanged="OnListSearchChanged" />
+        <ComboBox x:Name="PluginListFilter" SelectionChanged="OnListFilterChanged" wv:WorkViewElement.Id="plugins.list.filter" />
+        <Button x:Name="PluginListReset" Click="OnListReset" />
+        <Button x:Name="PluginListSelect" Click="OnListSelectMode" wv:WorkViewElement.Id="plugins.list.selection" />
+        <Button x:Name="PluginListMatch" Click="OnListSelectMatches" IsVisible="False" />
+        <Button x:Name="PluginListEnable" Click="OnListEnable" IsVisible="False" />
+        <Button x:Name="PluginListDisable" Click="OnListDisable" IsVisible="False" />
+      </WrapPanel>
       <!-- The status row stays in the tree (its live region keeps announcing) but takes no height while it is empty. A DockPanel, not a
            horizontal StackPanel: the stack measured the line at infinite width, so a long status never wrapped and ran out of a narrow page. -->
       <DockPanel x:Name="PluginStatusRow" Margin="0,8,0,0">
@@ -58,11 +67,7 @@
             <Button x:Name="PluginsEmptyAdd" Classes="primary" HorizontalAlignment="Center" Click="OnAddClick" />
           </controls:WorkspaceEmptyState>
         </StackPanel>
-        <ScrollViewer x:Name="PluginListScroll" Grid.Row="1">
-          <plugins:PluginSelectionList x:Name="PluginCards" Classes="workspace-card-list" SelectionChanged="OnPluginSelectionChanged">
-            <plugins:PluginSelectionList.ItemsPanel><ItemsPanelTemplate><StackPanel Spacing="{StaticResource Workspace.Space.Card}" /></ItemsPanelTemplate></plugins:PluginSelectionList.ItemsPanel>
-          </plugins:PluginSelectionList>
-        </ScrollViewer>
+        <plugins:PluginSelectionList x:Name="PluginCards" Grid.Row="1" />
       </Grid>
       <ContentControl x:Name="SourceContentHost" Grid.ColumnSpan="2" />
       <!-- One detail card with a scrolling body and a pinned draft footer; in a short card the reasons give up height first. -->
@@ -109,16 +114,20 @@
                     <Button x:Name="PluginWatches" BorderThickness="0,0,0,1" wv:WorkViewElement.Id="plugins.detail.watches" Click="OnWatchesClick" />
                     <Button x:Name="PluginMoreActions" Classes="icon-square" Click="OnPluginMoreActionsClick" />
                   </WrapPanel>
+                  <WrapPanel x:Name="PluginAccounts" Classes="workspace-toolbar" />
                   <TextBlock x:Name="PluginExperimentalHint" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
                   <TextBlock x:Name="PluginDraftSummary" Classes="workspace-status" TextWrapping="Wrap" IsVisible="False" />
                   <TextBlock x:Name="PluginAttention" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Polite" />
                   <TextBlock x:Name="PluginStatusHint" TextWrapping="Wrap" IsVisible="False" />
+                  <controls:StatFooterRow x:Name="PluginStats" />
                   <TextBlock x:Name="PluginCapabilities" Classes="workspace-help" TextWrapping="Wrap" IsVisible="False" />
                   <SelectableTextBlock x:Name="PluginActivationReasons" TextWrapping="Wrap" Focusable="True" />
                   <SelectableTextBlock x:Name="PluginActionHint" TextWrapping="Wrap" Focusable="True" Classes="workspace-help" IsVisible="False" />
                 </StackPanel>
               </Border>
-              <StackPanel x:Name="PluginSettings" Spacing="{StaticResource Workspace.Space.12}" />
+              <Expander x:Name="PluginSettingsExpander" HorizontalAlignment="Stretch">
+                <StackPanel x:Name="PluginSettings" Spacing="{StaticResource Workspace.Space.12}" />
+              </Expander>
               <Expander x:Name="PluginInfoExpander" wv:WorkViewElement.Id="plugins.detail.info" HorizontalAlignment="Stretch"><StackPanel x:Name="PluginInformation" Spacing="{StaticResource Workspace.Space.8}" /></Expander>
               <Expander x:Name="PluginGrantExpander" wv:WorkViewElement.Id="plugins.detail.grants" HorizontalAlignment="Stretch"><StackPanel x:Name="PluginGrants" Spacing="{StaticResource Workspace.Space.8}" /></Expander>
               <Expander x:Name="PluginDeveloperExpander" wv:WorkViewElement.Id="plugins.detail.developer" HorizontalAlignment="Stretch">

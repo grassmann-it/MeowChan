@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
@@ -11,6 +12,84 @@ using Ursa.Controls;
 namespace MeowChan.DesktopSmoke;
 internal static partial class PluginManagementChecks
 {
+    internal static async Task CheckDiscardSnapshotAsync(MainWindow window)
+    {
+        var fixture = await PluginUxFixture.CreateAsync(Path.Combine(Config.GetConfigDirectory(), "plugin-discard-snapshot"));
+        var original = fixture.Services;
+        DelayedReadProfileStore profile = new(original.ProfileStore);
+        PluginManagementServices services = new(profile, original.Compiler, original.Inventory, original.PluginDirectory,
+            original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync);
+        var sources = MergedSourcesSmoke.Create(services, out var page);
+        var host = window.FindControl<ContentControl>("SourcesPageHost")!;
+        var retained = host.Content;
+        host.Content = sources;
+        try
+        {
+            OpenPlugins(window);
+            await page.ActivateAsync();
+            page.Select(PluginUxFixture.SourceKey);
+            var editor = await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);
+            var draft = page.CurrentDraft!;
+            var before = await fixture.Store.ReadAsync();
+            ((TextBox)editor.FindField("label")!).Text = "discard this edit";
+            Button trigger = page.FindControl<Button>("PluginDiscard")!;
+            trigger.BringIntoView();
+            await Dispatcher.UIThread.InvokeAsync(() => window.UpdateLayout(), DispatcherPriority.Loaded);
+            Require(trigger.Focus(NavigationMethod.Tab), "The discard trigger could not take focus.");
+            page.RequestDiscardSelectedDraft();
+            var cancelled = await WaitForOwnedDiscardPopupAsync(window, page, trigger);
+            cancelled.CancelCommand!.Execute(null);
+            Require(ReferenceEquals(page.CurrentDraft, draft) && draft.Plugin.Text("label") == "discard this edit"
+                && (await fixture.Store.ReadAsync()).Revision == before.Revision, "Cancelling changed the draft or saved revision.");
+
+            var pending = await ConfirmWhileReadIsHeldAsync(draft);
+            page.Select(PluginUxFixture.FilterKey);
+            page.Select(PluginUxFixture.SourceKey);
+            pending.SetResult(null);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Require(ReferenceEquals(page.CurrentDraft, draft) && draft.Plugin.Text("label") == "discard this edit",
+                "A discard from an earlier detail visit replaced the current draft.");
+
+            pending = await ConfirmWhileReadIsHeldAsync(draft);
+            var staged = await fixture.StageSettingsAsync();
+            var fresh = await fixture.Store.SetEnabledAsync(PluginUxFixture.SourcePluginId, false, staged.Revision);
+            pending.SetResult(null);
+            await Program.WaitUntilAsync(() => !page.IsBusy && page.CurrentDraft is { } current && !ReferenceEquals(current, draft));
+            var rebuilt = page.CurrentDraft!;
+            var freshEntry = page.CatalogEntries.Single(entry => entry.Key == PluginUxFixture.SourceKey);
+            var list = page.FindControl<PluginSelectionList>("PluginCards")!;
+            Require(ReferenceEquals(page.Selected, freshEntry) && rebuilt.CandidateId == draft.CandidateId
+                && rebuilt.ExpectedRevision == fresh.Revision && rebuilt.Plugin.Text("label") == "next-start label"
+                && !rebuilt.HasDiscardableChanges && freshEntry.Activation?.Enabled == false
+                && list.Matches.Single(row => row.Id == "plugin:" + PluginUxFixture.SourcePluginId).Enabled == false,
+                "Discard mixed a stale candidate, editor or group projection with the new profile revision.");
+            editor = await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);
+            Require(((TextBox)editor.FindField("label")!).Text == "next-start label"
+                && ReferenceEquals(editor.Draft, rebuilt.Plugin), "The rebuilt editor did not bind the newly saved value.");
+            ((TextBox)editor.FindField("label")!).Text = "keep through stale read";
+            pending = await ConfirmWhileReadIsHeldAsync(rebuilt);
+            pending.SetResult(before);
+            await Program.WaitUntilAsync(() => !page.IsBusy);
+            Require(ReferenceEquals(page.CurrentDraft, rebuilt) && rebuilt.Plugin.Text("label") == "keep through stale read"
+                && ReferenceEquals(page.Selected, freshEntry), "An older profile revision replaced the current snapshot or draft.");
+            MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.Sources);
+            Require(MergedSourcesSmoke.SourceList(sources).Matches.Single(row => row.Id == PluginUxFixture.SourceId).Enabled == false
+                && (await fixture.Store.ReadAsync()).Revision == fresh.Revision && fixture.ForbiddenCalls == 0,
+                "Discard left the Sources projection stale or wrote to the profile.");
+
+            async Task<TaskCompletionSource<PluginProfileSnapshot?>> ConfirmWhileReadIsHeldAsync(PluginConfigurationDraft expected)
+            {
+                page.RequestDiscardSelectedDraft();
+                var popup = await WaitForOwnedDiscardPopupAsync(window, page, trigger);
+                var gate = profile.HoldReads();
+                popup.ConfirmCommand!.Execute(null);
+                Require(page.IsBusy && ReferenceEquals(page.CurrentDraft, expected), "Discard replaced the draft before its snapshot was available.");
+                return gate;
+            }
+        }
+        finally { profile.ReleaseReads(); sources.EndLifetime(); host.Content = retained; }
+    }
+
     private static async Task CheckDelayedDiscardFocusAsync(MainWindow window, PluginManagementServices original, string candidateId)
     {
         DelayedReadProfileStore profile = new(original.ProfileStore);
@@ -21,7 +100,7 @@ internal static partial class PluginManagementChecks
         try
         {
             OpenPlugins(window); await page.ActivateAsync(); page.Select(candidateId);
-            await Program.WaitUntilAsync(() => page.CurrentDraft != null);
+            await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);
             var draft = page.CurrentDraft!;
             draft.Plugin.Set("label", "delayed discard raw");
             Button trigger = page.FindControl<Button>("PluginDiscard")!;
@@ -37,11 +116,11 @@ internal static partial class PluginManagementChecks
             Require(trigger.Focus(NavigationMethod.Tab) && trigger.IsFocused, "Delayed-discard trigger could not receive actual focus.");
             page.RequestDiscardSelectedDraft();
             PopConfirm popup = await WaitForOwnedDiscardPopupAsync(window, page, trigger);
-            TaskCompletionSource gate = profile.HoldReads();
+            var gate = profile.HoldReads();
             popup.ConfirmCommand!.Execute(null);
             Require(page.IsBusy && !trigger.IsEnabled && ReferenceEquals(page.CurrentDraft, draft),
                 "Discard completed before the deliberately delayed profile reload or did not lock its trigger.");
-            gate.SetResult();
+            gate.SetResult(null);
             await Program.WaitUntilAsync(() => !page.IsBusy && !ReferenceEquals(page.CurrentDraft, draft));
             await Program.WaitUntilAsync(() => trigger.IsEffectivelyVisible && trigger.IsEnabled && ReferenceEquals(window.FocusManager?.GetFocusedElement(), trigger));
             Require(trigger.IsAttachedToVisualTree() && trigger.Bounds.Width > 0 && trigger.Bounds.Height > 0,
@@ -93,11 +172,14 @@ internal static partial class PluginManagementChecks
     }
     private sealed class DelayedReadProfileStore(IPluginProfileStore inner) : IPluginProfileStore
     {
-        private TaskCompletionSource? _gate;
-        internal TaskCompletionSource HoldReads() => _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal void ReleaseReads() { _gate?.TrySetResult(); _gate = null; }
+        private TaskCompletionSource<PluginProfileSnapshot?>? _gate;
+        internal TaskCompletionSource<PluginProfileSnapshot?> HoldReads() => _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal void ReleaseReads() { _gate?.TrySetResult(null); _gate = null; }
         public async Task<PluginProfileSnapshot> ReadAsync(CancellationToken cancellationToken = default)
-        { Task? wait = _gate?.Task; if (wait != null) await wait.WaitAsync(cancellationToken); return await inner.ReadAsync(cancellationToken); }
+        {
+            if (_gate is { } gate && await gate.Task.WaitAsync(cancellationToken) is { } snapshot) return snapshot;
+            return await inner.ReadAsync(cancellationToken);
+        }
         public event Action<PluginLifecycleChange>? LifecycleChanged { add => inner.LifecycleChanged += value; remove => inner.LifecycleChanged -= value; }
         public event Action<PluginGrantChange>? GrantChanged { add => inner.GrantChanged += value; remove => inner.GrantChanged -= value; }
         public Task<PluginProfileSnapshot> ObserveCandidateAsync(PluginCandidateObservation candidate, long expectedRevision, CancellationToken cancellationToken = default) => inner.ObserveCandidateAsync(candidate, expectedRevision, cancellationToken);

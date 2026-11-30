@@ -3,4 +3,3 @@
 Desktop/Views/Archive/ArchivePage.Reader.cs :: posts.KeyDown(bubble) -> lambda
 Desktop/Views/Archive/ArchivePage.Resume.cs :: posts.KeyDown(bubble) -> lambda
 Desktop/Views/Sources/SourcesPage.axaml :: <ListBox KeyDown> -> OnWatchKeyDown
-Desktop/Views/Sources/SourcesPage.axaml :: <plugins:PluginSelectionList KeyDown> -> OnSourceListKeyDown

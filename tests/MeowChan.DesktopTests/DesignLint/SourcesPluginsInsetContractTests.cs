@@ -10,7 +10,7 @@ public sealed class SourcesPluginsInsetContractTests
                      xmlns:local="clr-namespace:MeowChan" x:Class="MeowChan.SourcesPage">
           <local:PluginsPage x:Name="SourcePluginManagement">
             <local:PluginsPage.SourceContent>
-              <ScrollViewer x:Name="SourcesScroll"><StackPanel /></ScrollViewer>
+              <Grid x:Name="SourcesSplit" />
             </local:PluginsPage.SourceContent>
           </local:PluginsPage>
         </UserControl>
@@ -56,7 +56,7 @@ public sealed class SourcesPluginsInsetContractTests
             case "embedding": source = Source.Replace("local:PluginsPage", "local:Border", StringComparison.Ordinal); break;
             case "source-slot": source = Source.Replace("PluginsPage.SourceContent", "PluginsPage.Tag", StringComparison.Ordinal); break;
             case "standalone": source = "<UserControl><ScrollViewer><StackPanel Margin=\"{StaticResource Workspace.Inset.Page}\" /></ScrollViewer></UserControl>"; break;
-            case "double-inset": source = Source.Replace("<StackPanel />", "<StackPanel Margin=\"12\" />", StringComparison.Ordinal); break;
+            case "double-inset": source = Source.Replace("x:Name=\"SourcesSplit\"", "x:Name=\"SourcesSplit\" Margin=\"12\"", StringComparison.Ordinal); break;
             default: throw new ArgumentOutOfRangeException(nameof(mutation));
         }
         Assert.NotEmpty(InsetViolations(source, owner));

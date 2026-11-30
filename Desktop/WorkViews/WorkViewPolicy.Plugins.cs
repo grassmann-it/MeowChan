@@ -10,6 +10,8 @@ public static partial class WorkViewPolicy
 {
     private static IEnumerable<WorkViewEntry> PluginsEntries() =>
     [
+        new("plugins.list.filter", WorkViewPage.Sources, WorkViewKind.Element, Overflow, Direct, Direct),
+        new("plugins.list.selection", WorkViewPage.Sources, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 30),
         new("plugins.header.refresh", WorkViewPage.Sources, WorkViewKind.Action, Overflow, Overflow, Overflow,
             "plugins.refresh", OverflowOrder: 10),
         Same("plugins.header.add", WorkViewPage.Sources, WorkViewKind.Action, Direct),

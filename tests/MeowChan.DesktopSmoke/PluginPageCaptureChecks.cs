@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using Ursa.Controls;
 
 namespace MeowChan.DesktopSmoke;
@@ -33,6 +34,7 @@ internal static class PluginPageCaptureChecks
         {
             MergedSourcesSmoke.OpenPlugins(window);
             await PresentationChecks.SwitchModeAsync(window, "Simple");
+            page.ApplyWorkView(WorkView.Simple, viewChanged: true);
             await page.ActivateAsync();
             foreach ((double captureWidth, double captureHeight, string size) in new[] { (1440d, 920d, "1440"), (900d, 760d, "900"), (860d, 760d, "860") })
             foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
@@ -45,22 +47,22 @@ internal static class PluginPageCaptureChecks
                 foreach (string captureLanguage in new[] { "de", "en" })
                 {
                     Texts.SetLanguage(captureLanguage);
-                    await page.RefreshAsync();
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     if (size == "1440" && captureLanguage == "de")
                     {
-                        // Fresh merged entry now selects the first plugin passively; it must not enable/start/save it.
+                        // Passive open keeps the detail closed and leaves the profile byte-identical.
                         SourcesPage freshSources = MergedSourcesSmoke.Create(fixture.Services, out PluginsPage fresh);
                         byte[] beforeOpening = MeowChan.PluginSdk.SdkJson.Serialize(await fixture.Store.ReadAsync());
                         host.Content = freshSources;
                         try
                         {
                             await fresh.ActivateAsync();
-                            Require(fresh.Selected != null && fresh.FindControl<SelectionList>("PluginCards")!.SelectedItem != null,
-                                "A fresh merged catalog did not select its first plugin.");
+                            Require(fresh.Selected == null && fresh.CurrentDraft == null && !fresh.FindControl<Border>("PluginDetailCard")!.IsVisible,
+                                "Passive opening selected a plugin or created its draft.");
                             byte[] afterOpening = MeowChan.PluginSdk.SdkJson.Serialize(await fixture.Store.ReadAsync());
                             Require(beforeOpening.SequenceEqual(afterOpening)
                                 && fixture.ForbiddenCalls == 0, "Passive initial selection mutated the profile or executed plugin code.");
-                            await Capture(window, fresh, fresh.Selected!.Key, "smoke-sources-page-" + size + "-initial-all-" + captureLanguage + "-" + suffix);
+                            await Capture(window, fresh, null, "smoke-sources-page-" + size + "-initial-all-" + captureLanguage + "-" + suffix);
                         }
                         finally { freshSources.EndLifetime(); host.Content = sources; }
                         await page.RefreshAsync();
@@ -95,7 +97,7 @@ internal static class PluginPageCaptureChecks
                         // The image-filter category: the list shows only the filter plugin, the details stay with the choice.
                         MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.ImageFilters);
                         await Capture(window, page, PluginUxFixture.FilterKey, "smoke-sources-page-" + size + "-category-" + captureLanguage + "-" + suffix);
-                        Require(page.FindControl<SelectionList>("PluginCards")!.Items.Count == 1 && page.Selected?.IsFilter == true,
+                        Require(page.FindControl<PluginSelectionList>("PluginCards")!.Matches.Count == 1 && page.Selected?.IsFilter == true,
                             "The Image filters dropdown included a source-only or not-yet-described plugin.");
                         MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.AllPlugins);
                     }
@@ -122,14 +124,16 @@ internal static class PluginPageCaptureChecks
         sources.Refresh(new[] { new ProviderDescriptor("capture-active", "Registered capture source", new Uri("https://capture.example.test/"),
             ProviderCapabilities.ThreadWatch, new[] { "capture.example.test" }, "fixture", false) }, window.SessionHost.GetView(), true);
         MergedSourcesSmoke.Filter(management, SourcesPluginsFilter.Sources);
-        SelectionList rows = sources.FindControl<SelectionList>("SourceCards")!;
-        Require(rows.Items.Count == 2 && ((SelectionListItem)rows.Items[0]!).Content is StackPanel active
-            && active.Children.OfType<TextBlock>().First().Text == "Registered capture source",
-            "The Sources dropdown did not put the registered source before the inactive described source.");
-        SelectionListItem inactive = (SelectionListItem)rows.Items[1]!;
-        Require(((StackPanel)inactive.Content!).Children.OfType<WrapPanel>().Single().Children.OfType<Border>()
-            .Any(chip => chip.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == Texts.T("sources.badge.status.inactive"))),
-            "The described but unregistered source lost its inactive chip.");
+        var rows = MergedSourcesSmoke.SourceList(sources);
+        Require(rows.Matches.Count == 2 && rows.Matches.Single(row => row.Id == "capture-active").Active,
+            "The Sources dropdown did not keep the registered source active.");
+        Require(rows.Matches.Single(row => row.Id == PluginUxFixture.SourceId).Status == Texts.T("plugins.list.filter.Inactive"),
+            "The described but unregistered source lost its inactive status.");
+        var back = sources.FindControl<Button>("SourceBackButton")!;
+        if (back.IsVisible) back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        rows.FocusId("capture-active");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        Program.CaptureWindow(window, "smoke-sources-page-" + cell + "-list-only.png");
         sources.SelectSource(PluginUxFixture.SourceId);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
         Require(sources.FindControl<TextBlock>("SourceHeading")!.IsEffectivelyVisible && !management.ShowingSourcePluginDetails,
