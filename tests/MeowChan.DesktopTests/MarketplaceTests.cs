@@ -292,10 +292,15 @@ public sealed class MarketplaceTests
     [InlineData(false)]
     public async Task InterruptedDownloadLeavesReplacementProfileUntouched(bool cancel)
     {
-        using Fixture fixture = new();
-        using TempDirectory moved = new();
+        using TempDirectory workspace = new();
+        string active = Path.Combine(workspace.Path, "active");
+        string original = Directory.CreateDirectory(Path.Combine(workspace.Path, "original")).FullName;
+        string originalProfile = Path.Combine(original, "profile");
+        // The Windows lease holds a file in the original tree without delete sharing.
+        // Switch an ancestor junction so the lease stays held and the profile itself stays a real directory.
+        if (OperatingSystem.IsWindows()) ProfileUpgradeLinkTests.CreateJunction(active, original);
+        using Fixture fixture = new(Path.Combine(active, "profile"));
         using CancellationTokenSource cancellation = new();
-        string original = Path.Combine(moved.Path, "original");
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new PluginBundleManifest(1, "plugin.dll",
             MarketplaceStore.Hash(AssemblyBytes), Sha, Sha, []));
         JsonObject plugin = PluginEntry();
@@ -317,9 +322,11 @@ public sealed class MarketplaceTests
         {
             await downloading.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(Directory.Exists(Path.Combine(fixture.Root, "distribution")));
-            Directory.Move(fixture.Root, original);
+            if (OperatingSystem.IsWindows()) Directory.Delete(active);
+            else Directory.Move(fixture.Root, originalProfile);
             Directory.CreateDirectory(fixture.Root);
-            string sentinel = Path.Combine(fixture.Root, "replacement.txt");
+            Assert.True(ProfileLease.IsInUse(originalProfile));
+            string sentinel = Path.Combine(fixture.Root, "replacement.tmp");
             await File.WriteAllTextAsync(sentinel, "replacement");
 
             if (cancel)
@@ -330,10 +337,12 @@ public sealed class MarketplaceTests
             else
             {
                 resume.SetResult();
-                await Assert.ThrowsAsync<InvalidDataException>(() => install);
+                InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() => install);
+                Assert.Contains("profile directory identity", error.Message, StringComparison.Ordinal);
             }
             Assert.Equal(sentinel, Assert.Single(Directory.EnumerateFileSystemEntries(fixture.Root)));
-            Assert.False(Directory.Exists(Path.Combine(original, "distribution")));
+            Assert.Equal("replacement", await File.ReadAllTextAsync(sentinel));
+            Assert.False(Directory.Exists(Path.Combine(originalProfile, "distribution")));
             fixture.AssertUnpublished();
         }
         finally
@@ -341,11 +350,6 @@ public sealed class MarketplaceTests
             await cancellation.CancelAsync();
             try { await install; }
             catch (Exception error) when (error is InvalidDataException or OperationCanceledException) { }
-            if (Directory.Exists(original))
-            {
-                Directory.Delete(fixture.Root, recursive: true);
-                Directory.Move(original, fixture.Root);
-            }
         }
     }
 
@@ -793,18 +797,24 @@ public sealed class MarketplaceTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly TempDirectory _directory = new();
+        private readonly TempDirectory? _directory;
         private readonly ProfileLease _lease;
         private readonly ForbiddenImporter _installer = new();
         internal readonly FakeHttp Http = new();
         private int _probes;
-        internal string Root => _directory.Path;
+        internal string Root { get; }
         internal MarketplaceSession Session { get; }
         internal PluginProfileStore Profile { get; }
         internal LocalTaggerModelStore Models { get; }
 
-        internal Fixture()
+        internal Fixture(string? root = null)
         {
+            if (root is null)
+            {
+                _directory = new();
+                root = _directory.Path;
+            }
+            Root = root;
             _lease = ProfileLease.Acquire(Root);
             Profile = new(Root);
             Models = new(_lease);
@@ -833,7 +843,7 @@ public sealed class MarketplaceTests
         {
             Http.Dispose();
             _lease.Dispose();
-            _directory.Dispose();
+            _directory?.Dispose();
         }
     }
 

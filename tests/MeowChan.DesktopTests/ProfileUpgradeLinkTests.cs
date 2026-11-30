@@ -274,7 +274,7 @@ public sealed class ProfileUpgradeLinkTests
         Assert.NotNull(new DirectoryInfo(junction).LinkTarget);
     }
 
-    private static string CreateJunction(string link, string target)
+    internal static string CreateJunction(string link, string target)
     {
         using Process process = Process.Start(new ProcessStartInfo("cmd.exe")
         {
