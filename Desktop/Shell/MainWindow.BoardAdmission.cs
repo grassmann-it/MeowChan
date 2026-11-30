@@ -45,6 +45,7 @@ public partial class MainWindow
         _admissionDisabledSourceOffered = false;
         var entries = new List<string>();
         await AddInput.SubmitAsync(input, ReadClipboardAsync, url => { entries.Add(url); return Task.CompletedTask; });
+        if (_isClosing) return false;
         var disabledSources = new Dictionary<int, DisabledSourceMatch>();
         for (int index = 0; index < entries.Count; index++)
         {

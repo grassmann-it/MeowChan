@@ -163,7 +163,9 @@ internal static class GalleryTagSidebarChecks
         await window.OpenTaggingWalkAsync(queue, queue.Items, entries, entries[0].EntryKey);
         await GalleryViewerChecksAccess.WaitForLayoutAsync(window);
         viewer = (GalleryViewer)slot.Content!;
-        await UntilAsync(() => viewer.IsTaggingMode && viewer.TagSurface != null, "the queue Tags panel");
+        await UntilAsync(() => viewer.IsTaggingMode && viewer.TagSurface is { } tagSurface
+            && tagSurface.GetVisualDescendants().OfType<GalleryThreadDock>().Any(queueDock => queueDock.IsEffectivelyVisible && queueDock.Bounds.Height > 0),
+            "the queue Tags panel and its dock to finish layout");
         surface = viewer.TagSurface!;
         dock = Find<GalleryThreadDock>(surface, "GalleryThreadDock");
         Require(dock.IsExpanded && !dock.GetVisualDescendants().OfType<MediaStampBar>().Any(), "The queue did not restore the thread-only dock.");
