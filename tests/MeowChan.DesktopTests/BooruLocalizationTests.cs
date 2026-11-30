@@ -191,7 +191,8 @@ public sealed class BooruLocalizationTests : IDisposable
         BooruSearchView view = new("danbooru", "Danbooru", BooruInputMode.Tags, "cat", new BooruParsedInput(BooruInputKind.Tags, "cat"),
             BooruSearchStatus.RateLimited, "cat", null, 1, false, ImmutableArray<BooruResultRowView>.Empty, until, "x", null);
         string text = BooruText.SearchStatus(view, paused: true);
-        Assert.Contains("429", text);
+        Assert.Contains("Danbooru", text);
+        Assert.DoesNotContain("429", text);
         Assert.Contains(BooruText.Time(until), text);
         Assert.Contains("nothing is sent", text);
         Assert.Contains("pause is over", BooruText.SearchStatus(view, paused: false));

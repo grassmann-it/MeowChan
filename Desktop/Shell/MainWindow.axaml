@@ -342,7 +342,7 @@
                                                     <TextBlock Text="{Binding SelectedMedia}" Classes="mono" FontSize="{StaticResource Workspace.Text.Meta}" />
                                                 </StackPanel>
                                             </Grid>
-                                            <ProgressBar AutomationProperties.Name="{Binding Progress}" Value="{Binding Completion}" Minimum="0" Maximum="100" Height="4" MinHeight="0" MaxHeight="4" />
+                                            <ProgressBar AutomationProperties.Name="{Binding Progress}" Value="{Binding Completion}" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -460,7 +460,7 @@
                                 <StackPanel x:Name="InspectorMediaSection" Spacing="{StaticResource Workspace.Space.4}">
                                     <SelectableTextBlock x:Name="InspectorProgress" Classes="workspace-meta tnum" TextWrapping="Wrap"
                                                          MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                    <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" />
+                                    <ProgressBar x:Name="InspectorProgressBar" Minimum="0" Maximum="100" Height="{StaticResource Workspace.Space.4}" MinHeight="0" MaxHeight="{StaticResource Workspace.Space.4}" />
                                 </StackPanel>
                                 <SelectableTextBlock x:Name="InspectorContext" Classes="workspace-meta" TextWrapping="Wrap" IsVisible="False" />
                                 <Border x:Name="InspectorErrorSection" wv:WorkViewElement.Id="downloads.inspector.error"

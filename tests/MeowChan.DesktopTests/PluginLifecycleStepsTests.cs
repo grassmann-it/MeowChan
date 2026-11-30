@@ -96,7 +96,7 @@ public sealed class PluginLifecycleStepsTests
     public void AnAutomaticSdkTransitionIsNamedBeforeAnythingElseAndKeepsItsOwnButton()
     {
         PluginCatalogEntry entry = Entry(Release("new"), Candidate("new"));
-        entry = entry with { Activation = entry.Activation! with { AutomaticSdkTransition = new PluginSdkTransitionSnapshot("1.0.0", "1.1.0", "new") } };
+        entry = entry with { Activation = entry.Activation! with { AutomaticSdkTransition = new PluginSdkTransitionSnapshot("1.0.0", SdkContract.Version, "new") } };
         Assert.Equal(PluginNextAction.ApproveSdkTransition, View(entry).Next);
     }
 

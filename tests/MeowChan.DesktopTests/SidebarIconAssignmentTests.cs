@@ -13,6 +13,7 @@ public sealed class SidebarIconAssignmentTests
     {
         Assert.Equal("panel-right", Command("media.panel.toggle").Icon);
         Assert.Equal("panel-left", Command("reader.sidebar.toggle").Icon);
+        Assert.Equal("panel-right", Command("thread.details").Icon);
         foreach (string id in new[] { "media.panel.toggle", "reader.sidebar.toggle" })
         {
             Assert.Equal("panel-left", CommandCatalog.IconForState(id, "left"));
@@ -33,7 +34,7 @@ public sealed class SidebarIconAssignmentTests
     {
         Assert.DoesNotContain(CommandCatalog.All, command => command.Icon == "sidebar");
         string[] owners = CommandCatalog.All.Where(command => command.Icon is "panel-left" or "panel-right").Select(command => command.Id).Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "archive.thread-list.toggle", "media.panel.toggle", "reader.sidebar.toggle" }, owners);
+        Assert.Equal(new[] { "archive.thread-list.toggle", "media.panel.toggle", "reader.sidebar.toggle", "thread.details" }, owners);
     }
 
     [Theory]

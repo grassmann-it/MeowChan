@@ -92,8 +92,15 @@ public sealed class WorkerMulticallTests
         PluginArtifact artifact = BuildFixture(workspace.Path, "StartChild()", """
             private static string StartChild()
             {
-                string command = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sleep";
-                string args = OperatingSystem.IsWindows() ? "/d /c ping -n 31 127.0.0.1 > nul" : "30";
+                string command = "/bin/sleep";
+                string args = "30";
+                if (OperatingSystem.IsWindows())
+                {
+                    // The worker starts with no PATH. Keep ping's output out of the worker protocol stream.
+                    command = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                    string ping = System.IO.Path.Combine(Environment.SystemDirectory, "ping.exe");
+                    args = $"/d /s /c \"\"{ping}\" -n 31 127.0.0.1 > nul\"";
+                }
                 using Process child = Process.Start(new ProcessStartInfo(command, args)
                 {
                     UseShellExecute = false, CreateNoWindow = true

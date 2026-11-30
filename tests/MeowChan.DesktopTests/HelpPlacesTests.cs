@@ -6,14 +6,13 @@ using MeowChan.Desktop.Localization;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// HB2: the help buttons of the pages. Every <c>HelpKey</c> in the markup and the code has a note in all twelve languages that is a
-/// title and at most four short lines, the places the plan lists have their button, and no retired text is left behind.
+/// HB2: each help button has a short note in all twelve languages. Downloads intake shows its results help inline.
 /// </summary>
 [Collection("Localization")]
 public sealed class HelpPlacesTests : IDisposable
 {
     /// <summary>The note and the file that carries its button (the pages of HB1's Statistics page stay with HelpPopoverTests).</summary>
-    private static readonly (string Key, string File)[] Places =
+    private static readonly (string Key, string File)[] ButtonPlaces =
     [
         ("help.rules", "Desktop/Views/Rules/RulesPage.axaml"),
         ("help.workviews", "Desktop/Views/Settings/SettingsEditor.axaml"),
@@ -22,7 +21,6 @@ public sealed class HelpPlacesTests : IDisposable
         ("help.statsSettings", "Desktop/Views/Settings/SettingsEditor.axaml"),
         ("help.admissionWizard", "Desktop/Views/Settings/SettingsEditor.axaml"),
         ("help.plugins", "Desktop/Views/Plugins/PluginsPage.axaml"),
-        ("help.admissionResults", "Desktop/Shell/MainWindow.axaml"),
         ("help.admissionRules", "Desktop/Views/Admission/BoardAdmissionWindow.cs"),
         ("help.shortcuts", "Desktop/Commands/ShortcutEditor.cs"),
         ("help.tagSuggestions", "Desktop/Controls/QuickTagSurface.cs"),
@@ -30,6 +28,9 @@ public sealed class HelpPlacesTests : IDisposable
         ("help.taggingStamp", "Desktop/Views/Tagging/TaggingPage.Stamp.cs"),
         ("help.themeColors", "Desktop/Views/Settings/ThemeColorsDialog.cs"),
     ];
+
+    private const string AdmissionResultsHelp = "help.admissionResults";
+    private static IEnumerable<string> HelpKeys => ButtonPlaces.Select(place => place.Key).Append(AdmissionResultsHelp);
 
     /// <summary>A note is a title and a few lines; longer text belongs in Help.md. Counted in characters of the longest language.</summary>
     private const int MaxBodyLines = 4, MaxLineLength = 260;
@@ -43,26 +44,31 @@ public sealed class HelpPlacesTests : IDisposable
     [Fact]
     public void EveryPlaceHasItsButtonAndNoKeyIsUsedThatTheCatalogDoesNotHave()
     {
-        foreach ((string key, string file) in Places)
+        foreach ((string key, string file) in ButtonPlaces)
         {
             string text = File.ReadAllText(Root(file));
             Assert.True(text.Contains("HelpKey=\"" + key + "\"", StringComparison.Ordinal)
                 || text.Contains("HelpKey = \"" + key + "\"", StringComparison.Ordinal), key + " is not used in " + file);
-            Assert.True(BuiltInCatalog.English.ContainsKey(key + ".title"), key + " has no title");
         }
+        string intake = File.ReadAllText(Root("Desktop/Shell/MainWindow.AdmissionFeedback.cs"));
+        Assert.Contains("_admissionHelp.MetaText()", intake, StringComparison.Ordinal);
+        Assert.Contains($"_admissionHelp.Text = string.Join(Environment.NewLine, Texts.T(\"{AdmissionResultsHelp}.li1\"), Texts.T(\"{AdmissionResultsHelp}.li2\"))",
+            intake, StringComparison.Ordinal);
+        Assert.All(HelpKeys, key => Assert.True(BuiltInCatalog.English.ContainsKey(key + ".title"), key + " has no title"));
+
         // A key that is used anywhere in the application is one of the places or HB1's Statistics note.
         string[] used = Directory.EnumerateFiles(Root("Desktop"), "*.*", SearchOption.AllDirectories)
             .Where(file => (file.EndsWith(".axaml", StringComparison.Ordinal) || file.EndsWith(".cs", StringComparison.Ordinal))
                 && !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar))
             .SelectMany(file => Regex.Matches(File.ReadAllText(file), "HelpKey\\s*=\\s*\"(help\\.[A-Za-z]+)\"").Select(match => match.Groups[1].Value))
             .Distinct().Order(StringComparer.Ordinal).ToArray();
-        Assert.Equal(Places.Select(place => place.Key).Append("help.stats").Order(StringComparer.Ordinal), used);
+        Assert.Equal(ButtonPlaces.Select(place => place.Key).Append("help.stats").Order(StringComparer.Ordinal), used);
     }
 
     [Fact]
     public void EveryNoteIsATitleAndAFewShortLinesInAllTwelveLanguagesWithTheSameShape()
     {
-        foreach ((string key, _) in Places)
+        foreach (string key in HelpKeys)
         {
             Texts.SetLanguage("en");
             HelpContent english = Content(key);
@@ -93,7 +99,7 @@ public sealed class HelpPlacesTests : IDisposable
     [Fact]
     public void ThePacksTranslateTheNotesAndDoNotJustCopyTheEnglishText()
     {
-        foreach ((string key, _) in Places.Where(place => place.Key != "help.workviews"))
+        foreach (string key in HelpKeys.Where(key => key != "help.workviews"))
         {
             Texts.SetLanguage("en");
             string english = Content(key).Paragraphs.Concat(Content(key).Bullets).First();

@@ -206,7 +206,10 @@ public sealed class BooruStatusCatalogTests : IDisposable
     public void RateLimitAndRedirectTextsStayTruthfulAboutTheirBehaviour()
     {
         Texts.SetLanguage("en");
-        Assert.Contains("429", Texts.T("booru.deferred.provider-throttled", DateTimeOffset.UnixEpoch));
+        string throttled = Texts.T("booru.deferred.provider-throttled", DateTimeOffset.UnixEpoch);
+        Assert.Contains("limiting requests", throttled);
+        Assert.Contains("before asking again", throttled);
+        Assert.DoesNotContain("429", throttled);
         Assert.Contains("does not follow", Texts.T("booru.failure.http-redirect"));
         Assert.Contains("does not substitute", Texts.T("booru.original.problem.MissingOriginal"));
         Assert.Contains("does not substitute", Texts.T("booru.original.problem.OriginalUrlMissing"));
