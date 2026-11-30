@@ -494,7 +494,7 @@ internal sealed partial class PrivateTagStore
         return Mutate(admission, expectedRevision, token, model => Define(model, parsed));
     }
 
-    private static (bool Changed, TagId Tag) Define(Model model, PrivateTagName name)
+    private (bool Changed, TagId Tag) Define(Model model, PrivateTagName name)
     {
         // A merged-away name resolves to the tag it was merged into.
         if (model.Resolve(name) is { } existing) return (false, existing.Id);
