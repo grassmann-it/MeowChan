@@ -36,10 +36,9 @@ internal static class DanbooruWatcherSchedule
         switch (watcher.State)
         {
             case DanbooruWatcherState.Active:
-                // Budget-limited partial progress continues below its cursor without waiting for a full
-                // interval; a cursor has no page limit, so a backlog of any size is caught up check by check.
-                // Fairness comes from ordering by due time: a just-checked watcher sorts last.
-                if (watcher.Progress.NextPage > 0) return last ?? watcher.CreatedAtUtc;
+                // Gelbooru resumes a partial traversal on the regular schedule to keep automatic
+                // polling bounded even when a saved query has a large backlog.
+                if (watcher.Progress.NextPage > 0 && watcher.SourceId != "gelbooru") return last ?? watcher.CreatedAtUtc;
                 return last is { } checkedAt ? checkedAt + interval : watcher.CreatedAtUtc;
             case DanbooruWatcherState.Cooldown:
                 // The provider-authorised retry time wins over the regular interval.

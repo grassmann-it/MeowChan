@@ -28,6 +28,7 @@ _spec = importlib.util.spec_from_file_location('provider_workflow', Path(__file_
 workflow = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(workflow)
 desktop = workflow.desktop
+SDK_VERSION = '1.2.0'
 REQUESTS = {'https://lainchan.org/demo/res/123.json', 'https://kohlchan.net/demo/res/123.json',
             'https://lainchan.org/demo/src/1000-0.png', 'https://lainchan.org/demo/src/1001-1.png',
             'https://kohlchan.net/.media/landscape.png', 'https://kohlchan.net/.media/portrait.png',
@@ -357,7 +358,7 @@ def validate_metrics(metrics, phase, profile, working, scale, closure):
             or proof.get('cachedBuild') is not True
             or any(not isinstance(proof.get(key), str) or not re.fullmatch('[0-9a-fA-F]{64}', proof[key])
                    for key in ('executionRevision', 'assemblySha256'))
-            or phase == 'download' and (proof.get('pluginId') != 'meowchan.source.vichan' or proof.get('sdkVersion') != '1.1.0'
+            or phase == 'download' and (proof.get('pluginId') != 'meowchan.source.vichan' or proof.get('sdkVersion') != SDK_VERSION
                                        or proof.get('uncachedBuild') is not True or proof.get('describedInWorker') is not True)):
         raise ValueError('Compiled plugin source proof differs from delivered source')
     return validate_assembly_bindings(metrics, closure)

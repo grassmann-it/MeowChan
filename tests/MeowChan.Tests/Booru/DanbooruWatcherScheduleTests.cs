@@ -135,6 +135,40 @@ public sealed class DanbooruWatcherScheduleTests
     }
 
     [Fact]
+    public void GelbooruWatcherUsesOneBaselinePageAndWaitsAnHourAfterFiveCatchUpPages()
+    {
+        const string source = "gelbooru";
+        const string query = "scenery rating:general";
+        TimeSpan interval = DanbooruWatcherSchedulerOptions.DefaultInterval;
+        Assert.True(DanbooruWatcher.TryCreate("gelbooru-fixture", query, T0, out var created, out _, sourceId: source));
+        var running = DanbooruWatcher.BeginCheck(created!, T0).Watcher;
+        var baseline = DanbooruWatcher.ApplyPage(running, new(source, query, 1, ["100"], false), T0);
+        Assert.True(baseline.Accepted);
+        Assert.True(baseline.Watcher.BaselineEstablished);
+        Assert.Empty(baseline.AddedPostIds);
+        Assert.Equal(DanbooruWatcherState.Active, baseline.Watcher.State);
+        Assert.Null(baseline.Watcher.CursorPostId);
+
+        DateTimeOffset check = T0 + interval;
+        running = DanbooruWatcher.BeginCheck(baseline.Watcher, check).Watcher;
+        for (int page = 1; page <= 5; page++)
+        {
+            string id = (121 - page).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var applied = DanbooruWatcher.ApplyPage(running, new(source, query, page, [id], false), check);
+            Assert.True(applied.Accepted);
+            Assert.Equal(id, Assert.Single(applied.AddedPostIds));
+            running = applied.Watcher;
+        }
+
+        Assert.True(running.Progress.BudgetLimited);
+        Assert.Equal("116", running.CursorPostId);
+        Assert.Equal("100", running.CheckStartHighWaterMark);
+        Assert.Equal(check + interval, DanbooruWatcherSchedule.NextCheckAtUtc(running, interval, check));
+        Assert.Null(DanbooruWatcherSchedule.SelectNext([running], check + TimeSpan.FromMinutes(1), interval));
+        Assert.Same(running, DanbooruWatcherSchedule.SelectNext([running], check + interval, interval));
+    }
+
+    [Fact]
     public void FutureLastCheckTimeIsTreatedAsDueSoItCannotStallTheWatcher()
     {
         DanbooruWatcher w = Checked("w", T0 + TimeSpan.FromDays(365));

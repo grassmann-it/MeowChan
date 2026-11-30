@@ -696,7 +696,7 @@ public partial class MainWindow : Window
             _admissionFailure = true;
             Log.Warning(exception, "The session was busy while adding URLs.");
             ShowNotification(Texts.T("notification.error"), Texts.T("admission.sessionBusy"), NotificationType.Error,
-                context: MeowChan.Booru.DanbooruAddress.RedactForLog(input), operation: "admission.busy");
+                context: DesktopLog.RedactText(MeowChan.Booru.DanbooruAddress.RedactForLog(input)), operation: "admission.busy");
             return false;
         }
         catch (Exception exception)

@@ -220,7 +220,8 @@ public sealed class BooruHostHttp : IDisposable
                         && request.Url.IdnHost == "danbooru.donmai.us" ? _danbooruUserAgent : _userAgent;
                 HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
                     account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source),
-                    source.SourceId == "safebooruorg" && request.Url.IdnHost == "safebooru.org" && request.Url.AbsolutePath == "/index.php",
+                    request.Url.AbsolutePath == "/index.php" && (BooruEndpointPolicy.IsGelbooru(source)
+                        || source.SourceId == "safebooruorg" && request.Url.IdnHost == "safebooru.org"),
                     cancellationToken, token).ConfigureAwait(false);
                 return IsCurrent() ? result : StaleSource();
             }
@@ -268,13 +269,15 @@ public sealed class BooruHostHttp : IDisposable
         return retryAt != default;
     }
 
-    // A shared origin uses the metadata budget. Moebooru also serves media on declared
-    // sibling hosts of the instance, so those requests belong to its provider budget.
+    // Same-origin media and the declared Gelbooru and Moebooru media hosts use the metadata budget.
     internal async Task<HttpResponseMessage> SendMediaAsync(SourceDescription source, Uri uri,
         Func<Task<HttpResponseMessage>> send, bool waitForCooldown, CancellationToken token)
     {
         bool moebooru = BooruEndpointPolicy.IsMoebooru(source);
-        if (!moebooru && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
+        bool gelbooru = BooruEndpointPolicy.IsGelbooru(source);
+        if (gelbooru && (uri.Scheme != Uri.UriSchemeHttps || uri.Query.Length != 0))
+            throw new HttpRequestException("Gelbooru media requires a query-free HTTPS address.");
+        if (!gelbooru && !moebooru && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
             return await send().ConfigureAwait(false);
 
         using StateUse use = TryUseState(source) ?? throw new ObjectDisposedException(nameof(BooruHostHttp));
@@ -494,6 +497,8 @@ public sealed class BooruHostHttp : IDisposable
                     probe.State = status is 401 or 403 ? BooruAccountTestState.Rejected : BooruAccountTestState.Failed;
                     return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
                 }
+                if (request.SourceId == "gelbooru" && attempt.IsAuthenticated && status is 401 or 403)
+                    return Failure("access-denied", "The provider denied access to the Gelbooru account request.", status);
                 bool htmlContentType = status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType);
                 if (htmlContentType && !allowMislabeledJson) return StopForChallenge(state, isCurrent);
                 byte[] body = await ReadBodyAsync(response.Content, window, abort).ConfigureAwait(false);

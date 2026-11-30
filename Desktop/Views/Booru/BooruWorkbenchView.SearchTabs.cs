@@ -547,7 +547,7 @@ internal sealed partial class BooruWorkbenchView
     private static void RenderTabHeader(TabItem item, TabHeader header, string title, BooruSearchView? search = null)
     {
         header.Title.Text = title;
-        string accessibleTitle = search is { ProviderId: AIBooruSource.Id or "safebooruorg" or "konachan" or "yandere" }
+        string accessibleTitle = search is { ProviderId: AIBooruSource.Id or "safebooruorg" or "gelbooru" or "konachan" or "yandere" }
             ? $"{title} · {BooruText.ProviderName(search.ProviderId)}" : title;
         string? draft = search != null ? DraftSearchText(search) : null;
         string? executed = search != null ? ExecutedSearchText(search) : null;

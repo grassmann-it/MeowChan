@@ -107,6 +107,9 @@ per-provider spacing remain separate changes.
 
 ## Credentials (open decision for Tom)
 
+The 1.2.0 Gelbooru.com bundle uses SDK 1.2.0's host-owned account descriptor
+and query credential transport. See the [current source and account contract](../../plugins/Official/README.md).
+
 The SDK has no secret setting kind and official plugins must not declare
 secret-like settings. Gelbooru-engine sites accept `user_id` and `api_key` only as
 query parameters. Options:

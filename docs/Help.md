@@ -79,9 +79,9 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 ### Set up Booru
 
-In a new profile, the **Bundled sources** section in first-run setup starts with
-the bundled imageboard and Booru sources enabled. You can turn individual sources
-off, open the content settings, or choose **Skip sources** to keep the defaults.
+In a new profile, **Bundled sources** starts with Gelbooru.com off and the other
+bundled sources on. You can change individual choices, open the content settings,
+or choose **Skip sources** to keep the defaults.
 Bundled sources may contain explicit content. You can change which sources are
 active later under **Plugins → Sources**.
 
@@ -95,7 +95,8 @@ active later under **Plugins → Sources**.
    the picker is marked **Disabled**. Select it and choose **Enable** in the
    tab. Any account credentials are managed separately in Settings.
 
-AIBooru is enabled by default during setup and has its own source switch.
+AIBooru has its own source switch. Existing profiles without bundled setup
+defaults can enable it under **Plugins → Sources**.
 With **General only (g)**, MeowChan limits AIBooru tag searches and watcher
 queries to `rating:g` and checks each returned post before displaying it
 or fetching media.
@@ -170,8 +171,8 @@ CPU inference adapter.
 
 ### Booru einrichten
 
-Im neuen Profil sind unter **Quellen** in der Ersteinrichtung alle mitgelieferten
-Chan- und Booru-Quellen vorausgewählt. Du kannst einzelne Quellen ausschalten,
+Im neuen Profil startet Gelbooru.com unter **Quellen** ausgeschaltet. Die übrigen
+mitgelieferten Quellen sind vorausgewählt. Du kannst einzelne Quellen umschalten,
 die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
@@ -634,7 +635,8 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 #### Booru accounts
 
 Open **Settings → Sources / Accounts** to save a username and API key for
-Danbooru, AIBooru, e621 or e926. Each source has its own destination and approvals.
+Danbooru, AIBooru, e621 or e926. Gelbooru.com uses an API key and a numeric user ID.
+Each source has its own destination and approvals.
 AIBooru's account test checks reachability. Search and single-post access and
 watcher access require separate approval for `aibooru.online`.
 Saving stores the account in the system keyring. Before a test, MeowChan
@@ -644,7 +646,15 @@ search and single posts** or **Allow for watchers** to grant ongoing access.
 unlock it and choose **Remove access** again to finish deletion. The provider
 link opens the page where you can manage or revoke the API key.
 
+Enable Gelbooru.com under **Sources**. A search or single-post lookup needs
+foreground approval, and a watcher needs its own approval. Until approved,
+MeowChan shows an account message and sends no DAPI request. Use **Check now**
+or **Resume** after approving an existing watcher in the error state.
+Safebooru.org is a separate, anonymous source.
+
 Profile transfers, backups and upgrade copies exclude account selections.
+New manual and upgrade backups also discard Booru tab inputs containing pasted
+Gelbooru account fields.
 Support for an optional local passphrase vault is follow-up work.
 
 #### Search and one-shot originals

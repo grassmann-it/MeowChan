@@ -12,7 +12,7 @@ namespace MeowChan.Desktop;
 internal static class ApphostAcceptanceAssertions
 {
     // Exact current delivery contract, not an enabled-plugin count: 12 chan plugins serving 16 chan sources
-    // (two engine families with several sites each), four post-search bundles and five filters.
+    // (two engine families with several sites each), four post-search bundles serving eight Booru sites, and five filters.
     internal static readonly string[] ApphostBundledPluginIds =
     {
         "meowchan.official.4chan", "meowchan.official.8kun", "meowchan.official.danbooru",
@@ -35,7 +35,7 @@ internal static class ApphostAcceptanceAssertions
     {
         ["meowchan.official.danbooru"] = ["danbooru", "aibooru"],
         ["meowchan.official.e621"] = ["e621", "e926"],
-        ["meowchan.official.gelbooru02"] = ["safebooruorg"],
+        ["meowchan.official.gelbooru02"] = ["safebooruorg", "gelbooru"],
         ["meowchan.official.moebooru"] = ["konachan", "yandere"]
     };
 

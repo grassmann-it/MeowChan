@@ -30,7 +30,7 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
                     revisions={plugin_id: str(i) for i, plugin_id in enumerate(sorted(runner.PLUGIN_IDS))}, processId=123,
                     requests=sorted(runner.REQUESTS) if phase == 'download' else [],
                     sourceCompilation=dict(source='plugins/sources/VichanFamily.cs', pluginId='meowchan.source.vichan',
-                                           sdkVersion='1.1.0', sourceSha256='a' * 64, executionRevision='b' * 64,
+                                           sdkVersion=runner.SDK_VERSION, sourceSha256='a' * 64, executionRevision='b' * 64,
                                            assemblySha256='c' * 64, uncachedBuild=True, describedInWorker=True, cachedBuild=True))
 
     def validate(self, metrics):
@@ -42,8 +42,7 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         self.assertEqual(['bound'], self.validate(self.metrics()))
         self.assertEqual(['bound'], self.validate(self.metrics('restore')))
 
-    def test_twenty_exact_plugin_ids_and_twelve_exact_requests_are_required(self):
-        self.assertEqual(20, len(runner.PLUGIN_IDS))
+    def test_exact_plugin_ids_and_twelve_exact_requests_are_required(self):
         self.assertEqual(12, len(runner.REQUESTS))
         for source in ('wizchan', 'endchan'):
             metrics = self.metrics()
@@ -55,6 +54,8 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
 
     def test_inventory_matches_delivery_probe_and_host_defaults_offline(self):
         repository = Path(__file__).resolve().parents[1]
+        sdk_contract = (repository / 'MeowChan.PluginSdk/SdkContract.cs').read_text()
+        self.assertIn(f'public const string Version = "{runner.SDK_VERSION}";', sdk_contract)
         probe = ast.parse((repository / 'tests/PluginDeliverySmoke/sdk_free_worker_probe.py').read_text())
         expected = next(ast.literal_eval(node.value) for node in ast.walk(probe)
                         if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'expected_ids' for target in node.targets))

@@ -29,6 +29,7 @@ internal static partial class BooruTabTitles
             SafeSource => "Safe",
             AIBooruSource.Id => "AIB",
             "safebooruorg" => "SB",
+            "gelbooru" => "GB",
             "konachan" => "KO",
             "yandere" => "YR",
             "e621" => "e621",

@@ -79,7 +79,12 @@ source_probes = {
         'aibooru', 'booru.search', {'sourceId': 'aibooru', 'query': 'rating:g', 'page': 1, 'limit': 1, 'beforePostId': '1004'},
         'https://aibooru.online/posts.json?tags=rating%3Ag&page=b1004&limit=1',
         '[{"id":1003,"rating":"g","preview_file_url":"//cdn.aibooru.download/preview.jpg"}]')],
+    'meowchan.official.gelbooru02': [(
+        'gelbooru', 'booru.search', {'sourceId': 'gelbooru', 'query': 'scenery', 'page': 1, 'limit': 1, 'beforePostId': '1004'},
+        'https://gelbooru.com/index.php?page=dapi&s=post&q=index&json=1&tags=scenery%20id%3A%3C1004&limit=1&pid=0',
+        '{"@attributes":{"count":2},"post":[{"id":1003,"rating":"general"}]}')],
 }
+
 
 def assert_source_result(source_id, operation, result):
     assert result['kind'] == 'snapshot', result
@@ -93,6 +98,8 @@ def assert_source_result(source_id, operation, result):
             assert posts[0]['rawRating'] == 'g', result
             assert posts[0]['media'][0]['url'] == 'https://cdn.aibooru.download/preview.jpg', result
             assert result['page']['nextBeforePostId'] == '1003', result
+        elif source_id == 'gelbooru':
+            assert result['page']['nextBeforePostId'] == '1003' and not result['page']['isEnd'], result
 
 
 def main():
@@ -145,12 +152,16 @@ def main():
                 hello = send(process, envelope('hello', 'hello-1', {'requiredOperations': required}))
                 assert set(required).issubset(hello['operations']), hello
                 source_settings = {probe[0]: {'schemaVersion': '1', 'values': []} for probe in probes}
+                if plugin_id == 'meowchan.official.gelbooru02':
+                    source_settings['safebooruorg'] = {'schemaVersion': '1', 'values': []}
                 description = send(process, envelope('describe', 'describe-1', {
                     'assemblyPath': '/application/plugins/' + relative_assembly, 'resourcePaths': {},
                     'configuration': {'revision': 'delivery-config', 'pluginSettings': {'schemaVersion': '1', 'values': []},
                                       'sourceSettings': source_settings},
                     'validateConfiguration': bool(probes)}))
                 assert description['pluginId'] == plugin_id, description
+                if probes:
+                    assert {source['sourceId'] for source in description['sources']} == set(source_settings), description
                 if plugin_id in blocked_ids:
                     # Documented technical blocks register no route; they must say so explicitly.
                     assert not description['sources'] and not description['filters'], description

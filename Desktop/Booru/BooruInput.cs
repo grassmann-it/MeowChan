@@ -63,7 +63,7 @@ internal static class BooruInput
             && uri.Scheme == Uri.UriSchemeHttps && uri.Host == host && uri.IsDefaultPort
             && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0)
         {
-            if (sourceId == "safebooruorg" && uri.AbsolutePath == BooruPostLinks.SafebooruPostPath
+            if (sourceId is "safebooruorg" or "gelbooru" && uri.AbsolutePath == BooruPostLinks.SafebooruPostPath
                 && uri.Query.StartsWith(BooruPostLinks.SafebooruPostQuery, StringComparison.Ordinal))
                 id = uri.Query[BooruPostLinks.SafebooruPostQuery.Length..];
             else if (uri.Query.Length == 0)

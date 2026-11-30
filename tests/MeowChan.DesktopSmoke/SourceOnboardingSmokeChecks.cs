@@ -22,10 +22,12 @@ internal static class SourceOnboardingSmokeChecks
         new("meowchan.source.vichan", "lainchan", "Lainchan", BundledSourceKind.Chan, true, true),
         new("meowchan.source.kohlchan", "kohlchan", "Kohlchan", BundledSourceKind.Chan, true, false),
         new("meowchan.source.endchan", "endchan", "Endchan", BundledSourceKind.Chan, true, false),
-        new("meowchan.official.danbooru", "danbooru", "Danbooru", BundledSourceKind.Booru, true, false),
+        new("meowchan.official.danbooru", "danbooru", "Danbooru", BundledSourceKind.Booru, true, true),
+        new("meowchan.official.danbooru", "aibooru", "AIBooru", BundledSourceKind.Booru, true, true),
         new("meowchan.official.e621", "e621", "e621", BundledSourceKind.Booru, true, true),
         new("meowchan.official.e621", "e926", "e926", BundledSourceKind.Booru, true, true),
         new("meowchan.official.gelbooru02", "safebooruorg", "Safebooru (safebooru.org)", BundledSourceKind.Booru, true, true),
+        new("meowchan.official.gelbooru02", "gelbooru", "Gelbooru (gelbooru.com)", BundledSourceKind.Booru, false, true),
         new("meowchan.official.moebooru", "konachan", "Konachan (konachan.com)", BundledSourceKind.Booru, true, true),
         new("meowchan.official.moebooru", "yandere", "yande.re", BundledSourceKind.Booru, true, true)
     ];

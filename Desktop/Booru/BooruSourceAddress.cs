@@ -8,7 +8,7 @@ namespace MeowChan.Desktop.Booru;
 
 /// <summary>
 /// A parsed user-pasted URL targeting any known installed Booru workbench source (Danbooru, Safebooru, e621, e926,
-/// Safebooru.org, Konachan, yande.re, and future bundled Booru sources via their declared metadata host).
+/// Safebooru.org, Gelbooru, Konachan, yande.re, and future sources via their declared metadata host).
 /// Pure text/URI reading: never contacts the network or starts a worker.
 /// </summary>
 internal sealed record BooruSourceAddress(
@@ -78,7 +78,7 @@ internal sealed record BooruSourceAddress(
             {
                 string canonical = source.SourceId switch
                 {
-                    "safebooruorg" => $"https://{uri.Host}/index.php?page=post&s=list",
+                    "safebooruorg" or "gelbooru" => $"https://{uri.Host}/index.php?page=post&s=list",
                     "konachan" or "yandere" => $"https://{uri.Host}/post",
                     _ => $"https://{uri.Host}/posts"
                 };
@@ -106,7 +106,7 @@ internal sealed record BooruSourceAddress(
     private static bool TryParsePostId(Uri uri, string path, string sourceId, out string postId)
     {
         postId = string.Empty;
-        if (sourceId == "safebooruorg")
+        if (sourceId is "safebooruorg" or "gelbooru")
         {
             if (path == BooruPostLinks.SafebooruPostPath
                 && TryReadQueryParam(uri.Query, "page", out string page) && page == "post"
@@ -151,7 +151,7 @@ internal sealed record BooruSourceAddress(
             }
             return true;
         }
-        if (sourceId == "safebooruorg")
+        if (sourceId is "safebooruorg" or "gelbooru")
         {
             if (path == BooruPostLinks.SafebooruPostPath
                 && TryReadQueryParam(uri.Query, "page", out string page) && page is "" or "post"

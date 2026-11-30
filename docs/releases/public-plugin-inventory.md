@@ -3,8 +3,8 @@
 The MeowChan 1.2.0 build uses an explicit allowlist for the public desktop package.
 The package contains exactly the 21 bundle identities below, their generated
 manifests and assemblies, and the 15 editable example and filter source files.
-The official post-search bundles provide Danbooru and AIBooru from the Danbooru bundle, e621 and e926,
-Safebooru.org (Gelbooru 0.2), and Konachan and yande.re (Moebooru).
+The official post-search bundles provide Danbooru and AIBooru (Danbooru), e621 and e926,
+Safebooru.org and Gelbooru.com (Gelbooru 0.2), and Konachan and yande.re (Moebooru).
 
 ## Bundled plugin identities
 

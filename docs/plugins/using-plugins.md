@@ -15,7 +15,8 @@ are required for the corresponding plugin operations. See
    `plugins/sources/`; official source code is available in the repository, not
    in the application package. See the [packaging split](README.md#packaged-inventory)
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
-   **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**, **Konachan** and **yande.re** provide Booru post search. Filters include
+   **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**,
+   **Gelbooru.com**, **Konachan** and **yande.re** provide Booru post search. Filters include
    **Image dimensions (example)** and the four [local media filters](local-media-filters.md).
    Selecting an entry shows
    its purpose, current status and available actions. Use the category selector

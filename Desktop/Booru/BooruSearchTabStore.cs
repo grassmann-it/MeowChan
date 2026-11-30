@@ -85,14 +85,14 @@ internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget
 /// <summary>Stores profile-local tab snapshots, without transfer state or exception data.</summary>
 internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = null)
 {
-    internal const string FileName = "booru-search-tabs.json";
-    internal const string TitlesFileName = "booru-tab-titles.json";
+    internal const string FileName = BooruTabDraftPrivacy.FileName;
+    internal const string TitlesFileName = BooruTabDraftPrivacy.TitlesFileName;
     private const int Version = 2;
     private const int LegacyTitlesVersion = 1;
     private const int TitlesVersion = 2;
-    private const int MaximumTitlesBytes = 64 * 1024;
+    private const int MaximumTitlesBytes = BooruTabDraftPrivacy.MaximumTitlesBytes;
     private const int LegacyVersion = 1;
-    private const int MaximumFileBytes = 16 * 1024 * 1024;
+    private const int MaximumFileBytes = BooruTabDraftPrivacy.MaximumFileBytes;
     private const int MaximumRowsJsonBytes = 448 * 1024;
 
     private static readonly JsonSerializerOptions Json = new()
@@ -258,6 +258,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     {
         if (coalesce && HasQueuedSave) return false;
         Validate(state);
+        state = DiscardAccountDrafts(state);
         BooruSearchTabState trimmed = state with
         {
             Tabs = Array.ConvertAll(state.Tabs, tab => tab is null ? null : tab with { Rows = FitRows(tab.Rows) })
@@ -324,17 +325,29 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         }
 
         _preserveExisting = false;
-        if (migrate && migrateLegacy)
+        BooruSearchTabState safe = DiscardAccountDrafts(state);
+        if (!ReferenceEquals(safe, state) || migrate && migrateLegacy)
         {
             // Convert the complete file before applying the current view limits. An untouched
             // workspace must keep any valid tabs and rows beyond those limits on disk.
-            try { Replace(state); }
+            try { Replace(safe); }
             catch (Exception error) when (IsStoreError(error))
             {
-                _logger.Warning("Could not migrate local Booru search tabs");
+                _logger.Warning("Could not update local Booru search tabs on restore");
             }
         }
-        return state;
+        return safe;
+    }
+
+    private static BooruSearchTabState DiscardAccountDrafts(BooruSearchTabState state)
+    {
+        static bool HasAccountDraft(BooruSearchTabTarget? target) => BooruTabDraftPrivacy.HasAccountFields(target?.Input);
+        static BooruSearchTabTarget? Clean(BooruSearchTabTarget? target) =>
+            target is not null && HasAccountDraft(target) ? target with { Input = null } : target;
+
+        return HasAccountDraft(state.StartDraft) || state.Tabs.Any(HasAccountDraft)
+            ? state with { Tabs = Array.ConvertAll(state.Tabs, Clean), StartDraft = Clean(state.StartDraft) }
+            : state;
     }
 
     private BooruSearchTabState ReadTitles(BooruSearchTabState state, string stateText)

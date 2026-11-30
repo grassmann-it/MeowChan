@@ -129,6 +129,7 @@ internal static class BooruText
         DanbooruPostReference.ProviderId => Texts.T("booru.ui.title"),
         AIBooruSource.Id => AIBooruSource.Name,
         "safebooruorg" => "Safebooru (safebooru.org)",
+        "gelbooru" => "Gelbooru (gelbooru.com)",
         "konachan" => "Konachan (konachan.com)",
         "yandere" => "yande.re",
         _ => sourceId
