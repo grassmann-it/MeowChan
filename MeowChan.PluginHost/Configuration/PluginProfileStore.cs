@@ -317,13 +317,13 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             {
                                 if (binding is not null)
                                 {
-                                    // Explicit consent always belongs to the old exact executable, never this build.
-                                    // A narrowing-only declaration accepted here (#130) becomes the reviewed one,
-                                    // otherwise the next start would report the confirmed target as changed.
+                                    // Explicit permission consent is scoped to the old executable.
+                                    // Keep an existing declaration review in sync with the verified target
+                                    // so the binding still matches at the next start.
                                     automaticBinding = binding with { TargetExecutionRevision = candidate.Artifact!.ExecutionRevision,
                                         ReauthorizedPermissionFingerprint = null,
-                                        ReviewedDescriptionFingerprint = sdkUpgrade || binding.ReviewedDescriptionFingerprint is null
-                                            ? binding.ReviewedDescriptionFingerprint
+                                        ReviewedDescriptionFingerprint = binding.ReviewedDescriptionFingerprint is null
+                                            ? null
                                             : BundledCandidateMigration.DescriptionHash(candidate.Description!) };
                                     bindingMatches = true;
                                 }

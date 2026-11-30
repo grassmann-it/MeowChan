@@ -199,8 +199,10 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
         Assert.Contains("assembly hash", Assert.Single((await installer.ImportBundleAsync(manifestPath)).Diagnostics).Message);
     }
 
-    [Fact]
-    public async Task DeliveredFourChanFromTheBaseAutomaticallyActivatesTheCurrentSdkAtTheSamePath()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeliveredFourChanFromTheBaseStaysActiveAcrossRestartsAfterSdkUpgrade(bool withReviewedBinding)
     {
         await using PluginProbeEvidenceRoot workspace = PluginProbeEvidenceRoot.Create(null, Path.GetTempPath());
         string slot = Path.Combine(workspace.RootPath, "plugins");
@@ -215,14 +217,39 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
         Assert.Equal("1.1.0", priorDescription.SdkVersion);
         Assert.Null(Assert.Single(priorDescription.Sources).Account);
         var old = await ObserveDeliveryAsync(slot, prior, priorDescription);
+        var original = old;
+        if (withReviewedBinding)
+        {
+            // The published 1.1.0 bundle predates the archive routes declared by the pre-account build.
+            string originalSlot = Path.Combine(workspace.RootPath, "original", "plugins");
+            PluginArtifact originalArtifact = Stage("1.1.0", FourChan, originalSlot, workspace.RootPath);
+            PluginDescription originalDescription = await manager.DescribeAsync(launch, originalArtifact);
+            original = await ObserveDeliveryAsync(originalSlot, originalArtifact, originalDescription);
+        }
+
         string profile = Path.Combine(workspace.RootPath, "profile");
         PluginProfileStore store = new(profile);
-        PluginProfileSnapshot state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Provenance], ["4chan"], 0);
-        Assert.Equal(prior.ExecutionRevision, Assert.Single(state.Plugins).Active?.ExecutionRevision);
-        state = await store.SelectCandidateAsync(priorDescription.PluginId, old.Candidate.CandidateId, state.Revision);
+        PluginProfileSnapshot state = await store.ApplyBundledStartupAsync([original.Candidate], [original.Provenance], ["4chan"], 0);
+        PluginReleaseSnapshot originalActive = Assert.IsType<PluginReleaseSnapshot>(Assert.Single(state.Plugins).Active);
+        state = await store.SelectCandidateAsync(priorDescription.PluginId, original.Candidate.CandidateId, state.Revision);
         state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Provenance], ["4chan"], state.Revision);
-        Assert.Equal(prior.ExecutionRevision, Assert.Single(state.Plugins).Active?.ExecutionRevision);
-        byte[] rights = SdkJson.Serialize(state.SelectedSourceOwners);
+        if (withReviewedBinding)
+        {
+            Assert.Null(Assert.Single(state.Plugins).Active);
+            var preview = await store.PreviewBundledRepairsAsync();
+            var review = Assert.Single(preview.Rows);
+            Assert.True(review.CanReviewChanges);
+            state = await store.ConfirmBundledChangeAsync(review, originalActive.Configuration,
+                acknowledgeChanges: true, authorizePermissions: true, preview.ProfileRevision);
+            state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Provenance], ["4chan"], state.Revision);
+        }
+
+        PluginActivationSnapshot priorActivation = Assert.Single(state.Plugins);
+        Assert.Null(priorActivation.Problem);
+        Assert.Equal(prior.ExecutionRevision, priorActivation.Active?.ExecutionRevision);
+        Assert.Equal(priorDescription.PluginId, state.SelectedSourceOwners["4chan"]);
+        byte[] owners = SdkJson.Serialize(state.SelectedSourceOwners);
+        byte[] grants = SdkJson.Serialize(state.Grants);
 
         byte[] assembly = await File.ReadAllBytesAsync(BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "FourChan"), FourChan));
         await File.WriteAllBytesAsync(Path.Combine(slot, priorBundle.AssemblyRelativePath), assembly);
@@ -239,16 +266,21 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
         var current = await ObserveDeliveryAsync(slot, next, nextDescription);
         Assert.Equal(old.Candidate.CandidatePath, current.Candidate.CandidatePath);
 
-        PluginProfileStore reopened = new(profile);
-        state = await reopened.ApplyBundledStartupAsync([current.Candidate], [current.Provenance], ["4chan"], state.Revision);
-        PluginActivationSnapshot activation = Assert.Single(state.Plugins);
-        PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(activation.Active);
-        Assert.Equal(next.ExecutionRevision, active.ExecutionRevision);
-        Assert.Equal(old.Candidate.CandidateId, activation.SelectedCandidateId);
-        Assert.Null(activation.Problem);
-        Assert.Equal(new PluginSdkTransitionSnapshot("1.1.0", "1.2.0", next.ExecutionRevision), activation.AutomaticSdkTransition);
-        Assert.Equal(rights, SdkJson.Serialize(state.SelectedSourceOwners));
-        await RunCurrentAsync(manager, launch, active, FourChan);
+        for (int start = 0; start < 2; start++)
+        {
+            PluginProfileStore reopened = new(profile);
+            state = await reopened.ApplyBundledStartupAsync([current.Candidate], [current.Provenance], ["4chan"], state.Revision);
+            PluginActivationSnapshot activation = Assert.Single(state.Plugins);
+            Assert.Null(activation.Problem);
+            Assert.Equal(next.ExecutionRevision, activation.Active?.ExecutionRevision);
+            Assert.Equal(original.Candidate.CandidateId, activation.SelectedCandidateId);
+            Assert.Null(activation.Pending);
+            Assert.Equal(new PluginSdkTransitionSnapshot("1.1.0", "1.2.0", next.ExecutionRevision), activation.AutomaticSdkTransition);
+            Assert.Equal(owners, SdkJson.Serialize(state.SelectedSourceOwners));
+            Assert.Equal(grants, SdkJson.Serialize(state.Grants));
+        }
+
+        await RunCurrentAsync(manager, launch, Assert.IsType<PluginReleaseSnapshot>(Assert.Single(state.Plugins).Active), FourChan);
     }
 
     [Fact]
