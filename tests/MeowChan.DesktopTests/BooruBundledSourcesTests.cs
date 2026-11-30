@@ -28,6 +28,7 @@ public sealed class BooruBundledSourcesTests
 
     [Theory]
     [InlineData("safebooruorg")]
+    [InlineData("gelbooru")]
     [InlineData("konachan")]
     [InlineData("yandere")]
     public void CopiedPostLinkCanBePastedIntoItsSource(string sourceId)

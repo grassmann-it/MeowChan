@@ -43,6 +43,9 @@ internal static class BooruEndpointPolicy
     internal static bool IsMoebooru(SourceDescription source) => (source.SourceId, source.BaseUri.IdnHost) is
         ("konachan", "konachan.com") or ("yandere", "yande.re");
 
+    internal static bool IsGelbooru(SourceDescription source) =>
+        (source.SourceId, source.BaseUri.IdnHost) is ("gelbooru", "gelbooru.com");
+
     /// <summary>The profile the host enforces for this source, or null when it has none (fail closed).</summary>
     internal static BooruSourceProfile? Resolve(SourceDescription source)
     {

@@ -621,13 +621,20 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 #### Booru accounts
 
 Open **Settings → Sources / Accounts** to save a username and API key for
-Danbooru, e621 or e926. Each source has its own destination and approvals.
+Danbooru, e621 or e926. Gelbooru.com uses an API key and a numeric user ID.
+Each source has its own destination and approvals.
 Saving stores the account in the system keyring. Before a test, MeowChan
 shows which fields it will send and the exact destination. Use **Allow for
 search and single posts** or **Allow for watchers** to grant ongoing access.
 **Remove access** revokes local use immediately. If the keyring is locked,
 unlock it and choose **Remove access** again to finish deletion. The provider
 link opens the page where you can manage or revoke the API key.
+
+Enable Gelbooru.com under **Sources**. A search or single-post lookup needs
+foreground approval, and a watcher needs its own approval. Until approved,
+MeowChan shows an account message and sends no DAPI request. Use **Check now**
+or **Resume** after approving an existing watcher in the error state.
+Safebooru.org is a separate, anonymous source.
 
 Profile transfers, backups and upgrade copies exclude account selections.
 Support for an optional local passphrase vault is follow-up work.

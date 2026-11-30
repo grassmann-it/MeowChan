@@ -114,6 +114,8 @@ internal sealed partial class PluginSession
         && BooruEndpointPolicy.Resolve(source) is { } policy && BooruEndpointPolicy.MetadataOrigin(source) is { } origin
         && (!BooruEndpointPolicy.IsDanbooru(source.SourceId)
             || pluginId == DanbooruPluginId && origin.AbsoluteUri == "https://danbooru.donmai.us/")
+        && (source.SourceId != "gelbooru"
+            || pluginId == "meowchan.official.gelbooru02" && origin.AbsoluteUri == "https://gelbooru.com/")
             ? BooruAccountScope.Create(pluginId, executionRevision, source.SourceId, BooruPostKey.DefaultInstance, origin, policy)
             : null;
 

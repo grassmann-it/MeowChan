@@ -186,7 +186,9 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
 
     private Task GrantAsync(BooruAccountGrant grant) => RunAsync(async entry =>
     {
-        if (!await ConfirmAsync(entry, grant == BooruAccountGrant.Watcher ? "confirmWatcher" : "confirmGrant", "allow")) return;
+        string prompt = grant != BooruAccountGrant.Watcher ? "confirmGrant"
+            : entry.Source.SourceId == "gelbooru" ? "confirmGelbooruWatcher" : "confirmWatcher";
+        if (!await ConfirmAsync(entry, prompt, "allow")) return;
         ShowChange(await entry.GrantAsync(grant, _lifetime.Token));
     });
 
@@ -304,7 +306,10 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
     {
         _origin.Text = _selected is { } entry
             ? T(entry.Descriptor.Access == BooruAccountAccess.Required ? "required" : "optional", entry.Scope.Origin) : null;
-        _status.Text = _selected is null ? T("empty") : _current is { } status ? StatusText(status) : T("checking");
+        _status.Text = _selected is null ? T("empty")
+            : _current is { State: BooruAccountState.Anonymous, DeletionPending: false }
+                && _selected.Descriptor.Access == BooruAccountAccess.Required ? T("requiredMissing")
+            : _current is { } status ? StatusText(status) : T("checking");
         _result.Text = _selected is { } current && _tests.TryGetValue(current.Scope.Slot, out var test)
             ? T("testAt", test.When.LocalDateTime, TestText(test.Result)) : null;
     }

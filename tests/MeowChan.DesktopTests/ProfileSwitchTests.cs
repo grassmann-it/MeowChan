@@ -220,15 +220,15 @@ public sealed class ProfileSwitchTests
 
         Assert.True(host.Config.FirstRunSetupPending);
         var sources = host.GetBundledSources();
-        foreach (string sourceId in new[] { "kohlchan", "zzzchan", "safebooruorg", "konachan", "yandere" })
+        foreach (string sourceId in new[] { "kohlchan", "zzzchan", "safebooruorg", "gelbooru", "konachan", "yandere" })
             Assert.Contains(sources, source => source.SourceId == sourceId);
-        Assert.All(sources, source => Assert.True(source.IsEnabledNow, source.SourceId));
+        Assert.All(sources, source => Assert.Equal(source.SourceId != "gelbooru", source.IsEnabledNow));
 
         Directory.CreateDirectory(downloads);
         Assert.True((await host.CompleteFirstRunSetupAsync(new(downloads, host.Config.BandwidthLimiter,
             host.Config.MaxParallelDownloads, SourceChoices: null))).Persisted);
         Assert.False(Config.LoadConfig(started).FirstRunSetupPending);
-        Assert.All(host.GetBundledSources(), source => Assert.True(source.IsEnabledNow, source.SourceId));
+        Assert.All(host.GetBundledSources(), source => Assert.Equal(source.SourceId != "gelbooru", source.IsEnabledNow));
     }
 
     [Fact]

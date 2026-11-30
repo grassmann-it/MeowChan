@@ -80,12 +80,10 @@ internal sealed class ChanSiteSwitches
         || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
 
     /// <summary>
-    /// All bundled Booru sources default to enabled unless the user explicitly turns a site off (or the switch file is
-    /// unreadable, which fails closed in <see cref="IsEnabled(string, bool)"/>). Future bundled Booru sources (such as
-    /// AIBooru in Phase 3) inherit this default automatically.
+    /// Existing bundled defaults apply to fresh profiles. Gelbooru.com is an explicit opt-in.
     /// </summary>
     internal static bool DefaultBooruEnabled(string sourceId, bool bundledDefaults = true) =>
-        bundledDefaults || !HasBooruSwitch(sourceId) || sourceId is "e926" or "safebooru";
+        sourceId != "gelbooru" && (bundledDefaults || !HasBooruSwitch(sourceId) || sourceId is "e926" or "safebooru");
 
     private bool IsEnabled(string sourceId, bool defaultEnabled)
     {

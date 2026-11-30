@@ -150,15 +150,13 @@ public sealed class BooruSourceActivationTests
         }.SaveConfig(profile.Path);
         Directory.CreateDirectory(plugins);
         Directory.CreateDirectory(media);
-        List<string> fixtureSources = new();
+        // Keep this anonymous switch fixture independent of the bundled required-account profile.
+        List<string> fixtureSources = ["DescribeSource(\"gelbooru.com\", \"gelbooru.com\"), DescribeSource(\"safebooru\", \"safebooru.org\")"];
         string delivered = Path.Combine(AppContext.BaseDirectory, "plugins");
         if (!File.Exists(Path.Combine(delivered, "MeowChan.Plugin.E621.plugin.json")))
             fixtureSources.Add("DescribeSource(\"e621\", \"e621.net\"), DescribeSource(\"e926\", \"e926.net\")");
-        if (!File.Exists(Path.Combine(delivered, "MeowChan.Plugin.Gelbooru.plugin.json")))
-            fixtureSources.Add("DescribeSource(\"gelbooru\", \"gelbooru.com\"), DescribeSource(\"safebooru\", \"safebooru.org\")");
-        if (fixtureSources.Count > 0)
-            await File.WriteAllTextAsync(Path.Combine(plugins, "TestBooru.cs"),
-                FixturePlugin.Replace("SOURCE_DECLARATIONS", string.Join(", ", fixtureSources), StringComparison.Ordinal));
+        await File.WriteAllTextAsync(Path.Combine(plugins, "TestBooru.cs"),
+            FixturePlugin.Replace("SOURCE_DECLARATIONS", string.Join(", ", fixtureSources), StringComparison.Ordinal));
 
         DesktopSessionHost Create() => new(profile.Path, providers: null,
             updateSessionFactory: (path, config) => new UpdateSession(path, config, network.Client(), disableEnvironment: () => "1"),
@@ -173,11 +171,11 @@ public sealed class BooruSourceActivationTests
             BooruReviewTestPlatform.Resize(window, 1920);
             await WaitForSourceAsync(host, "safebooru");
             Assert.Contains(host.ActiveBooruServices, services => services.Search.ProviderId == "e926");
-            Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId is "e621" or "gelbooru");
+            Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId is "e621" or "gelbooru.com");
             Assert.Empty(network.Hosts);
 
             await SearchFromSiblingWorkerAsync(host, "e926", "e621");
-            await SearchFromSiblingWorkerAsync(host, "safebooru", "gelbooru");
+            await SearchFromSiblingWorkerAsync(host, "safebooru", "gelbooru.com");
             Assert.Empty(network.Hosts);
 
             BooruWorkspaceContent content = Assert.IsType<BooruWorkspaceContent>(host.BooruContent);
@@ -194,9 +192,9 @@ public sealed class BooruSourceActivationTests
             Assert.Equal(BooruCallStatus.Ok, (await e621.Search.SearchAsync("cat", 1, 10, CancellationToken.None)).Status);
             Assert.Equal("e621.net", Assert.Single(network.Hosts));
 
-            await ToggleAsync(sources, "gelbooru", enable: true);
-            await WaitForSourceAsync(host, "gelbooru");
-            BooruWorkbenchServices gelbooru = Source(host, "gelbooru");
+            await ToggleAsync(sources, "gelbooru.com", enable: true);
+            await WaitForSourceAsync(host, "gelbooru.com");
+            BooruWorkbenchServices gelbooru = Source(host, "gelbooru.com");
             Assert.Equal(BooruCallStatus.Ok, (await gelbooru.Search.SearchAsync("cat", 1, 10, CancellationToken.None)).Status);
             Assert.Equal(new[] { "e621.net", "gelbooru.com" }, network.Hosts);
 
@@ -206,20 +204,20 @@ public sealed class BooruSourceActivationTests
             Assert.NotNull(worker);
             BooruSearchService search = new(sibling.Services);
             Task entered = network.HoldNextGelbooru();
-            Task<BooruSearchResult> pending = search.SearchAsync(worker, "gelbooru", "dog", 1);
+            Task<BooruSearchResult> pending = search.SearchAsync(worker, "gelbooru.com", "dog", 1);
             try
             {
                 await entered.WaitAsync(TimeSpan.FromSeconds(10));
-                await ToggleAsync(sources, "gelbooru", enable: false);
+                await ToggleAsync(sources, "gelbooru.com", enable: false);
             }
             finally { network.ReleaseGelbooru(); }
             Assert.IsType<BooruSearchFailure>(await pending);
 
-            Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId == "gelbooru");
+            Assert.DoesNotContain(host.ActiveBooruServices, services => services.Search.ProviderId == "gelbooru.com");
             await AssertStalePortsUnavailableAsync(gelbooru);
             Assert.Equal(new[] { "e621.net", "gelbooru.com", "gelbooru.com" }, network.Hosts);
 
-            host.CreateBooruSearchTabStore().Write(new(0, [new("e621", null, null, "cat"), new("gelbooru", null, null, "cat")]));
+            host.CreateBooruSearchTabStore().Write(new(0, [new("e621", null, null, "cat"), new("gelbooru.com", null, null, "cat")]));
         }
 
         await using DesktopSessionHost restarted = Create();
@@ -232,7 +230,7 @@ public sealed class BooruSourceActivationTests
         Assert.Equal("e621", page.Model.Search.View.ProviderId);
         Assert.NotEqual(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
         Assert.True(tabs.Select(tabs.Ids[1]));
-        Assert.Equal("gelbooru", page.Model.Search.View.ProviderId);
+        Assert.Equal("gelbooru.com", page.Model.Search.View.ProviderId);
         Assert.Equal(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
         await page.Model.Search.SubmitAsync();
         Assert.Equal(new[] { "e621.net", "gelbooru.com", "gelbooru.com" }, network.Hosts);

@@ -28,6 +28,7 @@ internal static partial class BooruTabTitles
             DanbooruPostReference.ProviderId => "Danb",
             SafeSource => "Safe",
             "safebooruorg" => "SB",
+            "gelbooru" => "GB",
             "konachan" => "KO",
             "yandere" => "YR",
             "e621" => "e621",

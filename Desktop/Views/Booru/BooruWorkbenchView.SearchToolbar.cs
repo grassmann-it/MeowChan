@@ -205,12 +205,13 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetHelpText(_openSearch, openTip);
 
         bool danbooru = view.ProviderId == DanbooruPostReference.ProviderId;
-        var familyRating = danbooru ? null : BooruRatingDraft.FamilySelection(view.Input);
+        bool sensitive = view.ProviderId == "gelbooru";
+        var familyRating = danbooru ? null : BooruRatingDraft.FamilySelection(view.Input, sensitive);
         string selected = danbooru ? BooruRatingDraft.Selected(view.Input) : string.Empty;
         _ratingButtons.IsVisible = _ratings.Any(rating => SupportsRating(view, rating.Code));
         foreach (RatingSwitch rating in _ratings)
             rating.Render(danbooru ? selected.Contains(rating.Code) : familyRating == rating.Code,
-                SupportsRating(view, rating.Code), CanRate(view), family: !danbooru);
+                SupportsRating(view, rating.Code), CanRate(view), safeRating: !danbooru && !sensitive);
     }
 
     private bool SupportsRating(BooruSearchView view, char code) =>
@@ -218,7 +219,14 @@ internal sealed partial class BooruWorkbenchView
 
     private string? FamilyRatingTerm(BooruSearchView view, char code)
     {
-        string word = code switch { 's' => "safe", 'q' => "questionable", 'e' => "explicit", _ => "general" };
+        string word = code switch
+        {
+            's' when view.ProviderId == "gelbooru" => "sensitive",
+            's' => "safe",
+            'q' => "questionable",
+            'e' => "explicit",
+            _ => "general"
+        };
         var values = _model.Search.ProfileFor(view)?.Query.RatingValues;
         return values?.FirstOrDefault(value => value == code.ToString() || value == word);
     }
@@ -230,7 +238,8 @@ internal sealed partial class BooruWorkbenchView
         BooruSearchView view = _model.Search.View;
         if (_closed || !CanRate(view) || !SupportsRating(view, rating)) return;
         _input.Text = view.ProviderId == DanbooruPostReference.ProviderId
-            ? BooruRatingDraft.Toggle(view.Input, rating) : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating));
+            ? BooruRatingDraft.Toggle(view.Input, rating)
+            : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating), sensitive: view.ProviderId == "gelbooru");
     }
 
     private static string AddSearchShortcut(string label, string command) =>
@@ -286,9 +295,9 @@ internal sealed partial class BooruWorkbenchView
         internal ToggleButton Button { get; }
         internal MenuItem Item { get; }
 
-        internal void Render(bool selected, bool visible, bool enabled, bool family)
+        internal void Render(bool selected, bool visible, bool enabled, bool safeRating)
         {
-            string label = Texts.T(family && Code == 's' ? "booru.tabs.rating.safe" : _labelKey);
+            string label = Texts.T(safeRating && Code == 's' ? "booru.tabs.rating.safe" : _labelKey);
             Button.IsVisible = visible;
             Button.IsChecked = Item.IsChecked = selected;
             Button.IsEnabled = enabled;

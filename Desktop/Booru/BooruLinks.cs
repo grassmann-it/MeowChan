@@ -24,7 +24,7 @@ internal static class BooruPostLinks
         url = Host(post.SourceId, post.InstanceId) is { } host
             && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}" + (post.SourceId switch
             {
-                "safebooruorg" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
+                "safebooruorg" or "gelbooru" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
                 "konachan" or "yandere" => MoebooruPostPath + post.PostId,
                 _ => "/posts/" + post.PostId
             }) : string.Empty;
@@ -38,6 +38,7 @@ internal static class BooruPostLinks
             "e621" => "e621.net",
             "e926" => "e926.net",
             "safebooruorg" => "safebooru.org",
+            "gelbooru" => "gelbooru.com",
             "konachan" => "konachan.com",
             "yandere" => "yande.re",
             _ => null
@@ -61,6 +62,7 @@ internal static class BooruSearchLinks
         return search.ProviderId switch
         {
             "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
+            "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}&pid={(search.Page - 1).ToString(CultureInfo.InvariantCulture)}",
             "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
             _ => $"https://{host}/posts?tags={tags}&page={page}"
         };

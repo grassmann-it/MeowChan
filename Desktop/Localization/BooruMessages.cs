@@ -89,7 +89,7 @@ internal static class BooruMessages
     {
         string key = "booru.watcher.problem." + code;
         if (!string.IsNullOrEmpty(code) && BuiltInCatalog.English.ContainsKey(key) && code != "unknown") return Texts.T(key);
-        if (code is "provider-throttled" or "provider-unavailable" or "booru-cooldown") return Failure(code);
+        if (code is "provider-throttled" or "provider-unavailable" or "booru-cooldown" or "account_required") return Failure(code);
         return Texts.T("booru.watcher.problem.unknown", string.IsNullOrWhiteSpace(code) ? "?" : code);
     }
 

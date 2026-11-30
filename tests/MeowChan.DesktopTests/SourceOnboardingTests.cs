@@ -33,7 +33,6 @@ public sealed class SourceOnboardingTests : IDisposable
     [InlineData("danbooru")]
     [InlineData("e621")]
     [InlineData("e926")]
-    [InlineData("gelbooru")]
     [InlineData("gelbooru.com")]
     [InlineData("safebooru")]
     [InlineData("safebooruorg")]
@@ -59,6 +58,19 @@ public sealed class SourceOnboardingTests : IDisposable
     }
 
     [Fact]
+    public void GelbooruNeedsOptInEvenWithBundledDefaults()
+    {
+        using TempDirectory profile = new();
+        ChanSiteSwitches switches = new(profile.Path);
+        Assert.False(switches.IsBooruEnabled("gelbooru"));
+        Assert.True(switches.EnableBundledDefaultsForNewProfile());
+        Assert.False(switches.IsBooruEnabled("gelbooru"));
+        Assert.True(switches.IsBooruEnabled("safebooruorg"));
+        Assert.True(switches.SetBooruEnabled("gelbooru", true));
+        Assert.True(new ChanSiteSwitches(profile.Path).IsBooruEnabled("gelbooru"));
+    }
+
+    [Fact]
     public void FreshProfileActivatesAllBundledChanAndBooruSourcesBeforeSetupAndPersistsOptOut() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -72,7 +84,8 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.Contains(sources, source => source.SourceId == "kohlchan");
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
-            Assert.All(sources, source => Assert.True(source.IsEnabledNow, source.SourceId));
+            Assert.False(Assert.Single(sources, source => source.SourceId == "gelbooru").IsEnabledNow);
+            Assert.All(sources.Where(source => source.SourceId != "gelbooru"), source => Assert.True(source.IsEnabledNow, source.SourceId));
             string downloadPath = Path.Combine(profile.Path, "media");
             Directory.CreateDirectory(downloadPath);
             Assert.True((await host.CompleteFirstRunSetupAsync(new(downloadPath, host.Config.BandwidthLimiter,
@@ -147,6 +160,7 @@ public sealed class SourceOnboardingTests : IDisposable
             (MakeBooruSource("e621", "e621", "e621.net"), "meowchan.official.e621"),
             (MakeBooruSource("e926", "e926", "e926.net"), "meowchan.official.e621"),
             (MakeBooruSource("safebooruorg", "Safebooru (safebooru.org)", "safebooru.org"), "meowchan.official.gelbooru02"),
+            (MakeBooruSource("gelbooru", "Gelbooru (gelbooru.com)", "gelbooru.com"), "meowchan.official.gelbooru02"),
             (MakeBooruSource("konachan", "Konachan (konachan.com)", "konachan.com"), "meowchan.official.moebooru"),
             (MakeBooruSource("yandere", "yande.re", "yande.re"), "meowchan.official.moebooru"),
             (MakeBooruSource("aibooru", "AIBooru", "aibooru.online"), "meowchan.official.aibooru")
@@ -160,6 +174,12 @@ public sealed class SourceOnboardingTests : IDisposable
 
         Assert.True(BooruSourceAddress.TryParse("https://safebooru.org/index.php?page=post&s=view&id=99", known, out var sb));
         Assert.Equal(("safebooruorg", DanbooruAddressKind.Post, "99"), (sb!.SourceId, sb.Kind, sb.PostId));
+
+        Assert.True(BooruSourceAddress.TryParse("https://gelbooru.com/index.php?page=post&s=view&id=99", known, out var gb));
+        Assert.Equal(("gelbooru", DanbooruAddressKind.Post, "99"), (gb!.SourceId, gb.Kind, gb.PostId));
+        Assert.True(BooruSourceAddress.TryParse("https://gelbooru.com/index.php?page=post&s=list&tags=scenery", known, out var gelSearch));
+        Assert.Equal(("gelbooru", DanbooruAddressKind.Search, "scenery"), (gelSearch!.SourceId, gelSearch.Kind, gelSearch.Tags));
+        Assert.False(BooruSourceAddress.TryParse("https://img3.gelbooru.com/index.php?page=post&s=view&id=99", known, out _));
 
         Assert.True(BooruSourceAddress.TryParse("https://konachan.com/post/show/77", known, out var ko));
         Assert.Equal(("konachan", DanbooruAddressKind.Post, "77"), (ko!.SourceId, ko.Kind, ko.PostId));

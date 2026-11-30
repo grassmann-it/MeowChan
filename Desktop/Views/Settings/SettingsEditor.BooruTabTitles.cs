@@ -22,6 +22,7 @@ public partial class SettingsEditor
         new("e621", BooruPostKey.DefaultInstance, "e621"),
         new("e926", BooruPostKey.DefaultInstance, "e926"),
         new("safebooruorg", BooruPostKey.DefaultInstance, "Safebooru (safebooru.org)"),
+        new("gelbooru", BooruPostKey.DefaultInstance, "Gelbooru (gelbooru.com)"),
         new("konachan", BooruPostKey.DefaultInstance, "Konachan (konachan.com)"),
         new("yandere", BooruPostKey.DefaultInstance, "yande.re")
     ];

@@ -264,10 +264,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             using BooruProducerUse? use = _lifecycle?.TryEnter();
             if (_lifecycle != null && use is null) return new(false, ProfileSuspendedCode, null);
             string id = "w-" + Guid.NewGuid().ToString("N");
-            if (!DanbooruWatcher.TryCreate(id, query, _time.GetUtcNow(), out DanbooruWatcher? watcher, out _)
+            if (!DanbooruWatcher.TryCreate(id, query, _time.GetUtcNow(), out DanbooruWatcher? watcher, out _, sourceId: _sourceId)
                 || watcher is null)
                 return new(false, "invalid_query", null);
-            watcher = watcher with { SourceId = _sourceId };
             DanbooruWatcher? existing = _watchers.Values.FirstOrDefault(item => item.CanonicalQuery == watcher.CanonicalQuery);
             if (existing != null) return new(false, "watcher_exists", StatusLocked(existing, _time.GetUtcNow()));
             if (!TryPersistLocked(watcher, out DanbooruWatcher? stored, use?.Admission)) return new(false, "persist_failed", null);

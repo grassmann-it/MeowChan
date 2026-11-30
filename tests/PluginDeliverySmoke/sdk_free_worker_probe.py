@@ -76,17 +76,23 @@ source_probes = {
     'meowchan.official.danbooru': (
         'danbooru', 'booru.search', {'sourceId': 'danbooru', 'query': 'cat', 'page': 1, 'limit': 20, 'beforePostId': '1004'},
         'https://danbooru.donmai.us/posts.json?tags=cat&page=b1004&limit=20', '[{"id":1003,"rating":"g"}]'),
+    'meowchan.official.gelbooru02': (
+        'gelbooru', 'booru.search', {'sourceId': 'gelbooru', 'query': 'scenery', 'page': 1, 'limit': 1, 'beforePostId': '1004'},
+        'https://gelbooru.com/index.php?page=dapi&s=post&q=index&json=1&tags=scenery%20id%3A%3C1004&limit=1&pid=0',
+        '{"@attributes":{"count":2},"post":[{"id":1003,"rating":"general"}]}'),
 }
 
 
-def assert_source_result(operation, result):
+def assert_source_result(source_id, operation, result):
     assert result['kind'] == 'snapshot', result
     if operation == 'catalog':
         threads = result['snapshot']['threads']
         assert [thread['id'] for thread in threads] == [{'sourceId': '4chan', 'boardId': 'g', 'threadId': '42'}], result
     elif operation == 'booru.search':
         posts = result['page']['posts']
-        assert [post['id'] for post in posts] == [{'sourceId': 'danbooru', 'postId': '1003'}], result
+        assert [post['id'] for post in posts] == [{'sourceId': source_id, 'postId': '1003'}], result
+        if source_id == 'gelbooru':
+            assert result['page']['nextBeforePostId'] == '1003' and not result['page']['isEnd'], result
 
 
 def main():
@@ -139,12 +145,16 @@ def main():
                 hello = send(process, envelope('hello', 'hello-1', {'requiredOperations': required}))
                 assert set(required).issubset(hello['operations']), hello
                 source_settings = {} if source_probe is None else {source_probe[0]: {'schemaVersion': '1', 'values': []}}
+                if plugin_id == 'meowchan.official.gelbooru02':
+                    source_settings['safebooruorg'] = {'schemaVersion': '1', 'values': []}
                 description = send(process, envelope('describe', 'describe-1', {
                     'assemblyPath': '/application/plugins/' + relative_assembly, 'resourcePaths': {},
                     'configuration': {'revision': 'delivery-config', 'pluginSettings': {'schemaVersion': '1', 'values': []},
                                       'sourceSettings': source_settings},
                     'validateConfiguration': source_probe is not None}))
                 assert description['pluginId'] == plugin_id, description
+                if plugin_id == 'meowchan.official.gelbooru02':
+                    assert {source['sourceId'] for source in description['sources']} == {'safebooruorg', 'gelbooru'}, description
                 if plugin_id in blocked_ids:
                     # Documented technical blocks register no route; they must say so explicitly.
                     assert not description['sources'] and not description['filters'], description
@@ -155,7 +165,7 @@ def main():
                 if source_probe is not None:
                     source_id, operation, request, url, body = source_probe
                     result = send(process, envelope(operation, 'source-1', request), (source_id, url, body))
-                    assert_source_result(operation, result)
+                    assert_source_result(source_id, operation, result)
                 process.stdin.close()
                 assert process.wait(timeout=5) == 0
                 results.append({'manifest': manifest_path.name, 'pluginId': plugin_id,
