@@ -316,7 +316,7 @@ internal static partial class GalleryToolbarLayoutChecks
         }));
     }
 
-    private static async Task<GalleryEntry> EntryAsync(string directory, string file, string mediaId, string postId, int hue)
+    internal static async Task<GalleryEntry> EntryAsync(string directory, string file, string mediaId, string postId, int hue)
     {
         Directory.CreateDirectory(directory);
         using SKBitmap bitmap = new(1600, 1000);

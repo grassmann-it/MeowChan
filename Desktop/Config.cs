@@ -1574,6 +1574,8 @@ namespace MeowChan
         public bool MediaFocusHidesHeader { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryContextOpen { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool GalleryThreadDockExpanded { get; set; }
         /// <summary>
         /// The gallery side panel's width in dip (V2), dragged at its left edge. A view preference of the layout profile, kept as
         /// ColumnWidths["gallery.panelWidth"]; outside the limits it is clamped.
@@ -2503,6 +2505,7 @@ namespace MeowChan
                 ShowShortcutHelp = ShowShortcutHelp,
                 MediaFocusHidesHeader = MediaFocusHidesHeader,
                 GalleryContextOpen = GalleryContextOpen,
+                GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
                 WindowWidth = WindowWidth,
                 WindowHeight = WindowHeight,
@@ -2801,6 +2804,7 @@ namespace MeowChan
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
             GalleryContextOpen = source.GalleryContextOpen;
+            GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
             WindowWidth = source.WindowWidth;
             WindowHeight = source.WindowHeight;

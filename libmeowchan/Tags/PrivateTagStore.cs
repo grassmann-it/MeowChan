@@ -491,19 +491,20 @@ internal sealed partial class PrivateTagStore
         long? expectedRevision = null, CancellationToken token = default)
     {
         PrivateTagName parsed = RequireName(name);
-        return Mutate(admission, expectedRevision, token, model =>
-        {
-            // Create-or-get also gets through an alias: typing a merged-away name gives the tag it was merged into.
-            PrivateTagDefinition? existing = model.Resolve(parsed);
-            if (existing is not null) return (false, existing.Id);
-            RequireTagRoom(model);
-            TagId id = new(Guid.NewGuid());
-            if (!model.Catalog.TryDefine(id, parsed, model.Catalog.Revision, out PrivateTagCatalog next,
-                out PrivateTagCatalogError error))
-                throw new PrivateTagStoreException(Map(error));
-            model.Catalog = next;
-            return (true, id);
-        });
+        return Mutate(admission, expectedRevision, token, model => Define(model, parsed));
+    }
+
+    private (bool Changed, TagId Tag) Define(Model model, PrivateTagName name)
+    {
+        // A merged-away name resolves to the tag it was merged into.
+        if (model.Resolve(name) is { } existing) return (false, existing.Id);
+        RequireTagRoom(model);
+        TagId id = new(Guid.NewGuid());
+        if (!model.Catalog.TryDefine(id, name, model.Catalog.Revision, out PrivateTagCatalog next,
+            out PrivateTagCatalogError error))
+            throw new PrivateTagStoreException(Map(error));
+        model.Catalog = next;
+        return (true, id);
     }
 
     /// <summary>
@@ -557,20 +558,34 @@ internal sealed partial class PrivateTagStore
         ProfileAdmissionToken admission, long? expectedRevision = null, CancellationToken token = default)
     {
         if (!IsThread(thread)) throw new PrivateTagStoreException(PrivateTagStoreError.InvalidThread);
-        var assignment = new PrivateThreadTagAssignment(tag, thread!);
-        return Mutate(admission, expectedRevision, token, model =>
+        return Mutate(admission, expectedRevision, token, model => (ApplyThread(model, tag, thread!, assigned), tag));
+    }
+
+    internal PrivateTagCommit DefineAndSetThreadAdmitted(string name, ResourceId thread, ProfileAdmissionToken admission,
+        CancellationToken token)
+    {
+        PrivateTagName parsed = RequireName(name);
+        if (!IsThread(thread)) throw new PrivateTagStoreException(PrivateTagStoreError.InvalidThread);
+        return Mutate(admission, null, token, model =>
         {
-            RequireKnown(model, tag);
-            if (model.ThreadSet.Contains(assignment) == assigned) return (false, tag);
-            if (assigned)
-            {
-                if (model.Threads.Count >= MaximumThreadAssignments)
-                    throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
-                model.Threads.Add(assignment);
-            }
-            else model.Threads.Remove(assignment);
-            return (true, tag);
+            (bool defined, TagId tag) = Define(model, parsed);
+            return (ApplyThread(model, tag, thread, assigned: true) | defined, tag);
         });
+    }
+
+    private static bool ApplyThread(Model model, TagId tag, ResourceId thread, bool assigned)
+    {
+        RequireKnown(model, tag);
+        var assignment = new PrivateThreadTagAssignment(tag, thread);
+        if (model.ThreadSet.Contains(assignment) == assigned) return false;
+        if (assigned)
+        {
+            if (model.Threads.Count >= MaximumThreadAssignments)
+                throw new PrivateTagStoreException(PrivateTagStoreError.CapacityExceeded);
+            model.Threads.Add(assignment);
+        }
+        else model.Threads.Remove(assignment);
+        return true;
     }
 
     /// <summary>Idempotent membership of one exact media version. No thread inheritance or hash fan-out.</summary>

@@ -36,6 +36,7 @@ public static class WorkspaceMetrics
     internal const double RatingPopoverStarSize = 40;
     /// <summary>Code mirror of Workspace.Inset.Section for code-built side panels whose host may override individual edges.</summary>
     public const double SectionInset = 16;
+    internal const double PanelScrollGutter = 12;
     /// <summary>A list row with a title and a meta line (16 dip padding above and below them together, on the 8 dip grid).</summary>
     public const double TwoLineRowHeight = 56;
 

@@ -44,6 +44,7 @@ internal sealed class GalleryDecisionRow : StackPanel
     private int? _preview;
     private bool _restoreFocus;
     private bool _attached;
+    private bool _gallerySidebarChrome;
     private string? _keyContext;
 
     internal GalleryDecisionRow(string name, bool compact = false, bool favorite = true, bool sidebar = false, bool keyboardInSidebar = false)
@@ -108,7 +109,9 @@ internal sealed class GalleryDecisionRow : StackPanel
             new Typeface(_favoriteLabel.FontFamily, _favoriteLabel.FontStyle, _favoriteLabel.FontWeight),
             _favoriteLabel.FontSize, _favoriteLabel.Foreground).Width;
         double favoriteWidth = 2 + 24 + FavoriteGlyphSize + 8 + Math.Ceiling(labelWidth);
-        bool labelFits = availableSize.Width >= width * _stars.Length + 48 + favoriteWidth;
+        const double galleryLabelWidth = 320 - 2 * WorkspaceMetrics.SectionInset - 2;
+        bool labelFits = availableSize.Width >= width * _stars.Length + 48 + favoriteWidth
+            && (!_gallerySidebarChrome || availableSize.Width >= galleryLabelWidth);
         _favoriteLabel.IsVisible = labelFits;
         _favoriteContent.ColumnSpacing = labelFits ? 8 : 0;
         _favorite.Width = labelFits ? favoriteWidth : WorkspaceMetrics.InputHeight;
@@ -124,6 +127,13 @@ internal sealed class GalleryDecisionRow : StackPanel
     }
 
     internal ToggleButton FavoriteButton => _favorite;
+
+    internal void UseGallerySidebarChrome()
+    {
+        _gallerySidebarChrome = true;
+        FavoriteButton.Classes.Add("bar-flat");
+        ClearButton.Classes.Add("bar-flat");
+    }
     /// <summary>False hides the favourite button (a popover whose host has no favourites call for its targets); the stars stay.</summary>
     internal bool FavoriteVisible { get => _favorite.IsVisible; set => _favorite.IsVisible = value; }
     internal IReadOnlyList<ToggleButton> StarButtons => _stars;

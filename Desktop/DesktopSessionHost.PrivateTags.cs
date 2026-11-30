@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -78,6 +79,30 @@ internal sealed partial class DesktopSessionHost
         CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(SetThreadTagAsync), tag.Value.ToString("N") + " " + thread,
             admission => MutatePrivateTagsAsync(store => store.SetThreadAdmitted(tag, thread, assigned, admission, null, token), token));
+
+    internal Task<PrivateTagCommit> DefineAndSetGalleryThreadTagAsync(ResourceId thread, string name, Func<bool> allowsWrite,
+        CancellationToken token) => MutateGalleryThreadTagsAsync(thread, allowsWrite,
+            (store, admission) => store.DefineAndSetThreadAdmitted(name, thread, admission, token), token);
+
+    internal Task<PrivateTagCommit> RemoveGalleryThreadTagAsync(ResourceId thread, TagId tag, Func<bool> allowsWrite,
+        CancellationToken token) => MutateGalleryThreadTagsAsync(thread, allowsWrite,
+            (store, admission) => store.SetThreadAdmitted(tag, thread, false, admission, null, token), token);
+
+    private Task<PrivateTagCommit> MutateGalleryThreadTagsAsync(ResourceId thread, Func<bool> allowsWrite,
+        Func<PrivateTagStore, ProfileAdmissionToken, PrivateTagCommit> change, CancellationToken token)
+        => RunInteractiveWithAdmissionAsync("gallery.thread-tags", thread.ToString(),
+            admission => MutatePrivateTagsAsync(store => _profileLease.RunExclusive(() =>
+            {
+                // Hold the profile lease through the check and the write. The gallery may
+                // still show its old list while the new content boundary is being loaded.
+                bool blocked = BooruMediaIdentity.IsBooruThread(thread)
+                    && MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is { } filter
+                    && !new MediaContentBoundary(filter, ReadBooruCatalog).Allows(thread);
+                if (blocked || !allowsWrite())
+                    throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+                token.ThrowIfCancellationRequested();
+                return change(store, admission);
+            }), token));
 
     /// <summary>Idempotent membership of one exact media version.</summary>
     internal Task<PrivateTagCommit> SetMediaTagAsync(TagId tag, PrivateMediaTagTarget target, bool assigned,

@@ -28,13 +28,14 @@ internal sealed partial class GalleryViewer
     private void InstallGalleryStampBar(IGalleryTagPanelOwner owner, StackPanel section)
     {
         if (_tagging != null) return;
-        _galleryStampBar = new("GalleryStamp", "gallery", StartGalleryStampCommand, StartGalleryStampUndo);
+        section.Children.Add(new Border { Classes = { "thread-dock-rule" }, Height = 1, IsHitTestVisible = false });
+        _galleryStampBar = new("GalleryStamp", "gallery", StartGalleryStampCommand, StartGalleryStampUndo, MediaStampBarLayout.List);
         section.Children.Add(_galleryStampBar);
         Button markAll = new() { Name = "GalleryMarkAll" };
         Avalonia.Automation.AutomationProperties.SetAutomationId(markAll, "GalleryMarkAll");
         markAll.Click += (_, _) => MarkGalleryScope();
         _galleryMarkAll = markAll;
-        section.Children.Add(markAll);
+        _galleryStampBar.AddPreparingAction(markAll, "media.select-all");
         if (owner.Stamp is { } stamp) stamp.Changed += UpdateGalleryStampBar;
         if (_tagController != null) _tagController.Session.Updated += UpdateGalleryStampBar;
         UpdateGalleryStampBar();
@@ -88,7 +89,9 @@ internal sealed partial class GalleryViewer
         string? reason = GalleryStampBlocked || snapshot == null ? Texts.T("tags.unavailable") : null;
         string? allReason = reason ?? (items.Length == 0 ? Texts.T("media.selection.note.noneSaved") : null);
         string? selectionReason = reason ?? (_marks is { Count: > 0 } ? null : Texts.T("media.selection.reason.none"));
-        bar.Show(MediaStampRun.ScopeLabel(items.Length, GalleryScopeTotal(owner)), owner.Stamp?.Resolve(snapshot).Count ?? 0,
+        IReadOnlyList<PrivateTagDefinition> stamp = owner.Stamp?.Resolve(snapshot) ?? Array.Empty<PrivateTagDefinition>();
+        bar.ShowStampPreview(stamp.Select(tag => tag.Name.Display).ToArray());
+        bar.Show(MediaStampRun.ScopeLabel(items.Length, GalleryScopeTotal(owner)), stamp.Count,
             allReason, selectionReason, _galleryStampRun, GalleryStampBlocked);
 
         if (_galleryMarkAll is { } markAll && _marks is { } marks)
@@ -97,8 +100,9 @@ internal sealed partial class GalleryViewer
             string? markReason = allReason ?? (count > marks.Limit ? Texts.T("tags.quick.marked.announce.limit", marks.Limit) : null);
             markAll.Content = CommandCatalog.Label("media.select-all");
             markAll.IsEnabled = markReason == null;
-            ToolTip.SetTip(markAll, markReason);
-            Avalonia.Automation.AutomationProperties.SetHelpText(markAll, markReason);
+            string tip = CommandBindings.Tooltip("media.select-all", markReason, keyContext: "gallery");
+            ToolTip.SetTip(markAll, tip);
+            Avalonia.Automation.AutomationProperties.SetHelpText(markAll, tip);
         }
     }
 
@@ -117,10 +121,12 @@ internal sealed partial class GalleryViewer
         if (_galleryStampBar == null) return false;
         foreach (string command in new[] { MediaStampBar.TagAll, MediaStampBar.StampAll, QuickTagCommands.StampApply, "media.select-all" })
         {
-            if (command == QuickTagCommands.StampApply && _marks is not { Count: > 0 }) continue;
-            if (!CommandBindings.Matches(e, command)) continue;
+            bool matches = command == QuickTagCommands.StampApply
+                ? _marks is { Count: > 0 } && ShortcutService.Current.Matches(e, command)
+                : CommandBindings.Matches(e, command);
+            if (!matches) continue;
             if (command == "media.select-all") MarkGalleryScope();
-            else StartGalleryStampCommand(command, _galleryStampBar);
+            else StartGalleryStampCommand(command, _threadDock is { IsExpanded: false } dock ? dock.Header : _galleryStampBar);
             e.Handled = true;
             return true;
         }
@@ -182,11 +188,15 @@ internal sealed partial class GalleryViewer
             popover.WhenClosed(() => { using (writes) writes.Cancel(); });
         }
         _galleryBulkTagPopover = popover;
+        int navigation = _threadDockNavigation;
+        QuickTagSession? session = popover.Surface?.Session;
         UpdateGalleryStampBar();
         popover.WhenClosed(() =>
         {
             _galleryBulkTagPopover = null;
             if (_terminalRetirement) return;
+            if (navigation == _threadDockNavigation && session?.Status is { Kind: not QuickTagStatusKind.None } status)
+                _threadDockResult = status.Text;
             ReloadTagPanel();
             UpdateGalleryStampBar();
         });
@@ -201,6 +211,7 @@ internal sealed partial class GalleryViewer
 
     private async Task RunGalleryStampAsync(Func<CancellationToken, Task> action, CancellationToken writeToken)
     {
+        int navigation = _threadDockNavigation;
         using CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(writeToken, _sessionCancellation);
         _galleryStampBusy = true;
         UpdateGalleryStampBar();
@@ -210,6 +221,7 @@ internal sealed partial class GalleryViewer
             _galleryStampBusy = false;
             if (!_terminalRetirement)
             {
+                if (navigation == _threadDockNavigation) _threadDockResult = _galleryStampRun?.DockStatusText;
                 ReloadTagPanel();
                 UpdateGalleryStampBar();
             }

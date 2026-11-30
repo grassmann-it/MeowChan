@@ -46,7 +46,8 @@ internal interface IGalleryTagPanelOwner
     QuickTagStamp? Stamp => null;
     BooruCatalogSnapshot? ReadSourceTags();
     /// <summary>Thread tags of <paramref name="thread"/> (the section Ctrl+T opens).</summary>
-    GalleryThreadTagModel OpenThreadTags(ResourceId thread);
+    GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken);
+    int ThreadTagCount(ResourceId thread) => 0;
     /// <summary>Opens the full tag dialog for the entry ("Advanced…"); the panel reloads afterwards.</summary>
     void OpenAdvanced(GalleryEntry entry);
 }
@@ -383,7 +384,8 @@ internal sealed class GalleryTagPanelController : IDisposable
 
     internal void OpenAdvanced() => _owner.OpenAdvanced(Entry);
 
-    internal GalleryThreadTagModel OpenThreadTags() => _owner.OpenThreadTags(Entry.Key.Thread);
+    internal GalleryThreadTagModel OpenThreadTags(GalleryEntry entry, Func<GalleryEntry, bool> allowsMedia,
+        CancellationToken writeToken) => _owner.OpenThreadTags(entry.Key.Thread, () => allowsMedia(entry), writeToken);
 
     public void Dispose()
     {
@@ -425,23 +427,25 @@ internal sealed class GalleryTagPanelController : IDisposable
 }
 
 /// <summary>
-/// The thread tags of the shown medium's thread (the panel's Ctrl+T section): list, add by name (create-or-get, then give to the thread),
-/// remove. Same store functions and error texts as the archive page's tag bar; no UI and no storage.
+/// The thread tags of the shown medium's thread (the panel's Ctrl+T section): list, add by name (create-or-get and assign),
+/// remove. Uses the same store and error texts as the archive page's tag bar.
 /// </summary>
 internal sealed class GalleryThreadTagModel
 {
     private readonly Func<PrivateTagLoadSnapshot> _load;
-    private readonly Func<string, CancellationToken, Task<PrivateTagCommit>> _define;
-    private readonly Func<TagId, ResourceId, bool, CancellationToken, Task<PrivateTagCommit>> _set;
+    private readonly Func<string, CancellationToken, Task<PrivateTagCommit>> _add;
+    private readonly Func<TagId, CancellationToken, Task<PrivateTagCommit>> _remove;
+    private readonly CancellationToken _writeToken;
 
     internal GalleryThreadTagModel(ResourceId thread, Func<PrivateTagLoadSnapshot> load,
-        Func<string, CancellationToken, Task<PrivateTagCommit>> define,
-        Func<TagId, ResourceId, bool, CancellationToken, Task<PrivateTagCommit>> set)
+        Func<string, CancellationToken, Task<PrivateTagCommit>> add,
+        Func<TagId, CancellationToken, Task<PrivateTagCommit>> remove, CancellationToken writeToken)
     {
         Thread = thread ?? throw new ArgumentNullException(nameof(thread));
         _load = load ?? throw new ArgumentNullException(nameof(load));
-        _define = define ?? throw new ArgumentNullException(nameof(define));
-        _set = set ?? throw new ArgumentNullException(nameof(set));
+        _add = add ?? throw new ArgumentNullException(nameof(add));
+        _remove = remove ?? throw new ArgumentNullException(nameof(remove));
+        _writeToken = writeToken;
         Reload();
     }
 
@@ -469,25 +473,24 @@ internal sealed class GalleryThreadTagModel
     internal IReadOnlySet<TagId> AssignedIds() => Assigned.Select(tag => tag.Id).ToHashSet();
 
     /// <summary>Create-or-get and assign; one entry may name several tags (TagEntryParser), each through the alias table, in one run.</summary>
-    internal Task AddAsync(string? name, CancellationToken token = default) => string.IsNullOrWhiteSpace(name) ? Task.CompletedTask : RunAsync(async () =>
+    internal Task AddAsync(string? name) => string.IsNullOrWhiteSpace(name) ? Task.CompletedTask : RunAsync(async () =>
     {
         TagEntry entry = TagEntryParser.Parse(name, Snapshot);
         IEnumerable<string> names = TagEntryParser.IsPlain(entry, name) || entry.Invalid.Count > 0
             ? new[] { entry.Invalid.Count > 0 ? entry.Invalid[0] : name } : entry.Items.Select(item => item.Name.Display);
         foreach (string each in names)
         {
-            PrivateTagCommit defined = await _define(each, token);
-            Adopt(defined.Snapshot);
-            Adopt((await _set(defined.Tag, Thread, true, token)).Snapshot);
+            _writeToken.ThrowIfCancellationRequested();
+            Adopt((await _add(each, _writeToken)).Snapshot);
         }
     });
 
-    internal Task RemoveAsync(TagId tag, CancellationToken token = default) => RunAsync(async () =>
-        Adopt((await _set(tag, Thread, false, token)).Snapshot));
+    internal Task RemoveAsync(TagId tag) => RunAsync(async () =>
+        Adopt((await _remove(tag, _writeToken)).Snapshot));
 
     private async Task RunAsync(Func<Task> operation)
     {
-        if (Busy || Snapshot == null) return;
+        if (Busy || Snapshot == null || _writeToken.IsCancellationRequested) return;
         Busy = true;
         MessageKey = null;
         Updated?.Invoke();

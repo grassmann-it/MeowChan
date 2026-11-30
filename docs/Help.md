@@ -2532,9 +2532,8 @@ and drops older steps. The stack stays while you page, so an undo can reach a ch
 made on an earlier medium; it reverses exactly the media changed by that step
 and the status line names it. A tag created by a step stays in your own tag list after its
 undo. Closing the panel ends the stack. The favorite/rating row above the field
-acts on the shown medium or all marked media. In both this panel and **Rate and tag**,
-the larger **Favorite** control spans the width of the five rating stars (not the
-remove-rating gutter), with the rating caption on its own line below. **1** through **5** set
+acts on the shown medium or all marked media. The gallery sidebar shows **Favorite**
+as a heart on narrow panels and adds the label when there is room. **1** through **5** set
 a rating and **0** removes it, as in Lightroom (**Shift+1** to **Shift+5** and **Shift+0** work too);
 **R** opens **Rate and tag**. In the tag field, digits and Shift+digits go to
 text input from the first character, according to your keyboard layout. While the
@@ -2548,10 +2547,12 @@ or favorite by itself, and a favorite is not a tag.
 **Medium, thread and source tags are different things.**
 - **Medium tags** are your own tags on exact media revisions. The main list of
   the panel changes these on the shown medium or marked media, never thread tags.
-- **Thread tags** mark the thread, not its media files. Ctrl+T (Command+T) opens the
-  **Thread tags** section of the shown medium's thread with its own field; click a
-  tag to remove it, and Ctrl+T again collapses the section. They do not appear under
-  **On this media file**.
+- **Thread tags** mark the thread, not its media files. The **Thread** dock stays at
+  the bottom of the gallery's Tags sidebar and shows tag, media and selection counts.
+  Ctrl+T (Command+T) opens it and focuses its own tag field. Click a thread tag to
+  remove it. Press Ctrl+T again to collapse the dock and return to the media tag field.
+  Escape in the dock clears a draft first, then collapses it. The profile remembers
+  whether the dock is expanded. Thread tags do not appear under **On this media file**.
 - **Source tags** come from a source such as Danbooru. They are not your own tags;
   choosing one creates a local own tag and gives it to this medium, and Danbooru is
   not edited. **Source tags per medium** limits how many are offered.
@@ -2564,8 +2565,14 @@ changed. Outside the gallery, **Tag…** opens the small popover described above
 The gallery panel, Media/reader/Archive popovers and Tagging page share the same
 stamp for this profile, saved with its settings. Missing stamp tags come first
 in suggestions, within the suggestion-chip limit. **Stamp** or Ctrl+Shift+Enter
-(Command+Shift+Enter) gives all missing stamp tags to the current target or marked
-selection; each tag is its own undo step. It never assigns tags automatically.
+(Command+Shift+Enter) gives all missing stamp tags to the current target. When
+stamping a single medium, each tag is its own undo step.
+The gallery's **Thread** dock shows the stamp and offers **Stamp all media** and
+**Apply stamp**. With media marked, Ctrl+Shift+Enter applies the stamp to that
+selection even while the dock is collapsed. The dock header shows the result until
+you move to another medium. **Undo** in the dock reverses the batch as one step.
+In a tagging queue, the dock contains only thread tags. The stamp never assigns
+tags automatically.
 The stamp holds nine tags by default; its separate size setting allows 1–18.
 Lowering that size removes names from the end of the stamp, not tags from media.
 

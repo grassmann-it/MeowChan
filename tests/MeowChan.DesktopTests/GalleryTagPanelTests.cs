@@ -258,7 +258,7 @@ public sealed class GalleryTagPanelTests : IDisposable
         public QuickTagOptions Options => QuickTagOptions.Default;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry entry) => Advanced = entry;
     }
 
@@ -497,8 +497,12 @@ public sealed class GalleryTagPanelTests : IDisposable
         PrivateTagStore store = new(temp.Path, lease);
         ResourceId thread = Thread("t1");
         GalleryThreadTagModel model = new(thread, () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
-            (name, token) => Task.FromResult(store.Define(name, null, token)),
-            (tag, owner, assigned, token) => Task.FromResult(store.SetThread(tag, owner, assigned, null, token)));
+            (name, token) =>
+            {
+                using ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter(token);
+                return Task.FromResult(store.DefineAndSetThreadAdmitted(name, thread, writer, token));
+            },
+            (tag, token) => Task.FromResult(store.SetThread(tag, thread, false, token: token)), CancellationToken.None);
         int updates = 0;
         model.Updated += () => updates++;
 
@@ -578,7 +582,7 @@ public sealed class GalleryTagPanelTests : IDisposable
     public void EveryNewTextExistsInTheTwelveLanguages()
     {
         string[] keys = GalleryTagPanelCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(12, keys.Length);
+        Assert.Equal(24, keys.Length);
         foreach (string key in keys)
         {
             Assert.True(BuiltInCatalog.English.ContainsKey(key), key);
@@ -591,8 +595,11 @@ public sealed class GalleryTagPanelTests : IDisposable
         {
             using System.Text.Json.JsonDocument pack = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
             System.Text.Json.JsonElement strings = pack.RootElement.GetProperty("strings");
+            string language = pack.RootElement.GetProperty("code").GetString()!;
+            bool hasSingular = PluralRules.Category(language, 1) != PluralRules.Other;
             foreach (GalleryTagPanelCatalogEntry entry in keys.Select(key => new GalleryTagPanelCatalogEntry(key, BuiltInCatalog.English[key])))
             {
+                if (!hasSingular && entry.Key.EndsWith(".one", StringComparison.Ordinal)) continue;
                 Assert.True(strings.TryGetProperty(entry.Key, out System.Text.Json.JsonElement text), Path.GetFileName(file) + " lacks " + entry.Key);
                 string value = text.GetString()!;
                 Assert.False(string.IsNullOrWhiteSpace(value), entry.Key);

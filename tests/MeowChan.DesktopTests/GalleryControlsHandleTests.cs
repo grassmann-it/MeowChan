@@ -419,7 +419,7 @@ public sealed class GalleryControlsHandleTests
             Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry selected) => throw new NotSupportedException();
         public Task<TagQueueDecision?> DecideAsync(TagQueueKey key, TagQueueState state, CancellationToken token) => throw new NotSupportedException();
         public Task<TagQueueDecision?> UndoAsync(TagQueueDecision decision, CancellationToken token) => throw new NotSupportedException();

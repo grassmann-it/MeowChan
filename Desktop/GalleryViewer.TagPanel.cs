@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -25,8 +26,10 @@ internal sealed partial class GalleryViewer
     private GalleryTagPanelController? _tagController;
     private QuickTagSurface? _tagSurface;
     private GalleryThreadTagSection? _threadSection;
-    private DisclosureButton? _threadSectionButton;
-    private StackPanel? _tagExtra;
+    private GalleryThreadDock? _threadDock;
+    private string? _threadDockResult;
+    private GalleryEntryKey? _threadDockEntry;
+    private int _threadDockNavigation;
     private TextBlock? _tagReason;
     // Favorite and rating of the panel's targets (PT6): the row above the field; null when the owner offers none.
     private GalleryDecisionRow? _decisionRow;
@@ -35,6 +38,8 @@ internal sealed partial class GalleryViewer
     private GalleryMarks? _marks;
     private bool _tagPanelOpen;
     internal event Action<TagId>? MediaTagFilterRequested;
+    internal event Action<bool>? ThreadDockExpandedChanged;
+    internal bool ThreadDockExpanded { get; set; }
 
     /// <summary>True while the tag panel (not the post panel) holds the slot.</summary>
     internal bool IsTagPanelOpen => _tagPanelOpen;
@@ -69,6 +74,7 @@ internal sealed partial class GalleryViewer
             return;
         }
         _marks ??= new GalleryMarks(owner.Options.MarkedMediaLimit);
+        TrackThreadDockEntry(entry);
         GalleryTagPanelController controller = GalleryTagPanelController.Create(owner, entry, _marks, AllowsMedia);
         QuickTagSurface surface = new(controller.Session, owner.Options, TagPanelName)
         { NavigationEnabled = true, FillSuggestions = true, ReadSourceTags = owner.ReadSourceTags, WriteToken = controller.WriteToken };
@@ -77,17 +83,17 @@ internal sealed partial class GalleryViewer
         surface.TargetLabel = GalleryTagPanelCommands.LabelOf(entry);
         surface.MarkedCount = _marks.Count;
         surface.UseSidebarHeader();
-        _tagExtra = new StackPanel { Spacing = 8, Name = TagPanelName + "Sections" };
+        StackPanel extra = new() { Spacing = 8, Name = TagPanelName + "Sections" };
         _tagReason = new TextBlock { Name = TagPanelName + "Reason", Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
-        _threadSection = new GalleryThreadTagSection(TagPanelName + "Thread") { IsVisible = false };
-        _tagExtra.Children.Add(_tagReason);
-        _threadSectionButton = new DisclosureButton { Name = "GalleryThreadTagsToggle", Classes = { "subtle" } };
-        CommandBindings.Apply(_threadSectionButton, QuickTagCommands.ThreadSection, iconWithLabel: true);
-        PopupToggle.Prepare(_threadSectionButton);
-        _threadSectionButton.Click += (_, _) => OnTagThreadSectionRequested();
-        _tagExtra.Children.Add(_threadSectionButton);
-        _tagExtra.Children.Add(_threadSection);
-        surface.ExtraContent = _tagExtra;
+        surface.FieldNote = _tagReason;
+        _threadSection = new GalleryThreadTagSection(TagPanelName + "Thread");
+        _threadSection.Refreshed += RefreshThreadDockSummary;
+        extra.Children.Add(_threadSection);
+        _threadDock = new GalleryThreadDock();
+        _threadDock.Restored += RefreshThreadDock;
+        _threadDock.Header.Click += (_, _) => ToggleThreadDock(returnToMediaField: false);
+        surface.SetSidebarDock(_threadDock);
+        surface.ExtraContent = extra;
         surface.CloseRequested += CloseTagPanel;
         surface.AdvancedRequested += OnTagAdvancedRequested;
         surface.NavigationRequested += OnTagNavigationRequested;
@@ -98,6 +104,7 @@ internal sealed partial class GalleryViewer
         {
             _decisionRow = new GalleryDecisionRow(TagPanelName + "Decision", compact: true)
             { FieldFocused = () => surface.Input.IsKeyboardFocusWithin, ReturnFocus = () => surface.FocusField(), KeyContext = "gallery" };
+            _decisionRow.UseGallerySidebarChrome();
             _decisionRow.FavoriteRequested += OnDecisionFavoriteRequested;
             _decisionRow.RatingRequested += RequestDecisionRating;
             surface.DecisionContent = _decisionRow;
@@ -110,7 +117,9 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
         _tagPanelOpen = true;
-        InstallGalleryStampBar(owner, _tagExtra);
+        InstallGalleryStampBar(owner, extra);
+        _threadDock.RestoreExpanded(ThreadDockExpanded);
+        RefreshThreadDock();
         RefreshTagPanelInfo(entry);
         _filmstrip.SetTaggingViewOpen(true); // the filmstrip's "no tags yet" mark follows the tagging view
         _hoverContextOpen = false; // an edge-hover opened post panel would otherwise close the slot behind the tags
@@ -164,11 +173,13 @@ internal sealed partial class GalleryViewer
         }
         if (ReferenceEquals(_sidePanel.TagContent, surface)) _sidePanel.TagContent = null;
         _sidePanel.Segment = GallerySidePanelSegment.Post;
+        if (_threadSection != null) _threadSection.Refreshed -= RefreshThreadDockSummary;
         _threadSection?.Dispose();
         surface?.Dispose();
         controller?.Dispose();
         _threadSection = null;
-        _threadSectionButton = null; _tagExtra = null; _tagReason = null;
+        if (_threadDock != null) _threadDock.Restored -= RefreshThreadDock;
+        _threadDock = null; _tagReason = null;
         ApplyChrome(); // the row is gone: the info line shows the rating again (QW5)
         // The post context was not kept current meanwhile.
         _contextDirty = true;
@@ -179,6 +190,7 @@ internal sealed partial class GalleryViewer
 
     private void RefreshTagPanelEntries(GalleryEntry current, IReadOnlyList<GalleryEntry> entries)
     {
+        TrackThreadDockEntry(current);
         _marks?.RetainEntries(entries);
         _tagController?.RestrictToEntries(entries);
         if (_galleryStampRun is { } run && _tagOwner is { } owner)
@@ -190,11 +202,7 @@ internal sealed partial class GalleryViewer
         GalleryTagPanelFrame frame = controller.Frame(current);
         ApplyTagPanelFrame(frame, surface);
         _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
-        if (_threadSection is { IsVisible: true } section)
-        {
-            if (frame.UnavailableReason != null) section.Model = null;
-            else if (section.Model?.Thread != current.Key.Thread) section.Model = controller.OpenThreadTags();
-        }
+        RefreshThreadDock();
     }
 
     // P: while the tag panel holds the slot the post takes it over (and is remembered as open); otherwise the plain toggle.
@@ -211,6 +219,7 @@ internal sealed partial class GalleryViewer
     /// </summary>
     internal void RetargetTagPanel(GalleryEntry entry)
     {
+        TrackThreadDockEntry(entry);
         if (!_tagPanelOpen || _tagController is not { } controller || _tagSurface is not { } surface) return;
         UpdateGalleryStampBar();
         bool sameMedium = controller.Entry.EntryKey == entry.EntryKey;
@@ -219,6 +228,7 @@ internal sealed partial class GalleryViewer
             // Only the position may have changed (more threads resolved).
             RefreshPanelCounter();
             RefreshDecisionRow();
+            RefreshThreadDock();
             return;
         }
         bool hadFocus = surface.IsKeyboardFocusWithin;
@@ -228,7 +238,7 @@ internal sealed partial class GalleryViewer
         RefreshPanelCounter();
         surface.MarkedCount = controller.Marks.Count;
         ShowUnavailableReason(frame.UnavailableReason);
-        if (_threadSection is { IsVisible: true } section) section.Model = frame.UnavailableReason == null ? controller.OpenThreadTags() : null;
+        RefreshThreadDock();
         RefreshDecisionRow();
         // The field stays focused while paging: a focus lost with the replaced chips returns to it.
         if (hadFocus && !surface.IsKeyboardFocusWithin) surface.FocusField();
@@ -241,6 +251,7 @@ internal sealed partial class GalleryViewer
         surface.Session.Target.Reload();
         surface.Refresh();
         if (_threadSection is { Model: { } model } section) { model.Reload(); section.Refresh(); }
+        else RefreshThreadDockSummary();
     }
 
     private void ShowUnavailableReason(string? reason)
@@ -308,6 +319,7 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(frame.UnavailableReason);
         RefreshDecisionRow();
         UpdateGalleryStampBar();
+        RefreshThreadDockSummary();
     }
 
     private void RefreshTagPanelInfo(GalleryEntry entry)
@@ -372,45 +384,79 @@ internal sealed partial class GalleryViewer
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.decision")) { /* Logged and shown. */ }
     }
 
-    private bool QuickTagFieldOwnsKey(KeyEventArgs e) =>
-        _tagSurface is { Input.IsKeyboardFocusWithin: true } surface
-        && (surface.Input.IsComposing || QuickTagKeys.FieldOwnsCharacter(e, ShortcutService.Current.Platform));
-
-    // The button and the effective shortcut toggle the section independently of which field has focus.
-    private void OnTagThreadSectionRequested()
+    private bool QuickTagFieldOwnsKey(KeyEventArgs e)
     {
-        if (_threadSection is not { } section || _tagSurface is not { } surface || _tagController is not { } controller) return;
-        if (section.IsVisible) { CloseThreadTagSection(section, surface); return; }
-        section.Model = controller.UnavailableReason == null ? controller.OpenThreadTags() : null;
-        section.IsVisible = true;
-        if (_threadSectionButton is { } button)
-        {
-            button.IsChecked = true;
-            PopupToggle.Present(button, true);
-        }
-        section.BringIntoView();
-        section.FocusInput();
+        IdentitySuggestionBox? input = _tagSurface is { Input.IsKeyboardFocusWithin: true } surface
+            ? surface.Input : _threadSection?.Input;
+        return input is { IsKeyboardFocusWithin: true }
+            && (input.IsComposing || QuickTagKeys.FieldOwnsCharacter(e, ShortcutService.Current.Platform));
     }
 
-    private void CloseThreadTagSection(GalleryThreadTagSection section, QuickTagSurface surface)
+    // The button and the effective shortcut toggle the section independently of which field has focus.
+    private void OnTagThreadSectionRequested() => ToggleThreadDock(returnToMediaField: true);
+
+    private void ToggleThreadDock(bool returnToMediaField)
     {
-        section.Input.Dismiss();
-        section.IsVisible = false;
-        if (_threadSectionButton is { } button)
+        if (_threadDock is not { } dock || _threadSection is not { } section || _tagSurface is not { } surface) return;
+        bool expanded = !dock.IsExpanded;
+        ThreadDockExpanded = expanded;
+        dock.SetExpanded(expanded);
+        ThreadDockExpandedChanged?.Invoke(expanded);
+        RefreshThreadDock();
+        if (!expanded)
         {
-            button.IsChecked = false;
-            PopupToggle.Present(button, false);
+            if (returnToMediaField) surface.FocusFieldWithoutScrolling();
+            else dock.Header.Focus();
         }
-        surface.FocusField();
+        else if (section.Input.IsEnabled)
+        {
+            // The scroll content is realized on the first visible layout.
+            if (!section.Input.IsAttachedToVisualTree() || !section.Input.IsEffectivelyVisible) dock.UpdateLayout();
+            section.FocusInput();
+        }
+        else dock.Header.Focus();
+    }
+
+    private void RefreshThreadDock()
+    {
+        if (_threadDock is { } dock && _threadSection is { } section && _tagController is { } controller)
+        {
+            GalleryEntry entry = controller.Entry;
+            section.BindThread(entry.Key.Thread, controller.WriteToken,
+                dock.IsExpanded && AllowsMedia?.Invoke(entry) != false
+                    ? token => controller.OpenThreadTags(entry,
+                        target => !Volatile.Read(ref _terminalRetirement) && AllowsMedia?.Invoke(target) != false, token)
+                    : null);
+        }
+        RefreshThreadDockSummary();
+    }
+
+    private void RefreshThreadDockSummary()
+    {
+        if (_threadDock is not { } dock || _tagOwner is not { } owner || _tagController?.Entry is not { } entry) return;
+        int tags = _threadSection?.Model is { } model && model.Thread == entry.Key.Thread
+            ? model.Assigned.Count : owner.ThreadTagCount(entry.Key.Thread);
+        dock.ShowSummary(tags, GalleryScopeTotal(owner), _marks?.Count ?? 0, _threadDockResult);
+    }
+
+    private void TrackThreadDockEntry(GalleryEntry entry)
+    {
+        if (_threadDockEntry == entry.EntryKey) return;
+        _threadDockEntry = entry.EntryKey;
+        _threadDockNavigation++;
+        _threadDockResult = null;
     }
 
     private bool TryDismissThreadTagSection()
     {
-        if (_threadSection is not { IsVisible: true } section || _tagSurface is not { } surface
-            || surface.FieldHasComposition || section.Input.IsComposing) return false;
-        if (section.Input.HasSuggestionList) section.Input.Dismiss();
-        else if (surface.Input.HasSuggestionList) surface.Input.Dismiss();
-        else CloseThreadTagSection(section, surface);
+        if (_threadDock is not { IsExpanded: true, IsKeyboardFocusWithin: true } || _threadSection is not { } section
+            || section.Input.IsComposing) return false;
+        if (section.Input.HasSuggestionList || section.Input.IsKeyboardFocusWithin && !string.IsNullOrEmpty(section.Input.Text))
+        {
+            section.Input.Dismiss();
+            section.Input.Text = string.Empty;
+        }
+        else OnTagThreadSectionRequested();
         return true;
     }
 
@@ -431,7 +477,7 @@ internal sealed partial class GalleryViewer
         if (!_tagPanelOpen || _tagSurface is not { } surface || e.Handled) return false;
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && TryDismissThreadTagSection())
         { e.Handled = true; return true; }
-        if (_threadSection?.Input.IsComposing != true && CommandBindings.Matches(e, QuickTagCommands.ThreadSection))
+        if (_threadSection?.Input.IsComposing != true && ShortcutService.Current.Matches(e, QuickTagCommands.ThreadSection))
         { OnTagThreadSectionRequested(); e.Handled = true; return true; }
         // The command that opened the panel closes it again, also from inside the field.
         if (CommandBindings.Matches(e, "media.tags.edit")) { CloseTagPanel(); e.Handled = true; return true; }

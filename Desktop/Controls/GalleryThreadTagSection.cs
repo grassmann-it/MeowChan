@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -17,18 +18,20 @@ namespace MeowChan.Desktop.Controls;
 /// The "Thread tags" section of the gallery tag panel (Ctrl+T): the tags of the thread the shown medium belongs to, each a removable
 /// chip, and a field that adds one (own tags suggested, Enter or comma adds, a new name creates the tag). It is the content of
 /// <see cref="QuickTagSurface.ExtraContent"/>; the panel switches its <see cref="Model"/> when the gallery moves to another thread.
-/// A thread tag marks the thread, not its media files; the heading says so.
+/// A thread tag is assigned to the thread itself.
 /// </summary>
 internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 {
     private readonly string _name;
-    private readonly TextBlock _heading = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _hint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly WrapPanel _chips = new() { ItemSpacing = 8, LineSpacing = 8 };
-    private readonly IdentitySuggestionBox _input = new();
+    private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
     private readonly List<(Button Chip, TagId Tag)> _built = new();
     private GalleryThreadTagModel? _model;
+    private ResourceId? _thread;
+    private CancellationToken _panelWriteToken;
+    private CancellationTokenSource? _binding;
     private bool _disposed;
 
     internal GalleryThreadTagSection(string name = "GalleryThreadTags")
@@ -36,8 +39,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
         _name = name;
         Name = name;
         Spacing = 8;
-        _chips.Name = name + "Chips"; _input.Name = name + "Input"; _error.Name = name + "Error"; _hint.Name = name + "Hint"; _heading.Name = name + "Heading";
-        Children.Add(_heading);
+        _chips.Name = name + "Chips"; _input.Name = name + "Input"; _error.Name = name + "Error"; _hint.Name = name + "Hint";
         Children.Add(_chips);
         Children.Add(_hint);
         Children.Add(_input);
@@ -53,21 +55,38 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 
     internal IdentitySuggestionBox Input => _input;
     internal IReadOnlyList<Button> ChipButtons => _built.Select(item => item.Chip).ToArray();
-    internal TextBlock Heading => _heading;
     internal TextBlock Error => _error;
+    internal event Action? Refreshed;
 
-    /// <summary>The thread shown now; null clears the section.</summary>
-    internal GalleryThreadTagModel? Model
+    internal GalleryThreadTagModel? Model => _model;
+
+    internal void BindThread(ResourceId thread, CancellationToken panelWriteToken,
+        Func<CancellationToken, GalleryThreadTagModel>? open)
     {
-        get => _model;
-        set
+        // Moving between attachments of one thread leaves its editor and draft intact.
+        bool changedThread = _thread != thread;
+        if (!changedThread && _panelWriteToken == panelWriteToken && (_model != null) == (open != null)) return;
+        ReleaseBinding();
+        _thread = thread;
+        _panelWriteToken = panelWriteToken;
+        _input.InvalidateIdentityContext();
+        if (changedThread) _input.Text = string.Empty;
+        if (open != null)
         {
-            if (ReferenceEquals(_model, value)) return;
-            if (_model != null) _model.Updated -= OnModelUpdated;
-            _model = value;
-            if (_model != null) _model.Updated += OnModelUpdated;
-            Refresh();
+            _binding = CancellationTokenSource.CreateLinkedTokenSource(panelWriteToken);
+            _model = open(_binding.Token);
+            _model.Updated += OnModelUpdated;
         }
+        Refresh();
+    }
+
+    private void ReleaseBinding()
+    {
+        if (_model != null) _model.Updated -= OnModelUpdated;
+        _model = null;
+        _binding?.Cancel();
+        _binding?.Dispose();
+        _binding = null;
     }
 
     internal void FocusInput() => _input.Focus();
@@ -96,18 +115,20 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
             _built.Add((chip, tag.Id));
             _chips.Children.Add(chip);
         }
-        _heading.Text = Texts.T("tags.quick.thread.heading", tags.Count);
-        _hint.Text = tags.Count == 0 ? Texts.T("tags.quick.thread.empty") : Texts.T("tags.quick.thread.hint");
+        _chips.IsVisible = tags.Count > 0;
+        _hint.Text = Texts.T("tags.quick.dock.threadEmpty");
+        _hint.IsVisible = tags.Count == 0;
         _input.IsEnabled = _model?.Snapshot != null;
         _error.Text = _model?.MessageKey is { } key ? Texts.T(key) : _model != null && _model.Snapshot == null ? Texts.T("tags.unavailable") : string.Empty;
         _error.IsVisible = _error.Text.Length > 0;
+        Refreshed?.Invoke();
     }
 
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
         string name = Texts.T("tags.quick.thread.field");
-        AutomationProperties.SetName(_input, name);
+        AutomationProperties.SetName(_input, Texts.T("tags.quick.thread.chips"));
         _input.PlaceholderText = name;
         AutomationProperties.SetName(_chips, Texts.T("tags.quick.thread.chips"));
     }
@@ -121,17 +142,16 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 
     private async void OnChipClick(object? sender, RoutedEventArgs e)
     {
-        if (_model == null || _built.FirstOrDefault(item => ReferenceEquals(item.Chip, sender)) is not { Chip: not null } found) return;
-        await Guard(() => _model.RemoveAsync(found.Tag), "tags.quick.thread.remove");
+        if (_model is not { } model || _built.FirstOrDefault(item => ReferenceEquals(item.Chip, sender)) is not { Chip: not null } found) return;
+        await Guard(() => model.RemoveAsync(found.Tag), "tags.quick.thread.remove");
     }
 
     private async Task AddTypedAsync()
     {
         string name = _input.Text ?? string.Empty;
-        if (_model == null || string.IsNullOrWhiteSpace(name)) return;
-        if (_model.Busy) return; // keep the draft
-        await Guard(() => _model.AddAsync(name), "tags.quick.thread.add");
-        if (!_disposed && _model.MessageKey == null) _input.Text = string.Empty;
+        if (_model is not { Busy: false } model || string.IsNullOrWhiteSpace(name)) return;
+        await Guard(() => model.AddAsync(name), "tags.quick.thread.add");
+        if (ReferenceEquals(model, _model) && model.MessageKey == null && _input.Text == name) _input.Text = string.Empty;
     }
 
     // Enter adds the draft, unless the field takes it (TagSuggestionInput.FieldTakesEnter).
@@ -158,8 +178,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
         if (_disposed) return;
         _disposed = true;
         Texts.Changed -= OnLanguageChanged;
-        if (_model != null) _model.Updated -= OnModelUpdated;
-        _model = null;
+        ReleaseBinding();
         _input.Dispose();
         foreach ((Button chip, _) in _built) chip.Click -= OnChipClick;
         _input.RemoveHandler(InputElement.KeyDownEvent, OnInputKey);

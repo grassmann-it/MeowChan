@@ -323,6 +323,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private readonly TextBlock _assignedEmpty = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _assigned;
     private readonly ContentControl _extra = new() { IsVisible = false };
+    private GalleryThreadDock? _sidebarDock;
+    private Control? _sidebarSuggestionArea;
     // Two lines, then the ellipsis; a status cut there shows in full as its tooltip (narrow-window sweep, 16.11.2026).
     private readonly TextBlock _status = new TrimTipTextBlock { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _undo = new();
@@ -420,7 +422,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _flow.Content = layout;
         Content = _flow;
         // Keyboard navigation retains its existing order; reveal targets below the fold through the same viewport.
-        _flow.AddHandler(GotFocusEvent, (_, e) => { if (e.Source is Control control) control.BringIntoView(); });
+        _flow.AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (_flow.BringIntoViewOnFocusChange && e.Source is Control control) control.BringIntoView();
+        });
         Header = header;
         // Focus order (the visual one): field, assigned chips, extra section, suggestions, "More…", undo, stamp, "Open tag editor", and the close button last
         // (a popover cycles, so Shift+Tab from the field reaches it directly).
@@ -538,11 +543,13 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (_sidebarSections != null) return;
         Grid layout = (Grid)_flow.Content!;
         Control suggestionArea = layout.Children[3];
+        _sidebarSuggestionArea = suggestionArea;
         layout.Children.Clear();
         Header.Children.Clear();
         _close.IsVisible = false;
         _title.Classes.Remove("workspace-panel-title");
         _title.Classes.Add("workspace-meta");
+        ((Panel)_upper.Child!).Children.Remove(_extra);
         StackPanel tags = new() { Name = _name + "Tags", Spacing = 8,
             Children = { new StackPanel { Spacing = 4, Children = { _title, _fieldArea } }, _upper, suggestionArea, _status } };
         _sidebarActions = new ContentControl { IsVisible = false };
@@ -550,8 +557,32 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         StackPanel actions = new() { Spacing = FooterGap, Children = { _sidebarActions, Footer } };
         _sidebarSections = new MediaPanelSections { Tags = tags, Actions = actions };
         _flow.Content = _sidebarSections;
+        _sidebarSections.ReserveScrollGutter(_flow);
         ApplyFooterMode();
+        Localize();
         RefreshTexts();
+    }
+
+    internal Control? FieldNote
+    {
+        set { if (value != null) _fieldArea.Children.Add(value); }
+    }
+
+    internal void SetSidebarDock(GalleryThreadDock dock)
+    {
+        _sidebarDock = dock;
+        Content = null;
+        Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _flow, dock } };
+        Grid.SetRow(dock, 1);
+        dock.IsVisible = _extra.IsVisible;
+        dock.SetContent(_extra);
+        Content = layout;
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _sidebarDock?.LimitHeight(availableSize.Height);
+        return base.MeasureOverride(availableSize);
     }
 
     internal void UseWrappingActions()
@@ -663,11 +694,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     // The popover supplies the key-context used by its tooltip/help contract.
     internal string ShortcutContext { get; set; } = "gallery";
 
-    /// <summary>An extra section under the assigned chips (the gallery panel's thread tags); null hides it.</summary>
+    /// <summary>Extra content, hosted in the gallery's dock in sidebar mode.</summary>
     internal Control? ExtraContent
     {
         get => _extra.Content as Control;
-        set { _extra.Content = value; _extra.IsVisible = value != null; }
+        set
+        {
+            _extra.Content = value;
+            _extra.IsVisible = value != null;
+            if (_sidebarDock != null) _sidebarDock.IsVisible = _extra.IsVisible;
+        }
     }
 
     /// <summary>
@@ -748,6 +784,13 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     /// <summary>Puts the focus into the tag field (opening the surface, after a medium switch).</summary>
     internal void FocusField() => _input.Focus();
+
+    internal void FocusFieldWithoutScrolling()
+    {
+        _flow.BringIntoViewOnFocusChange = false;
+        try { FocusField(); }
+        finally { _flow.ClearValue(ScrollViewer.BringIntoViewOnFocusChangeProperty); }
+    }
 
     /// <summary>
     /// Text typed while another part of the host holds the keyboard (the stars after Tab, a chip, a footer button): the field takes the focus and the text,
@@ -1027,10 +1070,15 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         int all = _assignedChips.Count(chip => chip.State == TagToggleState.All), some = _assignedChips.Count - all;
         _allHeading.Text = _session.IsSelection ? Texts.T("tags.quick.assignedAll", all) : Texts.T("tags.quick.assigned", all);
         _someHeading.Text = Texts.T("tags.quick.assignedSome", some);
-        _allHeading.IsVisible = true;
+        _allHeading.IsVisible = _sidebarSections == null || all > 0;
         _allChips.IsVisible = all > 0;
         _someHeading.IsVisible = _someChips.IsVisible = some > 0;
         _assignedEmpty.IsVisible = _assignedChips.Count == 0;
+        if (_sidebarSuggestionArea != null)
+        {
+            _sidebarSuggestionArea.IsVisible = _session.Snapshot != null;
+            _assignedEmpty.IsVisible &= _sidebarSuggestionArea.IsVisible;
+        }
 
         QuickTagStatus status = _session.Status;
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
@@ -1062,6 +1110,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
+        if (_sidebarSections != null)
+            AutomationProperties.SetName(_input, Texts.T("tags.quick.dock.mediaField"));
         string hint = Texts.T("tags.suggest.hint") + " " + Texts.T("tags.quick.fieldNavigation") + " " + Texts.T("tags.quick.fieldHint");
         if (NavigationEnabled) hint += " " + QuickTagKeys.TextWithKey("tags.quick.fieldHintNavigation", QuickTagKeys.CommitNextGesture(_platform));
         AutomationProperties.SetHelpText(_input, hint);
@@ -1079,7 +1129,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         ToolTip.SetTip(_more, Texts.T("tags.quick.moreName"));
         AutomationProperties.SetHelpText(_allChips, Texts.T("tags.quick.assigned.help"));
         AutomationProperties.SetHelpText(_someChips, Texts.T("tags.quick.assigned.help"));
-        _assignedEmpty.Text = Texts.T("tags.quick.assigned.empty");
+        _assignedEmpty.Text = Texts.T(_sidebarSections == null ? "tags.quick.assigned.empty" : "tags.quick.dock.mediaEmpty");
         ToolTip.SetTip(_undo, FooterTip("tags.quick.undo", QuickTagKeys.TextWithKey("tags.quick.undoTip", QuickTagKeys.UndoGesture(_platform))));
         if (QuickTagKeys.StampGesture(_platform) is { } stampKey) AutomationProperties.SetAcceleratorKey(_stamp, stampKey);
         else _stamp.ClearValue(AutomationProperties.AcceleratorKeyProperty);
@@ -1119,6 +1169,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     // Below the compact width (the side panel) the footer buttons are stacked at full width; icon and text stay in both layouts.
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
     {
+        _sidebarDock?.ApplyRestoredState(e.NewSize.Height);
         ApplyWidth(e.NewSize.Width);
     }
 
@@ -1397,6 +1448,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void OnKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || ShortcutService.IsCapturing || FocusedEditorHasComposition()) return;
+        if (_sidebarDock?.IsKeyboardFocusWithin == true) return;
+        if (_sidebarSections != null && e.Key == Key.Tab) return;
         QuickTagKeyRoute route = QuickTagKeys.Route(e, FocusZone(), _input.HasSuggestionList,
             string.IsNullOrEmpty(_input.Text), NavigationEnabled, ShortcutService.Current);
         if (Execute(route)) e.Handled = true;

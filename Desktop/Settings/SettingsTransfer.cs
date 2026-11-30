@@ -57,6 +57,7 @@ public static class SettingsTransfer
         nameof(Config.BooruNewSearchTarget), // legacy preference without a live setting
         // These are persisted view/notice state rather than user settings.
         nameof(Config.GalleryContextOpen),
+        nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
         nameof(Config.LastTaglineVersion), // the release quip already shown: notice state of this profile

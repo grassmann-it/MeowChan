@@ -28,6 +28,8 @@ internal sealed class MediaStampRun : IDisposable
 
     internal bool HasUndo => _session.UndoSteps.Count > 0;
     internal bool CanUndo => _session.CanUndo;
+    internal string? DockStatusText => _session.Status.Kind == QuickTagStatusKind.StampApplied
+        ? Texts.T("tags.quick.dock.stampResult", _scope()) : StatusText;
     internal string? StatusText
     {
         get

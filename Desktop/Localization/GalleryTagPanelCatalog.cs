@@ -20,5 +20,17 @@ internal static class GalleryTagPanelCatalog
         ("tags.quick.thread.remove", "Remove thread tag {0}", "Thread-Tag {0} entfernen"),
         ("tags.quick.thread.field", "Add a thread tag", "Thread-Tag hinzufügen"),
         ("tags.quick.thread.chips", "Thread tags", "Thread-Tags"),
+        ("tags.quick.dock.name", "Thread tags and batch actions", "Thread-Tags und Massenaktionen"),
+        ("tags.quick.dock.tags", "{0} tags", "{0} Tags"),
+        ("tags.quick.dock.tags.one", "{0} tag", "{0} Tag"),
+        ("tags.quick.dock.media", "{0} media", "{0} Medien"),
+        ("tags.quick.dock.media.one", "{0} medium", "{0} Medium"),
+        ("tags.quick.dock.marked", "{0} marked", "{0} markiert"),
+        ("tags.quick.dock.mediaField", "Tags for this media file", "Tags für diese Mediendatei"),
+        ("tags.quick.dock.mediaEmpty", "No tags yet. Type above or pick a suggestion.", "Noch keine Tags. Oben tippen oder einen Vorschlag wählen."),
+        ("tags.quick.dock.threadEmpty", "No thread tags. They label the thread, not its files.", "Keine Thread-Tags. Sie kennzeichnen den Thread, nicht seine Dateien."),
+        ("tags.quick.dock.stamp", "Stamp: {0}", "Stempel: {0}"),
+        ("tags.quick.dock.stampEmpty", "Stamp is empty.", "Stempel ist leer."),
+        ("tags.quick.dock.stampResult", "Stamped {0}.", "{0} gestempelt."),
     };
 }
