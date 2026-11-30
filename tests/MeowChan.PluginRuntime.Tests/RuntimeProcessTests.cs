@@ -263,8 +263,8 @@ public sealed class RuntimeProcessTests
     {
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new(new() { MaximumConcurrentCalls = 1 });
-        StaticHandler handler = new();
-        using HttpClient transport = new(handler);
+        using StaticHandler handler = new();
+        using HttpClient transport = new(handler, disposeHandler: false);
         using PluginHostHttp http = new(transport, new RequestPolicyState(), new FixturePlugin().Describe().Sources);
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services(http));
         ThreadDeferred deferred = Assert.IsType<ThreadDeferred>(await worker.ReadThreadAsync(Thread("http"), Operation));

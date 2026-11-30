@@ -11,6 +11,8 @@ internal sealed class BooruAccountAttempt(HttpResponseMessage response, BooruCre
     internal HttpResponseMessage Response { get; } = response;
     internal bool IsAuthenticated => credentials is not null;
 
+    internal bool ContainsCredential(ReadOnlySpan<byte> bytes) => credentials?.Matches(bytes) == true;
+
     internal bool ContainsCredential(string? value)
     {
         if (value is null || credentials is null) return false;
@@ -27,7 +29,7 @@ internal sealed class BooruAccountAttempt(HttpResponseMessage response, BooruCre
     internal bool IsBodySafe(ReadOnlySpan<byte> body)
     {
         if (credentials is null || body.IsEmpty) return true;
-        if (credentials.Matches(body) || !Utf8.IsValid(body)) return false;
+        if (ContainsCredential(body) || !Utf8.IsValid(body)) return false;
 
         if (body.StartsWith("\uFEFF"u8)) body = body[3..];
         Utf8JsonReader reader = new(body);
