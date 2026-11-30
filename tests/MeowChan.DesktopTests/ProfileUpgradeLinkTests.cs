@@ -356,7 +356,7 @@ public sealed class ProfileUpgradeLinkTests
         using (ProfileLease original = ProfileLease.Acquire(source))
         {
             var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
-            var snapshot = ProfileSnapshot.CaptureManual(original, manualBackup, manifest, _ => 2 * profileBytes,
+            var snapshot = ProfileSnapshot.CaptureManual(original, manualBackup, manifest, root.Path, _ => 2 * profileBytes,
                 new(CheckProgress, null, CancellationToken.None));
             Assert.Equal(profileBytes, snapshot.Files.Sum(file => file.Length));
             AssertProfileOnly(Path.Combine(manualBackup, "data"));
@@ -406,7 +406,7 @@ public sealed class ProfileUpgradeLinkTests
         string manual = Path.Combine(root.Path, "manual");
         var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
         Assert.Equal(link, Assert.Throws<ProfileLinkedEntryException>(() =>
-            ProfileSnapshot.CaptureManual(lease, manual, manifest, _ => long.MaxValue, default)).Path);
+            ProfileSnapshot.CaptureManual(lease, manual, manifest, root.Path, _ => long.MaxValue, default)).Path);
         Assert.False(Directory.Exists(manual));
     }
 

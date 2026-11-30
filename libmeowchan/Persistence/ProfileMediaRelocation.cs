@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading;
 using MeowChan.Archive;
 using MeowChan.FolderSources;
 using MeowChan.Tags;
@@ -35,7 +36,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         string candidate = Path.Combine(staged, container);
         if (Directory.Exists(candidate) || File.Exists(candidate))
             container += "-" + snapshot.Profile.Generation.ToString("N");
-        ProfileExternalMedia[] media = snapshot.ManagedMedia!;
+        ProfileExternalMedia[] media = snapshot.ManagedMedia ?? [];
+        if (snapshot.ExternalMedia is { } external) paths.TryAdd(external.Root, external.Root);
         for (int index = 0; index < media.Length; index++)
         {
             string relative = Path.Combine(container, (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -74,7 +76,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 else
                 {
                     // Captures with roots but without raw values also resolved paths against the process directory.
-                    root = SettingsDownloadRoot(document, snapshot.LegacyDownloads!,
+                    root = SettingsDownloadRoot(document, snapshot.LegacyDownloads ?? snapshot.ExternalMedia?.Root,
                         legacyCapture || snapshot.SettingsDownloadRoots is not null ? null : snapshot.SourceDirectory);
                 }
                 return root is not null && SetPath(document, "DownloadPath", relocation.Map(root));
@@ -124,22 +126,36 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             .Order(StringComparer.Ordinal).ToArray();
     }
 
-    internal static HashSet<string> ProfileMediaDirectories(string directory, string? legacyDownloads = null)
+    internal static HashSet<string> ProfileMediaDirectories(string directory, string? legacyDownloads = null,
+        Dictionary<string, JsonElement>? settingsValues = null, CancellationToken token = default)
     {
-        var roots = ConfiguredRoots(directory, legacyDownloads);
-        roots.RemoveWhere(root => RelativeTo(directory, root) is not { Length: > 0 });
+        var roots = ConfiguredRoots(directory, legacyDownloads, settingsValues, includeSavedTargets: true, token);
+        roots.RemoveWhere(root => !IsStrictDescendant(directory, root));
         foreach (string name in LeaseMetadata) roots.Remove(Path.Combine(directory, name));
         return roots;
     }
 
-    private static HashSet<string> ConfiguredRoots(string directory, string? legacyDownloads)
+    private static bool IsStrictDescendant(string directory, string path)
     {
-        var roots = new HashSet<string>(PathComparer);
-        string? fallback = NormalizeRoot(legacyDownloads);
+        string prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+        if (path.Length <= prefix.Length) return false;
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return path.StartsWith(prefix, comparison) || path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && ProfileDirectoryIdentity.TryCapture(directory)?.Matches(path[..directory.Length]) == true;
+    }
+
+    internal static Dictionary<string, JsonElement> ReadDownloadValues(string directory) =>
+        ReadDownloadValues(directory, out _);
+
+    private static Dictionary<string, JsonElement> ReadDownloadValues(string directory, out bool useLegacyDefault)
+    {
+        var values = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         bool hasSettings = false;
+        useLegacyDefault = false;
         foreach (string suffix in Suffixes)
         {
-            string path = Path.Combine(directory, "settings.json" + suffix);
+            string name = "settings.json" + suffix;
+            string path = Path.Combine(directory, name);
             ProfileSnapshot.CheckProfileEntry(path);
             try
             {
@@ -149,19 +165,99 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 JsonElement settings = document.RootElement;
                 if (settings.ValueKind != JsonValueKind.Object) continue;
                 hasSettings = true;
-                if (settings.TryGetProperty("DownloadPath", out JsonElement value))
-                {
-                    if (value.ValueKind == JsonValueKind.String && NormalizeRoot(value.GetString()) is { } root) roots.Add(root);
-                }
-                else if (fallback is not null) roots.Add(fallback);
+                if (settings.TryGetProperty("DownloadPath", out JsonElement value)) values.Add(name, value.Clone());
+                else useLegacyDefault = true;
             }
             catch (FileNotFoundException) { }
             catch (JsonException) { } // The settings store owns recovery of unreadable documents.
-            catch (InvalidOperationException) { } // A malformed string can fail when decoded from an otherwise valid document.
         }
-        if (!hasSettings && fallback is not null) roots.Add(fallback);
-        roots.UnionWith(FolderRoots(directory));
+        useLegacyDefault |= !hasSettings;
+        return values;
+    }
+
+    private static HashSet<string> ConfiguredRoots(string directory, string? legacyDownloads,
+        Dictionary<string, JsonElement>? settingsValues = null, bool includeSavedTargets = false, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        var roots = new HashSet<string>(PathComparer);
+        var values = ReadDownloadValues(directory, out bool useLegacyDefault);
+        foreach ((string name, JsonElement value) in values)
+        {
+            settingsValues?.Add(name, value);
+            try
+            {
+                if (value.ValueKind == JsonValueKind.String && NormalizeRoot(value.GetString()) is { } root) roots.Add(root);
+            }
+            catch (InvalidOperationException) { } // A malformed string can fail during decoding.
+        }
+        if (useLegacyDefault && NormalizeRoot(legacyDownloads) is { } fallback) roots.Add(fallback);
+        ReadDatabaseRoots(directory, FolderSourceCatalog.FileName, "SELECT path FROM roots", roots, token);
+        if (!includeSavedTargets) return roots;
+
+        foreach (string name in Documents)
+        {
+            if (name == "settings.json") continue;
+            foreach (string suffix in Suffixes)
+                ReadDocumentRoots(directory, name, suffix, roots, token);
+        }
+
+        foreach (string name in WorkDatabases)
+            ReadDatabaseRoots(directory, name, """
+                SELECT value FROM work_resources, json_each(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END)
+                    WHERE lower(key)='outputroot' AND type='text';
+                """, roots, token);
         return roots;
+    }
+
+    private static void ReadDocumentRoots(string directory, string name, string suffix, HashSet<string> roots, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = Path.Combine(directory, name + suffix);
+        ProfileSnapshot.CheckProfileEntry(path);
+        try
+        {
+            using FileStream file = RegularProfileFile.OpenRead(path);
+            bool detectEncoding = name == "saved_urls.json";
+            if (!detectEncoding && ProfileManifest.HasUtf8Bom(file))
+                file.Position = System.Text.Encoding.UTF8.Preamble.Length;
+            using var bounded = name == BooruCatalogStore.FileName ? new ProfileBooruCatalogReadStream(file) : null;
+            using StreamReader? reader = detectEncoding ? new StreamReader(file, System.Text.Encoding.UTF8,
+                detectEncodingFromByteOrderMarks: true) : null;
+            using JsonDocument document = reader is null
+                ? JsonDocument.Parse(bounded ?? (Stream)file) : JsonDocument.Parse(reader.ReadToEnd());
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return;
+
+            if (name == "saved_urls.json")
+            {
+                if ((root.TryGetProperty("DownloadDirectories", out JsonElement assignments)
+                    || root.TryGetProperty("downloadDirectories", out assignments)) && assignments.ValueKind == JsonValueKind.Object)
+                    foreach (JsonProperty assignment in assignments.EnumerateObject()) AddRoot(assignment.Value);
+                return;
+            }
+
+            var (collection, field) = PathField(name);
+            if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
+                foreach (JsonElement row in rows.EnumerateArray())
+                    if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty(field!, out JsonElement value))
+                        AddRoot(value);
+        }
+        catch (FileNotFoundException) { }
+        catch (JsonException) { } // The store owns document recovery.
+        catch (InvalidDataException) { } // The store owns its size limit.
+
+        void AddRoot(JsonElement value)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if (value.ValueKind == JsonValueKind.String && value.GetString() is { } target && Path.IsPathFullyQualified(target)
+                    && NormalizeRoot(target) is { } root
+                    && (name != BooruCatalogStore.FileName || IsStrictDescendant(directory, root) && Directory.Exists(root)))
+                    roots.Add(root);
+            }
+            catch (InvalidOperationException) { } // A malformed string can fail during decoding.
+        }
     }
 
     private static bool HasParentIn(HashSet<string> roots, string path)
@@ -229,17 +325,19 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         {
             foreach (string key in assignments.Select(pair => pair.Key).ToArray()) yield return (assignments, key);
         }
-        var (collection, field) = name switch
-        {
-            "booru-catalog.json" => ("posts", "localPath"),
-            "private-tags.json" => ("LocalOccurrences", "Directory"),
-            "local-imports.json" => ("Batches", "Directory"),
-            TagQueueStore.FileName => ("Items", "Directory"),
-            _ => (null, null)
-        };
+        var (collection, field) = PathField(name);
         if (collection is not null && document[collection] is JsonArray rows)
             foreach (JsonObject row in rows.OfType<JsonObject>()) yield return (row, field!);
     }
+
+    private static (string? Collection, string? Field) PathField(string name) => name switch
+    {
+        "booru-catalog.json" => ("posts", "localPath"),
+        "private-tags.json" => ("LocalOccurrences", "Directory"),
+        "local-imports.json" => ("Batches", "Directory"),
+        TagQueueStore.FileName => ("Items", "Directory"),
+        _ => (null, null)
+    };
 
     private static bool SetPath(JsonObject row, string field, string path)
     {
@@ -358,11 +456,12 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         return changed ? document!.ToJsonString() : value;
     }
 
-    private static string[] FolderRoots(string directory)
+    private static void ReadDatabaseRoots(string directory, string name, string query, HashSet<string> roots, CancellationToken token)
     {
-        string path = Path.Combine(directory, FolderSourceCatalog.FileName);
+        token.ThrowIfCancellationRequested();
+        string path = Path.Combine(directory, name);
         ProfileSnapshot.CheckProfileEntry(path);
-        if (!File.Exists(path)) return [];
+        if (!File.Exists(path)) return;
         foreach (string suffix in DatabaseSidecars)
             ProfileSnapshot.CheckProfileEntry(path + suffix);
         try
@@ -370,13 +469,15 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             using (RegularProfileFile.OpenRead(path)) { }
             using SqliteConnection connection = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "SELECT path FROM roots";
+            command.CommandText = query;
             using SqliteDataReader rows = command.ExecuteReader();
-            var roots = new List<string>();
             while (rows.Read())
-                if (rows.GetValue(0) is string value && NormalizeRoot(value) is { } root) roots.Add(root);
-            return roots.ToArray();
+            {
+                token.ThrowIfCancellationRequested();
+                if (rows.GetValue(0) is string value && Path.IsPathFullyQualified(value) && NormalizeRoot(value) is { } root)
+                    roots.Add(root);
+            }
         }
-        catch (SqliteException) { return []; } // The catalog owner reports damage independently of profile startup.
+        catch (SqliteException) { } // The catalog owner reports damage independently of profile startup.
     }
 }

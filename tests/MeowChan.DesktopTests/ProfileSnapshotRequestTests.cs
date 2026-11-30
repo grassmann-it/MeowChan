@@ -145,6 +145,85 @@ public sealed class ProfileSnapshotRequestTests
     }
 
     [Fact]
+    public void ManualBackupSkipsTheLegacyDefaultWhenSettingsOmitDownloadPath()
+    {
+        using TempDirectory home = new();
+        string profile = Path.Combine(home.Path, "Downloads");
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            File.WriteAllText(Path.Combine(profile, "settings.json"), "{}");
+            ProfileUpgrade.Complete(lease, []);
+        }
+        string legacyDefault = Directory.CreateDirectory(Path.Combine(profile, "oChan")).FullName;
+        string file = Path.Combine(legacyDefault, "large.bin");
+        using (FileStream media = File.Create(file)) media.SetLength(1L << 30);
+        if (!OperatingSystem.IsWindows())
+            Directory.CreateSymbolicLink(Path.Combine(legacyDefault, "offline"), Path.Combine(home.Path, "missing"));
+        Schedule(profile);
+
+        using ProfileLease opened = ProfileUpgrade.Open(profile, legacyDefault, availableBytes: _ => 1024 * 1024,
+            progress: (path, _) => Assert.False(path.StartsWith(legacyDefault + Path.DirectorySeparatorChar, StringComparison.Ordinal)));
+        var status = ProfileSnapshotRequest.ReadStatus(opened.ProfileDirectory);
+        Assert.False(status.Pending);
+        string backup = Assert.Single(status.Entries).Path;
+        Assert.False(Directory.Exists(Path.Combine(backup, "data", "oChan")));
+        Assert.Equal("{}", File.ReadAllText(Path.Combine(backup, "data", "settings.json")));
+        Assert.Equal(1L << 30, new FileInfo(file).Length);
+    }
+
+    [Theory]
+    [InlineData("saved_urls.json", "{\"DownloadDirectories\":{\"watch\":{0}}}")]
+    [InlineData("booru-catalog.json", "{\"posts\":[{\"localPath\":{0}}]}")]
+    [InlineData("private-tags.json", "{\"LocalOccurrences\":[{\"Directory\":{0}}]}")]
+    [InlineData("local-imports.json", "{\"Batches\":[{\"Directory\":{0}}]}")]
+    [InlineData("tag-queue.json", "{\"Items\":[{\"Directory\":{0}}]}")]
+    public void ManualBackupSkipsDirectoryTargetsFromProfileDocuments(string document, string template)
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        File.WriteAllText(Path.Combine(profile, "settings.json"),
+            JsonSerializer.Serialize(new { DownloadPath = Path.Combine(root.Path, "external") }));
+        string media = Directory.CreateDirectory(Path.Combine(profile, "old-target")).FullName;
+        using (FileStream large = File.Create(Path.Combine(media, "large.bin"))) large.SetLength(1L << 30);
+        File.WriteAllText(Path.Combine(profile, document), template.Replace("{0}", JsonSerializer.Serialize(media), StringComparison.Ordinal));
+        Schedule(profile);
+
+        using ProfileLease opened = ProfileUpgrade.Open(profile, root.Path, availableBytes: _ => 1024 * 1024);
+        ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(opened.ProfileDirectory);
+        Assert.False(status.Pending);
+        string backup = Assert.Single(status.Entries).Path;
+        Assert.False(Directory.Exists(Path.Combine(backup, "data", "old-target")));
+        Assert.True(File.Exists(Path.Combine(backup, "data", document)));
+    }
+
+    [Fact]
+    public void DownloadExclusionMatchesTheCaseSensitivityOfTheProfileVolume()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: true);
+        string actual = Directory.CreateDirectory(Path.Combine(profile, "Downloads")).FullName;
+        string configured = Path.Combine(profile, "downloads");
+        bool sameDirectory = Directory.Exists(configured);
+        File.WriteAllText(Path.Combine(profile, "settings.json"), JsonSerializer.Serialize(new { DownloadPath = configured }));
+        File.WriteAllText(Path.Combine(actual, "original.png"), "media");
+
+        using (ProfileLease working = ProfileUpgrade.Open(profile, root.Path))
+        {
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            Assert.Equal(!sameDirectory, Directory.Exists(Path.Combine(backup, "data", "Downloads")));
+        }
+
+        using (ProfileLease original = ProfileLease.Acquire(profile))
+        {
+            ProfileUpgrade.Complete(original, []);
+            var profileManifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
+            string backup = Path.Combine(root.Path, "manual");
+            var snapshot = ProfileSnapshot.CaptureManual(original, backup, profileManifest, root.Path, _ => long.MaxValue, default);
+            Assert.Equal(!sameDirectory, snapshot.Directories.Contains("Downloads", StringComparer.Ordinal));
+        }
+    }
+
+    [Fact]
     public void HostCancellationDuringCopyKeepsTheRequestAndDoesNotOpenStores()
     {
         using TempDirectory root = new();

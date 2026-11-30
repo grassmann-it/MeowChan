@@ -67,14 +67,15 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 1. Close 1.1.3 and any other application writing to the profile. Keep a separate
    backup of the profile and its media folders, especially media stored outside
    the profile. Start 1.2.0 with the existing profile.
-2. On the first upgrade, MeowChan copies only profile files such as settings,
-   databases, catalogs and tags. For an old folder named `MyProfile`, the
-   verified snapshot is in `MyProfile.1.2.0/before-upgrade` and the working copy
-   is in `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
+2. The **Migrating to MeowChan 1.2.0…** window stays open while MeowChan copies
+   profile files such as settings, databases, catalogs and tags. For an old
+   folder named `MyProfile`, the verified snapshot is in
+   `MyProfile.1.2.0/before-upgrade` and the working copy is in
+   `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
    `MyProfile`. Downloaded media stays at its original location, including media
    in download folders inside the old profile.
-3. When **Return to MeowChan 1.1.3** opens, it shows the snapshot's date, time
-   and location. Choose **Close** to work in the 1.2.0 copy.
+3. When the migration finishes, you can start working in 1.2.0. A notification
+   points to the 1.1.3 backup in **Settings → Profile backups**.
 
 ### Set up Booru
 
@@ -106,14 +107,22 @@ to the current content rules.
 
 ### Return to 1.1.3
 
-1. Open **Profile → Return to MeowChan 1.1.3…** in the app menu if the dialog
-   is closed. Choose **Restore a copy…** and select a parent folder outside the
-   old profile and the 1.2.0 folder. MeowChan creates a fresh folder and shows
-   its path. Only profile files are restored from the time shown in the dialog.
-   Downloaded media stays at its original location and media paths are preserved.
+1. In **Settings → Profile backups**, find **Before upgrade** and choose
+   **Return to 1.1.3…**. You can also use **Profile → Return to MeowChan 1.1.3…**
+   in the app menu. Choose **Restore a copy…** and select a parent folder outside
+   the old profile and the 1.2.0 folder. MeowChan creates a fresh folder and shows
+   its path. Backups created by the profile-only migration restore profile files
+   from the displayed date and preserve the stored media paths. Relative download
+   paths are resolved from the directory you launch MeowChan in. Earlier snapshots
+   that include media restore those files and update the paths to the restored copies.
 2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
+
+**Command line.** Start MeowChan with `--accept-bundled-plugins` to accept
+eligible repairs and replacements for verified bundled plugins and activate them
+in the same start. The option applies to that process only. You can combine it
+with `--profile "<folder>"` or use it with a positional folder.
 
 ### Open a local folder and set up a local image tagger
 
@@ -137,14 +146,15 @@ CPU inference adapter.
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere Profil und Medienordner separat, besonders extern gespeicherte
    Medien. Starte dann 1.2.0 mit dem bestehenden Profil.
-2. Beim ersten Start kopiert MeowChan ausschließlich Profildateien wie
-   Einstellungen, Datenbanken, Kataloge und Tags. Heißt der bisherige Ordner
+2. Während MeowChan Profildateien wie Einstellungen, Datenbanken, Kataloge und
+   Tags kopiert, siehst du das Fenster **Migration auf MeowChan 1.2.0…**. Heißt der bisherige Ordner
    `MyProfile`, liegt die geprüfte Sicherung daneben unter
    `MyProfile.1.2.0/before-upgrade` und die Arbeitskopie unter
    `MyProfile.1.2.0/profile`. Heruntergeladene Medien bleiben am ursprünglichen
    Speicherort, auch in Downloadordnern innerhalb des alten Profils.
-3. **Zu MeowChan 1.1.3 zurückkehren** zeigt Zeitpunkt und Speicherort der
-   Sicherung. Wähle **Schließen**, um in 1.2.0 weiterzuarbeiten.
+3. Nach der Migration kannst du direkt in 1.2.0 weiterarbeiten. Eine
+   Benachrichtigung verweist auf die Sicherung für 1.1.3 unter
+   **Einstellungen → Profilsicherungen**.
 
 ### Booru einrichten
 
@@ -171,15 +181,25 @@ aktuellen Inhaltsregeln.
 
 ### Zu 1.1.3 zurückkehren
 
-1. Öffne im App-Menü **Profil → Zu MeowChan 1.1.3 zurückkehren…** und
-   wähle **Kopie wiederherstellen…**. Wähle als Ziel einen übergeordneten
-   Ordner außerhalb des alten Profils und des 1.2.0-Ordners. MeowChan zeigt
-   danach den neuen Profilpfad. Wiederhergestellt werden ausschließlich die
-   Profildateien zum angezeigten Sicherungszeitpunkt. Heruntergeladene Medien
-   bleiben am ursprünglichen Speicherort und die Medienpfade bleiben erhalten.
+1. Öffne **Einstellungen → Profilsicherungen** und wähle beim Eintrag
+   **Vor dem Upgrade** die Aktion **Zu 1.1.3 zurückkehren…**. Dieselbe Funktion
+   findest du im App-Menü unter **Profil → Zu MeowChan 1.1.3 zurückkehren…**.
+   Wähle **Kopie wiederherstellen…** und als Ziel einen übergeordneten Ordner
+   außerhalb des alten Profils und des 1.2.0-Ordners. MeowChan zeigt danach den
+   neuen Profilpfad. Die neue Migrationssicherung stellt die Profildateien zum
+   angezeigten Sicherungszeitpunkt wieder her und behält die gespeicherten
+   Medienpfade bei. Relative Downloadpfade werden vom Arbeitsverzeichnis beim
+   Start aus aufgelöst. Ältere Sicherungen mit enthaltenen Medien stellen diese
+   Dateien ebenfalls wieder her und passen die Pfade an die Kopien an.
 2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
    `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
    in der 1.2.0-Arbeitskopie.
+
+**Kommandozeile.** Starte MeowChan mit `--accept-bundled-plugins`, um verfügbare
+Reparaturen und Ersatzversionen für verifizierte mitgelieferte Plugins zu
+übernehmen und sie beim selben Start zu aktivieren. Die Option gilt nur für
+diesen Prozess. Du kannst sie mit `--profile "<Ordner>"` oder einem direkt
+angegebenen Ordner kombinieren.
 
 ### Ordnerstart und lokaler Bildtagger
 

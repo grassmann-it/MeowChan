@@ -45,6 +45,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly Config _config;
     private readonly string _shippedDirectory;
+    private readonly bool _acceptBundledPlugins;
     // The saved size/MD5 exceptions as this session started with them; narrowed by RepairRestrictedSourceIds.
     private readonly SourceMediaIntegrityPermission[] _savedSourcePermissions;
     // Written only by startup (Volatile), read by the store's live restriction callback.
@@ -84,10 +85,11 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal PluginSession(string profileDirectory, ProfileLease profileLease, Config config, DownloadQueue queue, ILogger logger,
         Func<HttpClient>? transportFactory = null,
         Func<string, string, SourceMediaIntegrityPolicyService>? sourceMediaIntegrityPolicyFactory = null,
-        SemaphoreSlim? sourcePermissionCommitGate = null, TimeProvider? httpClock = null)
+        SemaphoreSlim? sourcePermissionCommitGate = null, TimeProvider? httpClock = null, bool acceptBundledPlugins = false)
     {
         _queue = queue; _logger = logger; _config = config ?? throw new ArgumentNullException(nameof(config));
         _httpPolicy = new RequestPolicyState(httpClock);
+        _acceptBundledPlugins = acceptBundledPlugins;
         _sourceMediaIntegrityPolicyFactory = sourceMediaIntegrityPolicyFactory;
         string applicationDirectory = ProcessEntry.PayloadDirectory();
         PluginDirectory = Path.Combine(profileDirectory, "plugins");
@@ -250,6 +252,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
         PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "begin");
         PluginProfileSnapshot activated = await MeasureStartupAsync("activation", null,
             () => ProfileStore.ApplyBundledStartupAsync(observations, delivered, Volatile.Read(ref _repairRestrictedSourceIds), previous.Revision, token)).ConfigureAwait(false);
+        if (_acceptBundledPlugins)
+            activated = await AutoAcceptBundledPluginsAsync(observations, delivered, activated, token).ConfigureAwait(false);
         PluginStartupDiagnostics.RecordResources("plugin.startup.activation", "end");
         // A replaced single-site chan plugin whose site switch holds its state leaves the profile (backup kept) and its
         // cached builds go through the cache cleanup; its record would only show a stale state and keep files alive.

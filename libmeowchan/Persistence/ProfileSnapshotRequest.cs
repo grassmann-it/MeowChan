@@ -64,14 +64,14 @@ internal static class ProfileSnapshotRequest
             entries.OrderByDescending(entry => entry.CreatedUtc).ToArray());
     }
 
-    internal static void Process(ProfileLease lease, ProfileManifest manifest, Func<string, long>? availableBytes,
+    internal static void Process(ProfileLease lease, ProfileManifest manifest, string legacyDownloads, Func<string, long>? availableBytes,
         Action? beforePublish, ProfileCopyOperation operation, Action<Exception>? backupFailed)
     {
         if (manifest.State != ProfileManifest.Ready) return;
         try
         {
             if (ReadRequest(lease.ProfileDirectory) is { } request)
-                Fulfill(lease, manifest, request, availableBytes, beforePublish, operation);
+                Fulfill(lease, manifest, request, legacyDownloads, availableBytes, beforePublish, operation);
         }
         // A backup must never keep the profile from starting: any non-fatal failure (for example DriveInfo on a UNC
         // path) is reported and the stores open; the request stays pending for a later start.
@@ -83,7 +83,7 @@ internal static class ProfileSnapshotRequest
         }
     }
 
-    private static void Fulfill(ProfileLease lease, ProfileManifest manifest, Guid request,
+    private static void Fulfill(ProfileLease lease, ProfileManifest manifest, Guid request, string legacyDownloads,
         Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         operation.Token.ThrowIfCancellationRequested();
@@ -97,7 +97,7 @@ internal static class ProfileSnapshotRequest
         string name = request.ToString("N");
         string destination = ProfileSnapshot.Child(root, name);
         if (!Directory.Exists(destination))
-            Capture(lease, manifest, root, stagingParent, destination, availableBytes, beforePublish, operation);
+            Capture(lease, manifest, root, stagingParent, destination, legacyDownloads, availableBytes, beforePublish, operation);
         else
         {
             ProfileSnapshot snapshot = TryReadManual(profile, destination, manifest)
@@ -133,13 +133,13 @@ internal static class ProfileSnapshotRequest
     }
 
     private static void Capture(ProfileLease lease, ProfileManifest manifest, string root, string stagingParent,
-        string destination, Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
+        string destination, string legacyDownloads, Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = ProfileSnapshot.Child(root, PendingSuffix + Guid.NewGuid().ToString("N"));
         ProfileSnapshot.CreatePrivateDirectory(staging, lease.ProfileDirectory, stagingParent, operation.CopyAccess);
         try
         {
-            ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, staging, manifest, availableBytes, operation);
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, staging, manifest, legacyDownloads, availableBytes, operation);
             string trial = Path.Combine(staging, "trial-restore");
             snapshot.RestoreData(staging, trial, operation, privateStagingParent: stagingParent);
             snapshot = snapshot with { Profile = manifest with { Parts = ProfileManifest.Inspect(trial) } };

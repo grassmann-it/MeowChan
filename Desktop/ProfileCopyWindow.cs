@@ -16,6 +16,7 @@ namespace MeowChan.Desktop;
 internal sealed class ProfileCopyWindow : Window
 {
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _details = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly Button _cancel = new() { Content = Texts.T("profile.new.cancel") };
     private CancellationTokenSource? _running;
 
@@ -32,7 +33,7 @@ internal sealed class ProfileCopyWindow : Window
         StackPanel body = new()
         {
             Margin = new Thickness(16), Spacing = 8,
-            Children = { _status, new ProgressBar { IsIndeterminate = true } }
+            Children = { _status, _details, new ProgressBar { IsIndeterminate = true } }
         };
         DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(_cancel)), modal);
         DialogEscape.Attach(this);
@@ -44,15 +45,21 @@ internal sealed class ProfileCopyWindow : Window
             args.Cancel = true;
             if (_running.IsCancellationRequested) return;
             _status.Text = Texts.T("archive.cleanup.status.canceling");
+            _details.IsVisible = false;
             _cancel.IsEnabled = false;
             _running.Cancel();
         };
     }
 
-    internal void SetCheckingTitle(string title)
+    internal void SetCheckingTitle(string title) => SetTitleAndStatus(title, Texts.T("profile.state.checking"), showDetails: false);
+
+    internal void SetMigratingTitle(string title, string status) => SetTitleAndStatus(title, status, showDetails: true);
+
+    private void SetTitleAndStatus(string title, string status, bool showDetails)
     {
         Title = title;
-        _status.Text = Texts.T("profile.state.checking");
+        _status.Text = status;
+        _details.IsVisible = showDetails;
         _cancel.Content = Texts.T("profile.new.cancel");
     }
 
@@ -73,7 +80,9 @@ internal sealed class ProfileCopyWindow : Window
                     string status = bytes == 0 ? name : string.Format(Texts.Culture, "{0} · {1:N1} MiB", name, bytes / 1048576.0);
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_running == cancel && !cancel.IsCancellationRequested) _status.Text = status;
+                        if (_running != cancel || cancel.IsCancellationRequested) return;
+                        if (_details.IsVisible) _details.Text = status;
+                        else _status.Text = status;
                     });
                 }
                 return work(Report, cancel.Token);

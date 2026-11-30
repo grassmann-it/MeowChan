@@ -218,6 +218,10 @@ public partial class MainWindow : Window
             ShowNotification(Texts.T("profile.backup.title"), Texts.T("profile.backup.startupFailed"),
                 NotificationType.Warning, operation: "profile.backup.startup");
 
+        if (SessionHost.OfferProfileReturnAtStartup && !SessionHost.LegacyProfileSourceChanged)
+            ShowNotification(ProfileUpgradeCatalog.MigratedTitle, ProfileUpgradeCatalog.MigratedMessage,
+                NotificationType.Information, operation: "profile.upgrade.completed");
+
         if (SessionHost.UpgradeMediaLinksSkipped > 0)
             ShowNotification(ProfileUpgradeCatalog.UpgradeTitle, ProfileUpgradeCatalog.MediaLinksSkipped(SessionHost.UpgradeMediaLinksSkipped),
                 NotificationType.Warning, operation: "profile.upgrade.mediaLinks");

@@ -10,6 +10,11 @@ internal static class ProfileUpgradeCatalog
     internal static string SourceChangedMessage => Texts.T("profile.upgrade.sourceChangedMessage");
     internal static string ShowBackup => Texts.T("profile.upgrade.showBackup");
     internal static string Continue => Texts.T("profile.upgrade.continue");
+    internal static string MigratingTitle => Texts.T("profile.upgrade.migratingTitle");
+    internal static string MigratingStatus => Texts.T("profile.upgrade.migratingStatus");
+    internal static string MigratedTitle => Texts.T("profile.upgrade.migratedTitle");
+    internal static string MigratedMessage => Texts.T("profile.upgrade.migratedMessage");
+    internal static string ReturnShort => Texts.T("profile.upgrade.returnShort");
     internal static string UpgradeTitle => Texts.T("profile.upgrade.startupTitle");
     internal static string MediaLinksSkipped(int count) => Texts.Count("profile.upgrade.mediaLinksSkipped", count);
     internal static string LinkedProfileEntry(string path) => Texts.T("profile.upgrade.linkedProfileEntry", path);
@@ -25,6 +30,11 @@ internal static class ProfileUpgradeCatalog
         ("profile.upgrade.sourceChangedMessage", "The MeowChan 1.1.3 profile folder is missing, inaccessible, or has changed. You can continue with your 1.2.0 profile or view the backup for returning to 1.1.3.", "Der Profilordner von MeowChan 1.1.3 fehlt, ist nicht zugänglich oder hat sich geändert. Du kannst mit deinem Profil in 1.2.0 weiterarbeiten oder die Sicherung für die Rückkehr zu 1.1.3 ansehen."),
         ("profile.upgrade.showBackup", "View backup", "Sicherung anzeigen"),
         ("profile.upgrade.continue", "Continue", "Weiterarbeiten"),
+        ("profile.upgrade.migratingTitle", "Migrating to MeowChan 1.2.0…", "Migration auf MeowChan 1.2.0…"),
+        ("profile.upgrade.migratingStatus", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…"),
+        ("profile.upgrade.migratedTitle", "Migrated to MeowChan 1.2.0", "Auf MeowChan 1.2.0 migriert"),
+        ("profile.upgrade.migratedMessage", "Only profile files were copied. Downloaded media stays in place. Your 1.1.3 backup is in Settings → Profile backups.", "Nur Profildateien wurden kopiert. Heruntergeladene Medien bleiben unverändert. Die Sicherung für 1.1.3 findest du unter Einstellungen → Profilsicherungen."),
+        ("profile.upgrade.returnShort", "Return to 1.1.3…", "Zu 1.1.3 zurückkehren…"),
         ("profile.upgrade.startupTitle", "Profile upgrade", "Profil-Upgrade"),
         ("profile.upgrade.mediaLinksSkipped", "{0} linked entries were left unchanged.", "{0} verknüpfte Einträge wurden unverändert gelassen."),
         ("profile.upgrade.mediaLinksSkipped.one", "{0} linked entry was left unchanged.", "{0} verknüpfter Eintrag wurde unverändert gelassen."),

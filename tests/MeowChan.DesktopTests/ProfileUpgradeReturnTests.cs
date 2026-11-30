@@ -6,7 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -260,7 +262,7 @@ public sealed class ProfileUpgradeReturnTests
     }
 
     [Fact]
-    public void RelativeDownloadSettingsKeepTheirOriginalBytesAfterTheWorkingDirectoryChanges()
+    public void RelativeDownloadSettingsKeepTheirBytesAndResolveAgainstTheStartupDirectory()
     {
         using TempDirectory root = new();
         string source = CreateSource(root.Path, "profil");
@@ -272,7 +274,9 @@ public sealed class ProfileUpgradeReturnTests
         {
             File.WriteAllText(Path.Combine(source, name), JsonSerializer.Serialize(new { DownloadPath = relative }));
             string downloads = Directory.CreateDirectory(Path.GetFullPath(relative, root.Path)).FullName;
-            File.WriteAllText(Path.Combine(downloads, "marker.txt"), name);
+            File.WriteAllText(Path.Combine(downloads, "marker.txt"), "capture: " + name);
+            string startupDownloads = Directory.CreateDirectory(Path.GetFullPath(relative, restoreDirectory)).FullName;
+            File.WriteAllText(Path.Combine(startupDownloads, "marker.txt"), "startup: " + name);
         }
 
         string originalDirectory = Environment.CurrentDirectory;
@@ -292,13 +296,100 @@ public sealed class ProfileUpgradeReturnTests
             {
                 foreach (string copy in new[] { lease.ProfileDirectory, restored, Path.Combine(backup, ProfileSnapshot.DataName) })
                     Assert.Equal(relative, ReadDownloadPath(copy, name));
-                Assert.Equal(name, File.ReadAllText(Path.Combine(Path.GetFullPath(relative, root.Path), "marker.txt")));
             }
+
+            AssertEffectiveDestination("settings.json", settings[0].Relative);
+            // Force the real config loader to use the saved backup without altering either snapshot.
+            File.Delete(Path.Combine(restored, "settings.json"));
+            AssertEffectiveDestination("settings.json.bak", settings[1].Relative);
         }
         finally { Environment.CurrentDirectory = originalDirectory; }
 
+        void AssertEffectiveDestination(string name, string relative)
+        {
+            // Profile-only restore preserves the relative value. The launcher determines its base.
+            string effective = Config.LoadConfig(restored).DownloadPath;
+            Assert.Equal(Path.GetFullPath(relative, restoreDirectory), effective);
+            Assert.Equal("startup: " + name, File.ReadAllText(Path.Combine(effective, "marker.txt")));
+            Assert.Equal("capture: " + name, File.ReadAllText(Path.Combine(Path.GetFullPath(relative, root.Path), "marker.txt")));
+        }
+
         static string ReadDownloadPath(string directory, string name) =>
             JsonNode.Parse(File.ReadAllText(Path.Combine(directory, name)))!["DownloadPath"]!.GetValue<string>();
+    }
+
+    [Fact]
+    public void OlderUpgradeWithEmptyManagedMediaRebindsMediaStoredInsideData()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy");
+        string originalDownloads = Path.Combine(source, "downloads");
+        string backup = Path.Combine(root.Path, "old-generation", "before-upgrade");
+        string data = Path.Combine(backup, "data");
+        string mediaName = Path.Combine("downloads", "original.png");
+        byte[] image = BooruUiFixtures.Png(7);
+        byte[] settings = JsonSerializer.SerializeToUtf8Bytes(new { DownloadPath = originalDownloads });
+        byte[] catalog = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            posts = new[] { new { localPath = Path.Combine(source, mediaName), localAssetId = "original" } }
+        });
+        Directory.CreateDirectory(Path.Combine(data, "downloads"));
+        File.WriteAllBytes(Path.Combine(data, "settings.json"), settings);
+        File.WriteAllBytes(Path.Combine(data, "booru-catalog.json"), catalog);
+        File.WriteAllBytes(Path.Combine(data, mediaName), image);
+
+        var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
+        new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest, ["downloads"],
+            [Entry("booru-catalog.json", catalog), Entry(mediaName, image), Entry("settings.json", settings)],
+            LegacyDownloads: originalDownloads, ManagedMedia: [], MediaRelocationVersion: 1,
+            SettingsDownloadRoots: new() { ["settings.json"] = originalDownloads },
+            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(originalDownloads) }).Write(backup);
+
+        string restored = Path.Combine(root.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
+
+        string restoredImage = Path.Combine(restored, mediaName);
+        Assert.False(Directory.Exists(source));
+        Assert.Equal(Path.Combine(restored, "downloads"), Config.LoadConfig(restored).DownloadPath);
+        Assert.Equal(restoredImage, JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "booru-catalog.json")))!
+            ["posts"]![0]!["localPath"]!.GetValue<string>());
+        Assert.Equal(image, File.ReadAllBytes(restoredImage));
+
+        static ProfileSnapshotFile Entry(string name, byte[] bytes) =>
+            new(name, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
+    }
+
+    [Fact]
+    public void OlderExternalMediaInventoryIsVerifiedWithAnEmptyManagedMediaList()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy");
+        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        string backup = Path.Combine(root.Path, "old-generation", "before-upgrade");
+        string data = Directory.CreateDirectory(Path.Combine(backup, "data")).FullName;
+        string original = Path.Combine(downloads, "original.png");
+        byte[] settings = JsonSerializer.SerializeToUtf8Bytes(new { DownloadPath = downloads });
+        byte[] image = BooruUiFixtures.Png(7);
+        File.WriteAllBytes(Path.Combine(data, "settings.json"), settings);
+        File.WriteAllBytes(original, image);
+
+        var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
+        new ProfileSnapshot(ProfileSnapshot.ManualVersion, source, DateTimeOffset.UtcNow, manifest, [],
+            [Entry("settings.json", settings)], ExternalMedia: new(downloads, [Entry("original.png", image)]),
+            ManagedMedia: []).Write(backup);
+
+        string restored = Path.Combine(root.Path, "restored");
+        var snapshot = ProfileSnapshot.Read(backup);
+        snapshot.Restore(backup, restored);
+        Assert.Equal(downloads, Config.LoadConfig(restored).DownloadPath);
+
+        image[0] ^= 0xff;
+        File.WriteAllBytes(original, image);
+        Assert.Throws<InvalidDataException>(() => snapshot.Restore(backup, Path.Combine(root.Path, "damaged")));
+        Assert.False(Directory.Exists(Path.Combine(root.Path, "damaged")));
+
+        static ProfileSnapshotFile Entry(string name, byte[] bytes) =>
+            new(name, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
     }
 
     [Theory]
@@ -562,10 +653,14 @@ public sealed class ProfileUpgradeReturnTests
         using TempDirectory root = new();
         string source = CreateSource(root.Path);
         string current = Directory.CreateDirectory(Path.Combine(root.Path, "current-downloads")).FullName;
-        string previous = Directory.CreateDirectory(Path.Combine(root.Path, "previous-downloads")).FullName;
+        string previous = Directory.CreateDirectory(Path.Combine(source, "alte-downloads")).FullName;
         const string thread = "https://boards.4chan.org/g/thread/123";
         await File.WriteAllTextAsync(Path.Combine(current, "current.txt"), "current marker");
         await File.WriteAllTextAsync(Path.Combine(previous, "previous.txt"), "previous marker");
+        string large = Path.Combine(previous, "large.bin");
+        using (FileStream media = File.Create(large)) media.SetLength(1L << 30);
+        if (!OperatingSystem.IsWindows())
+            Directory.CreateSymbolicLink(Path.Combine(previous, "offline"), Path.Combine(root.Path, "missing"));
         using (ProfileLease lease = ProfileLease.Acquire(source))
         {
             Config settings = Config.LoadConfig(source, lease);
@@ -584,6 +679,17 @@ public sealed class ProfileUpgradeReturnTests
             {
                 Url = thread, OutputRoot = previous, Generation = 2, Intent = WorkIntent.Watching, IsThread = true
             });
+        }
+
+        // Preflight and capture must both skip the watch root, even on a tight copy budget.
+        using (ProfileLease opened = ProfileUpgrade.Open(source, current, availableBytes: _ => 32 * 1024 * 1024,
+            progress: (path, _) => Assert.False(path.StartsWith(previous + Path.DirectorySeparatorChar, StringComparison.Ordinal))))
+        {
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(opened.ProfileDirectory));
+            ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+            Assert.DoesNotContain("alte-downloads", snapshot.Directories);
+            Assert.DoesNotContain(snapshot.Files, file => file.Name.StartsWith("alte-downloads" + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            Assert.False(Directory.Exists(Path.Combine(opened.ProfileDirectory, "alte-downloads")));
         }
 
         byte[] bytes = BooruUiFixtures.Png(6);
@@ -687,6 +793,85 @@ public sealed class ProfileUpgradeReturnTests
         Assert.False(App.NeedsProfileCopyWindow(source));
         Assert.Equal("MeowChan", ProfileRegistry.NormalizeName(null, source));
     }
+
+    [Theory]
+    [InlineData("en", "Migrating to MeowChan 1.2.0…", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…")]
+    [InlineData("de", "Migration auf MeowChan 1.2.0…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…")]
+    public void StartupCopyShowsLocalizedMigrationTitleAndStatus(string language, string title, string message) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory root = new();
+            string source = CreateSource(root.Path);
+            Config settings = Config.LoadConfig(source);
+            settings.Language = language;
+            settings.SaveConfig();
+            ProfileCopyWindow progress = new("MeowChan");
+            progress.Show();
+            try
+            {
+                await using DesktopSessionHost host = await App.OpenSessionAtStartupAsync(progress, () => source);
+                Assert.True(host.OfferProfileReturnAtStartup);
+                Assert.Equal(title, progress.Title);
+                Assert.Equal(message, SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text);
+            }
+            finally
+            {
+                progress.Close();
+                Texts.SetLanguage("en");
+            }
+        });
+
+    [Fact]
+    public void FreshMigrationOpensWithoutAReturnPromptAndOffersReturnInProfileBackups() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        Config settings = Config.LoadConfig(source);
+        settings.FirstRunSetupPending = false;
+        settings.Language = "en";
+        settings.SaveConfig();
+        await using DesktopSessionHost session = new(source, providers: [], admitProfileUpgrade: true);
+        Assert.True(session.OfferProfileReturnAtStartup);
+        Assert.False(session.LegacyProfileSourceChanged);
+        await using MainWindow main = new(session);
+        var lifetime = new ClassicDesktopStyleApplicationLifetime();
+        App.SetMainWindow(lifetime, main);
+        main.Show();
+
+        await BooruTestSupport.WaitAsync(() => main.GetVisualDescendants().OfType<FeedbackToastContent>()
+            .Any(toast => toast.Title == "Migrated to MeowChan 1.2.0"), "the migration completion notification");
+        await main.StartupTimingRestoreTask;
+        Assert.True(main.StartupProfileDecision.IsCompletedSuccessfully);
+        Assert.DoesNotContain(main.OwnedWindows, window => AutomationProperties.GetAutomationId(window) == "ProfileUpgradeReturn");
+
+        main.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(main.SettingsPageVisible);
+        SettingsEditor editor = main.SettingsEditor;
+        var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+        Button storage = Assert.Single(categories.Children.OfType<Button>(), button => Equals(button.Tag, "settings.worker-budgets"));
+        storage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ContextGestures.Settle(main);
+        Expander backups = SidePanelDesignTests.ById<Expander>(editor, "ProfileBackups");
+        Assert.True(Assert.Single((await session.ReadProfileBackupsAsync()).Entries).BeforeUpgrade);
+        backups.IsExpanded = true;
+        // Drive the expansion event directly so this headless test does not depend on the template's animation.
+        backups.RaiseEvent(new RoutedEventArgs(Expander.ExpandedEvent, backups));
+        const string returnId = "ProfileBackupRestore-before-upgrade";
+        var content = Assert.IsType<StackPanel>(backups.Content);
+        IEnumerable<Button> BackupButtons() => content.GetLogicalDescendants().OfType<Button>();
+        await BooruTestSupport.WaitAsync(() => BackupButtons().Any(button => AutomationProperties.GetAutomationId(button) == returnId),
+            "the pre-upgrade restore action");
+
+        Button restore = Assert.Single(BackupButtons(), button => AutomationProperties.GetAutomationId(button) == returnId);
+        Assert.Equal("Return to 1.1.3…", restore.Content);
+        Assert.Contains(BackupButtons(), button => AutomationProperties.GetAutomationId(button) == "ProfileBackupOpen-before-upgrade");
+        restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => main.OwnedWindows.Any(window => window.IsVisible &&
+            AutomationProperties.GetAutomationId(window) == "ProfileUpgradeReturn"), "the restore prompt from profile backups");
+        Assert.Single(main.OwnedWindows, window => AutomationProperties.GetAutomationId(window) == "ProfileUpgradeReturn").Close();
+    });
 
     [Theory]
     [InlineData(false)]
@@ -805,6 +990,43 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Equal(changedSettings, File.ReadAllText(settings));
         Assert.True(Directory.Exists(original));
         Assert.True(Directory.Exists(changed));
+    }
+
+    [Theory]
+    [InlineData("settings.json", false)]
+    [InlineData("settings.json.bak", false)]
+    [InlineData("settings.json", true)]
+    [InlineData("settings.json.bak", true)]
+    public void ChangingBetweenExternalDownloadPathsPreventsPublication(string settingsName, bool duringCopy)
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string settings = Path.Combine(source, settingsName);
+        string first = JsonSerializer.Serialize(new { DownloadPath = Path.Combine(root.Path, "external-A") });
+        string second = JsonSerializer.Serialize(new { DownloadPath = Path.Combine(root.Path, "external-B") });
+        File.WriteAllText(settings, first);
+        bool changed = false;
+
+        var error = Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(source, root.Path,
+            availableBytes: _ =>
+            {
+                if (!duringCopy) Change();
+                return long.MaxValue;
+            }, progress: (path, bytes) =>
+            {
+                if (duringCopy && path == Path.Combine(source, "unfinished.journal") && bytes > 0 && !changed) Change();
+            }));
+        if (!duringCopy) Assert.Contains("DownloadPath", error.Message, StringComparison.Ordinal);
+        Assert.Contains(settingsName, error.Message, StringComparison.Ordinal);
+        Assert.True(changed);
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
+        Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
+
+        void Change()
+        {
+            File.WriteAllText(settings, second);
+            changed = true;
+        }
     }
 
     [Fact]

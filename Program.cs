@@ -36,6 +36,7 @@ internal static partial class Program
         string? startupFolder;
         try
         {
+            args = BundledPluginCommandLine.Extract(args, out bool acceptBundledPlugins);
             startupFolder = StartupFolderSession.ReadPositionalPath(args);
             // --profile <folder> chooses the profile like MEOWCHAN_PROFILE (PR1); it is removed before the remaining
             // arguments are read.
@@ -45,6 +46,7 @@ internal static partial class Program
             args = StartupMediaFolderCommandLine.Extract(args, hasProfile: profile != null, out StartupMediaFolderArgument? mediaFolder);
             Config.CommandLineProfile = profile;
             ProfileStartup.MediaFolder = mediaFolder;
+            ProfileStartup.AcceptBundledPlugins = acceptBundledPlugins;
             ProfileStartup.RecordsInProfileList = !ProfileStartup.SelectedByEnvironment(
                 Environment.GetEnvironmentVariable("MEOWCHAN_PROFILE"), Environment.GetEnvironmentVariable("OCHAN_PROFILE"), profile);
             if (startupFolder != null)

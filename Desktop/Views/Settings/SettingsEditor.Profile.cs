@@ -132,9 +132,22 @@ namespace MeowChan
                 AutomationProperties.SetHelpText(open, description);
                 open.Click += async (_, _) => await OpenProfileBackupAsync(entry.Path);
                 Grid row = new() { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
-                Grid.SetColumn(open, 1);
+                StackPanel actions = new() { Spacing = 4, Children = { open } };
+                if (entry.BeforeUpgrade && TopLevel.GetTopLevel(this) is MainWindow main)
+                {
+                    Button restore = new() { Content = ProfileUpgradeCatalog.ReturnShort };
+                    AutomationProperties.SetAutomationId(restore, "ProfileBackupRestore-" + Path.GetFileName(entry.Path));
+                    restore.Click += async (_, _) =>
+                    {
+                        restore.IsEnabled = false;
+                        try { await App.OfferProfileReturnAsync(main, entry.Path); }
+                        finally { restore.IsEnabled = true; }
+                    };
+                    actions.Children.Add(restore);
+                }
+                Grid.SetColumn(actions, 1);
                 row.Children.Add(new TextBlock { Text = description, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
-                row.Children.Add(open);
+                row.Children.Add(actions);
                 _profileBackupList.Children.Add(row);
             }
         }

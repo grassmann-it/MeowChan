@@ -17,6 +17,8 @@ internal sealed class ProfileDirectoryIdentity
     private readonly ulong _volume;
     private readonly ulong _file;
 
+    internal (ulong Device, ulong Inode) Key => (_volume, _file);
+
     internal string DiscardToken => FormattableString.Invariant($"{_volume:x16}-{_file:x16}");
 
     private ProfileDirectoryIdentity(ulong volume, ulong file)

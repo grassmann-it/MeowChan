@@ -33,7 +33,7 @@ internal static class ProfileUpgrade
         // After publication the source is only probed for an informational notice. Acquiring it could
         // create a missing directory or fail on a folder that has been replaced, locked or made read-only.
         if (!temporary && HasPublishedGeneration(directory))
-            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
+            return OpenWorking(directory, generation, legacyDownloads, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
                 out legacySourceChanged);
 
         ProfileSnapshot.CheckProfileEntry(directory);
@@ -49,7 +49,7 @@ internal static class ProfileUpgrade
             if (ProfileManifest.Read(directory) is { } existing)
             {
                 legacySourceChanged = InspectWorking(source, existing, SnapshotFor(directory), null, operation, mediaLinksSkipped);
-                ProfileSnapshotRequest.Process(source, existing, availableBytes, beforePublish, operation, backupFailed);
+                ProfileSnapshotRequest.Process(source, existing, legacyDownloads, availableBytes, beforePublish, operation, backupFailed);
                 ProfileLease current = source;
                 source = null;
                 return current;
@@ -65,7 +65,7 @@ internal static class ProfileUpgrade
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
                 Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
-            return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
+            return OpenWorking(directory, generation, legacyDownloads, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
                 out legacySourceChanged);
         }
         finally
@@ -163,7 +163,7 @@ internal static class ProfileUpgrade
         }
     }
 
-    private static ProfileLease OpenWorking(string source, string generation, Func<string, long>? availableBytes,
+    private static ProfileLease OpenWorking(string source, string generation, string legacyDownloads, Func<string, long>? availableBytes,
         Action? beforePublish, ProfileCopyOperation operation, Action<Exception>? backupFailed, Action<string[]>? mediaLinksSkipped,
         out bool legacySourceChanged)
     {
@@ -179,7 +179,7 @@ internal static class ProfileUpgrade
             ProfileManifest manifest = ProfileManifest.Read(work)
                 ?? throw new InvalidDataException("The working profile has no upgrade manifest.");
             legacySourceChanged = InspectWorking(lease, manifest, backup, source, operation, mediaLinksSkipped);
-            ProfileSnapshotRequest.Process(lease, manifest, availableBytes, beforePublish, operation, backupFailed);
+            ProfileSnapshotRequest.Process(lease, manifest, legacyDownloads, availableBytes, beforePublish, operation, backupFailed);
             return lease;
         }
         catch

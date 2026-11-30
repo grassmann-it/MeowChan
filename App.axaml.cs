@@ -155,19 +155,32 @@ public partial class App : Application
         Texts.SetLanguage(SettingsRecoveryRequiredException.StartupLanguage(language, CultureInfo.CurrentUICulture));
         progress.SetCheckingTitle(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, profile)));
 
-        var startup = await progress.RunAsync<(DesktopSessionHost? Host, DesktopSessionHost.StartupProfile? Profile)>((report, token) =>
+        bool needsCopy = await CheckProfileCopyAtStartupAsync(progress, profile);
+        if (needsCopy)
+            return await progress.RunAsync((report, token) => new DesktopSessionHost(profile, admitProfileUpgrade: true,
+                upgradeProgress: report, upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins),
+                static host => host.DisposeAsync());
+
+        var startup = await progress.RunAsync((_, token) =>
+            DesktopSessionHost.OpenProfileForStartup(profile, Log.Logger, temporary: false, inspectProgress, token),
+            static opened =>
+            {
+                opened.Lease.Dispose();
+                return ValueTask.CompletedTask;
+            });
+        return new DesktopSessionHost(profile, startupProfile: startup, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins);
+    }
+
+    private static async Task<bool> CheckProfileCopyAtStartupAsync(ProfileCopyWindow progress, string profile)
+    {
+        bool needsCopy = await progress.RunAsync((_, token) =>
         {
             token.ThrowIfCancellationRequested();
-            if (NeedsProfileCopyWindow(profile))
-                return (new DesktopSessionHost(profile, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token), null);
-            return (null, DesktopSessionHost.OpenProfileForStartup(profile, Log.Logger, temporary: false, inspectProgress, token));
-        }, static startup =>
-        {
-            if (startup.Host is { } host) return host.DisposeAsync();
-            startup.Profile?.Lease.Dispose();
-            return ValueTask.CompletedTask;
-        });
-        return startup.Host ?? new DesktopSessionHost(profile, startupProfile: startup.Profile);
+            return NeedsProfileCopyWindow(profile);
+        }, static _ => ValueTask.CompletedTask);
+        if (needsCopy)
+            progress.SetMigratingTitle(ProfileUpgradeCatalog.MigratingTitle, ProfileUpgradeCatalog.MigratingStatus);
+        return needsCopy;
     }
 
     private static string? ReadStartupProfileLanguage(string profile)
@@ -231,8 +244,10 @@ public partial class App : Application
                     _ = progress.ShowDialog(desktop.MainWindow!);
                     try
                     {
+                        await CheckProfileCopyAtStartupAsync(progress, profile);
                         adopted = await progress.RunAsync((report, token) => new DesktopSessionHost(profile,
-                            readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token),
+                            readOnlyStartupSource: folderSession.Source, admitProfileUpgrade: true, upgradeProgress: report, upgradeCancellation: token,
+                            acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins),
                             static host => host.DisposeAsync());
                     }
                     finally { progress.Close(); }
@@ -253,7 +268,7 @@ public partial class App : Application
         desktop.MainWindow = chooser;
     }
 
-    private static void SetMainWindow(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
+    internal static void SetMainWindow(IClassicDesktopStyleApplicationLifetime desktop, MainWindow main)
     {
         desktop.MainWindow = main;
         UnhandledErrors.Presenter = main.ShowUnexpectedError;
@@ -315,11 +330,9 @@ public partial class App : Application
                 catch (Exception error) when (UnhandledErrors.TryRecover(error, "profile.upgrade.sourceChanged")) { }
             }
         }
-        else if (main.SessionHost.OfferProfileReturnAtStartup)
-            main.Opened += (_, _) => main.StartupProfileDecision = ShowReturnAsync();
     }
 
-    private static async Task OfferProfileReturnAsync(MainWindow main, string directory)
+    internal static async Task OfferProfileReturnAsync(MainWindow main, string directory)
     {
         try
         {

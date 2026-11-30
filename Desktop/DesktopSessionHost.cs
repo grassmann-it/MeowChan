@@ -71,7 +71,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
     public event Action? StateChanged;
 
     public DesktopSessionHost() : this(global::MeowChan.Config.GetConfigDirectory(), admitProfileUpgrade: true,
-        temporaryProfile: ProfileStartup.FolderSession != null) { }
+        temporaryProfile: ProfileStartup.FolderSession != null, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins) { }
 
     internal string? PreUpgradeSnapshot { get; }
     internal bool OfferProfileReturnAtStartup { get; }
@@ -90,7 +90,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         Func<string, ProfileLease, IWorkStateStore>? workStoreFactory = null, Stats.IoStatsHub? ioStats = null,
         string? readOnlyStartupSource = null, bool admitProfileUpgrade = false, bool temporaryProfile = false,
         Action<string, long>? upgradeProgress = null, CancellationToken upgradeCancellation = default,
-        StartupProfile? startupProfile = null)
+        StartupProfile? startupProfile = null, bool acceptBundledPlugins = false)
     {
         _admitProfileUpgrade = admitProfileUpgrade || startupProfile.HasValue;
         _logger = logger ?? Log.Logger;
@@ -136,7 +136,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (providers == null)
             {
                 Plugins = new PluginSession(_profileLease.ProfileDirectory, _profileLease, Config, queue, _logger,
-                    pluginTransportFactory, GetOrCreateSourceMediaIntegrityPolicy, _commands);
+                    pluginTransportFactory, GetOrCreateSourceMediaIntegrityPolicy, _commands, acceptBundledPlugins: acceptBundledPlugins);
                 Plugins.ConfigureBooruAccounts(_profileLease);
                 // The read-only plugin probe needs nothing the window or the catalog builds: it overlaps their
                 // construction and is awaited in StartCoreAsync where plugin startup ran before. Activation,

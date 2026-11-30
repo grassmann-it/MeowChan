@@ -41,6 +41,29 @@ internal static class ProfileCommandLine
     }
 }
 
+internal static class BundledPluginCommandLine
+{
+    internal const string Switch = "--accept-bundled-plugins";
+
+    internal static string[] Extract(IReadOnlyList<string> args, out bool acceptBundledPlugins)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        acceptBundledPlugins = false;
+        List<string> rest = new(args.Count);
+        foreach (string arg in args)
+        {
+            if (arg != Switch)
+            {
+                rest.Add(arg);
+                continue;
+            }
+            if (acceptBundledPlugins) throw new ArgumentException(Switch + " may be given only once.");
+            acceptBundledPlugins = true;
+        }
+        return rest.ToArray();
+    }
+}
+
 /// <summary>Why the <c>--media-folder</c> start argument cannot be used as given.</summary>
 internal enum StartupMediaFolderProblem
 {
@@ -103,6 +126,7 @@ internal static class StartupMediaFolderCommandLine
 internal static class ProfileStartup
 {
     internal static StartupFolderSession? FolderSession { get; set; }
+    internal static bool AcceptBundledPlugins { get; set; }
 
     /// <summary>Set by the app's entry point for an ordinary start; false everywhere else (tests, smokes, tools).</summary>
     internal static bool RecordsInProfileList { get; set; }
