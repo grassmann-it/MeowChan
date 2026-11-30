@@ -49,6 +49,7 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_storageHost, CatalogStorageName);
         WorkViewElement.SetId(_storageHost, "booru.catalog.usage");
         PopupToggle.Prepare(_more);
+        _more.Focusable = true;
         _more.Click += (_, _) => OpenMore();
         _workViewRegistered = true;
         WorkViewMoreSurface.Configure(_more, 0);

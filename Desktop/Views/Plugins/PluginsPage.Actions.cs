@@ -48,6 +48,9 @@ public partial class PluginsPage
         Button more = C<Button>("PluginMoreActions");
         PopupToggle.Prepare(more);
         PopupToggle.Prepare(C<Button>("PluginWatches"));
+        Button headerMore = C<Button>("PluginsMoreButton");
+        PopupToggle.Prepare(headerMore);
+        headerMore.Focusable = true;
         CommandBindings.Apply(more, "plugins.actions", iconOnly: true);
     }
 

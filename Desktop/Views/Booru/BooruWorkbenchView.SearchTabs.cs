@@ -46,15 +46,15 @@ internal sealed partial class BooruWorkbenchView
         public void Dispose() => _menu.Dispose();
     }
 
-    private readonly Button _openWatchers = new() { Name = OpenWatchersName };
+    private readonly Button _openWatchers = new() { Name = OpenWatchersName, Classes = { "bar-flat" } };
     private readonly TextBlock _tabLimitText = new() { Name = TabLimitNoticeName, TextWrapping = TextWrapping.Wrap };
     private readonly Border _tabLimitHost = new() { Classes = { "workspace-status", "workspace-status-warning" }, IsVisible = false };
     private TabHeader? _watcherHeader;
     private int? _refusedTabLimit;
 
     internal const string AlternateSubmitName = "BooruSubmitNewTab";
-    private readonly Button _alternateSubmit = new() { Name = AlternateSubmitName, Classes = { "subtle" } };
-    private readonly Button _downloadAll = new() { Name = DownloadAllName, Classes = { "subtle" } };
+    private readonly Button _alternateSubmit = new() { Name = AlternateSubmitName };
+    private readonly Button _downloadAll = new() { Name = DownloadAllName };
     private readonly Border _bulkHost = new() { Name = BulkStatusName, Classes = { "workspace-status" }, IsVisible = false };
     private readonly TextBlock _bulkText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _portabilityNotice = new() { TextWrapping = TextWrapping.Wrap };

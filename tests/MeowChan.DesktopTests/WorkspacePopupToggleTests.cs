@@ -64,7 +64,7 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         try
         {
             Button opener = Find<Button>(window, id);
-            VerifyPopup(window, opener, () => MenuFor(window, opener) != null);
+            VerifyPopup(window, opener, () => MenuFor(window, opener) != null, focusable: id == "PluginsMoreButton");
         }
         finally
         {
@@ -916,9 +916,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     }
 
     private static void VerifyPopup(Window window, Button opener, Func<bool> isOpen,
-        Action<string>? logRoute = null, Action? reopenParent = null, Control? returnFocus = null)
+        Action<string>? logRoute = null, Action? reopenParent = null, Control? returnFocus = null, bool focusable = false)
     {
-        Assert.False(opener.Focusable);
+        Assert.Equal(focusable, opener.Focusable);
         Assert.False(isOpen());
         Click(TopLevel.GetTopLevel(opener) ?? window, opener);
         Assert.True(isOpen());

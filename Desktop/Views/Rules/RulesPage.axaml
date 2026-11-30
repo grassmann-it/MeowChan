@@ -115,7 +115,7 @@
                                 <Button x:Name="RuleWizardStepReview" Classes="chip" Click="OnWizardStepClick" Tag="3" />
                             </WrapPanel>
                         </WrapPanel>
-                        <Button x:Name="RulesMoreButton" controls:HeaderBar.IsEnd="True" Classes="subtle icon-square" VerticalAlignment="Top" IsVisible="False" Click="OnRulesMoreClick" />
+                        <Button x:Name="RulesMoreButton" controls:HeaderBar.IsEnd="True" Classes="bar-flat icon-square" VerticalAlignment="Top" IsVisible="False" Click="OnRulesMoreClick" />
                     </controls:HeaderBar>
                     <!-- Step 1: the scope. Its identity stays fixed while its values are edited; an existing rule or draft opens from the overview or below. -->
                     <StackPanel x:Name="RuleWizardScopeStep" Spacing="{StaticResource Workspace.Space.12}" IsEnabled="{Binding IsEditable}">

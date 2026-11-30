@@ -344,7 +344,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- construction ------------------------------------------------------------------------------
 
-    private readonly Button _contentSettings = new();
+    private readonly Button _contentSettings = new() { Classes = { "bar-flat" } };
     internal Action? EditContent { get; set; }
 
     private Control BuildHeader()
@@ -359,7 +359,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         };
         AutomationProperties.SetAutomationId(_contentSettings, "BooruContentSettings");
         _contentSettings.Click += (_, _) => EditContent?.Invoke();
-        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top, Children = { _more, _searchHelp, _contentSettings } };
+        WrapPanel actions = new() { ItemSpacing = 8, LineSpacing = 4, VerticalAlignment = VerticalAlignment.Top, Children = { _contentSettings, _more, _searchHelp } };
         PageHeader.SetRole(actions, PageHeaderRole.Actions);
         PageHeader.SetRole(_openWatchers, PageHeaderRole.Help);
         PageHeader heading = new() { Children = { details, actions, _openWatchers } };
@@ -430,8 +430,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             await SubmitSearchAsync(alternate);
         }, RoutingStrategies.Tunnel);
         _submit.Classes.Add("primary");
-        _cancel.Classes.Add("subtle");
-        _createWatcher.Classes.Add("subtle");
         ToolTip.SetShowOnDisabled(_createWatcher, true);
         CommandBindings.EnsureIconBeforeText(_submit, "search");
         CommandBindings.EnsureIconBeforeText(_createWatcher, "plus");
@@ -468,7 +466,6 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
 
         StackPanel tab = new() { Spacing = 12, Margin = new Thickness(0, 12, 0, 0) };
-        tab.Children.Add(BuildSourcePicker());
         // Keep the live region in the search surface so its automation peer survives popup dismissal.
         AutomationProperties.SetAutomationId(_localTagStatus, LocalTagStatusName);
         AutomationProperties.SetLiveSetting(_localTagStatus, AutomationLiveSetting.Polite);

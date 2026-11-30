@@ -7,11 +7,14 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -181,17 +184,29 @@ public sealed class BooruSearchDestinationTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         BooruUiHarness harness = new();
-        using BooruPage page = new(harness.Services);
+        BooruContentSettings settings = new(BooruPostClaimRating.Sensitive, string.Empty, []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new BooruContentFilter(1, settings)));
+        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
+        harness.Watchers.CatalogUsage = new(80, 2, 100);
+        using BooruPage page = new(services);
         Window window = new() { Content = page, Width = 1360, Height = 600 };
         try
         {
             window.Show();
+            window.Activate();
+            page.View.ApplyWorkView(WorkView.Barebones, viewChanged: true);
+            BooruComponentDispatcher.Wait(page.ActivateAsync());
             Button button = FindWatchersButton(page);
             HelpButton help = page.View.Header.GetVisualDescendants().OfType<HelpButton>()
                 .Single(control => control.Name == BooruWorkbenchView.SearchHelpName);
             TextBlock title = page.View.Header.GetVisualDescendants().OfType<TextBlock>()
                 .Single(text => text.Classes.Contains("page-title"));
             WrapPanel actions = Assert.IsType<WrapPanel>(help.GetVisualParent());
+            Button contentRules = Assert.IsType<Button>(actions.Children[0]);
+            Button more = Assert.IsType<Button>(actions.Children[1]);
+            Assert.Equal("BooruContentSettings", AutomationProperties.GetAutomationId(contentRules));
+            Assert.Equal("BooruMore", AutomationProperties.GetAutomationId(more));
+            Assert.Same(help, actions.Children[^1]);
             Border browser = page.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BooruPageBody");
             foreach (string language in new[] { "en", "de", "pl", "ja" })
             {
@@ -211,6 +226,8 @@ public sealed class BooruSearchDestinationTests
                 Rect actionsBox = InPage(actions);
                 Rect browserBox = InPage(browser);
                 Assert.True(buttonBox.Width > 0 && helpBox.Width > 0);
+                Assert.True(contentRules.IsEffectivelyVisible && more.IsEffectivelyVisible);
+                AssertHeaderTabOrder();
                 Assert.Equal(browserBox.Left, titleBox.Left, 0);
                 Assert.Equal(PageHeader.PageTopOffset, titleBox.Top, 0);
                 Assert.True(helpBox.Right <= buttonBox.Left);
@@ -222,6 +239,22 @@ public sealed class BooruSearchDestinationTests
                 {
                     Assert.Equal(titleBox.Top, actionsBox.Top, 0);
                     Assert.True(actionsBox.Left >= titleBox.Right);
+                }
+            }
+
+            void AssertHeaderTabOrder()
+            {
+                IFocusManager focus = window.FocusManager!;
+                Assert.True(contentRules.Focus());
+                foreach (Button next in new[] { more, help, button })
+                {
+                    Assert.True(focus.TryMoveFocus(NavigationDirection.Next));
+                    Assert.Same(next, focus.GetFocusedElement());
+                }
+                foreach (Button previous in new[] { help, more, contentRules })
+                {
+                    Assert.True(focus.TryMoveFocus(NavigationDirection.Previous));
+                    Assert.Same(previous, focus.GetFocusedElement());
                 }
             }
 
