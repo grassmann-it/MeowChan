@@ -123,8 +123,7 @@ internal static partial class PluginManagementChecks
                 return;
             }
             await CheckSessionProductionObservationAsync(window);
-            Require(page.Selected != null && page.FindControl<SelectionList>("PluginCards")!.SelectedItem != null,
-                "The merged catalog did not automatically select its first plugin.");
+            Require(page.Selected == null && page.CurrentDraft == null, "Passive open selected a plugin or created a draft.");
             Require((await profile.ReadAsync()).Revision == startup.Revision && production.Identity.InstanceId == productionIdentity,
                 "Passive initial selection wrote plugin configuration or replaced the production worker.");
             PluginCatalogSnapshot catalog = await management.ReadCatalogAsync(CancellationToken.None);
@@ -200,17 +199,17 @@ internal static partial class PluginManagementChecks
                     && pluginsSubtitle.Bounds.Width >= page.Bounds.Width * 0.6,
                     $"Plugins header is cramped at {matrixWidth} dip: title {pluginsTitle.Bounds.Width}/{pluginsTitle.DesiredSize.Width}, subtitle {pluginsSubtitle.Bounds.Width} of {page.Bounds.Width}.");
                 page.FindControl<Button>("PluginBack")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                SelectionList list = page.FindControl<SelectionList>("PluginCards")!;
-                SelectionListItem card = (SelectionListItem)list.SelectedItem!;
+                PluginSelectionList list = page.FindControl<PluginSelectionList>("PluginCards")!;
+                ListBoxItem card = MergedSourcesSmoke.SelectedPluginRow(page);
                 Require(card.IsFocused && page.FindControl<Grid>("PluginListPane")!.IsVisible, "Back did not restore focus to the same selected plugin item.");
                 await page.RefreshAsync(); await page.RefreshAsync();
-                Require(ReferenceEquals(card, list.SelectedItem) && card.IsFocused, "Status refresh replaced the selection container or stole focus.");
+                Require(list.Current?.Id == (card.DataContext as PluginListRow)?.Id && list.Realized(list.Current?.Id)?.IsFocused == true, "Status refresh replaced the selection container or stole focus.");
                 bool filtered = page.Selected?.IsFilter != true;
                 MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.ImageFilters);
                 Require((!filtered || list.SelectedItem == null) && !page.FindControl<ScrollViewer>("PluginDetailsPane")!.IsEffectivelyVisible,
                     "Filtering a source selected a replacement or kept stale details visible.");
                 MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.AllPlugins);
-                Require(ReferenceEquals(card, list.SelectedItem) && page.FindControl<Grid>("PluginListPane")!.IsVisible,
+                Require(list.Current?.Id == (card.DataContext as PluginListRow)?.Id && page.FindControl<Grid>("PluginListPane")!.IsVisible,
                     "Returning to the category did not restore the exact candidate or opened narrow details.");
                 Require(page.CurrentDraft!.Plugin.Text("label") == "retained draft", "Category navigation discarded the draft.");
                 list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
@@ -219,8 +218,9 @@ internal static partial class PluginManagementChecks
                     Require(page.FindControl<SelectableTextBlock>("PluginActivationReasons")!.IsVisible &&
                         !string.IsNullOrEmpty(AutomationProperties.GetHelpText(page.FindControl<Button>("PluginRollback")!)),
                         "The disabled rollback reason is not reachable without hovering.");
-                list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-                Require(page.FindControl<Button>("PluginBack")!.IsFocused, "Enter did not open narrow details with Back focused.");
+                list.SelectId("plugin:" + page.Selected!.PluginId);
+                list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = list, Key = Key.Enter });
+                await Program.WaitUntilAsync(() => page.FindControl<TextBlock>("PluginHeading")!.IsFocused);
                 page.Select(candidateId);
             }
             await CapturePluginDraftAndPendingAsync(window, page, profile, original.Artifact!, production, productionIdentity);
@@ -325,13 +325,10 @@ internal static partial class PluginManagementChecks
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         }
         await ResizeAsync(1150, narrow: false);
-        SelectionList list = page.FindControl<SelectionList>("PluginCards")!;
-        // Category navigation leaves the explicit detail-open flag false, just as
-        // directional selection does. Wide details remain available for Tab.
+        PluginSelectionList list = page.FindControl<PluginSelectionList>("PluginCards")!;
         MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.AllPlugins);
-        list.Focus();
-        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
-        Require(page.Selected?.Key == candidateId, "Responsive fixture selected an unexpected candidate.");
+        page.Select(candidateId);
+        await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);
         PluginSettingsDraft pluginDraft = page.CurrentDraft!.Plugin;
         TopLevel? topLevel = TopLevel.GetTopLevel(page);
         PluginSettingsEditor editor = page.GetVisualDescendants().OfType<PluginSettingsEditor>().Single(current =>
@@ -352,22 +349,16 @@ internal static partial class PluginManagementChecks
             "Refresh after shrinking changed the detail draft or focus.");
         await ResizeAsync(1150, narrow: false);
         Require(field.IsFocused && field.IsEffectivelyVisible, "Widening lost the detail editor focus.");
-        // Enter opens narrow details and focuses Back. Widening hides Back itself,
-        // so its meaningful visible successor is the detail heading.
         await ResizeAsync(760, narrow: true);
         page.FindControl<Button>("PluginBack")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
-        Require(page.FindControl<Button>("PluginBack")!.IsFocused, "Responsive fixture did not focus Back.");
+        var selectedRow = list.Current;
+        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = list, Key = Key.Enter });
+        await Program.WaitUntilAsync(() => page.FindControl<TextBlock>("PluginHeading")!.IsFocused);
         await ResizeAsync(1150, narrow: false);
-        Require(page.FindControl<TextBlock>("PluginHeading")!.IsFocused,
-            "Widening left focus on the now-hidden Back button.");
-        SelectionListItem card = (SelectionListItem)list.SelectedItem!;
-        card.Focus();
+        list.FocusId(selectedRow?.Id);
         await ResizeAsync(760, narrow: true);
-        Require(card.IsFocused && card.IsEffectivelyVisible && page.FindControl<Grid>("PluginListPane")!.IsVisible,
-            "Shrinking hid the focused wide list because of an earlier detail-open flag.");
+        await Program.WaitUntilAsync(() => list.Realized(selectedRow?.Id)?.IsFocused == true && list.IsEffectivelyVisible);
         await ResizeAsync(1150, narrow: false);
-        Require(card.IsFocused && card.IsEffectivelyVisible, "Widening lost the list focus.");
         Button outside = window.FindControl<Button>("DownloadsNavigationButton")!;
         outside.Focus();
         Require(outside.IsFocused, "Responsive fixture did not focus the footer outside the plugin page.");

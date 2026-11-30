@@ -72,6 +72,17 @@ public sealed class WorkViewRulesSourcesPluginsTests
         }
     }
 
+    [Theory]
+    [InlineData("plugins.list.selection")]
+    [InlineData("plugins.list.filter")]
+    public void CompactListToolsMoveUnderMoreInBarebonesAndStayDirectInOtherViews(string id)
+    {
+        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(id, WorkView.Barebones));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve(id, WorkView.Simple));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve(id, WorkView.Advanced));
+        Assert.True(WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, WorkView.Barebones, nonDefaultState: true)));
+    }
+
     [Fact]
     public void AStateThatNeedsAttentionRaisesAReducedBlock()
     {

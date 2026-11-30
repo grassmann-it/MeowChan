@@ -12,6 +12,13 @@ namespace MeowChan.Desktop.Plugins;
 /// </summary>
 internal static class SourceWordingEvidence
 {
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PluginDescription, DisplayCache> Display = new();
+    private sealed class DisplayCache
+    {
+        public DisplayCache() { }
+        internal readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<SourceWordingClassification>> Builds = new(StringComparer.Ordinal);
+    }
+
     private sealed record BundledChanSource(string SourceId, string DescriptionSha256);
 
     private static readonly IReadOnlyDictionary<string, BundledChanSource> BundledChanSources =
@@ -56,9 +63,12 @@ internal static class SourceWordingEvidence
         PluginDescription? description, string? executionRevision)
     {
         if (description is null) return Array.Empty<SourceWordingClassification>();
-        IReadOnlyList<SourceWordingMaintenanceEvidence> maintenance = Maintenance(description, executionRevision);
-        return description.Sources.Select(source => SourceWording.Classify(description, source,
-            executionRevision, maintenance)).ToArray();
+        return Display.GetOrCreateValue(description).Builds.GetOrAdd(executionRevision ?? string.Empty, _ =>
+        {
+            IReadOnlyList<SourceWordingMaintenanceEvidence> maintenance = Maintenance(description, executionRevision);
+            return description.Sources.Select(source => SourceWording.Classify(description, source,
+                executionRevision, maintenance)).ToArray();
+        });
     }
 
     private static bool IsExactBundledDescription(PluginDescription? description, out BundledChanSource bundled)

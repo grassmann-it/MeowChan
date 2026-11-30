@@ -40,7 +40,7 @@ public partial class PluginsPage
 
     private void InitializePluginActions()
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         list.AddHandler(PointerPressedEvent, OnPluginActionPointerPressed, RoutingStrategies.Tunnel);
         list.AddHandler(ContextRequestedEvent, OnPluginActionContextRequested, RoutingStrategies.Tunnel);
         // Both menu buttons are the "⋯" overflow of the shell header: the catalog's more-horizontal icon, the label
@@ -81,7 +81,7 @@ public partial class PluginsPage
         if (action.OperationGeneration != _operationGeneration || _catalog == null || PluginActionEntry(action.Target) is not { } entry || !Included(entry)
             || _selectedKey != action.Target.Key || !action.Target.Matches(entry, _catalog.Profile.Revision))
             return "plugins.reason.targetChanged";
-        PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry);
+        var presentation = ListPresentation(entry);
         return action.CommandId switch
         {
             "plugins.enable" => _services == null || entry.PluginId == null || entry.Activation == null ? "plugins.reason.noActivation" :
@@ -130,7 +130,7 @@ public partial class PluginsPage
         BindAction("PluginRollback", "plugins.rollback");
         BindAction("PluginWatches", "plugins.watches");
         if (this.FindControl<Button>("PluginSettingsAction") != null) BindAction("PluginSettingsAction", "plugins.show-settings");
-        PluginEntryPresentation view = PluginEntryPresentation.Create(entry, sdkMismatch: _services?.HasSdkMismatch);
+        PluginEntryPresentation view = ListPresentation(entry);
         C<Button>("PluginSelectCandidate").IsVisible = view.CandidateChoiceRequired;
         Button sdkTransition = C<Button>("PluginApproveSdkTransition");
         sdkTransition.Content = Texts.T("plugins.sdkTransition.action");
@@ -217,8 +217,7 @@ public partial class PluginsPage
             case "plugins.details": Select(action.Target.Key); break;
             case "plugins.show-settings":
                 Select(action.Target.Key);
-                if (_editors.Values.FirstOrDefault(editor => editor.Draft.Schema.Fields.Count > 0) is { } editor)
-                    RevealPluginActionSection(action.Target, editor.GetVisualAncestors().OfType<Expander>().FirstOrDefault() ?? (Control)editor);
+                RevealPluginActionSection(action.Target, C<Expander>("PluginSettingsExpander"));
                 break;
             case "plugins.show-grants":
                 Select(action.Target.Key); RevealPluginActionSection(action.Target, C<Expander>("PluginGrantExpander")); break;
@@ -246,42 +245,40 @@ public partial class PluginsPage
 
     private void OnPluginMoreActionsClick(object? sender, RoutedEventArgs e)
     { if (_selectedKey is { } key) OpenPluginActionMenu(key, C<Button>("PluginMoreActions"), details: true); }
-    private Control PluginActionOrigin(string key) => _cards.TryGetValue(CardKey(key), out var card) && card.IsEffectivelyVisible
+    private Control PluginActionOrigin(string key) => PluginList.Realized(CardKey(key)) is { IsEffectivelyVisible: true } card
         ? card : this.FindControl<Button>("PluginMoreActions") ?? (Control)C<ComboBox>("PluginCategory");
 
     private void OnPluginActionPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         if (!ContextClick.IsPress(e, list) || !MainWindow.IsListCommandSource(e.Source, list)) return;
         e.Handled = true;
-        SelectionListItem? row = (e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<SelectionListItem>().FirstOrDefault();
-        string? key = row == null ? null : _cards.FirstOrDefault(pair => ReferenceEquals(pair.Value, row)).Key;
-        if (key == null) { ClosePluginActionMenu(); return; }
-        // The card stands for all files of its plugin: on the shown plugin the menu is that of the file shown.
-        if (_selectedKey != null && CardKey(_selectedKey) == key) key = _selectedKey;
+        if (ItemActivation.ItemAt<PluginListRow>(e.Source, list) is not { IsGroup: false } data
+            || list.Realized(data.Id) is not { } row) { ClosePluginActionMenu(); return; }
+        string key = EntryKeyForRow(data);
         OpenPluginActionMenu(key, row!, anchor: e.GetPosition(row!));
     }
 
     private void OnPluginActionContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         if (!MainWindow.IsListCommandSource(e.Source, list)) return;
         e.Handled = true;
         // Pointer requests were resolved against a real row in PointerPressed, never the old selection.
         if (e.TryGetPosition(list, out _)) return;
-        if (_selectedKey is { } key && _cards.TryGetValue(CardKey(key), out var row) && list.Items.Contains(row))
-            OpenPluginActionMenu(key, row, openerCommand: "menu.context-open");
+        if (list.Current is { IsGroup: false } data && list.Realized(data.Id) is { } row)
+            OpenPluginActionMenu(EntryKeyForRow(data), row, openerCommand: "menu.context-open");
     }
 
     private bool TryHandlePluginActionKeyDown(KeyEventArgs e)
     {
-        var list = C<SelectionList>("PluginCards");
+        var list = PluginList;
         if (e.Handled || ShortcutService.IsCapturing || !MainWindow.IsListCommandSource(e.Source, list)) return false;
         if (CommandBindings.Matches(e, "menu.context-open") || e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None)
         {
             e.Handled = true;
-            if (_selectedKey is { } key && list.SelectedItem != null)
-                OpenPluginActionMenu(key, PluginActionOrigin(key), openerCommand: "menu.context-open");
+            if (list.Current is { IsGroup: false } data && list.Realized(data.Id) is { } row)
+                OpenPluginActionMenu(EntryKeyForRow(data), row, openerCommand: "menu.context-open");
             ContextClick.ConsumeOpeningKeyRelease(PluginActionMenu, e.Key, list);
             return true;
         }
@@ -420,7 +417,7 @@ public partial class PluginsPage
         _pluginMenuReturnFocus = true; _pluginMenuWasBusy = _busy;
         string? returnKey = _selectedKey;
         Control returnOrigin = _busy && returnKey != target.Key
-            ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control ?? C<SelectionList>("PluginCards")
+            ? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control ?? PluginList
             : origin;
         origin.BringIntoView();
         menu.PlacementTarget = origin;
@@ -488,10 +485,11 @@ public partial class PluginsPage
         Dispatcher.UIThread.Post(() =>
         {
             if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen) return;
+            if (_selectedKey == key && origin is ListBoxItem { DataContext: PluginListRow data } && data.Id != CardKey(key)
+                && !Equals(data.Target, key) && PluginList.FocusId(CardKey(key))) return;
             if (_selectedKey == key && origin.IsAttachedToVisualTree() && origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focusable)
             { origin.Focus(); return; }
-            if (_selectedKey == key && key != null && _cards.TryGetValue(CardKey(key), out var row) && row.IsEffectivelyVisible)
-            { row.BringIntoView(); row.Focus(); return; }
+            if (_selectedKey == key && PluginList.FocusId(CardKey(key))) return;
             if (Selected == null) FocusListOrFilter();
         }, DispatcherPriority.Loaded);
     }

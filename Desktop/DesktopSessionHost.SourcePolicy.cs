@@ -125,8 +125,14 @@ internal sealed partial class DesktopSessionHost
     /// Changes a source's site switch and, when needed, its master plugin switch. Experimental URL admission
     /// uses the same switches after explicit confirmation.
     /// </summary>
-    internal async Task<SourceToggleResult> SetSourceEnabledAsync(string pluginId, string sourceId, bool enabled,
-        CancellationToken cancellationToken = default)
+    internal Task<SourceToggleResult> SetSourceEnabledAsync(string pluginId, string sourceId, bool enabled,
+        CancellationToken cancellationToken = default) => SetSourceEnabledCoreAsync(pluginId, sourceId, enabled, null, cancellationToken);
+
+    internal Task<SourceToggleResult> SetSourceEnabledAtRevisionAsync(string pluginId, string sourceId, bool enabled,
+        long revision, CancellationToken cancellationToken) => SetSourceEnabledCoreAsync(pluginId, sourceId, enabled, revision, cancellationToken);
+
+    private async Task<SourceToggleResult> SetSourceEnabledCoreAsync(string pluginId, string sourceId, bool enabled,
+        long? expectedRevision, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
@@ -139,40 +145,42 @@ internal sealed partial class DesktopSessionHost
                 EnsureReady();
                 if (Plugins is not { } plugins)
                     return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
-                result = await ApplySourceToggleCoreAsync(plugins, pluginId, sourceId, enabled, cancellationToken).ConfigureAwait(false);
+                result = await ApplySourceToggleCoreAsync(plugins, pluginId, sourceId, enabled, cancellationToken, expectedRevision).ConfigureAwait(false);
             }
             finally { _commands.Release(); }
             SignalChanged();
             if (result.Succeeded && enabled && Plugins?.BooruSources.ContainsKey(sourceId) == true
                 && !await WaitForBooruSourceAvailableAsync(sourceId, TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false))
-                return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
+                return result with { Succeeded = false, ErrorMessage = Texts.T("sources.inline.unavailable") };
             return result;
         }).ConfigureAwait(false);
     }
 
     // Caller holds _commands. Shared by SetSourceEnabledAsync and CompleteFirstRunSetupAdmittedCoreAsync.
     private async Task<SourceToggleResult> ApplySourceToggleCoreAsync(PluginSession plugins, string pluginId, string sourceId,
-        bool enabled, CancellationToken cancellationToken)
+        bool enabled, CancellationToken cancellationToken, long? expectedRevision = null)
     {
         try
         {
             PluginProfileSnapshot profile = await plugins.ProfileStore.ReadAsync(cancellationToken).ConfigureAwait(false);
+            if (expectedRevision is { } revision && profile.Revision != revision)
+                throw new PluginProfileConflictException(revision, profile.Revision);
             PluginActivationSnapshot? activation = profile.Plugins.FirstOrDefault(plugin => plugin.PluginId == pluginId);
             if (activation is null)
                 return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
 
-            await plugins.SetSourceSwitchesAsync(pluginId, sourceId, enabled, activation.Enabled, profile.Revision,
+            long savedRevision = await plugins.SetSourceSwitchesAsync(pluginId, sourceId, enabled, activation.Enabled, profile.Revision,
                 cancellationToken).ConfigureAwait(false);
             if (enabled && activation.Active is null)
             {
                 if (PluginActivationProblems.RequiresRepairReview(activation.Problem))
-                    return new SourceToggleResult(false, Texts.T("sources.inline.needsRepair"), NeedsRepairReview: true);
-                return new SourceToggleResult(false, Texts.T("sources.inline.needsRestart"), NeedsRestart: true);
+                    return new SourceToggleResult(false, Texts.T("sources.inline.needsRepair"), NeedsRepairReview: true, ProfileRevision: savedRevision);
+                return new SourceToggleResult(false, Texts.T("sources.inline.needsRestart"), NeedsRestart: true, ProfileRevision: savedRevision);
             }
-            return new SourceToggleResult(true);
+            return new SourceToggleResult(true, ProfileRevision: savedRevision);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException
-            or ObjectDisposedException or PluginProfileConflictException)
+        catch (Exception error) when ((error is not PluginProfileConflictException || expectedRevision == null)
+            && error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             _logger.Warning(error, "Could not change source {Source} ({Plugin}) enabled state to {Enabled}.", sourceId, pluginId, enabled);
             return new SourceToggleResult(false, Texts.T("sources.inline.failed", error.Message));

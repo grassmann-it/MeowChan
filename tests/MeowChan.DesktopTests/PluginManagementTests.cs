@@ -12,6 +12,28 @@ namespace MeowChan.DesktopTests;
 public sealed class PluginManagementTests
 {
     [Fact]
+    public void CompactPluginGroupsUseSdkCapabilitiesAndPreferPostSearchForMixedPlugins()
+    {
+        Assert.Equal(PluginListGroup.Boorus, PluginListRow.Classify([SourceCapabilities.ThreadRead, SourceCapabilities.PostSearch], hasTaggers: true));
+        Assert.Equal(PluginListGroup.Chans, PluginListRow.Classify([SourceCapabilities.BoardCatalog]));
+        Assert.Equal(PluginListGroup.Taggers, PluginListRow.Classify([], hasTaggers: true));
+        Assert.Equal(PluginListGroup.Other, PluginListRow.Classify([]));
+    }
+
+    [Fact]
+    public void CompactRowsMatchAllSearchTermsAndUseEffectiveStateForFilters()
+    {
+        PluginListRow enabledPending = new("p", "file1", PluginListGroup.Boorus, "Mixed Plugin", "Mixed Plugin Site two.example source.id",
+            "Restart needed", false, false, false, true);
+        Assert.True(enabledPending.Matches("MIXED two.example SOURCE.ID", PluginListFilter.Inactive));
+        Assert.False(enabledPending.Matches("two.example missing", PluginListFilter.All));
+        Assert.False(enabledPending.Matches("", PluginListFilter.Active));
+        Assert.False(enabledPending.Matches("", PluginListFilter.Account));
+        Assert.True((enabledPending with { AccountRequired = true }).Matches("site", PluginListFilter.Account));
+        Assert.True((enabledPending with { Problem = true }).Matches("", PluginListFilter.Problems));
+    }
+
+    [Fact]
     public void DraftReportsErrorsByStableFieldAndPreservesRawInvalidInput()
     {
         SettingsSchema schema = new("1", new SettingDefinition[]

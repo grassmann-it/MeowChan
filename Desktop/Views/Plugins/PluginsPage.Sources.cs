@@ -36,7 +36,6 @@ public partial class PluginsPage
     internal IReadOnlyList<PluginCatalogEntry> CatalogEntries => _catalog?.Entries ?? Array.Empty<PluginCatalogEntry>();
     internal SourcesPluginsFilter Filter => (SourcesPluginsFilter)Math.Max(0, C<ComboBox>("PluginCategory").SelectedIndex);
     internal bool ShowingSourcePluginDetails => SourceContent != null && Filter == SourcesPluginsFilter.Sources && _showDetails;
-    private string _sourceCountText = string.Empty;
 
     /// <summary>The source overview supplied by SourcesPage. It shares this control's header, operations and inventory banners.</summary>
     public Control? SourceContent
@@ -52,6 +51,7 @@ public partial class PluginsPage
         _sourceOperationBusy = busy;
         C<WrapPanel>("PluginsHeaderActions").IsEnabled = !busy;
         UpdateTestButtons();
+        UpdateListInteraction();
         if (!busy && !_busy && _testStatusKey == null) C<TextBlock>("PluginTestStatus").Text = string.Empty;
         FitStatusRow();
     }
@@ -61,17 +61,8 @@ public partial class PluginsPage
         if (PluginActionMenu?.IsOpen == true) { ClosePluginActionMenu(restoreFocus: true); return true; }
         if (_busy) { OnCancelClick(this, new Avalonia.Interactivity.RoutedEventArgs()); return true; }
         if (ShowingSourcePluginDetails) { ReturnToSourceOverview(); return true; }
+        if (_showDetails && IsFocusInPluginDetail()) { OnBackClick(this, new Avalonia.Interactivity.RoutedEventArgs()); return true; }
         return false;
-    }
-
-    internal void SetSourceCount(int total, int active)
-    {
-        _sourceCountText = Texts.T("sources.countActive", total, active);
-        if (SourceContent != null && Filter == SourcesPluginsFilter.Sources)
-        {
-            C<TextBlock>("PluginsCount").Text = _sourceCountText;
-            C<TextBlock>("PluginsCount").IsVisible = true;
-        }
     }
 
     internal void SetFilter(SourcesPluginsFilter filter)
@@ -110,13 +101,11 @@ public partial class PluginsPage
         SourceOverviewRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    internal bool SourcePluginNeedsAttention(PluginCatalogEntry entry) => GroupNeedsAttention(entry);
-
     internal void CopySourcePluginPresentation(TextBlock summary, WrapPanel steps, TextBlock next, TextBlock shared,
         Button enabled, Button candidate, Button sdk, string sourceId, Button? review = null)
     {
         if (Selected is not { } entry) return;
-        PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry, _services?.GetProductionWorkerSnapshots?.Invoke(), CurrentDraft, _catalog?.Profile.Revision, sdkMismatch: _services?.HasSdkMismatch);
+        PluginEntryPresentation presentation = PluginEntryPresentation.Create(entry, WorkersFor(entry), CurrentDraft, _catalog?.Profile.Revision, sdkMismatch: _services?.HasSdkMismatch);
         summary.Text = Texts.T("sources.pluginSummary", entry.Name, PluginContentPresentation.DescribeStatus(presentation));
         RenderLifecycleSteps(steps, entry, presentation);
         next.Text = C<TextBlock>("PluginLifecycleNext").Text;

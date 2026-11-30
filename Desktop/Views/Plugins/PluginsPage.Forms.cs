@@ -60,7 +60,6 @@ public partial class PluginsPage
     private void AddSettings(string label, string scope, PluginSettingsDraft draft)
     {
         if (draft.Schema.Fields.Count == 0 && draft.UnmappedValues.Count == 0) return;
-        PluginSettingsEditor editor = new(draft, scope); _editors.Add(scope, editor);
         string entryKey = _settingsEntryKey!;
         string sectionId = SettingsSectionId(scope);
         Dictionary<string, bool> expansion = ExpansionState(entryKey);
@@ -68,15 +67,23 @@ public partial class PluginsPage
         Expander group = new()
         {
             Header = label + (draft.UnmappedValues.Count > 0 ? " · " + Texts.T("plugins.settingsReviewRequired") : string.Empty),
-            Content = editor,
             IsExpanded = expansion.TryGetValue(sectionId, out bool expanded) ? expanded : first,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
         };
+        void EnsureEditor()
+        {
+            if (!group.IsExpanded || group.Content != null) return;
+            PluginSettingsEditor editor = new(draft, scope);
+            _editors.Add(scope, editor);
+            group.Content = editor;
+        }
+        EnsureEditor();
         expansion.TryAdd(sectionId, group.IsExpanded);
         group.PropertyChanged += (_, args) =>
         {
             if (args.Property != Expander.IsExpandedProperty) return;
             ExpansionState(entryKey)[sectionId] = group.IsExpanded;
+            EnsureEditor();
         };
         _settingsGroups.Add(scope, group);
         C<StackPanel>("PluginSettings").Children.Add(group);
@@ -84,8 +91,6 @@ public partial class PluginsPage
 
     private static string SettingsSectionId(string scope) => "settings/" +
         (scope.Length == 0 ? "plugin" : "source/" + Uri.EscapeDataString(scope));
-
-    private Control? ResolveSettingsTarget(string scope) => _settingsGroups.GetValueOrDefault(scope);
 
     private void RebuildLocalizedSettings(PluginCatalogEntry entry)
     {

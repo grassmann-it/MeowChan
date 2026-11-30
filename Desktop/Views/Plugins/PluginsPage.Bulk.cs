@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
+using MeowChan.PluginHost.Configuration;
+
+namespace MeowChan;
+
+public partial class PluginsPage
+{
+    private sealed record ListChange(PluginListRow Row, string? PluginId, string? SourceId, string? Blocked,
+        IReadOnlyList<string> Sites, bool AlsoChangesPlugin);
+
+    internal Func<string, PluginCatalogEntry?>? ResolveSourcePlugin { get; set; }
+
+    private ListChange PlanListChange(PluginSelectionList list, PluginListRow row, bool enabled)
+    {
+        bool sourceList = list == _sourceList;
+        PluginCatalogEntry? entry = sourceList ? ResolveSourcePlugin?.Invoke(row.Id) : _entries.GetValueOrDefault(row.Target);
+        string? blocked = entry?.PluginId == null || entry.Activation == null || row.Enabled == null
+            || sourceList && _services?.SetSourceEnabledAsync == null ? "plugins.reason.noActivation"
+            : row.Enabled == enabled ? enabled ? "plugins.reason.alreadyEnabled" : "plugins.reason.alreadyDisabled" : null;
+        string? sourceId = sourceList ? row.Id : null;
+        bool? siteSwitch = sourceId != null && entry?.PluginId is { } owner ? _services?.GetSourceSiteEnabled?.Invoke(owner, sourceId) : null;
+        bool changesPlugin = entry?.Activation is { } activation && activation.Enabled != enabled && (enabled || siteSwitch == null);
+        string[] sites = changesPlugin && entry?.Description is { } description
+            ? description.Sources.Where(site => site.SourceId == sourceId || !enabled || entry.PluginId == null
+                || _services?.GetSourceSiteEnabled?.Invoke(entry.PluginId, site.SourceId) != false).Select(site => site.SourceId).ToArray()
+            : sourceId != null ? [sourceId] : [];
+        return new(row, entry?.PluginId, sourceId, blocked, sites, changesPlugin);
+    }
+
+    private Task ToggleListRowAsync(PluginSelectionList list, PluginListRow row, Control origin)
+    {
+        if (row.Enabled is not bool enabled) return Task.CompletedTask;
+        var change = PlanListChange(list, row, !enabled);
+        bool family = change.SourceId != null && change.AlsoChangesPlugin && row.ToggleHelp != null;
+        return ExecuteListChangesAsync(list, [change], !enabled, confirm: family, originId: row.Id);
+    }
+
+    private void OnListEnable(object? sender, RoutedEventArgs e) => RunBulk(true);
+    private void OnListDisable(object? sender, RoutedEventArgs e) => RunBulk(false);
+    private void RunBulk(bool enabled)
+    {
+        var list = ActiveList;
+        OpenActions.Start(() => ExecuteListChangesAsync(list, list.Matches.Where(row => row.Marked)
+            .Select(row => PlanListChange(list, row, enabled)).ToArray(), enabled, confirm: true), "plugins.list.bulk");
+    }
+
+    private async Task ExecuteListChangesAsync(PluginSelectionList list, IReadOnlyList<ListChange> changes,
+        bool enabled, bool confirm, string? originId = null)
+    {
+        if (changes.Count == 0 || !CanUseLists() || _services is not { } services || _catalog is not { } catalog
+            || !CommandRouter.IsRoutingContextActive(this, this)) return;
+        var runnable = changes.Where(change => change.Blocked == null).ToArray();
+        var blocked = changes.Where(change => change.Blocked != null).Select(change => change.Row.Name + " · " + Texts.T(change.Blocked!)).ToArray();
+        string action = Texts.T(enabled ? "plugins.list.enable" : "plugins.list.disable", runnable.Length);
+        string message = Texts.T("plugins.list.scope", runnable.Where(change => change.AlsoChangesPlugin).Select(change => change.PluginId).Distinct().Count(),
+            runnable.SelectMany(change => change.Sites).Distinct(StringComparer.Ordinal).Count());
+        if (blocked.Length > 0) message += "\n\n" + Texts.T("plugins.list.blocked", blocked.Length) + "\n" + string.Join("\n", blocked);
+        if (runnable.Length == 0)
+        {
+            Error(message);
+            return;
+        }
+        if (confirm && (TopLevel.GetTopLevel(this) is not Window owner || !await DialogPrompt.ConfirmAsync(owner,
+            action, message, action, Texts.T("plugins.cancel"), danger: !enabled, automationId: "PluginListConfirmation"))) return;
+        if (!CanUseLists() || !ReferenceEquals(services, _services) || !ReferenceEquals(list, ActiveList)) return;
+        if (catalog.Profile.Revision != _catalog?.Profile.Revision)
+        {
+            ErrorLocalized("plugins.list.conflict");
+            return;
+        }
+        (long generation, CancellationToken token) = BeginOperation();
+        long revision = catalog.Profile.Revision;
+        int saved = 0, attempted = 0;
+        var notices = new List<string>();
+        try
+        {
+            foreach (var target in runnable)
+            {
+                token.ThrowIfCancellationRequested();
+                attempted++;
+                if (target.SourceId is { } sourceId)
+                {
+                    var result = await services.SetSourceEnabledAsync!(target.PluginId!, sourceId, enabled, revision, token);
+                    if (result.ProfileRevision is { } next) { revision = next; saved++; }
+                    if (result.ErrorMessage != null) notices.Add(target.Row.Name + " · " + result.ErrorMessage);
+                }
+                else
+                {
+                    var result = await services.SetPluginEnabledAsync(target.PluginId!, enabled, revision, token);
+                    revision = result.Revision;
+                    saved++;
+                }
+            }
+        }
+        catch (PluginProfileConflictException) { notices.Add(Texts.T("plugins.list.conflict")); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { notices.Add(Texts.T("plugins.error.change") + " " + error.Message); }
+        finally
+        {
+            if (!_ended && ReferenceEquals(services, _services))
+            {
+                await RefreshAsync();
+                RowStatusChanged?.Invoke(this, EventArgs.Empty);
+                _bulkMarks.Clear();
+                ProjectActiveList();
+                FinishOperation(generation);
+                if (confirm || notices.Count > 0 || saved != runnable.Length)
+                {
+                    SetTestStatus("plugins.list.result", saved, blocked.Length, attempted - saved, runnable.Length - attempted);
+                    if (notices.Count > 0) Error(string.Join("\n", notices));
+                }
+                if (originId != null) list.FocusId(originId, "PluginRowSwitch");
+            }
+        }
+    }
+}

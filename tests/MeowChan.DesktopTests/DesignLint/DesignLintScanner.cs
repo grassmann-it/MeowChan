@@ -611,20 +611,18 @@ internal static class DesignLintScanner
         }
         XElement? host = Only(source.Descendants().Where(e => (string?)e.Attribute(x + "Name") == "SourcePluginManagement"));
         XElement? slot = Only(host?.Elements());
-        XElement? scroll = Only(slot?.Elements());
-        XElement? content = Only(scroll?.Elements());
-        if (host is null || slot is null || scroll is null || content is null
+        XElement? content = Only(slot?.Elements());
+        if (host is null || slot is null || content is null
             || host.Parent != source.Root || host.Name.LocalName != "PluginsPage"
             || host.Name.NamespaceName is not ("clr-namespace:MeowChan" or "using:MeowChan")
             || slot.Name != host.Name.Namespace + "PluginsPage.SourceContent"
-            || scroll.Name.LocalName != "ScrollViewer" || (string?)scroll.Attribute(x + "Name") != "SourcesScroll"
-            || content.Name.LocalName != "StackPanel")
+            || content.Name.LocalName != "Grid" || (string?)content.Attribute(x + "Name") != "SourcesSplit")
         {
             found.Add(new(DesignRules.PageInset, MergedSourcesFile, 1, "merged source payload/PluginsPage owner not found"));
             return;
         }
         // Another inset anywhere along the supplied content path would double the common page inset.
-        foreach (XElement element in new[] { source.Root!, host, scroll, content })
+        foreach (XElement element in new[] { source.Root!, host, content })
             foreach (string attribute in new[] { "Margin", "Padding" })
                 if (element.Attribute(attribute) is { } value && !value.Value.Split(',').All(part =>
                     double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) && number == 0))

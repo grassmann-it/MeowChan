@@ -21,7 +21,7 @@ internal static partial class PluginManagementChecks
         try
         {
             OpenPlugins(window); await page.ActivateAsync(); page.Select(candidateId);
-            await Program.WaitUntilAsync(() => page.CurrentDraft != null);
+            await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);
             var draft = page.CurrentDraft!;
             draft.Plugin.Set("label", "delayed discard raw");
             Button trigger = page.FindControl<Button>("PluginDiscard")!;

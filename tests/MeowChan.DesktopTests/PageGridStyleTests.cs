@@ -55,7 +55,6 @@ public sealed class PageGridStyleTests
 
     [Theory]
     [InlineData("Desktop/Views/Sources/SourcesPage.axaml", "SourcesSplit", "ColumnSpacing")]
-    [InlineData("Desktop/Views/Sources/SourcesPage.axaml", "SourcesListPane", "Spacing")]
     [InlineData("Desktop/Views/Plugins/PluginsPage.axaml", "PluginSplit", "ColumnSpacing")]
     public void ListAndDetailColumnsAndListCardsUseTheCardGap(string file, string name, string attribute)
     {

@@ -447,10 +447,11 @@ internal static class SourceIntegrityChecks
     // The list is sorted by maturity, so a card is found by its name, never by its position.
     private static async Task SelectSourceCardAsync(MainWindow window, SourcesPage page, string name)
     {
-        SelectionListItem card = C<SelectionList>(page, "SourceCards").Items.OfType<SelectionListItem>().Single(candidate =>
-            candidate.Content is StackPanel labels && labels.Children.OfType<TextBlock>().First().Text == name);
-        if (!card.IsEffectivelyVisible) await ActivateAsync(C<Button>(page, "SourceBackButton"));
-        await RevealAsync(window, card); MergedSourcesSmoke.OpenSourceRow(page, card); await Settle();
+        var list = MergedSourcesSmoke.SourceList(page);
+        string id = list.Matches.Single(row => row.Name == name).Id;
+        if (!list.IsEffectivelyVisible) await ActivateAsync(C<Button>(page, "SourceBackButton"));
+        MergedSourcesSmoke.OpenSourceRow(page, id);
+        await Settle();
     }
     private static async Task ActivatePermissionAsync(MainWindow window, SourcesPage page)
     {

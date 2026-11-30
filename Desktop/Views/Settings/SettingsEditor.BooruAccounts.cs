@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 
@@ -32,6 +34,13 @@ public partial class SettingsEditor
             BooruAccountsHost.Content = _booruAccountsPanel;
         }
         _booruAccountsPanel.ShowSources(_booruAccountSource());
+    }
+
+    internal void RevealBooruAccount(BooruAccountScope scope)
+    {
+        if (_isClosed || _booruAccountSource?.Invoke().Any(entry => entry.Scope == scope) != true) return;
+        SelectCategory("settings.booru-accounts");
+        _booruAccountsPanel?.FocusSource(scope);
     }
 
     private void EndBooruAccounts() => _booruAccountsPanel?.Dispose();

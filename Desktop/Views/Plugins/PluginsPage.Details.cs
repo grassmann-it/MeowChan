@@ -11,6 +11,7 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Compilation;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 using Ursa.Controls;
 
@@ -96,8 +97,94 @@ public partial class PluginsPage
     private bool _restoringPluginTools;
     private bool _editorOptionsLoaded;
 
+    internal Func<string, string, BooruAccountScope?>? ResolveBooruAccountScope { get; set; }
+    internal Action<BooruAccountScope>? OpenBooruAccount { get; set; }
+    private string? _accountSignature;
+
+    private void RenderPluginAccounts(PluginCatalogEntry entry, PluginEntryPresentation presentation)
+    {
+        WrapPanel panel = C<WrapPanel>("PluginAccounts");
+        panel.IsEnabled = !_busy;
+        var sources = presentation.Sources.Where(source => source.Account?.Access is BooruAccountAccess.Optional or BooruAccountAccess.Required)
+            .Select(source => (source, scope: entry.PluginId is { } owner ? ResolveBooruAccountScope?.Invoke(owner, source.SourceId) : null)).ToArray();
+        string signature = entry.Key + "|" + string.Join("|", sources.Select(item => item.source.SourceId + ":" + item.scope?.ExecutionRevision
+            + ":" + Texts.T("plugins.list.accountFor", item.source.Name) + ":" + Texts.T("plugins.list.accountActivate")));
+        if (_accountSignature == signature) return;
+        _accountSignature = signature;
+        panel.Children.Clear();
+        foreach (var (source, scope) in sources)
+        {
+            if (scope is null)
+            {
+                panel.Children.Add(Label(source.Name + " · " + Texts.T("plugins.list.accountActivate")));
+                continue;
+            }
+            var button = new Button { Content = Texts.T("plugins.list.accountFor", source.Name) };
+            button.Click += (_, _) =>
+            {
+                if (!_busy && Selected?.Key == entry.Key && ResolveBooruAccountScope?.Invoke(scope.PluginId, scope.SourceId) == scope)
+                    OpenBooruAccount?.Invoke(scope);
+            };
+            panel.Children.Add(button);
+        }
+        panel.IsVisible = panel.Children.Count > 0;
+    }
+
+    private PluginCatalogEntry? _informationEntry;
+    private PluginCatalogEntry? _technicalEntry;
+
+    private void LocalizeOpenSections()
+    {
+        _informationEntry = _technicalEntry = null;
+        _renderedGrantsKey = null;
+        if (C<Border>("PluginDetailCard").IsVisible && Selected is { } entry && _settingsEntryKey == entry.Key && C<Expander>("PluginSettingsExpander").IsExpanded)
+            RebuildLocalizedSettings(entry);
+        else _settingsEntryKey = null;
+    }
+
+    private void PrepareDetailSections(PluginCatalogEntry entry)
+    {
+        if (_renderedKey != entry.Key)
+        {
+            _renderedKey = entry.Key;
+            _informationEntry = _technicalEntry = null;
+            _renderedGrantsKey = _settingsEntryKey = null;
+            C<StackPanel>("PluginSettings").Children.Clear(); _editors.Clear(); _settingsGroups.Clear();
+            C<StackPanel>("PluginInformation").Children.Clear();
+            C<StackPanel>("PluginGrants").Children.Clear();
+            RestorePluginToolState(entry);
+        }
+        C<Expander>("PluginSettingsExpander").IsVisible = entry.Description != null && entry.CandidateId != null;
+        C<Expander>("PluginInfoExpander").IsVisible = entry.Description is { } description
+            && (description.Sources.Count > 0 || description.Filters.Count > 0 || description.Information.Count > 0);
+        C<Expander>("PluginGrantExpander").IsVisible = entry.Description?.Filters.Count > 0;
+        PopulateOpenSections(entry);
+    }
+
+    private void PopulateOpenSections(PluginCatalogEntry entry)
+    {
+        if (_ended || _restoringPluginTools || !C<Border>("PluginDetailCard").IsVisible || _renderedKey != entry.Key) return;
+        if (C<Expander>("PluginSettingsExpander").IsExpanded && _settingsEntryKey != entry.Key) BuildSettings(entry);
+        if (C<Expander>("PluginInfoExpander").IsExpanded && !ReferenceEquals(_informationEntry, entry))
+        {
+            _informationEntry = entry;
+            RenderInformation(entry);
+        }
+        if (C<Expander>("PluginDeveloperExpander").IsExpanded && !ReferenceEquals(_technicalEntry, entry))
+        {
+            _technicalEntry = entry;
+            RenderTechnicalIdentity(entry);
+            C<TextBlock>("PluginCandidateDiagnostics").Text = string.Join("\n", entry.Diagnostics.Select(diagnostic =>
+                diagnostic.Code + ": " + diagnostic.Message + "\n" + diagnostic.FilePath));
+            C<TextBlock>("PluginCandidateDiagnostics").IsVisible = entry.Diagnostics.Count > 0;
+        }
+        if (C<Expander>("PluginGrantExpander").IsExpanded && (_renderedGrantsKey != entry.Key || !_displayedGrants.SequenceEqual(
+            _catalog!.Profile.Grants.Where(grant => grant.PluginId == entry.PluginId)))) RenderGrants(entry);
+    }
+
     private void InitializePluginDetails()
     {
+        TrackExpansion(C<Expander>("PluginSettingsExpander"), "settings");
         TrackExpansion(C<Expander>("PluginDeveloperExpander"), "developer-details");
         TrackExpansion(C<Expander>("PluginInfoExpander"), "information");
         TrackExpansion(C<Expander>("PluginGrantExpander"), "grants");
@@ -110,6 +197,11 @@ public partial class PluginsPage
             {
                 if (args.Property != Expander.IsExpandedProperty || _restoringPluginTools || _pluginToolKey is not { } key) return;
                 ExpansionState(key)[id] = expander.IsExpanded;
+                if (expander.IsExpanded && Selected is { } entry && entry.Key == key)
+                {
+                    PopulateOpenSections(entry);
+                    if (id == "settings") UpdateDraftState();
+                }
             };
         }
     }
@@ -152,7 +244,7 @@ public partial class PluginsPage
             }
             var expansion = ExpansionState(entry.Key);
             // A disclosure the user has not touched for this plugin opens as the view says (Rights: open in Advanced).
-            foreach (var item in new[] { ("PluginDeveloperExpander", "developer-details", "plugins.detail.developer"),
+            foreach (var item in new[] { ("PluginSettingsExpander", "settings", (string?)null), ("PluginDeveloperExpander", "developer-details", "plugins.detail.developer"),
                 ("PluginInfoExpander", "information", "plugins.detail.info"), ("PluginGrantExpander", "grants", "plugins.detail.grants"),
                 ("PluginEditorExpander", "editor-options", (string?)null) })
                 C<Expander>(item.Item1).IsExpanded = expansion.TryGetValue(item.Item2, out bool remembered) ? remembered
@@ -199,7 +291,7 @@ public partial class PluginsPage
     }
 
     private IReadOnlyList<PluginTechnicalDetail> TechnicalDetails(PluginCatalogEntry entry) => PluginTechnicalDetails.Create(entry,
-        PluginEntryPresentation.Create(entry, _services?.GetProductionWorkerSnapshots?.Invoke(), CurrentDraft, _catalog?.Profile.Revision).Worker);
+        ListPresentation(entry).Worker);
 
     private async void OnCopyTechnicalDetailsClick(object? sender, RoutedEventArgs args)
     {

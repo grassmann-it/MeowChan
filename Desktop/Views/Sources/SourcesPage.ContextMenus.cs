@@ -32,22 +32,30 @@ public partial class SourcesPage
         grid.AddHandler(ContextRequestedEvent, OnWatchContextRequested, RoutingStrategies.Tunnel);
     }
 
-    private void AttachSourceContextMenu(SelectionListItem button, string sourceId)
+    private void OnSourceContextPointer(object? sender, PointerPressedEventArgs e)
     {
-        button.ContextMenu = ContextMenuBuilder.Empty();
-        button.ContextMenu.Opening += (_, args) => args.Cancel = !BuildSourceContextMenu(button, sourceId);
+        if (!ContextClick.IsPress(e, SourceList) || ItemActivation.IsOwnedByInteractivePart(e.Source, SourceList)) return;
+        e.Handled = true;
+        if (ItemActivation.ItemAt<PluginListRow>(e.Source, SourceList) is { IsGroup: false } row
+            && SourceList.Realized(row.Id) is { } item) OpenSourceContextMenu(item, row.Id, atPointer: true);
     }
 
-    /// <summary>Opens the card's menu from the keyboard. Avalonia's explicit <c>Open</c> skips <c>Opening</c>, so the menu is
-    /// composed first; with nothing to show it stays closed.</summary>
-    internal bool OpenSourceContextMenu(SelectionListItem button, string sourceId)
+    internal bool OpenSourceContextMenu(ListBoxItem button, string sourceId, bool atPointer = false)
     {
-        if (button.ContextMenu is not { } menu || !BuildSourceContextMenu(button, sourceId)) return false;
+        button.ContextMenu?.Close();
+        var menu = ContextMenuBuilder.Empty();
+        button.ContextMenu = menu;
+        if (!BuildSourceContextMenu(button, sourceId)) { button.ContextMenu = null; return false; }
+        menu.Placement = atPointer ? PlacementMode.Pointer : PlacementMode.BottomEdgeAlignedLeft;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(button.ContextMenu, menu)) button.ContextMenu = null;
+        };
         menu.Open(button);
         return true;
     }
 
-    private bool BuildSourceContextMenu(SelectionListItem button, string sourceId)
+    private bool BuildSourceContextMenu(ListBoxItem button, string sourceId)
     {
         ContextMenu menu = button.ContextMenu!;
         SourceListRow? source = _rows.FirstOrDefault(row => row.Id == sourceId);
@@ -75,7 +83,12 @@ public partial class SourcesPage
         Add("navigation.diagnostics", () => _openDiagnostics?.Invoke(source.Id), _openDiagnostics != null);
         if (source.Plugin is { } plugin)
         {
-            if (!IsBusy) { SetSelectedSource(sourceId); RenderDetails(); }
+            if (!IsBusy)
+            {
+                SetSelectedSource(sourceId);
+                if (_showDetails) RenderDetails();
+                else SourcePluginManagement.SelectSourcePlugin(plugin.Key);
+            }
             SourcePluginManagement.AppendSourcePluginActions(builder, plugin.Key, button);
         }
         builder.Populate(menu);

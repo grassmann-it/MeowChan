@@ -32,7 +32,8 @@ internal sealed record SourceToggleResult(
     bool Succeeded,
     string? ErrorMessage = null,
     bool NeedsRestart = false,
-    bool NeedsRepairReview = false);
+    bool NeedsRepairReview = false,
+    long? ProfileRevision = null);
 
 /// <summary>An installed Booru workbench source that can be shown and enabled inline in the Booru workbench.</summary>
 internal sealed record BooruDisabledSourceInfo(

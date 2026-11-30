@@ -41,13 +41,24 @@ internal static class MergedSourcesSmoke
             throw new InvalidOperationException("The merged Show dropdown did not select " + filter);
     }
 
-    internal static void OpenSourceRow(SourcesPage sources, SelectionListItem row)
+    internal static PluginSelectionList SourceList(SourcesPage page) => page.FindControl<PluginSelectionList>("SourceCards")!;
+
+    internal static void OpenSourceRow(SourcesPage sources, string id)
     {
-        SelectionList list = sources.FindControl<SelectionList>("SourceCards")!;
-        if (!list.Items.Contains(row)) throw new InvalidOperationException("The source row is not in the actual list.");
-        list.SelectedItem = row; // explicit fixture selection, not a claim about OS pointer input
-        row.Focus();
-        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = row, Key = Key.Enter });
-        list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Source = row, Key = Key.Enter });
+        PluginSelectionList list = SourceList(sources);
+        list.SelectId(id, reveal: true);
+        list.FocusId(id);
+        TopLevel.GetTopLevel(sources)?.UpdateLayout();
+        Control origin = list.Realized(id) ?? (Control)list;
+        origin.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = origin, Key = Key.Enter });
+    }
+
+    internal static ListBoxItem SelectedPluginRow(PluginsPage page)
+    {
+        var list = page.FindControl<PluginSelectionList>("PluginCards")!;
+        string? id = list.Current?.Id;
+        list.FocusId(id);
+        TopLevel.GetTopLevel(page)?.UpdateLayout();
+        return list.Realized(id) ?? throw new InvalidOperationException("The selected plugin row was not realized.");
     }
 }

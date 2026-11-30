@@ -57,6 +57,17 @@ public sealed class SourcesPluginsMergeTests
     }
 
     [Fact]
+    public void AccountFilterFactsFollowTheDeclaredAccessForEachSite()
+    {
+        var optional = Source("optional", "Optional") with { Capabilities = SourceCapabilities.PostSearch, Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic, [], BooruAccountOperations.Search) };
+        var required = Source("required", "Required") with { Capabilities = SourceCapabilities.PostSearch, Account = new(BooruAccountAccess.Required, BooruAccountScheme.Basic, [], BooruAccountOperations.Search) };
+        var rows = SourceListRows.Merge([], [Plugin("owner", "a", optional, required)]);
+        Assert.Equal(BooruAccountAccess.Optional, rows.Single(row => row.Id == "optional").AccountAccess);
+        Assert.Equal(BooruAccountAccess.Required, rows.Single(row => row.Id == "required").AccountAccess);
+        Assert.All(rows, row => Assert.True(row.SupportsPostSearch));
+    }
+
+    [Fact]
     public void APluginWithSeveralSourcesGetsOneRowPerSourceButNeverOnePerFile()
     {
         PluginCatalogEntry first = Plugin("owner", "candidate-a", Source("one", "One"), Source("two", "Two"));

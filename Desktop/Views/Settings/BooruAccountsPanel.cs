@@ -103,6 +103,14 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         if (choices.Length == 0) SelectSource(null);
     }
 
+    internal void FocusSource(BooruAccountScope scope)
+    {
+        if (_closed || _sources.Items.OfType<SourceChoice>().FirstOrDefault(choice => choice.Entry.Scope == scope) is not { } choice) return;
+        _sources.SelectedItem = choice;
+        _sources.BringIntoView();
+        _sources.Focus();
+    }
+
     internal void RefreshText()
     {
         AutomationProperties.SetName(_sources, T("source"));

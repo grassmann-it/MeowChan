@@ -98,6 +98,12 @@ public partial class PluginsPage
     }
     private void ShowFieldErrors(IReadOnlyList<PluginConfigurationFieldError> errors, bool focusFirstError = false)
     {
+        if (errors.Count > 0 && CurrentDraft != null)
+        {
+            C<Expander>("PluginSettingsExpander").IsExpanded = true;
+            foreach (var group in _settingsGroups)
+                if (PluginConfigurationFieldError.ForScope(errors, group.Key).Count > 0) group.Value.IsExpanded = true;
+        }
         foreach ((string scope, PluginSettingsEditor editor) in _editors)
         {
             IReadOnlyList<FieldValidationError> scoped = PluginConfigurationFieldError.ForScope(errors, scope);

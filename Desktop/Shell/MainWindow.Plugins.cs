@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Threading;
+using MeowChan.PluginHost.Secrets;
 using Avalonia.Controls.Notifications;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Plugins;
@@ -38,10 +40,28 @@ public partial class MainWindow
         _sourcesPage.GetSourceMediaIntegrityPolicies = _session.GetSourceMediaIntegrityPolicies;
         _sourcesPage.SetSourceMediaIntegrityPermission = _session.SetSourceMediaIntegrityPermissionAsync;
         _sourcesPage.IsBooruSourceActive = _session.IsBooruSourceActive;
+        _sourcesPage.ResolveBooruAccountScope = ResolveBooruAccountScope;
+        _sourcesPage.OpenBooruAccount = OpenBooruAccount;
+        _pluginsPage.ResolveBooruAccountScope = ResolveBooruAccountScope;
+        _pluginsPage.OpenBooruAccount = OpenBooruAccount;
         _sourcesPage.GetSourceSiteEnabled = _session.GetSourceSiteEnabled;
         _sourcesPage.SetSourceSiteEnabled = _session.SetSourceSiteEnabledAsync;
         AttachPluginServices();
     }
+    private BooruAccountScope? ResolveBooruAccountScope(string owner, string sourceId) =>
+        _session.Plugins?.GetBooruAccounts().FirstOrDefault(entry => entry.Scope.PluginId == owner && entry.Scope.SourceId == sourceId)?.Scope;
+
+    private void OpenBooruAccount(BooruAccountScope scope)
+    {
+        var session = _session;
+        if (ResolveBooruAccountScope(scope.PluginId, scope.SourceId) != scope || !NavigateWorkspace(WorkspacePage.Settings)) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isClosing && ReferenceEquals(session, _session) && _selectedPage == WorkspacePage.Settings)
+                _settingsEditor?.RevealBooruAccount(scope);
+        }, DispatcherPriority.Loaded);
+    }
+
     private void AttachPluginServices()
     {
         if (_diagnosticsPage != null)
@@ -59,6 +79,8 @@ public partial class MainWindow
             GetProductionWorkerSnapshots = plugins.GetProductionWorkerSnapshots,
             HasSdkMismatch = plugins.SdkMismatches.Has,
             SetPluginEnabledAsync = plugins.SetPluginEnabledAsync,
+            SetSourceEnabledAsync = _session.SetSourceEnabledAtRevisionAsync,
+            GetSourceSiteEnabled = _session.GetSourceSiteEnabled,
             GetRuleScopes = () => _session.MediaRules.Rules.Select(rule => rule.Scope).ToArray()
         };
         _pluginsPage.Attach(services);

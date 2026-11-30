@@ -20,6 +20,9 @@ internal sealed record SourceListRow(SourceRow Source, PluginCatalogEntry? Plugi
     internal string Address => Source.Address;
     internal string Summary => Source.Summary;
     internal bool SupportsPostSearch { get; init; }
+    internal bool Ambiguous { get; init; }
+    internal SourceDescription? Description { get; init; }
+    internal BooruAccountAccess? AccountAccess => Description?.Account?.Access;
     internal bool SupportsBooruWatchers { get; init; } = true;
     internal bool IsBooruOnly => SupportsPostSearch && Descriptor.Capabilities is { } capabilities
         && (capabilities & (ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog | ProviderCapabilities.PostCapture)) == 0;
@@ -51,17 +54,23 @@ internal static class SourceListRows
                     : entry.CandidateId != null && entry.CandidateId == entry.Activation?.Active?.CandidateId ? 1 : 2)
                 .ThenBy(entry => entry.Key, StringComparer.Ordinal).First())
             .SelectMany(entry => entry.Description!.Sources.Select(source => (Entry: entry, Source: source))).ToArray();
+        var bySource = described.ToLookup(item => item.Source.SourceId, StringComparer.Ordinal);
         var result = new List<SourceListRow>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (SourceRow row in registered)
         {
             if (!seen.Add(row.Id)) continue;
-            var matches = described.Where(item => item.Source.SourceId == row.Id &&
-                (row.MediaIntegrityPolicy == null || item.Entry.PluginId == row.MediaIntegrityPolicy.Snapshot.PluginOwnerId)).ToArray();
+            var matches = bySource[row.Id].Where(item => row.MediaIntegrityPolicy == null || item.Entry.PluginId == row.MediaIntegrityPolicy.Snapshot.PluginOwnerId).ToArray();
             // Ambiguous self-declarations never pick a plugin action target by enumeration order.
-            result.Add(new(row, matches.Length == 1 ? matches[0].Entry : null, row.MediaIntegrityPolicy?.IsActive ?? true));
+            SourceDescription? description = matches.Length == 1 ? matches[0].Source : null;
+            result.Add(new(row, matches.Length == 1 ? matches[0].Entry : null, row.MediaIntegrityPolicy?.IsActive ?? true)
+            {
+                Description = description,
+                Ambiguous = matches.Length > 1,
+                SupportsPostSearch = description?.Capabilities.HasFlag(SourceCapabilities.PostSearch) == true
+            });
         }
-        foreach (var group in described.GroupBy(item => item.Source.SourceId, StringComparer.Ordinal))
+        foreach (var group in bySource)
         {
             if (!seen.Add(group.Key)) continue;
             var matches = group.ToArray();
@@ -79,10 +88,12 @@ internal static class SourceListRows
                     ? "sources.noObservation" : "sources.booruWatchHint";
             var row = new SourceRow(descriptor, Desktop.Localization.Texts.T(summary),
                 Array.Empty<SourceWatchRow>())
-            { Classification = SourceWording.Classify(entry.Description, source) };
+            { Classification = SourceWordingEvidence.DisplayClassifications(entry.Description, null).FirstOrDefault(item => item.SourceId == source.SourceId) };
             // Keep the source visible even if several plugins self-declare its ID, but never attach arbitrary plugin actions.
             result.Add(new(row, matches.Length == 1 ? entry : null, active)
             {
+                Description = matches.Length == 1 ? source : null,
+                Ambiguous = matches.Length > 1,
                 SupportsPostSearch = source.Capabilities.HasFlag(SourceCapabilities.PostSearch),
                 SupportsBooruWatchers = supportsBooruWatchers
             });

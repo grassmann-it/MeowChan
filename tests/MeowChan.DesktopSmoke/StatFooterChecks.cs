@@ -146,23 +146,18 @@ internal static class StatFooterChecks
                     Array.AsReadOnly(new[] { "idle.invalid" }), null, false)
             ];
             page.Refresh(providers, view, true);
-            await Program.WaitUntilAsync(() => page.FindControl<SelectionList>("SourceCards")!.Items.Count >= 2);
-            SelectionListItem[] cards = page.FindControl<SelectionList>("SourceCards")!.Items.OfType<SelectionListItem>().ToArray();
-            StackPanel Labels(string name) => (StackPanel)cards.Single(card => card.Content is StackPanel labels
-                && labels.Children.OfType<TextBlock>().First().Text == name).Content!;
-            StackPanel watched = Labels("4chan"), idle = Labels("Idle fixture");
-            StatFooterRow footer = watched.Children.OfType<StatFooterRow>().Single();
+            await Program.WaitUntilAsync(() => MergedSourcesSmoke.SourceList(page).Matches.Count >= 2);
+            page.SelectSource("4chan");
+            var footer = page.FindControl<StatFooterRow>("SourceStats")!;
             Require(footer.IsVisible && footer.Segments.Select(segment => segment.Id).SequenceEqual(["threads", "boards", "queued", "active"]),
-                "The watched source's card does not show the four footer segments.");
+                "The watched source detail does not show the four statistics.");
             Require(footer.Segments.Select(segment => segment.ValueText).SequenceEqual(["1", "1", "3", "12"]),
-                "The footer values are not the card's counts: " + string.Join(",", footer.Segments.Select(segment => segment.ValueText)));
-            Require(!watched.Children.OfType<TextBlock>().Last().IsVisible, "The old text line is still shown beside the footer.");
-            StatFooterRow idleFooter = idle.Children.OfType<StatFooterRow>().Single();
-            Require(!idleFooter.IsVisible && idle.Children.OfType<TextBlock>().Last().IsVisible
-                && idle.Children.OfType<TextBlock>().Last().Text == Texts.T("sources.noObservation"),
-                "A source without watches lost its sentence or shows a footer.");
+                "The source detail shows incorrect statistics.");
             await Program.WaitUntilAsync(() => footer.Bounds.Width > 0);
             Program.CaptureWindow(window, "smoke-stat-footer-sources-page.png");
+            page.SelectSource("idle-source");
+            Require(!footer.IsVisible && page.FindControl<TextBlock>("SourceWatchSummary")!.Text == Texts.T("sources.noObservation"),
+                "A source without watches lost its detail summary.");
         }
         finally { host.Content = previous; }
     }
