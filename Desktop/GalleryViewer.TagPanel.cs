@@ -228,7 +228,7 @@ internal sealed partial class GalleryViewer
             // Only the position may have changed (more threads resolved).
             RefreshPanelCounter();
             RefreshDecisionRow();
-            RefreshThreadDockSummary();
+            RefreshThreadDock();
             return;
         }
         bool hadFocus = surface.IsKeyboardFocusWithin;
@@ -405,7 +405,6 @@ internal sealed partial class GalleryViewer
         RefreshThreadDock();
         if (!expanded)
         {
-            section.Input.Dismiss();
             if (returnToMediaField) surface.FocusFieldWithoutScrolling();
             else dock.Header.Focus();
         }
@@ -422,9 +421,12 @@ internal sealed partial class GalleryViewer
     {
         if (_threadDock is { } dock && _threadSection is { } section && _tagController is { } controller)
         {
-            bool allowed = AllowsMedia?.Invoke(controller.Entry) != false;
-            if (!allowed || section.Model?.Thread != controller.Entry.Key.Thread)
-                section.Model = dock.IsExpanded && allowed ? controller.OpenThreadTags() : null;
+            GalleryEntry entry = controller.Entry;
+            section.BindThread(entry.Key.Thread, controller.WriteToken,
+                dock.IsExpanded && AllowsMedia?.Invoke(entry) != false
+                    ? token => controller.OpenThreadTags(entry,
+                        target => !Volatile.Read(ref _terminalRetirement) && AllowsMedia?.Invoke(target) != false, token)
+                    : null);
         }
         RefreshThreadDockSummary();
     }

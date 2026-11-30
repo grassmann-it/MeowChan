@@ -193,9 +193,10 @@ public partial class MainWindow
 
         public BooruCatalogSnapshot? ReadSourceTags() => window._session.ReadBooruCatalog();
 
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => new(thread, window._session.GetPublishedPrivateTagSnapshot,
-            (name, token) => window._session.DefinePrivateTagAsync(name, token),
-            (tag, owner, assigned, token) => window._session.SetThreadTagAsync(tag, owner, assigned, token));
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) =>
+            new(thread, window._session.GetPublishedPrivateTagSnapshot,
+                (name, token) => window._session.DefineAndSetGalleryThreadTagAsync(thread, name, allowsWrite, token),
+                (tag, token) => window._session.RemoveGalleryThreadTagAsync(thread, tag, allowsWrite, token), writeToken);
 
         public int ThreadTagCount(ResourceId thread) =>
             window._session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(thread).Count ?? 0;

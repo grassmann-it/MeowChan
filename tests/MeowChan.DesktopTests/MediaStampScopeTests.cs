@@ -26,6 +26,57 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaStampScopeTests
 {
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void OpenGalleryThreadDockChecksCurrentContentForAddAndRemove(bool add, bool revoked) => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryEntry target = fixture.Entries[2];
+        ResourceId thread = target.Key.Thread;
+        TagId existing = (await session.DefinePrivateTagAsync("existing thread tag")).Tag;
+        await session.SetThreadTagAsync(existing, thread, true);
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, target, fixture.Entries[0]);
+        GalleryThreadTagSection section = Assert.Single(viewer.GetVisualDescendants().OfType<GalleryThreadTagSection>());
+        GalleryThreadTagModel model = Assert.IsType<GalleryThreadTagModel>(section.Model);
+        Assert.Equal(thread, model.Thread);
+        Assert.True(section.Input.IsEffectivelyEnabled && section.Input.IsEffectivelyVisible);
+        long revision = Snapshot(session).Revision;
+
+        if (revoked) SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+        Assert.Same(model, section.Model);
+        Assert.Equal(2, viewer.Filmstrip.Count);
+        TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Updated()
+        {
+            if (!model.Busy) finished.TrySetResult();
+        }
+        model.Updated += Updated;
+        try
+        {
+            if (add)
+            {
+                TextBox editor = Assert.Single(section.Input.GetVisualDescendants().OfType<TextBox>());
+                Assert.True(editor.Focus());
+                section.Input.Text = "new-thread-tag";
+                section.Input.Dismiss();
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = editor });
+            }
+            else Click(Assert.Single(section.ChipButtons));
+            await finished.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+        }
+        finally { model.Updated -= Updated; }
+
+        PrivateTagStoreSnapshot after = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+        Assert.Equal(revoked ? "tags.media.error.unavailable" : null, model.MessageKey);
+        Assert.Equal(revoked ? revision : revision + 1, after.Revision);
+        Assert.Equal(add || revoked, after.TagsOf(thread).Any(tag => tag.Id == existing));
+        Assert.Equal(add && !revoked, after.TagsOf(thread).Any(tag => tag.Name.Display == "new-thread-tag"));
+        Assert.Equal(add && !revoked, after.Tags.Any(tag => tag.Name.Display == "new-thread-tag"));
+        Assert.Empty(after.TagsOf(fixture.Entries[0].Key.Thread));
+    }, ceiling: BooruPostClaimRating.Explicit);
+
     [Fact]
     public void MediaPageUsesTheFilteredAndAdmittedTilesAndUndoesOneFrozenRun() => WithProfile(async (window, session, fixture) =>
     {

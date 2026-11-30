@@ -331,7 +331,7 @@ public sealed class GalleryMarkingTests : IDisposable
         public QuickTagOptions Options => Limits;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry entry) { }
     }
 

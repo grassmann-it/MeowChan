@@ -687,7 +687,8 @@ public sealed class TaggingDecisionLogTests : IDisposable
         public QuickTagOptions Options => inner.Options;
         public TagContextOptions ContextOptions => inner.ContextOptions;
         public BooruCatalogSnapshot? ReadSourceTags() => inner.ReadSourceTags();
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => inner.OpenThreadTags(thread);
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) =>
+            inner.OpenThreadTags(thread, allowsWrite, writeToken);
         public void OpenAdvanced(GalleryEntry entry) => inner.OpenAdvanced(entry);
         public GalleryDecisionState? Read(GalleryEntry entry) => _decisions.Read(entry);
         public Task SetFavoriteAsync(GalleryEntry entry, bool selected, CancellationToken token) => _decisions.SetFavoriteAsync(entry, selected, token);

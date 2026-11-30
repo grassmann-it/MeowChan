@@ -258,7 +258,7 @@ public sealed class GalleryTagPanelTests : IDisposable
         public QuickTagOptions Options => QuickTagOptions.Default;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread, Func<bool> allowsWrite, CancellationToken writeToken) => throw new NotSupportedException();
         public void OpenAdvanced(GalleryEntry entry) => Advanced = entry;
     }
 
@@ -497,8 +497,12 @@ public sealed class GalleryTagPanelTests : IDisposable
         PrivateTagStore store = new(temp.Path, lease);
         ResourceId thread = Thread("t1");
         GalleryThreadTagModel model = new(thread, () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
-            (name, token) => Task.FromResult(store.Define(name, null, token)),
-            (tag, owner, assigned, token) => Task.FromResult(store.SetThread(tag, owner, assigned, null, token)));
+            (name, token) =>
+            {
+                using ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter(token);
+                return Task.FromResult(store.DefineAndSetThreadAdmitted(name, thread, writer, token));
+            },
+            (tag, token) => Task.FromResult(store.SetThread(tag, thread, false, token: token)), CancellationToken.None);
         int updates = 0;
         model.Updated += () => updates++;
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
@@ -24,10 +25,13 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
     private readonly string _name;
     private readonly TextBlock _hint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly WrapPanel _chips = new() { ItemSpacing = 8, LineSpacing = 8 };
-    private readonly IdentitySuggestionBox _input = new();
+    private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
     private readonly TextBlock _error = new() { Classes = { "workspace-error" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
     private readonly List<(Button Chip, TagId Tag)> _built = new();
     private GalleryThreadTagModel? _model;
+    private ResourceId? _thread;
+    private CancellationToken _panelWriteToken;
+    private CancellationTokenSource? _binding;
     private bool _disposed;
 
     internal GalleryThreadTagSection(string name = "GalleryThreadTags")
@@ -54,18 +58,35 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
     internal TextBlock Error => _error;
     internal event Action? Refreshed;
 
-    /// <summary>The thread shown now; null clears the section.</summary>
-    internal GalleryThreadTagModel? Model
+    internal GalleryThreadTagModel? Model => _model;
+
+    internal void BindThread(ResourceId thread, CancellationToken panelWriteToken,
+        Func<CancellationToken, GalleryThreadTagModel>? open)
     {
-        get => _model;
-        set
+        // Moving between attachments of one thread leaves its editor and draft intact.
+        bool changedThread = _thread != thread;
+        if (!changedThread && _panelWriteToken == panelWriteToken && (_model != null) == (open != null)) return;
+        ReleaseBinding();
+        _thread = thread;
+        _panelWriteToken = panelWriteToken;
+        _input.InvalidateIdentityContext();
+        if (changedThread) _input.Text = string.Empty;
+        if (open != null)
         {
-            if (ReferenceEquals(_model, value)) return;
-            if (_model != null) _model.Updated -= OnModelUpdated;
-            _model = value;
-            if (_model != null) _model.Updated += OnModelUpdated;
-            Refresh();
+            _binding = CancellationTokenSource.CreateLinkedTokenSource(panelWriteToken);
+            _model = open(_binding.Token);
+            _model.Updated += OnModelUpdated;
         }
+        Refresh();
+    }
+
+    private void ReleaseBinding()
+    {
+        if (_model != null) _model.Updated -= OnModelUpdated;
+        _model = null;
+        _binding?.Cancel();
+        _binding?.Dispose();
+        _binding = null;
     }
 
     internal void FocusInput() => _input.Focus();
@@ -121,8 +142,8 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 
     private async void OnChipClick(object? sender, RoutedEventArgs e)
     {
-        if (_model == null || _built.FirstOrDefault(item => ReferenceEquals(item.Chip, sender)) is not { Chip: not null } found) return;
-        await Guard(() => _model.RemoveAsync(found.Tag), "tags.quick.thread.remove");
+        if (_model is not { } model || _built.FirstOrDefault(item => ReferenceEquals(item.Chip, sender)) is not { Chip: not null } found) return;
+        await Guard(() => model.RemoveAsync(found.Tag), "tags.quick.thread.remove");
     }
 
     private async Task AddTypedAsync()
@@ -130,7 +151,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
         string name = _input.Text ?? string.Empty;
         if (_model is not { Busy: false } model || string.IsNullOrWhiteSpace(name)) return;
         await Guard(() => model.AddAsync(name), "tags.quick.thread.add");
-        if (!_disposed && ReferenceEquals(model, _model) && model.MessageKey == null) _input.Text = string.Empty;
+        if (ReferenceEquals(model, _model) && model.MessageKey == null && _input.Text == name) _input.Text = string.Empty;
     }
 
     // Enter adds the draft, unless the field takes it (TagSuggestionInput.FieldTakesEnter).
@@ -157,8 +178,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
         if (_disposed) return;
         _disposed = true;
         Texts.Changed -= OnLanguageChanged;
-        if (_model != null) _model.Updated -= OnModelUpdated;
-        _model = null;
+        ReleaseBinding();
         _input.Dispose();
         foreach ((Button chip, _) in _built) chip.Click -= OnChipClick;
         _input.RemoveHandler(InputElement.KeyDownEvent, OnInputKey);

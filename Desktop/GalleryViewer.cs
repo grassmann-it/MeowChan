@@ -2039,7 +2039,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     internal async Task StopAsync()
     {
-        _terminalRetirement = true;
+        Volatile.Write(ref _terminalRetirement, true);
         ReleaseGalleryStampBar();
         _galleryStampRun?.Dispose();
         foreach (var reclaim in _pointerFocusReclaims) reclaim.Dispose();
