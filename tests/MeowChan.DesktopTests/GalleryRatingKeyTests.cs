@@ -531,7 +531,10 @@ public sealed class GalleryRatingKeyTests : IDisposable
         public QuickTagOptions Options => QuickTagOptions.Default;
         public TagContextOptions ContextOptions => TagContextOptions.Default;
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => new(thread, () => Load(store),
+            (name, token) => Task.FromResult(store.Define(name, token: token)),
+            (tag, id, assigned, token) => Task.FromResult(store.SetThread(tag, id, assigned, token: token)));
+        public int ThreadTagCount(ResourceId thread) => store.ReadSnapshot().TagsOf(thread).Count;
         public void OpenAdvanced(GalleryEntry entry) { }
         public GalleryDecisionState? Read(GalleryEntry entry) => decisions.Read(entry);
         public Task SetFavoriteAsync(GalleryEntry entry, bool selected, CancellationToken token) => decisions.SetFavoriteAsync(entry, selected, token);

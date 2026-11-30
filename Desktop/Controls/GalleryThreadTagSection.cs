@@ -17,12 +17,11 @@ namespace MeowChan.Desktop.Controls;
 /// The "Thread tags" section of the gallery tag panel (Ctrl+T): the tags of the thread the shown medium belongs to, each a removable
 /// chip, and a field that adds one (own tags suggested, Enter or comma adds, a new name creates the tag). It is the content of
 /// <see cref="QuickTagSurface.ExtraContent"/>; the panel switches its <see cref="Model"/> when the gallery moves to another thread.
-/// A thread tag marks the thread, not its media files; the heading says so.
+/// A thread tag is assigned to the thread itself.
 /// </summary>
 internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 {
     private readonly string _name;
-    private readonly TextBlock _heading = new() { Classes = { "workspace-meta" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly TextBlock _hint = new() { Classes = { "workspace-help" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly WrapPanel _chips = new() { ItemSpacing = 8, LineSpacing = 8 };
     private readonly IdentitySuggestionBox _input = new();
@@ -36,8 +35,7 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
         _name = name;
         Name = name;
         Spacing = 8;
-        _chips.Name = name + "Chips"; _input.Name = name + "Input"; _error.Name = name + "Error"; _hint.Name = name + "Hint"; _heading.Name = name + "Heading";
-        Children.Add(_heading);
+        _chips.Name = name + "Chips"; _input.Name = name + "Input"; _error.Name = name + "Error"; _hint.Name = name + "Hint";
         Children.Add(_chips);
         Children.Add(_hint);
         Children.Add(_input);
@@ -53,8 +51,8 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
 
     internal IdentitySuggestionBox Input => _input;
     internal IReadOnlyList<Button> ChipButtons => _built.Select(item => item.Chip).ToArray();
-    internal TextBlock Heading => _heading;
     internal TextBlock Error => _error;
+    internal event Action? Refreshed;
 
     /// <summary>The thread shown now; null clears the section.</summary>
     internal GalleryThreadTagModel? Model
@@ -96,18 +94,20 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
             _built.Add((chip, tag.Id));
             _chips.Children.Add(chip);
         }
-        _heading.Text = Texts.T("tags.quick.thread.heading", tags.Count);
-        _hint.Text = tags.Count == 0 ? Texts.T("tags.quick.thread.empty") : Texts.T("tags.quick.thread.hint");
+        _chips.IsVisible = tags.Count > 0;
+        _hint.Text = Texts.T("tags.quick.dock.threadEmpty");
+        _hint.IsVisible = tags.Count == 0;
         _input.IsEnabled = _model?.Snapshot != null;
         _error.Text = _model?.MessageKey is { } key ? Texts.T(key) : _model != null && _model.Snapshot == null ? Texts.T("tags.unavailable") : string.Empty;
         _error.IsVisible = _error.Text.Length > 0;
+        Refreshed?.Invoke();
     }
 
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
         string name = Texts.T("tags.quick.thread.field");
-        AutomationProperties.SetName(_input, name);
+        AutomationProperties.SetName(_input, Texts.T("tags.quick.thread.chips"));
         _input.PlaceholderText = name;
         AutomationProperties.SetName(_chips, Texts.T("tags.quick.thread.chips"));
     }
@@ -128,10 +128,9 @@ internal sealed class GalleryThreadTagSection : StackPanel, IDisposable
     private async Task AddTypedAsync()
     {
         string name = _input.Text ?? string.Empty;
-        if (_model == null || string.IsNullOrWhiteSpace(name)) return;
-        if (_model.Busy) return; // keep the draft
-        await Guard(() => _model.AddAsync(name), "tags.quick.thread.add");
-        if (!_disposed && _model.MessageKey == null) _input.Text = string.Empty;
+        if (_model is not { Busy: false } model || string.IsNullOrWhiteSpace(name)) return;
+        await Guard(() => model.AddAsync(name), "tags.quick.thread.add");
+        if (!_disposed && ReferenceEquals(model, _model) && model.MessageKey == null) _input.Text = string.Empty;
     }
 
     // Enter adds the draft, unless the field takes it (TagSuggestionInput.FieldTakesEnter).

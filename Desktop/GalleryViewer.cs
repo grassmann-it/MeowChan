@@ -526,6 +526,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
+        _context.ReserveScrollGutter(postScroll);
         CreateSidePanel(postScroll);
         _body.Children.Add(_contextPanel); Grid.SetColumn(_contextPanel, 1);
         root.Children.Add(_close); // First child: first in the tab order, as the toolbar button was.

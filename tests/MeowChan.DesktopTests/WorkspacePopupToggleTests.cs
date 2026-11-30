@@ -344,19 +344,19 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             viewer.ShowTagPanel(new UnavailableGalleryTags(entry));
             Layout(window);
             Button opener = Find<Button>(window, "GalleryThreadTagsToggle");
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable && opener.IsTabStop);
             Click(window, opener);
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Click(window, opener);
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             PressCommand(window, "tags.quick.thread-section");
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             viewer.TagSurface!.FocusField();
             PressCommand(window, "tags.quick.thread-section");
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Click(window, opener);
             Press(window, Key.Escape);
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(viewer.IsTagPanelOpen);
         }
         finally { window.Close(); }
@@ -465,11 +465,11 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Layout(window);
             Button opener = Find<Button>(window, "GalleryThreadTagsToggle");
             var disclosure = Assert.IsAssignableFrom<IExpandCollapseProvider>(ControlAutomationPeer.CreatePeerForElement(opener));
-            Assert.False(opener.Focusable);
+            Assert.True(opener.Focusable && opener.IsTabStop);
             Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
             Click(window, opener);
             Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             IdentitySuggestionBox field = Assert.Single(viewer.GetVisualDescendants().OfType<IdentitySuggestionBox>(),
                 box => box.Name == "GalleryTagPanelThreadInput");
             Assert.True(field.IsEffectivelyVisible && field.IsEffectivelyEnabled && field.IsKeyboardFocusWithin,
@@ -482,19 +482,30 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
 
             PressAtFocus(window, Key.Escape);
             Assert.True(viewer.IsTagPanelOpen, "Escape belongs to the composition: the tag panel stays open.");
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(field.IsEffectivelyVisible && field.IsKeyboardFocusWithin);
             Assert.Equal("draft", field.Text);
             PressCommand(window, "tags.quick.thread-section");
-            Assert.Equal(Texts.T("shortcuts.group.expanded"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(viewer.IsTagPanelOpen && field.IsKeyboardFocusWithin);
 
             presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
-            field.Text = string.Empty;
             Layout(window);
-            for (int press = 0; press < 3 && AutomationProperties.GetItemStatus(opener) == Texts.T("shortcuts.group.expanded"); press++)
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(string.Empty, field.Text);
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            QuickTagSurface surface = viewer.TagSurface!;
+            surface.Input.Text = "media draft";
+            surface.FocusField();
+            Layout(window);
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(string.Empty, surface.Input.Text);
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            field.Focus();
+            Layout(window);
+            for (int press = 0; press < 3 && disclosure.ExpandCollapseState == ExpandCollapseState.Expanded; press++)
                 PressAtFocus(window, Key.Escape); // a suggestion list, if one opened, closes first
-            Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
+            Assert.StartsWith(Texts.T("shortcuts.group.collapsed") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.Equal(ExpandCollapseState.Collapsed, disclosure.ExpandCollapseState);
             Assert.True(viewer.IsTagPanelOpen, "Without a composition Escape folds only the thread section.");
         }
@@ -895,7 +906,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
             OpenTarget(Entries[0], out unavailableReason);
         public BooruCatalogSnapshot? ReadSourceTags() => null;
-        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => throw new NotSupportedException();
+        public GalleryThreadTagModel OpenThreadTags(ResourceId thread) => new(thread,
+            () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Unavailable, null, "No tag store"),
+            (_, _) => throw new NotSupportedException(), (_, _, _, _) => throw new NotSupportedException());
         public void OpenAdvanced(GalleryEntry selected) => throw new NotSupportedException();
     }
 

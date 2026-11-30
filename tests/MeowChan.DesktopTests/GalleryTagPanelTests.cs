@@ -578,7 +578,7 @@ public sealed class GalleryTagPanelTests : IDisposable
     public void EveryNewTextExistsInTheTwelveLanguages()
     {
         string[] keys = GalleryTagPanelCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(12, keys.Length);
+        Assert.Equal(24, keys.Length);
         foreach (string key in keys)
         {
             Assert.True(BuiltInCatalog.English.ContainsKey(key), key);
@@ -591,8 +591,11 @@ public sealed class GalleryTagPanelTests : IDisposable
         {
             using System.Text.Json.JsonDocument pack = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
             System.Text.Json.JsonElement strings = pack.RootElement.GetProperty("strings");
+            string language = pack.RootElement.GetProperty("code").GetString()!;
+            bool hasSingular = PluralRules.Category(language, 1) != PluralRules.Other;
             foreach (GalleryTagPanelCatalogEntry entry in keys.Select(key => new GalleryTagPanelCatalogEntry(key, BuiltInCatalog.English[key])))
             {
+                if (!hasSingular && entry.Key.EndsWith(".one", StringComparison.Ordinal)) continue;
                 Assert.True(strings.TryGetProperty(entry.Key, out System.Text.Json.JsonElement text), Path.GetFileName(file) + " lacks " + entry.Key);
                 string value = text.GetString()!;
                 Assert.False(string.IsNullOrWhiteSpace(value), entry.Key);

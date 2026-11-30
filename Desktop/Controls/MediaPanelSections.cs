@@ -1,4 +1,5 @@
 using System;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 
@@ -27,6 +28,13 @@ internal sealed class MediaPanelSections : StackPanel
     internal Control? Tags { get => _sections[1].Content as Control; set => Set(1, value); }
     internal Control? Info { get => _sections[2].Content as Control; set => Set(2, value); }
     internal Control? Actions { get => _sections[3].Content as Control; set => Set(3, value); }
+
+    /// <summary>Moves the scroll bar into the slot inset while keeping the content aligned with the header.</summary>
+    internal void ReserveScrollGutter(ScrollViewer owner)
+    {
+        owner.Margin = new Thickness(0, 0, -WorkspaceMetrics.PanelScrollGutter, 0);
+        Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0);
+    }
 
     private void Set(int index, Control? content)
     {

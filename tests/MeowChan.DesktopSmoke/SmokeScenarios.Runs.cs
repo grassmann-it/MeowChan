@@ -125,6 +125,7 @@ internal static partial class SmokeScenarios
             Configure = config => { config.Theme = "Light"; config.WorkViewSwitchNoticeSeconds = 0; }
         },
         ["gallery-media-tags"] = new(SmokeStage.Ready, mainWindow => GalleryMediaTagChecks.RunAsync(mainWindow)),
+        ["gallery-tag-sidebar"] = new(SmokeStage.Ready, mainWindow => GalleryTagSidebarChecks.RunAsync(mainWindow)),
         ["reader-live"] = new(SmokeStage.Ready, mainWindow => ReaderLiveChecks.RunAsync(mainWindow)),
         ["tagging-mode"] = new(SmokeStage.Ready, mainWindow => TaggingModeChecks.RunAsync(mainWindow)),
         ["tagging-cards"] = new(SmokeStage.Ready, mainWindow => TaggingCardsChecks.RunAsync(mainWindow)),

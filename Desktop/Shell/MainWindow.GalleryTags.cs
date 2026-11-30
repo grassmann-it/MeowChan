@@ -197,6 +197,9 @@ public partial class MainWindow
             (name, token) => window._session.DefinePrivateTagAsync(name, token),
             (tag, owner, assigned, token) => window._session.SetThreadTagAsync(tag, owner, assigned, token));
 
+        public int ThreadTagCount(ResourceId thread) =>
+            window._session.GetPublishedPrivateTagSnapshot().Snapshot?.TagsOf(thread).Count ?? 0;
+
         public void OpenAdvanced(GalleryEntry entry) =>
             _ = window.RunGalleryActionAsync(() => window.EditGalleryMediaTagsAsync(entry), entry.Key.ToString());
 

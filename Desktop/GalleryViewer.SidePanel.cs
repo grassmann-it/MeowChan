@@ -44,6 +44,7 @@ internal sealed partial class GalleryViewer
     {
         // The × keeps the name every smoke uses; it closes the whole host and the focus returns to the picture.
         PanelCloseButton close = new("GalleryReturnImage");
+        close.Classes.Add("bar-flat");
         close.Click += (_, _) => { if (_contextOpen) SetContextOpen(false); };
         _sidePanel = new GallerySidePanel(close) { PostContent = postContent };
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;
@@ -87,6 +88,7 @@ internal sealed partial class GalleryViewer
         _sidePanel.SetTagsAvailable(tagsAvailable, _tagsUnavailableReason);
         _sidePanel.Localize();
         RefreshPanelCounter(); // the host header's owner-supplied position text follows language changes too
+        RefreshThreadDockSummary();
         _sidePanel.CloseButton.Localize(Texts.T("gallery.panel.close"));
     }
 

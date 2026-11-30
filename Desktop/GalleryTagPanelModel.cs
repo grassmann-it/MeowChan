@@ -47,6 +47,7 @@ internal interface IGalleryTagPanelOwner
     BooruCatalogSnapshot? ReadSourceTags();
     /// <summary>Thread tags of <paramref name="thread"/> (the section Ctrl+T opens).</summary>
     GalleryThreadTagModel OpenThreadTags(ResourceId thread);
+    int ThreadTagCount(ResourceId thread) => 0;
     /// <summary>Opens the full tag dialog for the entry ("Advanced…"); the panel reloads afterwards.</summary>
     void OpenAdvanced(GalleryEntry entry);
 }

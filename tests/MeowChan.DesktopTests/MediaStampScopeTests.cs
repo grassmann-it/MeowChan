@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -286,6 +287,9 @@ public sealed class MediaStampScopeTests
         Assert.True(viewer.Focus());
         viewer.RouteKeyForTests(new KeyEventArgs { Key = Key.T, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = viewer });
         Assert.True(viewer.IsTagPanelOpen, shortcut);
+        window.UpdateLayout();
+        ToggleButton dock = ById<ToggleButton>(viewer, "GalleryThreadTagsToggle");
+        if (dock.IsChecked != true) Click(dock);
         window.UpdateLayout();
     }
 

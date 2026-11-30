@@ -1,10 +1,18 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
+
+internal enum MediaStampBarLayout { Row, List }
 
 internal sealed class MediaStampBar : StackPanel
 {
@@ -16,21 +24,39 @@ internal sealed class MediaStampBar : StackPanel
     private readonly Button _stampSelection = new();
     private readonly Button _undo = new();
     private readonly TextBlock _status = new() { Classes = { "muted" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-    private readonly WrapPanel _actions = new() { ItemSpacing = 8, LineSpacing = 4 };
+    private readonly Panel _actions;
+    private readonly MediaStampBarLayout _layout;
+    private readonly TextBlock? _stampPreview;
     private readonly string _keyContext;
 
-    internal MediaStampBar(string name, string keyContext, Action<string, Control> invoke, Action undo)
+    internal MediaStampBar(string name, string keyContext, Action<string, Control> invoke, Action undo,
+        MediaStampBarLayout layout = MediaStampBarLayout.Row)
     {
         _keyContext = keyContext;
+        _layout = layout;
+        _actions = layout == MediaStampBarLayout.List
+            ? new StackPanel { Spacing = 4 }
+            : new WrapPanel { ItemSpacing = 8, LineSpacing = 4 };
         Spacing = 4;
         AddAction(_tagAll, "TagAll", TagAll);
         AddAction(_stampAll, "StampAll", StampAll);
         AddAction(_stampSelection, "Apply", QuickTagCommands.StampApply);
         Identify(_undo, "Undo");
+        Present(_undo, "corner-up-left");
         Identify(_status, "Status");
         _undo.Click += (_, _) => undo();
         _actions.Children.Add(_undo);
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        if (layout == MediaStampBarLayout.List)
+        {
+            _stampPreview = new TrimTipTextBlock
+            {
+                Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1,
+                Margin = new Thickness(8, 0)
+            };
+            Identify(_stampPreview, "Preview");
+            Children.Add(_stampPreview);
+        }
         Children.Add(_actions);
         Children.Add(_status);
         return;
@@ -44,9 +70,49 @@ internal sealed class MediaStampBar : StackPanel
         void AddAction(Button button, string suffix, string command)
         {
             Identify(button, suffix);
+            if (layout == MediaStampBarLayout.List) Present(button, CommandCatalog.IconForState(command, null));
             button.Click += (_, _) => invoke(command, button);
             _actions.Children.Add(button);
         }
+    }
+
+    internal void AddPreparingAction(Button button, string command)
+    {
+        if (_layout == MediaStampBarLayout.List)
+        {
+            Present(button, CommandCatalog.IconForState(command, null));
+            button.Margin = new Thickness(0, 4, 0, 0);
+        }
+        _actions.Children.Insert(_actions.Children.IndexOf(_stampSelection), button);
+    }
+
+    internal void ShowStampPreview(IReadOnlyList<string> tags)
+    {
+        if (_stampPreview == null) return;
+        string preview = string.Join(", ", tags.Take(2));
+        if (tags.Count > 2) preview += ", +" + (tags.Count - 2).ToString(Texts.Culture);
+        _stampPreview.Text = tags.Count == 0 ? Texts.T("tags.quick.dock.stampEmpty") : Texts.T("tags.quick.dock.stamp", preview);
+    }
+
+    private void Present(Button button, string icon)
+    {
+        if (_layout != MediaStampBarLayout.List) return;
+        button.Classes.Add("bar-flat");
+        button.Classes.Add("panel-row");
+        button.ContentTemplate = new FuncDataTemplate<object>((content, _) =>
+        {
+            TextBlock label = new()
+            {
+                Text = content?.ToString(), Classes = { "panel-action-label", "compact-action-label" },
+                TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 2,
+                LineHeight = 15, VerticalAlignment = VerticalAlignment.Center
+            };
+            Control mark = CommandBindings.ButtonIcon(icon, 16, label, byKey: true);
+            mark.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(label, 1);
+            return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = DisclosureButton.IconGap,
+                Children = { mark, label } };
+        });
     }
 
     internal void Show(string? scope, int stampTags, string? allReason, string? selectionReason, MediaStampRun? run, bool busy)
@@ -59,6 +125,12 @@ internal sealed class MediaStampBar : StackPanel
         _undo.Content = Texts.T("tags.quick.undo");
         _undo.IsVisible = run?.HasUndo == true;
         _undo.IsEnabled = !busy && run?.CanUndo == true;
+        if (_layout == MediaStampBarLayout.List)
+        {
+            string tip = _undo.IsEnabled ? Texts.T("tags.quick.undo") : Texts.T("tags.unavailable");
+            ToolTip.SetTip(_undo, tip);
+            AutomationProperties.SetHelpText(_undo, tip);
+        }
         _status.Text = run?.StatusText;
         _status.IsVisible = !string.IsNullOrEmpty(_status.Text);
     }

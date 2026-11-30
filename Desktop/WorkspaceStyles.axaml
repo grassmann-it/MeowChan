@@ -2280,6 +2280,22 @@
     <Style Selector="ToggleButton.disclosure:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.disclosure:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
+    <Style Selector="ToggleButton.disclosure TextBlock">
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ToggleButton.disclosure TextBlock.muted">
+        <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="ToggleButton.disclosure.popup-open /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button.bar-flat.panel-row">
+        <Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="8,4" /><Setter Property="ToolTip.ShowOnDisabled" Value="True" />
+    </Style>
+    <Style Selector="Border.thread-dock-rule">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Border}" />
+    </Style>
     <!-- HB1 HelpPopover: a flyout with the popover inset (16), the control outline and the overlay radius; the column inside is
          Workspace.Size.ReadingWidth (400) at most, so MaxWidth here is 400 + 2 x 16 inset + 2 x 1 border. -->
     <Style Selector="FlyoutPresenter.help-popover">
