@@ -55,6 +55,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private int _workspaceSweepStarted;
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly Dictionary<PluginSourceImageBoard, string> _sourceOwners = new();
+    private readonly HashSet<string> _bundledPluginIds = new(StringComparer.Ordinal);
     private string[] _warnings = Array.Empty<string>();
     private bool _danbooruStartupRepairRequired;
     private bool _disposed;
@@ -111,7 +112,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             EntryArgument = standaloneCompiler ? null : ProcessEntry.CompilerSwitch
         });
         Inventory = new PluginInstallationInventory();
-        ProfileStore = new PluginProfileStore(profileDirectory, ExperimentalSourceActivationPolicy.InitiallyEnabled, () =>
+        ProfileStore = new PluginProfileStore(profileDirectory, InitiallyEnablePlugin, () =>
         {
             lock (_state)
                 return Sources.Where(source => source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy && policy.GetView().IsGranted)
@@ -156,6 +157,15 @@ internal sealed partial class PluginSession : IAsyncDisposable
             transport?.Dispose();
         }
     }
+
+    private bool InitiallyEnablePlugin(string pluginId)
+    {
+        if (ExperimentalSourceActivationPolicy.InitiallyEnabled(pluginId)) return true;
+        lock (_state) return SiteSwitches.UsesBundledDefaults && _bundledPluginIds.Contains(pluginId);
+    }
+
+    internal Task<PluginProfileSnapshot> SetPluginEnabledAsync(string pluginId, bool enabled, long revision,
+        CancellationToken cancellationToken) => ProfileStore.SetEnabledAsync(pluginId, enabled, revision, cancellationToken);
 
     private readonly bool _usesTestTransport;
 
@@ -223,6 +233,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             PluginCandidateObservation[] probed, List<string> warnings) = probe;
         // An exception owned by a replaced single-site plugin that already left the profile restricts nothing any more.
         Volatile.Write(ref _repairRestrictedSourceIds, RepairRestrictedSourceIds(_savedSourcePermissions, previous, probed));
+        if (_config.Origin == ProfileOrigin.ConfirmedNew) SiteSwitches.EnableBundledDefaultsForNewProfile();
         // Before any adapter exists: a site of a family plugin takes over its replaced single-site plugin's state.
         SiteSwitches.MigrateFrom(previous);
         List<PluginCandidateObservation> observations = new();
@@ -241,6 +252,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
                         MeowChan.Diagnostics.PerformanceDiagnostics.Enabled ? Path.GetFileName(candidate.Path) : null);
                     delivered.Add(await PluginInstallationInventory.RecordDeliveredAsync(_shippedDirectory, candidate,
                         observation.Artifact, observation.Description, token).ConfigureAwait(false));
+                    lock (_state) _bundledPluginIds.Add(observation.Description.PluginId);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)

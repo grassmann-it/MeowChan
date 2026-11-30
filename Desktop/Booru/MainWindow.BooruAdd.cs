@@ -19,13 +19,25 @@ public partial class MainWindow
     private readonly HashSet<Task> _booruAdmissionWork = new();
     private bool _admissionBooruOpened;
 
-    /// <summary>The entries that are Danbooru addresses, by index. Pure text reading; nothing is requested.</summary>
-    private static Dictionary<int, DanbooruAddress> RecognizeBooruAddresses(IReadOnlyList<string> entries)
+    /// <summary>The entries that are known Booru addresses, by index. Pure text reading; nothing is requested.</summary>
+    private Dictionary<int, BooruSourceAddress> RecognizeBooruAddresses(IReadOnlyList<string> entries,
+        IEnumerable<int>? ignoredIndexes = null)
     {
-        Dictionary<int, DanbooruAddress> found = new();
+        HashSet<int>? ignored = ignoredIndexes is null ? null : new HashSet<int>(ignoredIndexes);
+        Dictionary<int, BooruSourceAddress> found = new();
         for (int index = 0; index < entries.Count; index++)
-            if (DanbooruAddress.TryParse(entries[index], out DanbooruAddress? address) && address is not null)
-                found.Add(index, address);
+        {
+            if (ignored != null && ignored.Contains(index)) continue;
+            if (_session.TryParseInstalledBooruAddress(entries[index]) is { } installed)
+            {
+                found.Add(index, installed);
+                continue;
+            }
+            if (DanbooruAddress.TryParse(entries[index], out DanbooruAddress? danbooru) && danbooru is not null)
+                found.Add(index, new BooruSourceAddress(DanbooruPostReference.ProviderId,
+                    Texts.T("booru.ui.title"), null, danbooru.Kind, danbooru.PostId, danbooru.Tags,
+                    danbooru.IsSafebooru, danbooru.CanonicalText));
+        }
         return found;
     }
 
@@ -34,7 +46,7 @@ public partial class MainWindow
     /// <paramref name="ignoredSearches"/> is the number of earlier search addresses of the same input that were not used;
     /// the one toast of the search that is used names them.
     /// </summary>
-    private async Task<bool> AdmitBooruAddressAsync(string entry, DanbooruAddress address, int ignoredSearches = 0)
+    private async Task<bool> AdmitBooruAddressAsync(string entry, BooruSourceAddress address, int ignoredSearches = 0)
     {
         if (_isClosing) return false;
         Task<bool> work = AdmitBooruAddressCoreAsync(entry, address, ignoredSearches);
@@ -43,10 +55,10 @@ public partial class MainWindow
         finally { _booruAdmissionWork.Remove(work); }
     }
 
-    private async Task<bool> AdmitBooruAddressCoreAsync(string entry, DanbooruAddress address, int ignoredSearches)
+    private async Task<bool> AdmitBooruAddressCoreAsync(string entry, BooruSourceAddress address, int ignoredSearches)
     {
         BooruWorkbenchServices? services = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(candidate =>
-            candidate.Search.ProviderId == DanbooruPostReference.ProviderId) : null;
+            candidate.Search.ProviderId == address.SourceId) : null;
         if (services is null)
         {
             _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, AdmissionStatus.Unsupported, Texts.T("booru.ui.add.disabled")));
@@ -55,7 +67,8 @@ public partial class MainWindow
         if (address.Kind == DanbooruAddressKind.Post)
         {
             // The feedback shows the canonical post page, not the pasted text (which may have carried a search).
-            string url = BooruPostLinks.TryCanonical(address.PostId, out string canonical) ? canonical : entry;
+            string url = BooruPostLinks.TryCanonical(BooruPostKey.FromLegacy(address.SourceId, address.PostId ?? string.Empty), out string canonical)
+                ? canonical : address.CanonicalText;
             BooruAddPostOutcome outcome = await BooruAddUrl.LoadPostAsync(services, address.PostId!, _booruAddLifetime.Token);
             _admissionResults.Add(new AdmissionFeedback(url, outcome.Status, outcome.Text));
             return outcome.Status is AdmissionStatus.Added or AdmissionStatus.AlreadyPresent;
@@ -71,11 +84,12 @@ public partial class MainWindow
         _admissionBooruOpened = true;
         string message = Texts.T(addedSafeRating ? "booru.ui.add.openedSafe" : "booru.ui.add.opened");
         if (ignoredSearches > 0) message += " " + Texts.T("booru.ui.add.ignored", ignoredSearches);
-        ShowNotification(Texts.T("booru.ui.title"), message, NotificationType.Information, operation: "booru.add.search");
+        string title = address.SourceId == DanbooruPostReference.ProviderId ? Texts.T("booru.ui.title") : address.SourceName;
+        ShowNotification(title, message, NotificationType.Information, operation: "booru.add.search");
         return true;
     }
 
     /// <summary>Lists a search address of this input that is not used because a later one is. Its query stays out of the text.</summary>
-    private void ReportIgnoredBooruSearch(DanbooruAddress address) =>
+    private void ReportIgnoredBooruSearch(BooruSourceAddress address) =>
         _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, null, Texts.T("booru.ui.add.ignoredRow"), Skipped: true));
 }

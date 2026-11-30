@@ -183,6 +183,13 @@ internal sealed partial class PluginSession
 
     private bool IsBooruPluginEnabled(string pluginId) => EnabledBooruRevision(pluginId).HasValue;
 
+    internal bool IsBooruSourceDisabled(BooruProviderBinding binding)
+    {
+        lock (_state)
+            return !_disposed && binding.PluginId is { } owner && _active.TryGetValue(owner, out var activation)
+                && (!activation.Enabled || activation.Active is not null && !SiteSwitches.IsBooruEnabled(binding.Source.SourceId));
+    }
+
     private long? EnabledBooruRevision(string pluginId)
     {
         lock (_state)

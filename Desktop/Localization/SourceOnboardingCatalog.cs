@@ -1,0 +1,36 @@
+namespace MeowChan.Desktop.Localization;
+
+internal static class SourceOnboardingCatalog
+{
+    internal static readonly (string Key, string English, string German)[] Entries =
+    {
+        ("setup.sources.heading", "Bundled sources", "Quellen"),
+        ("setup.sources.enableAll", "Enable all", "Alle aktivieren"),
+        ("setup.sources.skip", "Skip sources", "Quellen überspringen"),
+        ("setup.sources.customize", "Choose sources", "Quellen auswählen"),
+        ("setup.sources.explicitWarning", "These sources may contain explicit content. You can change the Booru content limit in Settings.", "Diese Quellen können expliziten Inhalt enthalten. Die Inhaltsgrenze für Booru kannst du in den Einstellungen ändern."),
+        ("setup.sources.openContentSettings", "Open content settings", "Inhaltseinstellungen öffnen"),
+        ("setup.sources.chanGroup", "Imageboard sources", "Chan-Quellen"),
+        ("setup.sources.booruGroup", "Booru sources", "Booru-Quellen"),
+        ("setup.sources.laterHint", "You can change active sources anytime later under Sources / Plugins.", "Aktive Quellen kannst du später jederzeit unter Quellen / Plugins ändern."),
+        ("setup.sources.toggleHint", "Enable or disable {0} for this profile.", "{0} für dieses Profil aktivieren oder deaktivieren."),
+        ("downloads.disabledSource.hint", "{0} is disabled — enable to add this URL.", "{0} ist deaktiviert – zum Übernehmen aktivieren."),
+        ("downloads.disabledSource.enable", "Enable", "Aktivieren"),
+        ("downloads.disabledSource.enabling", "Enabling…", "Wird aktiviert…"),
+        ("downloads.disabledSource.enableNamed", "Enable {0} and add URL", "{0} aktivieren und URL übernehmen"),
+        ("downloads.disabledSource.enableTip", "Enables {0} and immediately applies the entered URL.", "Aktiviert {0} und übernimmt die eingegebene URL direkt."),
+        ("booru.disabledSource.banner", "{0}: Plugin disabled — click Enable to use this source here.", "{0}: Plugin deaktiviert – klicken zum Aktivieren."),
+        ("booru.disabledSource.enable", "Enable", "Aktivieren"),
+        ("booru.disabledSource.enabling", "Enabling…", "Wird aktiviert…"),
+        ("booru.disabledSource.enableNamed", "Enable {0}", "{0} aktivieren"),
+        ("booru.disabledSource.enableTip", "Enables {0} right here without switching to the Plugins page.", "Aktiviert {0} direkt hier, ohne auf die Pluginseite zu wechseln."),
+        ("booru.disabledSource.pickerTip", "{0} is disabled. Select it to enable it directly in this tab.", "{0} ist deaktiviert. Auswählen, um es direkt in diesem Tab zu aktivieren."),
+        ("booru.disabledSource.accountSeparate", "Account credentials remain separate under Settings → Booru accounts.", "Zugangsdaten bleiben separat unter Einstellungen → Booru-Konten."),
+        ("reader.link.openInBooru", "Open in Booru ({0})", "In Booru öffnen ({0})"),
+        ("reader.link.openInBooruDisabled", "Open in Booru ({0} — disabled)", "In Booru öffnen ({0} – deaktiviert)"),
+        ("sources.inline.unavailable", "This source plugin is currently unavailable.", "Dieses Quellen-Plugin ist derzeit nicht verfügbar."),
+        ("sources.inline.needsRestart", "Enabled for next start; restart MeowChan to activate this plugin.", "Für den nächsten Start aktiviert; starte MeowChan neu, um dieses Plugin zu aktivieren."),
+        ("sources.inline.needsRepair", "This plugin requires a repair review on the Plugins page before it can run.", "Dieses Plugin erfordert zuerst eine Reparaturprüfung auf der Pluginseite."),
+        ("sources.inline.failed", "Could not change the source state: {0}", "Quellenstatus konnte nicht geändert werden: {0}")
+    };
+}

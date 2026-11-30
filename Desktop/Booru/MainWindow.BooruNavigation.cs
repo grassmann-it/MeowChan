@@ -50,31 +50,30 @@ public partial class MainWindow
     private readonly BooruUnavailableNavigation _booruUnavailableNavigation = new();
     private bool _booruFallbackRestoreContinuation;
     private bool _booruFallbackRestoreSettled;
+    private (string SourceId, BooruInputMode Mode, string Input, bool AutoSubmit)? _pendingEnabledBooruTab;
 
     internal BooruPage? BooruPageForTests => _booruPage;
 
     /// <summary>Returns the current page only for the exact service composition that created it.</summary>
-    private bool EnsureBooruPage()
+    private bool EnsureBooruPage(bool openDisabledBooru = false)
     {
         if (!CanOpenBooru) return false;
-        if (_session.BooruContent?.HasChoice == false)
+        IReadOnlyList<BooruWorkbenchServices> sources = _session.ActiveBooruServices;
+        if (_booruPage is { } current && current.HasSources(sources)) return true;
+        if (!openDisabledBooru && sources.Count > 0 && _session.BooruContent?.HasChoice == false)
         {
             RequestBooruContentChoice(() => NavigateWorkspace(WorkspacePage.Booru));
             return false;
         }
-        IReadOnlyList<BooruWorkbenchServices> sources = _session.ActiveBooruServices;
-        if (sources.Count == 0) return false;
-        BooruWorkbenchServices services = sources[0];
-        if (_booruPage is { } current && current.HasSources(sources)) return true;
+        if ((sources.FirstOrDefault() ?? _session.DisabledBooruWorkbenchServices) is not { } services) return false;
 
         // A provider/profile composition is a lifetime boundary, even when it exposes the
         // same provider id. Never let callbacks from the previous page reach the new one.
         DisposeBooruPage();
-        var switchedSources = _session.Plugins?.BooruSources.Values
-            .Where(binding => binding.SupportsWorkbench && ChanSiteSwitches.HasBooruSwitch(binding.Source.SourceId))
-            .Select(binding => binding.Source).OrderBy(source => source.Name, StringComparer.Ordinal).ToArray();
-        BooruPage page = new(services, sources, switchedSources);
+        IReadOnlyList<BooruDisabledSourceInfo> installedSources = _session.GetInstalledBooruWorkbenchSources();
+        BooruPage page = new(services, sources, installedSources: installedSources);
         page.View.EditContent = () => RequestBooruContentChoice();
+        page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);
         // The sdk-mismatch repair route (MainWindow.BooruRepair): review, confirm, restart.
@@ -83,7 +82,44 @@ public partial class MainWindow
         _ = page.RestoreSearchTabs(_booruTabStore ??= _session.CreateBooruSearchTabStore(), _session.Config);
         _booruPage = page;
         BooruPageHost.Content = page;
+        if (_pendingEnabledBooruTab is { } pending
+            && sources.Any(active => active.Search.ProviderId == pending.SourceId))
+        {
+            _pendingEnabledBooruTab = null;
+            OpenActions.Start(async () =>
+            {
+                await page.SearchTabsReady;
+                if (!_isClosing && ReferenceEquals(_booruPage, page))
+                    page.View.SelectEnabledSourceAfterActivation(pending.SourceId, pending.Mode, pending.Input, pending.AutoSubmit);
+            }, "booru.restore-enabled-source");
+        }
         return true;
+    }
+
+    private async Task<SourceToggleResult> EnableDisabledBooruSourceFromWorkbenchAsync(
+        BooruDisabledSourceInfo disabled, BooruInputMode mode, string input, bool autoSubmit)
+    {
+        if (_isClosing) return new SourceToggleResult(false);
+        if (disabled.PluginId is not { } pluginId)
+            return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
+        SourceToggleResult result = SetSourceEnabledOverrideForTests != null
+            ? await SetSourceEnabledOverrideForTests(pluginId, disabled.Source.SourceId, true)
+            : await _session.SetSourceEnabledAsync(pluginId, disabled.Source.SourceId, true);
+        if (_isClosing || !result.Succeeded) return result;
+        RefreshSourcesPage();
+        if (_session.BooruContent?.HasChoice == false && !await EnsureBooruContentChoiceAsync(this))
+            return result;
+        _pendingEnabledBooruTab = (disabled.Source.SourceId, mode, input, autoSubmit);
+        OnBooruChanged();
+        if (_booruPage is { } page && _pendingEnabledBooruTab is { } stillPending
+            && page.Model.Sources.Any(active => active.Search.ProviderId == stillPending.SourceId))
+        {
+            _pendingEnabledBooruTab = null;
+            await page.SearchTabsReady;
+            if (!_isClosing && ReferenceEquals(_booruPage, page))
+                page.View.SelectEnabledSourceAfterActivation(stillPending.SourceId, stillPending.Mode, stillPending.Input, stillPending.AutoSubmit);
+        }
+        return result;
     }
 
     private Task FlushBooruSearchTabsAsync()

@@ -30,8 +30,10 @@ internal sealed class ChanSiteSwitches
     private Dictionary<string, bool> _enabled = new(StringComparer.Ordinal);
     private HashSet<string> _migrated = new(StringComparer.Ordinal);
     private bool _loaded;
+    private bool _bundledDefaults;
 
-    private sealed record Document(int Version, Dictionary<string, bool> Enabled, List<string> Migrated);
+    private sealed record Document(int Version, Dictionary<string, bool> Enabled, List<string> Migrated,
+        bool BundledDefaults = false);
 
     internal ChanSiteSwitches(string profileDirectory, ILogger? logger = null)
     {
@@ -43,6 +45,22 @@ internal sealed class ChanSiteSwitches
     /// <summary>True when the stored file exists but cannot be read; every family site is then off and no switch can change.</summary>
     internal bool IsUnreadable { get; private set; }
 
+    internal bool UsesBundledDefaults
+    {
+        get { lock (_sync) { Load(); return _bundledDefaults; } }
+    }
+
+    internal void EnableBundledDefaultsForNewProfile()
+    {
+        lock (_sync)
+        {
+            Load();
+            if (IsUnreadable || _bundledDefaults) return;
+            _bundledDefaults = true;
+            if (!Write(_enabled, _migrated)) _bundledDefaults = false;
+        }
+    }
+
     /// <summary>
     /// The site's own state. Sources of other plugins have no site switch and are always on here. With an unusable
     /// file every family site is off (fail safe): the stored choices are unknown, so no default may turn a site on.
@@ -50,16 +68,22 @@ internal sealed class ChanSiteSwitches
     internal bool IsEnabled(string pluginId, string sourceId)
     {
         if (!ChanSourceFamilies.IsFamily(pluginId)) return true;
-        return IsEnabled(sourceId, ChanSourceFamilies.DefaultEnabled(pluginId, sourceId));
+        return IsEnabled(sourceId, ChanSourceFamilies.DefaultEnabled(pluginId, sourceId, UsesBundledDefaults));
     }
 
     internal static bool HasBooruSwitch(string sourceId) =>
         sourceId is "e621" or "e926" or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere";
 
     internal bool IsBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId)
-        || IsEnabled(sourceId, DefaultBooruEnabled(sourceId));
+        || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
 
-    internal static bool DefaultBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId) || sourceId is "e926" or "safebooru";
+    /// <summary>
+    /// All bundled Booru sources default to enabled unless the user explicitly turns a site off (or the switch file is
+    /// unreadable, which fails closed in <see cref="IsEnabled(string, bool)"/>). Future bundled Booru sources (such as
+    /// AIBooru in Phase 3) inherit this default automatically.
+    /// </summary>
+    internal static bool DefaultBooruEnabled(string sourceId, bool bundledDefaults = true) =>
+        bundledDefaults || !HasBooruSwitch(sourceId) || sourceId is "e926" or "safebooru";
 
     private bool IsEnabled(string sourceId, bool defaultEnabled)
     {
@@ -144,6 +168,7 @@ internal sealed class ChanSiteSwitches
                 ?? throw new InvalidDataException("The site switch file is empty.");
             if (document.Version != Version || document.Enabled is null || document.Migrated is null)
                 throw new InvalidDataException("The site switch file has an unknown version or shape.");
+            _bundledDefaults = document.BundledDefaults;
             foreach ((string sourceId, bool value) in document.Enabled.Where(pair => pair.Key is { Length: > 0 and <= 128 }))
                 _enabled[sourceId] = value;
             foreach (string pluginId in document.Migrated.Where(id => id is { Length: > 0 and <= 512 })) _migrated.Add(pluginId);
@@ -165,7 +190,7 @@ internal sealed class ChanSiteSwitches
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version,
                 enabled.OrderBy(pair => pair.Key, StringComparer.Ordinal).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
-                migrated.Order(StringComparer.Ordinal).ToList()), new JsonSerializerOptions { WriteIndented = true });
+                migrated.Order(StringComparer.Ordinal).ToList(), _bundledDefaults), new JsonSerializerOptions { WriteIndented = true });
             // The retirement of the old single-site records relies on this file being durable: the bytes must be on disk
             // before the rename, as the plugin profile store does for its own writes (WriteThrough plus Flush(true)).
             using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))

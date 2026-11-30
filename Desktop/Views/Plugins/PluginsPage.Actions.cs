@@ -199,7 +199,7 @@ public partial class PluginsPage
             case "plugins.disable":
                 // The captured command is the intent. Never invert a later mutable Enabled value.
                 bool enabled = action.CommandId == "plugins.enable";
-                await CommandAsync((services, revision, token) => services.ProfileStore.SetEnabledAsync(action.Target.PluginId!, enabled, revision, token));
+                await CommandAsync((services, revision, token) => services.SetPluginEnabledAsync(action.Target.PluginId!, enabled, revision, token));
                 RestorePluginActionFocus(action.Target, origin);
                 break;
             case "plugins.select-candidate":

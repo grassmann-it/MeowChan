@@ -1,0 +1,364 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
+using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class SourceOnboardingTests : IDisposable
+{
+    public SourceOnboardingTests()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    public void Dispose()
+    {
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+    }
+
+    [Theory]
+    [InlineData("danbooru")]
+    [InlineData("e621")]
+    [InlineData("e926")]
+    [InlineData("gelbooru")]
+    [InlineData("gelbooru.com")]
+    [InlineData("safebooru")]
+    [InlineData("safebooruorg")]
+    [InlineData("konachan")]
+    [InlineData("yandere")]
+    [InlineData("aibooru")]
+    public void DefaultBooruEnabledIsTrueForAllBundledAndFutureSources(string sourceId)
+    {
+        Assert.True(ChanSiteSwitches.DefaultBooruEnabled(sourceId));
+        using TempDirectory profile = new();
+        ChanSiteSwitches switches = new(profile.Path);
+        Assert.Equal(ChanSiteSwitches.DefaultBooruEnabled(sourceId, bundledDefaults: false), switches.IsBooruEnabled(sourceId));
+        switches.EnableBundledDefaultsForNewProfile();
+        Assert.True(switches.IsBooruEnabled(sourceId));
+        Assert.True(new ChanSiteSwitches(profile.Path).IsBooruEnabled(sourceId));
+        if (ChanSiteSwitches.HasBooruSwitch(sourceId))
+        {
+            Assert.True(switches.SetBooruEnabled(sourceId, false));
+            Assert.False(switches.IsBooruEnabled(sourceId));
+            ChanSiteSwitches reloaded = new(profile.Path);
+            Assert.False(reloaded.IsBooruEnabled(sourceId));
+        }
+    }
+
+    [Fact]
+    public void FreshProfileActivatesAllBundledChanAndBooruSourcesBeforeSetupAndPersistsOptOut() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        await using (DesktopSessionHost host = new(profile.Path, providers: null,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1")))
+        {
+            await host.StartAsync();
+            Assert.True(host.Config.FirstRunSetupPending);
+            var sources = host.GetBundledSources();
+            Assert.Contains(sources, source => source.SourceId == "kohlchan");
+            Assert.Contains(sources, source => source.SourceId == "zzzchan");
+            Assert.Contains(sources, source => source.SourceId == "konachan");
+            Assert.All(sources, source => Assert.True(source.IsEnabledNow, source.SourceId));
+            string downloadPath = Path.Combine(profile.Path, "media");
+            Directory.CreateDirectory(downloadPath);
+            Assert.True((await host.CompleteFirstRunSetupAsync(new(downloadPath, host.Config.BandwidthLimiter,
+                host.Config.MaxParallelDownloads, [new(ChanSourceFamilies.Jschan, "zzzchan", false)]))).Persisted);
+        }
+        ChanSiteSwitches reopened = new(profile.Path);
+        Assert.True(reopened.UsesBundledDefaults);
+        Assert.True(reopened.IsEnabled(ChanSourceFamilies.Vichan, "wizchan"));
+        Assert.False(reopened.IsEnabled(ChanSourceFamilies.Jschan, "zzzchan"));
+        Assert.True(reopened.IsBooruEnabled("konachan"));
+        Assert.False(Config.LoadConfig(profile.Path).FirstRunSetupPending);
+    });
+
+    [Fact]
+    public void UnreadableSiteSwitchesStillFailClosed()
+    {
+        using TempDirectory profile = new();
+        File.WriteAllText(Path.Combine(profile.Path, ChanSiteSwitches.FileName), "{damaged");
+        ChanSiteSwitches switches = new(profile.Path);
+        Assert.False(switches.IsBooruEnabled("e926"));
+        Assert.False(switches.IsBooruEnabled("konachan"));
+        Assert.True(switches.IsUnreadable);
+    }
+
+    [Fact]
+    public void BooruSourceAddressRecognizesAllBundledAndFutureBooruUrls()
+    {
+        (SourceDescription, string?)[] known =
+        [
+            (MakeBooruSource("danbooru", "Danbooru", "danbooru.donmai.us"), "meowchan.official.danbooru"),
+            (MakeBooruSource("e621", "e621", "e621.net"), "meowchan.official.e621"),
+            (MakeBooruSource("e926", "e926", "e926.net"), "meowchan.official.e621"),
+            (MakeBooruSource("safebooruorg", "Safebooru (safebooru.org)", "safebooru.org"), "meowchan.official.gelbooru02"),
+            (MakeBooruSource("konachan", "Konachan (konachan.com)", "konachan.com"), "meowchan.official.moebooru"),
+            (MakeBooruSource("yandere", "yande.re", "yande.re"), "meowchan.official.moebooru"),
+            (MakeBooruSource("aibooru", "AIBooru", "aibooru.online"), "meowchan.official.aibooru")
+        ];
+
+        Assert.True(BooruSourceAddress.TryParse("https://danbooru.donmai.us/posts/42", known, out var dan));
+        Assert.Equal(("danbooru", DanbooruAddressKind.Post, "42"), (dan!.SourceId, dan.Kind, dan.PostId));
+
+        Assert.True(BooruSourceAddress.TryParse("https://e621.net/posts?tags=cat", known, out var e621));
+        Assert.Equal(("e621", DanbooruAddressKind.Search, "cat"), (e621!.SourceId, e621.Kind, e621.Tags));
+
+        Assert.True(BooruSourceAddress.TryParse("https://safebooru.org/index.php?page=post&s=view&id=99", known, out var sb));
+        Assert.Equal(("safebooruorg", DanbooruAddressKind.Post, "99"), (sb!.SourceId, sb.Kind, sb.PostId));
+
+        Assert.True(BooruSourceAddress.TryParse("https://konachan.com/post/show/77", known, out var ko));
+        Assert.Equal(("konachan", DanbooruAddressKind.Post, "77"), (ko!.SourceId, ko.Kind, ko.PostId));
+
+        Assert.True(BooruSourceAddress.TryParse("https://yande.re/post?tags=sky", known, out var yr));
+        Assert.Equal(("yandere", DanbooruAddressKind.Search, "sky"), (yr!.SourceId, yr.Kind, yr.Tags));
+
+        Assert.True(BooruSourceAddress.TryParse("https://aibooru.online/posts?tags=landscape", known, out var ai));
+        Assert.Equal(("aibooru", DanbooruAddressKind.Search, "landscape"), (ai!.SourceId, ai.Kind, ai.Tags));
+
+        Assert.False(BooruSourceAddress.TryParse("https://unknown.example/posts/42", known, out _));
+    }
+
+    [Fact]
+    public void FirstRunSetupSourcesStepDefaultsAllBundledOnSupportsContentSettingsLinkAndSkip() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory directory = new();
+        DownloadDestinationValidator validator = new(1, (path, _) => new(DownloadDestinationStatus.Ready, path));
+        BundledSourceInfo[] sources =
+        [
+            new("meowchan.official.4chan", "4chan", "4chan", BundledSourceKind.Chan, true, false),
+            new("meowchan.official.8kun", "8kun", "8kun", BundledSourceKind.Chan, true, false),
+            new("meowchan.official.danbooru", "danbooru", "Danbooru", BundledSourceKind.Booru, true, false),
+            new("meowchan.official.moebooru", "konachan", "Konachan (konachan.com)", BundledSourceKind.Booru, true, true)
+        ];
+        bool settingsLinkOpened = false;
+        FirstRunSetupValues? accepted = null;
+        FirstRunSetupWindow window = new(
+            new Config { DownloadPath = directory.Path },
+            values => { accepted = values; return Task.FromResult(new FirstRunSetupCommitResult(true)); },
+            validator,
+            bundledSources: sources,
+            openContentSettings: _ => { settingsLinkOpened = true; return Task.CompletedTask; });
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Assert.True(window.HasSourceStep);
+            Border section = window.FindControl<Border>("SetupSourcesSection")!;
+            Assert.True(section.IsVisible);
+            Assert.Equal(Texts.T("setup.sources.explicitWarning"), window.FindControl<TextBlock>("SetupSourcesContentWarning")!.Text);
+
+            CheckBox[] toggles = section.GetVisualDescendants().OfType<CheckBox>().ToArray();
+            Assert.Equal(4, toggles.Length);
+            Assert.All(toggles, toggle => Assert.True(toggle.IsChecked == true));
+
+            Button settingsLink = window.FindControl<Button>("SetupSourcesSettingsLink")!;
+            Assert.True(settingsLink.IsVisible);
+            Click(settingsLink);
+            await BooruTestSupport.WaitAsync(() => settingsLinkOpened, "content settings link callback");
+
+            CheckBox konachanToggle = Assert.Single(toggles, t => AutomationProperties.GetAutomationId(t) == "SetupSourceToggle:konachan");
+            konachanToggle.IsChecked = false;
+
+            // Language refresh updates labels while preserving the user's unchecked source.
+            Texts.SetLanguage("de");
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+            Assert.Equal(Texts.T("setup.sources.heading"), window.FindControl<TextBlock>("SetupSourcesHeading")!.Text);
+            Assert.False(konachanToggle.IsChecked == true);
+
+            // Skip sources hides the group and restores defaults (all enabled).
+            Button skip = window.FindControl<Button>("SetupSourcesSkipButton")!;
+            Click(skip);
+            Assert.True(window.SourcesSkipped);
+            Assert.False(window.FindControl<StackPanel>("SetupSourcesGroups")!.IsVisible);
+            // Toggle customize back on and uncheck konachan again before accepting.
+            Click(skip);
+            Assert.False(window.SourcesSkipped);
+            konachanToggle.IsChecked = false;
+
+            Click(window.FindControl<Button>("SetupAcceptButton")!);
+            await BooruTestSupport.WaitAsync(() => accepted is not null, "first-run setup accept");
+            Assert.NotNull(accepted!.SourceChoices);
+            FirstRunSourceChoice choice = Assert.Single(accepted.SourceChoices!);
+            Assert.Equal("konachan", choice.SourceId);
+            Assert.False(choice.Enabled);
+        }
+        finally { if (window.IsVisible) window.Close(); }
+    });
+
+    [Fact]
+    public void DownloadsIntakeShowsInlineHintForDisabledSourceReportsErrorAndAdoptsOnSuccess() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, AutomaticUpdateChecks = false }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(host);
+        bool sourceEnabled = false;
+        bool failNextEnable = true;
+        int enableCalls = 0;
+        window.FindDisabledSourceForUrlOverrideForTests = url => !sourceEnabled && url.Contains("boards.4chan.org", StringComparison.OrdinalIgnoreCase)
+            ? new DisabledSourceMatch("meowchan.official.4chan", "4chan", "4chan", IsBooru: false, IsExperimental: false, MatchedUrl: url)
+            : null;
+        window.SetSourceEnabledOverrideForTests = (pluginId, sourceId, enabled) =>
+        {
+            enableCalls++;
+            if (failNextEnable) return Task.FromResult(new SourceToggleResult(false, "Fixture write denied."));
+            sourceEnabled = enabled;
+            return Task.FromResult(new SourceToggleResult(true));
+        };
+        window.Show();
+        await window.StartupTimingRestoreTask;
+
+        TextBox input = window.FindControl<TextBox>("UrlInput")!;
+        Border bar = window.FindControl<Border>("DownloadsDisabledSourceBar")!;
+        TextBlock hint = window.FindControl<TextBlock>("DownloadsDisabledSourceText")!;
+        Button activate = window.FindControl<Button>("DownloadsDisabledSourceActivate")!;
+        TextBlock error = window.FindControl<TextBlock>("DownloadsDisabledSourceError")!;
+
+        // Unknown URL does not show the inline disabled-source bar.
+        input.Text = "https://unknown.example/thread/1";
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(bar.IsVisible);
+
+        // Known disabled source URL shows non-modal inline bar instead of an error.
+        input.Text = "https://boards.4chan.org/g/thread/12345";
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(bar.IsVisible);
+        Assert.Equal(Texts.T("downloads.disabledSource.hint", "4chan"), hint.Text);
+        Assert.False(input.Classes.Contains("workspace-invalid"));
+
+        // Submitting while disabled keeps the URL and bar without showing an unsupported error.
+        Click(window.FindControl<Button>("AddUrlButton")!);
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        Assert.True(bar.IsVisible);
+        Assert.False(input.Classes.Contains("workspace-invalid"));
+
+        // Failure on enable surfaces error visibly inside the inline bar.
+        Click(activate);
+        await BooruTestSupport.WaitAsync(() => enableCalls == 1 && error.IsVisible, "inline activation error");
+        Assert.Equal("Fixture write denied.", error.Text);
+
+        // Succeeding enable hides the bar and triggers URL adoption.
+        failNextEnable = false;
+        Click(activate);
+        await BooruTestSupport.WaitAsync(() => sourceEnabled && !bar.IsVisible, "inline activation success");
+        Assert.Equal(2, enableCalls);
+    });
+
+    [Fact]
+    public void BooruWorkbenchAllowsSelectingDisabledSourceEnablesInlineAndShowsInOtherSourceMenu() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        SourceDescription konachan = MakeBooruSource("konachan", "Konachan (konachan.com)", "konachan.com");
+        BooruDisabledSourceInfo disabledKonachan = new(konachan, "meowchan.official.moebooru");
+        using BooruPage page = new(harness.Services, [harness.Services], installedSources: [disabledKonachan]);
+        bool failFirst = true;
+        List<(string SourceId, BooruInputMode Mode, string Input, bool AutoSubmit)> enableRequests = new();
+        page.View.EnableDisabledSource = (info, mode, input, autoSubmit) =>
+        {
+            enableRequests.Add((info.Source.SourceId, mode, input, autoSubmit));
+            if (failFirst)
+            {
+                failFirst = false;
+                return Task.FromResult(new SourceToggleResult(false, "Plugin enable failed."));
+            }
+            return Task.FromResult(new SourceToggleResult(true));
+        };
+        Window window = new() { Width = 1440, Height = 900, Content = page };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            ComboBox picker = Assert.Single(page.GetVisualDescendants().OfType<ComboBox>(), c => c.Name == "BooruSourcePicker");
+            ComboBoxItem[] items = Assert.IsType<ComboBoxItem[]>(picker.ItemsSource);
+            ComboBoxItem disabledItem = Assert.Single(items, item => item.Tag is BooruDisabledSourceInfo info && info.Source.SourceId == "konachan");
+            Assert.True(disabledItem.IsEnabled);
+            Assert.True(disabledItem.Opacity < 1.0);
+            Assert.Equal("Konachan (konachan.com) · " + Texts.T("plugins.state.disabled"), (string?)disabledItem.Content);
+
+            // Selecting the disabled source shows the inline enable card in the tab.
+            picker.SelectedItem = disabledItem;
+            Dispatcher.UIThread.RunJobs();
+            Border panel = Assert.Single(page.GetVisualDescendants().OfType<Border>(), c => c.Name == BooruWorkbenchView.DisabledSourcePanelName);
+            Button enableButton = Assert.Single(page.GetVisualDescendants().OfType<Button>(), c => c.Name == BooruWorkbenchView.DisabledSourceEnableName);
+            TextBlock errorLine = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), c => c.Name == BooruWorkbenchView.DisabledSourceErrorName);
+            Assert.True(panel.IsVisible);
+            Assert.True(enableButton.IsEnabled);
+
+            // First click fails and displays error visibly.
+            Click(enableButton);
+            await BooruTestSupport.WaitAsync(() => enableRequests.Count == 1 && errorLine.IsVisible, "booru inline enable error");
+            Assert.Equal("Plugin enable failed.", errorLine.Text);
+
+            // Opening a disabled source from "Search in another source" / Reader link preserves query and sets autoSubmit.
+            Assert.True(page.View.TryShowDisabledSourceInNewTab(disabledKonachan, "sky", BooruInputMode.Tags, autoSubmitOnEnable: true));
+            Dispatcher.UIThread.RunJobs();
+            Click(enableButton);
+            await BooruTestSupport.WaitAsync(() => enableRequests.Count == 2, "booru inline enable success");
+            Assert.Equal(("konachan", BooruInputMode.Tags, "sky", true), enableRequests[1]);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void ReaderLinkDialogOffersOpenInBooruForInstalledDisabledAndActiveSources() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        Uri? openedInBooru = null;
+        page.ResolveBooruLink = uri => uri.Host == "konachan.com" ? ("Konachan (konachan.com)", true) : null;
+        page.OpenBooruLinkAsync = uri => { openedInBooru = uri; return Task.FromResult(true); };
+        Window window = new() { Width = 1440, Height = 840, Content = page };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            Button openBooru = page.FindControl<Button>("ReaderLinkOpenBooru")!;
+
+            page.RequestExternalLink(new Uri("https://example.invalid/page"));
+            Assert.False(openBooru.IsVisible);
+            page.CloseExternalLinkDialog();
+
+            Uri konachanUri = new("https://konachan.com/post/show/42");
+            page.RequestExternalLink(konachanUri);
+            Assert.True(openBooru.IsVisible);
+            Assert.Equal(Texts.T("reader.link.openInBooruDisabled", "Konachan (konachan.com)"), openBooru.Content);
+            Click(openBooru);
+            await BooruTestSupport.WaitAsync(() => openedInBooru == konachanUri, "reader link open in booru");
+            Assert.False(page.IsExternalLinkDialogOpen);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    private static SourceDescription MakeBooruSource(string id, string name, string host) => new(
+        id, name, new Uri("https://" + host + "/"),
+        SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia,
+        [], [new(host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+        new SettingsSchema("1", []), PostOrderKind.DecimalPostId);
+
+    private static void Click(Button button)
+    {
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+}

@@ -225,6 +225,22 @@
                             Grid.Column="2" Classes="subtle icon-square" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
+                <Border x:Name="DownloadsDisabledSourceBar" AutomationProperties.AutomationId="DownloadsDisabledSourceBar"
+                        Classes="workspace-status workspace-warning-surface" Padding="10,6" IsVisible="False">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
+                        <ContentControl x:Name="DownloadsDisabledSourceIcon" VerticalAlignment="Center" />
+                        <TextBlock x:Name="DownloadsDisabledSourceText" AutomationProperties.AutomationId="DownloadsDisabledSourceText"
+                                   Grid.Column="1" Classes="workspace-status-warning" VerticalAlignment="Center" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="DownloadsDisabledSourceActivate" AutomationProperties.AutomationId="DownloadsDisabledSourceActivate"
+                                Grid.Column="2" Classes="primary" VerticalAlignment="Center" Click="OnDownloadsDisabledSourceActivate" />
+                        <Button x:Name="DownloadsDisabledSourceDismiss" AutomationProperties.AutomationId="DownloadsDisabledSourceDismiss"
+                                Grid.Column="3" Classes="subtle icon-square" VerticalAlignment="Center" Click="OnDownloadsDisabledSourceDismiss" />
+                        <TextBlock x:Name="DownloadsDisabledSourceError" AutomationProperties.AutomationId="DownloadsDisabledSourceError"
+                                   Grid.Row="1" Grid.ColumnSpan="4" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False"
+                                   AutomationProperties.LiveSetting="Assertive" />
+                    </Grid>
+                </Border>
             </StackPanel>
             <Grid x:Name="WorkspaceContentGrid" Grid.Row="2" ColumnDefinitions="*,6,320" RowDefinitions="*,0">
                 <Border x:Name="DownloadsPanel" Classes="workspace-section-flush" ClipToBounds="True">

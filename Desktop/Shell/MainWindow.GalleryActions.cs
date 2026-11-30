@@ -392,6 +392,10 @@ public partial class MainWindow
         // hand the old dialog's query to a later composition.
         BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(services =>
             services.Search.ProviderId == identity.SourceId && services.Search.InstanceId == identity.InstanceId) : null;
+        BooruDisabledSourceInfo? disabledServices = openedServices is null && CanOpenBooru
+            && identity.InstanceId == BooruPostKey.DefaultInstance
+            ? _session.GetInstalledBooruWorkbenchSources().FirstOrDefault(source => source.Source.SourceId == identity.SourceId)
+            : null;
         BooruMediaDetails? details = null;
         // Off the UI thread: a cold catalog cache parses the whole file once.
         try { if (await Task.Run(_session.ReadBooruCatalog) is { } catalog) details = BooruMediaProjection.Find(catalog, identity, localFilePresent: true); }
@@ -415,11 +419,16 @@ public partial class MainWindow
                 if (Clipboard == null) throw new InvalidOperationException("Clipboard is unavailable.");
                 await Clipboard.SetTextAsync(text);
             },
-            openedServices is null ? null : query => UseAsBooruSearchForDialog(query, openedServices),
-            openedServices is null ? null : () => IsBooruSearchAvailable(openedServices),
+            openedServices is not null ? query => UseAsBooruSearchForDialog(query, openedServices)
+                : disabledServices is not null ? query => UseAsDisabledBooruSearchForDialog(query, disabledServices)
+                : null,
+            openedServices is not null ? () => IsBooruSearchAvailable(openedServices)
+                : disabledServices is not null ? () => !_isClosing && CanOpenBooru
+                : null,
             async owner =>
             {
-                if (!await EnsureBooruContentChoiceAsync(owner) || !EnsureBooruPage() || _booruPage is not { } page) return false;
+                if (disabledServices is null && !await EnsureBooruContentChoiceAsync(owner)) return false;
+                if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
             }, openedServices?.Search.ProviderName ?? BooruText.ProviderName(identity.SourceId));
@@ -448,5 +457,17 @@ public partial class MainWindow
             || !page.Model.Sources.Contains(openedServices)) return default;
 
         return OpenMediaBooruSearchDraft(page, query, openedServices);
+    }
+
+    private (bool Opened, int? Limit) UseAsDisabledBooruSearchForDialog(string query, BooruDisabledSourceInfo disabled)
+    {
+        if (!_restoreCompleted || WorkspaceCommandBusy || _isClosing || !CanOpenBooru || !EnsureBooruPage(openDisabledBooru: true)
+            || _booruPage is not { } page) return default;
+        if (!page.View.TryShowDisabledSourceInNewTab(disabled, query, BooruInputMode.Tags, autoSubmitOnEnable: false))
+            return (false, page.View.SearchTabs.Limit);
+        if (!NavigateWorkspace(WorkspacePage.Booru)) return default;
+        if (_gallery != null) CloseGallery(restoreOrigin: false);
+        if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+        return (true, null);
     }
 }

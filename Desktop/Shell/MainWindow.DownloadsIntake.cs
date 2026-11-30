@@ -30,12 +30,14 @@ public partial class MainWindow
     private void InitializeDownloadsIntake()
     {
         InitializeAdmissionFlyout();
+        InitializeDownloadsDisabledSourceBar();
         UrlInput.SizeChanged += (_, e) => AdmissionStatusButton.MaxWidth = Math.Floor(e.NewSize.Width * 0.45);
         UrlInput.TextChanging += (_, _) =>
         {
             _urlInputRevision++;
             if (!_clearingAcceptedInput && !_admissionPending) HideAdmissionStatus();
         };
+        UrlInput.TextChanged += (_, _) => OnUrlInputTextChangedForDisabledSource();
         UrlInput.PastingFromClipboard += OnUrlInputPaste;
         AdmissionStatusButton.AddHandler(KeyDownEvent, OnAdmissionStatusKeyDown, RoutingStrategies.Tunnel);
         AdmissionStatusButton.GotFocus += (_, _) => StopAdmissionStatusTimeout();
@@ -78,6 +80,7 @@ public partial class MainWindow
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
         LocalizeAdmissionFlyout();
+        LocalizeDownloadsDisabledSourceBar();
         RefreshAdmissionStatus();
         UpdateAddUrlButton();
     }
@@ -177,7 +180,9 @@ public partial class MainWindow
         if (_isClosing || string.IsNullOrEmpty(text) || UrlInput.IsReadOnly) return;
         bool submit = revision == _urlInputRevision && string.IsNullOrEmpty(UrlInput.Text)
             && _config.SubmitUrlsOnPaste && AddUrlButton.IsEnabled && _selectedPage == WorkspacePage.Downloads
-            && ArePastedUrls(text);
+            && ArePastedUrls(text)
+            // Pasting a disabled experimental source offers inline activation. An explicit Add still opens its consent dialog.
+            && !AddInput.Split(text).Any(entry => FindInlineDisabledSource(entry) is { IsExperimental: true });
         // SelectedText uses the TextBox's regular edit and undo path.
         UrlInput.SelectedText = text;
         if (submit) await SubmitUrlFieldAsync();

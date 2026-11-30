@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -63,13 +64,13 @@ public sealed class BooruBundledSourcesTests
         await host.SaveBooruContentAsync(new(content.Snapshot, BooruPostClaimRating.General, ""));
         Assert.True(await window.UseAsBooruSearch("cat"));
         window.UpdateLayout();
-        BooruPage initial = Assert.IsType<BooruPage>(window.BooruPageForTests);
+        BooruPage disabledPage = Assert.IsType<BooruPage>(window.BooruPageForTests);
         foreach (var (id, _, name, prefix) in Sources)
         {
             Assert.False(host.Plugins!.BooruSources[id].IsSourceEnabled);
-            Assert.Contains(PickerItems(initial), item => !item.IsEnabled && (string?)item.Content == name + " · " + Texts.T("plugins.state.disabled"));
+            Assert.Contains(PickerItems(disabledPage), item => item.IsEnabled && item.Opacity < 1.0 && (string?)item.Content == name + " · " + Texts.T("plugins.state.disabled"));
             Assert.Equal(prefix, BooruTabTitles.Prefix(id, BooruPostKey.DefaultInstance, name, null));
-            Assert.True(host.Plugins.SetBooruSiteEnabled(id, true));
+            Assert.True((await host.SetSourceEnabledAsync(host.Plugins.BooruSources[id].PluginId!, id, true)).Succeeded);
         }
         Assert.Empty(network.Requests);
         await BooruTestSupport.WaitAsync(() => Sources.All(expected =>
@@ -197,6 +198,30 @@ public sealed class BooruBundledSourcesTests
             }
             Assert.Equal(starts, network.Requests.Count);
         }
+
+        PluginSession plugins = host.Plugins!;
+        foreach (string owner in plugins.BooruSources.Values.Select(binding => binding.PluginId!).Distinct())
+        {
+            var profileBeforeDisable = await plugins.ProfileStore.ReadAsync();
+            await plugins.SetPluginEnabledAsync(owner, false, profileBeforeDisable.Revision, default);
+        }
+        await BooruTestSupport.WaitAsync(() => host.ActiveBooruServices.Count == 0 && host.DisabledBooruWorkbenchServices is not null,
+            "workbench retained with all Booru sources disabled");
+        int beforeReaderLink = network.Requests.Count;
+        Assert.True(await window.OpenBooruLinkFromReaderAsync(new Uri("https://yande.re/post/show/42")));
+        BooruPage disabled = Assert.IsType<BooruPage>(window.BooruPageForTests);
+        window.UpdateLayout();
+        Assert.Equal(("yandere", BooruInputMode.Post, "42"), (disabled.Model.Search.View.ProviderId,
+            disabled.Model.Search.View.Mode, disabled.Model.Search.View.Input));
+        Assert.False(plugins.BooruSources["yandere"].IsSourceEnabled);
+        Button enable = Assert.Single(disabled.GetVisualDescendants().OfType<Button>(),
+            control => control.Name == BooruWorkbenchView.DisabledSourceEnableName);
+        Assert.True(enable.IsEffectivelyVisible && enable.IsEffectivelyEnabled);
+        enable.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => window.BooruPageForTests is { } enabled
+            && enabled.Model.Search.View is { ProviderId: "yandere", Mode: BooruInputMode.Post, Input: "42" }
+            && enabled.Model.Search.CanSubmit, "enabled Reader target preserves its post in the workbench");
+        Assert.Equal(beforeReaderLink, network.Requests.Count);
     }, timeout: TimeSpan.FromMinutes(2));
 
     private static async Task VerifyKonachanWatcherAsync(IBooruWatcherPort watchers, FixtureTransport network)

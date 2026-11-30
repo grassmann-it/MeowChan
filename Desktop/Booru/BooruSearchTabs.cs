@@ -118,6 +118,23 @@ internal sealed class BooruSearchTabs
         Changed?.Invoke();
     }
 
+    internal void SelectDisabledSource(SourceDescription source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        BooruSearchView current = _search.View;
+        if (current.ProviderId == source.SourceId && current.InstanceId == BooruPostKey.DefaultInstance
+            && current.Status == BooruSearchStatus.Unavailable) return;
+        BooruSearchView next = _search.NewDisabledSourceView(source, current);
+        _search.CancelBulk();
+        if (Find(_activeId) is { } slot)
+        {
+            slot.SavedTarget = null;
+            slot.IsSafebooru = false;
+        }
+        _search.Restore(next, _activeId);
+        Changed?.Invoke();
+    }
+
     internal bool Select(int id)
     {
         if (id == _activeId) return true;

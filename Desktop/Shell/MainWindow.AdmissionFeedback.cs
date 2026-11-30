@@ -124,6 +124,7 @@ public partial class MainWindow
     {
         if (_admissionFlyout.IsOpen) _admissionFlyout.Hide();
         else if (_admissionPending) return true;
+        else if (_downloadsDisabledSource is not null && !_downloadsDisabledSourceActivating) HideDownloadsDisabledSourceBar(focusUrlInput: true);
         else if (_showAdmissionStatus) HideAdmissionStatus();
         else if (!string.IsNullOrEmpty(UrlInput.Text)) UrlInput.Clear();
         else return false;

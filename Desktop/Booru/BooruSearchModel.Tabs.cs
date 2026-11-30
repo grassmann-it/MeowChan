@@ -26,7 +26,7 @@ internal sealed partial class BooruSearchModel
     private Binding? BindingFor(BooruSearchView view) => BindingFor(view.ProviderId, view.InstanceId);
 
     private Binding? BindingFor(string sourceId, string instanceId) =>
-        _bindings.FirstOrDefault(binding => binding.Search.ProviderId == sourceId && binding.Search.InstanceId == instanceId);
+        _bindings.FirstOrDefault(binding => binding.IsAvailable && binding.Search.ProviderId == sourceId && binding.Search.InstanceId == instanceId);
 
     private static BooruSearchView BlankView(Binding binding) =>
         new(binding.Search.ProviderId, binding.Search.ProviderName, BooruInputMode.Tags, string.Empty,
@@ -34,7 +34,8 @@ internal sealed partial class BooruSearchModel
             ImmutableArray<BooruResultRowView>.Empty, null, null, null, InstanceId: binding.Search.InstanceId)
         { HasContentRules = binding.Content is not null };
 
-    internal BooruSearchView NewDefaultSourceView() => BlankView(_defaultBinding);
+    internal BooruSearchView NewDefaultSourceView() => !_defaultBinding.IsAvailable && _defaultBinding.Source is { } disabled
+        ? NewDisabledSourceView(disabled) : BlankView(_defaultBinding);
 
     internal BooruSearchView? NewSourceView(string sourceId, string instanceId, BooruSearchView? draft = null)
     {
@@ -44,6 +45,18 @@ internal sealed partial class BooruSearchModel
         {
             Mode = draft.Mode, Input = draft.Input, Parsed = ParseInput(draft.Mode, draft.Input, sourceId, binding.Source)
         };
+    }
+
+    internal BooruSearchView NewDisabledSourceView(SourceDescription source, BooruSearchView? draft = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        BooruInputMode mode = draft?.Mode ?? BooruInputMode.Tags;
+        string input = draft?.Input ?? string.Empty;
+        return new BooruSearchView(source.SourceId, source.Name, mode, input,
+            ParseInput(mode, input, source.SourceId, source), BooruSearchStatus.Unavailable,
+            null, null, 1, true, ImmutableArray<BooruResultRowView>.Empty,
+            null, BooruCodes.SourceUnavailable, null, InstanceId: BooruPostKey.DefaultInstance)
+        { HasContentRules = _content is not null };
     }
 
     private static BooruParsedInput ParseInput(BooruInputMode mode, string input, string sourceId, SourceDescription? source) =>
@@ -125,7 +138,7 @@ internal sealed partial class BooruSearchModel
         {
             if (_disposed) return;
             _activeSearchTabId = tabId;
-            BooruSearchView next = FilterView(snapshot ?? BlankView(_defaultBinding));
+            BooruSearchView next = FilterView(snapshot ?? NewDefaultSourceView());
             bool bound = IsBound(next);
             ImmutableArray<BooruResultRowView> rows = (bound ? next.Rows : ImmutableArray<BooruResultRowView>.Empty)
                 .Where(row => MatchesView(row.Post, next))

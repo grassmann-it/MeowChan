@@ -730,8 +730,21 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 persisted = true;
                 PublishConfig(candidate);
             }, admission).ConfigureAwait(false);
+            string? sourceWarning = null;
+            if (values.SourceChoices is { Count: > 0 } choices && Plugins is { } plugins)
+            {
+                List<string> warnings = new();
+                foreach (FirstRunSourceChoice choice in choices)
+                {
+                    SourceToggleResult toggle = await ApplySourceToggleCoreAsync(plugins, choice.PluginId, choice.SourceId,
+                        choice.Enabled, CancellationToken.None).ConfigureAwait(false);
+                    if (!toggle.Succeeded && !string.IsNullOrWhiteSpace(toggle.ErrorMessage))
+                        warnings.Add(toggle.ErrorMessage);
+                }
+                if (warnings.Count > 0) sourceWarning = string.Join(" ", warnings.Distinct(StringComparer.Ordinal));
+            }
             SignalChanged();
-            return new(true);
+            return new(true, sourceWarning);
         }
         catch (Exception error) when (persisted)
         {
@@ -1043,6 +1056,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                     ProjectionPublished = null;
                     _startupCancellation.Dispose();
                     _commands.Dispose();
+                    _booruGate.Dispose();
                     _profileStartupAdmission?.Dispose();
                     _profileStartupAdmission = null;
                     lock (_ratingsSync)

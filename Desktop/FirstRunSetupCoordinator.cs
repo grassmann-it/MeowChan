@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -6,11 +7,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
 
-internal sealed record FirstRunSetupValues(string DownloadPath, long BandwidthBytesPerSecond, int ParallelDownloads);
+internal sealed record FirstRunSetupValues(string DownloadPath, long BandwidthBytesPerSecond, int ParallelDownloads,
+    IReadOnlyList<FirstRunSourceChoice>? SourceChoices = null);
 internal sealed record FirstRunSetupCommitResult(bool Persisted, string? ActivationWarning = null);
 internal enum FirstRunSetupOutcome { NotOffered, Deferred, Completed, PreparationFailed }
 internal sealed record FirstRunSetupRunResult(FirstRunSetupOutcome Outcome, string? Message = null);
@@ -45,7 +48,24 @@ internal static class FirstRunSetupCoordinator
         {
             if (!owner.IsVisible || host.State != DesktopSessionState.Ready)
                 return new(FirstRunSetupOutcome.Deferred);
-            var dialog = new FirstRunSetupWindow(config, accept);
+            var dialog = new FirstRunSetupWindow(config, accept,
+                bundledSources: host.GetBundledSources(),
+                openContentSettings: async setupWindow =>
+                {
+                    if (host.BooruContent != null && setupWindow.IsVisible)
+                    {
+                        var snapshot = await host.ReadBooruContentForEditAsync();
+                        if (!setupWindow.IsVisible) return;
+                        BooruContentDialog contentDialog = new(snapshot, host.SaveBooruContentAsync);
+                        await contentDialog.ShowDialog<bool>(setupWindow);
+                        return;
+                    }
+                    if (owner is MainWindow mainWindow)
+                    {
+                        setupWindow.Close();
+                        mainWindow.OpenSettingsFromSetup();
+                    }
+                });
             return await dialog.ShowAsync(owner);
         });
     }

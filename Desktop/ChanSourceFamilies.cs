@@ -39,8 +39,8 @@ internal static class ChanSourceFamilies
 
     internal static bool IsFamily(string pluginId) => Sites.ContainsKey(pluginId);
 
-    /// <summary>A site's state before the user chooses: experimental sites start off, the others on, unknown sites off.</summary>
-    internal static bool DefaultEnabled(string pluginId, string sourceId) =>
+    /// <summary>Known bundled sites are enabled for new profiles. Existing profiles retain their previous defaults.</summary>
+    internal static bool DefaultEnabled(string pluginId, string sourceId, bool bundledDefaults = false) =>
         Sites.TryGetValue(pluginId, out string[]? sites) && sites.Contains(sourceId, StringComparer.Ordinal)
-        && !ExperimentalSourceActivationPolicy.IsEligible(pluginId, sourceId);
+        && (bundledDefaults || !ExperimentalSourceActivationPolicy.IsEligible(pluginId, sourceId));
 }

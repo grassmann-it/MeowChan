@@ -566,6 +566,7 @@ public partial class MainWindow : Window
                 if (result.Outcome == FirstRunSetupOutcome.Completed && !_isClosing)
                 {
                     _settingsEditor?.RefreshConfirmedFirstRunSetup();
+                    RefreshSourcesPage();
                     // The window just closes: confirm where new downloads go.
                     ShowNotification(Texts.T("notification.settings"), Texts.T("setup.done", _config.DownloadPath),
                         NotificationType.Success, operation: "setup.done");
@@ -579,6 +580,12 @@ public partial class MainWindow : Window
                 if (!_isClosing) ShowNotification(Texts.T("notification.error"), Texts.T("setup.prepareFailed"), NotificationType.Error, operation: "setup.prepare");
             }
         }, DispatcherPriority.Background);
+    }
+
+    internal void OpenSettingsFromSetup()
+    {
+        if (_isClosing) return;
+        NavigateWorkspace(WorkspacePage.Settings);
     }
 
     private async Task<DesktopAdmissionResult?> AddUrlAsync(string url)
@@ -629,6 +636,7 @@ public partial class MainWindow : Window
         {
             _importing = false;
             UpdateInteractionState();
+            RefreshDownloadsDisabledSourceBar();
             try
             {
                 if (!accepted) focusReturn.Restore();
@@ -672,7 +680,7 @@ public partial class MainWindow : Window
             bool fromClipboard = string.IsNullOrWhiteSpace(input);
             bool noUrls = _admissionResults.Count == 0
                 || fromClipboard && _admissionResults.All(result => result.Status == AdmissionStatus.Invalid);
-            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
+            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened && !_admissionDisabledSourceOffered)
             {
                 _admissionFailure = fromClipboard;
                 ShowNotification(Texts.T(fromClipboard ? "clipboard.title" : "admission.results"),
@@ -798,6 +806,7 @@ public partial class MainWindow : Window
         {
             _importing = false;
             UpdateInteractionState();
+            RefreshDownloadsDisabledSourceBar();
         }
     }
 

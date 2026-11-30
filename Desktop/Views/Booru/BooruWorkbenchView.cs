@@ -477,6 +477,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         tab.Children.Add(_inputIssue);
         tab.Children.Add(_noticeHost);
         tab.Children.Add(BuildBulkStatus());
+        tab.Children.Add(BuildDisabledSourcePanel());
         tab.Children.Add(_statusHost);
         tab.Children.Add(BuildResultViewBar()); // the list/tile switch and the tile size (BooruWorkbenchView.Grid.cs)
         Grid.SetIsSharedSizeScope(_results, true);
@@ -868,6 +869,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         // Errors interrupt (as the dialog error strips do); progress and limits wait their turn. A running build that cannot
         // bind to this SDK replaces the plain failure (and the idle prompt) with its repair route; a confirmed repair is calm.
+        RenderDisabledSourcePanel(view);
         bool repairShown = BooruText.SearchShowsRepair(view, _repair);
         BooruNoticeKind tone = repairShown ? RepairTone() : ToneOf(view.Status);
         AutomationProperties.SetLiveSetting(_statusText, tone == BooruNoticeKind.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);

@@ -141,6 +141,95 @@ internal sealed partial class PluginSession
     internal bool? ChanSiteEnabled(string pluginOwnerId, string sourceId) =>
         ChanSourceFamilies.IsFamily(pluginOwnerId) ? SiteSwitches.IsEnabled(pluginOwnerId, sourceId) : null;
 
+    internal IReadOnlyList<BundledSourceInfo> GetBundledSources()
+    {
+        lock (_state)
+        {
+            if (_disposed) return Array.Empty<BundledSourceInfo>();
+            List<BundledSourceInfo> result = new();
+            foreach (PluginSourceImageBoard source in Sources)
+            {
+                if (!_sourceOwners.TryGetValue(source, out string? owner) || !_bundledPluginIds.Contains(owner)) continue;
+                bool hasSiteSwitch = ChanSourceFamilies.IsFamily(owner);
+                result.Add(new BundledSourceInfo(owner, source.Name, source.NiceName, BundledSourceKind.Chan,
+                    source.Enabled, hasSiteSwitch));
+            }
+            foreach (MeowChan.Desktop.Booru.BooruProviderBinding binding in _booruSources.Values)
+            {
+                if (!binding.SupportsWorkbench || binding.PluginId is not { } owner || !_bundledPluginIds.Contains(owner)) continue;
+                bool hasSiteSwitch = ChanSiteSwitches.HasBooruSwitch(binding.Source.SourceId);
+                result.Add(new BundledSourceInfo(owner, binding.Source.SourceId, binding.Source.Name, BundledSourceKind.Booru,
+                    binding.IsSourceEnabled, hasSiteSwitch));
+            }
+            return result
+                .OrderBy(item => item.Kind)
+                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToArray();
+        }
+    }
+
+    internal MeowChan.Desktop.Booru.BooruSourceAddress? TryParseInstalledBooruAddress(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        (SourceDescription Source, string? PluginId)[] booru;
+        lock (_state)
+        {
+            if (_disposed || _booruSources.Count == 0) return null;
+            booru = _booruSources.Values
+                .Where(binding => binding.SupportsWorkbench)
+                .Select(binding => (binding.Source, binding.PluginId))
+                .ToArray();
+        }
+        return MeowChan.Desktop.Booru.BooruSourceAddress.TryParse(url, booru, out var parsed) ? parsed : null;
+    }
+
+    /// <summary>
+    /// Passive lookup: matches a URL to a known, installed-but-disabled Chan or Booru source without starting any worker
+    /// or issuing network requests. Returns null when the URL is unknown or its source is already enabled.
+    /// </summary>
+    internal DisabledSourceMatch? FindDisabledSourceForUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        string trimmed = url.Trim();
+        lock (_state)
+        {
+            if (_disposed) return null;
+            if (Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri))
+            {
+                PluginSourceImageBoard[] matches = Sources
+                    .Where(source => source.Router.TryResolve(uri, out _, out _, out _, out _))
+                    .ToArray();
+                if (matches.Length == 1)
+                {
+                    PluginSourceImageBoard source = matches[0];
+                    if (!source.Enabled
+                        && source.UnavailableReason is PluginSourceUnavailableReason.PluginDisabled or PluginSourceUnavailableReason.SiteDisabled
+                        && _sourceOwners.TryGetValue(source, out string? owner))
+                    {
+                        bool experimental = ExperimentalSourceActivationPolicy.IsEligible(owner, source.Name);
+                        return new DisabledSourceMatch(owner, source.Name, source.NiceName, IsBooru: false,
+                            IsExperimental: experimental, MatchedUrl: trimmed);
+                    }
+                    return null;
+                }
+            }
+            var workbenchBooru = _booruSources.Values
+                .Where(binding => binding.SupportsWorkbench)
+                .Select(binding => (binding.Source, binding.PluginId))
+                .ToArray();
+            if (MeowChan.Desktop.Booru.BooruSourceAddress.TryParse(trimmed, workbenchBooru, out var booruAddress)
+                && booruAddress is not null
+                && _booruSources.TryGetValue(booruAddress.SourceId, out var booruBinding)
+                && IsBooruSourceDisabled(booruBinding)
+                && booruBinding.PluginId is { } booruOwner)
+            {
+                return new DisabledSourceMatch(booruOwner, booruAddress.SourceId, booruAddress.SourceName, IsBooru: true,
+                    IsExperimental: false, MatchedUrl: trimmed, BooruAddress: booruAddress);
+            }
+            return null;
+        }
+    }
+
     private static void SetSourceMediaIntegrityActive(PluginSourceImageBoard source, bool active)
     {
         if (source.MediaIntegrityPolicy is SourceMediaIntegrityPolicyService policy) policy.SetActive(active);

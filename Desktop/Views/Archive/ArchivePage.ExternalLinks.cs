@@ -24,9 +24,14 @@ public partial class ArchivePage
 
     /// <summary>Test seam: receives the validated address instead of the system launcher and answers whether it started. Nothing is opened when it is set.</summary>
     internal Func<Uri, Task<bool>>? ExternalLinkLauncher { get; set; }
+    /// <summary>Optional host resolver: identifies whether a post link points at an installed Booru source.</summary>
+    internal Func<Uri, (string SourceName, bool IsDisabled)?>? ResolveBooruLink { get; set; }
+    /// <summary>Optional host action: opens a recognized Booru post/search link inside the Booru workbench (with inline enable if disabled).</summary>
+    internal Func<Uri, Task<bool>>? OpenBooruLinkAsync { get; set; }
     internal bool IsExternalLinkDialogOpen => ReaderLinkDialog.IsVisible;
     internal Uri? PendingExternalLink => ReaderLinkDialog.IsVisible ? _pendingExternalLink : null;
     internal bool ExternalLinksTrusted => _externalLinksTrusted;
+    private (string SourceName, bool IsDisabled)? _pendingBooruLink;
 
     private void OnInlineLinkInvoked(object? sender, ReaderLinkInvokedEventArgs e)
     {
@@ -40,7 +45,8 @@ public partial class ArchivePage
     {
         if (_ended || !ReaderExternalLink.IsOpenable(uri)) return;
         CloseQuotePreview();
-        if (_externalLinksTrusted) { _ = LaunchExternalLinkAsync(uri); return; }
+        _pendingBooruLink = OpenBooruLinkAsync != null ? ResolveBooruLink?.Invoke(uri) : null;
+        if (_externalLinksTrusted && _pendingBooruLink is null) { _ = LaunchExternalLinkAsync(uri); return; }
         _pendingExternalLink = uri;
         // The overlay's own focus bookkeeping returns to the activated link (or whatever held focus) when it closes.
         _externalLinkScope ??= OverlayFrame.Attach(ReaderLinkDialog, CloseExternalLinkDialog);
@@ -81,17 +87,41 @@ public partial class ArchivePage
         ReaderLinkRemember.Content = Texts.T("reader.link.remember");
         ReaderLinkOpen.Content = Texts.T("reader.link.open");
         ReaderLinkCancel.Content = Texts.T("action.cancel");
+        if (_pendingBooruLink is { } booru)
+        {
+            string label = Texts.T(booru.IsDisabled ? "reader.link.openInBooruDisabled" : "reader.link.openInBooru", booru.SourceName);
+            ReaderLinkOpenBooru.Content = label;
+            AutomationProperties.SetName(ReaderLinkOpenBooru, label);
+            ReaderLinkOpenBooru.IsVisible = true;
+        }
+        else
+        {
+            ReaderLinkOpenBooru.IsVisible = false;
+        }
     }
 
     internal void CloseExternalLinkDialog()
     {
         if (!ReaderLinkDialog.IsVisible) return;
         _pendingExternalLink = null;
+        _pendingBooruLink = null;
         // Hiding the overlay is what returns the focus (OverlayFrame.Scope); the origin was named when it opened.
         ReaderLinkDialog.IsVisible = false;
     }
 
     private void OnReaderLinkCancel(object? sender, RoutedEventArgs e) => CloseExternalLinkDialog();
+
+    private void OnReaderLinkOpenBooru(object? sender, RoutedEventArgs e)
+    {
+        Uri? uri = _pendingExternalLink;
+        Func<Uri, Task<bool>>? open = OpenBooruLinkAsync;
+        CloseExternalLinkDialog();
+        if (uri != null && open != null)
+            OpenActions.Start(async () =>
+            {
+                if (!await open(uri) && !_ended) Message(Texts.T("sources.inline.unavailable"), true);
+            }, "reader.link.open-booru");
+    }
 
     private void OnReaderLinkOpen(object? sender, RoutedEventArgs e)
     {

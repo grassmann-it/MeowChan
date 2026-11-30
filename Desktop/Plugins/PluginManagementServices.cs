@@ -47,6 +47,7 @@ internal sealed class PluginManagementServices
     internal Func<IReadOnlyList<MeowChan.Rules.MediaRuleScope>>? GetRuleScopes { get; init; }
     /// <summary>Session evidence that the plugin's exact running build (plugin ID, execution revision) failed with sdk-mismatch.</summary>
     internal Func<string, string, bool>? HasSdkMismatch { get; init; }
+    internal Func<string, bool, long, CancellationToken, Task<PluginProfileSnapshot>> SetPluginEnabledAsync { get; init; }
     internal Func<PluginArtifact, CancellationToken, Task<PluginDescription>> DescribeTestAsync { get; }
     internal Func<PluginArtifact, PluginConfiguration, CancellationToken, Task<IPluginWorkerClient>> StartTestWorkerAsync { get; }
     internal Func<PluginDescription, string, IPluginWorkerClient, PluginOperationContext, CancellationToken, Task<object>> ProbeAsync { get; }
@@ -58,6 +59,7 @@ internal sealed class PluginManagementServices
         Func<PluginDescription, string, IPluginWorkerClient, PluginOperationContext, CancellationToken, Task<object>> probe)
     {
         ProfileStore = profileStore; Compiler = compiler; Inventory = inventory; PluginDirectory = pluginDirectory;
+        SetPluginEnabledAsync = profileStore.SetEnabledAsync;
         DescribeTestAsync = describeTest; StartTestWorkerAsync = startTestWorker; ProbeAsync = probe;
     }
 
