@@ -11,6 +11,8 @@ internal sealed class BooruCredentialTransport : DelegatingHandler
 
     private BooruCredentialTransport(HttpMessageHandler inner) : base(inner) { }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+        Justification = "Each delegating handler owns its inner handler, and failed construction disposes the remaining owner.")]
     internal static HttpClient Create()
     {
         SocketsHttpHandler? sockets = new()
@@ -24,18 +26,18 @@ internal sealed class BooruCredentialTransport : DelegatingHandler
         BooruCredentialTransport? credentialHandler = null;
         try
         {
-            metering = new MeteringHandler(sockets);
+            credentialHandler = new BooruCredentialTransport(sockets);
             sockets = null;
-            credentialHandler = new BooruCredentialTransport(metering);
-            metering = null;
-            var client = new HttpClient(credentialHandler) { Timeout = Timeout.InfiniteTimeSpan };
+            metering = new MeteringHandler(credentialHandler);
             credentialHandler = null;
+            var client = new HttpClient(metering, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
+            metering = null;
             return client;
         }
         finally
         {
-            credentialHandler?.Dispose();
             metering?.Dispose();
+            credentialHandler?.Dispose();
             sockets?.Dispose();
         }
     }
