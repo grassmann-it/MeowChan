@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -41,12 +40,8 @@ internal static class ProfileUpgrade
         string manifestPath = Path.Combine(directory, ProfileManifest.FileName);
         ProfileSnapshot.CheckProfileEntry(manifestPath);
         // Acquiring the lease can create protocol and lock files in the original profile.
-        Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots = null;
         if (!temporary && Directory.Exists(directory) && !File.Exists(manifestPath))
-        {
-            ProfileSnapshot.CheckProfileTree(directory, token);
-            resolvedDownloadRoots = ProfileMediaRelocation.ResolveConfiguredDownloadRoots(directory, legacyDownloads);
-        }
+            ProfileSnapshot.CheckProfileTree(directory, ProfileLease.NormalizeDirectory(legacyDownloads), token);
         ProfileLease? source = null;
         try
         {
@@ -69,7 +64,7 @@ internal static class ProfileUpgrade
 
             ArchiveExportMetadataFile.RejectLinks(generation);
             if (!Directory.Exists(generation))
-                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation, resolvedDownloadRoots);
+                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
             return OpenWorking(directory, generation, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
                 out legacySourceChanged);
         }
@@ -128,15 +123,13 @@ internal static class ProfileUpgrade
             ? parent.FullName : null;
 
     private static void Prepare(ProfileLease source, string generation, string legacyDownloads,
-        Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation,
-        Dictionary<string, ResolvedProfileDownloadRoot>? resolvedDownloadRoots)
+        Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = generation + ".pending-" + Guid.NewGuid().ToString("N");
         try
         {
             string snapshotPath = Path.Combine(staging, SnapshotDirectoryName);
             string prepared = Path.Combine(staging, WorkingDirectoryName);
-            string target = Path.Combine(generation, WorkingDirectoryName);
             string stagingParent = Path.GetDirectoryName(staging)!;
             ProfileSnapshot.CreatePrivateDirectory(staging, source.ProfileDirectory, copyAccess: operation.CopyAccess);
             ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source.ProfileDirectory, stagingParent, operation.CopyAccess);
@@ -144,22 +137,17 @@ internal static class ProfileUpgrade
             var initial = ProfileManifest.New(id, ProfileManifest.Preparing, new(), []);
             string defaultDownloads = ProfileLease.NormalizeDirectory(legacyDownloads);
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, snapshotPath, initial, defaultDownloads,
-                availableBytes, operation, resolvedDownloadRoots);
+                availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
-            var originalParts = ProfileManifest.Inspect(prepared, operation.Token);
-            var excludedLinks = new HashSet<string>(snapshot.ExcludedMediaLinks ?? [], ProfileSnapshot.PathComparer);
-            string[] external = snapshot.ManagedMedia!.Where(media => !ProfileMediaRelocation.IncludesPath(excludedLinks,
-                    media.PhysicalRoot ?? media.Root))
-                .SelectMany(media => media.SelectedNames is null ? new[] { media.Root }
-                    : media.Files.Select(file => Path.Combine(media.Root, file.Name))).ToArray();
-            string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, external);
-            snapshot = snapshot with { Profile = initial with { Parts = originalParts, ExternalMediaRoots = roots } };
-            ProfileMediaRelocation.Apply(snapshot, snapshotPath, prepared, target, operation);
+            var parts = ProfileManifest.Inspect(prepared, operation.Token);
+            string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
+                sourceDirectory: source.ProfileDirectory, legacyDownloads: defaultDownloads);
+            var active = initial with { Parts = parts, ExternalMediaRoots = roots };
+            snapshot = snapshot with { Profile = active };
             snapshot.Write(snapshotPath);
             using (ProfileLease lease = ProfileLease.Acquire(prepared))
             {
                 ProfileInstanceIdentity.ReadOrCreate(lease, id);
-                var active = initial with { Parts = originalParts, ExternalMediaRoots = roots };
                 active.Write(prepared);
             }
             beforePublish?.Invoke();

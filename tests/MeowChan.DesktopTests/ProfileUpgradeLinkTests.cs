@@ -1,11 +1,15 @@
 using System.Diagnostics;
-using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.FolderSources;
 using MeowChan.Persistence;
+using MeowChan.Tags;
+using MeowChan.Tests.Shared;
+using Microsoft.Data.Sqlite;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -17,207 +21,145 @@ namespace MeowChan.DesktopTests;
 public sealed class ProfileUpgradeLinkTests
 {
     [LinuxLinksFact]
-    public void ExternalFileAndDirectoryLinksAreSkippedInUpgradeAndReturn()
+    public async Task LargeExternalMediaAndItsLinksAreOutsideTheUpgradeAndReturn()
     {
         using TempDirectory root = new();
         string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
-        string nested = Directory.CreateDirectory(Path.Combine(downloads, "nested")).FullName;
         string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside")).FullName;
-        string original = Path.Combine(outside, "private.png");
-        File.WriteAllText(original, "private");
-        File.WriteAllText(Path.Combine(downloads, "top.png"), "top");
-        File.WriteAllText(Path.Combine(nested, "nested.png"), "nested");
-        string source = WriteLegacyProfile(root.Path, downloads);
+        string original = Path.Combine(downloads, "original.png");
+        byte[] image = BooruUiFixtures.Png(7);
+        await File.WriteAllBytesAsync(original, image);
+        string large = Path.Combine(downloads, "large.bin");
+        using (FileStream file = File.Create(large)) file.SetLength(1L << 30);
+        string missing = Path.Combine(root.Path, "offline", "downloads");
         var links = new FileSystemInfo[]
         {
             File.CreateSymbolicLink(Path.Combine(downloads, "file-link"), original),
             Directory.CreateSymbolicLink(Path.Combine(downloads, "FK"), outside),
-            File.CreateSymbolicLink(Path.Combine(nested, "dangling-link"), original + ".missing"),
-            Directory.CreateSymbolicLink(Path.Combine(nested, "cycle-link"), downloads),
+            Directory.CreateSymbolicLink(Path.Combine(downloads, "dangling-link"), missing),
+            Directory.CreateSymbolicLink(Path.Combine(downloads, "cycle-link"), "cycle-link"),
         };
         string?[] targets = links.Select(link => link.LinkTarget).ToArray();
-        string[] expected = links.Select(link => link.FullName).Order(StringComparer.Ordinal).ToArray();
-        string assignment = Path.Combine(links[1].FullName, "board");
+        string[] externalEntries = Directory.GetFileSystemEntries(downloads).Order(StringComparer.Ordinal).ToArray();
+        string source = WriteLegacyProfile(root.Path, downloads);
+        string thread = "https://boards.4chan.org/g/thread/123";
+        string assignment = Path.Combine(downloads, "FK", "thread");
+        File.WriteAllText(Path.Combine(source, "settings.json.bak"), JsonSerializer.Serialize(new { DownloadPath = missing }));
         File.WriteAllText(Path.Combine(source, "saved_urls.json"), JsonSerializer.Serialize(new
         {
-            DownloadDirectories = new Dictionary<string, string> { ["test"] = assignment }
+            DownloadDirectories = new Dictionary<string, string> { [thread] = assignment }
         }));
+        WriteBooruPath(source, original);
+        var id = new ResourceId("4chan", "g", "123");
+        using (ProfileLease lease = ProfileLease.Acquire(source))
+        {
+            lease.Admission.CompleteStartup();
+            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(source, lease);
+            await archive.RegisterThreadAsync(new(id, thread, "Archived thread", assignment, CaptureEnabled: false));
+            new WorkStateStore(source, lease).CommitIntent(new WorkResource
+            {
+                Url = thread, OutputRoot = assignment, Generation = 2, Intent = WorkIntent.Suppressed, IsThread = true
+            });
+            Assert.True(LocalMediaObservation.TryCreate(id, downloads, Path.GetFileName(original),
+                new string('c', 64), image.Length, Convert.ToHexStringLower(SHA256.HashData(image)),
+                out var observation));
+            new PrivateTagStore(source, lease).DefineAndSetMediaSubjects("local tag",
+                [new MediaTagSubject.Local(observation!, null)]);
+        }
+        var expected = Directory.EnumerateFiles(source).Where(path => Path.GetFileName(path) is not
+                (".meowchan-profile.lock" or ".ochan-profile.lock"))
+            .ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes, StringComparer.Ordinal);
+        long profileBytes = expected.Values.Sum(bytes => (long)bytes.Length);
+        long available = 2 * profileBytes;
+        Assert.True(new FileInfo(large).Length > 100 * available);
+        ProfileCopySpaceException failure = Assert.Throws<ProfileCopySpaceException>(() =>
+            ProfileUpgrade.Open(source, root.Path, availableBytes: _ => available - 1));
+        Assert.Equal(available, failure.RequiredBytes);
+        Assert.Equal(available - 1, failure.AvailableBytes);
+        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
+
+        using (ProfileLease working = ProfileUpgrade.Open(source, root.Path, availableBytes: _ => available,
+            progress: (path, _) => Assert.StartsWith(source, path, StringComparison.Ordinal)))
+        {
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
+            Assert.Empty(snapshot.ManagedMedia!);
+            Assert.Null(snapshot.ExcludedMediaLinks);
+            Assert.Equal(0, snapshot.MediaRelocationVersion);
+            Assert.Equal(new[] { downloads, missing }, snapshot.Profile.ExternalMediaRoots);
+            Assert.Equal(profileBytes, snapshot.Files.Sum(file => file.Length));
+            Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), snapshot.Files.Select(file => file.Name));
+            snapshot.VerifyData(backup);
+            snapshot.VerifyExternalMedia(backup);
+            Assert.False(Directory.Exists(Path.Combine(backup, "media")));
+
+            // The external root is allowed as a restore parent. The target is still a fresh directory.
+            string restored = Path.Combine(downloads, "restored");
+            snapshot.Restore(backup, restored, availableBytes: _ => profileBytes);
+            foreach (string copy in new[] { source, working.ProfileDirectory, Path.Combine(backup, "data"), restored })
+            {
+                foreach (var (name, bytes) in expected) Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(copy, name)));
+                Assert.False(Directory.Exists(Path.Combine(copy, "upgrade-downloads")));
+                Assert.Equal(downloads, ReadDownloadPath(copy));
+                Assert.Equal(original, ReadBooruPath(copy));
+                Assert.Equal(assignment, JsonNode.Parse(File.ReadAllText(Path.Combine(copy, "saved_urls.json")))!
+                    ["DownloadDirectories"]![thread]!.GetValue<string>());
+                Assert.Equal(downloads, JsonNode.Parse(File.ReadAllText(Path.Combine(copy, PrivateTagStore.FileName)))!
+                    ["LocalOccurrences"]![0]!["Directory"]!.GetValue<string>());
+            }
+            Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), Directory.EnumerateFiles(restored)
+                .Select(Path.GetFileName).Order(StringComparer.Ordinal));
+            await using (ArchiveReader archive = await ArchiveReader.OpenAsync(restored))
+                Assert.Equal(assignment, Assert.Single((await archive.ListThreadsAsync()).Items).MediaDirectory);
+            using (ProfileLease restoredLease = ProfileLease.Acquire(restored))
+                Assert.Equal(assignment, Assert.Single(new WorkStateStore(restored, restoredLease).LoadResources()).OutputRoot);
+            Directory.Delete(restored, recursive: true);
+        }
+
         var log = new LogCapture();
         using var logger = new LoggerConfiguration().WriteTo.Sink(log).CreateLogger();
-        var startup = DesktopSessionHost.OpenProfileForStartup(source, logger, temporary: false, progress: null, CancellationToken.None);
-        using ProfileLease working = startup.Lease;
-        Assert.Equal(expected.Length, startup.MediaLinksSkipped);
-        LogEvent warning = Assert.Single(log.Events, entry => entry.Level == LogEventLevel.Warning);
-        Assert.Equal(expected.Length, Assert.IsType<ScalarValue>(warning.Properties["Count"]).Value);
-        Assert.Equal(expected, Assert.IsType<SequenceValue>(warning.Properties["LinkedPaths"]).Elements
-            .Select(value => Assert.IsType<string>(Assert.IsType<ScalarValue>(value).Value)));
-
-        string backup = Assert.IsType<string>(startup.Snapshot);
-        var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(expected, snapshot.ExcludedMediaLinks);
-        var media = Assert.Single(snapshot.ManagedMedia!);
-        Assert.Equal(new[] { Path.Combine("nested", "nested.png"), "top.png" }, media.Files.Select(file => file.Name));
-        Assert.Equal("nested", Assert.Single(media.Directories!));
-        snapshot.VerifyExternalMedia(backup);
-        string restored = Path.Combine(root.Path, "restored");
-        snapshot.Restore(backup, restored);
-        foreach (string profile in new[] { working.ProfileDirectory, restored })
-        {
-            string owned = ReadDownloadPath(profile);
-            Assert.StartsWith(profile + Path.DirectorySeparatorChar, owned, StringComparison.Ordinal);
-            Assert.Equal("top", File.ReadAllText(Path.Combine(owned, "top.png")));
-            Assert.Equal("nested", File.ReadAllText(Path.Combine(owned, "nested", "nested.png")));
-            foreach (FileSystemInfo link in links)
-            {
-                string absent = Path.Combine(owned, Path.GetRelativePath(downloads, link.FullName));
-                Assert.False(Path.Exists(absent));
-                Assert.Null(new FileInfo(absent).LinkTarget);
-            }
-            string mapped = JsonNode.Parse(File.ReadAllText(Path.Combine(profile, "saved_urls.json")))!["DownloadDirectories"]!["test"]!.GetValue<string>();
-            Assert.Equal(Path.Combine(owned, "FK", "board"), mapped);
-        }
-        Assert.Equal(downloads, ReadDownloadPath(source));
-        Assert.Equal("private", File.ReadAllText(original));
-        Assert.Equal(targets, links.Select(link => new FileInfo(link.FullName).LinkTarget));
-
-        ProfileUpgrade.Complete(working, []);
-        working.Dispose();
         var reopened = DesktopSessionHost.OpenProfileForStartup(source, logger, temporary: false, progress: null, CancellationToken.None);
-        using (reopened.Lease) Assert.Equal(0, reopened.MediaLinksSkipped);
-        Assert.Single(log.Events, entry => entry.Level == LogEventLevel.Warning);
+        using (reopened.Lease)
+        {
+            Assert.Equal(0, reopened.MediaLinksSkipped);
+            Assert.False(reopened.LegacySourceChanged);
+        }
+        Assert.DoesNotContain(log.Events, entry => entry.Level == LogEventLevel.Warning);
+        Assert.Equal(externalEntries, Directory.GetFileSystemEntries(downloads).Order(StringComparer.Ordinal));
+        Assert.Equal(targets, links.Select(link => new FileInfo(link.FullName).LinkTarget));
+        Assert.Equal(image, await File.ReadAllBytesAsync(original));
+        Assert.Equal(1L << 30, new FileInfo(large).Length);
+        Assert.False(Directory.Exists(missing));
     }
 
     [LinuxLinksFact]
-    public void SelectedBooruFileLinkIsRecordedAndItsRelocatedPathStaysAbsent()
+    public void ExternalBooruFileLinkKeepsItsOriginalPath()
     {
         using TempDirectory root = new();
         string original = Path.Combine(root.Path, "private.png");
         File.WriteAllText(original, "private");
-        string shared = Directory.CreateDirectory(Path.Combine(root.Path, "shared")).FullName;
-        string linked = Path.Combine(shared, "original.png");
+        string linked = Path.Combine(root.Path, "original.png");
         File.CreateSymbolicLink(linked, original);
         string source = WriteLegacyProfile(root.Path, Path.Combine(root.Path, "downloads"));
-        File.WriteAllText(Path.Combine(source, "booru-catalog.json"), JsonSerializer.Serialize(new
-        {
-            version = 1, posts = new[] { new { localAssetId = "asset", localPath = linked } }
-        }));
+        WriteBooruPath(source, linked);
         using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
-        var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(linked, Assert.Single(snapshot.ExcludedMediaLinks!));
-        Assert.Empty(Assert.Single(snapshot.ManagedMedia!, media => media.Root == shared).Files);
         string restored = Path.Combine(root.Path, "restored");
-        snapshot.Restore(backup, restored);
+        ProfileSnapshot.Read(backup).Restore(backup, restored);
         foreach (string profile in new[] { working.ProfileDirectory, restored })
         {
-            string mapped = JsonNode.Parse(File.ReadAllText(Path.Combine(profile, "booru-catalog.json")))!["posts"]![0]!["localPath"]!.GetValue<string>();
-            Assert.StartsWith(profile + Path.DirectorySeparatorChar, mapped, StringComparison.Ordinal);
-            Assert.Null(new FileInfo(mapped).LinkTarget);
-            Assert.False(File.Exists(mapped));
+            Assert.Equal(linked, ReadBooruPath(profile));
+            Assert.Empty(Directory.EnumerateFiles(profile, "*.png", SearchOption.AllDirectories));
         }
         Assert.Equal(original, new FileInfo(linked).LinkTarget);
         Assert.Equal("private", File.ReadAllText(linked));
     }
 
     [UnixLinksFact]
-    public async Task BooruAndArchiveCaseAliasesOfAnExcludedLinkRestoreWithTheSourceOffline()
+    public void ExplicitLinkedRootAndLinkedAncestorKeepTheirOriginalSpelling()
     {
-        using TempDirectory root = new();
-        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
-        string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside")).FullName;
-        string link = Path.Combine(downloads, "FK");
-        string alias = Path.Combine(downloads, "fk");
-        Directory.CreateSymbolicLink(link, outside);
-        Directory.CreateDirectory(Path.Combine(outside, "thread"));
-        File.WriteAllText(Path.Combine(outside, "thread", "original.png"), "outside");
-        string archivePath = Path.Combine(alias, "thread");
-        string booruPath = Path.Combine(archivePath, "original.png");
-        string source = WriteLegacyProfile(root.Path, downloads);
-        WriteBooruPath(source, booruPath);
-        using (ProfileLease lease = ProfileLease.Acquire(source))
-        {
-            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(source, lease);
-            await archive.RegisterThreadAsync(new(new("4chan", "g", "123"), "https://boards.4chan.org/g/thread/123",
-                "Archived thread", archivePath, CaptureEnabled: false));
-        }
-
-        string working;
-        string backup;
-        if (RegularProfileFile.GetUnixLinkIdentity(alias) is not null)
-        {
-            using ProfileLease lease = ProfileUpgrade.Open(source, root.Path);
-            working = lease.ProfileDirectory;
-            backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
-        }
-        else
-        {
-            // Model the lookup on a case-insensitive mount while keeping the inventory spelling intact.
-            string Lookup(string entry)
-            {
-                Assert.False(entry.StartsWith(alias + Path.DirectorySeparatorChar, StringComparison.Ordinal));
-                return entry == alias ? link : entry;
-            }
-
-            string generation = Path.Combine(root.Path, "generation");
-            backup = Path.Combine(generation, ProfileUpgrade.SnapshotDirectoryName);
-            working = Path.Combine(generation, ProfileUpgrade.WorkingDirectoryName);
-            var profile = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
-            using ProfileLease lease = ProfileLease.Acquire(source);
-            var captured = ProfileSnapshot.CaptureUpgrade(lease, backup, profile, root.Path, _ => long.MaxValue, default,
-                mediaReferenceLookup: Lookup);
-            captured.Write(backup);
-            captured.RestoreData(backup, working, default);
-            ProfileMediaRelocation.Apply(captured, backup, working, working, default);
-        }
-
-        var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(link, Assert.Single(snapshot.ExcludedMediaLinks!));
-        Assert.Equal(link, snapshot.ExcludedMediaReferences![booruPath]);
-        Assert.Equal(link, snapshot.ExcludedMediaReferences[archivePath]);
-        Directory.Move(downloads, Path.Combine(root.Path, "detached-downloads"));
-        Directory.Move(outside, Path.Combine(root.Path, "detached-outside"));
-        string restored = Path.Combine(root.Path, "restored");
-        snapshot.Restore(backup, restored);
-        foreach (string profile in new[] { working, restored })
-        {
-            string owned = ReadDownloadPath(profile);
-            string mapped = Path.Combine(owned, "fk", "thread");
-            Assert.Equal(Path.Combine(mapped, "original.png"), ReadBooruPath(profile));
-            await using ArchiveReader archive = await ArchiveReader.OpenAsync(profile);
-            Assert.Equal(mapped, Assert.Single((await archive.ListThreadsAsync()).Items).MediaDirectory);
-            Assert.False(Path.Exists(Path.Combine(owned, "fk")));
-        }
-    }
-
-    [LinuxLinksFact]
-    public void ASeparateLowercaseDirectoryKeepsItsReferencedOriginalOnCaseSensitiveVolumes()
-    {
-        using TempDirectory root = new();
-        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
-        string lower = Directory.CreateDirectory(Path.Combine(downloads, "fk")).FullName;
-        string link = Path.Combine(downloads, "FK");
-        Directory.CreateSymbolicLink(link, Path.Combine(root.Path, "offline"));
-        string original = Path.Combine(lower, "original.png");
-        File.WriteAllText(original, "regular original");
-        string source = WriteLegacyProfile(root.Path, downloads);
-        WriteBooruPath(source, original);
-
-        using ProfileLease lease = ProfileUpgrade.Open(source, root.Path);
-        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(lease.ProfileDirectory));
-        var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(link, Assert.Single(snapshot.ExcludedMediaLinks!));
-        Assert.Empty(snapshot.ExcludedMediaReferences!);
-        string restored = Path.Combine(root.Path, "restored");
-        snapshot.Restore(backup, restored);
-        Assert.Equal("regular original", File.ReadAllText(ReadBooruPath(lease.ProfileDirectory)));
-        Assert.Equal("regular original", File.ReadAllText(ReadBooruPath(restored)));
-    }
-
-    [UnixLinksFact]
-    public void ExplicitLinkedRootAndLinkedAncestorKeepRegularMediaInBothCopies()
-    {
-        AssertLinkedRootIsCopied(PathThroughLink);
-        AssertLinkedRootIsCopied((parent, target) =>
+        AssertLinkedRootIsPreserved(PathThroughLink);
+        AssertLinkedRootIsPreserved((parent, target) =>
             Path.Combine(PathThroughLink(parent, Path.GetDirectoryName(target)!), Path.GetFileName(target)));
 
         static string PathThroughLink(string parent, string target)
@@ -229,159 +171,93 @@ public sealed class ProfileUpgradeLinkTests
     }
 
     [UnixLinksFact]
-    public void MissingDownloadPathUsesTheLinkedLegacyDefaultInBothCopies()
+    public void MissingDownloadPathKeepsTheLinkedLegacyDefaultAsMetadata()
     {
         using TempDirectory root = new();
         string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
-        string physical = Directory.CreateDirectory(Path.Combine(drive, "oChan")).FullName;
         string downloads = Path.Combine(root.Path, "Downloads");
         Directory.CreateSymbolicLink(downloads, drive);
         string legacyDefault = Path.Combine(downloads, "oChan");
         string source = WriteLegacyProfile(root.Path, legacyDefault);
-        File.WriteAllText(Path.Combine(source, "settings.json"), """{"Language":"de","AutomaticUpdateChecks":false}""");
-        File.WriteAllText(Path.Combine(physical, "original.png"), "default download");
-        WriteBooruPath(source, Path.Combine(legacyDefault, "original.png"));
+        const string settings = """{"Language":"de","AutomaticUpdateChecks":false}""";
+        File.WriteAllText(Path.Combine(source, "settings.json"), settings);
+        string original = Path.Combine(legacyDefault, "original.png");
+        WriteBooruPath(source, original);
 
         using ProfileLease working = ProfileUpgrade.Open(source, legacyDefault);
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
-        Assert.Equal("default download", File.ReadAllText(ReadBooruPath(working.ProfileDirectory)));
-        Directory.Move(drive, Path.Combine(root.Path, "detached"));
-        string restored = Path.Combine(root.Path, "restored");
-        ProfileSnapshot.Read(backup).Restore(backup, restored);
-        Assert.Equal(Path.Combine(ReadDownloadPath(restored), "original.png"), ReadBooruPath(restored));
-        Assert.Equal("default download", File.ReadAllText(ReadBooruPath(restored)));
-    }
-
-    [UnixLinksFact]
-    public void CaseVariantOfLinkedDownloadRootRelocatesToTheSameCopiedOriginal()
-    {
-        using TempDirectory root = new();
-        string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
-        string downloads = Path.Combine(root.Path, "DL");
-        string alias = Path.Combine(root.Path, "dl");
-        Directory.CreateSymbolicLink(downloads, drive);
-        File.WriteAllText(Path.Combine(drive, "original.png"), "linked original");
-        string source = WriteLegacyProfile(root.Path, downloads);
-        WriteBooruPath(source, Path.Combine(alias, "original.png"));
-
-        string working;
-        string backup;
-        if (RegularProfileFile.GetUnixLinkIdentity(alias) is not null)
-        {
-            using ProfileLease lease = ProfileUpgrade.Open(source, root.Path);
-            working = lease.ProfileDirectory;
-            backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
-        }
-        else
-        {
-            string generation = Path.Combine(root.Path, "generation");
-            backup = Path.Combine(generation, ProfileUpgrade.SnapshotDirectoryName);
-            working = Path.Combine(generation, ProfileUpgrade.WorkingDirectoryName);
-            var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
-            using ProfileLease lease = ProfileLease.Acquire(source);
-            ProfileSnapshot captured = ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, root.Path, _ => long.MaxValue, default,
-                mediaReferenceLookup: path => path == alias ? downloads : path);
-            captured.Write(backup);
-            captured.RestoreData(backup, working, default);
-            ProfileMediaRelocation.Apply(captured, backup, working, working, default);
-        }
-
-        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(downloads, snapshot.MediaRootAliases![alias]);
-        Assert.Single(snapshot.ManagedMedia!);
+        var snapshot = ProfileSnapshot.Read(backup);
+        Assert.Equal(legacyDefault, Assert.Single(snapshot.Profile.ExternalMediaRoots));
         Directory.Move(drive, Path.Combine(root.Path, "detached"));
         string restored = Path.Combine(root.Path, "restored");
         snapshot.Restore(backup, restored);
-        foreach (string profile in new[] { working, restored })
+        foreach (string profile in new[] { working.ProfileDirectory, restored })
         {
-            Assert.Equal(Path.Combine(ReadDownloadPath(profile), "original.png"), ReadBooruPath(profile));
-            Assert.Equal("linked original", File.ReadAllText(ReadBooruPath(profile)));
+            Assert.Equal(settings, File.ReadAllText(Path.Combine(profile, "settings.json")));
+            Assert.Equal(original, ReadBooruPath(profile));
+            Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
         }
     }
 
     [UnixLinksFact]
-    public void RootLinkResolvesParentAfterFollowingAnIntermediateLink()
-    {
-        AssertLinkedRootIsCopied((parent, intended) =>
-        {
-            string pool = Directory.CreateDirectory(Path.Combine(parent, "pool")).FullName;
-            string mistaken = Directory.CreateDirectory(Path.Combine(pool, Path.GetFileName(intended))).FullName;
-            File.WriteAllText(Path.Combine(mistaken, "original.png"), "wrong drive");
-            string active = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(intended)!, "active")).FullName;
-            Directory.CreateSymbolicLink(Path.Combine(pool, "active"), active);
-            string link = Path.Combine(parent, "root-link");
-            Directory.CreateSymbolicLink(link, Path.Combine(pool, "active", "..", Path.GetFileName(intended)));
-            return link;
-        });
-    }
-
-    [UnixLinksFact]
-    public void OfflineAndCyclicDownloadRootsLeaveTheSourceUnchangedAndCanRetry()
-    {
-        AssertUnavailableRootCanRetry(cycle: false);
-        AssertUnavailableRootCanRetry(cycle: true);
-    }
-
-    private static void AssertUnavailableRootCanRetry(bool cycle)
+    public void OfflineAndCyclicDownloadRootsPassStartupWithoutResolvingLinks()
     {
         using TempDirectory root = new();
-        string link = Path.Combine(root.Path, "root-link");
-        string target = Path.Combine(root.Path, "drive");
-        Directory.CreateSymbolicLink(link, cycle ? link : target);
-        string downloads = Path.Combine(link, "downloads");
-        string source = WriteLegacyProfile(root.Path, downloads);
-        string settings = File.ReadAllText(Path.Combine(source, "settings.json"));
-        var error = Assert.Throws<ProfileDownloadRootUnavailableException>(() => ProfileUpgrade.Open(source, root.Path));
-        Assert.Equal(downloads, error.Path);
-        Assert.Contains(downloads, App.StartupFailureMessage(error), StringComparison.Ordinal);
-        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
-        Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
-        Assert.Equal(Path.Combine(source, "settings.json"), Assert.Single(Directory.EnumerateFileSystemEntries(source)));
-        Assert.Equal(settings, File.ReadAllText(Path.Combine(source, "settings.json")));
-        Assert.Equal(cycle ? link : target, new DirectoryInfo(link).LinkTarget);
-
-        Directory.CreateDirectory(Path.Combine(target, "downloads"));
-        File.WriteAllText(Path.Combine(target, "downloads", "original.png"), "original");
-        if (cycle)
+        string offline = Path.Combine(root.Path, "offline");
+        string cycle = Path.Combine(root.Path, "cycle");
+        string missing = Path.Combine(root.Path, "drive");
+        Directory.CreateSymbolicLink(offline, missing);
+        Directory.CreateSymbolicLink(cycle, cycle);
+        foreach (string link in new[] { offline, cycle })
         {
-            File.Delete(link);
-            Directory.CreateSymbolicLink(link, target);
+            string downloads = Path.Combine(link, "downloads");
+            string source = WriteLegacyProfile(root.Path, downloads, "profile-" + Path.GetFileName(link));
+            string settings = File.ReadAllText(Path.Combine(source, "settings.json"));
+            using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            Assert.Equal(downloads, Assert.Single(ProfileSnapshot.Read(backup).Profile.ExternalMediaRoots));
+            Assert.Equal(downloads, ReadDownloadPath(working.ProfileDirectory));
+            Assert.Equal(settings, File.ReadAllText(Path.Combine(source, "settings.json")));
+            Assert.False(Directory.Exists(Path.Combine(working.ProfileDirectory, "upgrade-downloads")));
         }
-        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
-        Assert.Equal("original", File.ReadAllText(Path.Combine(ReadDownloadPath(working.ProfileDirectory), "original.png")));
+        Assert.Empty(Directory.EnumerateDirectories(root.Path, "*.pending-*"));
+        Assert.False(Directory.Exists(missing));
+        Assert.Equal(missing, new DirectoryInfo(offline).LinkTarget);
+        Assert.Equal(cycle, new DirectoryInfo(cycle).LinkTarget);
     }
 
     [UnixLinksFact]
-    public void PhysicalDownloadRootCannotOverlapTheSourceProfile()
+    public void ExternalLinkPointingAtAProfileAncestorIsOnlyMetadata()
     {
         using TempDirectory root = new();
         string link = Path.Combine(root.Path, "root-link");
         string source = WriteLegacyProfile(root.Path, link);
         Directory.CreateSymbolicLink(link, root.Path);
-        var error = Assert.Throws<InvalidDataException>(() => ProfileUpgrade.Open(source, root.Path));
-        Assert.Contains(link, error.Message, StringComparison.Ordinal);
-        Assert.Contains("overlaps the source profile", error.Message, StringComparison.Ordinal);
-        Assert.False(ProfileUpgrade.HasPublishedGeneration(source));
-        Assert.Equal(Path.Combine(source, "settings.json"), Assert.Single(Directory.EnumerateFileSystemEntries(source)));
+        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+        Assert.Equal(link, Assert.Single(ProfileManifest.Read(working.ProfileDirectory)!.ExternalMediaRoots));
+        Assert.Equal(link, ReadDownloadPath(working.ProfileDirectory));
+        Assert.Equal(root.Path, new DirectoryInfo(link).LinkTarget);
+        Assert.False(Directory.Exists(Path.Combine(working.ProfileDirectory, "upgrade-downloads")));
     }
 
     [WindowsJunctionFact]
-    public void WindowsJunctionRootIsCopiedAndNestedLinksStayExcluded()
+    public void WindowsJunctionRootKeepsItsOriginalPath()
     {
-        AssertLinkedRootIsCopied((parent, target) => CreateJunction(Path.Combine(parent, "root-link"), target));
+        AssertLinkedRootIsPreserved((parent, target) => CreateJunction(Path.Combine(parent, "root-link"), target));
     }
 
     [WindowsJunctionFact]
-    public void MainAndBackupCatalogExcludeCaseVariantsOfTheSameJunctionOnRestore()
+    public void MainAndBackupCatalogKeepCaseVariantsOfTheSameJunction()
     {
         using TempDirectory root = new();
         string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
         string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside")).FullName;
-        File.WriteAllText(Path.Combine(outside, "original.png"), "excluded original");
-        CreateJunction(Path.Combine(downloads, "FK"), outside);
+        string junction = CreateJunction(Path.Combine(downloads, "FK"), outside);
+        string mainPath = Path.Combine(junction, "original.png");
+        string backupPath = Path.Combine(downloads, "fk", "original.png");
         string source = WriteLegacyProfile(root.Path, downloads);
-        WriteBooruPath(source, Path.Combine(downloads, "FK", "original.png"));
-        WriteBooruPath(source, Path.Combine(downloads, "fk", "original.png"), backup: true);
+        WriteBooruPath(source, mainPath);
+        WriteBooruPath(source, backupPath, backup: true);
 
         using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
@@ -390,11 +266,12 @@ public sealed class ProfileUpgradeLinkTests
         ProfileSnapshot.Read(backup).Restore(backup, restored);
         foreach (string profile in new[] { working.ProfileDirectory, restored })
         {
-            string owned = ReadDownloadPath(profile);
-            Assert.Equal(Path.Combine(owned, "FK", "original.png"), ReadBooruPath(profile));
-            Assert.Equal(Path.Combine(owned, "fk", "original.png"), ReadBooruPath(profile, backup: true));
-            Assert.False(Path.Exists(Path.Combine(owned, "FK")));
+            Assert.Equal(downloads, ReadDownloadPath(profile));
+            Assert.Equal(mainPath, ReadBooruPath(profile));
+            Assert.Equal(backupPath, ReadBooruPath(profile, backup: true));
+            Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
         }
+        Assert.NotNull(new DirectoryInfo(junction).LinkTarget);
     }
 
     private static string CreateJunction(string link, string target)
@@ -409,6 +286,99 @@ public sealed class ProfileUpgradeLinkTests
         Assert.Equal(0, process.ExitCode);
         Assert.True(File.GetAttributes(link).HasFlag(FileAttributes.ReparsePoint));
         return link;
+    }
+
+    [UnixLinksFact]
+    public void InProfileMediaSubtreesAreSkippedByUpgradeAndManualBackup()
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy");
+        string downloads = Path.Combine(source, "downloads");
+        WriteLegacyProfile(root.Path, downloads);
+        string nested = Directory.CreateDirectory(Path.Combine(source, "nested")).FullName;
+        string previous = Path.Combine(nested, "previous-downloads");
+        string folders = Path.Combine(source, "folder-source");
+        string external = Path.Combine(root.Path, "offline-folder-source");
+        string[] mediaRoots = [downloads, previous, folders, Path.Combine(source, "upgrade-downloads"),
+            Path.Combine(source, "upgrade-downloads-old")];
+        string missing = Path.Combine(root.Path, "missing");
+        foreach (string directory in mediaRoots)
+        {
+            Directory.CreateDirectory(directory);
+            using (FileStream file = File.Create(Path.Combine(directory, "large.bin"))) file.SetLength(1L << 30);
+            Directory.CreateSymbolicLink(Path.Combine(directory, "FK"), missing);
+        }
+
+        File.WriteAllText(Path.Combine(source, "settings.json.bak"), JsonSerializer.Serialize(new { DownloadPath = previous }));
+        string retained = Path.Combine(nested, "retained.txt");
+        File.WriteAllText(retained, "profile payload");
+        string prefixNeighbor = Path.Combine(source, "downloads-profile-data");
+        Directory.CreateDirectory(prefixNeighbor);
+        File.WriteAllText(Path.Combine(prefixNeighbor, "retained.txt"), "same prefix");
+        string dbPath = Path.Combine(source, FolderSourceCatalog.FileName);
+        using (SqliteConnection db = ArchiveSql.OpenConnection(dbPath, SqliteOpenMode.ReadWriteCreate))
+        {
+            using SqliteCommand command = db.CreateCommand();
+            command.CommandText = """
+                PRAGMA user_version=1;
+                CREATE TABLE roots(path TEXT);
+                INSERT INTO roots VALUES ($inside), ($outside), ($profile), (' '), (NULL);
+                """;
+            command.Parameters.AddWithValue("$inside", folders);
+            command.Parameters.AddWithValue("$outside", external);
+            command.Parameters.AddWithValue("$profile", source);
+            command.ExecuteNonQuery();
+        }
+
+        using (ProfileLease.Acquire(source)) { } // Materialize the protocol marker before measuring profile bytes.
+        long profileBytes = Directory.EnumerateFiles(source)
+            .Where(path => Path.GetFileName(path) is not (".meowchan-profile.lock" or ".ochan-profile.lock"))
+            .Sum(path => new FileInfo(path).Length) + new FileInfo(retained).Length
+            + new FileInfo(Path.Combine(prefixNeighbor, "retained.txt")).Length;
+
+        using (ProfileLease working = ProfileUpgrade.Open(source, root.Path, availableBytes: _ => 2 * profileBytes,
+            progress: CheckProgress))
+        {
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            var snapshot = ProfileSnapshot.Read(backup);
+            Assert.Equal(external, Assert.Single(snapshot.Profile.ExternalMediaRoots));
+            Assert.Equal(profileBytes, snapshot.Files.Sum(file => file.Length));
+            Assert.Empty(snapshot.ManagedMedia!);
+            Assert.False(Directory.Exists(Path.Combine(backup, "media")));
+            AssertProfileOnly(Path.Combine(backup, "data"));
+            AssertProfileOnly(working.ProfileDirectory);
+        }
+
+        File.WriteAllText(Path.Combine(downloads, "new.txt"), "new media after upgrade");
+        using (ProfileUpgrade.Open(source, root.Path, out bool sourceChanged)) Assert.False(sourceChanged);
+
+        string manualBackup = Path.Combine(root.Path, "manual");
+        using (ProfileLease original = ProfileLease.Acquire(source))
+        {
+            var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+            var snapshot = ProfileSnapshot.CaptureManual(original, manualBackup, manifest, _ => 2 * profileBytes,
+                new(CheckProgress, null, CancellationToken.None));
+            Assert.Equal(profileBytes, snapshot.Files.Sum(file => file.Length));
+            AssertProfileOnly(Path.Combine(manualBackup, "data"));
+            snapshot.VerifyData(manualBackup);
+        }
+        Assert.All(mediaRoots, directory =>
+        {
+            Assert.Equal(1L << 30, new FileInfo(Path.Combine(directory, "large.bin")).Length);
+            Assert.Equal(missing, new DirectoryInfo(Path.Combine(directory, "FK")).LinkTarget);
+        });
+
+        void CheckProgress(string path, long _) => Assert.DoesNotContain(mediaRoots,
+            directory => path == directory || path.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
+        void AssertProfileOnly(string profile)
+        {
+            Assert.All(mediaRoots, directory => Assert.False(Path.Exists(Path.Combine(profile, Path.GetRelativePath(source, directory)))));
+            Assert.Equal(downloads, ReadDownloadPath(profile));
+            Assert.Equal("profile payload", File.ReadAllText(Path.Combine(profile, "nested", "retained.txt")));
+            Assert.Equal("same prefix", File.ReadAllText(Path.Combine(profile, "downloads-profile-data", "retained.txt")));
+            Assert.Equal(File.ReadAllBytes(dbPath), File.ReadAllBytes(Path.Combine(profile, Path.GetFileName(dbPath))));
+        }
     }
 
     [LinuxLinksFact]
@@ -431,6 +401,13 @@ public sealed class ProfileUpgradeLinkTests
         Directory.CreateSymbolicLink(alias, source);
         Assert.Equal(alias, Assert.Throws<ProfileLinkedEntryException>(() => ProfileUpgrade.Open(alias, root.Path)).Path);
         Assert.Equal(before, Directory.GetFileSystemEntries(source).Order(StringComparer.Ordinal));
+
+        using ProfileLease lease = ProfileLease.Acquire(source);
+        string manual = Path.Combine(root.Path, "manual");
+        var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+        Assert.Equal(link, Assert.Throws<ProfileLinkedEntryException>(() =>
+            ProfileSnapshot.CaptureManual(lease, manual, manifest, _ => long.MaxValue, default)).Path);
+        Assert.False(Directory.Exists(manual));
     }
 
     [Fact]
@@ -462,7 +439,7 @@ public sealed class ProfileUpgradeLinkTests
         finally { Texts.SetLanguage(previous); }
     }
 
-    private static void AssertLinkedRootIsCopied(Func<string, string, string> linkDownloads)
+    private static void AssertLinkedRootIsPreserved(Func<string, string, string> linkDownloads)
     {
         using TempDirectory root = new();
         string drive = Directory.CreateDirectory(Path.Combine(root.Path, "drive")).FullName;
@@ -479,25 +456,19 @@ public sealed class ProfileUpgradeLinkTests
         using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
         var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(nestedLink, Assert.Single(snapshot.ExcludedMediaLinks!));
-        var media = Assert.Single(snapshot.ManagedMedia!);
-        Assert.Equal(downloads, media.Root);
-        Assert.Equal(physical, media.PhysicalRoot);
-        Assert.Equal("original.png", Assert.Single(media.Files).Name);
-        snapshot.VerifyExternalMedia(backup);
-        Assert.Throws<ProfileRestoreOverlapException>(() => snapshot.Restore(backup, Path.Combine(physical, "restore")));
+        Assert.Empty(snapshot.ManagedMedia!);
+        Assert.Equal(downloads, Assert.Single(snapshot.Profile.ExternalMediaRoots));
+        Assert.NotNull(new DirectoryInfo(nestedLink).LinkTarget);
+        Assert.Equal("original", File.ReadAllText(Path.Combine(physical, "original.png")));
+        Assert.Equal("private", File.ReadAllText(Path.Combine(outside, "private.png")));
         Directory.Move(drive, Path.Combine(root.Path, "detached"));
-        Assert.False(File.Exists(Path.Combine(downloads, "original.png")));
         string restored = Path.Combine(root.Path, "restored");
         snapshot.Restore(backup, restored);
         foreach (string profile in new[] { working.ProfileDirectory, restored })
         {
-            string owned = ReadDownloadPath(profile);
-            Assert.StartsWith(profile + Path.DirectorySeparatorChar, owned, StringComparison.Ordinal);
-            string original = ReadBooruPath(profile);
-            Assert.Equal(Path.Combine(owned, "original.png"), original);
-            Assert.Equal("original", File.ReadAllText(original));
-            Assert.False(Path.Exists(Path.Combine(owned, "FK")));
+            Assert.Equal(downloads, ReadDownloadPath(profile));
+            Assert.Equal(Path.Combine(downloads, "original.png"), ReadBooruPath(profile));
+            Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
         }
         Assert.Equal(downloads, ReadDownloadPath(source));
     }

@@ -164,8 +164,9 @@ public sealed class MediaLibraryPackedCacheReturnTests(ITestOutputHelper output)
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
         string restored = Path.Combine(root.Path, "restored");
         ProfileSnapshot.Read(backup).Restore(backup, restored);
-        string restoredDownloads = Path.Combine(restored, "downloads");
-        Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(restoredDownloads, name))));
+        Assert.False(Directory.Exists(Path.Combine(restored, "downloads")));
+        Assert.False(Directory.Exists(Path.Combine(restored, "upgrade-downloads")));
+        Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(downloads, name))));
 
         Type legacyCache = library.GetType("MeowChan.Gallery.MediaLibraryIndexCache", throwOnError: true)!;
         string legacyName = Assert.IsType<string>(legacyCache.GetField("FileName", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue());
@@ -178,11 +179,11 @@ public sealed class MediaLibraryPackedCacheReturnTests(ITestOutputHelper output)
         await legacyLoad;
         Assert.Null(Property(legacyLoad, "Result"));
 
-        historical.CheckAndEdit(restored, restoredDownloads, name, edit: true);
-        historical.CheckAndEdit(restored, restoredDownloads, name, edit: false);
+        historical.CheckAndEdit(restored, downloads, name, edit: true);
+        historical.CheckAndEdit(restored, downloads, name, edit: false);
         CheckSearch(library, restored, searchId, edit: true);
         CheckSearch(library, restored, searchId, edit: false);
-        Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(restoredDownloads, name))));
+        Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(downloads, name))));
         Assert.Equal(packedBytes, await File.ReadAllBytesAsync(ignored));
         Assert.True(File.Exists(packed));
     }

@@ -368,10 +368,12 @@ public sealed class ProfileSnapshotRequestTests
     {
         using TempDirectory root = new();
         string legacy = Path.Combine(root.Path, "legacy");
-        string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
+        string downloads = Directory.CreateDirectory(Path.Combine(legacy, "downloads")).FullName;
         const string name = "original.png";
         byte[] original = BooruUiFixtures.Png(5);
         await File.WriteAllBytesAsync(Path.Combine(downloads, name), original);
+        string large = Path.Combine(downloads, "large.bin");
+        using (FileStream file = File.Create(large)) file.SetLength(1L << 30);
         using Legacy113ProfileWriter released = new();
         await released.WriteAsync(legacy, downloads, name);
         await released.WriteTabsAsync(legacy, draft: false);
@@ -379,15 +381,22 @@ public sealed class ProfileSnapshotRequestTests
             ProfileUpgrade.Complete(lease, []);
         Schedule(legacy);
 
-        using ProfileLease opened = ProfileUpgrade.Open(legacy, downloads);
+        long profileBytes = Directory.EnumerateFiles(legacy).Where(path => Path.GetFileName(path) is not
+            (".meowchan-profile.lock" or ".ochan-profile.lock" or ".meowchan-profile-backup-request"))
+            .Sum(path => new FileInfo(path).Length);
+        using ProfileLease opened = ProfileUpgrade.Open(legacy, downloads, availableBytes: _ => 2 * profileBytes);
         Assert.Equal(legacy, opened.ProfileDirectory);
         ProfileSnapshotEntry backup = Assert.Single(ProfileSnapshotRequest.ReadStatus(legacy).Entries);
         Assert.False(backup.BeforeUpgrade);
+        Assert.Equal(profileBytes, backup.Bytes);
+        Assert.False(Directory.Exists(Path.Combine(backup.Path, ProfileSnapshot.DataName, "downloads")));
         string restored = Path.Combine(root.Path, "restored");
         ProfileSnapshot.Read(backup.Path).Restore(backup.Path, restored);
+        Assert.False(Directory.Exists(Path.Combine(restored, "downloads")));
         released.CheckAndEdit(restored, downloads, name, edit: true);
         released.CheckAndEdit(restored, downloads, name, edit: false);
         Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, name)));
+        Assert.Equal(1L << 30, new FileInfo(large).Length);
     }
 
     private static string CreateProfile(string parent, bool legacy)

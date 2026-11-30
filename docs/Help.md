@@ -67,12 +67,12 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 1. Close 1.1.3 and any other application writing to the profile. Keep a separate
    backup of the profile and its media folders, especially media stored outside
    the profile. Start 1.2.0 with the existing profile.
-2. On the first upgrade, MeowChan verifies a snapshot of the old profile before
-   opening a separate working copy. For an old folder named `MyProfile`, the
-   snapshot is in `MyProfile.1.2.0/before-upgrade` and the active 1.2.0 profile is
-   in `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
-   `MyProfile`. The snapshot includes the managed media it captures. The working
-   copy and a restored copy use their own copies of that media.
+2. On the first upgrade, MeowChan copies only profile files such as settings,
+   databases, catalogs and tags. For an old folder named `MyProfile`, the
+   verified snapshot is in `MyProfile.1.2.0/before-upgrade` and the working copy
+   is in `MyProfile.1.2.0/profile`. The `MyProfile.1.2.0` folder sits next to
+   `MyProfile`. Downloaded media stays at its original location, including media
+   in download folders inside the old profile.
 3. When **Return to MeowChan 1.1.3** opens, it shows the snapshot's date, time
    and location. Choose **Close** to work in the 1.2.0 copy.
 
@@ -108,9 +108,9 @@ to the current content rules.
 
 1. Open **Profile → Return to MeowChan 1.1.3…** in the app menu if the dialog
    is closed. Choose **Restore a copy…** and select a parent folder outside the
-   old profile, the 1.2.0 folder and the managed media folders. MeowChan creates
-   a fresh folder and shows its path. The restored profile reflects the
-   snapshot time shown in the dialog.
+   old profile and the 1.2.0 folder. MeowChan creates a fresh folder and shows
+   its path. Only profile files are restored from the time shown in the dialog.
+   Downloaded media stays at its original location and media paths are preserved.
 2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
@@ -137,12 +137,12 @@ CPU inference adapter.
 1. Beende 1.1.3 und alle anderen Programme, die in das Profil schreiben.
    Sichere Profil und Medienordner separat, besonders extern gespeicherte
    Medien. Starte dann 1.2.0 mit dem bestehenden Profil.
-2. Beim ersten Start mit diesem Profil prüft MeowChan die Sicherung und
-   öffnet eine separate Arbeitskopie. Heißt der bisherige Ordner `MyProfile`,
-   liegt die Sicherung daneben unter `MyProfile.1.2.0/before-upgrade` und das
-   aktive Profil unter `MyProfile.1.2.0/profile`. Sicherung, Arbeitskopie und
-   eine spätere Wiederherstellung enthalten jeweils eigene Kopien der
-   übernommenen verwalteten Medien.
+2. Beim ersten Start kopiert MeowChan ausschließlich Profildateien wie
+   Einstellungen, Datenbanken, Kataloge und Tags. Heißt der bisherige Ordner
+   `MyProfile`, liegt die geprüfte Sicherung daneben unter
+   `MyProfile.1.2.0/before-upgrade` und die Arbeitskopie unter
+   `MyProfile.1.2.0/profile`. Heruntergeladene Medien bleiben am ursprünglichen
+   Speicherort, auch in Downloadordnern innerhalb des alten Profils.
 3. **Zu MeowChan 1.1.3 zurückkehren** zeigt Zeitpunkt und Speicherort der
    Sicherung. Wähle **Schließen**, um in 1.2.0 weiterzuarbeiten.
 
@@ -173,12 +173,13 @@ aktuellen Inhaltsregeln.
 
 1. Öffne im App-Menü **Profil → Zu MeowChan 1.1.3 zurückkehren…** und
    wähle **Kopie wiederherstellen…**. Wähle als Ziel einen übergeordneten
-   Ordner außerhalb des alten Profils, des 1.2.0-Ordners und der
-   verwalteten Medienordner. MeowChan zeigt danach den neuen Profilpfad.
+   Ordner außerhalb des alten Profils und des 1.2.0-Ordners. MeowChan zeigt
+   danach den neuen Profilpfad. Wiederhergestellt werden ausschließlich die
+   Profildateien zum angezeigten Sicherungszeitpunkt. Heruntergeladene Medien
+   bleiben am ursprünglichen Speicherort und die Medienpfade bleiben erhalten.
 2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
-   `--profile "<wiederhergestellter Ordner>"`. Die Kopie entspricht dem
-   angezeigten Sicherungszeitpunkt. Spätere Änderungen bleiben in der
-   1.2.0-Arbeitskopie.
+   `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
+   in der 1.2.0-Arbeitskopie.
 
 ### Ordnerstart und lokaler Bildtagger
 
