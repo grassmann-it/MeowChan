@@ -75,11 +75,12 @@ public partial class MainWindow
     // Separate helper preserves the five-parameter reflection entry point. Future structured
     // owners may supply a fault key, but disappearance/text changes never imply recovery.
     private void ShowNotificationCore(string title, string message, NotificationType type,
-        string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null, bool essential = false)
+        string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null,
+        bool essential = false, string? details = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential));
+            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details));
             return;
         }
         if (_allowClose) return;
@@ -91,7 +92,7 @@ public partial class MainWindow
             _ => FeedbackCategory.Information
         };
         // Capture first. Neither popup suppression nor a page rebuild can lose the error.
-        SessionFeedback? entry = _feedback.Record(category, operation, context, message, faultKey: faultKey);
+        SessionFeedback? entry = _feedback.Record(category, operation, context, message, details, faultKey: faultKey);
         if (entry != null)
         {
             // While media is open ordinary errors are diagnostic history, not another overlay.
@@ -214,20 +215,20 @@ public partial class MainWindow
 
     private WeakReference<Control>? _feedbackReturnTarget;
 
-    private const string BooruStartupRepairOperation = "booru.startup.repair";
+    private const string PluginStartupRepairOperation = "plugins.startup.repair";
 
     private void LocalizeShellFeedbackAction()
     {
-        bool review = _shellFeedback?.Operation == BooruStartupRepairOperation;
-        string label = Texts.T(review ? "plugins.repair.review" : "feedback.open");
+        bool review = _shellFeedback?.Operation == PluginStartupRepairOperation;
+        string label = Texts.T(review ? "plugins.repair.action" : "feedback.open");
         CommandBindings.ApplyLabeled(ShellFeedbackDiagnosticsButton, review ? "navigation.sources" : "navigation.diagnostics",
             label, describe: review ? _ => label : null);
     }
 
     private async void OnShellFeedbackActionClick(object? sender, RoutedEventArgs e)
     {
-        if (_shellFeedback?.Operation == BooruStartupRepairOperation)
-            await OpenActions.RunAsync(ReviewStartupBooruBuildAsync, BooruStartupRepairOperation);
+        if (_shellFeedback?.Operation == PluginStartupRepairOperation)
+            await OpenActions.RunAsync(ReviewStartupPluginRepairsAsync, PluginStartupRepairOperation);
         else
             OnDiagnosticsNavigationClick(sender, e);
     }

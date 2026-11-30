@@ -66,6 +66,20 @@ internal static partial class SmokeScenarios
             Measure = (entryTimestamp, entryUtc) => new StartupFirstFrameMeasurement(entryTimestamp, entryUtc),
             NativeTray = true
         },
+        ["startup-plugin-repair"] = new(SmokeStage.Ready, StartupPluginRepairChecks.RunAsync)
+        {
+            Seed = StartupPluginRepairChecks.SeedAsync,
+            Precondition = () => OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+                ? null : "startup repair uses the private Linux Xvfb runner.",
+            Configure = config =>
+            {
+                config.Language = "de";
+                config.Theme = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_THEME") ?? "Light";
+                config.DownloadsPaused = true;
+                config.ShowWarningNotifications = false;
+                config.WorkspaceMode = "Advanced";
+            }
+        },
         ["startup-preview"] = new(SmokeStage.BeforeSession, mainWindow => StartupPreviewChecks.RunAsync(mainWindow))
         {
             App = AppBuilder.Configure<StartupPreviewSmokeApp>,

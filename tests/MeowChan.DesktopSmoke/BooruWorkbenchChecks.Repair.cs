@@ -127,7 +127,8 @@ internal static partial class BooruWorkbenchChecks
             modal.Activate();
             Button confirm = modal.GetVisualDescendants().OfType<Button>()
                 .Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.reselection.confirmNamed", RepairPluginId));
-            CheckBox ack = ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().Single();
+            CheckBox ack = ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().Single(box =>
+                AutomationProperties.GetAutomationId(box) == "BundledReselectionAcknowledge:" + RepairPluginId);
             using (MediaNativeInput input1 = new(modal))
             {
                 await Program.WaitUntilAsync(() => modal.IsActive, () => "the review dialog is not active");

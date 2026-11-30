@@ -221,6 +221,8 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
+            MarketplaceSettingsRow.IsVisible = DesktopFeatureFlags.MarketplaceEnabled;
+            SettingsLocalTaggerLimits.IsVisible = DesktopFeatureFlags.LocalTaggerEnabled;
             InitializeBooruListFields();
             InitializeResetIcons();
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders");

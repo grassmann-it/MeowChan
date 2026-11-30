@@ -175,13 +175,11 @@ internal static class BundledChangeDialogChecks
                     await ClickAsync(modal, input, Save(modal));
                     await Program.WaitUntilAsync(() => store.Writes.Count == before + 1 &&
                         ById<Button>(modal, "BundledApprovalReload").IsEnabled &&
-                        ById<TextBlock>(modal, "BundledApprovalStatus").Text == Texts.T("plugins.changeReview.saved"),
-                        () => $"Change review writes={store.Writes.Count - before}; revision={store.Revision}; " +
-                            $"status={ById<TextBlock>(modal, "BundledApprovalStatus").Text}");
-                    TextBlock success = ById<TextBlock>(modal, "BundledApprovalStatus");
-                    Require(success.IsEffectivelyVisible && success.Classes.Contains("workspace-meta") &&
-                        AutomationProperties.GetLiveSetting(success) == AutomationLiveSetting.Polite && Close(modal).Classes.Contains("primary"),
-                        "Pending-only success must be a visible neutral receipt with Close as the next action.");
+                        ById<Border>(modal, "BundledApprovalSuccess").IsEffectivelyVisible);
+                    Border success = ById<Border>(modal, "BundledApprovalSuccess");
+                    Require(success.Child is TextBlock successText && successText.Text == Texts.T("plugins.repair.saved") &&
+                        AutomationProperties.GetLiveSetting(successText) == AutomationLiveSetting.Polite && Close(modal).Classes.Contains("primary"),
+                        "The success banner must give the restart instruction and make Close primary.");
                     var write = store.Writes.Single(w => w.Revision == store.Revision - 1);
                     Require(write.Row == store.ValidRow && write.Revision == store.StartRevision && write.Changes && write.Rights,
                         "Save did not dispatch the exact frozen row/revision with separate consents.");

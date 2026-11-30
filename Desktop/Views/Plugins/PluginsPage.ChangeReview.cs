@@ -129,25 +129,24 @@ public partial class PluginsPage
         return lines.Count == 0 ? PluginChangeReviewCatalog.T("plugins.changeReview.rightsNone") : string.Join(Environment.NewLine, lines);
     }
 
-    private void AddBundledChangeReviewRow(StackPanel parent, BundledCandidateRepair row, long revision,
+    private bool AddBundledChangeReviewRow(StackPanel parent, BundledCandidateRepair row, long revision,
         PluginMultiApproval approval, Func<IReadOnlyList<PluginApprovalChoice>, Task> saveAsync,
-        Func<bool> coherent, Func<bool> saving, Action updateSubmit)
+        Func<bool> coherent, Func<bool> saving, Action<CheckBox, Func<PluginApprovalChoice?>> registerChoice)
     {
         StackPanel content = new() { Spacing = 8 };
-        if (!TryReadBundledChangeReview(row, out BundledPluginChangeReview review))
+        string name = BundledRepairPresentation.DisplayName(row.PluginId, _catalog?.Profile, row.NewCandidateId, row.OldCandidateId);
+        content.Children.Add(new TextBlock { Text = name, FontWeight = Avalonia.Media.FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap });
+        bool readable = TryReadBundledChangeReview(row, out BundledPluginChangeReview review);
+        content.Children.Add(RepairStatusBadge(readable ? BundledRepairStatus.NeedsChangeReview : BundledRepairStatus.Blocked,
+            "BundledRepairStatus:" + row.PluginId));
+        if (!readable)
         {
-            content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.invalidReview"), TextWrapping = TextWrapping.Wrap });
-            parent.Children.Add(new Border { Child = content, Padding = new Avalonia.Thickness(12), BorderThickness = new Avalonia.Thickness(1) });
-            return;
+            content.Children.Add(RepairText(PluginChangeReviewCatalog.T("plugins.changeReview.invalidReview")));
+            parent.Children.Add(RepairCard(content));
+            return false;
         }
 
-        content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.plugin", review.NewDescription.Name),
-            FontWeight = Avalonia.Media.FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
-        // The same one-line status as every other repair card; the plugin ID and hashes stay in the technical details below.
-        TextBlock statusLine = new() { Text = Texts.T(BundledRepairPresentation.StatusKey(BundledRepairStatus.NeedsChangeReview)),
-            TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetAutomationId(statusLine, "BundledRepairStatus:" + row.PluginId);
-        content.Children.Add(statusLine);
         content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.explanation"), TextWrapping = TextWrapping.Wrap });
         content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.capabilities"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
         content.Children.Add(new Grid
@@ -245,7 +244,6 @@ public partial class PluginsPage
             AutomationProperties.SetAutomationId(rights, "BundledChangeReviewRights:" + row.PluginId);
             content.Children.Add(rights);
         }
-        content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.ackNeeded"), TextWrapping = TextWrapping.Wrap });
         content.Children.Add(changes);
         TextBlock validation = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-error" } };
         content.Children.Add(validation);
@@ -253,11 +251,14 @@ public partial class PluginsPage
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center };
         AutomationProperties.SetAutomationId(save, "BundledChangeReviewSave:" + row.PluginId);
         AutomationProperties.SetName(save, PluginChangeReviewCatalog.T("plugins.changeReview.save"));
+        bool offered = coherent() && approval.MayOffer(row.PluginId);
+        CheckBox selection = ApprovalSelection(row.PluginId, "BundledChangeReviewSelect:");
         void UpdateSave()
         {
-            save.IsEnabled = !saving() && coherent() && approval.MayOffer(row.PluginId) && consent.IsAcknowledged && changes.IsChecked == true &&
+            selection.IsEnabled = offered && consent.IsAcknowledged && changes.IsChecked == true &&
                 (!hasRights || rights?.IsChecked == true);
-            updateSubmit();
+            if (!selection.IsEnabled) selection.IsChecked = false;
+            save.IsEnabled = selection.IsEnabled;
         }
         consent.Invalidated += () =>
         {
@@ -270,11 +271,10 @@ public partial class PluginsPage
             UpdateSave();
         };
         if (rights is not null) rights.IsCheckedChanged += (_, _) => UpdateSave();
-        save.Click += async (_, _) =>
+        PluginApprovalChoice? Prepare()
         {
-            // Recheck current consent and the existing admission guards even for a routed click.
             UpdateSave();
-            if (!save.IsEnabled) return;
+            if (!save.IsEnabled || saving()) return null;
             PluginConfiguration configuration = draft.Configuration(out IReadOnlyList<PluginConfigurationFieldError> errors);
             foreach ((PluginSettingsEditor editor, string scope) in editors)
                 editor.ShowErrors(PluginConfigurationFieldError.ForScope(errors, scope));
@@ -292,22 +292,29 @@ public partial class PluginsPage
                 }
                 if (!focused && removedAcknowledgement is not null && draft.NeedsRemovedValueAcknowledgement)
                 { removedAcknowledgement.BringIntoView(); removedAcknowledgement.Focus(); }
-                return;
+                return null;
             }
             validation.IsVisible = false;
-            await saveAsync(new[] { new PluginApprovalChoice(PluginApprovalKind.ChangeReview, revision, Repair: row,
-                ChangeConfiguration: configuration, AcknowledgeChanges: true, AuthorizePermissions: hasRights && rights?.IsChecked == true) });
+            return new PluginApprovalChoice(PluginApprovalKind.ChangeReview, revision, Repair: row,
+                ChangeConfiguration: configuration, AcknowledgeChanges: true, AuthorizePermissions: hasRights && rights?.IsChecked == true);
+        }
+        save.Click += async (_, _) =>
+        {
+            if (Prepare() is { } choice) await saveAsync(new[] { choice });
         };
-        save.Classes.Add("primary");
+        registerChoice(selection, Prepare);
+        content.Children.Add(selection);
         content.Children.Add(save);
         Expander technical = new() { Header = PluginChangeReviewCatalog.T("plugins.changeReview.technical"), IsExpanded = false,
             Content = new TextBox { Text = Texts.T("plugins.repair.pluginId", row.PluginId) + "\n" +
                 PluginChangeReviewCatalog.T("plugins.changeReview.identities", row.OldCandidateId, row.NewCandidateId ?? "?",
-                row.SlotId ?? "?", row.OldExecutionRevision ?? "?", row.NewExecutionRevision ?? "?") + "\n\n" +
+                row.SlotId ?? "?", row.OldExecutionRevision ?? "?", row.NewExecutionRevision ?? "?") + "\n" +
+                Texts.T("plugins.repair.paths", row.OldPath ?? "?", row.NewPath ?? "?") + "\n\n" +
                 PluginChangeReviewCatalog.T("plugins.changeReview.json") + "\n" + row.ChangeReviewJson,
                 IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 260 } };
         content.Children.Add(technical);
-        parent.Children.Add(new Border { Child = content, Padding = new Avalonia.Thickness(12), BorderThickness = new Avalonia.Thickness(1) });
+        parent.Children.Add(RepairCard(content));
         UpdateSave();
+        return offered;
     }
 }

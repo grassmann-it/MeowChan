@@ -13,7 +13,8 @@ internal enum PluginApprovalKind { Repair, Reauthorization, Reselection, ChangeR
 internal enum PluginApprovalState { Saved, NotExecuted, NeedsReview, Failed, CheckStore }
 internal sealed record PluginApprovalChoice(PluginApprovalKind Kind, long Revision,
     BundledCandidateRepair? Repair = null, BundledCandidateReselection? Selection = null,
-    PluginConfiguration? ChangeConfiguration = null, bool AcknowledgeChanges = false, bool AuthorizePermissions = false)
+    PluginConfiguration? ChangeConfiguration = null, bool AcknowledgeChanges = false, bool AuthorizePermissions = false,
+    bool AcknowledgeReselection = false)
 {
     internal string PluginId => Repair?.PluginId ?? Selection!.PluginId;
 }
@@ -68,10 +69,7 @@ internal sealed class PluginMultiApproval(IPluginProfileStore store)
         if (frozen.Length == 0) return;
         long expected = frozen[0].Revision;
         if (frozen.Any(choice => choice.Revision != expected || !MayOffer(choice.PluginId) || !Eligible(choice)) ||
-            frozen.Select(choice => choice.PluginId).Distinct(StringComparer.Ordinal).Count() != frozen.Length ||
-            (frozen.Any(choice => choice.Kind == PluginApprovalKind.ChangeReview) &&
-                (frozen.Length != 1 || frozen[0].Kind != PluginApprovalKind.ChangeReview)) ||
-            (frozen.Length > 1 && frozen.Any(choice => choice.Kind != PluginApprovalKind.Reauthorization)))
+            frozen.Select(choice => choice.PluginId).Distinct(StringComparer.Ordinal).Count() != frozen.Length)
         { IssueKey = "plugins.approval.needsReview"; return; }
 
         for (int i = 0; i < frozen.Length; i++)
@@ -159,7 +157,8 @@ internal sealed class PluginMultiApproval(IPluginProfileStore store)
     {
         PluginApprovalKind.Reauthorization => choice.Selection is null && choice.ChangeConfiguration is null && choice.Repair?.CanReauthorize == true,
         PluginApprovalKind.Repair => choice.Selection is null && choice.ChangeConfiguration is null && choice.Repair?.CanConfirm == true,
-        PluginApprovalKind.Reselection => choice.Repair is null && choice.ChangeConfiguration is null && choice.Selection?.CanConfirm == true,
+        PluginApprovalKind.Reselection => choice.Repair is null && choice.ChangeConfiguration is null && choice.Selection?.CanConfirm == true &&
+            choice.AcknowledgeReselection,
         PluginApprovalKind.ChangeReview => choice.Selection is null && choice.Repair?.CanReviewChanges == true &&
             choice.ChangeConfiguration is not null && choice.AcknowledgeChanges,
         _ => false

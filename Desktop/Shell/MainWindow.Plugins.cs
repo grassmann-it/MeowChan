@@ -1,13 +1,30 @@
 using System;
 using System.Linq;
-using Avalonia.Controls;
-using Avalonia.Interactivity;
+using System.Threading.Tasks;
+using Avalonia.Controls.Notifications;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan;
 
 public partial class MainWindow
 {
+    private async Task ReviewStartupPluginRepairsAsync()
+    {
+        if (_isClosing || _sourcesPage is not { } sources || _pluginsPage is not { } plugins) return;
+        string? reason = plugins.BundledReviewBlockReasonKey();
+        if (reason is null && NavigateWorkspace(WorkspacePage.Sources))
+        {
+            await sources.ActivateAsync(SourcesPluginsFilter.AllPlugins);
+            if (_isClosing || _selectedPage != WorkspacePage.Sources || !ReferenceEquals(_pluginsPage, plugins)) return;
+            if (await plugins.ReviewBundledBuildsAsync()) return;
+            reason = plugins.BundledReviewBlockReasonKey();
+        }
+        ShowNotification(Texts.T("plugins.repair.review"), Texts.T(reason ?? "booru.ui.repair.notReady"),
+            NotificationType.Information);
+    }
+
     private void InitializePluginPage()
     {
         _pluginsPage = _sourcesPage!.PluginManagement;
@@ -36,8 +53,8 @@ public partial class MainWindow
         PluginManagementServices services = new(plugins.ProfileStore, plugins.CompilationService, plugins.Inventory,
             plugins.PluginDirectory, plugins.DescribeTestAsync, plugins.StartTestWorkerAsync, PluginProbe.ReadAsync)
         {
-            Marketplace = plugins.Marketplace,
-            LocalTaggerModels = plugins.LocalTaggerModels,
+            Marketplace = DesktopFeatureFlags.MarketplaceEnabled ? plugins.Marketplace : null,
+            LocalTaggerModels = DesktopFeatureFlags.LocalTaggerEnabled ? plugins.LocalTaggerModels : null,
             GetWorkerSnapshots = plugins.Runtime.GetSnapshots,
             GetProductionWorkerSnapshots = plugins.GetProductionWorkerSnapshots,
             HasSdkMismatch = plugins.SdkMismatches.Has,

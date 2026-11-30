@@ -26,18 +26,6 @@ public partial class MainWindow
     private long _booruRepairRevision;
     private (string Source, string Instance, bool Mismatch)? _booruRepairObservation;
 
-    private async Task ReviewStartupBooruBuildAsync()
-    {
-        if (_isClosing || _sourcesPage is not { } sources || _pluginsPage is not { } plugins ||
-            !NavigateWorkspace(WorkspacePage.Sources)) return;
-        await sources.ActivateAsync(SourcesPluginsFilter.AllPlugins);
-        if (_isClosing || _selectedPage != WorkspacePage.Sources || !ReferenceEquals(_pluginsPage, plugins)) return;
-        if (!await plugins.ReviewBundledBuildsAsync())
-            ShowNotification(Texts.T("plugins.repair.review"),
-                Texts.T(plugins.BundledReviewBlockReasonKey() ?? "booru.ui.repair.notReady"),
-                NotificationType.Information);
-    }
-
     /// <summary>Smokes replace the session's probe with one over a fixture store; nothing else does.</summary>
     internal BooruBuildRepairProbe? BooruRepairProbeForTests { get; set; }
 
@@ -164,7 +152,7 @@ public partial class MainWindow
         await RefreshBooruRepairAsync(page);
         if (!shown && ReferenceEquals(_booruPage, page))
             page.View.ShowRepairNotice(plugins.BundledReviewBlockReasonKey() ?? "booru.ui.repair.notOpened",
-                MeowChan.Desktop.Localization.Texts.T("plugins.repair.review"));
+                Texts.T("plugins.repair.review"));
     }
 
     /// <summary>The blocked route's next step: the Danbooru plugin's details, where its state and pin are shown.</summary>

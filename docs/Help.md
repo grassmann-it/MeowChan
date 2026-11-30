@@ -3096,9 +3096,9 @@ plugin replacement is not currently implemented.
 ### Changed bundled-plugin capabilities or settings
 
 If an update changes a bundled plugin's capabilities or settings (for example
-Danbooru), open **Plugins → Review bundled repairs**. Complete the review in
-that same dialog; do not delete the profile or try **NEW selection** for an
-already identified update.
+Danbooru), choose **Repair…** in the startup warning. You can also open the
+same wizard under **Plugins → Review bundled repairs**. Expand **How the review
+works** for details about permissions and backups.
 
 1. Review the old and new capabilities. Technical identities and exact review
    data are available under **Technical details**.
@@ -3111,8 +3111,11 @@ already identified update.
    clears the change confirmation, even if you put the old value back; tick it
    again after your last edit. The separate permission confirmation is not
    cleared by edits.
-4. Choose **Save reviewed plugin for next start**, then restart the application.
-   Saving does not activate the updated plugin in the running session.
+4. Select the reviewed row for confirmation. Select any other repairs you have
+   reviewed and use the confirm button at the bottom to save them together.
+   **Save reviewed plugin for next start** confirms just that card.
+   When the wizard confirms the save, close it and restart MeowChan to activate
+   the approved builds.
 
 The dialog validates the settings and rechecks the exact displayed update before
 saving. If the files, permissions or profile changed meanwhile, reload and review
@@ -3123,19 +3126,38 @@ or missing delivery proof cannot be overridden by this confirmation.
 ### Missing legacy plugin candidates
 
 If an older profile reports **Candidate is missing from the startup inventory**,
-open **Plugins → Review bundled repairs**. For supported, unambiguous entries,
-**NEW selection** offers a currently delivered bundled build. Inspect its exact
-identity and the complete settings, explicitly check the acknowledgement, confirm,
-and restart the application. Enabled/disabled choices are preserved. This does
-not establish where the old candidate came from and does not transfer pins,
-permission grants or source ownership. Pinned, rights-bearing, conflicting or
-schema-incompatible entries remain blocked rather than silently reset.
+choose **Repair…** in the startup warning. For supported, unambiguous entries,
+**New selection** offers a currently delivered bundled build. Inspect the exact
+target and saved configuration, acknowledge the new selection, then select the
+row for confirmation. You can confirm it together with other reviewed repairs
+before restarting the app. Enabled/disabled choices are preserved. This does
+not establish where a legacy candidate came from or transfer permission grants
+or source ownership. An eligible rebuild of a pinned bundle shows a separate
+notice that confirming releases the pin. Conflicts and incompatible settings
+leave the reselection blocked.
 
 Before the first confirmed new selection, the actual current plugin state is
 retained in `plugin-state/state.pre-reselection.json` with its digest and a binding
 in the profile. Later rows do not refresh that first backup. This also works for
 already-v2 profiles; it does not manufacture a missing historical pre-v2 backup.
 Neither plugin-state backup replaces a full-profile/media backup for downgrade.
+
+### Mitgelieferte Plugins reparieren
+
+Klicke in der Startwarnung auf **Reparieren…**. Du kannst den Assistenten auch
+über **Plugins → Gebündelte Reparaturen prüfen** öffnen. Die Karten zeigen
+den Status und den nächsten Schritt. Unter **Wie die Prüfung funktioniert**
+findest du Hinweise zu Freigaben und Sicherungen.
+
+1. Prüfe die betroffenen Builds. Bei einer **Neuauswahl** findest du die genaue
+   Build-Identität und die bisherige Konfiguration in den aufklappbaren Details.
+   Bestätige die Neuauswahl ausdrücklich. Angezeigte Rechte und Änderungen
+   brauchen ihre eigenen Bestätigungen. Die Karte zeigt an, wenn eine
+   Neuauswahl die bisherige Anheftung aufhebt.
+2. Wähle die geprüften Einträge aus und bestätige sie gemeinsam unten im
+   Assistenten.
+3. Sobald die Bestätigung gespeichert ist, schließe den Assistenten und starte
+   MeowChan neu, um die freigegebenen Builds zu aktivieren.
 
 Library users must migrate to the `libmeowchan` package/assembly and `MeowChan.*`
 namespaces; there is no binary redirect. See the [session API](Registry.md) and
