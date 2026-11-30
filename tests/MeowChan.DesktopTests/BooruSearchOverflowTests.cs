@@ -6,13 +6,16 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -28,6 +31,10 @@ public sealed class BooruSearchOverflowTests
     public void SearchActionsStayOnOneLineAndOverflowFromTheRight() => WithPage(1920, (window, page, _) =>
     {
         Control row = Find<Control>(page, "BooruSearchToolbar");
+        ComboBox picker = Find<ComboBox>(page, "BooruSourcePicker");
+        ComboBox mode = Find<ComboBox>(page, BooruWorkbenchView.ModeName);
+        Assert.False(picker.IsEffectivelyVisible);
+        Assert.Equal(InWindow(row).Left, InWindow(mode).Left, 0);
         TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
         Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
         Button overflow = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
@@ -44,7 +51,10 @@ public sealed class BooruSearchOverflowTests
             BooruReviewTestPlatform.Resize(window, width);
             Rect toolbar = InWindow(row);
             Assert.InRange(input.Bounds.Width, 160, 512);
-            Assert.Equal(OptionalIds.Take(inlineCount), actions.Where(button => button.IsEffectivelyVisible).Select(AutomationProperties.GetAutomationId));
+            string?[] visibleIds = actions.Where(button => button.IsEffectivelyVisible).Select(AutomationProperties.GetAutomationId).ToArray();
+            Assert.True(OptionalIds.Take(inlineCount).SequenceEqual(visibleIds),
+                $"{width} DIP: expected {inlineCount} inline text actions, found [{string.Join(", ", visibleIds)}]. "
+                + $"Toolbar {toolbar}, mode {mode.Bounds}, input {input.Bounds}, search {submit.Bounds}, overflow {overflow.Bounds}.");
             Assert.Equal(inlineCount < actions.Length, overflow.IsEffectivelyVisible);
 
             Rect prior = InWindow(input);
@@ -83,6 +93,150 @@ public sealed class BooruSearchOverflowTests
 
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
     });
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("de")]
+    public void SixSourcesShareTheSearchRowAndKeepTheirTabOrderWhenItWraps(string language) => WithPage(1380, (window, page, harness) =>
+    {
+        Texts.SetLanguage(language);
+        Control row = Find<Control>(page, "BooruSearchToolbar");
+        ComboBox picker = Find<ComboBox>(page, "BooruSourcePicker");
+        ComboBox mode = Find<ComboBox>(page, BooruWorkbenchView.ModeName);
+        TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
+        Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
+        Button cancel = Find<Button>(page, BooruWorkbenchView.CancelName);
+        Button overflow = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        BooruComponentDispatcher.Wait(page.ActivateAsync());
+        Settle(window);
+        Assert.True(input.IsFocused);
+        Assert.Same(picker, Assert.IsAssignableFrom<Panel>(row).Children[0]);
+        ComboBoxItem[] sources = picker.Items.OfType<ComboBoxItem>().ToArray();
+        Assert.Equal(6, sources.Length);
+        picker.SelectedItem = Assert.Single(sources, item => Equals(item.Content, "e926"));
+        input.Text = "cat";
+        Settle(window);
+        Assert.Equal("e926", page.Model.Search.View.ProviderId);
+        Assert.InRange(input.Bounds.Width, 320, 512);
+        Assert.False(overflow.IsEffectivelyVisible);
+        Button[] optional = OptionalIds.Append(BooruWorkbenchView.OpenSearchName).Select(id => Find<Button>(page, id)).ToArray();
+        ToggleButton rating = Find<ToggleButton>(page, RatingId('s'));
+        CheckRow(picker, mode, input, submit, optional[0], optional[1], optional[2], optional[3], rating);
+        CheckTabOrder([picker, mode, input, submit, .. optional, rating]);
+        double wideInput = input.Bounds.Width;
+
+        Assert.True(optional[0].Focus());
+        BooruReviewTestPlatform.Resize(window, 640);
+        Settle(window);
+        Assert.True(overflow.IsFocused);
+        MenuFlyout menu = Open(window, overflow);
+        Assert.Equal(OptionalIds.Append(BooruWorkbenchView.OpenSearchName).Append(RatingId('s')).Select(id => id + "Overflow"),
+            menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible).Select(AutomationProperties.GetAutomationId));
+        menu.Hide();
+        Settle(window);
+
+        BooruReviewTestPlatform.Resize(window, 340);
+        Assert.True(InRow(mode).Bottom < InRow(input).Top);
+        CheckRow(picker, mode);
+        bool fitsBesideInput = 160 + InRow(submit).Width + InRow(overflow).Width + 16 <= row.Bounds.Width;
+        Assert.True(language != "en" || fitsBesideInput,
+            $"English at 340 DIP: Search {InRow(submit)}, overflow {InRow(overflow)}, toolbar {row.Bounds}.");
+        if (fitsBesideInput) CheckRow(input, submit, overflow);
+        else
+        {
+            Assert.True(InRow(input).Bottom < InRow(submit).Top);
+            CheckRow(submit, overflow);
+        }
+        Assert.InRange(input.Bounds.Width, 160, 512);
+        CheckTabOrder(picker, mode, input, submit, overflow);
+
+        ComboBoxItem longSource = Assert.Single(sources, item => item.Content is string { Length: > 40 });
+        picker.SelectedItem = longSource;
+        Settle(window);
+        TextBlock closedLabel = Assert.Single(picker.GetVisualDescendants().OfType<TextBlock>(), block => Equals(block.Text, longSource.Content));
+        Assert.Equal(TextTrimming.CharacterEllipsis, closedLabel.TextTrimming);
+        Assert.InRange(picker.Bounds.Width, 80, 168);
+        foreach (ComboBox combo in new[] { picker, mode })
+        {
+            Assert.True(combo.Focus());
+            combo.IsDropDownOpen = true;
+            Settle(window);
+            if (combo == picker)
+            {
+                TextBlock openLabel = Assert.Single(longSource.GetVisualDescendants().OfType<TextBlock>(), block => Equals(block.Text, longSource.Content));
+                Assert.Equal(TextTrimming.None, openLabel.TextTrimming);
+                Assert.True(longSource.Bounds.Width > picker.Bounds.Width);
+            }
+            Press(PhysicalKey.Escape);
+            Assert.False(combo.IsDropDownOpen);
+            Assert.True(combo.IsFocused);
+        }
+        Assert.Equal(0, harness.ProviderRequests);
+        Assert.All(sources.Select(item => Assert.IsType<FakeBooruSearchPort>(item.Tag)), source => Assert.Equal(0, source.Requests));
+
+        picker.SelectedItem = sources[0];
+        harness.Search.OnSearch = (_, _, token) => new TaskCompletionSource<BooruCallResult<BooruResultPage>>().Task.WaitAsync(token);
+        input.Text = "cat";
+        Task pending = page.Model.Search.SubmitAsync();
+        Settle(window);
+        Assert.True(cancel.IsEffectivelyVisible);
+        Assert.True(InRow(input).Bottom < InRow(submit).Top);
+        CheckRow(submit, cancel, overflow);
+        CheckTabOrder(picker, mode, input, submit, cancel, overflow);
+        page.Model.Search.Cancel();
+        BooruComponentDispatcher.Wait(pending);
+        picker.SelectedItem = Assert.Single(sources, item => Equals(item.Content, "e926"));
+        Settle(window);
+        Assert.True(overflow.Focus(NavigationMethod.Tab));
+        BooruReviewTestPlatform.Resize(window, 1380);
+        Settle(window);
+        Assert.True(input.IsFocused);
+        Assert.False(overflow.IsEffectivelyVisible);
+        Assert.Equal(wideInput, input.Bounds.Width, 0);
+        CheckRow(picker, mode, input, submit, optional[0], optional[1], optional[2], optional[3], rating);
+
+        void CheckTabOrder(params Control[] controls)
+        {
+            Control[] enabled = controls.Where(control => control.IsEffectivelyEnabled).ToArray();
+            Assert.True(enabled[0].Focus(NavigationMethod.Tab));
+            foreach (Control next in enabled.Skip(1))
+            {
+                Press(PhysicalKey.Tab);
+                Assert.Same(next, window.FocusManager!.GetFocusedElement());
+            }
+            foreach (Control previous in enabled.Reverse().Skip(1))
+            {
+                Press(PhysicalKey.Tab, RawInputModifiers.Shift);
+                Assert.Same(previous, window.FocusManager!.GetFocusedElement());
+            }
+        }
+
+        void Press(PhysicalKey key, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPressQwerty(key, modifiers);
+            window.KeyReleaseQwerty(key, modifiers);
+            Settle(window);
+        }
+
+        Rect InRow(Control control) => new(control.TranslatePoint(default, row)!.Value, control.Bounds.Size);
+
+        void CheckRow(params Control[] controls)
+        {
+            Rect? previous = null;
+            foreach (Control control in controls)
+            {
+                Rect bounds = InRow(control);
+                Assert.True(control.IsEffectivelyVisible && bounds.Width > 0 && new Rect(row.Bounds.Size).Inflate(0.5).Contains(bounds),
+                    $"{control.Name} {bounds} outside {row.Bounds}");
+                if (previous is { } left)
+                {
+                    Assert.InRange(bounds.Left - left.Right, 7, 9);
+                    Assert.InRange(Math.Abs(bounds.Center.Y - left.Center.Y), 0, 1);
+                }
+                previous = bounds;
+            }
+        }
+    }, sixSources: true);
 
     [Fact]
     public void LatePreviewUpdatesItsExistingCardAndKeepsKeyboardFocus() => WithPage(1100, (window, page, harness) =>
@@ -469,14 +623,14 @@ public sealed class BooruSearchOverflowTests
         Settle(window);
     }
 
-    private static void WithPage(int width, Action<Window, BooruPage, BooruUiHarness> test) => BooruComponentDispatcher.Run(() =>
+    private static void WithPage(int width, Action<Window, BooruPage, BooruUiHarness> test, bool sixSources = false) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Texts.SetLanguage("en");
         BooruUiHarness harness = new();
         harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post("101", tags: [], preview: false))));
-        using BooruPage page = new(harness.Services);
+        using BooruPage page = sixSources ? new(harness.Services, SixSources(harness)) : new(harness.Services);
         Window window = new() { Content = page, Width = width, Height = 640 };
         try
         {
@@ -487,6 +641,28 @@ public sealed class BooruSearchOverflowTests
         }
         finally { window.Close(); }
     });
+
+    private static BooruWorkbenchServices[] SixSources(BooruUiHarness harness) =>
+    [
+        harness.Services,
+        Source("e621", "e621"),
+        Source("e926", "e926"),
+        Source("konachan", "Konachan"),
+        Source("yandere", "yande.re"),
+        Source("safebooruorg", "Safebooru.org · A deliberately long source instance name")
+    ];
+
+    private static BooruWorkbenchServices Source(string id, string name)
+    {
+        BooruUiHarness ports = new();
+        return new(new FakeBooruSearchPort { ProviderId = id, ProviderName = name }, ports.Queue, ports.Watchers, ports.Previews, ports.Clock)
+        {
+            Source = new(id, name, new("https://booru.test/"), SourceCapabilities.PostSearch, [], [], new("1", []))
+            {
+                BooruProfile = new([], new(4, ["s"]), [], [], 750, 75)
+            }
+        };
+    }
 
     private static MenuFlyout Open(Window window, Button overflow)
     {

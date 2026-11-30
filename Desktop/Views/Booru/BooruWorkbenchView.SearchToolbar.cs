@@ -5,9 +5,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
@@ -23,6 +25,12 @@ internal sealed partial class BooruWorkbenchView
     {
         Name = "BooruSourcePicker",
         HorizontalAlignment = HorizontalAlignment.Left,
+        // Limit the closed selection. The popup measures its own item labels.
+        MaxWidth = 168,
+        SelectionBoxItemTemplate = new FuncDataTemplate<string>((name, _) => new TextBlock
+        {
+            Text = name, TextTrimming = TextTrimming.CharacterEllipsis
+        }),
         IsVisible = false
     };
 
@@ -37,7 +45,7 @@ internal sealed partial class BooruWorkbenchView
             Tag = source.Search
         }).Concat(inactive.Select(source => new ComboBoxItem { IsEnabled = false, Tag = source })).ToArray();
         _sourcePicker.ItemsSource = items;
-        _sourcePicker.IsVisible = items.Length > 1;
+        _sourcePicker.IsVisible = _model.Sources.Count > 1;
         if (!_sourcePicker.IsVisible) return _sourcePicker;
         _sourcePicker.SelectionChanged += (_, _) =>
         {
@@ -74,15 +82,21 @@ internal sealed partial class BooruWorkbenchView
     private const string DownloadAllCommand = "booru.search.download-all";
     private readonly Button _searchOverflow = new()
     {
-        Name = SearchOverflowName, Classes = { "subtle", "icon-square" }
+        Name = SearchOverflowName, Classes = { "bar-flat", "icon-square" }
     };
-    private readonly Button _openSearch = new() { Name = OpenSearchName };
+    private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "bar-flat", "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
     private readonly RatingSwitch[] _ratings = BooruRatingDraft.Codes.Select(code => new RatingSwitch(code)).ToArray();
 
     private SearchToolbar BuildSearchToolbar()
     {
+        foreach (Button action in new[] { _alternateSubmit, _createWatcher, _downloadAll, _cancel })
+        {
+            action.Classes.Add("bar-flat");
+            // Keep the existing text action hit areas and overflow thresholds.
+            action.Padding = new Thickness(10, 5);
+        }
         AutomationProperties.SetAutomationId(_alternateSubmit, AlternateSubmitName);
         CommandBindings.EnsureIconBeforeText(_alternateSubmit, "plus");
         _alternateSubmit.Click += async (_, _) => await SubmitSearchAsync(alternate: true);
@@ -105,6 +119,8 @@ internal sealed partial class BooruWorkbenchView
         _searchOverflow.AddHandler(KeyDownEvent, (_, _) => pointerActivation = false,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         AutomationProperties.SetAutomationId(_openSearch, OpenSearchName);
+        IconButtons.Record(_openSearch, OpenSearchIcon);
+        _openSearch.Content = CommandBindings.ButtonIcon(OpenSearchIcon, 16, byKey: true);
         _openSearchItem.Icon = CommandBindings.IconFromKey(OpenSearchIcon, deferMask: true);
         SearchAction.ConnectItem(_openSearch, _openSearchItem);
         _openSearch.Click += (_, _) =>
@@ -140,7 +156,7 @@ internal sealed partial class BooruWorkbenchView
                 FocusSearchInput();
         }, DispatcherPriority.Input);
 
-        SearchToolbar toolbar = new(_mode, _input, _submit, _cancel, _searchOverflow, menu, actions);
+        SearchToolbar toolbar = new(BuildSourcePicker(), _mode, _input, _submit, _cancel, _searchOverflow, menu, actions);
         AutomationProperties.SetAutomationId(toolbar, "BooruSearchToolbar");
         return toolbar;
     }
@@ -154,7 +170,7 @@ internal sealed partial class BooruWorkbenchView
         string open = Texts.T("booru.tabs.openSearch");
         bool canOpen = BooruSearchLinks.CanOpen(view);
         string openTip = canOpen ? open : Texts.T("booru.tabs.openSearchNeedsQuery");
-        IconButtons.Apply(_openSearch, OpenSearchIcon, open);
+        AutomationProperties.SetName(_openSearch, open);
         _openSearchItem.Header = open;
         AutomationProperties.SetName(_openSearchItem, open);
         _openSearch.IsEnabled = canOpen;
@@ -312,16 +328,18 @@ internal sealed partial class BooruWorkbenchView
         private const double PreferredInputWidth = 320;
         private const double MaximumInputWidth = 512;
 
-        private readonly Control _mode, _input, _submit, _cancel, _overflow;
+        private readonly Control _source, _mode, _input, _cancel, _overflow;
+        private readonly Button _submit;
         private readonly SearchAction[] _optional;
         private readonly MenuFlyout _menu;
-        private bool _stacked;
+        private bool _splitSources, _splitActions;
         private readonly StackPanel _actions = new() { Name = "BooruSearchActions", Orientation = Orientation.Horizontal, Spacing = Gap };
 
-        internal SearchToolbar(Control mode, Control input, Control submit, Control cancel, Control overflow,
+        internal SearchToolbar(Control source, Control mode, Control input, Button submit, Control cancel, Control overflow,
             MenuFlyout menu, SearchAction[] optional)
         {
-            (_mode, _input, _submit, _cancel, _overflow, _menu, _optional) = (mode, input, submit, cancel, overflow, menu, optional);
+            (_source, _mode, _input, _submit, _cancel, _overflow, _menu, _optional) =
+                (source, mode, input, submit, cancel, overflow, menu, optional);
             AutomationProperties.SetAutomationId(_actions, _actions.Name);
             foreach (SearchAction action in optional)
             {
@@ -330,70 +348,114 @@ internal sealed partial class BooruWorkbenchView
             }
             _actions.Children.Add(cancel);
             _actions.Children.Add(overflow);
-            Children.AddRange([mode, input, submit, _actions]);
+            Children.AddRange([source, mode, input, submit, _actions]);
         }
 
         protected override Size MeasureOverride(Size availableSize)
         {
+            _source.Measure(Avalonia.Size.Infinity);
             _mode.Measure(Avalonia.Size.Infinity);
+            // When the mode and input must split, a tighter Search button leaves more room beside the input.
+            _submit.Padding = availableSize.Width < _mode.MinWidth + Gap + MinimumInputWidth
+                ? new Thickness(6, 5) : new Thickness(10, 5);
             _submit.Measure(Avalonia.Size.Infinity);
             _cancel.Measure(Avalonia.Size.Infinity);
+            FitActions(availableSize.Width);
+
+            double width = double.IsPositiveInfinity(availableSize.Width)
+                ? SourceRowWidth + PreferredInputWidth + ActionRowWidth : availableSize.Width;
+            _splitSources = width < SourceRowWidth + MinimumInputWidth + ActionRowWidth;
+            _splitActions = _splitSources && width < MinimumInputWidth + ActionRowWidth;
+            if (_splitSources && _source.IsVisible && SourceRowWidth - Gap > width)
+            {
+                const double minimumPickerWidth = 88;
+                _mode.Measure(new Size(Math.Max(_mode.MinWidth, width - minimumPickerWidth - Gap), double.PositiveInfinity));
+                _source.Measure(new Size(Math.Max(0, width - WidthWithGap(_mode)), double.PositiveInfinity));
+            }
+
+            _input.Measure(new Size(InputWidth(width), double.PositiveInfinity));
+            double height = _splitSources ? SourceRowHeight + Gap : 0;
+            height += _splitActions ? _input.DesiredSize.Height + Gap + ActionRowHeight
+                : Math.Max(_input.DesiredSize.Height, ActionRowHeight);
+            if (!_splitSources) height = Math.Max(height, SourceRowHeight);
+            return new Size(width, height);
+        }
+
+        private void FitActions(double width)
+        {
             // Measure the controls inside their slots so hidden actions can move back as soon as they fit.
             foreach (SearchAction action in _optional) action.Control.Measure(Avalonia.Size.Infinity);
-            double budget = availableSize.Width - PrimaryWidth - PreferredInputWidth;
-            if (_cancel.IsVisible) budget -= _cancel.DesiredSize.Width + Gap;
+            double budget = width - SourceRowWidth - PreferredInputWidth - WidthWithGap(_submit) - WidthWithGap(_cancel);
             double optionalWidth = _optional.Sum(action => action.Width);
             int inline = _optional.Length;
-            bool needsOverflow = optionalWidth > budget;
+            bool needsOverflow = optionalWidth > 0 && optionalWidth > budget;
+            Control? displacedFocus = null;
             if (needsOverflow)
             {
                 _overflow.IsVisible = true;
                 _overflow.Measure(Avalonia.Size.Infinity);
-                budget -= _overflow.DesiredSize.Width + Gap;
+                budget -= WidthWithGap(_overflow);
                 while (inline > 0 && optionalWidth > budget) optionalWidth -= _optional[--inline].Width;
             }
             else
             {
+                if (_overflow.IsFocused) displacedFocus = _overflow;
                 if (_menu.IsOpen) _menu.Hide();
                 _overflow.IsVisible = false;
             }
-            for (int i = 0; i < _optional.Length; i++) _optional[i].SetInline(i < inline);
-            _actions.Measure(Avalonia.Size.Infinity);
-            double modeBudget = availableSize.Width - MinimumInputWidth - (ReservedWidth - _mode.DesiredSize.Width);
-            if (_mode.DesiredSize.Width > modeBudget && modeBudget >= _mode.MinWidth)
-                _mode.Measure(new Size(modeBudget, double.PositiveInfinity));
-
-            double width = double.IsPositiveInfinity(availableSize.Width) ? ReservedWidth + PreferredInputWidth : availableSize.Width;
-            _stacked = width < ReservedWidth + MinimumInputWidth;
-            if (_stacked)
+            for (int i = 0; i < _optional.Length; i++)
             {
-                double stackedModeWidth = Math.Max(_mode.MinWidth, width - MinimumInputWidth - Gap);
-                _mode.Measure(new Size(stackedModeWidth, double.PositiveInfinity));
+                SearchAction action = _optional[i];
+                if (i >= inline && action.Slot.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
+                    displacedFocus = focused;
+                action.SetInline(i < inline);
             }
-            _input.Measure(new Size(InputWidth(width), double.PositiveInfinity));
-            return new Size(width, _stacked ? InputRowHeight + Gap + ActionRowHeight : Math.Max(InputRowHeight, ActionRowHeight));
+            _actions.Measure(Avalonia.Size.Infinity);
+
+            if (displacedFocus != null) RestoreDisplacedFocus(displacedFocus);
         }
 
-        private double PrimaryWidth => _mode.DesiredSize.Width + _submit.DesiredSize.Width + 2 * Gap;
-        private double ReservedWidth => PrimaryWidth + _actions.DesiredSize.Width + Gap;
-        private double InputRowHeight => Math.Max(_mode.DesiredSize.Height, _input.DesiredSize.Height);
+        private void RestoreDisplacedFocus(Control previous) => Dispatcher.UIThread.Post(() =>
+        {
+            if (previous.IsEffectivelyVisible || !_input.IsEffectivelyVisible) return;
+            IInputElement? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            if (focused != null && !ReferenceEquals(focused, previous)) return;
+            if (!_overflow.IsEffectivelyVisible || !_overflow.Focus(NavigationMethod.Tab))
+                _input.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Input);
+
+        private static double WidthWithGap(Control control) => control.IsVisible ? control.DesiredSize.Width + Gap : 0;
+        // Include the gap to the input for each group when it shares the input's row.
+        private double SourceRowWidth => WidthWithGap(_source) + WidthWithGap(_mode);
+        private double ActionRowWidth => WidthWithGap(_submit) + (_actions.DesiredSize.Width > 0 ? WidthWithGap(_actions) : 0);
+        private double SourceRowHeight => Math.Max(_source.DesiredSize.Height, _mode.DesiredSize.Height);
         private double ActionRowHeight => Math.Max(_submit.DesiredSize.Height, _actions.DesiredSize.Height);
-        private double InputWidth(double width) =>
-            Math.Clamp(width - (_stacked ? _mode.DesiredSize.Width + Gap : ReservedWidth), 0, MaximumInputWidth);
+        private double InputWidth(double width) => Math.Clamp(
+            width - (_splitSources ? 0 : SourceRowWidth) - (_splitActions ? 0 : ActionRowWidth), 0, MaximumInputWidth);
 
         protected override Size ArrangeOverride(Size finalSize)
         {
-            double modeWidth = _mode.DesiredSize.Width;
+            double sourceHeight = _splitSources ? SourceRowHeight : finalSize.Height;
+            double inputHeight = !_splitSources ? finalSize.Height : _splitActions ? _input.DesiredSize.Height
+                : Math.Max(_input.DesiredSize.Height, ActionRowHeight);
+            double inputX = _splitSources ? 0 : SourceRowWidth;
+            double inputY = _splitSources ? sourceHeight + Gap : 0;
             double inputWidth = InputWidth(finalSize.Width);
-            double submitX = _stacked ? 0 : modeWidth + inputWidth + 2 * Gap;
-            double submitY = _stacked ? InputRowHeight + Gap : 0;
-            double inputHeight = _stacked ? InputRowHeight : finalSize.Height;
-            double actionHeight = _stacked ? ActionRowHeight : finalSize.Height;
-            _mode.Arrange(new Rect(0, 0, modeWidth, inputHeight));
-            _input.Arrange(new Rect(modeWidth + Gap, 0, inputWidth, inputHeight));
-            _submit.Arrange(new Rect(submitX, submitY, _submit.DesiredSize.Width, actionHeight));
-            _actions.Arrange(new Rect(submitX + _submit.DesiredSize.Width + Gap, submitY, _actions.DesiredSize.Width, actionHeight));
+            double actionX = _splitActions ? 0 : inputX + inputWidth + Gap;
+            double actionY = _splitActions ? inputY + inputHeight + Gap : inputY;
+            double actionHeight = _splitActions ? ActionRowHeight : inputHeight;
+            ArrangeCentered(_source, 0, 0, _source.DesiredSize.Width, sourceHeight);
+            ArrangeCentered(_mode, WidthWithGap(_source), 0, _mode.DesiredSize.Width, sourceHeight);
+            ArrangeCentered(_input, inputX, inputY, inputWidth, inputHeight);
+            ArrangeCentered(_submit, actionX, actionY, _submit.DesiredSize.Width, actionHeight);
+            ArrangeCentered(_actions, actionX + WidthWithGap(_submit), actionY, _actions.DesiredSize.Width, actionHeight);
             return finalSize;
+        }
+
+        private static void ArrangeCentered(Control control, double x, double y, double width, double rowHeight)
+        {
+            double height = control.DesiredSize.Height;
+            control.Arrange(new Rect(x, y + (rowHeight - height) / 2, width, height));
         }
     }
 }
