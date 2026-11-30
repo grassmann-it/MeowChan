@@ -221,12 +221,16 @@ public sealed class PaletteContrastTests
             string surface = tone == "Accent" ? "Workspace.AccentSurface" : "Workspace." + tone + "Surface";
             AssertContrast(theme, "Workspace." + tone, surface, theme == "Dark" ? 5.0 : 5.5);
         }
-        string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
+        XElement styles = Styles();
         foreach ((string state, string tone) in new[] { ("active", "Accent"), ("warning", "Warning"), ("error", "Error"), ("success", "Success") })
         {
-            string line = styles.Split('\n').Single(l => l.Contains("Selector=\"Border.workspace-status-" + state + "\""));
-            Assert.Contains("Property=\"BorderBrush\" Value=\"{DynamicResource Workspace." + tone + "}\"", line);
-            Assert.Contains("Property=\"BorderThickness\" Value=\"1\"", line);
+            string selector = "Border.workspace-status-" + state;
+            XElement style = Assert.Single(styles.Elements(A + "Style"), element =>
+                ((string?)element.Attribute("Selector"))?.Split(',', StringSplitOptions.TrimEntries).Contains(selector, StringComparer.Ordinal) == true);
+            Assert.Contains(style.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderBrush"
+                && (string?)setter.Attribute("Value") == "{DynamicResource Workspace." + tone + "}");
+            Assert.Contains(style.Elements(A + "Setter"), setter => (string?)setter.Attribute("Property") == "BorderThickness"
+                && (string?)setter.Attribute("Value") == "1");
         }
     }
 

@@ -319,6 +319,15 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
         Dismiss();
         base.OnDetachedFromVisualTree(e);
     }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        // The editor has received the key. Keep the base autocomplete handler from
+        // cancelling the dropdown or moving its selection during composition.
+        if (ProtectComposition && IsComposing) return;
+        base.OnKeyDown(e);
+    }
+
     private void OnInputKey(object? sender, KeyEventArgs e)
     {
         if ((ProtectComposition || e.Key == Key.Enter) && IsComposing)
