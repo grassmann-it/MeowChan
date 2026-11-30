@@ -47,6 +47,7 @@ internal sealed partial class GalleryViewer
         close.Classes.Add("bar-flat");
         close.Click += (_, _) => { if (_contextOpen) SetContextOpen(false); };
         _sidePanel = new GallerySidePanel(close) { PostContent = postContent };
+        _sidePanel.ReserveContentInsets();
         _sidePanel.SegmentRequested += OnSidePanelSegmentRequested;
         _sidePanel.WidthDragged += width =>
         {

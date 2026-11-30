@@ -126,7 +126,10 @@ internal static class GalleryTagSidebarChecks
             await CaptureAsync($"{theme}-760x850-long-tags".ToLowerInvariant());
 
             viewer.SidePanel.PostButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Require(!dock.IsEffectivelyVisible, "The thread dock appeared in Post.");
+            await LayoutAsync(window);
+            Require(!viewer.IsTagPanelOpen && viewer.SidePanel.Segment == GallerySidePanelSegment.Post
+                && !viewer.SidePanel.GetVisualDescendants().OfType<GalleryThreadDock>().Any(item => item.IsEffectivelyVisible),
+                "The thread dock appeared in Post.");
             await CaptureAsync($"{theme}-760x850-post".ToLowerInvariant());
             Click(viewer.SidePanel.TagsButton);
             await LayoutAsync(window);

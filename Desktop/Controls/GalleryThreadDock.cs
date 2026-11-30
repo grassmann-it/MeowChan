@@ -31,7 +31,6 @@ internal sealed class GalleryThreadDock : StackPanel
     internal GalleryThreadDock()
     {
         Name = "GalleryThreadDock";
-        Margin = new Thickness(-WorkspaceMetrics.SectionInset, 0);
         Border rule = new()
         {
             Classes = { "thread-dock-rule" }, IsHitTestVisible = false, Height = RuleHeight

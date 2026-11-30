@@ -30,9 +30,9 @@ internal sealed class MediaPanelSections : StackPanel
     internal Control? Actions { get => _sections[3].Content as Control; set => Set(3, value); }
 
     /// <summary>Moves the scroll bar into the slot inset while keeping the content aligned with the header.</summary>
-    internal void ReserveScrollGutter(ScrollViewer owner)
+    internal void ReserveScrollGutter(ScrollViewer owner, Thickness slotInset = default)
     {
-        owner.Margin = new Thickness(0, 0, -WorkspaceMetrics.PanelScrollGutter, 0);
+        owner.Margin = new Thickness(slotInset.Left, 0, slotInset.Right - WorkspaceMetrics.PanelScrollGutter, 0);
         Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0);
     }
 

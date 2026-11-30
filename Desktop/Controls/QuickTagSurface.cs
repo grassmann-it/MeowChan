@@ -572,6 +572,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         _sidebarDock = dock;
         Content = null;
+        _sidebarSections?.ReserveScrollGutter(_flow, new Thickness(WorkspaceMetrics.SectionInset, 0));
         Grid layout = new() { RowDefinitions = new RowDefinitions("*,Auto"), Children = { _flow, dock } };
         Grid.SetRow(dock, 1);
         dock.IsVisible = _extra.IsVisible;
