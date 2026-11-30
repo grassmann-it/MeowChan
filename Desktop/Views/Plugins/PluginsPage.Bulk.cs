@@ -11,6 +11,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Configuration;
+using MeowChan.PluginSdk;
 
 namespace MeowChan;
 
@@ -25,18 +26,29 @@ public partial class PluginsPage
     {
         bool sourceList = list == _sourceList;
         PluginCatalogEntry? entry = sourceList ? ResolveSourcePlugin?.Invoke(row.Id) : _entries.GetValueOrDefault(row.Target);
-        string? blocked = entry?.PluginId == null || entry.Activation == null || row.Enabled == null
+        var activation = entry?.Activation;
+        string? pluginId = entry?.PluginId;
+        string? blocked = pluginId == null || activation == null || row.Enabled == null
             || sourceList && _services?.SetSourceEnabledAsync == null ? "plugins.reason.noActivation"
             : row.Enabled == enabled ? enabled ? "plugins.reason.alreadyEnabled" : "plugins.reason.alreadyDisabled" : null;
         string? sourceId = sourceList ? row.Id : null;
-        bool? siteSwitch = sourceId != null && entry?.PluginId is { } owner ? _services?.GetSourceSiteEnabled?.Invoke(owner, sourceId) : null;
-        bool changesPlugin = entry?.Activation is { } activation && activation.Enabled != enabled && (enabled || siteSwitch == null);
-        (string Id, string Name)[] sites = changesPlugin && entry?.Description is { } description
-            ? description.Sources.Where(site => site.SourceId == sourceId || sourceId == null && !enabled || entry.PluginId == null
-                || _services?.GetSourceSiteEnabled?.Invoke(entry.PluginId, site.SourceId) != false)
+        bool? siteSwitch = sourceId != null && pluginId != null ? _services?.GetSourceSiteEnabled?.Invoke(pluginId, sourceId) : null;
+        bool changesPlugin = activation != null && activation.Enabled != enabled && (enabled || siteSwitch == null);
+        IEnumerable<SourceDescription> affected = entry?.Description?.Sources ?? [];
+        if (changesPlugin && sourceList && activation != null)
+        {
+            var scheduled = activation.Pending?.Description ?? activation.Pinned?.Description
+                ?? activation.Candidates.FirstOrDefault(candidate => candidate.CandidateId == activation.SelectedCandidateId)?.Description;
+            affected = (scheduled?.Sources ?? []).Concat(activation.Active?.Description.Sources ?? []);
+        }
+        (string Id, string Name)[] sites = changesPlugin
+            ? affected.DistinctBy(site => site.SourceId, StringComparer.Ordinal)
+                .Where(site => site.SourceId == sourceId || sourceId == null && !enabled || pluginId == null
+                    || _services?.GetSourceSiteEnabled?.Invoke(pluginId, site.SourceId) != false)
                 .Select(site => (site.SourceId, site.Name)).ToArray()
-            : sourceId != null ? [(sourceId, row.Name)] : [];
-        return new(row, entry?.PluginId, entry?.Name, sourceId, blocked, sites, changesPlugin);
+            : [];
+        if (sourceId != null && !sites.Any(site => site.Id == sourceId)) sites = [.. sites, (sourceId, row.Name)];
+        return new(row, pluginId, entry?.Name, sourceId, blocked, sites, changesPlugin);
     }
 
     private Task ToggleListRowAsync(PluginSelectionList list, PluginListRow row)

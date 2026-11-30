@@ -104,13 +104,15 @@ internal sealed class PluginUxFixture
     }
 
     /// <summary>A second file for the source plugin (same plugin ID, another build): the page must show one card for both files.</summary>
-    internal async Task AddSecondSourceFileAsync()
+    internal async Task AddSecondSourceFileAsync(bool observeOnly = false)
     {
         PluginCandidateObservation second = Source with { CandidateId = SecondSourceKey, Artifact = Artifact(_root, 'c'),
+            Description = Source.Description! with { PluginVersion = "2.0.0" },
             CandidatePath = Path.Combine(_root, "source files", "discussion reader v2.cs") };
         _inventory.Add(new PluginInstallationCandidate(SecondSourceKey, second.CandidatePath!, PluginCandidateKind.Source, 100, Array.Empty<PluginBuildDiagnostic>()));
         PluginProfileSnapshot state = await Store.ReadAsync();
-        await Store.ApplyStartupAsync(new[] { Source, second, Filter }, state.Revision);
+        if (observeOnly) await Store.ObserveCandidateAsync(second, state.Revision);
+        else await Store.ApplyStartupAsync(new[] { Source, second, Filter }, state.Revision);
     }
 
     internal async Task FailSourceAsync(bool missing)

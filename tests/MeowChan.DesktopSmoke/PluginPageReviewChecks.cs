@@ -110,11 +110,12 @@ internal static class PluginPageReviewChecks
             Routes = firstSite.Routes.Select(route => route with { Host = "pux-sibling.example.test" }).ToArray(),
             HttpHosts = firstSite.HttpHosts.Select(host => host with { Host = "pux-sibling.example.test" }).ToArray()
         };
-        var initial = await fixture.Store.ReadAsync();
-        initial = await fixture.Store.ObserveCandidateAsync(fixture.Source with
+        var family = fixture.Source with
         {
             Description = description with { Sources = [firstSite, sibling] }
-        }, initial.Revision);
+        };
+        var profile = await fixture.Store.ReadAsync();
+        profile = await fixture.Store.ApplyStartupAsync([family, fixture.Filter], profile.Revision);
         var original = fixture.Services;
         var writes = new List<(string Owner, string Source, bool Enabled, long Revision)>();
         PluginManagementServices services = new(fixture.Store, original.Compiler, original.Inventory, original.PluginDirectory,
@@ -138,37 +139,56 @@ internal static class PluginPageReviewChecks
             await sources.ActivateAsync();
             var list = MergedSourcesSmoke.SourceList(sources);
             using MediaNativeInput input = new(window);
-            AssertRows(true);
-            Window cancel = await OpenDialogAsync();
-            await input.KeyAsync(MediaNativeInput.Escape);
-            await Program.WaitUntilAsync(() => !cancel.IsVisible && window.IsActive);
-            AssertRows(true);
-            Require(writes.Count == 0 && (await fixture.Store.ReadAsync()).Revision == initial.Revision,
-                "Cancelling the family confirmation changed activation.");
+            await CheckToggleCycleAsync(2, profile.Revision);
 
-            long revision = initial.Revision;
-            foreach (bool enabled in new[] { false, true })
-            {
-                Window modal = await OpenDialogAsync();
-                int count = enabled ? 1 : 0;
-                Require(writes.Count == count && (await fixture.Store.ReadAsync()).Revision == revision,
-                    "A family write ran before acceptance.");
-                var accept = modal.GetVisualDescendants().OfType<Button>().Single(button =>
-                    AutomationProperties.GetAutomationId(button) == dialogId + ".accept");
-                await input.ClickButtonAsync(accept);
-                await Program.WaitUntilAsync(() => !modal.IsVisible && window.IsActive && !page.IsBusy
-                    && list.Matches.Single(row => row.Id == siblingId).Enabled == enabled);
-                var saved = await fixture.Store.ReadAsync();
-                Require(writes.Count == count + 1 && writes[^1] == (PluginUxFixture.SourcePluginId, PluginUxFixture.SourceId, enabled, revision)
-                    && saved.Revision == revision + 1 && Enabled(saved, PluginUxFixture.SourcePluginId) == enabled,
-                    "Acceptance did not write the captured site intent to the family master exactly once.");
-                AssertRows(enabled);
-                revision = saved.Revision;
-            }
+            await fixture.AddSecondSourceFileAsync(observeOnly: true);
+            profile = await fixture.Store.ReadAsync();
+            profile = await fixture.Store.SelectCandidateAsync(PluginUxFixture.SourcePluginId, PluginUxFixture.SecondSourceKey, profile.Revision);
+            var scheduled = profile.Plugins.Single(item => item.PluginId == PluginUxFixture.SourcePluginId);
+            Require(scheduled.Active is { CandidateId: PluginUxFixture.SourceKey } active
+                && active.Description.Sources.Select(site => site.SourceId).SequenceEqual([firstSite.SourceId, siblingId])
+                && scheduled.Pending is { CandidateId: PluginUxFixture.SecondSourceKey } pending
+                && pending.Description.Sources.Select(site => site.SourceId).SequenceEqual([firstSite.SourceId]),
+                "The fixture did not keep both running sites while scheduling the one-site build.");
+            await page.RefreshAsync();
+            await CheckToggleCycleAsync(1, profile.Revision);
             Require(fixture.ForbiddenCalls == 0, "The family fixture started plugin code.");
 
-            void AssertRows(bool enabled) => Require(list.Matches.Count == 2 && list.Matches.All(row => row.Enabled == enabled && row.ToggleHelp == null),
-                "The same two-site family must reflect the master and have no site-switch help.");
+            async Task CheckToggleCycleAsync(int rowCount, long revision)
+            {
+                int count = writes.Count;
+                AssertRows(true);
+                Window cancel = await OpenDialogAsync();
+                await input.KeyAsync(MediaNativeInput.Escape);
+                await Program.WaitUntilAsync(() => !cancel.IsVisible && window.IsActive);
+                AssertRows(true);
+                Require(writes.Count == count && (await fixture.Store.ReadAsync()).Revision == revision,
+                    "Cancelling the family confirmation changed activation.");
+
+                foreach (bool enabled in new[] { false, true })
+                {
+                    Window modal = await OpenDialogAsync();
+                    Require(writes.Count == count && (await fixture.Store.ReadAsync()).Revision == revision,
+                        "A family write ran before acceptance.");
+                    var accept = modal.GetVisualDescendants().OfType<Button>().Single(button =>
+                        AutomationProperties.GetAutomationId(button) == dialogId + ".accept");
+                    await input.ClickButtonAsync(accept);
+                    await Program.WaitUntilAsync(() => !modal.IsVisible && window.IsActive && !page.IsBusy
+                        && list.Matches.Any(row => row.Id == firstSite.SourceId && row.Enabled == enabled));
+                    var saved = await fixture.Store.ReadAsync();
+                    Require(writes.Count == count + 1 && writes[^1] == (PluginUxFixture.SourcePluginId, firstSite.SourceId, enabled, revision)
+                        && saved.Revision == revision + 1 && Enabled(saved, PluginUxFixture.SourcePluginId) == enabled,
+                        "Acceptance did not write the captured site intent to the family master exactly once.");
+                    AssertRows(enabled);
+                    count++;
+                    revision = saved.Revision;
+                }
+
+                void AssertRows(bool enabled) => Require(list.Matches.Count == rowCount
+                    && list.Matches.Any(row => row.Id == firstSite.SourceId)
+                    && list.Matches.All(row => row.Enabled == enabled && row.ToggleHelp == null),
+                    "The visible sources must follow the selected build and reflect the family master.");
+            }
 
             async Task<Window> OpenDialogAsync()
             {
@@ -181,11 +201,12 @@ internal static class PluginPageReviewChecks
                     item.IsVisible && AutomationProperties.GetAutomationId(item) == dialogId)) is { IsActive: true });
                 var message = modal!.GetVisualDescendants().OfType<TextBlock>().Single(text =>
                     AutomationProperties.GetAutomationId(text) == dialogId + ".message").Text!;
+                var lines = message.Split('\n');
                 Require(message.Contains(Texts.T("plugins.list.scope", 1, 2), StringComparison.Ordinal)
                     && message.Contains(description.Name, StringComparison.Ordinal)
-                    && message.Contains(PluginUxFixture.SourceId, StringComparison.Ordinal)
-                    && message.Contains(siblingId, StringComparison.Ordinal) && message.Contains(siblingName, StringComparison.Ordinal),
-                    "The confirmation did not identify the plugin and both affected sites.");
+                    && lines.Count(line => line == firstSite.Name + " · " + firstSite.SourceId) == 1
+                    && lines.Count(line => line == siblingName + " · " + siblingId) == 1,
+                    "The confirmation did not list the plugin and each affected site exactly once.");
                 return modal!;
             }
         }

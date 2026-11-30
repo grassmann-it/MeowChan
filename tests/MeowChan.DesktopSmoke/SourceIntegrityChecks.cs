@@ -371,9 +371,9 @@ internal static class SourceIntegrityChecks
             "Scheduling a candidate changed the active build before restart.");
 
         using MediaNativeInput input = new(window);
-        Expander settings = C<Expander>(plugins, "PluginSettingsExpander");
-        Require(plugins.CurrentDraft == null && !settings.IsExpanded, "The second candidate was not using lazy settings.");
-        await OpenSettingsAsync(settings);
+        Expander settingsExpander = C<Expander>(plugins, "PluginSettingsExpander");
+        Require(plugins.CurrentDraft == null && !settingsExpander.IsExpanded, "The second candidate was not using lazy settings.");
+        await OpenSettingsAsync(settingsExpander);
         Expander pluginScope = C<StackPanel>(plugins, "PluginSettings").Children.OfType<Expander>().First();
         await OpenSettingsAsync(pluginScope);
         var editor = (PluginSettingsEditor)pluginScope.Content!;
