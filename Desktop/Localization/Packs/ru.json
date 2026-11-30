@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "Разрешить отправку данных ({0}) на {1} для поиска и загрузки отдельных публикаций?",
     "booru.accounts.confirmWatcher": "Разрешить отправку данных ({0}) на {1} при отслеживании этого источника?",
     "booru.accounts.testing": "Проверка учётной записи…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{0:g} — {1}",
     "booru.accounts.verified": "Учётная запись подтверждена",
     "booru.accounts.reachable": "Источник доступен · Учётная запись не подтверждена",
     "booru.accounts.rejected": "Поставщик отклонил запрос",

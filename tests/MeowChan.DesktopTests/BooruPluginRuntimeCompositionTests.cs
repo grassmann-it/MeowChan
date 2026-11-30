@@ -290,7 +290,23 @@ public sealed class BooruPluginRuntimeCompositionTests
         Assert.Equal(BooruAccountState.Saved, (await accounts.SaveAsync(scope, descriptor,
             new Dictionary<string, string> { ["login"] = "test-user", ["key"] = canary })).State);
         Assert.Equal(BooruAccountState.Ready, (await accounts.GrantAsync(scope, descriptor, BooruAccountGrant.Foreground)).State);
-        Assert.Equal(2, Directory.GetFiles(profile).Count(file => BooruSecretReference.IsLocalProfileEntry(Path.GetFileName(file))));
+        Assert.Equal(2, Directory.GetFiles(profile).Count(file => BooruSecretReference.IsLocalProfileFile(Path.GetFileName(file))));
+        string scopedReference = BooruSecretReference.FileName + "-" + scope.Slot;
+        string pendingReference = scopedReference + ".pending-" + Guid.NewGuid().ToString("N");
+        File.Copy(Path.Combine(profile, scopedReference), Path.Combine(profile, pendingReference));
+        var payload = new Dictionary<string, byte[]>
+        {
+            ["booru-account-ref-notizen.txt"] = [0x10, 0x80, 0xf1],
+            ["booru-account-ref.notes"] = [0x11, 0x81, 0xf2],
+            [Path.Combine("booru-account-ref-archiv", "datei.txt")] = [0x12, 0x82, 0xf3],
+            [Path.Combine(BooruSecretReference.FileName + "-" + new string('A', 64), BooruSecretReference.FileName)] = [0x13, 0x83, 0xf4]
+        };
+        foreach (var (name, bytes) in payload)
+        {
+            string path = Path.Combine(profile, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, bytes);
+        }
 
         string export = SettingsTransfer.Export(config).ToJsonString();
         AssertClean(export);
@@ -299,25 +315,42 @@ public sealed class BooruPluginRuntimeCompositionTests
             new Dictionary<string, ProfilePartFormat>(), []);
         foreach (bool upgrade in new[] { false, true })
         {
-            string backup = Directory.CreateDirectory(Path.Combine(root.Path, upgrade ? "upgrade" : "manual")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", upgrade ? "upgrade" : "manual")).FullName;
             ProfileSnapshot snapshot = upgrade ? ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, profile,
-                _ => long.MaxValue, default) : ProfileSnapshot.CaptureManual(lease, backup, manifest, _ => long.MaxValue, default);
+                _ => long.MaxValue, default) : ProfileSnapshot.CaptureManual(lease, backup, manifest, profile, _ => long.MaxValue, default);
             snapshot.Write(backup);
-            Assert.DoesNotContain(snapshot.Files, file => BooruSecretReference.IsLocalProfileEntry(file.Name));
+            Assert.DoesNotContain(snapshot.Files, file => BooruSecretReference.IsLocalProfileFile(file.Name));
             AssertClean(File.ReadAllText(Path.Combine(backup, ProfileSnapshot.FileName)));
+            foreach (var (name, bytes) in payload)
+                Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(backup, ProfileSnapshot.DataName, name)));
             foreach (string file in Directory.EnumerateFiles(Path.Combine(backup, ProfileSnapshot.DataName), "*", SearchOption.AllDirectories))
                 AssertClean(File.ReadAllText(file));
             string restored = Path.Combine(root.Path, upgrade ? "working-copy" : "restored-profile");
-            snapshot.RestoreData(backup, restored, default);
+            ProfileSnapshot.Read(backup).Restore(backup, restored, default);
+            foreach (var (name, bytes) in payload)
+                Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(restored, name)));
             using ProfileLease reopened = ProfileLease.Acquire(restored);
             Assert.Null(BooruSecretReference.Read(reopened));
             Assert.Equal(BooruAccountState.Anonymous, (await new BooruAccountBinding(reopened, keyring)
                 .GetStatusAsync(scope, descriptor)).State);
+
+            if (!upgrade)
+            {
+                // Legacy backups may already have a file with this exact name in their verified inventory.
+                byte[] legacyPayload = [0x14, 0x84, 0xf5];
+                File.WriteAllBytes(Path.Combine(backup, ProfileSnapshot.DataName, BooruSecretReference.FileName), legacyPayload);
+                var legacyFile = new ProfileSnapshotFile(BooruSecretReference.FileName, legacyPayload.Length,
+                    Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(legacyPayload)));
+                (snapshot with { Files = snapshot.Files.Append(legacyFile).OrderBy(file => file.Name, StringComparer.Ordinal).ToArray() })
+                    .Write(backup);
+                string legacyRestored = Path.Combine(root.Path, "restored-legacy");
+                ProfileSnapshot.Read(backup).Restore(backup, legacyRestored);
+                Assert.Equal(legacyPayload, File.ReadAllBytes(Path.Combine(legacyRestored, legacyFile.Name)));
+            }
         }
 
         static void AssertClean(string text)
         {
-            Assert.DoesNotContain(BooruSecretReference.FileName, text, StringComparison.Ordinal);
             Assert.DoesNotContain(canary, text, StringComparison.Ordinal);
             Assert.DoesNotContain(Uri.EscapeDataString(canary), text, StringComparison.Ordinal);
             Assert.DoesNotContain(JsonSerializer.Serialize(canary), text, StringComparison.Ordinal);

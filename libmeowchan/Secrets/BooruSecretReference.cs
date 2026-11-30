@@ -15,13 +15,17 @@ internal static class BooruSecretReference
     internal static bool IsLocalProfileFile(string relativeName)
     {
         ReadOnlySpan<char> name = relativeName;
-        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        int pending = name.IndexOf(".pending-", comparison);
+        bool ignoreCase = OperatingSystem.IsWindows();
+        StringComparison comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        const string pendingSuffix = ".pending-";
+        int pending = name.IndexOf(pendingSuffix, comparison);
         if (pending >= 0)
         {
-            if (!Guid.TryParseExact(name[(pending + ".pending-".Length)..], "N", out _)
-                || name.Length - pending - ".pending-".Length != 32)
-                return false;
+            ReadOnlySpan<char> id = name[(pending + pendingSuffix.Length)..];
+            if (id.Length != 32) return false;
+            foreach (char character in id)
+                if (!char.IsAsciiHexDigitLower(character) && !(ignoreCase && char.IsAsciiHexDigitUpper(character)))
+                    return false;
             name = name[..pending];
         }
         if (name.Equals(FileName, comparison)) return true;
@@ -29,7 +33,7 @@ internal static class BooruSecretReference
         ReadOnlySpan<char> slot = name[(FileName.Length + 1)..];
         if (slot.Length != 64) return false;
         foreach (char character in slot)
-            if (!char.IsAsciiHexDigitUpper(character) && !(OperatingSystem.IsWindows() && char.IsAsciiHexDigitLower(character)))
+            if (!char.IsAsciiHexDigitUpper(character) && !(ignoreCase && char.IsAsciiHexDigitLower(character)))
                 return false;
         return true;
     }

@@ -1,7 +1,10 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using MeowChan.Diagnostics;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
+using MeowChan.PluginProtocol;
 
 namespace MeowChan.PluginHost.Compilation;
 
@@ -140,11 +143,11 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
                     toolchain = await ToolchainVerification.VerifyAsync(_options.ToolchainDirectory, cancellationToken).ConfigureAwait(false);
                     batch.Offer(toolchain);
                 }
-            if (bundle.SdkFingerprint != toolchain.Manifest.SdkFingerprint && !IsPublishedLegacyBundle(bundle))
-                throw new InvalidDataException("The prebuilt bundle does not match the delivered SDK fingerprint or a supported published bundle.");
             span = PerformanceDiagnostics.Measure("plugin.import.delivered", asset: trace);
             byte[] assembly = await CompilerWire.ReadBoundedAsync(CompilerWire.ResolvePath(root, bundle.AssemblyRelativePath), 32 * 1024 * 1024, cancellationToken).ConfigureAwait(false);
             if (CompilerWire.Hash(assembly) != bundle.AssemblySha256) throw new InvalidDataException("The prebuilt assembly hash does not match its manifest.");
+            if (bundle.SdkFingerprint != toolchain.Manifest.SdkFingerprint && !MatchesLegacySdk(bundle.SdkFingerprint, assembly))
+                throw new InvalidDataException("The prebuilt bundle does not match the delivered or a supported legacy SDK fingerprint.");
             List<ResourceSnapshot> snapshots = await ReadResourcesAsync(bundle.Resources.Select(r => new PluginResourceInput(r.Name,
                 CompilerWire.ResolvePath(root, r.RelativePath), r.RelativePath, r.Rid)).ToArray(), cancellationToken).ConfigureAwait(false);
             foreach (ResourceSnapshot snapshot in snapshots)
@@ -200,8 +203,9 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || batch.Cancelled)
         { return Failure(PluginBuildStatus.Cancelled, "MCCANCEL", "Bundle import was cancelled.", manifestPath); }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException)
-        { return Failure(exception is InvalidDataException ? PluginBuildStatus.IntegrityError : PluginBuildStatus.IoError, "MCBUNDLE", exception.Message, manifestPath); }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or BadImageFormatException
+            or UnauthorizedAccessException or JsonException or ArgumentException)
+        { return Failure(exception is InvalidDataException or BadImageFormatException ? PluginBuildStatus.IntegrityError : PluginBuildStatus.IoError, "MCBUNDLE", exception.Message, manifestPath); }
         finally
         {
             if (stage is not null) TryDelete(stage);
@@ -209,18 +213,36 @@ public sealed partial class PluginCompilationService : IPluginBundleInstaller
         }
     }
 
-    // Exact SDK/compiler and binary SHA-256 values from the published Linux x64 bundles, also pinned by the
-    // LegacyCompatibility fixtures. The worker still checks SDK binding and the normal approval rules apply.
-    private static bool IsPublishedLegacyBundle(PluginBundleManifest bundle) => bundle.Resources.Count == 0 &&
-        (bundle.SdkFingerprint, bundle.CompilerFingerprint, bundle.AssemblySha256) is
-            // 1.0.0 FourChan
-            ("a9c0c53d53230927cb11402aa8f2d2920ee0af241b6ae3c9e80425ca4c1744da",
-             "9a9a57eb6a314c8a1cb56d471aff0872110ff5dbc172026fc75aab74072105ce",
-             "0d82eed20f4e8df26c6e448f7bdf0f00ddf58036679829888b10ee4d82ce7d74")
-            or
-            // 1.1.0 Danbooru and FourChan
-            ("8544a4b0925623ef49ecf1cb3421763f4e28c53921548641124ee7f975427f40",
-             "f55c7eedc48801b74cd3e9c91e77a44ea77fb8afdb99ddd8243dc8d98fece2c4",
-             "10eaae9cb54a21eee157887e09bce0fdd791a5ba739c980a8b301ee6e3420f27"
-                 or "9ccef2ecb13390bba25ed9fb060475a45331bbf0dc63c62cd206f72de00f3890");
+    // A legacy fingerprint identifies the SDK independently of the adapter, compiler and resources.
+    // Match it to the adapter's CLR reference before the worker performs its normal SDK member binding.
+    private static bool MatchesLegacySdk(string fingerprint, byte[] assembly)
+    {
+        Version? expected = fingerprint switch
+        {
+            // Shipped toolchain SDKs and published SDK packages for the SDK 1.0.0 / 1.1.0 contracts.
+            "a9c0c53d53230927cb11402aa8f2d2920ee0af241b6ae3c9e80425ca4c1744da" or
+            "2b5906fb1cba4cc56fe4c91a54d31811f9f5546473ca8c447052865165ff0c7e" => new(1, 0, 0, 0),
+            "e04cb7e3732c968e9b92b788ed04faee6cb15fbb4de7d56a5350aea1cee06344" or
+            "789f4f699fcb2993cd0f0e4135dc549a9511c6aeafe8af467d2e5f2ffe0ae293" => new(1, 0, 1, 0),
+            "382a578782effa5914e049379da68f2fa1ea539b191cd077d5b20cadd2d529d3" or
+            "38bc99634ef3798ce1c8edcb98f7540ff523e823670db82e910ada478c58ea4f" => new(1, 0, 2, 0),
+            "8544a4b0925623ef49ecf1cb3421763f4e28c53921548641124ee7f975427f40" => new(1, 1, 0, 0),
+            "783e858495866aebf3bd6d2297858a9973ff22a6155da66cd9cf4e9e2a3e9816" => new(1, 1, 1, 0),
+            "a52333c1e3a012837f53eca82fe4da8f2e02417034faf6fb16f29d62e3e1c909" => new(1, 1, 2, 0),
+            "76943dfea75ff8dfaf87aa8e9d371003d2e7e5bdccb050f462c892df1ec6a4ec" => new(1, 1, 3, 0),
+            // Pre-account SDK 1.1.0 deliveries on the 1.2 branch use product assembly version 1.2.0.
+            "ff39d4edc2de22c99dbd796481e1693acb16d55995350d9c21f45030a02af496" or
+            "dee9e32032cc668b11220b6836a7f78a5853d0a903ffa7929c9b210d4d91a695" or
+            "336f9db0bcea67029360412be1297f5710fd213b0bcabfa364f84a3201f384c2" => new(1, 2, 0, 0),
+            _ => null
+        };
+        if (expected is null) return false;
+        using MemoryStream image = new(assembly, writable: false);
+        using PEReader pe = new(image, PEStreamOptions.LeaveOpen);
+        if (!pe.HasMetadata) return false;
+        MetadataReader metadata = pe.GetMetadataReader();
+        var references = metadata.AssemblyReferences.Select(metadata.GetAssemblyReference)
+            .Where(reference => metadata.StringComparer.Equals(reference.Name, PluginSdkBinding.SdkAssemblyName));
+        return references.Select(reference => reference.Version).SequenceEqual([expected]);
+    }
 }

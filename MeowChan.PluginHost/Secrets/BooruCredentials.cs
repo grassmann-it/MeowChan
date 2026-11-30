@@ -1,7 +1,10 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 using MeowChan.PluginSdk;
 using MeowChan.Secrets;
 
@@ -12,7 +15,7 @@ internal sealed class BooruCredentials : IDisposable
 {
     private readonly BooruAccountDescriptor? _descriptor;
     private readonly IReadOnlyDictionary<string, string> _values;
-    private readonly List<(byte[] Bytes, bool MatchAnywhere)> _markers = [];
+    private readonly List<(byte[] Bytes, bool MatchAnywhere, bool Encoded)> _markers = [];
     private readonly string? _basic;
 
     private BooruCredentials(BooruAccountDescriptor? descriptor, IReadOnlyDictionary<string, string> values,
@@ -81,6 +84,16 @@ internal sealed class BooruCredentials : IDisposable
         finally { CryptographicOperations.ZeroMemory(pair); }
     }
 
+    internal string? Basic => _basic;
+
+    internal string AppendQuery(string target, bool hasQuery)
+    {
+        if (_basic is not null) return target;
+        var fields = _descriptor!.Fields.Where(field => _values.ContainsKey(field.Id))
+            .Select(field => field.QueryParameter + "=" + Uri.EscapeDataString(_values[field.Id]));
+        return target + (hasQuery ? "&" : "?") + string.Join("&", fields);
+    }
+
     internal void Apply(HttpRequestMessage message)
     {
         if (_basic is not null)
@@ -90,15 +103,67 @@ internal sealed class BooruCredentials : IDisposable
         }
 
         Uri uri = message.RequestUri!;
-        var fields = _descriptor!.Fields.Where(field => _values.ContainsKey(field.Id))
-            .Select(field => field.QueryParameter + "=" + Uri.EscapeDataString(_values[field.Id]));
-        message.RequestUri = new Uri(uri.AbsoluteUri + (uri.Query.Length == 0 ? "?" : "&") + string.Join("&", fields));
+        message.RequestUri = new Uri(AppendQuery(uri.AbsoluteUri, uri.Query.Length != 0));
     }
 
     internal bool Matches(ReadOnlySpan<byte> bytes)
     {
-        foreach (var (marker, matchAnywhere) in _markers)
+        if (MatchesMarkers(bytes, decoded: false)) return true;
+        while (!bytes.IsEmpty)
         {
+            int start = 0;
+            while (start < bytes.Length && !IsBase64Byte(bytes[start])) start++;
+            bytes = bytes[start..];
+            int end = 0;
+            while (end < bytes.Length && IsBase64Byte(bytes[end])) end++;
+            int padded = end;
+            while (padded < bytes.Length && padded - end < 2 && bytes[padded] == '=') padded++;
+            if (end >= 16 && MatchesEncodedText(bytes[..padded])) return true;
+            bytes = bytes[padded..];
+        }
+        return false;
+    }
+
+    private static bool IsBase64Byte(byte value) => char.IsAsciiLetterOrDigit((char)value)
+        || value is (byte)'+' or (byte)'/' or (byte)'-' or (byte)'_';
+
+    private bool MatchesEncodedText(ReadOnlySpan<byte> encoded)
+    {
+        // A complete diagnostic may put the key at any alignment within the encoded text.
+        // Convert the alphabet to Base64Url so padded and unpadded variants share a decoder.
+        encoded = encoded.TrimEnd((byte)'=');
+        int maximumDecoded = Base64Url.GetMaxDecodedLength(encoded.Length);
+        byte[] decoded = ArrayPool<byte>.Shared.Rent(maximumDecoded);
+        byte[]? normalized = null;
+        try
+        {
+            if (encoded.IndexOfAny((byte)'+', (byte)'/') >= 0)
+            {
+                normalized = ArrayPool<byte>.Shared.Rent(encoded.Length);
+                for (int index = 0; index < encoded.Length; index++)
+                    normalized[index] = encoded[index] switch { (byte)'+' => (byte)'-', (byte)'/' => (byte)'_', _ => encoded[index] };
+                encoded = normalized.AsSpan(0, encoded.Length);
+            }
+            return Base64Url.DecodeFromUtf8(encoded, decoded, out _, out int written) == OperationStatus.Done
+                && Utf8.IsValid(decoded.AsSpan(0, written)) && MatchesMarkers(decoded.AsSpan(0, written), decoded: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(decoded.AsSpan(0, maximumDecoded));
+            ArrayPool<byte>.Shared.Return(decoded);
+            if (normalized is not null)
+            {
+                CryptographicOperations.ZeroMemory(normalized.AsSpan(0, encoded.Length));
+                ArrayPool<byte>.Shared.Return(normalized);
+            }
+        }
+    }
+
+    private bool MatchesMarkers(ReadOnlySpan<byte> bytes, bool decoded)
+    {
+        foreach (var (marker, matchAnywhere, encoded) in _markers)
+        {
+            if (decoded && encoded) continue;
             if (matchAnywhere ? bytes.IndexOf(marker) >= 0 : ContainsToken(bytes, marker)) return true;
         }
         return false;
@@ -130,14 +195,14 @@ internal sealed class BooruCredentials : IDisposable
         try
         {
             string encoded = Convert.ToBase64String(raw).TrimEnd('=');
-            Add(encoded);
-            Add(encoded.Replace('+', '-').Replace('/', '_'));
+            Add(encoded, encoded: true);
+            Add(encoded.Replace('+', '-').Replace('/', '_'), encoded: true);
         }
         finally { CryptographicOperations.ZeroMemory(raw); }
 
-        void Add(string marker)
+        void Add(string marker, bool encoded = false)
         {
-            if (marker.Length != 0) _markers.Add((Encoding.UTF8.GetBytes(marker), matchAnywhere || marker.Length >= 8));
+            if (marker.Length != 0) _markers.Add((Encoding.UTF8.GetBytes(marker), matchAnywhere || marker.Length >= 8, encoded));
         }
     }
 
@@ -170,6 +235,6 @@ internal sealed class BooruCredentials : IDisposable
 
     public void Dispose()
     {
-        foreach (var (marker, _) in _markers) CryptographicOperations.ZeroMemory(marker);
+        foreach (var (marker, _, _) in _markers) CryptographicOperations.ZeroMemory(marker);
     }
 }

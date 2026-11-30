@@ -73,7 +73,11 @@ internal sealed record PreReplacementBasis(PluginReleaseSnapshot? Release, strin
 }
 // First SDK 1.1.0 executable ever activated for a delivered plugin. Active/LastGood lose it
 // after an activation failure, so this is the only proof the one-time SDK bridge was used.
-internal sealed record AcceptedSdkUpgrade(string PluginId, string ExecutionRevision);
+internal sealed record AcceptedSdkUpgrade(string PluginId, string ExecutionRevision)
+{
+    // Existing profile documents only recorded acceptance of SDK 1.1.0.
+    public string SdkVersion { get; init; } = "1.1.0";
+}
 internal sealed record BundledProfileDocument(PluginProfileSnapshot Profile,
     IReadOnlyList<DeliveredCandidateProvenance> Provenance, IReadOnlyList<BundledRepairBinding> Bindings,
     IReadOnlyList<string> RestrictedSourceIds)
@@ -543,17 +547,16 @@ internal static class BundledCandidateMigration
         return SameJson(projected, before);
     }
 
-    // This is not a general executable equivalence or permission reauthorization. The
-    // only supported declaration transition is the shipped SDK 1.0 -> 1.1 change.
+    // The bridge only carries existing authority across a supported SDK declaration change.
     internal static bool CanAutomaticallyUpgradeSdk(BundledProfileDocument document,
         PluginActivationSnapshot plugin, PluginCandidateSnapshot? candidate, PreReplacementBasis previous,
         IReadOnlyList<DeliveredCandidateProvenance>? currentDelivery, int presentCount)
     {
-        // One bridge per plugin: once any 1.1.0 build was activated, a failed one leaves LastGood
-        // 1.0.0 behind, which must not authorize a further rebuild to inherit rights.
+        // A failed activation can leave an older LastGood behind. Acceptance consumes the
+        // bridge to that SDK version even when that earlier revision becomes the basis again.
         if (currentDelivery is null || presentCount != 1 || plugin.Pinned is not null ||
-            document.AcceptedSdkUpgrades.Any(u => u.PluginId == plugin.PluginId) ||
             candidate is not { IsPresent: true, Problem: null, Artifact: not null, Description: not null } ||
+            HasAcceptedSdk(document, plugin.PluginId, candidate.Description.SdkVersion) ||
             previous.Missing || previous.Release is null || previous.Provenance is null ||
             previous.CandidateId != candidate.CandidateId ||
             previous.Provenance.CandidatePath != candidate.CandidatePath) return false;
@@ -561,8 +564,6 @@ internal static class BundledCandidateMigration
         PluginReleaseSnapshot? established = plugin.Active ?? plugin.LastGood;
         if (established is null || established.CandidateId != previous.CandidateId ||
             established.ExecutionRevision != previous.ExecutionRevision ||
-            established.Description.SdkVersion != "1.0.0" ||
-            previous.Release.Description.SdkVersion != "1.0.0" || candidate.Description.SdkVersion != "1.1.0" ||
             !SdkJson.Serialize(established.Description).AsSpan().SequenceEqual(SdkJson.Serialize(previous.Release.Description)) ||
             !IsSdkOnlyUpgrade(previous.Release.Description, candidate.Description)) return false;
 
@@ -587,11 +588,17 @@ internal static class BundledCandidateMigration
         return currentSlot.Length == 1 && Matches(currentSlot[0], candidate);
     }
 
-    // The only exempt declaration change: the shipped SDK 1.0.0 -> 1.1.0 field, every other
-    // byte equal. Reverse, unknown or combined changes remain a description change.
+    internal static bool IsSupportedSdkUpgrade(string previous, string candidate) =>
+        (previous, candidate) is ("1.0.0", "1.1.0" or "1.2.0") or ("1.1.0", "1.2.0");
+
+    internal static bool HasAcceptedSdk(BundledProfileDocument document, string pluginId, string sdkVersion) =>
+        document.AcceptedSdkUpgrades.Any(upgrade => upgrade.PluginId == pluginId &&
+            (upgrade.SdkVersion == sdkVersion || IsSupportedSdkUpgrade(sdkVersion, upgrade.SdkVersion)));
+
+    // Every other declaration byte, including any account descriptor, must match.
     internal static bool IsSdkOnlyUpgrade(PluginDescription previous, PluginDescription candidate) =>
-        previous.SdkVersion == "1.0.0" && candidate.SdkVersion == "1.1.0" &&
-        SdkJson.Serialize(previous with { SdkVersion = "1.1.0" }).AsSpan().SequenceEqual(SdkJson.Serialize(candidate));
+        IsSupportedSdkUpgrade(previous.SdkVersion, candidate.SdkVersion) &&
+        SdkJson.Serialize(previous with { SdkVersion = candidate.SdkVersion }).AsSpan().SequenceEqual(SdkJson.Serialize(candidate));
 
     // Shared by the repair preview and every confirmation that rederives it, so an SDK-only
     // build reaches the ordinary owner/configuration/grant review instead of a dead end.
@@ -630,7 +637,8 @@ internal static class BundledCandidateMigration
             throw new ArgumentException("Invalid bounded delivered provenance collections.");
         if (document.AcceptedSdkUpgrades.GroupBy(u => u?.PluginId).Any(g => g.Count() != 1) ||
             document.AcceptedSdkUpgrades.Any(u => u is null || string.IsNullOrWhiteSpace(u.PluginId) || u.PluginId.Length > 512 ||
-                string.IsNullOrWhiteSpace(u.ExecutionRevision) || u.ExecutionRevision.Length > 512))
+                string.IsNullOrWhiteSpace(u.ExecutionRevision) || u.ExecutionRevision.Length > 512 ||
+                u.SdkVersion is not ("1.1.0" or "1.2.0")))
             throw new ArgumentException("Invalid accepted SDK upgrade history.");
         if (document.Provenance.GroupBy(p => (p.CandidateId, p.ExecutionRevision)).Any(g => g.Count() != 1) ||
             document.Bindings.GroupBy(b => b.PluginId).Any(g => g.Count() != 1))

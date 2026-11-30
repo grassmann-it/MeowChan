@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "是否允许在搜索和读取单条帖子时向 {1} 发送这些信息（{0}）？",
     "booru.accounts.confirmWatcher": "是否允许监视此来源时向 {1} 发送这些信息（{0}）？",
     "booru.accounts.testing": "正在测试账号…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{0:g}：{1}",
     "booru.accounts.verified": "账号已验证",
     "booru.accounts.reachable": "来源可访问 · 账号未验证",
     "booru.accounts.rejected": "服务商拒绝了请求",

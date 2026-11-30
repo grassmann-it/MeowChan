@@ -157,6 +157,100 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
         Assert.Equal(historical.ExecutionRevision, result.Artifact.ExecutionRevision);
     }
 
+    [Theory]
+    [InlineData("1.1.0")]
+    [InlineData("pre-account")]
+    public async Task Sdk11BundleWithAResourcePassesNormalIntegrityAndWorkerChecks(string release)
+    {
+        await using PluginProbeEvidenceRoot workspace = PluginProbeEvidenceRoot.Create(null, Path.GetTempPath());
+        string slot = Path.Combine(workspace.RootPath, "plugins");
+        PluginArtifact historical = Stage(release, FourChan, slot, workspace.RootPath);
+        string manifestPath = Path.Combine(slot, FourChan + ".plugin.json");
+        PluginBundleManifest bundle = JsonSerializer.Deserialize<PluginBundleManifest>(await File.ReadAllBytesAsync(manifestPath))!;
+        const string resourceName = "fixture.txt";
+        string resourcePath = Path.Combine(slot, resourceName);
+        byte[] expected = "Legacy bundle resource"u8.ToArray();
+        await File.WriteAllBytesAsync(resourcePath, expected);
+        PluginArtifactResource resource = new("fixture", resourceName, CompilerWire.Hash(expected));
+        await File.WriteAllBytesAsync(manifestPath, JsonSerializer.SerializeToUtf8Bytes(bundle with { Resources = [resource] }));
+        string sdk = Path.Combine(Path.GetDirectoryName(BuiltTestBinaries.WorkerAssembly())!, "MeowChan.PluginSdk.dll");
+        await using PluginCompilationService installer = Installer(workspace.RootPath, sdk, out string currentFingerprint);
+
+        Assert.NotEqual(currentFingerprint, historical.SdkFingerprint);
+        PluginBuildResult imported = await installer.ImportBundleAsync(manifestPath);
+        Assert.True(imported.Succeeded, string.Join(Environment.NewLine, imported.Diagnostics.Select(d => d.Message)));
+        PluginArtifact verified = Assert.IsType<PluginArtifact>(imported.Artifact);
+        Assert.Equal(historical.AssemblySha256, verified.AssemblySha256);
+        Assert.Equal(resource, Assert.Single(verified.Resources));
+        Assert.Equal(expected, await File.ReadAllBytesAsync(Path.Combine(verified.ResourceRootPath!, resourceName)));
+        await using PluginWorkerManager manager = new();
+        PluginWorkerLaunch launch = CurrentWorker(workspace.RootPath);
+        PluginDescription description = await manager.DescribeAsync(launch, verified);
+        Assert.Equal("1.1.0", description.SdkVersion);
+        var delivery = await ObserveDeliveryAsync(slot, verified, description);
+        PluginProfileStore store = new(Path.Combine(workspace.RootPath, "profile"));
+        PluginProfileSnapshot state = await store.ApplyBundledStartupAsync([delivery.Candidate], [delivery.Provenance], [], 0);
+        await RunCurrentAsync(manager, launch, Assert.IsType<PluginReleaseSnapshot>(Assert.Single(state.Plugins).Active), FourChan);
+
+        await File.WriteAllTextAsync(resourcePath, "Tampered resource");
+        Assert.Contains("resource hash", Assert.Single((await installer.ImportBundleAsync(manifestPath)).Diagnostics).Message);
+        await File.WriteAllBytesAsync(resourcePath, expected);
+        await File.WriteAllTextAsync(Path.Combine(slot, bundle.AssemblyRelativePath), "Tampered assembly");
+        Assert.Contains("assembly hash", Assert.Single((await installer.ImportBundleAsync(manifestPath)).Diagnostics).Message);
+    }
+
+    [Fact]
+    public async Task DeliveredFourChanFromTheBaseAutomaticallyActivatesTheCurrentSdkAtTheSamePath()
+    {
+        await using PluginProbeEvidenceRoot workspace = PluginProbeEvidenceRoot.Create(null, Path.GetTempPath());
+        string slot = Path.Combine(workspace.RootPath, "plugins");
+        string manifestPath = Path.Combine(slot, FourChan + ".plugin.json");
+        PluginArtifact prior = Stage("pre-account", FourChan, slot, workspace.RootPath);
+        PluginBundleManifest priorBundle = JsonSerializer.Deserialize<PluginBundleManifest>(await File.ReadAllBytesAsync(manifestPath))!;
+        string currentSdk = Path.Combine(Path.GetDirectoryName(BuiltTestBinaries.WorkerAssembly())!, "MeowChan.PluginSdk.dll");
+        await using PluginCompilationService installer = Installer(workspace.RootPath, currentSdk, out string currentFingerprint);
+        await using PluginWorkerManager manager = new();
+        PluginWorkerLaunch launch = CurrentWorker(workspace.RootPath);
+        PluginDescription priorDescription = await manager.DescribeAsync(launch, prior);
+        Assert.Equal("1.1.0", priorDescription.SdkVersion);
+        Assert.Null(Assert.Single(priorDescription.Sources).Account);
+        var old = await ObserveDeliveryAsync(slot, prior, priorDescription);
+        string profile = Path.Combine(workspace.RootPath, "profile");
+        PluginProfileStore store = new(profile);
+        PluginProfileSnapshot state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Provenance], ["4chan"], 0);
+        Assert.Equal(prior.ExecutionRevision, Assert.Single(state.Plugins).Active?.ExecutionRevision);
+        state = await store.SelectCandidateAsync(priorDescription.PluginId, old.Candidate.CandidateId, state.Revision);
+        state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Provenance], ["4chan"], state.Revision);
+        Assert.Equal(prior.ExecutionRevision, Assert.Single(state.Plugins).Active?.ExecutionRevision);
+        byte[] rights = SdkJson.Serialize(state.SelectedSourceOwners);
+
+        byte[] assembly = await File.ReadAllBytesAsync(BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "FourChan"), FourChan));
+        await File.WriteAllBytesAsync(Path.Combine(slot, priorBundle.AssemblyRelativePath), assembly);
+        await File.WriteAllBytesAsync(manifestPath, JsonSerializer.SerializeToUtf8Bytes(priorBundle with
+        {
+            AssemblySha256 = CompilerWire.Hash(assembly),
+            SdkFingerprint = currentFingerprint
+        }));
+        PluginBuildResult imported = await installer.ImportBundleAsync(manifestPath);
+        Assert.True(imported.Succeeded, string.Join(Environment.NewLine, imported.Diagnostics.Select(d => d.Message)));
+        PluginArtifact next = Assert.IsType<PluginArtifact>(imported.Artifact);
+        PluginDescription nextDescription = await manager.DescribeAsync(launch, next);
+        Assert.Equal(SdkJson.Serialize(priorDescription with { SdkVersion = "1.2.0" }), SdkJson.Serialize(nextDescription));
+        var current = await ObserveDeliveryAsync(slot, next, nextDescription);
+        Assert.Equal(old.Candidate.CandidatePath, current.Candidate.CandidatePath);
+
+        PluginProfileStore reopened = new(profile);
+        state = await reopened.ApplyBundledStartupAsync([current.Candidate], [current.Provenance], ["4chan"], state.Revision);
+        PluginActivationSnapshot activation = Assert.Single(state.Plugins);
+        PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(activation.Active);
+        Assert.Equal(next.ExecutionRevision, active.ExecutionRevision);
+        Assert.Equal(old.Candidate.CandidateId, activation.SelectedCandidateId);
+        Assert.Null(activation.Problem);
+        Assert.Equal(new PluginSdkTransitionSnapshot("1.1.0", "1.2.0", next.ExecutionRevision), activation.AutomaticSdkTransition);
+        Assert.Equal(rights, SdkJson.Serialize(state.SelectedSourceOwners));
+        await RunCurrentAsync(manager, launch, active, FourChan);
+    }
+
     [Fact]
     public async Task AReleasedSdkFingerprintDoesNotAuthorizeADifferentBinary()
     {

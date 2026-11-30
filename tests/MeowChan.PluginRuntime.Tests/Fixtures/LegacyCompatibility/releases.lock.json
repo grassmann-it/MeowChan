@@ -22,5 +22,13 @@
       "plugins/MeowChan.Plugin.Danbooru.plugin.json": "8add07adeef6c6f039aec8c0488dd3869efd021fcdc94ef26f7cab389c0b8942",
       "plugins/assemblies/MeowChan.Plugin.Danbooru.dll": "10eaae9cb54a21eee157887e09bce0fdd791a5ba739c980a8b301ee6e3420f27"
     }
+  },
+  "pre-account": {
+    "sourceCommit": "9b8df15b73d9070d991a919b6bb459d11d6a2492",
+    "files": {
+      "plugin-worker/MeowChan.PluginSdk.dll": "336f9db0bcea67029360412be1297f5710fd213b0bcabfa364f84a3201f384c2",
+      "plugins/MeowChan.Plugin.FourChan.plugin.json": "686396fc8fd4da41ee4c55b173861be587c76e170f324f29df620c3eaa2853a9",
+      "plugins/assemblies/MeowChan.Plugin.FourChan.dll": "17b3bf1070cab0a043d0b93c7b1bb56893a70301b5cd1d257eb3ad88b371ea86"
+    }
   }
 }

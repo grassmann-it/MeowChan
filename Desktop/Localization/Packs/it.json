@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "Consentire l’invio di questi dati ({0}) a {1} per ricerche e singoli post?",
     "booru.accounts.confirmWatcher": "Consentire al monitoraggio di questa fonte di inviare questi dati ({0}) a {1}?",
     "booru.accounts.testing": "Prova dell’account in corso…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{1} ({0:g})",
     "booru.accounts.verified": "Account verificato",
     "booru.accounts.reachable": "Fonte raggiungibile · Account non verificato",
     "booru.accounts.rejected": "Il fornitore ha rifiutato la richiesta",

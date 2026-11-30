@@ -5,8 +5,10 @@ using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
+using MeowChan.PluginHost.Runtime;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginHost.Sources.Booru;
+using MeowChan.PluginProtocol;
 using MeowChan.PluginSdk;
 using MeowChan.Secrets;
 
@@ -135,6 +137,8 @@ public sealed class BooruCredentialApiTests
     [InlineData("plain")]
     [InlineData("base64")]
     [InlineData("base64url")]
+    [InlineData("base64-diagnostic")]
+    [InlineData("base64url-diagnostic")]
     [InlineData("json")]
     [InlineData("etag")]
     [InlineData("exception")]
@@ -145,12 +149,16 @@ public sealed class BooruCredentialApiTests
         await rig.GrantAsync(rig.Query, BooruAccountGrant.Foreground);
         string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(Canary));
         string escaped = Uri.EscapeDataString(Canary);
+        string diagnostic = Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            $"GET failed: https://primary.test/posts.json?tags=cat&api_key={escaped}&user_id={UserId}"));
         string wire = format switch
         {
             "url" => JsonSerializer.Serialize(escaped),
             "percent" => JsonSerializer.Serialize(string.Concat(Canary.Select(c => $"%{(int)c:x2}"))),
             "base64" => JsonSerializer.Serialize(base64),
             "base64url" => JsonSerializer.Serialize(base64.TrimEnd('=').Replace('/', '_').Replace('+', '-')),
+            "base64-diagnostic" => JsonSerializer.Serialize("upstream diagnostic: " + diagnostic),
+            "base64url-diagnostic" => JsonSerializer.Serialize(diagnostic.TrimEnd('=').Replace('/', '_').Replace('+', '-')),
             "json" => "\"\\u004d" + Canary[1..] + "\"",
             _ => JsonSerializer.Serialize(Canary)
         };
@@ -170,10 +178,21 @@ public sealed class BooruCredentialApiTests
         }
         HostHttpResult result = await pending.WaitAsync(Timeout);
         Assert.Equal("http-network", Failure(result));
-        string ipc = Encoding.UTF8.GetString(SdkJson.Serialize(result));
+        using MemoryStream pipe = new();
+        using FrameCodec codec = new(pipe, pipe, leaveOpen: true);
+        using CancellationTokenSource deadline = new(Timeout);
+        WireEnvelope request = new(ProtocolVersion.Major, "service", "http", "metadata", "worker", "revision",
+            "config", "test", 1, null, null, "parent", WireJson.Element("request"));
+        await WorkerConnection.WriteHttpServiceReplyAsync(codec, request, result, null, deadline.Token);
+        pipe.Position = 0;
+        WireEnvelope reply = Assert.IsType<WireEnvelope>(await codec.ReadAsync(deadline.Token));
+        Assert.Equal("serviceResult", reply.Direction);
+        Assert.Equal("http-network", Failure(WireJson.Read<HostHttpResult>(reply.Payload)));
+        string ipc = reply.Payload.GetRawText();
         Assert.DoesNotContain(Canary, ipc, StringComparison.Ordinal);
         Assert.DoesNotContain(escaped, ipc, StringComparison.Ordinal);
         Assert.DoesNotContain(base64, ipc, StringComparison.Ordinal);
+        Assert.DoesNotContain(diagnostic.TrimEnd('='), ipc, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -215,7 +234,7 @@ public sealed class BooruCredentialApiTests
         string copy = Path.Combine(rig.Root, "copy");
         Directory.CreateDirectory(copy);
         foreach (var file in Directory.GetFiles(rig.Lease.ProfileDirectory).Where(path =>
-            BooruSecretReference.IsLocalProfileEntry(Path.GetFileName(path)) || Path.GetFileName(path) == ProfileInstanceIdentity.FileName))
+            BooruSecretReference.IsLocalProfileFile(Path.GetFileName(path)) || Path.GetFileName(path) == ProfileInstanceIdentity.FileName))
             File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
         using ProfileLease copied = ProfileLease.Acquire(copy);
         BooruAccountBinding accounts = new(copied, rig.Store);

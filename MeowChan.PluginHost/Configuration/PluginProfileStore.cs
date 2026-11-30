@@ -408,7 +408,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         PluginReleaseSnapshot? lastGood = old.LastGood;
                         if (old.Active is not null && !SameBuild(old.Active, release)) lastGood = old.Active;
                         PluginSdkTransitionSnapshot? sdkTransition = sdkUpgrade
-                            ? new("1.0.0", "1.1.0", release.ExecutionRevision)
+                            ? new((old.Active ?? old.LastGood)!.Description.SdkVersion, release.Description.SdkVersion, release.ExecutionRevision)
                             : old.AutomaticSdkTransition is { } existingTransition &&
                                 old.Active?.ExecutionRevision == existingTransition.ExecutionRevision &&
                                 release.ExecutionRevision == existingTransition.ExecutionRevision &&
@@ -439,11 +439,13 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         if (carryOver is { } accepted && accepted.From != release.ExecutionRevision)
                             carryOvers.Add((pluginId, accepted.From, release.ExecutionRevision, accepted.Path, accepted.Carried,
                                 pinnedUpdate ? release.Description.PluginVersion : null));
-                        // Any accepted 1.1.0 build, automatic or explicitly reviewed, uses up the SDK bridge.
-                        if (release.Description.SdkVersion == "1.1.0" && document.Provenance.Any(p => p.PluginId == pluginId) &&
-                            !document.AcceptedSdkUpgrades.Any(u => u.PluginId == pluginId))
+                        // Any accepted delivered build consumes the bridge to its SDK version.
+                        if (release.Description.SdkVersion is "1.1.0" or "1.2.0" && document.Provenance.Any(p => p.PluginId == pluginId) &&
+                            !BundledCandidateMigration.HasAcceptedSdk(document, pluginId, release.Description.SdkVersion))
                             document = document with { AcceptedSdkUpgrades = document.AcceptedSdkUpgrades
-                                .Append(new AcceptedSdkUpgrade(pluginId, release.ExecutionRevision)).ToArray() };
+                                .Where(upgrade => upgrade.PluginId != pluginId)
+                                .Append(new AcceptedSdkUpgrade(pluginId, release.ExecutionRevision)
+                                { SdkVersion = release.Description.SdkVersion }).ToArray() };
                     }
                 }
                 // The activation attempt above clears Active and advances the lifecycle fence so that a
@@ -577,7 +579,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             PluginSdkTransitionSnapshot transition = plugin.AutomaticSdkTransition
                 ?? throw new InvalidOperationException("No automatic SDK transition is awaiting explicit review.");
             if (transition.ExplicitlyApproved || transition.ExecutionRevision != executionRevision ||
-                transition.FromSdkVersion != "1.0.0" || transition.ToSdkVersion != "1.1.0" ||
+                !BundledCandidateMigration.IsSupportedSdkUpgrade(transition.FromSdkVersion, transition.ToSdkVersion) ||
                 plugin.Active is not { } active || active.ExecutionRevision != executionRevision ||
                 active.Description.SdkVersion != transition.ToSdkVersion)
                 throw new InvalidOperationException("The automatic SDK transition changed or is no longer active. Review it again.");
@@ -1074,7 +1076,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 ThrowValidation(SdkValidation.ValidateConfiguration(release.Description, release.Configuration));
             }
             if (plugin.AutomaticSdkTransition is { } transition &&
-                (transition.FromSdkVersion != "1.0.0" || transition.ToSdkVersion != "1.1.0" ||
+                (!BundledCandidateMigration.IsSupportedSdkUpgrade(transition.FromSdkVersion, transition.ToSdkVersion) ||
                  string.IsNullOrWhiteSpace(transition.ExecutionRevision) || transition.ExecutionRevision.Length > 512 ||
                  plugin.Active is not { } active || active.ExecutionRevision != transition.ExecutionRevision ||
                  active.Description.SdkVersion != transition.ToSdkVersion))

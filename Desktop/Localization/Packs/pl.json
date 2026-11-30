@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "Zezwolić na wysyłanie danych ({0}) do {1} podczas wyszukiwania i pobierania pojedynczych postów?",
     "booru.accounts.confirmWatcher": "Zezwolić na wysyłanie danych ({0}) do {1} podczas monitorowania tego źródła?",
     "booru.accounts.testing": "Sprawdzanie konta…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{1} ({0:g})",
     "booru.accounts.verified": "Konto zweryfikowane",
     "booru.accounts.reachable": "Źródło osiągalne · Konto niezweryfikowane",
     "booru.accounts.rejected": "Dostawca odrzucił żądanie",

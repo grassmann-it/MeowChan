@@ -32,8 +32,7 @@ public sealed class DanbooruSourceTests
         Assert.Empty(description.Settings.Fields);
         InformationEntry information = Assert.Single(description.Information);
         Assert.Equal(InformationKind.Text, information.Kind);
-        Assert.Contains("read-only", information.Value);
-        Assert.Contains("API key", information.Value);
+        Assert.Contains("Read-only access with an optional account managed by MeowChan", information.Value);
         Assert.Contains("source tags", information.Value);
         Assert.Contains("media queue", information.Value);
 
@@ -47,6 +46,10 @@ public sealed class DanbooruSourceTests
         Assert.Empty(Source.Routes);
         Assert.Equal("1", Source.Settings.Version);
         Assert.Empty(Source.Settings.Fields);
+        BooruAccountDescriptor account = Assert.IsType<BooruAccountDescriptor>(Source.Account);
+        Assert.Equal(BooruAccountAccess.Optional, account.Access);
+        Assert.Equal(BooruAccountScheme.Basic, account.Scheme);
+        Assert.Contains(account.Fields, field => field is { Kind: BooruAccountFieldKind.ApiKey, Required: true });
         Assert.Equal(new[]
         {
             new HttpHostDeclaration("danbooru.donmai.us", HttpHostPurpose.Metadata),

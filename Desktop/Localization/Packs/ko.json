@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "검색 및 개별 게시물 조회에 {0} 정보를 {1}에 보내도록 허용할까요?",
     "booru.accounts.confirmWatcher": "이 소스의 감시 작업이 {0} 정보를 {1}에 보내도록 허용할까요?",
     "booru.accounts.testing": "계정 테스트 중…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{0:g} — {1}",
     "booru.accounts.verified": "계정 확인됨",
     "booru.accounts.reachable": "소스에 연결됨 · 계정 미확인",
     "booru.accounts.rejected": "제공업체가 요청을 거부했습니다",

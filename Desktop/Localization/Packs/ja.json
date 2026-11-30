@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "検索や個別の投稿の取得時に、{0} を {1} に送信してもよいですか？",
     "booru.accounts.confirmWatcher": "このソースのウォッチャーが {0} を {1} に送信してもよいですか？",
     "booru.accounts.testing": "アカウントをテストしています…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{0:g}：{1}",
     "booru.accounts.verified": "アカウントを確認しました",
     "booru.accounts.reachable": "ソースに接続できました · アカウントは未確認です",
     "booru.accounts.rejected": "提供元がリクエストを拒否しました",

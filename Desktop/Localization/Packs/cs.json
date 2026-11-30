@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "Povolit odesílání údajů ({0}) na {1} pro hledání a jednotlivé příspěvky?",
     "booru.accounts.confirmWatcher": "Povolit sledování tohoto zdroje s odesíláním údajů ({0}) na {1}?",
     "booru.accounts.testing": "Testuje se účet…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{0:g}: {1}",
     "booru.accounts.verified": "Účet ověřen",
     "booru.accounts.reachable": "Zdroj je dostupný · Účet neověřen",
     "booru.accounts.rejected": "Poskytovatel požadavek odmítl",

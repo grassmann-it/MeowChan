@@ -389,17 +389,22 @@ public sealed class BooruHostHttp : IDisposable
         Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, CancellationToken cancellationToken, CancellationToken abort)
     {
         BooruAccountProbe? probe = account?.Probe;
+        using HttpClient? probeTransport = probe is not null && _credentialTransport is not null
+            ? BooruCredentialTransport.Create(singleAttempt: true) : null;
         bool retried = false;
         while (true)
         {
             BooruAccountAttempt? attempt = null;
             HttpResponseMessage? response = null;
+#pragma warning disable CA2000 // The using declaration covers each attempt, including retry and exception paths.
             using AttemptWindow window = new(_clock, abort,
                 Min(AddSaturating(_clock.GetUtcNow(), ResponseTimeout), job.Deadline));
+#pragma warning restore CA2000
             try
             {
                 if (!isCurrent()) return StaleSource();
-                attempt = await SendAttemptAsync(request, userAgent, account, StartCurrent, window.Token).ConfigureAwait(false);
+                attempt = await SendAttemptAsync(request, userAgent, account, probeTransport ?? _credentialTransport,
+                    StartCurrent, window.Token).ConfigureAwait(false);
                 response = attempt.Response;
                 // A late transport completion must observe the response deadline as well as
                 // job/caller cancellation before any status handling, retry or body read.
@@ -613,7 +618,8 @@ public sealed class BooruHostHttp : IDisposable
     }
 
     private async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, string userAgent,
-        BooruAccountBinding.Operation? account, Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> startCurrent,
+        BooruAccountBinding.Operation? account, HttpClient? credentialTransport,
+        Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> startCurrent,
         CancellationToken token)
     {
         // The send was reserved under the job gate; a Close racing that reservation has
@@ -635,8 +641,8 @@ public sealed class BooruHostHttp : IDisposable
             _transport.SendAsync(outgoing, HttpCompletionOption.ResponseHeadersRead, cancellation);
 
         Task<HttpResponseMessage> SendAccount(HttpRequestMessage outgoing, BooruCredentials? credential, CancellationToken cancellation) =>
-            credential is not null && _credentialTransport is not null
-                ? BooruCredentialTransport.SendAsync(_credentialTransport, outgoing, credential, cancellation)
+            credential is not null && credentialTransport is not null
+                ? BooruCredentialTransport.SendAsync(credentialTransport, outgoing, credential, cancellation)
                 : BooruCredentialTransport.SendAsync(outgoing, credential, Send, cancellation);
     }
 

@@ -30,7 +30,7 @@
     "booru.accounts.confirmGrant": "Permitir o envio destes dados ({0}) para {1} em buscas e publicações individuais?",
     "booru.accounts.confirmWatcher": "Permitir que os monitoramentos desta fonte enviem estes dados ({0}) para {1}?",
     "booru.accounts.testing": "Testando a conta…",
-    "booru.accounts.testAt": "{0:g} · {1}",
+    "booru.accounts.testAt": "{1} ({0:g})",
     "booru.accounts.verified": "Conta verificada",
     "booru.accounts.reachable": "Fonte acessível · Conta não verificada",
     "booru.accounts.rejected": "O provedor rejeitou a solicitação",

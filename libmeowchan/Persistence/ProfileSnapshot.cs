@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Secrets;
 
 namespace MeowChan.Persistence;
 

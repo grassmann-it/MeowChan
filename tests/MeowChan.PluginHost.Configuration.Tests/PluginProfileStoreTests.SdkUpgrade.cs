@@ -74,17 +74,20 @@ public sealed partial class PluginProfileStoreTests
         }
     }
 
-    [Fact]
-    public async Task AutomaticSdkTransitionOffersDurableOptionalExplicitReviewForExactActiveBuild()
+    [Theory]
+    [InlineData("1.0.0", "1.1.0")]
+    [InlineData("1.0.0", "1.2.0")]
+    [InlineData("1.1.0", "1.2.0")]
+    public async Task AutomaticSdkTransitionOffersDurableOptionalExplicitReviewForExactActiveBuild(string from, string to)
     {
-        var old = await SdkDelivery("sdk-review", "old");
+        var old = await SdkDelivery("sdk-review", "old", from);
         var store = Store();
         var state = await store.ApplyBundledStartupAsync([old.Candidate], [old.Proof], [], 0);
-        var next = await SdkDelivery("sdk-review", "new", "1.1.0");
+        var next = await SdkDelivery("sdk-review", "new", to);
 
         state = await store.ApplyBundledStartupAsync([next.Candidate], [next.Proof], [], state.Revision);
         PluginActivationSnapshot automatic = Assert.Single(state.Plugins);
-        Assert.Equal(new PluginSdkTransitionSnapshot("1.0.0", "1.1.0", next.Proof.ExecutionRevision),
+        Assert.Equal(new PluginSdkTransitionSnapshot(from, to, next.Proof.ExecutionRevision),
             automatic.AutomaticSdkTransition);
         Assert.False(automatic.AutomaticSdkTransition!.ExplicitlyApproved);
 
@@ -117,7 +120,7 @@ public sealed partial class PluginProfileStoreTests
     public async Task SdkUpgradeRejectsAllOtherDescriptionChanges(string mutation)
     {
         string oldSdk = mutation == "reverse" ? "1.1.0" : "1.0.0";
-        string newSdk = mutation == "reverse" ? "1.0.0" : mutation == "unknown" ? "1.2.0" : "1.1.0";
+        string newSdk = mutation == "reverse" ? "1.0.0" : mutation == "unknown" ? "1.3.0" : "1.1.0";
         var old = await SdkDelivery("sdk-material", "old", oldSdk);
         var state = await Store().ApplyBundledStartupAsync([old.Candidate], [old.Proof], ["shared"], 0);
         state = await AddReviewedFilterGrantsAsync(Store(), state);
