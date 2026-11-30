@@ -84,7 +84,7 @@ public partial class PluginsPage
                 OnReviewBundledRepairsClick(C<Button>("PluginReviewRepair"), new RoutedEventArgs());
             }
         };
-        list.ToggleRequested += (row, origin) => OpenActions.Start(() => ToggleListRowAsync(list, row, origin), "plugins.list.toggle");
+        list.ToggleRequested += (row, _) => OpenActions.Start(() => ToggleListRowAsync(list, row), "plugins.list.toggle");
         list.MarkRequested += row =>
         {
             if (!_bulkMarks.Add(row.Id)) _bulkMarks.Remove(row.Id);

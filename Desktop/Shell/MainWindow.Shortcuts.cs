@@ -43,12 +43,14 @@ public partial class MainWindow
         }
         if (_pluginsPage != null)
         {
+            PluginsPage? VisiblePlugins() => (SourcesPageHost.Content as SourcesPage)?.PluginManagement is { IsEffectivelyVisible: true } page
+                ? page : null;
             foreach (string id in PluginsPage.PluginActionCommandIds)
-                _shortcutRouter.RegisterOwned(new CommandRegistration(id, _pluginsPage,
-                    () => _selectedPage == WorkspacePage.Sources && !_largeReaderOpen && _gallery == null,
-                    () => _pluginsPage.CanExecutePluginAction(id),
-                    () => _ = _pluginsPage.ExecuteSelectedPluginActionAsync(id),
-                    () => _pluginsPage.PluginActionDisabledReason(id), Priority: 100));
+                _shortcutRouter.RegisterOwned(new CommandRegistration(id, SourcesPageHost,
+                    () => _selectedPage == WorkspacePage.Sources && !_largeReaderOpen && _gallery == null && VisiblePlugins() != null,
+                    () => VisiblePlugins()?.CanExecutePluginAction(id) == true,
+                    () => _ = VisiblePlugins()?.ExecutePluginShortcutAsync(id),
+                    () => VisiblePlugins()?.PluginActionDisabledReason(id), Priority: 100));
         }
     }
 

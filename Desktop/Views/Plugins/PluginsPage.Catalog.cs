@@ -19,6 +19,7 @@ public partial class PluginsPage
     private readonly List<FileSystemWatcher> _catalogWatchers = new();
     private long _catalogInvalidation;
     private long _catalogReadAt;
+    private long? _catalogReadFailedAt;
     private Task? _catalogRead;
     private bool CatalogInvalidated => Volatile.Read(ref _catalogInvalidation) != _catalogReadAt;
     private ILookup<string, PluginProductionWorkerSnapshot> _workers = Array.Empty<PluginProductionWorkerSnapshot>().ToLookup(worker => worker.PluginId);
@@ -32,6 +33,7 @@ public partial class PluginsPage
         StopCatalogWatchers();
         _refreshGeneration++;
         _catalogRead = null;
+        _catalogReadFailedAt = null;
         CancelOperation();
         CloseBundledRepairPreview(); ClosePluginActionMenu(); CancelDiscardConfirmation();
         _catalog = null;
@@ -119,37 +121,50 @@ public partial class PluginsPage
         try
         {
             PluginCatalogSnapshot catalog = await services.ReadCatalogAsync(_lifetime.Token);
-            if (_ended || generation != _refreshGeneration) return;
-            _catalog = catalog;
-            _entries = catalog.Entries.ToDictionary(entry => entry.Key, StringComparer.Ordinal);
-            _groups = catalog.Entries.ToLookup(GroupId, StringComparer.Ordinal);
-            _catalogReadAt = invalidation;
-            _listPresentations.Clear();
-            _pluginRows = null;
-            UpdateLiveStatus(project: false);
-            if (_selectedKey != null && !_entries.ContainsKey(_selectedKey))
-            {
-                // Recover a replacement candidate under the same plugin when its previous file disappeared.
-                _selectedKey = _selectionGroup is { } group ? _groups[group].FirstOrDefault(Included)?.Key : null;
-                _renderedKey = null;
-            }
-            foreach (string key in _drafts.Where(pair => !pair.Value.HasDiscardableChanges && pair.Value.ExpectedRevision != catalog.Profile.Revision).Select(pair => pair.Key).ToArray())
-            {
-                _drafts.Remove(key);
-                if (key == _settingsEntryKey) _settingsEntryKey = null;
-            }
-            CatalogChanged?.Invoke(this, EventArgs.Empty);
-            RenderInventory(); RenderList(); RenderDetails();
+            if (CanApplyCatalogSnapshot(services, generation, catalog)) ApplyCatalogSnapshot(catalog, invalidation);
         }
         catch (OperationCanceledException) when (_ended) { }
         catch (Exception exception)
         {
-            if (!_ended && generation == _refreshGeneration)
+            if (!_ended && generation == _refreshGeneration && ReferenceEquals(services, _services))
             {
-                _catalogReadAt = invalidation;
+                _catalogReadFailedAt = invalidation;
                 ErrorFailure("plugins.error.refresh", exception);
             }
         }
+    }
+
+    private bool CanApplyCatalogSnapshot(PluginManagementServices services, long generation, PluginCatalogSnapshot catalog) =>
+        !_ended && generation == _refreshGeneration && ReferenceEquals(services, _services)
+        && (_catalog == null || catalog.Profile.Revision >= _catalog.Profile.Revision);
+
+    private void ApplyCatalogSnapshot(PluginCatalogSnapshot catalog, long invalidation, string? discardedDraftKey = null)
+    {
+        var entries = catalog.Entries.ToDictionary(entry => entry.Key, StringComparer.Ordinal);
+        var groups = catalog.Entries.ToLookup(GroupId, StringComparer.Ordinal);
+        _catalog = catalog;
+        _entries = entries;
+        _groups = groups;
+        _catalogReadAt = invalidation;
+        _catalogReadFailedAt = null;
+        _listPresentations.Clear();
+        _pluginRows = null;
+        if (discardedDraftKey != null && _renderedKey == discardedDraftKey) _renderedKey = null;
+        if (_selectedKey != null && !_entries.ContainsKey(_selectedKey))
+        {
+            // Recover a replacement candidate under the same plugin when its previous file disappeared.
+            _selectedKey = _selectionGroup is { } group ? _groups[group].FirstOrDefault(Included)?.Key : null;
+            _renderedKey = null;
+        }
+        foreach (string key in _drafts.Where(pair => pair.Key == discardedDraftKey
+            || !pair.Value.HasDiscardableChanges && pair.Value.ExpectedRevision != catalog.Profile.Revision).Select(pair => pair.Key).ToArray())
+        {
+            _drafts.Remove(key);
+            if (key == _settingsEntryKey) _settingsEntryKey = null;
+        }
+        UpdateLiveStatus(project: false);
+        CatalogChanged?.Invoke(this, EventArgs.Empty);
+        RenderInventory(); RenderList(); RenderDetails();
     }
 
     private void RenderInventory()
@@ -165,7 +180,9 @@ public partial class PluginsPage
     private void OnStatusTick(object? sender, EventArgs e)
     {
         if (_ended || _busy || _sourceOperationBusy || !IsEffectivelyVisible || IsDiscardConfirmationOpen || _catalogRead is { IsCompleted: false }) return;
-        if (CatalogInvalidated) MeowChan.Desktop.OpenActions.Start(EnsureCatalogAsync, "plugins.catalog.refresh");
+        long invalidation = Volatile.Read(ref _catalogInvalidation);
+        if (invalidation != _catalogReadAt && invalidation != _catalogReadFailedAt)
+            MeowChan.Desktop.OpenActions.Start(EnsureCatalogAsync, "plugins.catalog.refresh");
         else UpdateLiveStatus();
     }
 

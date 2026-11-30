@@ -20,10 +20,14 @@ python3 scripts/with-private-null-audio.py --report artifacts/plugin-page-integr
   --registry --require-passed \
   --only plugin-page-scale --only sources-page --only plugin-page-captures \
   --only plugin-draft-footer --only plugin-reselection \
-  --only source-integrity-gui --only startup-plugin-repair
+  --only source-integrity-gui --only startup-plugin-repair \
+  --only plugin-shortcut-target --only source-family-confirmation \
+  --only plugin-discard-snapshot
 ```
 
 `plugin-page-scale` prüft die realisierten Container beider Listen bei je 21 und 500 Einträgen, den sichtbaren Leerlauf, Suche, Rückkehr zur selben Zeile in der schmalen Ansicht, Sprachwechsel ohne Inventarscan, Profilwechsel, Invalidierung, Refresh und einen Revisionskonflikt nach dem ersten geschriebenen Sammelziel. `plugin-draft-footer` deckt die zwölf Sprachen, einen ungültigen Rohwert, Fehlerfokus, Speichern und Verwerfen ab. `plugin-reselection`, `startup-plugin-repair` und `source-integrity-gui` decken die bestehenden zustimmungsgebundenen Wege ab.
+
+`plugin-shortcut-target` prüft den Shell-Shortcut nach nativem Pfeiltastenwechsel, mit Detailfokus sowie auf Gruppenkopf und gefilterten Treffern. `source-family-confirmation` prüft Abbruch und beide bestätigten Schaltrichtungen für dieselbe Familie ohne eigene Site-Schalter. `plugin-discard-snapshot` prüft einen inzwischen gespeicherten Wert bei gleicher Kandidaten-ID, beide Listenprojektionen sowie den Erhalt des Drafts bei Abbruch, Auswahlwechsel und älterer Revision.
 
 ## Messung und Vergleich
 

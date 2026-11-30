@@ -347,6 +347,9 @@ internal static partial class SmokeScenarios
         ["normal-diagnostics"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DiagnosticsChecks.RunAsync(mainWindow)),
         ["sources-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SourcesChecks.RunAsync(mainWindow)),
         ["plugin-page-scale"] = new(SmokeStage.AfterCommandRefresh, PluginPageScaleChecks.RunAsync),
+        ["plugin-shortcut-target"] = new(SmokeStage.AfterCommandRefresh, PluginPageReviewChecks.CheckShortcutTargetAsync),
+        ["source-family-confirmation"] = new(SmokeStage.AfterCommandRefresh, PluginPageReviewChecks.CheckFamilyConfirmationAsync),
+        ["plugin-discard-snapshot"] = new(SmokeStage.AfterCommandRefresh, PluginManagementChecks.CheckDiscardSnapshotAsync),
         ["pause-controls"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PauseChecks.RunAsync(mainWindow)),
         ["rules-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => RulesPageChecks.RunAsync(mainWindow)),
         ["page-header-help"] = new(SmokeStage.AfterCommandRefresh, mainWindow => PageHeaderHelpChecks.RunAsync(mainWindow))

@@ -33,6 +33,7 @@ public partial class PluginsPage
     internal event EventHandler? SourceOverviewRequested;
     /// <summary>Set by the Sources page: focuses its selected source card (or the detail heading, narrow). False when it has none.</summary>
     internal Func<bool>? FocusSourceCard { get; set; }
+    internal Func<string?>? FocusedSourcePluginKey { get; set; }
     internal IReadOnlyList<PluginCatalogEntry> CatalogEntries => _catalog?.Entries ?? Array.Empty<PluginCatalogEntry>();
     internal SourcesPluginsFilter Filter => (SourcesPluginsFilter)Math.Max(0, C<ComboBox>("PluginCategory").SelectedIndex);
     internal bool ShowingSourcePluginDetails => SourceContent != null && Filter == SourcesPluginsFilter.Sources && _showDetails;
@@ -143,7 +144,7 @@ public partial class PluginsPage
 
     internal void AppendSourcePluginActions(ContextMenuBuilder menu, string key, Control origin)
     {
-        if (_catalog?.Entries.FirstOrDefault(entry => entry.Key == key) is not { } entry) return;
+        if (_catalog == null || _entries.GetValueOrDefault(key) is not { } entry) return;
         var target = PluginActionTarget.Capture(entry, _catalog.Profile.Revision);
         menu.Section();
         foreach (string id in new[] { "plugins.details", entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable",

@@ -259,7 +259,9 @@ public sealed class BuiltMenuIconAuditTests
             var candidate = new PluginCandidateSnapshot("fixture", "fixture", null, description, true, null);
             var entry = new PluginCatalogEntry("fixture", "fixture", candidate.CandidateId, null, description, null, candidate, []);
             Field(typeof(PluginsPage), "_catalog").SetValue(page, new PluginCatalogSnapshot(new(0, [], []), [entry], []));
-            Field(typeof(PluginsPage), "_selectedKey").SetValue(page, entry.Key);
+            Field(typeof(PluginsPage), "_entries").SetValue(page, new Dictionary<string, PluginCatalogEntry> { [entry.Key] = entry });
+            page.Select(entry.Key);
+            window.UpdateLayout();
             List<string> opened = [];
             page.OpenSourceWatches = opened.Add;
             Button origin = page.FindControl<Button>("PluginsAdd")!;
@@ -274,7 +276,10 @@ public sealed class BuiltMenuIconAuditTests
             sources[1].Command!.Execute(null);
             Assert.Equal(new[] { "beta" }, opened);
 
-            BooruComponentDispatcher.Wait(page.ExecuteSelectedPluginActionAsync("plugins.watches"));
+            TextBlock heading = page.FindControl<TextBlock>("PluginHeading")!;
+            heading.Focusable = true;
+            Assert.True(heading.Focus());
+            BooruComponentDispatcher.Wait(page.ExecutePluginShortcutAsync("plugins.watches"));
             ContextMenu sourcesMenu = Assert.IsType<ContextMenu>(page.PluginActionMenu);
             MenuIconAudit.Verify("plugin-sources", sourcesMenu.Items.OfType<Control>());
             MenuItem first = Assert.IsType<MenuItem>(sourcesMenu.Items[0]);

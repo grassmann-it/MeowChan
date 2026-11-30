@@ -198,18 +198,19 @@ internal static partial class PluginManagementChecks
                     && pluginsTitle.Bounds.Width >= pluginsTitle.DesiredSize.Width - 1
                     && pluginsSubtitle.Bounds.Width >= page.Bounds.Width * 0.6,
                     $"Plugins header is cramped at {matrixWidth} dip: title {pluginsTitle.Bounds.Width}/{pluginsTitle.DesiredSize.Width}, subtitle {pluginsSubtitle.Bounds.Width} of {page.Bounds.Width}.");
-                page.FindControl<Button>("PluginBack")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 PluginSelectionList list = page.FindControl<PluginSelectionList>("PluginCards")!;
-                ListBoxItem card = MergedSourcesSmoke.SelectedPluginRow(page);
-                Require(card.IsFocused && page.FindControl<Grid>("PluginListPane")!.IsVisible, "Back did not restore focus to the same selected plugin item.");
+                string cardId = "plugin:" + page.Selected!.PluginId;
+                page.FindControl<Button>("PluginBack")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Program.WaitUntilAsync(() => list.Realized(cardId) is { } row && ReferenceEquals(window.FocusManager?.GetFocusedElement(), row));
+                Require(page.FindControl<Grid>("PluginListPane")!.IsVisible, "Back did not restore the plugin list.");
                 await page.RefreshAsync(); await page.RefreshAsync();
-                Require(list.Current?.Id == (card.DataContext as PluginListRow)?.Id && list.Realized(list.Current?.Id)?.IsFocused == true, "Status refresh replaced the selection container or stole focus.");
+                Require(list.Current?.Id == cardId && list.Realized(cardId)?.IsFocused == true, "Status refresh replaced the selection container or stole focus.");
                 bool filtered = page.Selected?.IsFilter != true;
                 MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.ImageFilters);
                 Require((!filtered || list.SelectedItem == null) && !page.FindControl<ScrollViewer>("PluginDetailsPane")!.IsEffectivelyVisible,
                     "Filtering a source selected a replacement or kept stale details visible.");
                 MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.AllPlugins);
-                Require(list.Current?.Id == (card.DataContext as PluginListRow)?.Id && page.FindControl<Grid>("PluginListPane")!.IsVisible,
+                Require(list.Current?.Id == cardId && page.FindControl<Grid>("PluginListPane")!.IsVisible,
                     "Returning to the category did not restore the exact candidate or opened narrow details.");
                 Require(page.CurrentDraft!.Plugin.Text("label") == "retained draft", "Category navigation discarded the draft.");
                 list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });

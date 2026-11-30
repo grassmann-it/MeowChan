@@ -32,6 +32,7 @@ public partial class SourcesPage
             FocusSelectedSource();
         };
         SourcePluginManagement.FocusSourceCard = FocusSelectedSource;
+        SourcePluginManagement.FocusedSourcePluginKey = () => FocusInSourceDetails() ? Selected?.Plugin?.Key : null;
         SourcePluginManagement.OpenSourceWatches = SelectSource;
         SourcePluginManagement.RowStatusChanged += (_, _) => PresentSourceRows();
         SourcePluginManagement.ResolveSourcePlugin = id => _rows.FirstOrDefault(row => row.Id == id)?.Plugin;
@@ -85,9 +86,9 @@ public partial class SourcesPage
         this.FindControl<Border>("SourcePluginBlock")!.IsVisible = plugin != null;
         this.FindControl<Border>("SourcePluginBlock")!.IsEnabled = !IsBusy;
         if (plugin == null) return;
-        if (select && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources && SourcePluginManagement.Selected?.PluginId != plugin.PluginId)
+        if (select && SourcePluginManagement.Filter == SourcesPluginsFilter.Sources && SourcePluginManagement.Selected?.Key != plugin.Key)
             SourcePluginManagement.SelectSourcePlugin(plugin.Key);
-        if (SourcePluginManagement.Selected?.PluginId != plugin.PluginId) return;
+        if (SourcePluginManagement.Selected?.Key != plugin.Key) return;
         SourcePluginManagement.CopySourcePluginPresentation(
             this.FindControl<TextBlock>("SourcePluginSummary")!, this.FindControl<WrapPanel>("SourcePluginSteps")!,
             this.FindControl<TextBlock>("SourcePluginNext")!, this.FindControl<TextBlock>("SourcePluginShared")!,

@@ -16,8 +16,8 @@ namespace MeowChan;
 
 public partial class PluginsPage
 {
-    private sealed record ListChange(PluginListRow Row, string? PluginId, string? SourceId, string? Blocked,
-        IReadOnlyList<string> Sites, bool AlsoChangesPlugin);
+    private sealed record ListChange(PluginListRow Row, string? PluginId, string? PluginName, string? SourceId,
+        string? Blocked, IReadOnlyList<(string Id, string Name)> Sites, bool AlsoChangesPlugin);
 
     internal Func<string, PluginCatalogEntry?>? ResolveSourcePlugin { get; set; }
 
@@ -31,18 +31,19 @@ public partial class PluginsPage
         string? sourceId = sourceList ? row.Id : null;
         bool? siteSwitch = sourceId != null && entry?.PluginId is { } owner ? _services?.GetSourceSiteEnabled?.Invoke(owner, sourceId) : null;
         bool changesPlugin = entry?.Activation is { } activation && activation.Enabled != enabled && (enabled || siteSwitch == null);
-        string[] sites = changesPlugin && entry?.Description is { } description
-            ? description.Sources.Where(site => site.SourceId == sourceId || !enabled || entry.PluginId == null
-                || _services?.GetSourceSiteEnabled?.Invoke(entry.PluginId, site.SourceId) != false).Select(site => site.SourceId).ToArray()
-            : sourceId != null ? [sourceId] : [];
-        return new(row, entry?.PluginId, sourceId, blocked, sites, changesPlugin);
+        (string Id, string Name)[] sites = changesPlugin && entry?.Description is { } description
+            ? description.Sources.Where(site => site.SourceId == sourceId || sourceId == null && !enabled || entry.PluginId == null
+                || _services?.GetSourceSiteEnabled?.Invoke(entry.PluginId, site.SourceId) != false)
+                .Select(site => (site.SourceId, site.Name)).ToArray()
+            : sourceId != null ? [(sourceId, row.Name)] : [];
+        return new(row, entry?.PluginId, entry?.Name, sourceId, blocked, sites, changesPlugin);
     }
 
-    private Task ToggleListRowAsync(PluginSelectionList list, PluginListRow row, Control origin)
+    private Task ToggleListRowAsync(PluginSelectionList list, PluginListRow row)
     {
         if (row.Enabled is not bool enabled) return Task.CompletedTask;
         var change = PlanListChange(list, row, !enabled);
-        bool family = change.SourceId != null && change.AlsoChangesPlugin && row.ToggleHelp != null;
+        bool family = change.SourceId != null && change.AlsoChangesPlugin && change.Sites.Any(site => site.Id != change.SourceId);
         return ExecuteListChangesAsync(list, [change], !enabled, confirm: family, originId: row.Id);
     }
 
@@ -64,7 +65,13 @@ public partial class PluginsPage
         var blocked = changes.Where(change => change.Blocked != null).Select(change => change.Row.Name + " · " + Texts.T(change.Blocked!)).ToArray();
         string action = Texts.T(enabled ? "plugins.list.enable" : "plugins.list.disable", runnable.Length);
         string message = Texts.T("plugins.list.scope", runnable.Where(change => change.AlsoChangesPlugin).Select(change => change.PluginId).Distinct().Count(),
-            runnable.SelectMany(change => change.Sites).Distinct(StringComparer.Ordinal).Count());
+            runnable.SelectMany(change => change.Sites).Select(site => site.Id).Distinct(StringComparer.Ordinal).Count());
+        if (confirm && originId != null && runnable.Length == 1)
+        {
+            var change = runnable[0];
+            message += "\n\n" + change.PluginName + " · " + change.PluginId + "\n"
+                + string.Join("\n", change.Sites.Select(site => site.Name + " · " + site.Id));
+        }
         if (blocked.Length > 0) message += "\n\n" + Texts.T("plugins.list.blocked", blocked.Length) + "\n" + string.Join("\n", blocked);
         if (runnable.Length == 0)
         {
