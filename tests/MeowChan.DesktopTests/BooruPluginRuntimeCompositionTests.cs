@@ -1,3 +1,10 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Localization;
+using MeowChan.Http;
+using MeowChan.PluginHost.Http;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -93,9 +100,8 @@ public sealed class BooruPluginRuntimeCompositionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task AConfirmedDanbooruAccountIsSentOnlyWithTheDesktopOptIn(bool enabled)
+    public async Task AConfirmedDanbooruAccountIsSentOnlyWithAnExplicitGrant(bool approved)
     {
-        const string accountSwitch = "MeowChan.EnableBooruAccountSending";
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         using AccountTransport network = new();
@@ -108,22 +114,17 @@ public sealed class BooruPluginRuntimeCompositionTests
             await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
                 transportFactory: network.Client, httpClock: clock);
             AccountStore store = new();
-            AppContext.TryGetSwitch(accountSwitch, out bool previous);
-            try
-            {
-                AppContext.SetSwitch(accountSwitch, enabled);
-                session.ConfigureBooruAccounts(lease, () => store);
-            }
-            finally { AppContext.SetSwitch(accountSwitch, previous); }
+            session.ConfigureBooruAccounts(lease, () => store);
             await session.StartAsync(CancellationToken.None).WaitAsync(Deadline);
 
             BooruProviderBinding binding = Assert.IsType<BooruProviderBinding>(session.Booru);
-            string revision = Assert.IsType<string>(session.RunningExecutionRevision(PluginId));
-            BooruAccountScope scope = BooruAccountScope.Create(PluginId, revision, binding.Source.SourceId,
-                BooruPostKey.DefaultInstance, binding.Source.BaseUri);
-            BooruAccountBinding selection = new(lease, store);
-            Assert.Equal(BooruAccountState.Ready,
-                (await selection.ConfirmAsync(scope, "fixture-user", "fixture-key"u8.ToArray())).State);
+            BooruAccountManagement account = Assert.Single(session.GetBooruAccounts(), value => value.Source.SourceId == binding.Source.SourceId);
+            Assert.Equal(BooruAccountState.Saved, (await account.SaveAsync(
+                new Dictionary<string, string> { ["login"] = "fixture-user", ["api-key"] = "fixture-key" }, default)).State);
+            if (approved)
+                Assert.Equal(BooruAccountState.Ready, (await account.GrantAsync(BooruAccountGrant.Foreground, default)).State);
+            Assert.Empty(network.Requests);
+            int readsBeforeSearch = store.Reads;
 
             var worker = await binding.GetWorkerAsync(CancellationToken.None).WaitAsync(Deadline);
             Assert.NotNull(worker);
@@ -131,9 +132,9 @@ public sealed class BooruPluginRuntimeCompositionTests
             Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, binding.Source.SourceId, "cat", 1).WaitAsync(Deadline));
             var request = Assert.Single(network.Requests);
             Assert.Equal("danbooru.donmai.us", request.Url.Host);
-            Assert.Equal(enabled ? new AuthenticationHeaderValue("Basic", Convert.ToBase64String("fixture-user:fixture-key"u8)) : null,
+            Assert.Equal(approved ? new AuthenticationHeaderValue("Basic", Convert.ToBase64String("fixture-user:fixture-key"u8)) : null,
                 request.Authorization);
-            Assert.Equal(enabled ? 1 : 0, store.Reads);
+            Assert.Equal(approved ? 1 : 0, store.Reads - readsBeforeSearch);
 
             BooruJob job = binding.Services.OpenJob();
             try
@@ -141,14 +142,10 @@ public sealed class BooruPluginRuntimeCompositionTests
                 BooruSearchRequest searchRequest = new(binding.Source.SourceId, "cat", 1, 10);
                 PluginOperationContext context = binding.Services.BindOperation(job.Operation, searchRequest,
                     binding.Source, CancellationToken.None);
-                if (!enabled)
-                {
-                    Assert.Null(context.BooruCall!.Account);
-                    return;
-                }
-
                 BooruAccountBinding.Operation operation = Assert.IsType<BooruAccountBinding.Operation>(context.BooruCall!.Account);
                 Assert.True(operation.IsCurrent());
+                Assert.Equal(approved, operation.CanAttempt);
+                if (!approved) return;
                 Assert.False(operation.GenerationEnded.IsCompleted);
                 clock.Advance(TimeSpan.FromSeconds(1));
                 Task arrived = network.HoldNextResponse();
@@ -182,12 +179,150 @@ public sealed class BooruPluginRuntimeCompositionTests
     public void DanbooruAccountScopeRequiresTheOfficialPluginAndCanonicalMetadataOrigin(string pluginId, string host, bool admitted)
     {
         SourceDescription source = new("danbooru", "Danbooru", new($"https://{host}/"), SourceCapabilities.PostSearch,
-            [], [new(host, HttpHostPurpose.Metadata)], new("1", []), PostOrderKind.DecimalPostId);
+            [], [new(host, HttpHostPurpose.Metadata)], new("1", []), PostOrderKind.DecimalPostId)
+        {
+            Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+                [new("login", BooruAccountFieldKind.LoginName, "Username", true), new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+                BooruAccountOperations.Search, new Uri($"https://{host}/account"))
+        };
 
         BooruAccountScope? scope = PluginSession.CreateBooruAccountScope(pluginId, "revision", source);
 
         if (admitted) Assert.Equal("https://danbooru.donmai.us", Assert.IsType<BooruAccountScope>(scope).Origin);
         else Assert.Null(scope);
+    }
+
+    [Fact]
+    public void BooruAccountConsentShowsTheDestinationBeforeTheOneTimeSend() => BooruComponentDispatcher.Run(async () =>
+    {
+        const string canary = "MC-ui-credential+/%";
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        using AccountTransport network = new();
+        using HttpClient transport = network.Client();
+        var descriptor = new BooruAccountDescriptor(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+            [new("login", BooruAccountFieldKind.LoginName, "Username", true), new("key", BooruAccountFieldKind.ApiKey, "API key", true)],
+            BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+            new Uri("https://danbooru.donmai.us/profile"));
+        var source = new SourceDescription("danbooru", "Danbooru", new Uri("https://danbooru.donmai.us/"),
+            SourceCapabilities.PostSearch, [], [new("danbooru.donmai.us", HttpHostPurpose.Metadata)], new("1", []))
+            { Account = descriptor };
+        BooruAccountScope scope = BooruAccountScope.Create(PluginId, "revision", source.SourceId, "default", source.BaseUri);
+        BooruAccountBinding accounts = new(lease, new AccountStore());
+        using BooruHostHttp http = new(transport, new RequestPolicyState(), [source]);
+        var services = new BooruHostServices(new UnusedServices(), http, accounts, _ => scope);
+        using var panel = new BooruAccountsPanel();
+        Window window = new() { Content = panel, Width = 760, Height = 520 };
+        window.Show();
+        try
+        {
+            panel.ShowSources([new(source, descriptor, scope, accounts, services)]);
+            window.UpdateLayout();
+            TextBox login = ById<TextBox>(panel, "BooruAccountField-login");
+            TextBox key = ById<TextBox>(panel, "BooruAccountField-key");
+            Assert.NotEqual(default, key.PasswordChar);
+            Assert.False(key.IsUndoEnabled);
+            login.Text = "test-user";
+            key.Text = canary;
+            Click(ById<Button>(panel, "BooruAccountSave"));
+            Button test = ById<Button>(panel, "BooruAccountTest");
+            await BooruTestSupport.WaitAsync(() => test.IsEnabled, "the saved local account");
+            Assert.Empty(network.Requests);
+            Assert.True(string.IsNullOrEmpty(key.Text));
+
+            Click(test);
+            Window consent = Consent();
+            string prompt = ById<TextBlock>(consent, "BooruAccountConsent.message").Text!;
+            Assert.Contains("danbooru.donmai.us", prompt, StringComparison.Ordinal);
+            Assert.Contains(Texts.T("booru.accounts.apiKey"), prompt, StringComparison.Ordinal);
+            Assert.DoesNotContain(canary, prompt, StringComparison.Ordinal);
+            Assert.Empty(network.Requests);
+            consent.Close(false);
+            await BooruTestSupport.WaitAsync(() => test.IsEnabled, "the denied test to close");
+            Assert.Empty(network.Requests);
+
+            Click(test);
+            Click(ById<Button>(Consent(), "BooruAccountConsent.accept"));
+            TextBlock result = ById<TextBlock>(panel, "BooruAccountTestResult");
+            await BooruTestSupport.WaitAsync(() => result.Text?.Contains(Texts.T("booru.accounts.reachable"), StringComparison.Ordinal) == true,
+                "the visible test result");
+            Assert.NotNull(Assert.Single(network.Requests).Authorization);
+            Assert.Equal(BooruAccountGrant.None, (await accounts.GetStatusAsync(scope, descriptor)).Grants);
+        }
+        finally { window.Close(); }
+
+        Window Consent() => Assert.Single(window.OwnedWindows, child => AutomationProperties.GetAutomationId(child) == "BooruAccountConsent");
+
+        static T ById<T>(Control root, string id) where T : Control =>
+            Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
+
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    });
+
+    private sealed class UnusedServices : IPluginHostServices
+    {
+        public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count, PluginOperationContext operation,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<HostHttpResult> SendHttpAsync(HostHttpRequest request, PluginOperationContext operation,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task SettingsExportAndProfileSnapshotsExcludeAccountsAndTheirReferences()
+    {
+        const string canary = "MC-backup-credential+/%";
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        AccountStore keyring = new();
+        BooruAccountBinding accounts = new(lease, keyring);
+        BooruAccountScope scope = BooruAccountScope.Create(PluginId, "revision", "danbooru", "default",
+            new Uri("https://danbooru.donmai.us/"));
+        BooruAccountDescriptor descriptor = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+            [new("login", BooruAccountFieldKind.LoginName, "Username", true), new("key", BooruAccountFieldKind.ApiKey, "API key", true)],
+            BooruAccountOperations.Search, new Uri("https://danbooru.donmai.us/profile"));
+        Assert.Equal(BooruAccountState.Ready, (await accounts.ConfirmAsync(scope, "test-user",
+            System.Text.Encoding.UTF8.GetBytes(canary))).State);
+        Assert.Equal(BooruAccountState.Saved, (await accounts.SaveAsync(scope, descriptor,
+            new Dictionary<string, string> { ["login"] = "test-user", ["key"] = canary })).State);
+        Assert.Equal(BooruAccountState.Ready, (await accounts.GrantAsync(scope, descriptor, BooruAccountGrant.Foreground)).State);
+        Assert.Equal(2, Directory.GetFiles(profile).Count(file => BooruSecretReference.IsLocalProfileEntry(Path.GetFileName(file))));
+
+        Config config = new() { DownloadPath = profile, AutomaticUpdateChecks = false };
+        config.SaveConfig(profile);
+        string export = SettingsTransfer.Export(config).ToJsonString();
+        AssertClean(export);
+
+        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready,
+            new Dictionary<string, ProfilePartFormat>(), []);
+        foreach (bool upgrade in new[] { false, true })
+        {
+            string backup = Directory.CreateDirectory(Path.Combine(root.Path, upgrade ? "upgrade" : "manual")).FullName;
+            ProfileSnapshot snapshot = upgrade ? ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, profile,
+                _ => long.MaxValue, default) : ProfileSnapshot.CaptureManual(lease, backup, manifest, _ => long.MaxValue, default);
+            snapshot.Write(backup);
+            Assert.DoesNotContain(snapshot.Files, file => BooruSecretReference.IsLocalProfileEntry(file.Name));
+            AssertClean(File.ReadAllText(Path.Combine(backup, ProfileSnapshot.FileName)));
+            foreach (string file in Directory.EnumerateFiles(Path.Combine(backup, ProfileSnapshot.DataName), "*", SearchOption.AllDirectories))
+                AssertClean(File.ReadAllText(file));
+            string restored = Path.Combine(root.Path, upgrade ? "working-copy" : "restored-profile");
+            snapshot.RestoreData(backup, restored, default);
+            using ProfileLease reopened = ProfileLease.Acquire(restored);
+            Assert.Null(BooruSecretReference.Read(reopened));
+            Assert.Equal(BooruAccountState.Anonymous, (await new BooruAccountBinding(reopened, keyring)
+                .GetStatusAsync(scope, descriptor)).State);
+        }
+
+        static void AssertClean(string text)
+        {
+            Assert.DoesNotContain(BooruSecretReference.FileName, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(canary, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Uri.EscapeDataString(canary), text, StringComparison.Ordinal);
+            Assert.DoesNotContain(JsonSerializer.Serialize(canary), text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(canary)), text, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

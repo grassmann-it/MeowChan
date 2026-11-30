@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using MeowChan.Persistence;
@@ -14,6 +13,7 @@ internal enum BooruAccountState
 {
     Anonymous,
     Ready,
+    Saved,
     ConfirmationRequired,
     StoreLocked,
     StoreUnavailable,
@@ -21,24 +21,43 @@ internal enum BooruAccountState
     ProfileUnavailable
 }
 
-internal readonly record struct BooruAccountChange(BooruAccountState State, SecretStoreStatus? Cleanup = null);
+[Flags]
+internal enum BooruAccountGrant { None = 0, Foreground = 1, Watcher = 2 }
+
+internal readonly record struct BooruAccountChange(BooruAccountState State, SecretStoreStatus? Cleanup = null,
+    BooruAccountGrant Grants = BooruAccountGrant.None);
+internal readonly record struct BooruAccountStatus(BooruAccountState State, BooruAccountGrant Grants, bool DeletionPending);
+
+internal sealed class BooruAccountRequiredException() : InvalidOperationException("The source requires account approval.");
 
 internal sealed class BooruAccountChangedException() : InvalidOperationException("The Booru account operation is no longer current.");
 
 /// <summary>One host-owned account selection for a leased profile. Instantiate once per profile session.</summary>
-internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore store, bool enabled = true)
+internal sealed partial class BooruAccountBinding
 {
     internal const int ScopeFingerprintBytes = 32;
+    private readonly ProfileLease _lease;
+    private readonly IBooruSecretStore _store;
+
+    internal BooruAccountBinding(ProfileLease lease, IBooruSecretStore store, bool enabled = true)
+    {
+        _lease = lease;
+        _store = store;
+        _enabled = enabled;
+    }
     private static readonly Encoding StrictUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     private readonly object _gate = new();
     private readonly object _mutations = new();
     private long _generation;
     private TaskCompletionSource? _generationEnded;
-    private bool _enabled = enabled;
+    private bool _enabled;
     private bool _active = true;
     private bool _changing;
     private bool _revocationPending;
-    private bool IsLeaseHeld => lease.IsHeld;
+    private bool IsLeaseHeld => _lease.IsHeld;
+    private readonly Dictionary<string, BooruAccountBinding> _scoped = new(StringComparer.Ordinal);
+    private string? _slot;
+    private int _revocations;
 
     internal void SetEnabled(bool value)
     {
@@ -47,13 +66,18 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
             if (_enabled == value) return;
             _enabled = value;
             AdvanceGenerationUnderLock();
+            foreach (BooruAccountBinding binding in _scoped.Values) binding.SetEnabled(value);
         }
     }
 
     /// <summary>Fences pending operations after an owner or source lifecycle change.</summary>
     internal void InvalidateOperations()
     {
-        lock (_gate) AdvanceGenerationUnderLock();
+        lock (_gate)
+        {
+            AdvanceGenerationUnderLock();
+            foreach (BooruAccountBinding binding in _scoped.Values) binding.InvalidateOperations();
+        }
     }
 
     internal void Retire()
@@ -62,6 +86,7 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
         {
             _active = false;
             AdvanceGenerationUnderLock();
+            foreach (BooruAccountBinding binding in _scoped.Values) binding.Retire();
         }
     }
 
@@ -79,17 +104,17 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
             Guid? reference;
             lock (_gate)
             {
-                if (!_active || !lease.IsHeld) return BooruAccountState.ProfileUnavailable;
+                if (!_active || !_lease.IsHeld) return BooruAccountState.ProfileUnavailable;
                 if (!_enabled) return BooruAccountState.StoreDisabled;
                 if (_revocationPending) return BooruAccountState.ProfileUnavailable;
-                if (!TryReadReference(out reference)) return BooruAccountState.ProfileUnavailable;
+                if (!TryReadLegacyReference(out reference)) return BooruAccountState.ProfileUnavailable;
                 generation = _generation;
             }
 
             using SecretStoreRead read = Read(scope, reference, token, out BooruAccountState state);
             lock (_gate)
             {
-                if (generation != _generation || !lease.IsHeld) return BooruAccountState.ProfileUnavailable;
+                if (generation != _generation || !_lease.IsHeld) return BooruAccountState.ProfileUnavailable;
                 return state;
             }
         }, token);
@@ -117,7 +142,7 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
             Guid? previous;
             lock (_gate)
             {
-                if (!_active || !lease.IsHeld || !TryReadReference(out previous))
+                if (!_active || !_lease.IsHeld || !TryReadLegacyReference(out previous))
                     return new(BooruAccountState.ProfileUnavailable);
                 if (!revoke && !_enabled) return new(BooruAccountState.StoreDisabled);
                 _changing = true;
@@ -150,19 +175,19 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
         string? oldAddress = null;
         if (previous is Guid id)
         {
-            try { oldAddress = BooruSecretReference.Address(lease, id); }
+            try { oldAddress = BooruSecretReference.Address(_lease, id); }
             catch (Exception error) when (IsProfileFailure(error)) { }
         }
 
         bool detached = false;
         try
         {
-            BooruSecretReference.Change(lease, previous, null);
+            BooruSecretReference.Change(_lease, previous, null);
             detached = true;
         }
         catch (Exception error) when (IsProfileFailure(error)) { }
 
-        SecretStoreStatus? cleanup = oldAddress is null ? null : store.Delete(oldAddress, CancellationToken.None);
+        SecretStoreStatus? cleanup = oldAddress is null ? null : _store.Delete(oldAddress, CancellationToken.None);
         bool revoked = detached || cleanup is SecretStoreStatus.Available or SecretStoreStatus.Missing;
         lock (_gate) _revocationPending = !revoked;
         return new(revoked ? BooruAccountState.Anonymous : BooruAccountState.ProfileUnavailable, cleanup);
@@ -170,14 +195,14 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
 
     private BooruAccountChange Confirm(Guid? previous, byte[] secret, long generation, CancellationToken token)
     {
-        ProfileInstanceIdentity.ReadOrCreate(lease);
-        string? oldAddress = previous is Guid id ? BooruSecretReference.Address(lease, id) : null;
+        ProfileInstanceIdentity.ReadOrCreate(_lease);
+        string? oldAddress = previous is Guid id ? BooruSecretReference.Address(_lease, id) : null;
         Guid next = Guid.NewGuid();
-        string target = BooruSecretReference.Address(lease, next);
+        string target = BooruSecretReference.Address(_lease, next);
         bool committed = false;
         try
         {
-            SecretStoreStatus written = store.Write(target, secret, token);
+            SecretStoreStatus written = _store.Write(target, secret, token);
             token.ThrowIfCancellationRequested();
             if (written != SecretStoreStatus.Available) return new(StateOf(written));
 
@@ -185,42 +210,47 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
             {
                 if (!_active || !_enabled || generation != _generation)
                     return new(BooruAccountState.ProfileUnavailable);
-                BooruSecretReference.Change(lease, previous, next);
+                BooruSecretReference.Change(_lease, previous, next);
                 _revocationPending = false;
                 committed = true;
             }
         }
         finally
         {
-            if (!committed) store.Delete(target, CancellationToken.None);
+            if (!committed) _store.Delete(target, CancellationToken.None);
         }
 
-        SecretStoreStatus? cleanup = oldAddress is null ? null : store.Delete(oldAddress, CancellationToken.None);
+        SecretStoreStatus? cleanup = oldAddress is null ? null : _store.Delete(oldAddress, CancellationToken.None);
         return new(BooruAccountState.Ready, cleanup);
     }
 
     /// <summary>Captures the account generation before dispatching the host's typed operation to a worker.</summary>
     internal Operation? CaptureOperation(BooruAccountScope scope, SourceDescription source, PluginOperationContext context)
     {
+        if (source.Account is { Access: not BooruAccountAccess.None } && _slot is null)
+            return ForScope(scope).CaptureOperation(scope, source, context);
         if (context.BooruCall is not BooruCallBinding call || scope.SourceId != source.SourceId
             || BooruEndpointPolicy.SourceOf(call.Request) != scope.SourceId)
             return null;
 
         lock (_gate)
         {
-            if (!_active || !lease.IsHeld || _changing || call.Lifetime.IsCancellationRequested) return null;
-            bool referenceReadable = TryReadReference(out Guid? reference);
+            if (!_active || !_lease.IsHeld || _changing || _revocations != 0 || call.Lifetime.IsCancellationRequested) return null;
+            bool referenceReadable = TryReadReference(out BooruAccountSelection selection);
             Task generationEnded = (_generationEnded ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
-            return new Operation(this, scope, source, call, _generation, generationEnded, reference,
-                referenceReadable && _enabled && !_revocationPending);
+            bool probe = call.Request is BooruAccountProbe;
+            bool approved = _slot is null ? !call.IsWatcher
+                : probe || CanUse(source.Account!, call, (BooruAccountGrant)selection.Grants);
+            return new Operation(this, scope, source, call, _generation, generationEnded, selection.Reference,
+                approved && referenceReadable && _enabled && !_revocationPending);
         }
     }
 
-    private bool TryReadReference(out Guid? reference)
+    private bool TryReadLegacyReference(out Guid? reference)
     {
         try
         {
-            reference = BooruSecretReference.Read(lease);
+            reference = BooruSecretReference.Read(_lease);
             return true;
         }
         catch (Exception error) when (IsProfileFailure(error))
@@ -231,7 +261,7 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
     }
 
     private SecretStoreRead Read(BooruAccountScope scope, Guid? reference, CancellationToken token,
-        out BooruAccountState state)
+        out BooruAccountState state, BooruAccountDescriptor? descriptor = null)
     {
         if (reference is not Guid id)
         {
@@ -240,14 +270,14 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
         }
 
         string target;
-        try { target = BooruSecretReference.Address(lease, id); }
+        try { target = BooruSecretReference.Address(_lease, id); }
         catch (Exception error) when (IsProfileFailure(error))
         {
             state = BooruAccountState.ProfileUnavailable;
             return new(SecretStoreStatus.Unavailable);
         }
 
-        SecretStoreRead read = store.Read(target, token);
+        SecretStoreRead read = _store.Read(target, token);
         if (read.Status != SecretStoreStatus.Available)
         {
             state = StateOf(read.Status);
@@ -256,8 +286,14 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
 
         ReadOnlySpan<byte> bytes = read.Bytes;
         if (bytes.Length is <= ScopeFingerprintBytes or > SecretStoreRead.MaximumBytes
-            || !bytes[..ScopeFingerprintBytes].SequenceEqual(scope.Fingerprint())
-            || !ValidBasic(bytes[ScopeFingerprintBytes..]))
+            || !bytes[..ScopeFingerprintBytes].SequenceEqual(scope.Fingerprint(descriptor)))
+        {
+            read.Dispose();
+            state = BooruAccountState.ConfirmationRequired;
+            return new(SecretStoreStatus.Missing);
+        }
+        using BooruCredentials? fields = BooruCredentials.Open(descriptor, bytes[ScopeFingerprintBytes..]);
+        if (fields is null)
         {
             read.Dispose();
             state = BooruAccountState.ConfirmationRequired;
@@ -297,12 +333,6 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
         output[ScopeFingerprintBytes + accountBytes] = (byte)':';
         key.CopyTo(output, ScopeFingerprintBytes + accountBytes + 1);
         return output;
-    }
-
-    private static bool ValidBasic(ReadOnlySpan<byte> value)
-    {
-        int separator = value.IndexOf((byte)':');
-        return separator > 0 && ValidKey(value[(separator + 1)..]);
     }
 
     private static bool ValidKey(ReadOnlySpan<byte> key) =>
@@ -352,7 +382,8 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
         {
             if (!_owner._active || !_owner.IsLeaseHeld || _owner._changing || _owner._generation != _generation
                 || _call.Lifetime.IsCancellationRequested) return false;
-            return !_owner.TryReadReference(out Guid? current) ? _reference is null : current == _reference;
+            return !_owner.TryReadReference(out BooruAccountSelection current)
+                ? _reference is null : current.Reference == _reference;
         }
 
         private void EnsureCurrent()
@@ -360,10 +391,21 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
             if (!IsCurrentUnderLock()) throw new BooruAccountChangedException();
         }
 
-        /// <summary>The delegate starts a single host-owned HTTPS request with redirects, cookies and header logging disabled.</summary>
-        internal async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, HttpHostPurpose purpose,
+        internal BooruAccountProbe? Probe => _call.Request as BooruAccountProbe;
+        internal bool CanAttempt => _mayReadStore && _reference is not null;
+
+        internal Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, HttpHostPurpose purpose,
             HttpRequestMessage message, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send,
-            CancellationToken token)
+            CancellationToken token) => SendAttemptAsync(request, purpose, message,
+                (outgoing, credential, cancellation) => BooruCredentialTransport.SendAsync(outgoing, credential, send, cancellation),
+                static start => start(), token);
+
+        /// <summary>The delegate starts a single host-owned HTTPS request.</summary>
+        [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000",
+            Justification = "The finally block disposes credentials unless ownership passed to the response attempt.")]
+        internal async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, HttpHostPurpose purpose,
+            HttpRequestMessage message, Func<HttpRequestMessage, BooruCredentials?, CancellationToken, Task<HttpResponseMessage>> send,
+            Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> startCurrent, CancellationToken token)
         {
             if (purpose != HttpHostPurpose.Metadata
                 || BooruEndpointPolicy.Bind(request, _source, _call.Request) is not HostHttpRequest canonical
@@ -381,47 +423,52 @@ internal sealed class BooruAccountBinding(ProfileLease lease, IBooruSecretStore 
             lock (_owner._gate) EnsureCurrent();
             SecretStoreRead? read = null;
             HttpResponseMessage? response = null;
-            string? basic = null;
+            BooruCredentials? credentials = null;
             try
             {
                 if (_mayReadStore && _reference is not null)
-                    read = await Task.Run(() => _owner.Read(_scope, _reference, linked.Token, out _), linked.Token).ConfigureAwait(false);
+                    read = await Task.Run(() => _owner.Read(_scope, _reference, linked.Token, out _, _source.Account), linked.Token)
+                        .ConfigureAwait(false);
 
-                Task<HttpResponseMessage> pending;
-                lock (_owner._gate)
+                if (read is { Status: SecretStoreStatus.Available, Bytes: { } bytes })
+                    credentials = BooruCredentials.Open(_source.Account, bytes.AsSpan(ScopeFingerprintBytes));
+
+                if (credentials is null && (Probe is not null || _source.Account?.Access == BooruAccountAccess.Required))
+                    throw new BooruAccountRequiredException();
+
+                response = await startCurrent(() =>
                 {
-                    EnsureCurrent();
-                    linked.Token.ThrowIfCancellationRequested();
-                    if (read is { Status: SecretStoreStatus.Available, Bytes: { } bytes })
+                    lock (_owner._gate)
                     {
-                        basic = Convert.ToBase64String(bytes.AsSpan(ScopeFingerprintBytes));
-                        message.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+                        EnsureCurrent();
+                        linked.Token.ThrowIfCancellationRequested();
+                        return send(message, credentials, linked.Token);
                     }
-                    pending = send(message, linked.Token);
-                }
-
-                response = await pending.ConfigureAwait(false);
+                }).ConfigureAwait(false);
                 lock (_owner._gate) EnsureCurrent();
                 linked.Token.ThrowIfCancellationRequested();
-                BooruAccountAttempt attempt = new(response, read, basic);
+                BooruAccountAttempt attempt = new(response, credentials);
                 response = null;
-                read = null;
+                credentials = null;
                 return attempt;
             }
-            catch (OperationCanceledException) when (basic is not null)
+            catch (OperationCanceledException) when (credentials is not null)
             {
                 token.ThrowIfCancellationRequested();
                 throw new OperationCanceledException(linked.Token);
             }
-            catch (Exception error) when (basic is not null && error is not BooruAccountChangedException)
+            catch (Exception error) when (credentials is not null && error is not (BooruAccountChangedException or BooruCredentialRedirectException))
             {
                 throw new HttpRequestException("Authenticated Booru metadata transport failed.");
             }
             finally
             {
-                if (basic is not null) message.Headers.Authorization = null;
                 try { response?.Dispose(); }
-                finally { read?.Dispose(); }
+                finally
+                {
+                    credentials?.Dispose();
+                    read?.Dispose();
+                }
             }
         }
     }

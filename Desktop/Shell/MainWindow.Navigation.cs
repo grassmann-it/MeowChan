@@ -257,6 +257,7 @@ public partial class MainWindow
                 _settingsEditor.GetMarketplace = () => _session.Plugins?.Marketplace;
                 _settingsEditor.Updates = _session.Updates;
                 _settingsEditor.FolderSources = CreateFolderSourceServices();
+                if (_session.Plugins is { } plugins) _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts);
                 _settingsEditor.BusyChanged += OnSettingsBusyChanged;
                 // The page is built after the first frame: it starts in the window's view and follows every later change (WV8).
                 _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
@@ -442,6 +443,7 @@ public partial class MainWindow
             // The gallery may have changed its live View layout before the deferred Settings page was built.
             // Read the live layout wish here instead of the config snapshot used to construct the editor.
             _settingsEditor?.RefreshConfirmedGalleryFilmstrip(GalleryLayoutNow().View.Filmstrip != false);
+            _settingsEditor?.RefreshVisibleBooruAccounts();
             _settingsEditor?.RevealCurrentError();
             _settingsEditor?.FindControl<ComboBox>("WorkspaceModeInput")?.Focus();
         }

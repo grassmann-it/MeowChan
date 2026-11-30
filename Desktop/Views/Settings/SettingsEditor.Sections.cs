@@ -28,6 +28,7 @@ public partial class SettingsEditor
         yield return ("settings.reading-media", SettingsReadingMediaPage);
         yield return ("settings.downloads", SettingsDownloadsPage);
         yield return ("settings.worker-budgets", SettingsWorkerBudgetsPage);
+        if (_booruAccountSource != null) yield return ("settings.booru-accounts", SettingsBooruAccountsPage);
         yield return ("settings.updates", SettingsUpdatesPage);
         yield return ("settings.notifications", SettingsNotificationsSection);
         yield return ("settings.behavior", SettingsBehaviorPage);
@@ -48,6 +49,7 @@ public partial class SettingsEditor
         }
         if (id == "settings.workviews") EnsureWorkViewOverview();
         if (id == "settings.worker-budgets") EnsureMediaFolders();
+        if (id == "settings.booru-accounts") RefreshBooruAccounts();
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);
         if (changed) SettingsScrollViewer.Offset = default;
@@ -245,6 +247,9 @@ public partial class SettingsEditor
                 () => { SelectCategory("settings.worker-budgets"); SettingsLimitsGroup.IsExpanded = true; SettingsWorkerBudgetsHeading.IsExpanded = true; }, () => SettingsWorkerBudgetsPageTitle),
             new("settings.updates", UpdatesTitle, () => SectionHeaderTarget(SettingsUpdatesHeading), () => SelectCategory("settings.updates"), () => SettingsUpdatesHeading)
         };
+        if (_booruAccountSource != null)
+            sections.Insert(4, new("settings.booru-accounts", BooruAccountsLabel, () => SettingsBooruAccountsHeading,
+                () => SelectCategory("settings.booru-accounts"), () => SettingsBooruAccountsHeading));
         AddOptional("settings.notifications", "SettingsNotificationsHeading");
         sections.Add(new("settings.behavior", BehaviorTitle, () => SectionHeaderTarget(SettingsBehaviorHeading), () => SelectCategory("settings.behavior"), () => SettingsBehaviorHeading));
         sections.Add(new("settings.workviews", WorkViewsTitle, () => SectionHeaderTarget(SettingsWorkViewsHeading), () => SelectCategory("settings.workviews"), () => SettingsWorkViewsHeading));

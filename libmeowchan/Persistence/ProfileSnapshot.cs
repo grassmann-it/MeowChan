@@ -125,7 +125,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
-            var tree = Inventory(root, operation, excludeRequestMetadata: true, excludedDirectories: excluded);
+            var tree = Inventory(root, operation, excludeRequestMetadata: true, excludedDirectories: excluded, excludeAccounts: true);
             if ((availableBytes ?? FreeSpace)(destination) / 2 < tree.Files.Sum(file => file.Length))
                 throw new IOException("There is insufficient space for the profile snapshot and its trial restore.");
 
@@ -146,7 +146,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // Keep legacy profile payload even when it shares a name with a current backup request.
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
-            var tree = Inventory(root, operation, excludedDirectories: excluded);
+            var tree = Inventory(root, operation, excludedDirectories: excluded, excludeAccounts: true);
             long bytes = tree.Files.Sum(file => file.Length);
             long free = (availableBytes ?? FreeSpace)(destination);
             if (free / 2 < bytes)
@@ -183,7 +183,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         VerifyDownloadPathUnchanged(settingsValues, ProfileMediaRelocation.ReadDownloadValues(destination));
         VerifyFiles(root, copied, operation);
         VerifyExclusions();
-        VerifyInventory(root, tree.Directories, copied, operation, excludeRequestMetadata, excludedDirectories);
+        VerifyInventory(root, tree.Directories, copied, operation, excludeRequestMetadata, excludedDirectories, excludeAccounts: true);
         return copied;
 
         void VerifyExclusions()
@@ -333,7 +333,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         var excluded = ProfileMediaRelocation.ProfileMediaDirectories(directory, LegacyDownloads, token: operation.Token);
         var inventory = Inventory(directory, operation,
             excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)),
-            excludedDirectories: excluded);
+            excludedDirectories: excluded,
+            excludeAccounts: !Files.Any(file => BooruSecretReference.IsLocalProfileFile(file.Name)));
         // Earlier snapshots could include media directories in the profile payload itself.
         var captureEntry = operation.CaptureEntryIdentity ?? ProfileDirectoryIdentity.TryCaptureEntry;
         var identities = CaptureMediaDirectoryIdentities(excluded, captureEntry);
@@ -366,9 +367,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     private static void VerifyInventory(string directory, string[] directories, ProfileSnapshotFile[] files,
-        ProfileCopyOperation operation, bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null)
+        ProfileCopyOperation operation, bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null,
+        bool excludeAccounts = false)
     {
-        var inventory = Inventory(directory, operation, excludeRequestMetadata, excludedDirectories);
+        var inventory = Inventory(directory, operation, excludeRequestMetadata, excludedDirectories, excludeAccounts);
         if (!directories.SequenceEqual(inventory.Directories)
             || !files.Select(file => (file.Name, file.Length)).SequenceEqual(inventory.Files.Select(file => (file.Name, file.Length))))
             throw new InvalidDataException("The profile snapshot inventory changed during verification.");
@@ -411,7 +413,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
-        bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null)
+        bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false)
     {
         List<string> directories = new();
         List<InventoryFile> files = new();
@@ -423,6 +425,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             else if (!(excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)))
             {
                 using FileStream stream = RegularProfileFile.OpenRead(entry);
+                if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
                 files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
             }
         }

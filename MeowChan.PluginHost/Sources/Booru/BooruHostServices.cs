@@ -38,15 +38,43 @@ public sealed class BooruHostServices : IPluginHostServices
     internal IReadOnlyDictionary<string, SourceDescription> Sources => _sources;
 
     internal PluginOperationContext BindOperation(PluginOperationContext operation, object request,
-        SourceDescription source, CancellationToken lifetime)
+        SourceDescription source, CancellationToken lifetime, bool isWatcher = false)
     {
-        PluginOperationContext context = operation.BindBooruCall(request, lifetime, _booruHttp.CaptureSourceGeneration(source.SourceId));
+        PluginOperationContext context = operation.BindBooruCall(request, lifetime, _booruHttp.CaptureSourceGeneration(source.SourceId), isWatcher);
         if (_accounts is not null && _accountScope?.Invoke(source) is { } scope)
         {
             context.BooruCall!.Account = _accounts.CaptureOperation(scope, source, context)
                 ?? throw new BooruAccountChangedException();
         }
+        if (source.Account?.Access == BooruAccountAccess.Required && context.BooruCall!.Account?.CanAttempt != true)
+            throw new BooruAccountRequiredException();
         return context;
+    }
+
+    internal async Task<BooruAccountTestResult> TestAccountAsync(SourceDescription source, CancellationToken token)
+    {
+        if (_accounts is null || _accountScope?.Invoke(source) is not { } scope
+            || BooruAccountProbe.Create(source, scope) is not { } probe)
+            return new(BooruAccountTestState.Unavailable);
+
+        BooruJob job = OpenJob();
+        try
+        {
+            var context = job.Operation.BindBooruCall(probe, token, _booruHttp.CaptureSourceGeneration(source.SourceId));
+            BooruCallBinding call = context.BooruCall!;
+            call.Account = _accounts.CaptureOperation(scope, source, context);
+            if (call.Account?.CanAttempt != true) return new(BooruAccountTestState.Unavailable);
+            HostHttpResult result = await _booruHttp.SendAsync(probe.Request, source, job, token, call).ConfigureAwait(false);
+            return result switch
+            {
+                HostHttpResponse => new(probe.State),
+                HostHttpDeferred deferred => new(BooruAccountTestState.Throttled, deferred.RetryAt),
+                HostHttpFailure { Failure.Code: "account_required" or "source_unavailable" } =>
+                    new(BooruAccountTestState.Unavailable),
+                _ => new(BooruAccountTestState.Failed)
+            };
+        }
+        finally { CloseJob(job); }
     }
 
     public Task<ImageAssetChunk> ReadImageAsync(string assetToken, long offset, int count,

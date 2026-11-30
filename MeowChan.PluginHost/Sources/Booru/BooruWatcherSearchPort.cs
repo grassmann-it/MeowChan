@@ -71,7 +71,7 @@ public sealed class BooruWatcherSearchPort : IDanbooruWatcherSearchPort
 
     TimeSpan IDanbooruWatcherSearchPort.GetProviderCooldownMaximum() => _services.GetMaximumCooldown();
 
-    IDanbooruWatcherSearchSession IDanbooruWatcherSearchPort.OpenCheck() => new CheckSession(this, _search.OpenScope());
+    IDanbooruWatcherSearchSession IDanbooruWatcherSearchPort.OpenCheck() => new CheckSession(this, _search.OpenWatcherScope());
 
     /// <summary>Waits for worker calls that escaped the host result wait before a watcher generation is reopened.</summary>
     internal Task DrainWorkerCallsAsync() => _search.DrainWorkerCallsAsync();

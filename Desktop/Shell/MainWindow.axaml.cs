@@ -524,6 +524,7 @@ public partial class MainWindow : Window
             EnsureDeferredWorkspacePages();
             RefreshSession();
             _restoreCompleted = _session.Projection.View.State == DesktopSessionState.Ready;
+            if (_selectedPage == WorkspacePage.Settings) _settingsEditor?.RefreshVisibleBooruAccounts();
             if (!_restoreCompleted)
             {
                 ShowNotification(Texts.T("restore.title"),

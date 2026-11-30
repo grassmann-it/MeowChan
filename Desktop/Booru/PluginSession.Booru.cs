@@ -30,12 +30,11 @@ internal sealed partial class PluginSession
     private readonly Dictionary<string, (long Revision, TaskCompletionSource Ended)> _booruSiteGenerations = new(StringComparer.Ordinal);
     private BooruProviderBinding? _booru;
     private BooruAccountBinding? _booruAccounts;
+    private readonly Dictionary<string, BooruAccountManagement> _booruAccountEntries = new(StringComparer.Ordinal);
 
     internal void ConfigureBooruAccounts(ProfileLease lease, Func<IBooruSecretStore>? secretStoreFactory = null)
     {
-        // Account selection and native-store verification are not part of the default desktop path.
-        if (AppContext.TryGetSwitch("MeowChan.EnableBooruAccountSending", out bool enabled) && enabled)
-            _booruAccounts = new BooruAccountBinding(lease, secretStoreFactory?.Invoke() ?? NativeBooruSecretStore.Create());
+        _booruAccounts = new BooruAccountBinding(lease, secretStoreFactory?.Invoke() ?? NativeBooruSecretStore.Create());
     }
 
     /// <summary>The Danbooru binding, when an active plugin declares the Danbooru post-search source; otherwise null.</summary>
@@ -72,7 +71,8 @@ internal sealed partial class PluginSession
             // One transport per plugin. The e621 family budget follows the session policy, including separate builds.
             BooruHostHttp? booruHttp = new(_transport, _httpPolicy, description.Sources,
                 maximumCooldownProvider: () => TimeSpan.FromHours(_config.BooruRetryAfterCooldownHours),
-                sourceAdmission: new(_state, sourceId => EnabledBooruSourceGeneration(pluginId, sourceId), _lifetime.Token));
+                sourceAdmission: new(_state, sourceId => EnabledBooruSourceGeneration(pluginId, sourceId), _lifetime.Token),
+                protectCredentialTransport: !_usesTestTransport);
             try
             {
                 string? executionRevision = activation.Active?.ExecutionRevision;
@@ -98,6 +98,9 @@ internal sealed partial class PluginSession
         lock (_state)
         {
             _booruSources[source.SourceId] = binding;
+            if (_booruAccounts is { } accounts && source.Account is { } descriptor
+                && CreateBooruAccountScope(pluginId, activation.Active?.ExecutionRevision, source) is { } scope)
+                _booruAccountEntries[source.SourceId] = new(source, descriptor, scope, accounts, services);
             if (ChanSiteSwitches.HasBooruSwitch(source.SourceId))
                 _booruSiteGenerations.Add(source.SourceId, (0, new(TaskCreationOptions.RunContinuationsAsynchronously)));
             if (danbooru) _booru = binding;
@@ -105,10 +108,20 @@ internal sealed partial class PluginSession
     }
 
     internal static BooruAccountScope? CreateBooruAccountScope(string pluginId, string? executionRevision, SourceDescription source) =>
-        pluginId == DanbooruPluginId && executionRevision is not null && BooruEndpointPolicy.IsDanbooru(source.SourceId)
-        && BooruEndpointPolicy.MetadataOrigin(source) is { AbsoluteUri: "https://danbooru.donmai.us/" } origin
-            ? BooruAccountScope.Create(pluginId, executionRevision, source.SourceId, BooruPostKey.DefaultInstance, origin)
+        executionRevision is not null && BooruPostKey.IsToken(pluginId) && BooruPostKey.IsToken(executionRevision)
+        && BooruPostKey.IsValidScope(source.SourceId, BooruPostKey.DefaultInstance)
+        && source.Account is { Access: BooruAccountAccess.Optional or BooruAccountAccess.Required }
+        && BooruEndpointPolicy.Resolve(source) is { } policy && BooruEndpointPolicy.MetadataOrigin(source) is { } origin
+        && (!BooruEndpointPolicy.IsDanbooru(source.SourceId)
+            || pluginId == DanbooruPluginId && origin.AbsoluteUri == "https://danbooru.donmai.us/")
+            ? BooruAccountScope.Create(pluginId, executionRevision, source.SourceId, BooruPostKey.DefaultInstance, origin, policy)
             : null;
+
+    internal IReadOnlyList<BooruAccountManagement> GetBooruAccounts()
+    {
+        lock (_state)
+            return _booruAccountEntries.Values.OrderBy(entry => entry.Source.Name, StringComparer.CurrentCulture).ToArray();
+    }
 
     // Read under the same lock that persists site switches and admits a transport start.
     private BooruHostHttp.SourceGeneration? EnabledBooruSourceGeneration(string pluginId, string sourceId)
@@ -196,8 +209,9 @@ internal sealed partial class PluginSession
     {
         BooruProviderBinding[] bindings;
         lock (_state) bindings = _booruSources.Values.Where(binding => binding.PluginId == pluginId).ToArray();
-        if (bindings.Any(binding => BooruEndpointPolicy.IsDanbooru(binding.Source.SourceId)))
-            _booruAccounts?.InvalidateOperations();
+        foreach (BooruProviderBinding binding in bindings)
+            if (CreateBooruAccountScope(pluginId, RunningExecutionRevision(pluginId), binding.Source) is { } scope)
+                _booruAccounts?.InvalidateOperations(scope);
         foreach (BooruProviderBinding binding in bindings)
         {
             try { binding.RaiseAvailabilityChanged(); }

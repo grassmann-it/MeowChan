@@ -18,7 +18,7 @@ namespace MeowChan.PluginRuntime.Tests;
 
 public sealed class BooruRealWorkerTests
 {
-    private const string AccountMarker = "MEOWCHAN-WORKER-ACCOUNT-KEY";
+    private const string AccountMarker = "MEOWCHAN-WORKER-ACCOUNT-KEY+/%";
     private const string AccountName = "fixture-user";
 
     [Theory]
@@ -26,6 +26,8 @@ public sealed class BooruRealWorkerTests
     [InlineData("headless")]
     [InlineData("body")]
     [InlineData("json-escape")]
+    [InlineData("url-escape")]
+    [InlineData("base64-key")]
     [InlineData("truncated-json")]
     [InlineData("malformed-json")]
     [InlineData("invalid-json-string")]
@@ -36,15 +38,22 @@ public sealed class BooruRealWorkerTests
     {
         using Workspace profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
-        SourceDescription source = DanbooruSource();
+        SourceDescription source = DanbooruSource() with
+        {
+            Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+                [new("login", BooruAccountFieldKind.LoginName, "Username", true), new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+                BooruAccountOperations.Search, new Uri("https://danbooru.donmai.us/profile"))
+        };
         string pluginPath = BuiltTestBinaries.LibraryOf(Path.Combine("plugins", "Official", "Danbooru"), "MeowChan.Plugin.Danbooru");
         PluginArtifact artifact = Artifact(pluginPath);
         BooruAccountScope scope = BooruAccountScope.Create("meowchan.official.danbooru", artifact.ExecutionRevision,
             source.SourceId, "default", source.BaseUri);
         BooruSecretStoreTests.FakeStore store = new();
         BooruAccountBinding accounts = new(lease, store);
-        Assert.Equal(BooruAccountState.Ready,
-            (await accounts.ConfirmAsync(scope, AccountName, Encoding.UTF8.GetBytes(AccountMarker))).State);
+        Assert.Equal(BooruAccountState.Saved, (await accounts.SaveAsync(scope, source.Account,
+            new Dictionary<string, string> { ["login"] = AccountName, ["api-key"] = AccountMarker })).State);
+        Assert.Equal(BooruAccountState.Ready, (await accounts.GrantAsync(scope, source.Account, BooruAccountGrant.Foreground)).State);
+        int readsBeforeSearch = store.ReadCount;
         if (responseKind == "headless") store.Status = SecretStoreStatus.Unavailable;
 
         string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(AccountName + ":" + AccountMarker));
@@ -63,7 +72,7 @@ public sealed class BooruRealWorkerTests
 
         BooruSearchResult result = await search.SearchAsync(worker, source.SourceId, "cat", 1);
         Assert.Equal(1, handler.Sends);
-        Assert.Equal(1, store.ReadCount);
+        Assert.Equal(1, store.ReadCount - readsBeforeSearch);
         Assert.Equal(responseKind == "headless" ? null : "Basic " + encoded, handler.Authorization);
         Assert.DoesNotContain(AccountMarker, handler.RequestUri!.AbsoluteUri, StringComparison.Ordinal);
         if (responseKind is "clean" or "headless")
@@ -81,6 +90,8 @@ public sealed class BooruRealWorkerTests
             Assert.Contains("Account-bound Booru host service failed.", output, StringComparison.Ordinal);
         Assert.DoesNotContain(AccountMarker, output, StringComparison.Ordinal);
         Assert.DoesNotContain(encoded, output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Uri.EscapeDataString(AccountMarker), output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Convert.ToBase64String(Encoding.UTF8.GetBytes(AccountMarker)), output, StringComparison.Ordinal);
     }
 
     private sealed class AccountResponseHandler(string responseKind, string encoded) : HttpMessageHandler
@@ -98,6 +109,8 @@ public sealed class BooruRealWorkerTests
             {
                 "body" => "[\"" + AccountMarker + "\"]",
                 "json-escape" => "[\"\\u004d" + AccountMarker[1..] + "\"]",
+                "url-escape" => "[\"" + Uri.EscapeDataString(AccountMarker) + "\"]",
+                "base64-key" => "[\"" + Convert.ToBase64String(Encoding.UTF8.GetBytes(AccountMarker)) + "\"]",
                 "truncated-json" => "[",
                 "malformed-json" => "[,\"\\u004d" + AccountMarker[1..] + "\"]",
                 "invalid-json-string" => "[\"\\uD800\"]",

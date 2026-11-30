@@ -5,6 +5,10 @@ namespace MeowChan.PluginRuntime.Fixture;
 
 public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFilterPlugin, IPluginSettingsValidator, ITaggerPlugin
 {
+    public const string EnvironmentProbeVariable = "MEOWCHAN_CREDENTIAL_WORKER_TEST_CANARY";
+
+    private static string EnvironmentProbe => Environment.GetEnvironmentVariable(EnvironmentProbeVariable) ?? "Worker environment is clean";
+
     internal const string HangingTagger = "fixture-tagger-hang";
     public const string TaggerKey = "fixture-cpu";
     public const string ModelId = "fixture-model";
@@ -14,7 +18,7 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
 
     public Task<IReadOnlyList<FieldValidationError>> ValidateSettingsAsync(SettingsValidationRequest request, PluginCallContext context, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<FieldValidationError>>(request.SourceId == "malformed" ? [new(null!, "bad", "Bad result")] : []);
-    public PluginDescription Describe() => new("fixture", "Fixture", "1.0.0", SdkContract.Version, "Controlled runtime fixture",
+    public PluginDescription Describe() => new("fixture", "Fixture", "1.0.0", SdkContract.Version, EnvironmentProbe,
         [new("fixture", "Fixture", new("https://fixture.test/"), SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog,
             [new(SourceResourceKind.Thread, "fixture.test", "/{board}/thread/{thread}", IsCanonical: true), new(SourceResourceKind.Board, "fixture.test", "/{board}", IsCanonical: true)],
             [new("fixture.test", HttpHostPurpose.Metadata)], new("1", [])),
@@ -68,6 +72,9 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
             case "crash": Environment.Exit(71); break;
             case "hang": await Task.Delay(Timeout.InfiniteTimeSpan, CancellationToken.None); break;
             case "cancel": await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); break;
+            case "worker-environment":
+                context.Log.Write(PluginLogLevel.Information, EnvironmentProbe);
+                return Snapshot(request, EnvironmentProbe);
             case "stdout": Console.WriteLine("plugin wrote stdout"); break;
             case "logs": for (int i = 0; i < 2000; i++) context.Log.Write(PluginLogLevel.Information, new string('x', 2048)); break;
             case "wrong": return new ThreadNotFound(new("fixture", "b", "other"), 404);

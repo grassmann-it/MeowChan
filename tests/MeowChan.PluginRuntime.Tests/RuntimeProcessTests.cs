@@ -54,6 +54,32 @@ public sealed class RuntimeProcessTests
         Assert.Empty(await worker.ValidateSettingsAsync(new(SettingScope.Plugin, new("1", []))));
     }
     [Fact]
+    public async Task CredentialsInTheParentEnvironmentStayOutOfDescribeTestAndProductionWorkers()
+    {
+        const string canary = "MC-worker-environment+/%";
+        string? previous = Environment.GetEnvironmentVariable(FixturePlugin.EnvironmentProbeVariable);
+        Environment.SetEnvironmentVariable(FixturePlugin.EnvironmentProbeVariable, canary);
+        try
+        {
+            using Workspace workspace = new();
+            await using PluginWorkerManager manager = new();
+            PluginWorkerLaunch launch = Launch(workspace.Path);
+            PluginArtifact artifact = Artifact();
+            Assert.Equal("Worker environment is clean", (await manager.DescribeAsync(launch, artifact)).Description);
+            foreach (bool testWorker in new[] { true, false })
+            {
+                await using IPluginWorkerClient worker = await manager.StartAsync(launch, artifact,
+                    Configuration, new Services(), testWorker: testWorker);
+                Assert.Equal("Worker environment is clean", worker.Description.Description);
+                var result = Assert.IsType<SdkThreadSnapshot>(await worker.ReadThreadAsync(Thread("worker-environment"), Operation));
+                Assert.Equal("Worker environment is clean", Assert.Single(result.Snapshot.Posts).Text);
+                Assert.All(worker.Snapshot.Logs, line => Assert.DoesNotContain(canary, line, StringComparison.Ordinal));
+            }
+        }
+        finally { Environment.SetEnvironmentVariable(FixturePlugin.EnvironmentProbeVariable, previous); }
+    }
+
+    [Fact]
     public async Task BooruSearchRoundTripsThroughRealWorkerAndReturnsValidatedPage()
     {
         using Workspace workspace = new(); await using PluginWorkerManager manager = new();

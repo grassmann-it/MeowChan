@@ -1,0 +1,376 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.PluginHost.Secrets;
+using MeowChan.PluginHost.Sources.Booru;
+using MeowChan.PluginSdk;
+using MeowChan.Secrets;
+
+namespace MeowChan;
+
+internal sealed class BooruAccountsPanel : StackPanel, IDisposable
+{
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly ComboBox _sources = new();
+    private readonly TextBlock _origin = Paragraph();
+    private readonly TextBlock _status = Paragraph();
+    private readonly TextBlock _result = Paragraph();
+    private readonly TextBlock _feedback = Paragraph();
+    private readonly StackPanel _fields = new() { Spacing = 6 };
+    private readonly Button _help = new();
+    private readonly Button _save = new();
+    private readonly Button _test = new();
+    private readonly Button _foreground = new();
+    private readonly Button _watcher = new();
+    private readonly Button _revoke = new();
+    private readonly WrapPanel _actions = new();
+    private readonly Dictionary<string, (BooruAccountTestResult Result, DateTimeOffset When)> _tests = new(StringComparer.Ordinal);
+    private readonly Dictionary<BooruAccountField, (TextBlock Label, TextBox Input)> _inputs = new();
+    private BooruAccountManagement? _selected;
+    private BooruAccountStatus? _current;
+    private int _statusRequest;
+    private int _testGeneration;
+    private bool _busy;
+    private bool _testing;
+    private bool _closed;
+
+    internal BooruAccountsPanel()
+    {
+        Spacing = 10;
+        AddAction(_save, "Save");
+        AddAction(_test, "Test");
+        AddAction(_foreground, "Grant");
+        AddAction(_watcher, "GrantWatcher");
+        AddAction(_revoke, "Revoke");
+        AddAction(_help, "Help");
+        Children.AddRange([_sources, _origin, _status, _fields, _actions, _result, _feedback]);
+        AutomationProperties.SetAutomationId(_sources, "BooruAccountSource");
+        AutomationProperties.SetAutomationId(_status, "BooruAccountStatus");
+        AutomationProperties.SetAutomationId(_result, "BooruAccountTestResult");
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_result, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_feedback, AutomationLiveSetting.Polite);
+        _sources.SelectionChanged += (_, _) => SelectSource((_sources.SelectedItem as SourceChoice)?.Entry);
+        _help.Click += (_, _) => _ = OpenHelpAsync();
+        _save.Click += (_, _) => _ = SaveAsync();
+        _test.Click += (_, _) => _ = TestAsync();
+        _foreground.Click += (_, _) => _ = GrantAsync(BooruAccountGrant.Foreground);
+        _watcher.Click += (_, _) => _ = GrantAsync(BooruAccountGrant.Watcher);
+        _revoke.Click += (_, _) => _ = RevokeAsync();
+        RefreshText();
+        UpdateActions();
+    }
+
+    private void AddAction(Button button, string id)
+    {
+        button.Margin = new Thickness(0, 0, 8, 6);
+        button.MaxWidth = 320;
+        AutomationProperties.SetAutomationId(button, "BooruAccount" + id);
+        _actions.Children.Add(button);
+    }
+
+    private static void Label(Button button, string key)
+    {
+        string label = T(key);
+        button.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(button, label);
+    }
+
+    internal void ShowSources(IReadOnlyList<BooruAccountManagement> entries)
+    {
+        if (_closed) return;
+        SourceChoice[] current = _sources.Items.OfType<SourceChoice>().ToArray();
+        if (current.Select(choice => choice.Entry).SequenceEqual(entries))
+        {
+            _ = RefreshStatusAsync();
+            return;
+        }
+
+        BooruAccountScope? previous = _selected?.Scope;
+        SourceChoice[] choices = entries.Select(entry => new SourceChoice(entry)).ToArray();
+        _sources.ItemsSource = choices;
+        _sources.SelectedItem = choices.FirstOrDefault(choice => choice.Entry.Scope == previous) ?? choices.FirstOrDefault();
+        if (choices.Length == 0) SelectSource(null);
+    }
+
+    internal void RefreshText()
+    {
+        AutomationProperties.SetName(_sources, T("source"));
+        Label(_help, "help");
+        Label(_save, "save");
+        Label(_test, "test");
+        Label(_foreground, "grant");
+        Label(_watcher, "grantWatcher");
+        Label(_revoke, "revoke");
+        foreach (var (field, controls) in _inputs)
+        {
+            string label = FieldLabel(field);
+            controls.Label.Text = label;
+            AutomationProperties.SetName(controls.Input, label);
+        }
+        UpdateReadout();
+    }
+
+    private void SelectSource(BooruAccountManagement? entry)
+    {
+        if (_closed) return;
+        ClearInputs();
+        _inputs.Clear();
+        _fields.Children.Clear();
+        _current = null;
+        _selected = entry;
+        _feedback.Text = null;
+        if (entry is not null)
+        {
+            foreach (BooruAccountField field in entry.Descriptor.Fields)
+            {
+                var label = Paragraph();
+                var input = new TextBox { PasswordChar = '●', IsUndoEnabled = false, MaxLength = 512 };
+                AutomationProperties.SetAutomationId(input, "BooruAccountField-" + field.Id);
+                AutomationProperties.SetIsRequiredForForm(input, field.Required);
+                _inputs.Add(field, (label, input));
+                _fields.Children.Add(label);
+                _fields.Children.Add(input);
+            }
+        }
+        RefreshText();
+        UpdateActions();
+        _ = RefreshStatusAsync();
+    }
+
+    private async Task RefreshStatusAsync()
+    {
+        int request = ++_statusRequest;
+        if (_closed || _selected is not { } entry) return;
+        try
+        {
+            BooruAccountStatus status = await entry.StatusAsync(_lifetime.Token);
+            if (_closed || request != _statusRequest) return;
+            _current = status;
+            UpdateReadout();
+            UpdateActions();
+        }
+        catch (OperationCanceledException) when (_closed) { }
+        catch (Exception) when (!_closed)
+        {
+            if (request != _statusRequest) return;
+            _current = new(BooruAccountState.ProfileUnavailable, BooruAccountGrant.None, false);
+            UpdateReadout();
+            UpdateActions();
+        }
+    }
+
+    private Task SaveAsync() => RunAsync(async entry =>
+    {
+        var values = _inputs.Where(pair => pair.Value.Input.Text is { Length: > 0 })
+            .ToDictionary(pair => pair.Key.Id, pair => pair.Value.Input.Text!, StringComparer.Ordinal);
+        BooruAccountChange change = await entry.SaveAsync(values, _lifetime.Token);
+        if (_closed) return;
+        if (change.State == BooruAccountState.Saved)
+        {
+            ClearInputs();
+            _tests.Remove(entry.Scope.Slot);
+            _feedback.Text = change.Cleanup is null ? null : T("deletionPending");
+        }
+        else ShowChange(change);
+    });
+
+    private Task GrantAsync(BooruAccountGrant grant) => RunAsync(async entry =>
+    {
+        if (!await ConfirmAsync(entry, grant == BooruAccountGrant.Watcher ? "confirmWatcher" : "confirmGrant", "allow")) return;
+        ShowChange(await entry.GrantAsync(grant, _lifetime.Token));
+    });
+
+    private async Task TestAsync()
+    {
+        if (_closed || _busy || _testing || _selected is not { } entry) return;
+        int generation = ++_testGeneration;
+        _testing = true;
+        UpdateActions();
+        try
+        {
+            if (!await ConfirmAsync(entry, "confirmTest", "test")) return;
+            _feedback.Text = T("testing");
+            BooruAccountTestResult outcome = await entry.TestAsync(_lifetime.Token);
+            if (_closed || generation != _testGeneration) return;
+            _tests[entry.Scope.Slot] = (outcome, DateTimeOffset.Now);
+            _feedback.Text = null;
+            UpdateReadout();
+        }
+        catch (OperationCanceledException) when (_closed) { }
+        catch (Exception) when (!_closed)
+        {
+            if (generation == _testGeneration) _feedback.Text = T("testFailed");
+        }
+        finally
+        {
+            _testing = false;
+            if (!_closed) UpdateActions();
+        }
+    }
+
+    private Task RevokeAsync() => RunAsync(async entry =>
+    {
+        ++_testGeneration;
+        _tests.Remove(entry.Scope.Slot);
+        BooruAccountChange change = await entry.RevokeAsync();
+        ClearInputs();
+        ShowChange(change);
+    });
+
+    private async Task RunAsync(Func<BooruAccountManagement, Task> action)
+    {
+        if (_closed || _busy || _selected is not { } entry) return;
+        _busy = true;
+        _feedback.Text = null;
+        UpdateActions();
+        try { await action(entry); }
+        catch (OperationCanceledException) when (_closed) { }
+        catch (ArgumentException) when (!_closed) { _feedback.Text = T("invalidFields"); }
+        catch (Exception) when (!_closed) { _feedback.Text = T("unavailable"); }
+        finally
+        {
+            _busy = false;
+            if (!_closed)
+            {
+                await RefreshStatusAsync();
+                UpdateActions();
+            }
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(BooruAccountManagement entry, string prompt, string accept)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return false;
+        string fields = string.Join(", ", entry.Descriptor.Fields.Select(FieldLabel));
+        bool confirmed = await DialogPrompt.ConfirmAsync(owner, T("title"),
+            T(prompt, fields, new Uri(entry.Scope.Origin).IdnHost), T(accept), Texts.T("action.cancel"),
+            danger: false, automationId: "BooruAccountConsent");
+        return confirmed && !_closed && ReferenceEquals(_selected, entry);
+    }
+
+    private async Task OpenHelpAsync()
+    {
+        if (_selected?.Descriptor.HelpUri is not { } help || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            if (!await top.Launcher.LaunchUriAsync(help) && !_closed) _feedback.Text = T("helpFailed");
+        }
+        catch (Exception) when (!_closed) { _feedback.Text = T("helpFailed"); }
+    }
+
+    private void ShowChange(BooruAccountChange change)
+    {
+        if (_closed) return;
+        _feedback.Text = change.Cleanup is SecretStoreStatus.Locked or SecretStoreStatus.Unavailable or SecretStoreStatus.Disabled
+            ? T("deletionPending")
+            : change.State is BooruAccountState.Ready or BooruAccountState.Anonymous ? null : StateText(change.State);
+    }
+
+    private void UpdateActions()
+    {
+        bool available = _selected is not null;
+        bool idle = !_busy && !_testing;
+        bool saved = _current?.State is BooruAccountState.Saved or BooruAccountState.Ready;
+        BooruAccountGrant grants = _current?.Grants ?? BooruAccountGrant.None;
+        var ops = _selected?.Descriptor.Operations ?? BooruAccountOperations.None;
+        _sources.IsVisible = _sources.ItemCount != 0;
+        _sources.IsEnabled = idle;
+        _fields.IsEnabled = idle;
+        _actions.IsVisible = available;
+        _help.IsVisible = _selected?.Descriptor.HelpUri is not null;
+        _save.IsEnabled = available && idle;
+        _test.IsEnabled = saved && idle;
+        _foreground.IsVisible = (ops & (BooruAccountOperations.Search | BooruAccountOperations.ReadPost)) != 0;
+        _foreground.IsEnabled = saved && idle && !grants.HasFlag(BooruAccountGrant.Foreground);
+        _watcher.IsVisible = ops.HasFlag(BooruAccountOperations.Watcher);
+        _watcher.IsEnabled = saved && idle && !grants.HasFlag(BooruAccountGrant.Watcher);
+        _revoke.IsEnabled = !_busy && _current is { } status
+            && (status.DeletionPending || status.State is not BooruAccountState.Anonymous);
+    }
+
+    private void UpdateReadout()
+    {
+        _origin.Text = _selected is { } entry
+            ? T(entry.Descriptor.Access == BooruAccountAccess.Required ? "required" : "optional", entry.Scope.Origin) : null;
+        _status.Text = _selected is null ? T("empty") : _current is { } status ? StatusText(status) : T("checking");
+        _result.Text = _selected is { } current && _tests.TryGetValue(current.Scope.Slot, out var test)
+            ? T("testAt", test.When.LocalDateTime, TestText(test.Result)) : null;
+    }
+
+    private static string StatusText(BooruAccountStatus status)
+    {
+        string text = status.State == BooruAccountState.Ready
+            ? T(status.Grants switch
+            {
+                BooruAccountGrant.Foreground => "foregroundOn",
+                BooruAccountGrant.Watcher => "watcherOn",
+                _ => "bothOn"
+            }) : StateText(status.State);
+        return status.DeletionPending ? text + Environment.NewLine + T("deletionPending") : text;
+    }
+
+    private static string StateText(BooruAccountState state) => T(state switch
+    {
+        BooruAccountState.Anonymous => "anonymous",
+        BooruAccountState.Saved => "saved",
+        BooruAccountState.ConfirmationRequired => "reenter",
+        BooruAccountState.StoreLocked => "locked",
+        BooruAccountState.StoreUnavailable or BooruAccountState.StoreDisabled => "storeUnavailable",
+        _ => "unavailable"
+    });
+
+    private static string TestText(BooruAccountTestResult test) => test.State switch
+    {
+        BooruAccountTestState.Verified => T("verified"),
+        BooruAccountTestState.Reachable => T("reachable"),
+        BooruAccountTestState.Rejected => T("rejected"),
+        BooruAccountTestState.Throttled => T("throttled", test.RetryAt?.LocalDateTime),
+        BooruAccountTestState.Unavailable => T("unavailable"),
+        _ => T("testFailed")
+    };
+
+    private static string FieldLabel(BooruAccountField field)
+    {
+        if (field.Translations?.TryGetValue(Texts.Language, out string? translated) == true) return translated;
+        return (field.Kind, field.Label) switch
+        {
+            (BooruAccountFieldKind.LoginName, "Username") => T("username"),
+            (BooruAccountFieldKind.ApiKey, "API key") => T("apiKey"),
+            (BooruAccountFieldKind.UserId, "User ID") => T("userId"),
+            _ => field.Label
+        };
+    }
+
+    private void ClearInputs()
+    {
+        foreach (var controls in _inputs.Values) controls.Input.Text = null;
+    }
+
+    private static TextBlock Paragraph() => new() { TextWrapping = TextWrapping.Wrap };
+
+    private static string T(string key, params object?[] values) => Texts.T("booru.accounts." + key, values);
+
+    public void Dispose()
+    {
+        if (_closed) return;
+        _closed = true;
+        ClearInputs();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
+    private sealed record SourceChoice(BooruAccountManagement Entry)
+    {
+        public override string ToString() => Entry.Source.Name + " · " + new Uri(Entry.Scope.Origin).IdnHost;
+    }
+}

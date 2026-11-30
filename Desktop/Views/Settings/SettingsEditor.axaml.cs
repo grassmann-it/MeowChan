@@ -770,6 +770,7 @@ namespace MeowChan
             _destinationWait?.Dispose();
             _destinationWait = null;
             EndSettingsTransferLifetime();
+            EndBooruAccounts();
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
             _rowMenu?.Dispose();
@@ -989,6 +990,8 @@ namespace MeowChan
                 RaiseStatisticsTextsChanged();
                 RaiseReaderTextsChanged();
                 RaiseTagQueueTextsChanged();
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BooruAccountsLabel)));
+                _booruAccountsPanel?.RefreshText();
                 RaiseBooruGalleryTextsChanged();
                 UpdateBooruListTexts();
                 RaiseViewerTextsChanged();

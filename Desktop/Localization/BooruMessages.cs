@@ -22,6 +22,7 @@ internal static class BooruMessages
         ["capability"] = "booru.failure.capability",
         ["booru-source"] = "booru.failure.booru-source",
         [Booru.BooruCodes.SourceUnavailable] = "booru.failure.source_unavailable",
+        ["account_required"] = "booru.failure.account_required",
         ["booru-job"] = "booru.failure.booru-job",
         ["http-request"] = "booru.failure.http-request",
         ["booru-budget"] = "booru.failure.booru-budget",

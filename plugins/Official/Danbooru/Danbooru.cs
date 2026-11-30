@@ -1,5 +1,5 @@
 // This is a complete editable drop-in source: only framework + MeowChan.PluginSdk references.
-// Danbooru is a booru post source (SDK 1.1.0): typed post search and single-post reads. It makes
+// Danbooru is a booru post source (SDK 1.2.0): typed post search and single-post reads. It makes
 // metadata requests only through IHostHttp, never retries, never downloads media and never invents
 // a CDN address. Every returned value is a provider claim; the host owns pacing, retries and the
 // media queue.
@@ -37,10 +37,18 @@ public sealed class DanbooruPlugin : IBooruSourcePlugin
                 {
                     new(DanbooruParser.MetadataHost, HttpHostPurpose.Metadata),
                     new(DanbooruParser.MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
-                }, EmptySettings, PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental }
+                }, EmptySettings, PostOrderKind.DecimalPostId)
+            {
+                Maturity = SourceMaturity.Experimental,
+                Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+                    [new("login", BooruAccountFieldKind.LoginName, "Username", true),
+                     new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+                    BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+                    new Uri("https://danbooru.donmai.us/profile"))
+            }
         }, Array.Empty<FilterDescription>(), EmptySettings,
         new InformationEntry[] { new("access", "Access and tags", InformationKind.Text,
-            "Public read-only access: no account or API key is used. Tags are Danbooru's provider tags (source tags), never private tags. " +
+            "Read-only access with an optional account managed by MeowChan. Tags are Danbooru's provider tags (source tags), never private tags. " +
             "Ratings, scores, sizes and hashes are provider claims. Original files are acquired by MeowChan's media queue, not by this plugin.") },
         Author: "MeowChan", DocumentationUrl: new Uri("https://github.com/grassmann-it/MeowChan"));
 

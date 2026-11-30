@@ -1,0 +1,289 @@
+using System.Security.Cryptography;
+using MeowChan.PluginHost.Contracts;
+using MeowChan.PluginHost.Sources.Booru;
+using MeowChan.PluginSdk;
+using MeowChan.Secrets;
+
+namespace MeowChan.PluginHost.Secrets;
+
+internal sealed partial class BooruAccountBinding
+{
+    private BooruAccountBinding ForScope(BooruAccountScope scope)
+    {
+        lock (_gate)
+        {
+            string slot = scope.Slot;
+            if (!_scoped.TryGetValue(slot, out BooruAccountBinding? binding))
+            {
+                binding = new(_lease, _store, _enabled) { _slot = slot, _active = _active };
+                _scoped.Add(slot, binding);
+            }
+            return binding;
+        }
+    }
+
+    internal void InvalidateOperations(BooruAccountScope scope) => ForScope(scope).InvalidateOperations();
+
+    internal Task<BooruAccountStatus> GetStatusAsync(BooruAccountScope scope, BooruAccountDescriptor descriptor,
+        CancellationToken token = default)
+    {
+        BooruAccountBinding binding = ForScope(scope);
+        return Task.Run(() => binding.GetStatus(scope, descriptor, token), token);
+    }
+
+    internal Task<BooruAccountChange> SaveAsync(BooruAccountScope scope, BooruAccountDescriptor descriptor,
+        IReadOnlyDictionary<string, string> values, CancellationToken token = default)
+    {
+        BooruAccountBinding binding = ForScope(scope);
+        return Task.Run(() =>
+        {
+            byte[] payload = BooruCredentials.Encode(scope, descriptor, values);
+            try { return binding.Mutate((selection, generation) => binding.Save(selection, generation, payload, token), token); }
+            finally { CryptographicOperations.ZeroMemory(payload); }
+        }, token);
+    }
+
+    internal Task<BooruAccountChange> GrantAsync(BooruAccountScope scope, BooruAccountDescriptor descriptor,
+        BooruAccountGrant grant, CancellationToken token = default)
+    {
+        if (grant is not (BooruAccountGrant.Foreground or BooruAccountGrant.Watcher))
+            throw new ArgumentOutOfRangeException(nameof(grant));
+        BooruAccountBinding binding = ForScope(scope);
+        return Task.Run(() => binding.Mutate((selection, generation) =>
+            binding.Grant(scope, descriptor, selection, generation, grant, token), token), token);
+    }
+
+    internal Task<BooruAccountChange> RevokeAsync(BooruAccountScope scope)
+    {
+        BooruAccountBinding binding = ForScope(scope);
+        lock (binding._gate)
+        {
+            binding._revocations++;
+            binding._revocationPending = true;
+            binding.AdvanceGenerationUnderLock();
+        }
+        return Task.Run(() =>
+        {
+            try
+            {
+                return binding.Mutate((selection, _) => binding.Detach(scope, selection), CancellationToken.None, revoke: true);
+            }
+            finally
+            {
+                lock (binding._gate) binding._revocations--;
+            }
+        });
+    }
+
+    private bool TryReadReference(out BooruAccountSelection selection)
+    {
+        if (_slot is null)
+        {
+            bool readable = TryReadLegacyReference(out Guid? id);
+            selection = BooruAccountSelection.Empty with { Reference = id };
+            return readable;
+        }
+        try
+        {
+            selection = BooruAccountSelection.Read(_lease, _slot);
+            return true;
+        }
+        catch (Exception error) when (IsProfileFailure(error))
+        {
+            selection = BooruAccountSelection.Empty;
+            return false;
+        }
+    }
+
+    private BooruAccountStatus GetStatus(BooruAccountScope scope, BooruAccountDescriptor descriptor, CancellationToken token)
+    {
+        BooruAccountSelection selection;
+        long generation;
+        lock (_gate)
+        {
+            if (!_active || !_lease.IsHeld || _changing || _revocationPending || !TryReadReference(out selection))
+                return new(BooruAccountState.ProfileUnavailable, BooruAccountGrant.None, _revocationPending);
+            if (!_enabled) return new(BooruAccountState.StoreDisabled, BooruAccountGrant.None, selection.PendingDeletion.Length != 0);
+            generation = _generation;
+        }
+
+        using SecretStoreRead read = Read(scope, selection.Reference, token, out BooruAccountState state, descriptor);
+        if (selection.Reference is null && scope.IsLegacyDanbooru)
+            state = LegacyStatus(token);
+        var grants = (BooruAccountGrant)selection.Grants;
+        if (state == BooruAccountState.Ready && grants == BooruAccountGrant.None) state = BooruAccountState.Saved;
+        lock (_gate)
+        {
+            if (generation != _generation || !_lease.IsHeld) return new(BooruAccountState.ProfileUnavailable, BooruAccountGrant.None, false);
+            return new(state, grants, selection.PendingDeletion.Length != 0);
+        }
+    }
+
+    private BooruAccountState LegacyStatus(CancellationToken token)
+    {
+        if (!TryReadLegacyReference(out Guid? reference) || reference is not Guid id) return BooruAccountState.Anonymous;
+        try
+        {
+            using SecretStoreRead read = _store.Read(BooruSecretReference.Address(_lease, id), token);
+            return read.Status == SecretStoreStatus.Missing ? BooruAccountState.Anonymous
+                : read.Status == SecretStoreStatus.Available ? BooruAccountState.ConfirmationRequired : StateOf(read.Status);
+        }
+        catch (Exception error) when (IsProfileFailure(error)) { return BooruAccountState.ProfileUnavailable; }
+    }
+
+    private BooruAccountChange Mutate(Func<BooruAccountSelection, long, BooruAccountChange> change,
+        CancellationToken token, bool revoke = false)
+    {
+        lock (_mutations)
+        {
+            token.ThrowIfCancellationRequested();
+            long generation;
+            BooruAccountSelection selection;
+            lock (_gate)
+            {
+                if (!_active || !_lease.IsHeld || !TryReadReference(out selection) || !revoke && _revocations != 0)
+                    return new(BooruAccountState.ProfileUnavailable);
+                if (!revoke && !_enabled) return new(BooruAccountState.StoreDisabled);
+                _changing = true;
+                AdvanceGenerationUnderLock();
+                generation = _generation;
+            }
+
+            try { return change(selection, generation); }
+            catch (Exception error) when (IsProfileFailure(error)) { return new(BooruAccountState.ProfileUnavailable); }
+            finally
+            {
+                lock (_gate)
+                {
+                    _changing = false;
+                    AdvanceGenerationUnderLock();
+                }
+            }
+        }
+    }
+
+    private BooruAccountChange Save(BooruAccountSelection selection, long generation, byte[] payload, CancellationToken token)
+    {
+        MeowChan.Persistence.ProfileInstanceIdentity.ReadOrCreate(_lease);
+        if (selection.PendingDeletion.Length >= BooruAccountSelection.MaximumPending - 1)
+        {
+            Clean(selection);
+            selection = BooruAccountSelection.Read(_lease, _slot!);
+            if (selection.PendingDeletion.Length >= BooruAccountSelection.MaximumPending - 1)
+                return new(BooruAccountState.StoreUnavailable, SecretStoreStatus.Unavailable);
+        }
+        Guid next = Guid.NewGuid();
+        string target = BooruSecretReference.Address(_lease, next);
+        var staged = selection with { PendingDeletion = [.. selection.PendingDeletion, next] };
+        lock (_gate)
+        {
+            if (generation != _generation || !_active || !_enabled) return new(BooruAccountState.ProfileUnavailable);
+            // Keep an opaque cleanup entry if the process exits after the keyring write.
+            BooruAccountSelection.Write(_lease, _slot!, staged);
+        }
+
+        bool written = false;
+        bool committed = false;
+        try
+        {
+            SecretStoreStatus status = _store.Write(target, payload, token);
+            if (status != SecretStoreStatus.Available)
+            {
+                BooruAccountSelection.Write(_lease, _slot!, selection);
+                return new(StateOf(status));
+            }
+            written = true;
+            token.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                if (generation != _generation || !_active || !_enabled) return new(BooruAccountState.ProfileUnavailable);
+                selection = DetachReference(selection) with { Reference = next };
+                BooruAccountSelection.Write(_lease, _slot!, selection);
+                _revocationPending = false;
+                committed = true;
+            }
+        }
+        finally
+        {
+            if (written && !committed) Clean(staged);
+        }
+        return new(BooruAccountState.Saved, Clean(selection));
+    }
+
+    private BooruAccountChange Grant(BooruAccountScope scope, BooruAccountDescriptor descriptor,
+        BooruAccountSelection selection, long generation, BooruAccountGrant grant, CancellationToken token)
+    {
+        var allowed = grant == BooruAccountGrant.Watcher ? BooruAccountOperations.Watcher
+            : BooruAccountOperations.Search | BooruAccountOperations.ReadPost;
+        if ((descriptor.Operations & allowed) == 0) return new(BooruAccountState.ConfirmationRequired);
+        using SecretStoreRead read = Read(scope, selection.Reference, token, out BooruAccountState state, descriptor);
+        lock (_gate)
+        {
+            if (generation != _generation || !_active || !_enabled || _revocationPending)
+                return new(BooruAccountState.ProfileUnavailable);
+            if (state != BooruAccountState.Ready) return new(state);
+            var grants = (BooruAccountGrant)selection.Grants | grant;
+            BooruAccountSelection.Write(_lease, _slot!, selection with { Grants = (int)grants });
+            return new(BooruAccountState.Ready, Grants: grants);
+        }
+    }
+
+    private BooruAccountChange Detach(BooruAccountScope scope, BooruAccountSelection selection)
+    {
+        Guid? active = selection.Reference;
+        selection = DetachReference(selection);
+        try
+        {
+            if (scope.IsLegacyDanbooru && TryReadLegacyReference(out Guid? legacy) && legacy is Guid id
+                && !selection.PendingDeletion.Contains(id) && selection.PendingDeletion.Length < BooruAccountSelection.MaximumPending)
+            {
+                selection = selection with { PendingDeletion = [.. selection.PendingDeletion, id] };
+                BooruAccountSelection.Write(_lease, _slot!, selection);
+                BooruSecretReference.Change(_lease, legacy, null);
+            }
+            else BooruAccountSelection.Write(_lease, _slot!, selection);
+        }
+        catch (Exception error) when (IsProfileFailure(error))
+        {
+            // A failed profile write still fences this process. Delete the selected native item if possible.
+            SecretStoreStatus? cleanup = active is Guid reference ? Delete(reference) : null;
+            return new(BooruAccountState.ProfileUnavailable, cleanup);
+        }
+
+        lock (_gate) _revocationPending = false;
+        return new(BooruAccountState.Anonymous, Clean(selection));
+    }
+
+    private SecretStoreStatus Delete(Guid id)
+    {
+        try { return _store.Delete(BooruSecretReference.Address(_lease, id), CancellationToken.None); }
+        catch (Exception error) when (IsProfileFailure(error)) { return SecretStoreStatus.Unavailable; }
+    }
+
+    private SecretStoreStatus? Clean(BooruAccountSelection selection)
+    {
+        SecretStoreStatus? result = null;
+        List<Guid> pending = [];
+        foreach (Guid id in selection.PendingDeletion)
+        {
+            SecretStoreStatus status = Delete(id);
+            if (status is SecretStoreStatus.Available or SecretStoreStatus.Missing) continue;
+            pending.Add(id);
+            result ??= status;
+        }
+        if (pending.Count != selection.PendingDeletion.Length)
+            BooruAccountSelection.Write(_lease, _slot!, selection with { PendingDeletion = [.. pending] });
+        return result;
+    }
+
+    private static BooruAccountSelection DetachReference(BooruAccountSelection selection) => selection.Reference is Guid id
+        ? new(null, 0, [.. selection.PendingDeletion, id]) : selection;
+
+    private static bool CanUse(BooruAccountDescriptor descriptor, BooruCallBinding call, BooruAccountGrant grants)
+    {
+        BooruAccountOperations operation = call.IsWatcher ? BooruAccountOperations.Watcher
+            : call.Request is BooruSearchRequest ? BooruAccountOperations.Search : BooruAccountOperations.ReadPost;
+        BooruAccountGrant consent = call.IsWatcher ? BooruAccountGrant.Watcher : BooruAccountGrant.Foreground;
+        return descriptor.Operations.HasFlag(operation) && grants.HasFlag(consent);
+    }
+}

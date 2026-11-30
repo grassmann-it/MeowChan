@@ -142,6 +142,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             ? new PluginWorkerLaunch(workerHelper, Array.Empty<string>(), working)
             : new PluginWorkerLaunch(Environment.ProcessPath ?? apphost, [ProcessEntry.WorkerSwitch], working);
         // The optional factory only replaces network transport; this session owns the returned client.
+        _usesTestTransport = transportFactory != null;
         HttpClient? transport = CreateSessionTransport(transportFactory);
         try
         {
@@ -155,6 +156,8 @@ internal sealed partial class PluginSession : IAsyncDisposable
             transport?.Dispose();
         }
     }
+
+    private readonly bool _usesTestTransport;
 
     private static HttpClient CreateSessionTransport(Func<HttpClient>? factory)
     {

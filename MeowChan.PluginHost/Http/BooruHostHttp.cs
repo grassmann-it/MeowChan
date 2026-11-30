@@ -39,9 +39,11 @@ public sealed class BooruHostHttp : IDisposable
     // separately activated plugin builds must share the family budget within it.
     private static readonly ConditionalWeakTable<RequestPolicyState, SourceState> E621Family = new();
     private readonly HttpClient _transport;
+    private readonly HttpClient? _credentialTransport;
     private readonly bool _disposeTransport;
     private readonly TimeProvider _clock;
     private readonly string _userAgent;
+    private readonly string? _danbooruUserAgent;
     private readonly string _familyUserAgent;
     private readonly IReadOnlyDictionary<string, SourceDescription> _sources;
     private readonly Dictionary<string, BooruSourceProfile> _profiles;
@@ -63,7 +65,8 @@ public sealed class BooruHostHttp : IDisposable
 
     internal BooruHostHttp(HttpClient transport, RequestPolicyState policy, IReadOnlyList<SourceDescription> sources,
         Func<TimeSpan>? maximumCooldownProvider, string? danbooruUserId = null,
-        string? productVersion = null, bool disposeTransport = false, SourceAdmission? sourceAdmission = null)
+        string? productVersion = null, bool disposeTransport = false, SourceAdmission? sourceAdmission = null,
+        bool protectCredentialTransport = false)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         ArgumentNullException.ThrowIfNull(policy);
@@ -80,7 +83,8 @@ public sealed class BooruHostHttp : IDisposable
             if (BooruEndpointPolicy.Resolve(source) is BooruSourceProfile profile) profiles[source.SourceId] = profile;
         _profiles = profiles;
         string version = productVersion ?? BooruUserAgent.ProductVersion();
-        _userAgent = BooruUserAgent.Build(version, danbooruUserId);
+        _userAgent = BooruUserAgent.Build(version);
+        _danbooruUserAgent = danbooruUserId is null ? null : BooruUserAgent.Build(version, danbooruUserId);
         _familyUserAgent = BooruUserAgent.BuildForE621Family(version);
         if (_sources.Values.Any(BooruEndpointPolicy.IsE621Family))
         {
@@ -90,6 +94,8 @@ public sealed class BooruHostHttp : IDisposable
                 _familyState.AddOwner();
             }
         }
+        if (protectCredentialTransport && _sources.Values.Any(source => source.Account is { Access: not BooruAccountAccess.None }))
+            _credentialTransport = BooruCredentialTransport.Create();
     }
 
     // The owner updates the generation under Gate. Reservations and provider fences
@@ -126,7 +132,9 @@ public sealed class BooruHostHttp : IDisposable
         if (issues.Count > 0) return Failure("http-request", issues[0].Message);
         if (request.Method != HostHttpMethod.Get)
             return Failure("http-request", "Booru metadata accepts GET requests only.");
-        if (!BooruEndpointPolicy.IsAllowed(request.Url, source, ProfileOf(source.SourceId)))
+        BooruAccountProbe? probe = call?.Request as BooruAccountProbe;
+        if (probe is null ? !BooruEndpointPolicy.IsAllowed(request.Url, source, ProfileOf(source.SourceId))
+            : !ReferenceEquals(probe.Request, request))
             return Failure("http-request", "The booru endpoint is not on the provider allowlist.");
         if (HasForbiddenTransportDefaults() || HasForbiddenRequestHeaders(request.Headers))
             return Failure("http-request", "The booru transport contains host-owned credentials.");
@@ -134,6 +142,8 @@ public sealed class BooruHostHttp : IDisposable
 
         SourceGeneration? generation = call is null ? CaptureSourceGeneration(source.SourceId) : call.SourceGeneration;
         BooruAccountBinding.Operation? account = call?.Account;
+        if ((probe is not null || source.Account?.Access == BooruAccountAccess.Required) && account?.CanAttempt != true)
+            return AccountRequired();
         CancellationToken shutdown = _sourceAdmission?.Shutdown ?? default;
         if (!IsCurrent()) return StaleSource();
 
@@ -168,7 +178,6 @@ public sealed class BooruHostHttp : IDisposable
             {
                 if (!job.TryReserveSend())
                     return JobEnded(job, status) ?? Failure("booru-budget", "The booru job send budget is exhausted.", status);
-                state.RecordStart(_clock.GetUtcNow(), spacing);
                 return null;
             }
         }
@@ -217,7 +226,9 @@ public sealed class BooruHostHttp : IDisposable
                 }
 
                 if (ReserveSend(null) is { } stop) return stop;
-                string userAgent = BooruEndpointPolicy.IsE621Family(source) ? _familyUserAgent : _userAgent;
+                string userAgent = BooruEndpointPolicy.IsE621Family(source) ? _familyUserAgent
+                    : _danbooruUserAgent is not null && BooruEndpointPolicy.IsDanbooru(source.SourceId)
+                        && request.Url.IdnHost == "danbooru.donmai.us" ? _danbooruUserAgent : _userAgent;
                 HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
                     account, IsCurrent, ReserveSend, cancellationToken, token).ConfigureAwait(false);
                 return IsCurrent() ? result : StaleSource();
@@ -377,6 +388,7 @@ public sealed class BooruHostHttp : IDisposable
         BooruJob job, SourceState state, TimeSpan spacing, string userAgent, BooruAccountBinding.Operation? account,
         Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, CancellationToken cancellationToken, CancellationToken abort)
     {
+        BooruAccountProbe? probe = account?.Probe;
         bool retried = false;
         while (true)
         {
@@ -387,7 +399,7 @@ public sealed class BooruHostHttp : IDisposable
             try
             {
                 if (!isCurrent()) return StaleSource();
-                attempt = await SendAttemptAsync(request, userAgent, account, window.Token).ConfigureAwait(false);
+                attempt = await SendAttemptAsync(request, userAgent, account, StartCurrent, window.Token).ConfigureAwait(false);
                 response = attempt.Response;
                 // A late transport completion must observe the response deadline as well as
                 // job/caller cancellation before any status handling, retry or body read.
@@ -420,7 +432,7 @@ public sealed class BooruHostHttp : IDisposable
                     job.Close();
                     return deferred;
                 }
-                if (status is 502 or 503 && !retried)
+                if (status is 502 or 503 && probe is null && !retried)
                 {
                     retried = true;
                     RetryAfterValue? retryAfter = ReadRetryAfter(response);
@@ -432,17 +444,47 @@ public sealed class BooruHostHttp : IDisposable
                     continue;
                 }
 
+                if (probe is not null && status != 200)
+                {
+                    probe.State = status is 401 or 403 ? BooruAccountTestState.Rejected : BooruAccountTestState.Failed;
+                    return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
+                }
                 if (status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType))
                     return StopForChallenge(state, isCurrent);
                 byte[] body = await ReadBodyAsync(response.Content, window, abort).ConfigureAwait(false);
-                window.Token.ThrowIfCancellationRequested();
-                if (!isCurrent()) return StaleSource();
-                if (status == 200 && LooksLikeHtml(body)) return StopForChallenge(state, isCurrent);
-                return ProjectResponse(request.Url, attempt, body);
+                bool published = false;
+                try
+                {
+                    window.Token.ThrowIfCancellationRequested();
+                    if (!isCurrent()) return StaleSource();
+                    if (status == 200 && LooksLikeHtml(body)) return StopForChallenge(state, isCurrent);
+                    if (probe is not null)
+                    {
+                        probe.State = probe.VerifyDanbooru && attempt.IsDanbooruProfile(body)
+                            ? BooruAccountTestState.Verified : BooruAccountTestState.Reachable;
+                        return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
+                    }
+                    HostHttpResult projected = ProjectResponse(request.Url, attempt, body);
+                    published = projected is HostHttpResponse;
+                    return projected;
+                }
+                finally
+                {
+                    if (!published && attempt.IsAuthenticated)
+                        System.Security.Cryptography.CryptographicOperations.ZeroMemory(body);
+                }
             }
             catch (BooruAccountChangedException)
             {
                 return StaleSource();
+            }
+            catch (BooruAccountRequiredException)
+            {
+                return AccountRequired();
+            }
+            catch (BooruCredentialRedirectException)
+            {
+                return Failure("http-redirect", "Metadata redirects are not followed.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -481,7 +523,7 @@ public sealed class BooruHostHttp : IDisposable
             {
                 return Failure("http-encoding", "The booru metadata response encoding is not supported.", exception: exception);
             }
-            catch (HttpRequestException) when (!retried && !IsTerminalStatus(response))
+            catch (HttpRequestException) when (probe is null && !retried && !IsTerminalStatus(response))
             {
                 retried = true;
                 if (await DelayRetryAsync(job, state, spacing, reserveSend, abort).ConfigureAwait(false) is { } stop)
@@ -492,7 +534,7 @@ public sealed class BooruHostHttp : IDisposable
             {
                 return Failure("http-network", "The booru metadata request failed.", response is null ? null : (int)response.StatusCode, exception: exception);
             }
-            catch (IOException) when (!retried && !IsTerminalStatus(response))
+            catch (IOException) when (probe is null && !retried && !IsTerminalStatus(response))
             {
                 retried = true;
                 if (await DelayRetryAsync(job, state, spacing, reserveSend, abort).ConfigureAwait(false) is { } stop)
@@ -506,6 +548,17 @@ public sealed class BooruHostHttp : IDisposable
             finally
             {
                 attempt?.Dispose();
+            }
+        }
+
+        Task<HttpResponseMessage> StartCurrent(Func<Task<HttpResponseMessage>> start)
+        {
+            lock (_sourceAdmission?.Gate ?? state.Gate)
+            {
+                if (!isCurrent()) throw new BooruAccountChangedException();
+                abort.ThrowIfCancellationRequested();
+                state.RecordStart(_clock.GetUtcNow(), spacing);
+                return start();
             }
         }
     }
@@ -539,6 +592,8 @@ public sealed class BooruHostHttp : IDisposable
 
     private static HostHttpFailure Challenge() => Failure("http-challenge", "The provider returned an HTML challenge.", 200);
 
+    internal static HostHttpFailure AccountRequired() => Failure("account_required", "This source requires account approval.");
+
     internal static HostHttpFailure StaleSource() => Failure("source_unavailable", "The booru source or account changed.");
 
     private static bool IsHtml(string? mediaType) =>
@@ -558,7 +613,8 @@ public sealed class BooruHostHttp : IDisposable
     }
 
     private async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, string userAgent,
-        BooruAccountBinding.Operation? account, CancellationToken token)
+        BooruAccountBinding.Operation? account, Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> startCurrent,
+        CancellationToken token)
     {
         // The send was reserved under the job gate; a Close racing that reservation has
         // already cancelled this token, so the transport is never entered afterwards.
@@ -571,11 +627,17 @@ public sealed class BooruHostHttp : IDisposable
         message.Options.Set(MeteringHandler.SourceKey, request.SourceId);
         PluginRequestHeaders.Apply(message, request);
         if (account is not null)
-            return await account.SendAttemptAsync(request, HttpHostPurpose.Metadata, message, Send, token).ConfigureAwait(false);
-        return new BooruAccountAttempt(await Send(message, token).ConfigureAwait(false), null, null);
+            return await account.SendAttemptAsync(request, HttpHostPurpose.Metadata, message, SendAccount, startCurrent, token)
+                .ConfigureAwait(false);
+        return new BooruAccountAttempt(await startCurrent(() => Send(message, token)).ConfigureAwait(false), null);
 
         Task<HttpResponseMessage> Send(HttpRequestMessage outgoing, CancellationToken cancellation) =>
             _transport.SendAsync(outgoing, HttpCompletionOption.ResponseHeadersRead, cancellation);
+
+        Task<HttpResponseMessage> SendAccount(HttpRequestMessage outgoing, BooruCredentials? credential, CancellationToken cancellation) =>
+            credential is not null && _credentialTransport is not null
+                ? BooruCredentialTransport.SendAsync(_credentialTransport, outgoing, credential, cancellation)
+                : BooruCredentialTransport.SendAsync(outgoing, credential, Send, cancellation);
     }
 
     private HostHttpResult ProjectResponse(Uri url, BooruAccountAttempt attempt, byte[] body)
@@ -587,10 +649,7 @@ public sealed class BooruHostHttp : IDisposable
         string? etag = response.Headers.ETag?.ToString();
         if (attempt.IsAuthenticated && (!attempt.IsBodySafe(body) || attempt.ContainsCredential(etag)
             || headers.Values.Any(attempt.ContainsCredential)))
-        {
-            System.Security.Cryptography.CryptographicOperations.ZeroMemory(body);
             return Failure("http-network", "The authenticated booru metadata response could not be verified.", status);
-        }
         return new HostHttpResponse(status, url, headers, body, new SourceValidators(etag, response.Content.Headers.LastModified));
     }
 
@@ -840,6 +899,7 @@ public sealed class BooruHostHttp : IDisposable
             _disposed = true;
             if (_stateUsers == 0) DisposeStates();
         }
+        _credentialTransport?.Dispose();
         if (_disposeTransport) _transport.Dispose();
     }
 

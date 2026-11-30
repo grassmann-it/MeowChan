@@ -12,6 +12,28 @@ internal static class BooruSecretReference
     internal const string FileName = "booru-account-ref";
     private const string Namespace = "MeowChan.Booru.ApiKey.v1";
 
+    internal static bool IsLocalProfileFile(string relativeName)
+    {
+        ReadOnlySpan<char> name = relativeName;
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        int pending = name.IndexOf(".pending-", comparison);
+        if (pending >= 0)
+        {
+            if (!Guid.TryParseExact(name[(pending + ".pending-".Length)..], "N", out _)
+                || name.Length - pending - ".pending-".Length != 32)
+                return false;
+            name = name[..pending];
+        }
+        if (name.Equals(FileName, comparison)) return true;
+        if (!name.StartsWith(FileName + "-", comparison)) return false;
+        ReadOnlySpan<char> slot = name[(FileName.Length + 1)..];
+        if (slot.Length != 64) return false;
+        foreach (char character in slot)
+            if (!char.IsAsciiHexDigitUpper(character) && !(OperatingSystem.IsWindows() && char.IsAsciiHexDigitLower(character)))
+                return false;
+        return true;
+    }
+
     internal static Guid? Read(ProfileLease lease) => lease.RunExclusive(() =>
     {
         lease.EnsureDirectoryIdentity();

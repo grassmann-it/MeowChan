@@ -26,10 +26,10 @@ public sealed record PluginOperationContext(string ResourceId, long Generation,
     internal BooruCallBinding? BooruCall => BooruCalls.TryGetValue(this, out BooruCallBinding? call) ? call : null;
 
     internal PluginOperationContext BindBooruCall(object request, CancellationToken lifetime,
-        BooruHostHttp.SourceGeneration? sourceGeneration = null)
+        BooruHostHttp.SourceGeneration? sourceGeneration = null, bool isWatcher = false)
     {
         PluginOperationContext scoped = this with { };
-        BooruCalls.Add(scoped, new BooruCallBinding(request, lifetime, sourceGeneration));
+        BooruCalls.Add(scoped, new BooruCallBinding(request, lifetime, sourceGeneration) { IsWatcher = isWatcher });
         return scoped;
     }
 }
@@ -37,6 +37,7 @@ public sealed record PluginOperationContext(string ResourceId, long Generation,
 internal sealed record BooruCallBinding(object Request, CancellationToken Lifetime, BooruHostHttp.SourceGeneration? SourceGeneration)
 {
     internal BooruAccountBinding.Operation? Account { get; set; }
+    internal bool IsWatcher { get; init; }
 }
 
 public sealed record PluginWorkerIdentity(string InstanceId, string ExecutionRevision, string ConfigurationRevision);

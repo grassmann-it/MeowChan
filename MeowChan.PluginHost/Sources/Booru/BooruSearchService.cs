@@ -59,6 +59,8 @@ public sealed class BooruSearchService
     /// </summary>
     public BooruSearchScope OpenScope() => new(_services.OpenJob(), _services);
 
+    internal BooruSearchScope OpenWatcherScope() => new(_services.OpenJob(), _services) { IsWatcher = true };
+
     /// <summary>One validated page in its own one-page scope.</summary>
     public Task<BooruSearchResult> SearchAsync(IPluginWorkerClient worker, string sourceId,
         string userQuery, int page, CancellationToken cancellationToken = default)
@@ -141,7 +143,7 @@ public sealed class BooruSearchService
         try
         {
             lifetime.Token.ThrowIfCancellationRequested();
-            PluginOperationContext operation = _services.BindOperation(job.Operation, request, source!, lifetime.Token);
+            PluginOperationContext operation = _services.BindOperation(job.Operation, request, source!, lifetime.Token, scope.IsWatcher);
             Task<BooruSearchResult> workerCall = worker.SearchBooruPostsAsync(request, operation, lifetime.Token);
             TrackWorkerCall(workerCall);
             BooruSearchResult result = await workerCall.WaitAsync(lifetime.Token).ConfigureAwait(false);
@@ -154,6 +156,10 @@ public sealed class BooruSearchService
             if (resultIssues.Count != 0) return new BooruSearchFailure(sourceId, PublicFailure(resultIssues[0]));
             acceptedPage = (result as BooruSearchSnapshot)?.Page;
             return result;
+        }
+        catch (BooruAccountRequiredException)
+        {
+            return new BooruSearchFailure(sourceId, BooruHostHttp.AccountRequired().Failure);
         }
         catch (BooruAccountChangedException)
         {
@@ -230,6 +236,10 @@ public sealed class BooruSearchService
             if (PostJobEnd(job, post) is BooruPostResult validationEnd) return validationEnd;
             if (operation.BooruCall!.Account?.IsCurrent() == false) throw new BooruAccountChangedException();
             return resultIssues.Count == 0 ? result : new BooruPostFailure(post, PublicFailure(resultIssues[0]));
+        }
+        catch (BooruAccountRequiredException)
+        {
+            return new BooruPostFailure(post, BooruHostHttp.AccountRequired().Failure);
         }
         catch (BooruAccountChangedException)
         {
@@ -381,6 +391,8 @@ public sealed class BooruSearchScope : IDisposable
     private string? _nextCursor;
     private bool _inFlight;
     private bool _hasPage;
+
+    internal bool IsWatcher { get; init; }
 
     internal BooruSearchScope(BooruJob job, BooruHostServices services)
     {

@@ -1,0 +1,47 @@
+namespace MeowChan.Desktop.Localization;
+
+internal static class BooruAccountsCatalog
+{
+    internal static readonly (string Key, string English, string German)[] Entries =
+    [
+        ("booru.accounts.title", "Sources / Accounts", "Quellen / Konten"),
+        ("booru.accounts.source", "Source", "Quelle"),
+        ("booru.accounts.help", "Manage API key at provider", "API-Schlüssel beim Anbieter verwalten"),
+        ("booru.accounts.save", "Save account", "Konto speichern"),
+        ("booru.accounts.test", "Test", "Testen"),
+        ("booru.accounts.grant", "Allow for search and single posts", "Für Suche und Einzelposts freigeben"),
+        ("booru.accounts.grantWatcher", "Allow for watchers", "Für Watcher freigeben"),
+        ("booru.accounts.revoke", "Remove access", "Zugang entfernen"),
+        ("booru.accounts.allow", "Allow", "Freigeben"),
+        ("booru.accounts.optional", "{0} · Optional account", "{0} · Konto optional"),
+        ("booru.accounts.required", "{0} · Account required", "{0} · Konto erforderlich"),
+        ("booru.accounts.empty", "No account-enabled sources are available.", "Es sind keine Quellen mit Kontounterstützung verfügbar."),
+        ("booru.accounts.checking", "Checking local account…", "Lokales Konto wird geprüft…"),
+        ("booru.accounts.anonymous", "Anonymous", "Anonym"),
+        ("booru.accounts.saved", "Account saved. Usage approval is required.", "Konto gespeichert. Die Nutzung braucht eine Freigabe."),
+        ("booru.accounts.reenter", "Enter the account again to approve its use with this source.", "Gib das Konto erneut ein, um es für diese Quelle freizugeben."),
+        ("booru.accounts.locked", "The system keyring is locked.", "Der Systemschlüsselbund ist gesperrt."),
+        ("booru.accounts.storeUnavailable", "The system keyring is unavailable.", "Der Systemschlüsselbund ist nicht verfügbar."),
+        ("booru.accounts.unavailable", "The account is unavailable.", "Das Konto ist nicht verfügbar."),
+        ("booru.accounts.deletionPending", "Keyring deletion is pending. Unlock the keyring and choose Remove access again. You can also revoke the key at the provider.", "Die Löschung im Schlüsselbund steht aus. Entsperre den Schlüsselbund und wähle erneut „Zugang entfernen“. Du kannst den Schlüssel auch beim Anbieter widerrufen."),
+        ("booru.accounts.foregroundOn", "Allowed for search and single posts", "Für Suche und Einzelposts freigegeben"),
+        ("booru.accounts.watcherOn", "Allowed for watchers", "Für Watcher freigegeben"),
+        ("booru.accounts.bothOn", "Allowed for search, single posts and watchers", "Für Suche, Einzelposts und Watcher freigegeben"),
+        ("booru.accounts.confirmTest", "Send {0} to {1} for this one test?", "Für diesen einmaligen Test werden die Kontofelder {0} an {1} gesendet. Fortfahren?"),
+        ("booru.accounts.confirmGrant", "Allow sending {0} to {1} for search and single posts?", "Darf MeowChan {0} für Suche und Einzelposts an {1} senden?"),
+        ("booru.accounts.confirmWatcher", "Allow watchers for this source to send {0} to {1}?", "Dürfen Watcher dieser Quelle {0} an {1} senden?"),
+        ("booru.accounts.testing", "Testing account…", "Konto wird getestet…"),
+        ("booru.accounts.testAt", "{0:g} · {1}", "{0:g} · {1}"),
+        ("booru.accounts.verified", "Account verified", "Konto bestätigt"),
+        ("booru.accounts.reachable", "Source reachable · Account unverified", "Quelle erreichbar · Konto unbestätigt"),
+        ("booru.accounts.rejected", "Provider rejected the request", "Der Anbieter hat die Anfrage abgelehnt"),
+        ("booru.accounts.throttled", "Provider throttled the test. Try again after {0:g}.", "Der Anbieter drosselt Anfragen. Erneut versuchen ab {0:g}."),
+        ("booru.accounts.testFailed", "The account test failed.", "Der Kontotest ist fehlgeschlagen."),
+        ("booru.accounts.invalidFields", "Check the account fields and try again.", "Prüfe die Kontofelder und versuche es erneut."),
+        ("booru.accounts.helpFailed", "Could not open the provider page.", "Die Anbieterseite konnte nicht geöffnet werden."),
+        ("booru.accounts.username", "Username", "Benutzername"),
+        ("booru.accounts.apiKey", "API key", "API-Schlüssel"),
+        ("booru.accounts.userId", "User ID", "Benutzer-ID"),
+        ("booru.failure.account_required", "This source requires account approval in Settings → Sources / Accounts.", "Diese Quelle benötigt eine Kontofreigabe unter Einstellungen → Quellen / Konten."),
+    ];
+}

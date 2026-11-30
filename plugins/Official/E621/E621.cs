@@ -1,11 +1,10 @@
 // This is a complete editable drop-in source: only framework + MeowChan.PluginSdk references.
-// e621 and its safe-for-work mirror e926 are booru post sources (SDK 1.1.0): typed post search and
+// e621 and its safe-for-work mirror e926 are booru post sources (SDK 1.2.0): typed post search and
 // single-post reads. One plugin declares two sources, "e621" and "e926" (e926 shows only rating s posts;
 // the provider enforces that, this plugin never relabels a post). The plugin makes metadata requests only
 // through IHostHttp, never retries, never downloads media and never invents a CDN address. The host owns
 // the User-Agent, credentials and pacing (e621 asks for at most 2 requests per second; the host spaces
-// booru requests by one second), so this plugin has no account, API key or setting of its own and reads
-// public data only. Every returned value is a provider claim.
+// booru requests by one second). Account values are never provided to the plugin. Every returned value is a provider claim.
 //
 // Order and paging: e621 lists a search by descending post id unless the query reorders it (the accepted
 // query syntax has no order term) and its "page=b<id>" form returns the posts below <id>, again by
@@ -37,7 +36,7 @@ public sealed class E621Plugin : IBooruSourcePlugin
         new SourceDescription[] { Describe(E621Parser.E621), Describe(E621Parser.E926) },
         Array.Empty<FilterDescription>(), EmptySettings,
         new InformationEntry[] { new("access", "Access and tags", InformationKind.Text,
-            "Public read-only access: no account or API key is used. Tags are e621's provider tags (source tags), never private tags. " +
+            "Read-only access with an optional account managed by MeowChan. Tags are e621's provider tags (source tags), never private tags. " +
             "Species and lore tags are shown as general tags. Ratings, scores, sizes and hashes are provider claims. " +
             "e926 is the provider's safe-for-work view; it lists only rating s posts. " +
             "Original files are acquired by MeowChan's media queue, not by this plugin.") },
@@ -59,6 +58,11 @@ public sealed class E621Plugin : IBooruSourcePlugin
             ], EmptySettings, PostOrderKind.DecimalPostId)
         {
             Maturity = SourceMaturity.Experimental,
+            Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+                [new("login", BooruAccountFieldKind.LoginName, "Username", true),
+                 new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+                BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+                new Uri($"https://{profile.MetadataHost}/help/api")),
             BooruProfile = new BooruSourceProfile(
                 [
                     new(BooruEndpointKind.Search, "/posts.json",

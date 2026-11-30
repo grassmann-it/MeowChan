@@ -604,6 +604,20 @@ Suchbeobachtungen und Downloads laufen nach ihren bisherigen Pausen-, Cooldown- 
 Verfügbarkeitsregeln weiter. Anzeigen setzt keine pausierte Suchbeobachtung automatisch
 fort, sendet keine Suche und umgeht diese Regeln nicht.
 
+#### Booru accounts
+
+Open **Settings → Sources / Accounts** to save a username and API key for
+Danbooru, e621 or e926. Each source has its own destination and approvals.
+Saving stores the account in the system keyring. Before a test, MeowChan
+shows which fields it will send and the exact destination. Use **Allow for
+search and single posts** or **Allow for watchers** to grant ongoing access.
+**Remove access** revokes local use immediately. If the keyring is locked,
+unlock it and choose **Remove access** again to finish deletion. The provider
+link opens the page where you can manage or revoke the API key.
+
+Profile transfers, backups and upgrade copies exclude account selections.
+Support for an optional local passphrase vault is follow-up work.
+
 #### Search and one-shot originals
 
 Choose **Tag search**, enter up to two tags and one optional `rating:` term, and

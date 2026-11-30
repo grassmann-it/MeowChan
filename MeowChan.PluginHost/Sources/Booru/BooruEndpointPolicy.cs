@@ -87,6 +87,7 @@ internal static class BooruEndpointPolicy
     {
         BooruSearchRequest search => search.SourceId,
         BooruPostRequest post => post.Post.SourceId,
+        BooruAccountProbe probe => probe.Request.SourceId,
         _ => null
     };
 
@@ -95,9 +96,21 @@ internal static class BooruEndpointPolicy
     internal static HostHttpRequest? Bind(HostHttpRequest request, SourceDescription source, object operation)
     {
         if (request.Method != HostHttpMethod.Get || request.SourceId != SourceOf(operation)
-            || request.SourceId != source.SourceId || Resolve(source) is not BooruSourceProfile profile
-            || !IsAllowed(request.Url, source, profile))
+            || request.SourceId != source.SourceId) return null;
+        if (operation is BooruAccountProbe probe)
+            return ReferenceEquals(request, probe.Request) ? request : null;
+        if (!IsAllowed(request.Url, source, Resolve(source))
+            || CreateCanonicalUri(source, operation) is not Uri canonical
+            || !request.Url.IdnHost.Equals(canonical.IdnHost, StringComparison.OrdinalIgnoreCase)
+            || request.Url.AbsolutePath != canonical.AbsolutePath
+            || !EquivalentQuery(request.Url.Query, canonical.Query))
             return null;
+        return request with { Url = canonical };
+    }
+
+    internal static Uri? CreateCanonicalUri(SourceDescription source, object operation)
+    {
+        if (Resolve(source) is not BooruSourceProfile profile) return null;
 
         BooruSearchRequest? search = operation as BooruSearchRequest;
         BooruPostRequest? post = operation as BooruPostRequest;
@@ -140,12 +153,9 @@ internal static class BooruEndpointPolicy
         string? host = MetadataHost(source);
         if (host is null || !Uri.TryCreate("https://" + host + path
                 + (parameters.Count == 0 ? "" : "?" + string.Join("&", parameters)), UriKind.Absolute, out Uri? canonical)
-            || !IsAllowed(canonical, source, profile)
-            || !request.Url.IdnHost.Equals(canonical.IdnHost, StringComparison.OrdinalIgnoreCase)
-            || request.Url.AbsolutePath != canonical.AbsolutePath
-            || !EquivalentQuery(request.Url.Query, canonical.Query))
+            || !IsAllowed(canonical, source, profile))
             return null;
-        return request with { Url = canonical };
+        return canonical;
     }
 
     internal static HostHttpFailure OperationDenied() =>
