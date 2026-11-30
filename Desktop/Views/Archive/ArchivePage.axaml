@@ -697,6 +697,7 @@
                                                         <CheckBox x:Name="ReaderLinkRemember" />
                                                         <WrapPanel HorizontalAlignment="Right" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
                                                             <Button x:Name="ReaderLinkCancel" Click="OnReaderLinkCancel" />
+                                                            <Button x:Name="ReaderLinkOpenBooru" AutomationProperties.AutomationId="ReaderLinkOpenBooru" IsVisible="False" Click="OnReaderLinkOpenBooru" />
                                                             <Button x:Name="ReaderLinkOpen" Classes="primary" Click="OnReaderLinkOpen" />
                                                         </WrapPanel>
                                                     </StackPanel>

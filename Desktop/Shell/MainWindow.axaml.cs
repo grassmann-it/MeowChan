@@ -566,6 +566,7 @@ public partial class MainWindow : Window
                 if (result.Outcome == FirstRunSetupOutcome.Completed && !_isClosing)
                 {
                     _settingsEditor?.RefreshConfirmedFirstRunSetup();
+                    RefreshSourcesPage();
                     // The window just closes: confirm where new downloads go.
                     ShowNotification(Texts.T("notification.settings"), Texts.T("setup.done", _config.DownloadPath),
                         NotificationType.Success, operation: "setup.done");
@@ -601,7 +602,7 @@ public partial class MainWindow : Window
 
     private async void OnAddUrl(object? sender, RoutedEventArgs e) => await SubmitUrlFieldAsync();
 
-    private async Task SubmitUrlFieldAsync()
+    private async Task SubmitUrlFieldAsync(string? pendingInput = null, InlineExperimentalAdmissions? inline = null)
     {
         if (!_restoreCompleted || _isClosing || _importing || _applyingPreferences) return;
         TextBox urlInput = UrlInput;
@@ -609,7 +610,7 @@ public partial class MainWindow : Window
         using var focusReturn = new ExperimentalAdmissionFocusReturn(this, urlInput,
             AddUrlButton);
         _experimentalAdmissionFocusReturn = focusReturn;
-        string enteredText = urlInput.Text ?? string.Empty;
+        string enteredText = pendingInput ?? urlInput.Text ?? string.Empty;
         bool accepted = false;
         // DL-02: the user is adding in a row; after a successful Add the field stays the place to type the next address.
         bool typingInField = urlInput.IsKeyboardFocusWithin || AddUrlButton.IsKeyboardFocusWithin;
@@ -617,7 +618,7 @@ public partial class MainWindow : Window
         try
         {
             UpdateInteractionState();
-            accepted = await SubmitInputAsync(enteredText);
+            accepted = await SubmitInputAsync(enteredText, inline);
             if (!string.IsNullOrWhiteSpace(enteredText) && accepted && urlInput.Text == enteredText)
             {
                 _clearingAcceptedInput = true;
@@ -629,6 +630,7 @@ public partial class MainWindow : Window
         {
             _importing = false;
             UpdateInteractionState();
+            RefreshDownloadsDisabledSourceBar();
             try
             {
                 if (!accepted) focusReturn.Restore();
@@ -651,7 +653,7 @@ public partial class MainWindow : Window
         if (focused == null || ReferenceEquals(focused, AddUrlButton)) urlInput.Focus();
     }
 
-    private async Task<bool> SubmitInputAsync(string? input)
+    private async Task<bool> SubmitInputAsync(string? input, InlineExperimentalAdmissions? inline = null)
     {
         if (!_restoreCompleted || _isClosing) return false;
         NoteAdmissionStart();
@@ -668,11 +670,11 @@ public partial class MainWindow : Window
         bool allAccepted = true;
         try
         {
-            allAccepted = await SubmitAdmissionBatchAsync(input);
+            allAccepted = await SubmitAdmissionBatchAsync(input, inline);
             bool fromClipboard = string.IsNullOrWhiteSpace(input);
             bool noUrls = _admissionResults.Count == 0
                 || fromClipboard && _admissionResults.All(result => result.Status == AdmissionStatus.Invalid);
-            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened)
+            if (noUrls && !_isClosing && !_admissionBatchCanceled && !_admissionBooruOpened && !_admissionArchiveOpened && !_admissionDisabledSourceOffered)
             {
                 _admissionFailure = fromClipboard;
                 ShowNotification(Texts.T(fromClipboard ? "clipboard.title" : "admission.results"),
@@ -798,6 +800,7 @@ public partial class MainWindow : Window
         {
             _importing = false;
             UpdateInteractionState();
+            RefreshDownloadsDisabledSourceBar();
         }
     }
 

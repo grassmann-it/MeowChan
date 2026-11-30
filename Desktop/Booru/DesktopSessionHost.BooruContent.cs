@@ -7,7 +7,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class DesktopSessionHost
 {
-    internal BooruWorkspaceContent? BooruContent => BooruServices?.Content;
+    internal BooruWorkspaceContent? BooruContent => (BooruServices ?? DisabledBooruWorkbenchServices)?.Content;
 
     /// <summary>The document for the content editor only.</summary>
     internal Task<BooruContentProfileSnapshot> ReadBooruContentForEditAsync() =>

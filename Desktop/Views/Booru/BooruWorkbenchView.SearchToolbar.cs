@@ -29,24 +29,37 @@ internal sealed partial class BooruWorkbenchView
     private ComboBox BuildSourcePicker()
     {
         AutomationProperties.SetAutomationId(_sourcePicker, _sourcePicker.Name);
-        var inactive = _model.SwitchedSources.Where(declared => !_model.Sources.Any(source =>
-            source.Search.ProviderId == declared.SourceId && source.Search.InstanceId == BooruPostKey.DefaultInstance));
+        IReadOnlyList<BooruDisabledSourceInfo> inactive = _model.DisabledSources;
         ComboBoxItem[] items = _model.Sources.Select(source => new ComboBoxItem
         {
             Content = source.Search.ProviderName,
             Tag = source.Search
-        }).Concat(inactive.Select(source => new ComboBoxItem { IsEnabled = false, Tag = source })).ToArray();
+        }).Concat(inactive.Select(disabled =>
+        {
+            ComboBoxItem item = new()
+            {
+                IsEnabled = true,
+                Opacity = 0.65,
+                Tag = disabled
+            };
+            item.Classes.Add("booru-source-disabled");
+            return item;
+        })).ToArray();
         _sourcePicker.ItemsSource = items;
         _sourcePicker.IsVisible = items.Length > 1;
         if (!_sourcePicker.IsVisible) return _sourcePicker;
         _sourcePicker.SelectionChanged += (_, _) =>
         {
-            if (_applying || _sourcePicker.SelectedItem is not ComboBoxItem { Tag: IBooruSearchPort source }) return;
+            if (_applying || _sourcePicker.SelectedItem is not ComboBoxItem selected) return;
             DismissResultViewer();
             ReleaseGallery();
             _cursorPostId = null;
             _selectedResults.Clear();
-            SearchTabs.SelectSource(source.ProviderId, source.InstanceId);
+            _autoSubmitOnEnableTabId = null;
+            if (selected.Tag is IBooruSearchPort source)
+                SearchTabs.SelectSource(source.ProviderId, source.InstanceId);
+            else if (selected.Tag is BooruDisabledSourceInfo disabled)
+                SearchTabs.SelectDisabledSource(disabled.Source);
         };
         return _sourcePicker;
     }
@@ -58,11 +71,18 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetName(_sourcePicker, label);
         ToolTip.SetTip(_sourcePicker, label);
         foreach (ComboBoxItem item in items)
-            if (item.Tag is SourceDescription source)
-                item.Content = source.Name + " · " + Texts.T("plugins.state.disabled");
+            if (item.Tag is BooruDisabledSourceInfo disabled)
+            {
+                string text = disabled.Source.Name + " · " + Texts.T("plugins.state.disabled");
+                item.Content = text;
+                AutomationProperties.SetName(item, text);
+                string tip = Texts.T("booru.disabledSource.pickerTip", disabled.Source.Name);
+                AutomationProperties.SetHelpText(item, tip);
+                ToolTip.SetTip(item, tip);
+            }
         _sourcePicker.SelectedItem = items.FirstOrDefault(item => item.Tag is IBooruSearchPort source
             ? source.ProviderId == view.ProviderId && source.InstanceId == view.InstanceId
-            : item.Tag is SourceDescription declared && declared.SourceId == view.ProviderId
+            : item.Tag is BooruDisabledSourceInfo declared && declared.Source.SourceId == view.ProviderId
                 && view.InstanceId == BooruPostKey.DefaultInstance);
     }
 

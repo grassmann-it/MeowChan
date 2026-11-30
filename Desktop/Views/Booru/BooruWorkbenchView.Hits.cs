@@ -167,6 +167,16 @@ internal sealed partial class BooruWorkbenchView
                 if (result.IsCurrent()) SearchOtherSource(query, source);
             }, availableWhen: result.IsCurrent);
         }
+        foreach (BooruDisabledSourceInfo disabled in _model.DisabledSources)
+        {
+            if (disabled.Source.SourceId == post.SourceId && post.Identity.InstanceId == MeowChan.Booru.BooruPostKey.DefaultInstance) continue;
+            string label = disabled.Source.Name + " · " + Texts.T("plugins.state.disabled");
+            destinations.Item($"{MenuSearchOtherSource}:{disabled.Source.SourceId}:{MeowChan.Booru.BooruPostKey.DefaultInstance}",
+                label, () =>
+                {
+                    if (result.IsCurrent()) SearchOtherDisabledSource(query, disabled);
+                }, availableWhen: result.IsCurrent);
+        }
         ContextMenuModel choices = destinations.ToModel();
         if (choices.Entries.Any())
             menu.Section().Submenu(MenuSearchOtherSource, Texts.T("booru.tabs.searchOtherSource"), choices, icon: "search");

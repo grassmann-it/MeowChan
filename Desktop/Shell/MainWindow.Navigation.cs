@@ -92,6 +92,8 @@ public partial class MainWindow
         _archivePage.ExportHistory = _session.ExportHistory;
         _archivePage.CollectionExportHistory = _session.CollectionExportHistory;
         _archivePage.OpenExportFolder = ExternalLauncher.OpenAsync;
+        _archivePage.ResolveBooruLink = ResolveBooruLinkForReader;
+        _archivePage.OpenBooruLinkAsync = OpenBooruLinkFromReaderAsync;
         _archivePage.GetWorkSnapshots = _session.GetThreadWorkSnapshots;
         _archivePage.CanFollowLive = id => !_sessionRowsApplying && _threadRows.Values.Any(row => row.Snapshot.Id == id);
         _archivePage.ReaderRefreshAllowed = () => !_isClosing && _gallery == null && !_archiveDeletionOpen;
@@ -375,7 +377,10 @@ public partial class MainWindow
         }
     }
 
-    private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true)
+    private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true) =>
+        NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false);
+
+    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru)
     {
         if ((!_restoreCompleted && !(page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed)
                 && !(EarlyPageChoice && IsEarlyPage(page)))
@@ -387,7 +392,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Downloads && page != WorkspacePage.Archive && page != WorkspacePage.Media
             && page != WorkspacePage.Booru)
             EnsureDeferredWorkspacePages();
-        if (page == WorkspacePage.Booru && !EnsureBooruPage()) return false;
+        if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
         if (page != WorkspacePage.Archive) _archivePage?.CancelPendingGalleryOpen();
         if (page != WorkspacePage.Archive) ForgetMediaReturn(); // the way back belongs to the archive the Medien page opened
         if (page != _selectedPage)

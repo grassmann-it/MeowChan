@@ -84,7 +84,7 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     private readonly object _gate = new();
     internal sealed record Binding(IBooruSearchPort Search, IBooruQueuePort Queue, IBooruPreviewPort Previews,
-        SourceDescription? Source = null, BooruWorkspaceContent? Content = null, bool SupportsWatchers = true);
+        SourceDescription? Source = null, BooruWorkspaceContent? Content = null, bool SupportsWatchers = true, bool IsAvailable = true);
 
     private readonly IReadOnlyList<Binding> _bindings;
     private readonly Binding _defaultBinding;
@@ -110,8 +110,8 @@ internal sealed partial class BooruSearchModel : IDisposable
         _bindings = bindings;
         _defaultBinding = bindings[0];
         _clock = clock;
-        _view = BlankView(_defaultBinding);
         _content = _defaultBinding.Content;
+        _view = NewDefaultSourceView();
         if (_content is not null) _content.Changed += OnContentChanged;
         foreach (Binding binding in _bindings) binding.Queue.LocalStatesChanged += OnLocalStatesChanged;
     }
@@ -134,7 +134,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         get
         {
             BooruSearchView view = View;
-            return !_disposed && IsBound(view) && view.Parsed.IsValid && !view.IsBusy && PauseEnd(view) is null;
+            return !_disposed && IsBound(view) && _content?.HasChoice != false && view.Parsed.IsValid && !view.IsBusy && PauseEnd(view) is null;
         }
     }
 
@@ -201,7 +201,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         bool refused = false;
         lock (_gate)
         {
-            if (_disposed || !IsBound(_view)) return;
+            if (_disposed || !IsBound(_view) || _content?.HasChoice == false) return;
             parsed = _view.Parsed;
             if (!parsed.IsValid)
             {

@@ -17,14 +17,19 @@ internal sealed class BooruWorkbenchModel : IDisposable
     private readonly Dictionary<(string Source, string Instance), WatcherBinding> _watchers;
 
     internal BooruWorkbenchModel(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null,
-        IReadOnlyList<SourceDescription>? switchedSources = null)
+        IReadOnlyList<SourceDescription>? switchedSources = null,
+        IReadOnlyList<BooruDisabledSourceInfo>? installedSources = null)
     {
         Services = services ?? throw new ArgumentNullException(nameof(services));
         Sources = sources ?? [services];
-        SwitchedSources = switchedSources ?? [];
-        Search = new BooruSearchModel(Sources.Select(source => new BooruSearchModel.Binding(
-            source.Search, source.Queue, source.Previews, source.Source, source.Content, source.SupportsWatchers)).ToArray(), services.Clock);
-        _watchers = Sources.ToDictionary(source => (source.Search.ProviderId, source.Search.InstanceId),
+        SwitchedSources = switchedSources ?? installedSources?.Select(item => item.Source).ToArray() ?? [];
+        InstalledSources = installedSources
+            ?? (switchedSources?.Select(source => new BooruDisabledSourceInfo(source, null)).ToArray() ?? []);
+        IReadOnlyList<BooruWorkbenchServices> modelServices = Sources.Count == 0 ? [services] : Sources;
+        Search = new BooruSearchModel(modelServices.Select(source => new BooruSearchModel.Binding(
+            source.Search, source.Queue, source.Previews, source.Source, source.Content, source.SupportsWatchers,
+            IsAvailable: Sources.Count > 0)).ToArray(), services.Clock);
+        _watchers = modelServices.ToDictionary(source => (source.Search.ProviderId, source.Search.InstanceId),
             source => new WatcherBinding(source.Search, new BooruWatcherListModel(source.Watchers, source.Clock)));
         foreach (WatcherBinding binding in _watchers.Values) binding.List.Changed += OnWatchersChanged;
     }
@@ -32,6 +37,16 @@ internal sealed class BooruWorkbenchModel : IDisposable
     internal BooruWorkbenchServices Services { get; }
     internal IReadOnlyList<BooruWorkbenchServices> Sources { get; }
     internal IReadOnlyList<SourceDescription> SwitchedSources { get; }
+    internal IReadOnlyList<BooruDisabledSourceInfo> InstalledSources { get; }
+    internal IReadOnlyList<BooruDisabledSourceInfo> DisabledSources => InstalledSources
+        .Where(installed => !Sources.Any(active =>
+            active.Search.ProviderId == installed.Source.SourceId
+            && active.Search.InstanceId == MeowChan.Booru.BooruPostKey.DefaultInstance))
+        .ToArray();
+    internal BooruDisabledSourceInfo? FindDisabledSource(string sourceId, string instanceId) =>
+        instanceId == MeowChan.Booru.BooruPostKey.DefaultInstance
+            ? DisabledSources.FirstOrDefault(item => item.Source.SourceId == sourceId)
+            : null;
     internal BooruSearchModel Search { get; }
     internal BooruWatcherListModel Watchers => WatchersFor(Search.View).List;
     internal WatcherBinding WatchersFor(IBooruSearchPort? source) =>

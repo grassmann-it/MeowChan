@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using MeowChan.Desktop.Localization;
+
+namespace MeowChan.Desktop;
+
+internal partial class FirstRunSetupWindow
+{
+    private readonly List<(BundledSourceInfo Source, CheckBox Toggle)> _sourceToggles = new();
+    private Func<Window, Task>? _openContentSettings;
+    private bool _sourcesSkipped;
+    private bool _contentSettingsAvailable = true;
+    private bool _openingContentSettings;
+
+    internal bool HasSourceStep => _sourceToggles is { Count: > 0 };
+    internal bool SourcesSkipped => _sourcesSkipped;
+
+    private void InitializeSourceStep(IReadOnlyList<BundledSourceInfo>? bundledSources, Func<Window, Task>? openContentSettings)
+    {
+        _openContentSettings = openContentSettings;
+        _sourceToggles.Clear();
+        SetupChanSourcesList.Children.Clear();
+        SetupBooruSourcesList.Children.Clear();
+        if (bundledSources is not { Count: > 0 })
+        {
+            SetupSourcesSection.IsVisible = false;
+            return;
+        }
+        foreach (BundledSourceInfo source in bundledSources)
+        {
+            CheckBox toggle = new()
+            {
+                Content = source.DisplayName,
+                IsChecked = source.IsEnabledNow,
+                MinWidth = 156,
+                Tag = source
+            };
+            AutomationProperties.SetAutomationId(toggle, "SetupSourceToggle:" + source.SourceId);
+            AutomationProperties.SetName(toggle, source.DisplayName);
+            _sourceToggles.Add((source, toggle));
+            if (source.Kind == BundledSourceKind.Booru)
+                SetupBooruSourcesList.Children.Add(toggle);
+            else
+                SetupChanSourcesList.Children.Add(toggle);
+        }
+        SetupChanSourcesGroup.IsVisible = SetupChanSourcesList.Children.Count > 0;
+        SetupBooruSourcesGroup.IsVisible = SetupBooruSourcesList.Children.Count > 0;
+        SetupSourcesSection.IsVisible = true;
+        SetupSourcesSettingsLink.IsVisible = _openContentSettings != null;
+    }
+
+    private void RefreshSourceStepLabels()
+    {
+        if (!HasSourceStep) return;
+        SetupSourcesHeading.Text = Texts.T("setup.sources.heading");
+        SetupSourcesAllButton.Content = Texts.T("setup.sources.enableAll");
+        SetupSourcesSkipButton.Content = Texts.T(_sourcesSkipped ? "setup.sources.customize" : "setup.sources.skip");
+        SetupSourcesContentWarning.Text = Texts.T("setup.sources.explicitWarning");
+        SetupSourcesSettingsLink.Content = Texts.T("setup.sources.openContentSettings");
+        SetupChanSourcesLabel.Text = Texts.T("setup.sources.chanGroup");
+        SetupBooruSourcesLabel.Text = Texts.T("setup.sources.booruGroup");
+        SetupSourcesLaterHint.Text = Texts.T("setup.sources.laterHint");
+        SetupSourcesGroups.IsVisible = !_sourcesSkipped;
+        SetupSourcesAllButton.IsVisible = !_sourcesSkipped;
+        AutomationProperties.SetName(SetupSourcesHeading, SetupSourcesHeading.Text);
+        AutomationProperties.SetName(SetupSourcesAllButton, Texts.T("setup.sources.enableAll"));
+        AutomationProperties.SetName(SetupSourcesSkipButton, Texts.T(_sourcesSkipped ? "setup.sources.customize" : "setup.sources.skip"));
+        AutomationProperties.SetName(SetupSourcesSettingsLink, Texts.T("setup.sources.openContentSettings"));
+        foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles)
+            AutomationProperties.SetHelpText(toggle, Texts.T("setup.sources.toggleHint", source.DisplayName));
+    }
+
+    private IReadOnlyList<FirstRunSourceChoice>? CaptureSourceChoices()
+    {
+        if (!HasSourceStep || _sourcesSkipped) return null;
+        return _sourceToggles
+            .Where(item => item.Source.IsEnabledNow != (item.Toggle.IsChecked == true))
+            .Select(item => new FirstRunSourceChoice(item.Source.PluginId, item.Source.SourceId, item.Toggle.IsChecked == true))
+            .ToArray();
+    }
+
+    private void OnSetupSourcesAllClick(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || _closed) return;
+        _sourcesSkipped = false;
+        foreach ((_, CheckBox toggle) in _sourceToggles) toggle.IsChecked = true;
+        RefreshSourceStepLabels();
+    }
+
+    private void OnSetupSourcesSkipClick(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || _closed) return;
+        _sourcesSkipped = !_sourcesSkipped;
+        if (_sourcesSkipped)
+            foreach ((BundledSourceInfo source, CheckBox toggle) in _sourceToggles) toggle.IsChecked = source.IsEnabledNow;
+        RefreshSourceStepLabels();
+    }
+
+    private void OnSetupSourcesSettingsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_busy || _closed || !SetupSourcesSettingsLink.IsEnabled || _openContentSettings is not { } open) return;
+        _hasAction = true;
+        _openingContentSettings = true;
+        SetContentSettingsAvailable(_contentSettingsAvailable);
+        OpenActions.Start(async () =>
+        {
+            try { if (!_closed) await open(this); }
+            finally
+            {
+                _openingContentSettings = false;
+                SetContentSettingsAvailable(_contentSettingsAvailable);
+            }
+        }, "setup.sources.settings");
+    }
+
+    internal void SetContentSettingsAvailable(bool available)
+    {
+        if (_closed) return;
+        _contentSettingsAvailable = available;
+        SetupSourcesSettingsLink.IsEnabled = available && !_openingContentSettings;
+    }
+}

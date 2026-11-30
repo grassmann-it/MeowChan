@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,7 +39,9 @@ internal partial class FirstRunSetupWindow : Window
     public FirstRunSetupWindow() : this(new Config(), _ => Task.FromResult(new FirstRunSetupCommitResult(false))) { }
 
     internal FirstRunSetupWindow(Config baseline, Func<FirstRunSetupValues, Task<FirstRunSetupCommitResult>> accept,
-        DownloadDestinationValidator? validator = null)
+        DownloadDestinationValidator? validator = null,
+        IReadOnlyList<BundledSourceInfo>? bundledSources = null,
+        Func<Window, Task>? openContentSettings = null)
     {
         InitializeComponent();
         WindowChrome.Apply(this);
@@ -54,6 +57,7 @@ internal partial class FirstRunSetupWindow : Window
         SetupBandwidthInput.Text = (baseline.BandwidthLimiter / (1024m * 1024m)).ToString(CultureInfo.CurrentCulture);
         SetupParallelInput.Text = baseline.MaxParallelDownloads.ToString(CultureInfo.CurrentCulture);
         _draft = new(ReadRawDraft());
+        InitializeSourceStep(bundledSources, openContentSettings);
         _initializing = false;
         RefreshLabels();
         RefreshPreview();
@@ -171,6 +175,7 @@ internal partial class FirstRunSetupWindow : Window
         AutomationProperties.SetName(SetupParallelInput, SetupParallelLabel.Text);
         AutomationProperties.SetHelpText(SetupFolderInput, SetupProbePolicy.Text);
         AutomationProperties.SetHelpText(SetupBandwidthInput, Texts.T("setup.positiveLimits"));
+        RefreshSourceStepLabels();
         RefreshCleanupWarning();
     }
 
@@ -340,6 +345,8 @@ internal partial class FirstRunSetupWindow : Window
             _committing = true;
             SetWorking(true);
             RefreshCommitStatus();
+            if (CaptureSourceChoices() is { Count: > 0 } sourceChoices)
+                values = values! with { SourceChoices = sourceChoices };
             _commitTask = _accept(values!);
             FirstRunSetupCommitResult completion = await _commitTask;
             if (!completion.Persisted)

@@ -510,6 +510,7 @@ internal static partial class BooruWorkbenchChecks
             h.Clock.Advance(TimeSpan.FromHours(3));
             await Task.Delay(300);
             Require(h.ProviderRequests == total, "A request happened after the page lifetime ended.");
+            await SourceOnboardingSmokeChecks.RunBooruInlineEnableAsync(owner);
             Console.WriteLine("SMOKE booru workbench accessibility: invalid input explained under the field and on the disabled Search; load and watcher results repeated once in the persistent polite notice lines, rebuilt cards silent and unnamed; URL line keeps its text; removal question focuses Cancel first, Escape cancels it (shell and page stay), focus returns to Remove and stays in the list after removal.");
             Console.WriteLine("SMOKE booru workbench: menu hidden without ports and shown with fakes; no request on open; exact query visible; 3 result cards with previews, provider rating and original availability; bounded paging; one explicit load; offline, 429 (disabled and not retried), restricted, error and empty states; post link one-shot; canonical post link open/copy on result and watcher cards with failure note; watcher notification for queued originals (none for zero); watcher create/check/pause/resume/remove with confirmation and local-media notice; EN/DE/ES/FR/RU live; light and dark shell screenshots in " + shots + "; navigation retains the page; service replacement disposes it without later requests.");
         }

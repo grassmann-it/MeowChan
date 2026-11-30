@@ -199,7 +199,7 @@ internal sealed partial class BooruWorkbenchView
             && _resultView == BooruResultView.Gallery;
         _bottomStatusHost.IsVisible = below && !compact;
         _bottomBar.IsVisible = _bottomStatusHost.IsVisible || _pagerRow.IsVisible || _pageLimit.IsVisible;
-        WorkViewElement.SetStateVisible(_statusHost, !below);
+        WorkViewElement.SetStateVisible(_statusHost, !below && !_disabledSourceHost.IsVisible);
         string? executed = ExecutedSearchText(view);
         string? summary = compact ? string.Join(Environment.NewLine, _statusText.Text, executed) : executed;
         ToolTip.SetTip(_pageInfo, summary);
@@ -306,11 +306,18 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderPortabilityNotice(BooruSearchView view)
     {
-        _portabilityNotice.Text = SearchTabs.ActiveId is { } id && _portableQueries.TryGetValue(id, out var entry)
-            && view.ProviderId == entry.Source.ProviderId && view.InstanceId == entry.Source.InstanceId
-            && view.Input == entry.Query.Query
-            ? Texts.T("booru.tabs.searchOtherSource.removed", entry.Query.RemovedTerms)
-            : null;
+        string? notice = null;
+        if (SearchTabs.ActiveId is { } id)
+        {
+            if (_portableQueries.TryGetValue(id, out var entry)
+                && view.ProviderId == entry.Source.ProviderId && view.InstanceId == entry.Source.InstanceId
+                && view.Input == entry.Query.Query)
+                notice = Texts.T("booru.tabs.searchOtherSource.removed", entry.Query.RemovedTerms);
+            else if (_portableDisabledQueries.TryGetValue(id, out var disabledEntry)
+                && view.ProviderId == disabledEntry.SourceId && view.Input == disabledEntry.Query.Query)
+                notice = Texts.T("booru.tabs.searchOtherSource.removed", disabledEntry.Query.RemovedTerms);
+        }
+        _portabilityNotice.Text = notice;
         _portabilityHost.IsVisible = _portabilityNotice.Text is not null;
         _searchNotices.IsVisible = _portabilityHost.IsVisible || _bulkHost.IsVisible;
     }
@@ -439,6 +446,8 @@ internal sealed partial class BooruWorkbenchView
                 _searchItems[id].Dispose();
                 _searchItems.Remove(id);
                 _portableQueries.Remove(id);
+                _portableDisabledQueries.Remove(id);
+                if (_autoSubmitOnEnableTabId == id) _autoSubmitOnEnableTabId = null;
             }
             foreach (int id in ids)
             {

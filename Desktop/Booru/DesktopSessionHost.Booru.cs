@@ -87,6 +87,13 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
+    internal BooruWorkbenchServices? DisabledBooruWorkbenchServices
+    {
+        get { lock (_booruSync) return _disabledBooruWorkbenchServices; }
+    }
+
+    private BooruWorkbenchServices? _disabledBooruWorkbenchServices;
+
     /// <summary>
     /// Raised (on any thread) once per finished automatic watcher check that queued new originals; the main window shows it
     /// as a notification. Follows whichever ports <see cref="BooruServices"/> currently names.
@@ -138,6 +145,7 @@ internal sealed partial class DesktopSessionHost
     internal event Action? BooruChanged;
 
     private Task _booruStart = Task.CompletedTask;
+    private Task _booruRefresh = Task.CompletedTask;
 
     private void StartBooruInBackground()
     {
@@ -168,24 +176,43 @@ internal sealed partial class DesktopSessionHost
         }
         foreach (BooruProviderBinding binding in bindings)
             await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
+        await PrepareDisabledBooruWorkbenchAsync().ConfigureAwait(false);
     }
 
     private void OnBooruAvailabilityChanged()
     {
-        BooruProviderBinding[] bindings;
         lock (_booruSync)
         {
             if (_booruClosed) return;
-            bindings = _booruBindings;
+            BooruProviderBinding[] bindings = _booruBindings;
+            Task previous = _booruRefresh;
+            _booruRefresh = Task.Run(async () =>
+            {
+                await previous.ConfigureAwait(false);
+                foreach (BooruProviderBinding binding in bindings)
+                    await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
+                await PrepareDisabledBooruWorkbenchAsync().ConfigureAwait(false);
+            });
         }
-        _ = Task.Run(async () =>
-        {
-            foreach (BooruProviderBinding binding in bindings)
-                await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
-        });
     }
 
-    private async Task EnsureBooruComposedAsync(BooruProviderBinding binding)
+    private async Task PrepareDisabledBooruWorkbenchAsync()
+    {
+        if (BooruServices is not null || DisabledBooruWorkbenchServices is not null || Plugins is not { } plugins) return;
+        BooruProviderBinding? disabled = plugins.BooruSources.Values.FirstOrDefault(binding =>
+            binding.SupportsWorkbench && plugins.IsBooruSourceDisabled(binding));
+        if (disabled is null) return;
+        await EnsureBooruComposedAsync(disabled, includeDisabled: true).ConfigureAwait(false);
+        lock (_booruSync)
+        {
+            if (_booruClosed || _disabledBooruWorkbenchServices is not null
+                || !_booruCompositions.TryGetValue(disabled.Source.SourceId, out var composition)) return;
+            _disabledBooruWorkbenchServices = composition.Services;
+        }
+        NotifyBooruChanged();
+    }
+
+    private async Task EnsureBooruComposedAsync(BooruProviderBinding binding, bool includeDisabled = false)
     {
         try
         {
@@ -196,7 +223,8 @@ internal sealed partial class DesktopSessionHost
         try
         {
             lock (_booruSync)
-                if (_booruClosed || _booruCompositions.ContainsKey(binding.Source.SourceId) || State != DesktopSessionState.Ready || !binding.IsEnabled()) return;
+                if (_booruClosed || _booruCompositions.ContainsKey(binding.Source.SourceId) || State != DesktopSessionState.Ready
+                    || (!includeDisabled && !binding.IsEnabled())) return;
             BooruCatalogStore? catalog = _registry.BooruCatalog;
             if (catalog == null)
             {
@@ -246,6 +274,51 @@ internal sealed partial class DesktopSessionHost
         if (changed) NotifyBooruChanged();
     }
 
+    private async Task<bool> WaitForBooruSourceAvailableAsync(string sourceId, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        if (ActiveBooruServices.Any(services => services.Search.ProviderId == sourceId)) return true;
+        BooruProviderBinding? binding;
+        lock (_booruSync) binding = _booruBindings.FirstOrDefault(item => item.Source.SourceId == sourceId);
+        binding ??= Plugins?.BooruSources.GetValueOrDefault(sourceId);
+        if (binding is not { SupportsWorkbench: true }) return false;
+
+        TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Check()
+        {
+            if (ActiveBooruServices.Any(services => services.Search.ProviderId == sourceId))
+                ready.TrySetResult(true);
+        }
+        BooruChanged += Check;
+        try
+        {
+            Check();
+            if (ready.Task.IsCompleted) return true;
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            linked.CancelAfter(timeout);
+            await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
+            return await ready.Task.WaitAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return ActiveBooruServices.Any(services => services.Search.ProviderId == sourceId);
+        }
+        finally { BooruChanged -= Check; }
+    }
+
+    internal IReadOnlyList<BooruDisabledSourceInfo> GetInstalledBooruWorkbenchSources()
+    {
+        if (Plugins is not { } plugins) return Array.Empty<BooruDisabledSourceInfo>();
+        return plugins.BooruSources.Values
+            .Where(binding => binding.SupportsWorkbench && (binding.IsSourceEnabled || plugins.IsBooruSourceDisabled(binding)))
+            .OrderBy(binding => binding.Source.SourceId != DanbooruPostReference.ProviderId)
+            .ThenBy(binding => binding.Source.Name, StringComparer.OrdinalIgnoreCase)
+            .Select(binding => new BooruDisabledSourceInfo(
+                binding.Source,
+                binding.PluginId,
+                binding.Source.Account?.Access == MeowChan.PluginSdk.BooruAccountAccess.Required))
+            .ToArray();
+    }
+
     private void NotifyBooruChanged()
     {
         SyncBooruNoticeObservation();
@@ -259,14 +332,15 @@ internal sealed partial class DesktopSessionHost
     /// </summary>
     private async Task<Task> StopBooruBeforeQueueAsync()
     {
+        Task background;
         lock (_booruSync)
         {
             _booruClosed = true;
+            _disabledBooruWorkbenchServices = null;
             foreach (BooruProviderBinding binding in _booruBindings) binding.AvailabilityChanged -= OnBooruAvailabilityChanged;
+            background = Task.WhenAll(_booruStart, _booruRefresh);
         }
-        Task start;
-        lock (_booruSync) start = _booruStart;
-        Task stopped = Task.WhenAll(start, StopComposedBooruAsync());
+        Task stopped = Task.WhenAll(background, StopComposedBooruAsync());
         try { await stopped.WaitAsync(BooruStopWait).ConfigureAwait(false); }
         catch (TimeoutException) { _logger.Warning("The Danbooru watchers did not stop within {Seconds} s; the queue stops anyway.", BooruStopWait.TotalSeconds); }
         catch (Exception) { /* observed by the caller through the returned task */ }

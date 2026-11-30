@@ -677,18 +677,27 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             throw new InvalidOperationException(problem);
     }
 
-    public async Task<PluginProfileSnapshot> SetEnabledAsync(string pluginId, bool enabled, long expectedRevision,
-        CancellationToken cancellationToken = default)
+    public Task<PluginProfileSnapshot> SetEnabledAsync(string pluginId, bool enabled, long expectedRevision,
+        CancellationToken cancellationToken = default) =>
+        SetEnabledCoreAsync(pluginId, enabled, expectedRevision, cancellationToken);
+
+    // The desktop family site switch is prepared under the same revision check as the master switch.
+    internal Task<PluginProfileSnapshot> SetEnabledWithPreparationAsync(string pluginId, bool enabled, long expectedRevision,
+        Func<Action> prepareCommit, CancellationToken cancellationToken) =>
+        SetEnabledCoreAsync(pluginId, enabled, expectedRevision, cancellationToken, prepareCommit);
+
+    private async Task<PluginProfileSnapshot> SetEnabledCoreAsync(string pluginId, bool enabled, long expectedRevision,
+        CancellationToken cancellationToken, Func<Action>? prepareCommit = null)
     {
         PluginLifecycleChange? change = null;
-        PluginProfileSnapshot result = await MutateAsync(expectedRevision, state =>
+        PluginProfileSnapshot result = await MutateDocumentAsync(expectedRevision, document =>
         {
-            PluginActivationSnapshot plugin = Find(state, pluginId);
-            if (plugin.Enabled == enabled) return state;
+            PluginActivationSnapshot plugin = Find(document.Profile, pluginId);
+            if (plugin.Enabled == enabled) return Task.FromResult(document);
             PluginActivationSnapshot updated = plugin with { Enabled = enabled, LifecycleRevision = checked(plugin.LifecycleRevision + 1) };
             change = new(pluginId, enabled, updated.LifecycleRevision);
-            return Replace(state, updated);
-        }, cancellationToken).ConfigureAwait(false);
+            return Task.FromResult(document with { Profile = Replace(document.Profile, updated) });
+        }, cancellationToken, prepareCommit: prepareCommit).ConfigureAwait(false);
         if (change is not null) LifecycleChanged?.Invoke(change);
         return result;
     }
@@ -735,7 +744,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     private async Task<PluginProfileSnapshot> MutateDocumentAsync(long expectedRevision,
         Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
         bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
-        Func<byte[], CancellationToken, Task>? preserveOriginal = null)
+        Func<byte[], CancellationToken, Task>? preserveOriginal = null,
+        Func<Action>? prepareCommit = null)
     {
         // Opt-in startup evidence: boundary markers only (inert without an active diagnostic run).
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "begin");
@@ -784,6 +794,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             await preserveOriginal(original, cancellationToken).ConfigureAwait(false);
         string temporary = Path.Combine(directory, ".state-" + Guid.NewGuid().ToString("N") + ".tmp");
         bool preserveTemporary = false;
+        Action? undoPreparation = null;
         try
         {
             await using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 8192, FileOptions.WriteThrough))
@@ -793,6 +804,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             }
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "flushed");
             cancellationToken.ThrowIfCancellationRequested();
+            undoPreparation = prepareCommit?.Invoke();
             // Windows MoveFileEx can deny overwrite while a share-delete reader holds
             // the old revision open. ReplaceFile supports that reader and keeps its
             // complete snapshot alive while publishing the new revision atomically.
@@ -812,6 +824,15 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 }
             }
             else File.Move(temporary, path);
+        }
+        catch (Exception writeError) when (undoPreparation != null)
+        {
+            try { undoPreparation(); }
+            catch (Exception rollbackError)
+            {
+                throw new IOException(rollbackError.Message, new AggregateException(writeError, rollbackError));
+            }
+            throw;
         }
         finally { if (!preserveTemporary && File.Exists(temporary)) File.Delete(temporary); }
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "replaced");

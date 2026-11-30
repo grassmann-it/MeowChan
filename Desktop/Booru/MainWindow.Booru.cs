@@ -11,14 +11,13 @@ using MeowChan.Desktop.Commands;
 namespace MeowChan;
 
 // The Danbooru workbench entry of the Workspace menu (command "booru.open"). InitializeBooru() runs from
-// MainWindow.Navigation.cs; the entry is visible only while DesktopSessionHost.BooruServices is set, i.e. while
-// the Danbooru plugin is delivered, enabled and composed for this profile.
+// MainWindow.Navigation.cs; the entry is visible when Booru has a running source or an installed source to activate.
 public partial class MainWindow
 {
     private MenuItem? _booruMenu;
 
     private bool CanOpenBooru => !_isClosing && _config.ShowBooruTools
-        && _session.State == DesktopSessionState.Ready && _session.BooruServices != null;
+        && _session.State == DesktopSessionState.Ready && (_session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
 
     private void InitializeBooru()
     {
@@ -28,7 +27,7 @@ public partial class MainWindow
         _booruMenu.IsVisible = CanOpenBooru;
         int at = _postBookmarksMenu is null ? -1 : WorkspaceMenuItem.Items.IndexOf(_postBookmarksMenu);
         WorkspaceMenuItem.Items.Insert(at >= 0 ? at + 1 : WorkspaceMenuItem.Items.Count, _booruMenu);
-        // The entry exists only while ports are connected; checked when the menu opens.
+        // Check workbench availability when the menu opens.
         WorkspaceMenuItem.SubmenuOpened += (_, _) =>
         {
             _booruMenu.IsVisible = CanOpenBooru;
@@ -50,7 +49,7 @@ public partial class MainWindow
 
     private async Task<(bool Opened, int? Limit)> OpenBooruSearchDraftAsync(string query, BooruWorkbenchServices? source = null, bool isSafebooru = false)
     {
-        if (CanOpenBooru && _session.BooruContent?.HasChoice == false)
+        if (CanOpenBooru && _session.BooruServices != null && _session.BooruContent?.HasChoice == false)
         {
             RequestBooruContentChoice(() => OpenActions.Start(() => OpenBooruSearchDraftAsync(query, source, isSafebooru), "booru.search.open"));
             return (true, null);
@@ -114,5 +113,58 @@ public partial class MainWindow
     private void ShowBooruWorkbench()
     {
         if (CanOpenBooru) NavigateWorkspace(WorkspacePage.Booru);
+    }
+
+    internal (string SourceName, bool IsDisabled)? ResolveBooruLinkForReader(System.Uri uri)
+    {
+        if (!_restoreCompleted || _isClosing || !_config.ShowBooruTools) return null;
+        BooruSourceAddress? parsed = _session.TryParseInstalledBooruAddress(uri.AbsoluteUri);
+        if (parsed is null) return null;
+        if (_session.ActiveBooruServices.Any(source => source.Search.ProviderId == parsed.SourceId))
+            return (parsed.SourceName, false);
+        return _session.GetInstalledBooruWorkbenchSources().Any(source => source.Source.SourceId == parsed.SourceId)
+            ? (parsed.SourceName, true) : null;
+    }
+
+    internal async Task<bool> OpenBooruLinkFromReaderAsync(System.Uri uri)
+    {
+        if (!_restoreCompleted || _isClosing || !_config.ShowBooruTools) return false;
+        BooruSourceAddress? parsed = _session.TryParseInstalledBooruAddress(uri.AbsoluteUri);
+        if (parsed is null) return false;
+        BooruInputMode mode = parsed.Kind == MeowChan.Booru.DanbooruAddressKind.Post ? BooruInputMode.Post : BooruInputMode.Tags;
+        string input = parsed.Kind == MeowChan.Booru.DanbooruAddressKind.Post
+            ? parsed.PostId ?? string.Empty
+            : parsed.PrefilledQuery(out _);
+
+        if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
+        if (_gallery != null) CloseGallery(restoreOrigin: false);
+
+        BooruWorkbenchServices? active = _session.ActiveBooruServices.FirstOrDefault(source =>
+            source.Search.ProviderId == parsed.SourceId);
+        if (active is not null)
+        {
+            if (!await EnsureBooruContentChoiceAsync(this) || !NavigateWorkspace(WorkspacePage.Booru)
+                || _booruPage is not { } activePage) return false;
+            await activePage.SearchTabsReady;
+            if (_isClosing || _selectedPage != WorkspacePage.Booru || !ReferenceEquals(_booruPage, activePage)) return false;
+            if (!activePage.View.TryShowQueryInNewTab(input, active.Search, parsed.IsSafebooru)) return false;
+            if (mode == BooruInputMode.Post)
+            {
+                activePage.Model.Search.SetMode(BooruInputMode.Post);
+                activePage.Model.Search.SetInput(input);
+            }
+            activePage.View.FocusSearchInput();
+            return true;
+        }
+
+        BooruDisabledSourceInfo? disabled = _session.GetInstalledBooruWorkbenchSources()
+            .FirstOrDefault(source => source.Source.SourceId == parsed.SourceId);
+        if (disabled is null) return false;
+
+        if (!NavigateWorkspaceCore(WorkspacePage.Booru, activateArchive: true, openDisabledBooru: true)
+            || _booruPage is not { } page) return false;
+        await page.SearchTabsReady;
+        if (_isClosing || _selectedPage != WorkspacePage.Booru || !ReferenceEquals(_booruPage, page)) return false;
+        return page.View.TryShowDisabledSourceInNewTab(disabled, input, mode);
     }
 }

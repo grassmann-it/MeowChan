@@ -79,23 +79,30 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 ### Set up Booru
 
+In a new profile, the **Bundled sources** section in first-run setup starts with
+the bundled imageboard and Booru sources enabled. You can turn individual sources
+off, open the content settings, or choose **Skip sources** to keep the defaults.
+Bundled sources may contain explicit content. You can change which sources are
+active later under **Plugins → Sources**.
+
 1. Open **Booru** from the footer or **More**, or press Ctrl+Shift+B
    (Command+Shift+B on macOS). On first opening, choose the profile's content
    ceiling and click **Save content rules**. **General and sensitive (g/s)** is
    preselected. The ceiling applies across Booru sources, including to watcher
    downloads and to the display of saved Booru media in Media and the gallery.
    Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
-2. Select **e926**, enter a tag and choose **Search**. Danbooru and e926 are
-   enabled by default. To use **e621**, open **Plugins → Sources**, select e621
-   and choose **Turn this site on**. Then select e621 in Booru. The packaged
-   Booru sources use anonymous requests.
+2. Select **e926**, enter a tag and choose **Search**. A disabled source in
+   the picker is marked **Disabled**. Select it and choose **Enable** in the
+   tab. Any account credentials are managed separately in Settings.
 
 The blacklist hides matching results and shows a count. Watchers skip filtered
 posts, and changing the rules preserves originals already on disk. As you type
 a tag, **From your catalog** suggests tags from locally known posts for the
 selected source and instance. To reuse a completed tag search, open **Search
 in another source** on its tab. MeowChan opens a new tab for that source and
-lists any source-specific terms it removed.
+lists any source-specific terms it removed. Disabled sources open with the
+same **Enable** action. The Reader's **Open in Booru** link action works the
+same way.
 
 From a saved file's media menu, **Search by MD5** can look for its checksum on
 an active source that supports MD5. In Media, the Danbooru batch lookup requires
@@ -158,19 +165,26 @@ CPU inference adapter.
 
 ### Booru einrichten
 
+Im neuen Profil sind unter **Quellen** in der Ersteinrichtung alle mitgelieferten
+Chan- und Booru-Quellen vorausgewählt. Du kannst einzelne Quellen ausschalten,
+die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
+übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
+aktive Quellen unter **Plugins → Quellen** ändern.
+
 1. Öffne **Booru** über die Fußleiste oder **Mehr**. Beim ersten Öffnen
    wählst du eine Inhaltsgrenze und speicherst die **Inhaltsregeln**.
    **Allgemein und sensibel (g/s)** ist vorausgewählt. Die Grenze gilt für
    Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
-2. Wähle zum Beispiel **e926**, gib einen Tag ein und wähle **Suchen**.
-   Danbooru und e926 sind standardmäßig aktiv. Für e621 schaltest du die
-   Quelle zunächst unter **Plugins → Quellen** ein und wählst sie in Booru.
-   Die mitgelieferten Booru-Quellen senden anonyme Anfragen.
+2. Wähle zum Beispiel **e926**, gib einen Tag ein und wähle **Suchen**. Wähle
+   bei einer deaktivierten Quelle in der Quellenauswahl im Tab **Aktivieren**.
+   Zugangsdaten verwaltest du separat in den Einstellungen.
 3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
    ändern. Ausgefilterte Treffer werden gezählt. Bereits gespeicherte
    Originale bleiben auf der Festplatte. Die Vorschläge im Suchfeld stammen
    aus dem lokalen Katalog der ausgewählten Quelle. Eine abgeschlossene Suche
-   lässt sich in einem neuen Tab für eine andere Quelle wiederverwenden.
+   lässt sich in einem neuen Tab für eine andere Quelle wiederverwenden. Ist
+   die Zielquelle deaktiviert, zeigt der Tab **Aktivieren** an. Das gilt auch
+   für **In Booru öffnen** bei Links im Reader.
 
 Über das Menü einer gespeicherten Datei kannst du deren MD5-Prüfsumme bei
 einer aktiven Quelle mit MD5-Unterstützung suchen. Die Danbooru-Stapelprüfung
@@ -637,7 +651,8 @@ to the normal download queue. Post addresses submitted through Downloads → Add
 perform that lookup and original admission as a one-shot in one action. A search
 address or site address only opens and prefills the Booru page. In a batch with
 several search addresses, only the last one prefills the page; the others are
-reported as unused.
+reported as unused. When the URL belongs to a known disabled source, **Enable**
+next to the Downloads URL field enables the source and submits the address.
 
 `safebooru.donmai.us` links refer to Danbooru, not another shipped provider. A
 Safebooru search visibly prefills `rating:g` when no rating term was supplied;

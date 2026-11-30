@@ -27,11 +27,12 @@ internal sealed class BooruPage : UserControl, IDisposable
     private Task? _pendingActivation;
 
     internal BooruPage(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null,
-        IReadOnlyList<SourceDescription>? switchedSources = null)
+        IReadOnlyList<SourceDescription>? switchedSources = null,
+        IReadOnlyList<BooruDisabledSourceInfo>? installedSources = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         Name = "BooruPage";
-        BooruWorkbenchModel model = new(services, sources, switchedSources);
+        BooruWorkbenchModel model = new(services, sources, switchedSources, installedSources);
         try
         {
             // Keep the view itself in the tree: focus, clipboard, clock and future media hooks
