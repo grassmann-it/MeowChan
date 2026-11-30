@@ -427,22 +427,28 @@ public sealed class SettingsExportUiTests
         using SettingsEditor editor = new(saved, _ => { commits++; return Task.CompletedTask; });
         editor.RecheckTimer = 125;
         string? status = editor.StatusMessage;
-        using MemoryFile file = new();
-        SaveProvider provider = new() { Result = Task.FromResult<IStorageFile?>(file) };
 
-        BooruComponentDispatcher.Wait(editor.ExportSavedSettingsAsync(provider).WaitAsync(Watchdog));
-
-        JsonObject json = JsonNode.Parse(file.Bytes.ToArray())!.AsObject();
+        JsonObject json = JsonNode.Parse(ExportSavedSettingsToMemory(editor))!.AsObject();
         Assert.Equal(75, json[nameof(Config.RecheckTimer)]!.GetValue<int>());
         Assert.Equal(75, saved.RecheckTimer);
         Assert.Equal(125m, editor.RecheckTimer);
         Assert.Equal(status, editor.StatusMessage);
         Assert.Equal(0, commits);
+    });
+
+    internal static byte[] ExportSavedSettingsToMemory(SettingsEditor editor)
+    {
+        using MemoryFile file = new();
+        SaveProvider provider = new() { Result = Task.FromResult<IStorageFile?>(file) };
+
+        BooruComponentDispatcher.Wait(editor.ExportSavedSettingsAsync(provider).WaitAsync(Watchdog));
+
+        Assert.False(editor.HasError, editor.ErrorMessage);
+        Assert.False(editor.IsBusy);
         Assert.Equal(1, provider.Calls);
         Assert.Equal(1, file.DisposeCalls);
-        Assert.False(editor.HasError);
-        Assert.False(editor.IsBusy);
-    });
+        return file.Bytes.ToArray();
+    }
 
     [Theory]
     [InlineData(false)]

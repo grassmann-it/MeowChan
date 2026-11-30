@@ -17,6 +17,7 @@ public sealed class SettingsTransferTests
         nameof(Config.WorkViewNoticePending), nameof(Config.SourceMediaIntegrityPermissions), nameof(Config.DownloadsPaused),
         nameof(Config.BooruMd5BatchEnabled),
         nameof(Config.LastExportDirectory), nameof(Config.GalleryFrameDirectory), nameof(Config.GalleryContextOpen),
+        nameof(Config.GalleryThreadDockExpanded),
         nameof(Config.ArchiveBridgeHintSeen),
         nameof(Config.StatusPageSegment),
         nameof(Config.LastTaglineVersion),
@@ -429,6 +430,7 @@ public sealed class SettingsTransferTests
         source.BooruMd5BatchEnabled = true;
         source.LastExportDirectory = "sensitive-last-directory";
         source.GalleryFrameDirectory = "sensitive-frame-directory";
+        source.GalleryThreadDockExpanded = true;
         JsonObject expected = Serialize(source); // All profiles already present, so this read is non-materializing.
         foreach (string key in ExcludedKeys) expected.Remove(key);
         expected["ExportedBy"] = "MeowChan 1.1.0";
@@ -440,6 +442,7 @@ public sealed class SettingsTransferTests
         Assert.Empty(expected.Where(pair => !JsonNode.DeepEquals(pair.Value, export[pair.Key])).Select(pair => pair.Key));
         Assert.DoesNotContain("sensitive-", export.ToJsonString(), StringComparison.Ordinal);
         Config imported = export.Deserialize(ConfigJsonContext.Default.Config)!;
+        Assert.False(imported.GalleryThreadDockExpanded);
         Assert.Equal(source.InspectorTileCount, imported.InspectorTileCount);
         Assert.Equal(source.InspectorTileSize, imported.InspectorTileSize);
         Assert.Equal(source.InspectorPostLimit, imported.InspectorPostLimit);
