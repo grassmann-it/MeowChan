@@ -222,9 +222,10 @@ internal sealed class InspectorMediaGrid : ListBox
             Release();
             if (DataContext is not GalleryEntry entry) return;
             _video.IsVisible = entry.Kind == SavedMediaKind.Video;
-            if (_owner._paused || _owner._gate == null) return;
+            if (_owner._paused || _owner._gate is not { } gate) return;
             _pending = new CancellationTokenSource();
-            _ = LoadAsync(entry, _owner._gate, _pending.Token);
+            CancellationToken token = _pending.Token;
+            OpenActions.Start(() => LoadAsync(entry, gate, token), "inspector.thumbnail");
         }
 
         private async Task LoadAsync(GalleryEntry entry, ThumbnailDecodeGate gate, CancellationToken token)
@@ -243,7 +244,8 @@ internal sealed class InspectorMediaGrid : ListBox
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
             {
-                Serilog.Log.Debug(error, "Could not load a Downloads inspector thumbnail.");
+                if (!token.IsCancellationRequested)
+                    Serilog.Log.Debug("Could not load a Downloads inspector thumbnail ({FailureType}).", error.GetType().Name);
             }
         }
 

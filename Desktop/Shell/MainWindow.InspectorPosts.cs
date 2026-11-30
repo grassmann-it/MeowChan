@@ -92,7 +92,8 @@ public partial class MainWindow
 
         _inspectorPostStamp = stamp;
         _inspectorPostRead = new CancellationTokenSource();
-        _ = LoadInspectorPostsAsync(stamp, _inspectorPostRead.Token);
+        CancellationToken token = _inspectorPostRead.Token;
+        OpenActions.Start(() => LoadInspectorPostsAsync(stamp, token), "inspector.posts");
     }
 
     private async Task LoadInspectorPostsAsync(InspectorPostStamp stamp, CancellationToken token)
@@ -126,7 +127,7 @@ public partial class MainWindow
             if (!Current()) return;
             _inspectorPostRead?.Dispose();
             _inspectorPostRead = null;
-            Serilog.Log.Warning(error, "Could not read Downloads posts for watch {Watch}.", stamp.Capture.Watch);
+            Serilog.Log.Warning("Could not read Downloads posts for watch {Watch} ({FailureType}).", stamp.Capture.Watch, error.GetType().Name);
             SetInspectorPostNotice("detail.postsError");
         }
     }
@@ -200,7 +201,8 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            Serilog.Log.Debug(error, "Could not read the opening post thumbnail for {Thread}.", thread.Summary.Id);
+            if (!token.IsCancellationRequested)
+                Serilog.Log.Debug("Could not read the opening post thumbnail ({FailureType}).", error.GetType().Name);
         }
         return null;
     }

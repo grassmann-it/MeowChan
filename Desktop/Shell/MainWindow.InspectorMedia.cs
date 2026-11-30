@@ -305,7 +305,8 @@ public partial class MainWindow
             SetInspectorMediaNotice("detail.previewLoading");
         }
         _inspectorMediaRead = new CancellationTokenSource();
-        _ = LoadInspectorMediaAsync(stamp, filters, _inspectorMediaRead.Token);
+        CancellationToken token = _inspectorMediaRead.Token;
+        OpenActions.Start(() => LoadInspectorMediaAsync(stamp, filters, token), "inspector.media");
     }
 
     private async Task LoadInspectorMediaAsync(InspectorThreadStamp stamp, CompiledPostFilters filters, CancellationToken token)
@@ -334,7 +335,7 @@ public partial class MainWindow
         {
             if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorMediaBody.IsVisible) return;
             CancelInspectorMediaRead();
-            Serilog.Log.Warning(error, "Could not read Downloads media previews for watch {Watch}.", stamp.Watch);
+            Serilog.Log.Warning("Could not read Downloads media previews for watch {Watch} ({FailureType}).", stamp.Watch, error.GetType().Name);
             SetInspectorMediaNotice("detail.previewError");
         }
     }

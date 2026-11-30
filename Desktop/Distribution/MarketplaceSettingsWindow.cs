@@ -16,16 +16,18 @@ namespace MeowChan.Desktop.Distribution;
 
 internal static class MarketplaceSettingsWindow
 {
-    internal static async Task ShowAsync(Window owner, MarketplaceSession session)
+    internal static async Task ShowAsync(Window owner, MarketplaceSession session, Func<bool> canShow)
     {
         MarketplaceSettings settings;
         try { settings = await session.ReadSettingsAsync(CancellationToken.None); }
         catch (Exception error) when (MarketplaceStore.IsDataError(error))
         {
-            await DialogPrompt.BuildNotice(Texts.T("marketplace.settings"), Texts.T("marketplace.catalogError"), Texts.T("action.close"))
-                .ShowDialog(owner);
+            if (canShow())
+                await DialogPrompt.BuildNotice(Texts.T("marketplace.settings"), Texts.T("marketplace.catalogError"), Texts.T("action.close"))
+                    .ShowDialog(owner);
             return;
         }
+        if (!canShow()) return;
 
         Window window = DialogWindow.Create(Texts.T("marketplace.settings"), DialogSize.M, modal: true);
         TextBox sources = new()

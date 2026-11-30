@@ -62,11 +62,11 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         AutomationProperties.SetLiveSetting(_feedback, AutomationLiveSetting.Polite);
         _sources.SelectionChanged += (_, _) => SelectSource((_sources.SelectedItem as SourceChoice)?.Entry);
         _help.Click += (_, _) => OpenActions.Start(OpenHelpAsync, "booru.accounts.help");
-        _save.Click += (_, _) => _ = SaveAsync();
-        _test.Click += (_, _) => _ = TestAsync();
-        _foreground.Click += (_, _) => _ = GrantAsync(BooruAccountGrant.Foreground);
-        _watcher.Click += (_, _) => _ = GrantAsync(BooruAccountGrant.Watcher);
-        _revoke.Click += (_, _) => _ = RevokeAsync();
+        _save.Click += (_, _) => OpenActions.Start(SaveAsync, "booru.accounts.save");
+        _test.Click += (_, _) => OpenActions.Start(TestAsync, "booru.accounts.test");
+        _foreground.Click += (_, _) => OpenActions.Start(() => GrantAsync(BooruAccountGrant.Foreground), "booru.accounts.grant");
+        _watcher.Click += (_, _) => OpenActions.Start(() => GrantAsync(BooruAccountGrant.Watcher), "booru.accounts.grant-watcher");
+        _revoke.Click += (_, _) => OpenActions.Start(RevokeAsync, "booru.accounts.revoke");
         RefreshText();
         UpdateActions();
     }
@@ -92,7 +92,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         SourceChoice[] current = _sources.Items.OfType<SourceChoice>().ToArray();
         if (current.Select(choice => choice.Entry).SequenceEqual(entries))
         {
-            _ = RefreshStatusAsync();
+            OpenActions.Start(RefreshStatusAsync, "booru.accounts.status");
             return;
         }
 
@@ -145,7 +145,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         }
         RefreshText();
         UpdateActions();
-        _ = RefreshStatusAsync();
+        OpenActions.Start(RefreshStatusAsync, "booru.accounts.status");
     }
 
     private async Task RefreshStatusAsync()
@@ -160,10 +160,9 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
             UpdateReadout();
             UpdateActions();
         }
-        catch (OperationCanceledException) when (_closed) { }
-        catch (Exception) when (!_closed)
+        catch (Exception)
         {
-            if (request != _statusRequest) return;
+            if (_closed || request != _statusRequest) return;
             _current = new(BooruAccountState.ProfileUnavailable, BooruAccountGrant.None, false);
             UpdateReadout();
             UpdateActions();
@@ -196,9 +195,9 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         if (_closed || _busy || _testing || _selected is not { } entry) return;
         int generation = ++_testGeneration;
         _testing = true;
-        UpdateActions();
         try
         {
+            UpdateActions();
             if (!await ConfirmAsync(entry, "confirmTest", "test")) return;
             _feedback.Text = T("testing");
             BooruAccountTestResult outcome = await entry.TestAsync(_lifetime.Token);
@@ -207,10 +206,9 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
             _feedback.Text = null;
             UpdateReadout();
         }
-        catch (OperationCanceledException) when (_closed) { }
-        catch (Exception) when (!_closed)
+        catch (Exception)
         {
-            if (generation == _testGeneration) _feedback.Text = T("testFailed");
+            if (!_closed && generation == _testGeneration) _feedback.Text = T("testFailed");
         }
         finally
         {
@@ -224,6 +222,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         ++_testGeneration;
         _tests.Remove(entry.Scope.Slot);
         BooruAccountChange change = await entry.RevokeAsync();
+        if (_closed) return;
         ClearInputs();
         ShowChange(change);
     });
@@ -232,19 +231,21 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
     {
         if (_closed || _busy || _selected is not { } entry) return;
         _busy = true;
-        _feedback.Text = null;
-        UpdateActions();
-        try { await action(entry); }
-        catch (OperationCanceledException) when (_closed) { }
-        catch (ArgumentException) when (!_closed) { _feedback.Text = T("invalidFields"); }
-        catch (Exception) when (!_closed) { _feedback.Text = T("unavailable"); }
+        try
+        {
+            _feedback.Text = null;
+            UpdateActions();
+            await action(entry);
+        }
+        catch (ArgumentException) { if (!_closed) _feedback.Text = T("invalidFields"); }
+        catch (Exception) { if (!_closed) _feedback.Text = T("unavailable"); }
         finally
         {
             _busy = false;
             if (!_closed)
             {
                 await RefreshStatusAsync();
-                UpdateActions();
+                if (!_closed) UpdateActions();
             }
         }
     }

@@ -81,7 +81,6 @@ async-void-unguarded	Desktop/Views/Archive/FilenameSearchDialog.cs::OnPrevious	1
 async-void-unguarded	Desktop/Views/Archive/FilenameSearchDialog.cs::OnQueryKey	1
 async-void-unguarded	Desktop/Views/Archive/FilenameSearchDialog.cs::OnSearch	1
 async-void-unguarded	Desktop/Views/Archive/MediaHashSearchDialog.cs::OnSearch	1
-async-void-unguarded	Desktop/Views/Archive/UrlTextExportDialog.cs::OnClose	1
 async-void-unguarded	Desktop/Views/Archive/UrlTextExportDialog.cs::OnSave	1
 async-void-unguarded	Desktop/Views/Collections/MediaTagDialog.cs::OnAdd	1
 async-void-unguarded	Desktop/Views/Collections/MediaTagDialog.cs::OnInputKey	1
@@ -232,7 +231,6 @@ discarded-task	Desktop/Views/Rules/RulesPage.axaml.cs	1
 discarded-task	Desktop/Views/Settings/FolderSourcesPanel.cs	1
 discarded-task	Desktop/Views/Settings/ProfileDialogs.cs	1
 discarded-task	Desktop/Views/Settings/SettingsEditor.RowMenu.cs	1
-discarded-task	Desktop/Views/Settings/SettingsWindow.axaml.cs	1
 discarded-task	Desktop/Views/Settings/ThemeColorsDialog.cs	1
 discarded-task	Desktop/Views/Shortcuts/ShortcutBindingsEditor.cs	2
 discarded-task	Desktop/Views/Sources/FolderSourceDialog.cs	1

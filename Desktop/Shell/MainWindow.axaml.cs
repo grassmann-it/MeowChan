@@ -600,7 +600,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void OnAddUrl(object? sender, RoutedEventArgs e) => await SubmitUrlFieldAsync();
+    private void OnAddUrl(object? sender, RoutedEventArgs e) =>
+        OpenActions.Start(() => SubmitUrlFieldAsync(), "downloads.add-url");
 
     private async Task SubmitUrlFieldAsync(string? pendingInput = null, InlineExperimentalAdmissions? inline = null)
     {
@@ -619,7 +620,7 @@ public partial class MainWindow : Window
         {
             UpdateInteractionState();
             accepted = await SubmitInputAsync(enteredText, inline);
-            if (!string.IsNullOrWhiteSpace(enteredText) && accepted && urlInput.Text == enteredText)
+            if (!_isClosing && !string.IsNullOrWhiteSpace(enteredText) && accepted && urlInput.Text == enteredText)
             {
                 _clearingAcceptedInput = true;
                 try { urlInput.Text = string.Empty; }
@@ -629,12 +630,15 @@ public partial class MainWindow : Window
         finally
         {
             _importing = false;
-            UpdateInteractionState();
-            RefreshDownloadsDisabledSourceBar();
             try
             {
-                if (!accepted) focusReturn.Restore();
-                else if (typingInField) KeepFocusInUrlField(urlInput);
+                if (!_isClosing)
+                {
+                    UpdateInteractionState();
+                    RefreshDownloadsDisabledSourceBar();
+                    if (!accepted) focusReturn.Restore();
+                    else if (typingInField) KeepFocusInUrlField(urlInput);
+                }
             }
             finally
             {
