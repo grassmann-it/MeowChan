@@ -15,11 +15,19 @@ public static class PluginOriginalMediaHttp
     /// All redirect headers share one 60-second network/cooldown deadline (excluding healthy initial admission); body deadlines remain with DownloadWorker.
     /// </summary>
     public static HttpClient CreateClient(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger = null)
+        => CreateClient(transport, source, policy, logger, null);
+
+    internal static HttpClient CreateClient(HttpClient transport, SourceDescription source, RequestPolicyState policy,
+        ILogger? logger, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget)
     {
         ArgumentNullException.ThrowIfNull(transport);
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(policy);
-        return new HttpClient(new RedirectHandler(transport, source, policy, logger)) { Timeout = Timeout.InfiniteTimeSpan };
+#pragma warning disable CA2000 // HttpClient owns the handler after construction.
+        RedirectHandler handler = new(transport, source, policy, logger, sendWithBudget);
+#pragma warning restore CA2000
+        try { return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan }; }
+        catch { handler.Dispose(); throw; }
     }
 
     private sealed class RedirectHandler : HttpMessageHandler
@@ -30,20 +38,29 @@ public static class PluginOriginalMediaHttp
         private readonly HttpClient _checkedTransport;
         private readonly HttpClient _client;
         private readonly HashSet<string> _hosts;
+        private readonly string? _userAgent;
         private readonly TimeProvider _clock;
         private readonly ILogger _logger;
 
-        internal RedirectHandler(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger)
+        internal RedirectHandler(HttpClient transport, SourceDescription source, RequestPolicyState policy, ILogger? logger,
+            Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget)
         {
             _transport = transport;
-            // RequestPolicyHandler replaces response.RequestMessage with its
-            // caller's message. Check the raw destination before that rewrite.
-            _checkedTransport = new HttpClient(new TransportGuard(transport)) { Timeout = Timeout.InfiniteTimeSpan };
-            _client = ProviderHttpClientFactory.CreatePolicyClient(_checkedTransport, source.SourceId, policy, logger);
+            if (source.Capabilities.HasFlag(SourceCapabilities.PostSearch))
+                _userAgent = BooruUserAgent.Build(BooruUserAgent.ProductVersion());
             _hosts = source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia))
                 .Select(host => host.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
             _clock = policy.TimeProvider;
             _logger = logger ?? Serilog.Core.Logger.None;
+            // RequestPolicyHandler replaces response.RequestMessage with its
+            // caller's message. Check the raw destination before that rewrite.
+#pragma warning disable CA2000 // The checked HttpClient owns the guard after construction.
+            TransportGuard guard = new(transport, sendWithBudget);
+#pragma warning restore CA2000
+            try { _checkedTransport = new HttpClient(guard, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan }; }
+            catch { guard.Dispose(); throw; }
+            try { _client = ProviderHttpClientFactory.CreatePolicyClient(_checkedTransport, source.SourceId, policy, logger); }
+            catch { _checkedTransport.Dispose(); throw; }
         }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -79,6 +96,11 @@ public static class PluginOriginalMediaHttp
                     using HttpRequestMessage hop = new(request.Method, uri)
                     { Version = request.Version, VersionPolicy = request.VersionPolicy };
                     foreach (var header in request.Headers) hop.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                    if (_userAgent is not null)
+                    {
+                        hop.Headers.UserAgent.Clear();
+                        hop.Headers.UserAgent.ParseAdd(_userAgent);
+                    }
                     hop.Headers.AcceptEncoding.Clear();
                     hop.Headers.AcceptEncoding.Add(new System.Net.Http.Headers.StringWithQualityHeaderValue("identity"));
                     foreach (var option in request.Options) hop.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
@@ -135,7 +157,8 @@ public static class PluginOriginalMediaHttp
 
     private sealed class UnvalidatedTransportRedirectException : Exception { }
 
-    private sealed class TransportGuard(HttpClient transport) : HttpMessageHandler
+    private sealed class TransportGuard(HttpClient transport,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? sendWithBudget) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -143,7 +166,9 @@ public static class PluginOriginalMediaHttp
             { Version = request.Version, VersionPolicy = request.VersionPolicy };
             foreach (var header in request.Headers) raw.Headers.TryAddWithoutValidation(header.Key, header.Value);
             foreach (var option in request.Options) raw.Options.Set(new HttpRequestOptionsKey<object?>(option.Key), option.Value);
-            HttpResponseMessage response = await transport.SendAsync(raw, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            HttpResponseMessage response = await (sendWithBudget is null
+                ? transport.SendAsync(raw, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                : sendWithBudget(raw, cancellationToken)).ConfigureAwait(false);
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();

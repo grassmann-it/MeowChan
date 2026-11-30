@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
@@ -8,6 +9,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
+using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
 
@@ -22,6 +24,17 @@ public sealed class BooruBundledSourcesTests
         ("konachan", "konachan.com", "Konachan (konachan.com)", "KO"),
         ("yandere", "yande.re", "yande.re", "YR")
     ];
+
+    [Theory]
+    [InlineData("safebooruorg")]
+    [InlineData("konachan")]
+    [InlineData("yandere")]
+    public void CopiedPostLinkCanBePastedIntoItsSource(string sourceId)
+    {
+        Assert.True(BooruPostLinks.TryCanonical(BooruPostKey.FromLegacy(sourceId, "42"), out string link));
+        Assert.Equal("42", BooruInput.Parse(BooruInputMode.Tags, link, sourceId).PostId);
+        Assert.Equal(BooruInputIssue.PostLink, BooruInput.Parse(BooruInputMode.Post, link + "#fragment", sourceId).Issue);
+    }
 
     [Fact]
     public void BundledWorkersAreDiscoverableAndSafeOnlyBlocksMediaBeforeTransport() => BooruComponentDispatcher.Run(async () =>
@@ -103,10 +116,37 @@ public sealed class BooruBundledSourcesTests
             Assert.DoesNotContain("user_id", item.Url.Query);
         });
 
+        await host.SaveBooruContentAsync(new(content.Snapshot, BooruPostClaimRating.General, "blocked_tag"));
+        foreach (var (id, _, name, _) in Sources.Where(source => source.Id != "yandere"))
+        {
+            Picker(page).SelectedItem = Assert.Single(PickerItems(page), item => item.IsEnabled && (string?)item.Content == name);
+            await BooruTestSupport.SearchAsync(search, "unknown_tags");
+            Assert.Equal(BooruSearchStatus.Results, search.View.Status);
+            Assert.Equal(1, search.View.HiddenCount);
+            Assert.Empty(search.View.Rows);
+            BooruWorkbenchServices ports = page.Model.Sources.Single(item => item.Search.ProviderId == id);
+            var result = await ports.Search.SearchAsync("unknown_tags", 1, 1, default);
+            Assert.Equal(BooruCallStatus.Ok, result.Status);
+            BooruPostView post = Assert.Single(result.Value!.Posts);
+            BooruPostClaim claim = BooruClaimMapper.Map(post.Post, id, post.Identity.InstanceId);
+            Assert.Equal(BooruContentReason.InsufficientMetadata, content.Snapshot.Filter.Evaluate(claim).Reason);
+            Assert.NotNull(post.PreviewUrl);
+            Assert.Null(await ports.Previews.LoadPreviewAsync(post, default));
+            await search.LoadOriginalAsync("42");
+        }
+        Assert.Equal(0, network.Requests.Count(item => item.IsMedia));
+
         BooruWorkbenchServices safebooru = page.Model.Sources.Single(item => item.Search.ProviderId == "safebooruorg");
         Assert.Equal(BooruCallStatus.Ok, (await safebooru.Search.SearchAsync("cat", 2, 1, default)).Status);
         Assert.Contains("pid=1", network.Requests.Last().Url.Query);
         Assert.Equal(BooruCodes.SourceUnavailable, (await safebooru.Watchers.CreateAsync("cat", default)).Code);
+        var mislabeled = await safebooru.Search.SearchAsync("json_as_html", 1, 1, default);
+        Assert.Equal(BooruCallStatus.Ok, mislabeled.Status);
+        Assert.Empty(mislabeled.Value!.Posts);
+        Assert.Equal("http-challenge", (await safebooru.Search.SearchAsync("challenge", 1, 1, default)).Code);
+        int afterChallenge = network.Requests.Count;
+        await safebooru.Search.SearchAsync("cat", 1, 1, default);
+        Assert.Equal(afterChallenge, network.Requests.Count);
 
         foreach (string sourceId in new[] { "konachan", "yandere" })
         {
@@ -123,6 +163,13 @@ public sealed class BooruBundledSourcesTests
             Assert.Equal("41", Assert.Single(next.Page.Posts).Id.PostId);
             Assert.Contains("tags=cat%20id%3A%3C42", network.Requests.Last().Url.Query);
 
+            BooruWorkbenchServices ports = page.Model.Sources.Single(item => item.Search.ProviderId == sourceId);
+            BooruPostView? uncached = null;
+            if (sourceId == "konachan")
+            {
+                await VerifyKonachanWatcherAsync(ports.Watchers, network);
+                uncached = await VerifyKonachanMediaAsync(binding, ports, network);
+            }
             DateTimeOffset earliestRetry = DateTimeOffset.UtcNow.AddMinutes(2);
             BooruSearchDeferred throttled = Assert.IsType<BooruSearchDeferred>(
                 await service.SearchAsync(worker, sourceId, "throttle", 1));
@@ -134,9 +181,68 @@ public sealed class BooruBundledSourcesTests
             Assert.Equal(throttled.RetryAt, paused.RetryAt);
             Assert.Equal("booru-cooldown", paused.ReasonCode);
             Assert.Null(paused.HttpStatusCode);
+            if (uncached is not null)
+            {
+                Assert.Null(await ports.Previews.LoadPreviewAsync(uncached, default));
+                using HttpClient original = binding.CreateOriginalMediaClient(binding.Transport);
+                using CancellationTokenSource cancellation = new(TimeSpan.FromMilliseconds(100));
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    original.GetAsync(uncached.Original!.Url, cancellation.Token));
+            }
             Assert.Equal(starts, network.Requests.Count);
         }
     }, timeout: TimeSpan.FromMinutes(2));
+
+    private static async Task VerifyKonachanWatcherAsync(IBooruWatcherPort watchers, FixtureTransport network)
+    {
+        Assert.Equal(BooruWatcherCommandStatus.Done, (await watchers.CreateAsync("watcher_cat", default)).Status);
+        BooruWatcherView watcher = Assert.Single(await watchers.ListAsync(default));
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+        while (!watcher.BaselineEstablished && DateTimeOffset.UtcNow < deadline)
+        {
+            await Task.Delay(20);
+            watcher = Assert.Single(await watchers.ListAsync(default));
+        }
+        Assert.True(watcher.BaselineEstablished);
+        Assert.Equal(0, watcher.HiddenCount);
+        Assert.Equal(BooruWatcherCommandStatus.Done, (await watchers.PauseAsync(watcher.WatcherId, default)).Status);
+
+        network.PublishWatcherPosts();
+        var check = await watchers.CheckNowAsync(watcher.WatcherId, default);
+        Assert.Equal((BooruWatcherCommandStatus.Done, 0, 0), (check.Status, check.NewPosts, check.Queued));
+        Assert.Equal(2, Assert.Single(await watchers.ListAsync(default)).HiddenCount);
+        Assert.Equal(0, network.Requests.Count(item => item.IsMedia));
+    }
+
+    private static async Task<BooruPostView> VerifyKonachanMediaAsync(BooruProviderBinding binding,
+        BooruWorkbenchServices ports, FixtureTransport network)
+    {
+        var result = await ports.Search.SearchAsync("allowed_previews", 1, 3, default);
+        Assert.Equal(BooruCallStatus.Ok, result.Status);
+        var posts = result.Value!.Posts;
+        Assert.Equal(3, posts.Length);
+        var previews = await Task.WhenAll(ports.Previews.LoadPreviewAsync(posts[0], default), ports.Previews.LoadPreviewAsync(posts[1], default));
+        Assert.All(previews, bytes => Assert.Equal(FixtureTransport.Image, bytes));
+        var starts = network.Requests.Where(item => item.IsMedia).ToArray();
+        Assert.Equal(2, starts.Length);
+        Assert.True(Stopwatch.GetElapsedTime(starts[0].Started, starts[1].Started) >= TimeSpan.FromSeconds(1));
+
+        // The same URL is cached. A fresh post claim with a missing or inconsistent rating cannot read it.
+        foreach (BooruPost invalid in new[]
+        {
+            posts[0].Post with { Rating = BooruRating.Unknown, RawRating = null, Fields = posts[0].Post.Fields & ~BooruFieldPresence.Rating },
+            posts[0].Post with { RawRating = "e" }
+        })
+            Assert.Null(await ports.Previews.LoadPreviewAsync(BooruPostView.From(invalid), default));
+        Assert.Equal(2, network.Requests.Count(item => item.IsMedia));
+
+        using HttpClient original = binding.CreateOriginalMediaClient(binding.Transport);
+        Assert.Equal(FixtureTransport.Image, await original.GetByteArrayAsync(posts[0].Original!.Url));
+        var originalStart = network.Requests.Last();
+        Assert.True(Stopwatch.GetElapsedTime(starts[1].Started, originalStart.Started) >= TimeSpan.FromSeconds(1));
+        Assert.Equal(BooruUserAgent.Build(BooruUserAgent.ProductVersion()), originalStart.UserAgent);
+        return posts[2];
+    }
 
     private static ComboBox Picker(BooruPage page) => Assert.Single(page.GetVisualDescendants().OfType<ComboBox>(),
         control => control.Name == "BooruSourcePicker");
@@ -146,17 +252,24 @@ public sealed class BooruBundledSourcesTests
     private sealed class FixtureTransport : HttpMessageHandler
     {
         private const string Md5 = "0123456789abcdef0123456789abcdef";
-        internal ConcurrentQueue<(Uri Url, string UserAgent, bool HasCredentials)> Requests { get; } = new();
+        private volatile bool _watcherPostsPublished;
+        internal static readonly byte[] Image = [0xFF, 0xD8, 0xFF, 0x00];
+        internal ConcurrentQueue<(Uri Url, string UserAgent, bool HasCredentials, bool IsMedia, long Started)> Requests { get; } = new();
         internal HttpClient Client() => new(this, disposeHandler: false);
+        internal void PublishWatcherPosts() => _watcherPostsPublished = true;
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Uri url = request.RequestUri!;
+            bool media = url.AbsolutePath is not ("/post.json" or "/index.php");
             Requests.Enqueue((url, request.Headers.UserAgent.ToString(),
-                request.Headers.Contains("Authorization") || request.Headers.Contains("Cookie")));
+                request.Headers.Contains("Authorization") || request.Headers.Contains("Cookie"), media, Stopwatch.GetTimestamp()));
+            if (media)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Image) });
             if (url.Query.Contains("tags=throttle", StringComparison.Ordinal))
                 return Task.FromResult(new HttpResponseMessage((HttpStatusCode)421)
                     { Headers = { RetryAfter = new(TimeSpan.FromMinutes(2)) } });
+            string contentType = "application/json";
             string body = (url.Host, url.AbsolutePath) switch
             {
                 ("safebooru.org", "/index.php") => $$"""
@@ -170,10 +283,28 @@ public sealed class BooruBundledSourcesTests
                     """,
                 _ => throw new InvalidOperationException("An unexpected request reached the offline transport.")
             };
+            if (url.Query.Contains("tags=unknown_tags", StringComparison.Ordinal))
+                body = body.Replace(url.Host == "konachan.com" ? "\"rating\":\"e\"" : "\"rating\":\"s\"",
+                    url.Host == "konachan.com" ? "\"rating\":\"s\",\"tags\":null" : "\"rating\":\"safe\",\"tags\":null",
+                    StringComparison.Ordinal);
+            if (url.Query.Contains("tags=allowed_previews", StringComparison.Ordinal))
+                body = "[" + string.Join(",", Enumerable.Range(42, 3).Reverse().Select(id => $$"""
+                    {"id":{{id}},"rating":"s","tags":"","md5":"{{Md5}}","file_size":4,"file_ext":"png","file_url":"https://konachan.com/image/{{id}}.png","preview_url":"https://konachan.com/data/preview/{{id}}.jpg"}
+                    """)) + "]";
+            if (url.Query.Contains("tags=watcher_cat", StringComparison.Ordinal))
+                body = _watcherPostsPublished ? $$"""
+                    [{"id":44,"tags":"","md5":"{{Md5}}","file_size":4,"file_url":"https://konachan.com/image/44.png"},
+                    {"id":43,"rating":"s","rating":"e","tags":"","md5":"{{Md5}}","file_size":4,"file_url":"https://konachan.com/image/43.png"}]
+                    """
+                    : """[{"id":42,"rating":"s","tags":""}]""";
+            if (url.Query.Contains("tags=json_as_html", StringComparison.Ordinal))
+                (body, contentType) = ("[]", "text/html");
+            if (url.Query.Contains("tags=challenge", StringComparison.Ordinal))
+                (body, contentType) = ("<!doctype html><html>Provider challenge</html>", "text/html");
             if (url.Query.Contains("id%3A%3C42", StringComparison.Ordinal))
                 body = body.Replace("\"id\":42", "\"id\":41", StringComparison.Ordinal);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                { Content = new StringContent(body, null, "application/json") });
+                { Content = new StringContent(body, null, contentType) });
         }
     }
 }

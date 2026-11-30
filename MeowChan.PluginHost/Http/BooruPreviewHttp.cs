@@ -17,7 +17,7 @@ namespace MeowChan.PluginHost.Http;
 /// product User-Agent, an image Accept header and <c>Accept-Encoding: identity</c>;</item>
 /// <item>at most <see cref="MaximumPreviewBytes"/> per body (declared or streamed), a 15 s response deadline, at most
 /// <see cref="MaximumConcurrentRequests"/> requests at once, and only bytes that start like JPEG, PNG, GIF or WebP;</item>
-/// <item>no retry and no provider cooldown interaction; any failure is "no preview" and the caller shows a placeholder.</item>
+/// <item>no retry; shared provider budgets apply where configured. A failure or cooldown yields a placeholder.</item>
 /// </list>
 /// A small in-memory cache keeps paging back and forth from fetching the same thumbnail twice. Nothing is stored on disk.
 /// </summary>
@@ -29,7 +29,8 @@ public sealed partial class BooruPreviewHttp : IDisposable
     public static readonly TimeSpan ResponseTimeout = TimeSpan.FromSeconds(15);
 
     private readonly HttpClient _transport;
-    private readonly string _sourceId;
+    private readonly SourceDescription _source;
+    private readonly BooruHostHttp? _provider;
     private readonly HashSet<string> _hosts;
     private readonly string _userAgent;
     private readonly TimeProvider _clock;
@@ -37,6 +38,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
     private readonly object _cacheSync = new();
     private readonly Dictionary<string, LinkedListNode<(string Url, byte[] Bytes)>> _cache = new(StringComparer.Ordinal);
     private readonly LinkedList<(string Url, byte[] Bytes)> _order = new();
+    private int _gateUsers;
     private int _requests;
     private volatile bool _disposed;
 
@@ -46,14 +48,20 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// <param name="timeProvider">Time provider for the response deadline; null uses <see cref="TimeProvider.System"/>.</param>
     public BooruPreviewHttp(HttpClient transport, SourceDescription source, string? productVersion = null,
         TimeProvider? timeProvider = null)
+        : this(transport, source, null, productVersion, timeProvider)
+    {
+    }
+
+    internal BooruPreviewHttp(HttpClient transport, SourceDescription source, BooruHostHttp? provider,
+        string? productVersion = null, TimeProvider? timeProvider = null)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
-        ArgumentNullException.ThrowIfNull(source);
-        _sourceId = source.SourceId;
+        _source = source ?? throw new ArgumentNullException(nameof(source));
+        _provider = provider;
         _hosts = source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.PreviewMedia))
             .Select(host => host.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _userAgent = BooruUserAgent.Build(productVersion ?? BooruUserAgent.ProductVersion());
-        _clock = timeProvider ?? TimeProvider.System;
+        _clock = timeProvider ?? provider?.TimeProvider ?? TimeProvider.System;
     }
 
     /// <summary>Number of preview requests that reached the transport (diagnostics and tests).</summary>
@@ -75,7 +83,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
         string key = url!.AbsoluteUri;
         if (TryGetCached(key, out byte[]? cached)) return cached;
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!await WaitForRequestAsync(cancellationToken).ConfigureAwait(false)) return null;
         try
         {
             // A preview queued behind the gate may have waited across disposal: it must not start a request.
@@ -90,7 +98,38 @@ public sealed partial class BooruPreviewHttp : IDisposable
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException
             or ObjectDisposedException) { return null; }
-        finally { _gate.Release(); }
+        finally { FinishRequest(); }
+    }
+
+    private async Task<bool> WaitForRequestAsync(CancellationToken token)
+    {
+        lock (_cacheSync)
+        {
+            if (_disposed) return false;
+            _gateUsers++;
+        }
+        try
+        {
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            ReleaseGateUser();
+            throw;
+        }
+    }
+
+    private void FinishRequest()
+    {
+        _gate.Release();
+        ReleaseGateUser();
+    }
+
+    private void ReleaseGateUser()
+    {
+        lock (_cacheSync)
+            if (--_gateUsers == 0 && _disposed) _gate.Dispose();
     }
 
     private async Task<byte[]?> FetchAsync(Uri url, int maximumBytes, CancellationToken token)
@@ -102,11 +141,15 @@ public sealed partial class BooruPreviewHttp : IDisposable
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/png"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/gif"));
         request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
-        request.Options.Set(MeteringHandler.SourceKey, _sourceId);
-        if (_disposed) return null;
-        Interlocked.Increment(ref _requests);
-        using HttpResponseMessage response = await _transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token)
-            .ConfigureAwait(false);
+        request.Options.Set(MeteringHandler.SourceKey, _source.SourceId);
+        HttpResponseMessage received;
+        try
+        {
+            received = await (_provider is null ? Send() : _provider.SendMediaAsync(_source, url, Send, waitForCooldown: false, token))
+                .ConfigureAwait(false);
+        }
+        catch (RequestPolicyDeferredException) { return null; }
+        using HttpResponseMessage response = received;
         if ((response.RequestMessage?.RequestUri ?? url) != url) return null; // the transport followed a redirect
         if (response.StatusCode != HttpStatusCode.OK) return null;
         HttpContent content = response.Content;
@@ -125,6 +168,13 @@ public sealed partial class BooruPreviewHttp : IDisposable
         }
         byte[] bytes = buffer.ToArray();
         return LooksLikeImage(bytes) ? bytes : null;
+
+        Task<HttpResponseMessage> Send()
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            Interlocked.Increment(ref _requests);
+            return _transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        }
     }
 
     /// <summary>JPEG, PNG, GIF or WebP signature; anything else never reaches an image decoder.</summary>
@@ -176,12 +226,14 @@ public sealed partial class BooruPreviewHttp : IDisposable
     /// </summary>
     public void Dispose()
     {
-        _disposed = true;
-        ClearSamples();
         lock (_cacheSync)
         {
+            if (_disposed) return;
+            _disposed = true;
+            if (_gateUsers == 0) _gate.Dispose();
             _cache.Clear();
             _order.Clear();
         }
+        ClearSamples();
     }
 }

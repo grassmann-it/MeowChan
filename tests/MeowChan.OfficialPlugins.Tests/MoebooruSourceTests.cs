@@ -727,7 +727,7 @@ public sealed class MoebooruSourceTests
     }
 
     [Fact]
-    public async Task TagFlagFollowsPresenceEvenForEmptyOrNullFields()
+    public async Task OnlyAStringEstablishesTagPresence()
     {
         Assert.False((await PostFrom("")).Fields.HasFlag(BooruFieldPresence.Tags));
         Assert.Null((await PostFrom("")).Tags);
@@ -735,9 +735,20 @@ public sealed class MoebooruSourceTests
         Assert.True(empty.Fields.HasFlag(BooruFieldPresence.Tags));
         Assert.Empty(empty.Tags!);
         BooruPost nulled = await PostFrom("\"tags\":null");
-        Assert.True(nulled.Fields.HasFlag(BooruFieldPresence.Tags));
-        Assert.Empty(nulled.Tags!);
-        Assert.Equal("malformed", await MalformedCode("{\"posts\":[{\"id\":7,\"tags\":[\"a\"]}]}"));
+        Assert.False(nulled.Fields.HasFlag(BooruFieldPresence.Tags));
+        Assert.Null(nulled.Tags);
+        BooruPost array = await PostFrom("\"tags\":[\"a\"]");
+        Assert.False(array.Fields.HasFlag(BooruFieldPresence.Tags));
+        Assert.Null(array.Tags);
+    }
+
+    [Theory]
+    [InlineData("[{\"id\":41,\"id\":42}]")]
+    [InlineData("[{\"id\":\"0042\"}]")]
+    public async Task ExactReadRejectsAmbiguousOrNoncanonicalResponseId(string body)
+    {
+        BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(Json(body), new("konachan", "42"))).Result);
+        Assert.Equal("malformed", failure.Failure.Code);
     }
 
     [Fact]

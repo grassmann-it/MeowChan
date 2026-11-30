@@ -185,21 +185,8 @@ public sealed class BooruHostHttp : IDisposable
         bool entered = false;
         try
         {
-            // ResetCooldown serializes with the whole source operation. A caller that acquired the
-            // semaphore before reset is allowed to finish; a caller that races reset observes the
-            // reset barrier and cannot start an HTTP request until the fence has been cleared.
-            while (true)
-            {
-                await state.SendGate.WaitAsync(token).ConfigureAwait(false);
-                entered = true;
-                Task? reset = null;
-                lock (state.Gate)
-                    if (state.Resetting) reset = state.ResetCompleted!.Task;
-                if (reset is null) break;
-                state.SendGate.Release();
-                entered = false;
-                await reset.WaitAsync(token).ConfigureAwait(false);
-            }
+            await state.EnterSendAsync(token).ConfigureAwait(false);
+            entered = true;
             while (true)
             {
                 if (!IsCurrent()) return StaleSource();
@@ -232,7 +219,9 @@ public sealed class BooruHostHttp : IDisposable
                     : _danbooruUserAgent is not null && BooruEndpointPolicy.IsDanbooru(source.SourceId)
                         && request.Url.IdnHost == "danbooru.donmai.us" ? _danbooruUserAgent : _userAgent;
                 HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
-                    account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source), cancellationToken, token).ConfigureAwait(false);
+                    account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source),
+                    source.SourceId == "safebooruorg" && request.Url.IdnHost == "safebooru.org" && request.Url.AbsolutePath == "/index.php",
+                    cancellationToken, token).ConfigureAwait(false);
                 return IsCurrent() ? result : StaleSource();
             }
         }
@@ -275,23 +264,60 @@ public sealed class BooruHostHttp : IDisposable
     internal bool TryGetCooldown(string sourceId, out DateTimeOffset retryAt)
     {
         using StateUse? use = _sources.TryGetValue(sourceId, out SourceDescription? source) ? TryUseState(source) : null;
-        if (use is not null)
+        retryAt = use is null ? default : GetMediaFence(use.State, _clock.GetUtcNow());
+        return retryAt != default;
+    }
+
+    // A shared origin uses the metadata budget. Moebooru also serves media on declared
+    // sibling hosts of the instance, so those requests belong to its provider budget.
+    internal async Task<HttpResponseMessage> SendMediaAsync(SourceDescription source, Uri uri,
+        Func<Task<HttpResponseMessage>> send, bool waitForCooldown, CancellationToken token)
+    {
+        bool moebooru = BooruEndpointPolicy.IsMoebooru(source);
+        if (!moebooru && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
+            return await send().ConfigureAwait(false);
+
+        using StateUse use = TryUseState(source) ?? throw new ObjectDisposedException(nameof(BooruHostHttp));
+        SourceState state = use.State;
+        TimeSpan spacing = BooruEndpointPolicy.Spacing(ProfileOf(source.SourceId), MinimumStartSpacing);
+        while (true)
         {
-            SourceState state = use.State;
-            DateTimeOffset now = _clock.GetUtcNow();
-            lock (state.Gate)
+            await state.EnterSendAsync(token).ConfigureAwait(false);
+            DateTimeOffset fence;
+            try
             {
-                DateTimeOffset cooldown = ClampCooldown(state, now);
-                DateTimeOffset fence = cooldown > state.ChallengeUntil ? cooldown : state.ChallengeUntil;
-                if (fence > now)
+                fence = GetMediaFence(state, _clock.GetUtcNow());
+                if (fence == default)
                 {
-                    retryAt = fence;
-                    return true;
+                    await DelayUntilAsync(state.NextStartFor(spacing), token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    Task<HttpResponseMessage> sending;
+                    try { sending = send(); }
+                    finally { state.RecordStart(_clock.GetUtcNow(), spacing); }
+                    HttpResponseMessage response = await sending.ConfigureAwait(false);
+                    if ((response.RequestMessage?.RequestUri ?? uri) == uri
+                        && ((int)response.StatusCode == 429 || moebooru && (int)response.StatusCode == 421))
+                    {
+                        lock (state.Gate) RecordCooldown(state, response);
+                    }
+                    return response;
                 }
             }
+            finally { state.SendGate.Release(); }
+
+            if (!waitForCooldown) throw new RequestPolicyDeferredException(fence, "booru-cooldown");
+            await DelayUntilAsync(fence, token).ConfigureAwait(false);
         }
-        retryAt = default;
-        return false;
+    }
+
+    private DateTimeOffset GetMediaFence(SourceState state, DateTimeOffset now)
+    {
+        lock (state.Gate)
+        {
+            DateTimeOffset cooldown = ClampCooldown(state, now);
+            DateTimeOffset fence = cooldown > state.ChallengeUntil ? cooldown : state.ChallengeUntil;
+            return fence > now ? fence : default;
+        }
     }
 
     // Callers hold SourceState.Gate while reading or updating the provider fences.
@@ -300,6 +326,19 @@ public sealed class BooruHostHttp : IDisposable
         DateTimeOffset cap = AddSaturating(now, GetMaximumCooldown());
         if (state.CooldownUntil > cap) state.CooldownUntil = cap;
         return state.CooldownUntil;
+    }
+
+    // Callers hold SourceState.Gate so a concurrent reset preserves newly observed pauses.
+    private DateTimeOffset RecordCooldown(SourceState state, HttpResponseMessage response)
+    {
+        DateTimeOffset cooldown = CooldownUntil(ReadRetryAfter(response), _clock.GetUtcNow(), GetMaximumCooldown());
+        state.CooldownVersion++;
+        if (cooldown > state.CooldownUntil)
+        {
+            state.CooldownUntil = cooldown;
+            state.CooldownStatus = (int)response.StatusCode;
+        }
+        return cooldown;
     }
 
     /// <summary>
@@ -388,7 +427,7 @@ public sealed class BooruHostHttp : IDisposable
 
     private async Task<HostHttpResult> SendWithRetryAsync(HostHttpRequest request,
         BooruJob job, SourceState state, TimeSpan spacing, string userAgent, BooruAccountBinding.Operation? account,
-        Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, bool throttleOn421,
+        Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, bool throttleOn421, bool allowMislabeledJson,
         CancellationToken cancellationToken, CancellationToken abort)
     {
         BooruAccountProbe? probe = account?.Probe;
@@ -426,18 +465,12 @@ public sealed class BooruHostHttp : IDisposable
                     return Failure("http-redirect", "Metadata redirects are not followed.", status);
                 if (status == 429 || (status == 421 && throttleOn421))
                 {
-                    DateTimeOffset cooldown = CooldownUntil(ReadRetryAfter(response), _clock.GetUtcNow(), GetMaximumCooldown());
-                    HostHttpDeferred deferred = new(cooldown, "booru-cooldown", status);
+                    HostHttpDeferred deferred;
                     lock (state.Gate)
                     lock (_sourceAdmission?.Gate ?? state.Gate)
                     {
                         if (!isCurrent()) return StaleSource();
-                        state.CooldownVersion++;
-                        if (cooldown > state.CooldownUntil)
-                        {
-                            state.CooldownUntil = cooldown;
-                            state.CooldownStatus = status;
-                        }
+                        deferred = new(RecordCooldown(state, response), "booru-cooldown", status);
                         job.RecordCooldownStop(deferred);
                     }
                     // Closing cancels the job and can run callbacks synchronously.
@@ -461,15 +494,16 @@ public sealed class BooruHostHttp : IDisposable
                     probe.State = status is 401 or 403 ? BooruAccountTestState.Rejected : BooruAccountTestState.Failed;
                     return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
                 }
-                if (status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType))
-                    return StopForChallenge(state, isCurrent);
+                bool htmlContentType = status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType);
+                if (htmlContentType && !allowMislabeledJson) return StopForChallenge(state, isCurrent);
                 byte[] body = await ReadBodyAsync(response.Content, window, abort).ConfigureAwait(false);
                 bool published = false;
                 try
                 {
                     window.Token.ThrowIfCancellationRequested();
                     if (!isCurrent()) return StaleSource();
-                    if (status == 200 && LooksLikeHtml(body)) return StopForChallenge(state, isCurrent);
+                    if (status == 200 && (LooksLikeHtml(body) || htmlContentType && !StartsWithJsonContainer(body)))
+                        return StopForChallenge(state, isCurrent);
                     if (probe is not null)
                     {
                         probe.State = probe.VerifyDanbooru && attempt.IsDanbooruProfile(body)
@@ -622,6 +656,13 @@ public sealed class BooruHostHttp : IDisposable
             || prefix.StartsWith("<html", StringComparison.OrdinalIgnoreCase)
             || prefix.StartsWith("<head", StringComparison.OrdinalIgnoreCase)
             || prefix.StartsWith("<body", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool StartsWithJsonContainer(ReadOnlySpan<byte> body)
+    {
+        if (body.StartsWith("\uFEFF"u8)) body = body[3..];
+        int offset = body.IndexOfAnyExcept(" \r\n\t"u8);
+        return offset >= 0 && body[offset] is (byte)'[' or (byte)'{';
     }
 
     private async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, string userAgent,
@@ -980,6 +1021,20 @@ public sealed class BooruHostHttp : IDisposable
         internal long CooldownVersion;
         internal bool Resetting;
         internal TaskCompletionSource? ResetCompleted;
+
+        // A reset serializes with sends already admitted and bars new sends until it completes.
+        internal async Task EnterSendAsync(CancellationToken token)
+        {
+            while (true)
+            {
+                await SendGate.WaitAsync(token).ConfigureAwait(false);
+                Task? reset;
+                lock (Gate) reset = Resetting ? ResetCompleted!.Task : null;
+                if (reset is null) return;
+                SendGate.Release();
+                await reset.WaitAsync(token).ConfigureAwait(false);
+            }
+        }
 
         // Read and written only while holding SendGate. Use the stricter of the preceding
         // and the current declaration when alternating hosts in the same budget.

@@ -41,7 +41,7 @@ public sealed partial class BooruPreviewHttp
         if (TryGetSample(key, maximumBytes, cacheBytes, out byte[]? kept)) return new(kept);
         if (key is null) return default;
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!await WaitForRequestAsync(cancellationToken).ConfigureAwait(false)) return default;
         try
         {
             if (_disposed) return default;
@@ -62,7 +62,7 @@ public sealed partial class BooruPreviewHttp
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidOperationException
             or ObjectDisposedException) { return default; }
-        finally { _gate.Release(); }
+        finally { FinishRequest(); }
     }
 
     private bool TryGetSample(string? key, int maximumBytes, long? cacheBytes, out byte[]? bytes)

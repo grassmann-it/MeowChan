@@ -59,15 +59,26 @@ internal static class BooruInput
     private static BooruParsedInput ParseScopedPost(string text, string sourceId)
     {
         string id = text.Trim();
-        const string prefix = "/posts/";
         if (BooruPostLinks.Host(sourceId) is { } host && Uri.TryCreate(id, UriKind.Absolute, out Uri? uri)
             && uri.Scheme == Uri.UriSchemeHttps && uri.Host == host && uri.IsDefaultPort
-            && uri.UserInfo.Length == 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0
-            && uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
+            && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0)
         {
-            id = uri.AbsolutePath[prefix.Length..];
-            if (id.EndsWith('/')) id = id[..^1];
-            if (id.EndsWith(".json", StringComparison.Ordinal)) id = id[..^5];
+            if (sourceId == "safebooruorg" && uri.AbsolutePath == BooruPostLinks.SafebooruPostPath
+                && uri.Query.StartsWith(BooruPostLinks.SafebooruPostQuery, StringComparison.Ordinal))
+                id = uri.Query[BooruPostLinks.SafebooruPostQuery.Length..];
+            else if (uri.Query.Length == 0)
+            {
+                const string prefix = "/posts/";
+                if ((sourceId is "konachan" or "yandere")
+                    && uri.AbsolutePath.StartsWith(BooruPostLinks.MoebooruPostPath, StringComparison.Ordinal))
+                    id = uri.AbsolutePath[BooruPostLinks.MoebooruPostPath.Length..].TrimEnd('/');
+                else if (uri.AbsolutePath.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    id = uri.AbsolutePath[prefix.Length..];
+                    if (id.EndsWith('/')) id = id[..^1];
+                    if (id.EndsWith(".json", StringComparison.Ordinal)) id = id[..^5];
+                }
+            }
         }
         if (id.StartsWith('#')) id = id[1..];
         if (DanbooruPostReference.IsValidPostId(id))

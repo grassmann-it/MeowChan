@@ -35,6 +35,7 @@ public sealed class BooruHostServices : IPluginHostServices
     }
 
     internal IPluginHostServices Inner => _inner;
+    internal BooruHostHttp Http => _booruHttp;
     internal IReadOnlyDictionary<string, SourceDescription> Sources => _sources;
 
     internal PluginOperationContext BindOperation(PluginOperationContext operation, object request,

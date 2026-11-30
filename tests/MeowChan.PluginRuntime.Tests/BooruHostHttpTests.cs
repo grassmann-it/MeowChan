@@ -107,6 +107,45 @@ public sealed class BooruHostHttpTests
     }
 
     [Fact]
+    public async Task PreviewRateLimitFencesMetadataAndOtherPreviewsUntilRetryAfter()
+    {
+        ManualClock clock = new();
+        SourceDescription source = new("danbooru", "Danbooru", new("https://danbooru.test/"),
+            SourceCapabilities.PostSearch | SourceCapabilities.Previews, [],
+            [new("danbooru.test", HttpHostPurpose.Metadata | HttpHostPurpose.PreviewMedia)], new("1", []));
+        int sends = 0;
+        using Handler handler = new((_, _) =>
+        {
+            HttpResponseMessage response = ++sends == 1 ? Response(HttpStatusCode.TooManyRequests, "")
+                : Response(HttpStatusCode.OK, new byte[] { 0xFF, 0xD8, 0xFF });
+            if (sends == 1) response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(120));
+            return Task.FromResult(response);
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        using BooruHostHttp http = new(transport, new RequestPolicyState(clock), [source]);
+        using BooruPreviewHttp previews = new(transport, source, http);
+        BooruHostServices services = new(new Inner(), http);
+        Uri first = new("https://danbooru.test/preview/1.jpg");
+        Uri second = new("https://danbooru.test/preview/2.jpg");
+        Assert.Null(await previews.LoadAsync(first));
+        Assert.Null(await previews.LoadAsync(second));
+
+        BooruJob job = services.OpenJob();
+        try
+        {
+            HostHttpDeferred deferred = Assert.IsType<HostHttpDeferred>(await services.SendHttpAsync(Get(), job.Operation, default));
+            Assert.Equal(clock.GetUtcNow().AddSeconds(120), deferred.RetryAt);
+            Assert.Equal(429, deferred.HttpStatusCode);
+        }
+        finally { services.CloseJob(job); }
+        Assert.Equal(1, sends);
+
+        clock.Advance(TimeSpan.FromSeconds(120));
+        Assert.NotNull(await previews.LoadAsync(second));
+        Assert.Equal(2, sends);
+    }
+
+    [Fact]
     public async Task RedirectIsTerminalAndDoesNotFollowLocation()
     {
         int sends = 0;

@@ -410,8 +410,14 @@ internal static class Gelbooru02Parser
     private static BooruPost ParsePost(Gelbooru02Instance instance, JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object) throw Malformed();
-        if (!element.TryGetProperty("id", out JsonElement idElement) || Flexible(idElement) is not long id || id <= 0) throw Malformed();
-        string postId = id.ToString(CultureInfo.InvariantCulture);
+        if (!element.TryGetProperty("id", out JsonElement idElement)
+            || element.EnumerateObject().Count(property => property.NameEquals("id")) != 1) throw Malformed();
+        string postId = idElement.ValueKind switch
+        {
+            JsonValueKind.String => idElement.GetString()!,
+            JsonValueKind.Number => idElement.GetRawText(),
+            _ => throw Malformed()
+        };
         if (!ValidPostId(postId)) throw Malformed();
         BooruFieldPresence fields = BooruFieldPresence.None;
 
@@ -445,7 +451,11 @@ internal static class Gelbooru02Parser
         if (element.TryGetProperty("score", out JsonElement scoreElement)) { fields |= BooruFieldPresence.Score; score = IntOrNull(scoreElement); }
 
         IReadOnlyList<BooruTag>? tags = null;
-        if (element.TryGetProperty("tags", out JsonElement tagsElement)) { fields |= BooruFieldPresence.Tags; tags = ParseTags(tagsElement); }
+        if (element.TryGetProperty("tags", out JsonElement tagsElement) && tagsElement.ValueKind == JsonValueKind.String)
+        {
+            fields |= BooruFieldPresence.Tags;
+            tags = ParseTags(tagsElement.GetString()!);
+        }
 
         string? sourceClaim = null;
         if (element.TryGetProperty("source", out JsonElement sourceElement))
@@ -543,9 +553,8 @@ internal static class Gelbooru02Parser
 
     // Names are the site's spelling, split on single spaces. Old sites leave HTML character references
     // (&amp;, &#039;) in the JSON; the real tag is the decoded text. Tags carry no category.
-    private static IReadOnlyList<BooruTag> ParseTags(JsonElement value)
+    private static IReadOnlyList<BooruTag> ParseTags(string text)
     {
-        string text = StringOrNull(value) ?? string.Empty;
         List<BooruTag> tags = new();
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (string raw in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))

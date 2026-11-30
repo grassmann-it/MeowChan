@@ -355,10 +355,29 @@ public sealed class Gelbooru02SourceTests
         Assert.Null(bare.Tags);
         Assert.Equal(BooruRating.Unknown, bare.Rating);
         BooruPost nulls = await PostFrom("\"rating\":null,\"score\":null,\"source\":null,\"tags\":null");
-        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Score | BooruFieldPresence.SourceClaim | BooruFieldPresence.Tags, nulls.Fields);
+        Assert.Equal(BooruFieldPresence.Rating | BooruFieldPresence.Score | BooruFieldPresence.SourceClaim, nulls.Fields);
         Assert.Null(nulls.Score);
         Assert.Null(nulls.SourceClaim);
-        Assert.Empty(nulls.Tags!);
+        Assert.Null(nulls.Tags);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("42")]
+    public async Task NonStringTagsAreUnknown(string value)
+    {
+        BooruPost post = await PostFrom("\"tags\":" + value);
+        Assert.False(post.Fields.HasFlag(BooruFieldPresence.Tags));
+        Assert.Null(post.Tags);
+    }
+
+    [Theory]
+    [InlineData("[{\"id\":41,\"id\":42}]")]
+    [InlineData("[{\"id\":\"0042\"}]")]
+    public async Task ExactReadRejectsAmbiguousOrNoncanonicalResponseId(string body)
+    {
+        BooruPostFailure failure = Assert.IsType<BooruPostFailure>((await Read(Json(body), new("safebooruorg", "42"))).Result);
+        Assert.Equal("malformed", failure.Failure.Code);
     }
 
     // ---- ratings, dates, tags -----------------------------------------------------------------------------
@@ -430,8 +449,7 @@ public sealed class Gelbooru02SourceTests
     [Theory]
     [InlineData("\"tags\":\"a&#32;b\"")]
     [InlineData("\"tags\":\"a&#10;b\"")]
-    [InlineData("\"tags\":5")]
-    public async Task TagsThatDecodeToWhitespaceOrControlsOrAreNotTextMakeTheResponseMalformed(string fields)
+    public async Task TagsThatDecodeToWhitespaceOrControlsMakeTheResponseMalformed(string fields)
         => Assert.Equal("malformed", await MalformedCode("[{\"id\":7," + fields + "}]"));
 
     [Fact]

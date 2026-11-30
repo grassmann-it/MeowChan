@@ -390,6 +390,7 @@ internal static class MoebooruParser
     {
         if (element.ValueKind != JsonValueKind.Object) throw Malformed();
         if (!element.TryGetProperty("id", out JsonElement idElement) || idElement.ValueKind != JsonValueKind.Number
+            || element.EnumerateObject().Count(property => property.NameEquals("id")) != 1
             || !idElement.TryGetInt64(out long id) || id <= 0) throw Malformed();
         string postId = id.ToString(CultureInfo.InvariantCulture);
         if (!ValidPostId(postId)) throw Malformed();
@@ -453,9 +454,9 @@ internal static class MoebooruParser
 
     private static IReadOnlyList<BooruTag>? ParseTags(JsonElement element, Dictionary<string, string>? tagTypes, ref BooruFieldPresence fields)
     {
-        if (!element.TryGetProperty("tags", out JsonElement value)) return null;
+        if (!element.TryGetProperty("tags", out JsonElement value) || value.ValueKind != JsonValueKind.String) return null;
         fields |= BooruFieldPresence.Tags;
-        string text = StringOrNull(value) ?? string.Empty;
+        string text = value.GetString()!;
         List<BooruTag> tags = new();
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (string name in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))

@@ -11,6 +11,10 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal static class BooruPostLinks
 {
+    internal const string MoebooruPostPath = "/post/show/";
+    internal const string SafebooruPostPath = "/index.php";
+    internal const string SafebooruPostQuery = "?page=post&s=view&id=";
+
     // Only the built-in public instances have canonical browser routes.
     internal static bool TryCanonical(BooruPostView? post, out string url) =>
         TryCanonical(post?.Identity ?? default, out url);
@@ -20,8 +24,8 @@ internal static class BooruPostLinks
         url = Host(post.SourceId, post.InstanceId) is { } host
             && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}" + (post.SourceId switch
             {
-                "safebooruorg" => "/index.php?page=post&s=view&id=" + post.PostId,
-                "konachan" or "yandere" => "/post/show/" + post.PostId,
+                "safebooruorg" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
+                "konachan" or "yandere" => MoebooruPostPath + post.PostId,
                 _ => "/posts/" + post.PostId
             }) : string.Empty;
         return url.Length > 0;

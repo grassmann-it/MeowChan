@@ -84,7 +84,12 @@ internal sealed class BooruProviderBinding
     /// declared original-media hosts, validated redirects, shared provider policy. The caller owns the client.
     /// </summary>
     internal HttpClient CreateOriginalMediaClient(HttpClient transport) =>
-        PluginOriginalMediaHttp.CreateClient(transport, Source, _policy, _logger);
+        PluginOriginalMediaHttp.CreateClient(transport, Source, _policy, _logger,
+            (request, token) => Services.Http.SendMediaAsync(Source, request.RequestUri!,
+                () => transport.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token), waitForCooldown: true, token));
+
+    internal BooruPreviewHttp CreatePreviewHttp(TimeProvider? clock) =>
+        new(Transport, Source, Services.Http, timeProvider: clock);
 }
 
 /// <summary>
@@ -170,7 +175,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
                 allowsContent: content is null ? null : content.Allows);
             SearchPort = new BooruWatcherSearchPort(Search, binding.Services, binding.GetWorkerAsync, sourceId, clock);
             _watcherHost = CreateWatcherHost();
-            _previewHttp = new BooruPreviewHttp(binding.Transport, binding.Source, timeProvider: clock);
+            _previewHttp = binding.CreatePreviewHttp(clock);
             _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
             var watcherAvailability = binding.SupportsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
             _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, watcherAvailability,
@@ -309,7 +314,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             SyncSessionPause();
             _watcherPort.ReplaceScheduler(WatcherHost.Scheduler);
             _watcherStopped = false;
-            _previewHttp = new BooruPreviewHttp(_binding.Transport, _binding.Source, timeProvider: _clock);
+            _previewHttp = _binding.CreatePreviewHttp(_clock);
             _availability.Open();
             if (_started)
             {

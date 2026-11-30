@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace MeowChan.PluginHost.Http;
 
-/// <summary>Builds the product-owned User-Agent used only for booru metadata requests.</summary>
+/// <summary>Builds the product-owned User-Agent for booru requests.</summary>
 public static class BooruUserAgent
 {
     internal const string InvalidDanbooruUserIdMessage = "The Danbooru user id must be a positive decimal number of at most 12 digits without leading zeros.";
