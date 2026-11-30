@@ -37,6 +37,12 @@ internal sealed partial class BooruWorkbenchView
     private ComboBox BuildSourcePicker()
     {
         AutomationProperties.SetAutomationId(_sourcePicker, _sourcePicker.Name);
+        _sourcePicker.TemplateApplied += (_, e) =>
+        {
+            // A long item can make the popup much wider than its selection box.
+            if (e.NameScope.Find<Popup>("PART_Popup") is { } popup)
+                popup.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        };
         var inactive = _model.SwitchedSources.Where(declared => !_model.Sources.Any(source =>
             source.Search.ProviderId == declared.SourceId && source.Search.InstanceId == BooruPostKey.DefaultInstance));
         ComboBoxItem[] items = _model.Sources.Select(source => new ComboBoxItem
@@ -364,6 +370,10 @@ internal sealed partial class BooruWorkbenchView
 
             double width = double.IsPositiveInfinity(availableSize.Width)
                 ? SourceRowWidth + PreferredInputWidth + ActionRowWidth : availableSize.Width;
+            // The mode can give up some width for long translations before it needs its own row.
+            double modeBudget = width - MinimumInputWidth - (SourceRowWidth + ActionRowWidth - _mode.DesiredSize.Width);
+            if (modeBudget >= _mode.MinWidth && modeBudget < _mode.DesiredSize.Width)
+                _mode.Measure(new Size(modeBudget, double.PositiveInfinity));
             _splitSources = width < SourceRowWidth + MinimumInputWidth + ActionRowWidth;
             _splitActions = _splitSources && width < MinimumInputWidth + ActionRowWidth;
             if (_splitSources && _source.IsVisible && SourceRowWidth - Gap > width)

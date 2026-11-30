@@ -1,6 +1,7 @@
 using Avalonia;
 using MeowChan;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Theming;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
@@ -182,6 +183,17 @@ internal static partial class SmokeScenarios
         ["clipboard-monitor"] = new(SmokeStage.Ready, mainWindow => ClipboardMonitorChecks.RunAsync(mainWindow)),
         ["download-safety"] = new(SmokeStage.Ready, mainWindow => DownloadSafetyLimitChecks.RunAsync(mainWindow)),
         ["booru-workbench"] = new(SmokeStage.Ready, mainWindow => BooruWorkbenchChecks.RunAsync(mainWindow)),
+        ["booru-search-toolbar"] = new(SmokeStage.Ready, mainWindow => BooruWorkbenchChecks.RunSearchToolbarAsync(mainWindow))
+        {
+            Configure = config =>
+            {
+                config.WorkspaceMode = "Advanced";
+                ThemeAccentPreset pink = ThemeAccentPresets.Find("pink")!;
+                config.ThemeOverrides = config.ThemeOverrides
+                    .WithRole(ThemeTokenTheme.Light, ThemeUserColors.Accent, pink.For(ThemeTokenTheme.Light)!.Value)
+                    .WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, pink.For(ThemeTokenTheme.Dark)!.Value);
+            }
+        },
         ["booru-composition"] = new(SmokeStage.Ready, mainWindow => BooruCompositionChecks.RunAsync(mainWindow)),
         ["booru-busy-fallback"] = new(SmokeStage.Ready, mainWindow => BooruBusyFallbackChecks.RunAsync(mainWindow)),
         ["board-language-refresh"] = new(SmokeStage.Ready, mainWindow => BoardAdmissionLanguageRefreshChecks.RunAsync(mainWindow)),
