@@ -500,12 +500,12 @@ public partial class MainWindow : Window
                 ShowNotification(Texts.T("notification.session"), warning, NotificationType.Warning, operation: "session.warning");
             }
         }
-        if (_session.Plugins?.DanbooruStartupRepairRequired == true &&
-            currentWarnings.Add(BooruStartupRepairOperation) && !_knownWarnings.Contains(BooruStartupRepairOperation))
+        if (_session.Plugins?.StartupRepairWarning is { } repairWarning &&
+            currentWarnings.Add(PluginStartupRepairOperation) && !_knownWarnings.Contains(PluginStartupRepairOperation))
         {
-            ShowActionNotification(Texts.T("notification.session"), Texts.T("booru.ui.repair.startup"),
-                NotificationType.Warning, [new(Texts.T("plugins.repair.review"), ReviewStartupBooruBuildAsync)],
-                operation: BooruStartupRepairOperation);
+            ShowActionNotification(Texts.T("notification.session"), repairWarning,
+                NotificationType.Warning, [new(Texts.T("plugins.repair.action"), ReviewStartupPluginRepairsAsync)],
+                operation: PluginStartupRepairOperation);
         }
 
         _knownWarnings.Clear();

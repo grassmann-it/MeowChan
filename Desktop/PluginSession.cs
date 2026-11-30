@@ -21,6 +21,7 @@ using MeowChan.PluginHost.Taggers;
 using MeowChan.Persistence;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Distribution;
 using MeowChan.PluginSdk;
 using Serilog;
@@ -56,7 +57,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly Dictionary<PluginSourceImageBoard, string> _sourceOwners = new();
     private string[] _warnings = Array.Empty<string>();
-    private bool _danbooruStartupRepairRequired;
+    private string? _startupRepairWarning;
     private bool _disposed;
     // The read-only startup probe, begun at most once before StartAsync (see BeginProbe).
     private Task<StartupProbe>? _probe;
@@ -73,12 +74,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal ChanSiteSwitches SiteSwitches { get; }
     internal IReadOnlyList<PluginSourceImageBoard> Sources { get; private set; } = Array.Empty<PluginSourceImageBoard>();
     internal IReadOnlyList<string> Warnings => Volatile.Read(ref _warnings);
-    internal bool DanbooruStartupRepairRequired => Volatile.Read(ref _danbooruStartupRepairRequired);
-
-    internal static bool NeedsDanbooruStartupRepair(PluginActivationSnapshot activation) =>
-        activation.PluginId == DanbooruPluginId && activation.Enabled && activation.Active is null &&
-        (PluginActivationProblems.RequiresRepairReview(activation.Problem) ||
-            activation.Candidates.Any(candidate => candidate.CandidateId == activation.SelectedCandidateId && !candidate.IsPresent));
+    internal string? StartupRepairWarning => Volatile.Read(ref _startupRepairWarning);
     // Observation only: the early probe's completion, never its result.
     internal Task? StartupProbeForTests { get { lock (_state) return _probe; } }
 
@@ -265,7 +261,13 @@ internal sealed partial class PluginSession : IAsyncDisposable
         Volatile.Write(ref _repairRestrictedSourceIds, RepairRestrictedSourceIds(_savedSourcePermissions, activated, probed));
         foreach (PluginActivationSnapshot activation in activated.Plugins)
             PluginStartupDiagnostics.LogActivationProblem(_logger, activation);
-        Volatile.Write(ref _danbooruStartupRepairRequired, activated.Plugins.Any(NeedsDanbooruStartupRepair));
+        IReadOnlySet<string> repairIds = await ReadStartupRepairIdsAsync(activated.Revision, token).ConfigureAwait(false);
+        string[] repairWarnings = activated.Plugins.Where(plugin => repairIds.Contains(plugin.PluginId))
+            .Select(plugin =>
+            {
+                string name = BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.SelectedCandidateId);
+                return plugin.Problem is { } problem ? name + ": " + problem : Texts.T("plugins.repair.startup", name);
+            }).ToArray();
         long adaptersStarted = Stopwatch.GetTimestamp();
         using MeowChan.Diagnostics.PerformanceDiagnostics.Measurement adapters = PluginStartupDiagnostics.Span("adapters-routing");
         lock (_state) _grants = activated;
@@ -285,7 +287,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
                 _active[activation.PluginId] = activation;
                 _clientGates[activation.PluginId] = new SemaphoreSlim(1, 1);
             }
-            if (activation.Problem != null && !NeedsDanbooruStartupRepair(activation))
+            if (activation.Problem != null && !repairIds.Contains(activation.PluginId))
                 warnings.Add(description.Name + ": " + (activation.Problem == PluginActivationProblems.InstalledBuildChanged
                     ? Texts.T("plugins.installedBuildChanged") : activation.Problem));
             foreach (SourceDescription source in description.Sources)
@@ -327,8 +329,29 @@ internal sealed partial class PluginSession : IAsyncDisposable
             foreach (PluginSourceImageBoard source in Sources)
                 SetSourceMediaIntegrityActive(source, IsSourceMediaIntegrityActive(source));
         }
+        Volatile.Write(ref _startupRepairWarning, repairWarnings.Length == 0 ? null : string.Join("\n", repairWarnings));
         Volatile.Write(ref _warnings, warnings.Distinct(StringComparer.Ordinal).ToArray());
         LogStartupPhase("adapters-routing", null, adaptersStarted, true);
+    }
+
+    private async Task<IReadOnlySet<string>> ReadStartupRepairIdsAsync(long revision, CancellationToken token)
+    {
+        try
+        {
+            var repairs = await ProfileStore.PreviewBundledRepairsAsync(token).ConfigureAwait(false);
+            var reselections = await ProfileStore.PreviewBundledReselectionsAsync(token).ConfigureAwait(false);
+            if (repairs.ProfileRevision == revision && reselections.ProfileRevision == revision)
+                return repairs.Rows.Where(row => row.CanConfirm || row.CanReauthorize || row.CanReviewChanges)
+                    .Select(row => row.PluginId)
+                    .Concat(reselections.Rows.Where(row => row.CanConfirm).Select(row => row.PluginId))
+                    .ToHashSet(StringComparer.Ordinal);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException
+            or System.Text.Json.JsonException or PluginProfileConflictException)
+        {
+            _logger.Warning(exception, "The startup plugin repair preview could not be read");
+        }
+        return new HashSet<string>(StringComparer.Ordinal);
     }
 
     private async Task<PluginProfileSnapshot> RetireReplacedSingleSitePluginsAsync(PluginProfileSnapshot activated, CancellationToken token)

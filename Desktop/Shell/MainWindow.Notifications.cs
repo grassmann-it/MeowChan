@@ -214,20 +214,20 @@ public partial class MainWindow
 
     private WeakReference<Control>? _feedbackReturnTarget;
 
-    private const string BooruStartupRepairOperation = "booru.startup.repair";
+    private const string PluginStartupRepairOperation = "plugins.startup.repair";
 
     private void LocalizeShellFeedbackAction()
     {
-        bool review = _shellFeedback?.Operation == BooruStartupRepairOperation;
-        string label = Texts.T(review ? "plugins.repair.review" : "feedback.open");
+        bool review = _shellFeedback?.Operation == PluginStartupRepairOperation;
+        string label = Texts.T(review ? "plugins.repair.action" : "feedback.open");
         CommandBindings.ApplyLabeled(ShellFeedbackDiagnosticsButton, review ? "navigation.sources" : "navigation.diagnostics",
             label, describe: review ? _ => label : null);
     }
 
     private async void OnShellFeedbackActionClick(object? sender, RoutedEventArgs e)
     {
-        if (_shellFeedback?.Operation == BooruStartupRepairOperation)
-            await OpenActions.RunAsync(ReviewStartupBooruBuildAsync, BooruStartupRepairOperation);
+        if (_shellFeedback?.Operation == PluginStartupRepairOperation)
+            await OpenActions.RunAsync(ReviewStartupPluginRepairsAsync, PluginStartupRepairOperation);
         else
             OnDiagnosticsNavigationClick(sender, e);
     }

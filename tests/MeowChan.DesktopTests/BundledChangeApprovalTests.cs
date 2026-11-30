@@ -74,24 +74,22 @@ public sealed class BundledChangeApprovalTests
         Assert.Equal("plugins.approval.needsReview", session.IssueKey);
     }
 
-    [Theory]
-    [InlineData("Reauthorization")]
-    [InlineData("Repair")]
-    [InlineData("ChangeReview")]
-    public async Task ChangeReviewCannotJoinABatch(string kind)
+    [Fact]
+    public async Task TwoExplicitChangeReviewsUseTheReturnedRevisionAndKeepRightsConsentDistinct()
     {
-        var otherKind = Enum.Parse<PluginApprovalKind>(kind);
         RecordingStore store = new();
-        var other = store.Row with { PluginId = "other", BlockedReason = otherKind == PluginApprovalKind.Repair ? null : "inherited-grants",
-            PermissionReviewJson = "{}", PermissionFingerprint = "rights" };
-        var second = otherKind == PluginApprovalKind.ChangeReview
-            ? Choice(store) with { Repair = store.Row with { PluginId = "other" } }
-            : new PluginApprovalChoice(otherKind, 73, Repair: other);
+        var second = Choice(store) with { Repair = store.Row with { PluginId = "other" }, AuthorizePermissions = true };
+        store.BeforePreview = () =>
+        {
+            store.Preview = new(store.Revision, [store.Row, second.Repair!]);
+            return Task.CompletedTask;
+        };
         PluginMultiApproval session = new(store);
         await session.SubmitAsync([Choice(store), second], () => true);
-        Assert.Empty(store.Writes);
-        Assert.All(session.Receipts, receipt => Assert.Equal(PluginApprovalState.NotExecuted, receipt.State));
-        Assert.Equal("plugins.approval.needsReview", session.IssueKey);
+        Assert.Equal(new long[] { 73, 74 }, store.Writes.Select(write => write.Revision));
+        Assert.False(store.Writes[0].Rights);
+        Assert.True(store.Writes[1].Rights);
+        Assert.All(session.Receipts, receipt => Assert.Equal(PluginApprovalState.Saved, receipt.State));
     }
 
     [Theory]

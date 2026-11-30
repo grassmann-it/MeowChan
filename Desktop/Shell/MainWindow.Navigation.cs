@@ -254,7 +254,7 @@ public partial class MainWindow
                 _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
                 RefreshSettingsPostFilters();
                 _settingsEditor.HeaderMonitorToggled += OnSettingsHeaderMonitorToggled;
-                _settingsEditor.GetMarketplace = () => _session.Plugins?.Marketplace;
+                _settingsEditor.GetMarketplace = () => DesktopFeatureFlags.MarketplaceEnabled ? _session.Plugins?.Marketplace : null;
                 _settingsEditor.Updates = _session.Updates;
                 _settingsEditor.FolderSources = CreateFolderSourceServices();
                 if (_session.Plugins is { } plugins) _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts);

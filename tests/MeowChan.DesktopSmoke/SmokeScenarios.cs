@@ -125,6 +125,7 @@ internal static partial class SmokeScenarios
         Mode("shell-load", "shell load: bounded offline gallery/load fixture, separate process watchdog, correlated UI/commit/resource measurements"),
         Root("startup-first-frame", "MEOWCHAN_STARTUP_FIRST_FRAME_ONLY", "startup first frame: isolated timing separations and post-startup managed navigation probes; no latency SLO or physical-presentation claim")
             with { NightlySkip = "measurement run: needs a fresh absolute MEOWCHAN_STARTUP_FIRST_FRAME_REPORT path per process" },
+        Root("startup-plugin-repair", "MEOWCHAN_STARTUP_PLUGIN_REPAIR_ONLY", "missing vichan startup build routes directly to the repair wizard, native mixed approval and feature visibility"),
         Root("startup-preview", "MEOWCHAN_STARTUP_PREVIEW_ONLY"),
         Root("interrupted-startup", "MEOWCHAN_INTERRUPTED_STARTUP_ONLY"),
         Root("tag-autocomplete-commit", "MEOWCHAN_TAG_AUTOCOMPLETE_COMMIT_ONLY", "UX-LEDGER-11: real quick-tag editor/popup and store, XTest click versus routed Enter/Tab, alias/source/create rows, middle/quoted tokens and commas; private Xvfb only, no Windows/macOS or IME certification"),

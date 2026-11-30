@@ -379,7 +379,7 @@ public sealed class BooruPluginRuntimeCompositionTests
             PluginActivationSnapshot danbooru = Assert.Single(plugins.Plugins, plugin => plugin.PluginId == PluginId);
             Assert.NotNull(danbooru.Active);
             Assert.True(danbooru.Enabled);
-            Assert.False(host.Plugins.DanbooruStartupRepairRequired);
+            Assert.Null(host.Plugins.StartupRepairWarning);
             await BooruCompositionHostTests.WaitAsync(() => host.BooruServices != null, "the composition from the real plugin");
             Assert.Empty(stub.Requests);
             BooruWorkbenchServices services = host.BooruServices!;
@@ -471,7 +471,7 @@ public sealed class BooruPluginRuntimeCompositionTests
                 Assert.Equal(SdkJson.Serialize(prior.Description), SdkJson.Serialize(active.Description));
                 Assert.Equal(SdkJson.Serialize(prior.Configuration), SdkJson.Serialize(active.Configuration));
                 Assert.Null(current.Pinned);
-                Assert.False(host.Plugins.DanbooruStartupRepairRequired);
+                Assert.Null(host.Plugins.StartupRepairWarning);
                 Assert.Empty(stub.Requests);
             }
             finally { await StopAsync(host); }

@@ -8,6 +8,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -40,7 +41,7 @@ public partial class PluginsPage
 
     /// <summary>
     /// Why the review dialog cannot open right now, as a text key, or null. Visibility and routing are the caller's
-    /// navigation concern; these are the page's own states, so the Danbooru route can say them instead of doing nothing.
+    /// navigation concern; these are the page's own states, shared with the shell and Booru routes.
     /// </summary>
     internal string? BundledReviewBlockReasonKey() =>
         _ended || _services is null ? "booru.ui.repair.notReady"
@@ -98,7 +99,29 @@ public partial class PluginsPage
             StackPanel repairRows = new() { Spacing = 16 };
             StackPanel selectionRows = new() { Spacing = 16 };
             StackPanel receipts = new() { Spacing = 8 };
-            List<(CheckBox Ack, PluginApprovalChoice Choice)> reauthorizations = new();
+            List<(CheckBox Selection, Func<PluginApprovalChoice?> Prepare)> choices = new();
+            TextBlock countSummary = RepairText("");
+            countSummary.FontWeight = FontWeight.SemiBold;
+            AutomationProperties.SetAutomationId(countSummary, "BundledApprovalSummary");
+            StackPanel helpText = new() { Spacing = 8 };
+            foreach (string key in new[] { "plugins.repair.intro", "plugins.repair.policy", "plugins.reselection.policy",
+                "plugins.reselection.backup", "plugins.repair.reauthorize.policy", "plugins.approval.policy" })
+                helpText.Children.Add(RepairText(Texts.T(key)));
+            Expander help = new()
+            {
+                Header = RepairText(Texts.T("plugins.repair.help")),
+                Content = new ScrollViewer { Content = helpText, MaxHeight = 168 }
+            };
+            WorkspaceBanner success = new()
+            {
+                Type = NotificationType.Success, ShowSeverityIcon = true,
+                Child = RepairText(Texts.T("plugins.repair.saved")), IsVisible = false
+            };
+            AutomationProperties.SetAutomationId(success, "BundledApprovalSuccess");
+            AutomationProperties.SetLiveSetting((TextBlock)success.Child!, AutomationLiveSetting.Polite);
+            AutomationProperties.SetAutomationId(help, "BundledApprovalHelp");
+            TextBlock steps = RepairText(Texts.T("plugins.repair.steps"));
+            StackPanel header = new() { Spacing = 8, Children = { countSummary, steps, success, help } };
             // Neutral progress/outcome text sits politely above the footer actions; only real problems use the
             // assertive error strip. Exactly one of the two carries a message at a time, so nothing is announced twice.
             TextBlock status = RepairText("");
@@ -129,15 +152,30 @@ public partial class PluginsPage
                 closeIsPrimary = close;
                 submit.Classes.Set("primary", !close);
                 cancel.Classes.Set("primary", close); cancel.Classes.Set("subtle", !close);
+                string label = Texts.T(close ? "action.close" : "plugins.repair.cancel");
+                cancel.Content = label;
+                AutomationProperties.SetName(cancel, label);
+                success.IsVisible = close;
+                if (close)
+                {
+                    statusHost.IsVisible = false;
+                    countSummary.IsVisible = steps.IsVisible = false;
+                }
             }
             void UpdateSubmit()
             {
-                int count = reauthorizations.Count(item => item.Ack.IsChecked == true);
+                int count = choices.Count(item => item.Selection.IsEnabled && item.Selection.IsChecked == true);
                 string label = PluginCatalog.ApprovalSubmitLabel(count);
                 submit.Content = RepairText(label);
                 AutomationProperties.SetName(submit, label);
-                submit.IsVisible = reauthorizations.Count > 0;
+                submit.IsVisible = choices.Count > 0 && !closeIsPrimary;
                 submit.IsEnabled = !saving && coherent && count > 0;
+            }
+            void RegisterChoice(CheckBox selection, Func<PluginApprovalChoice?> prepare)
+            {
+                choices.Add((selection, prepare));
+                selection.IsCheckedChanged += (_, _) => UpdateSubmit();
+                selection.Click += (_, _) => UpdateSubmit();
             }
             void SetStatus(string key)
             {
@@ -172,7 +210,7 @@ public partial class PluginsPage
                     receipts.Children.Add(note);
                 }
             }
-            async Task SaveAsync(IReadOnlyList<PluginApprovalChoice> choices)
+            async Task SaveAsync(IReadOnlyList<PluginApprovalChoice> selected)
             {
                 if (saving || !coherent || !Admit()) return;
                 saving = true;
@@ -181,7 +219,7 @@ public partial class PluginsPage
                 SetStatus("plugins.approval.saving");
                 try
                 {
-                    await approval.SubmitAsync(choices, Admit, token);
+                    await approval.SubmitAsync(selected, Admit, token);
                     // Even close/deactivation waits for this task. Cancellation never means rollback.
                     if (!SessionCurrent() || closeRequested) return;
                     RenderReceipts();
@@ -191,7 +229,7 @@ public partial class PluginsPage
                         if (!SessionCurrent() || closeRequested) return;
                         RenderRows(); // All unconsumed checkboxes are freshly UNCHECKED, also on failure.
                         SetStatus(approval.IssueKey ?? (!coherent ? "plugins.approval.needsReview" :
-                            choices.Count == 1 && choices[0].Kind == PluginApprovalKind.ChangeReview
+                            selected.Count == 1 && selected[0].Kind == PluginApprovalKind.ChangeReview
                                 ? "plugins.changeReview.saved" : "plugins.approval.reviewAgain"));
                         // The dialog stays open so receipts remain readable; with nothing left, Close is the next step.
                         Emphasise(approval.IssueKey is null && coherent && !actionable);
@@ -218,26 +256,35 @@ public partial class PluginsPage
             void RenderRows()
             {
                 repairRows.Children.Clear(); selectionRows.Children.Clear(); rows.Children.Clear();
-                reauthorizations.Clear();
+                choices.Clear();
                 AutomationProperties.SetAutomationId(repairRows, "BundledProvenRepairs");
                 AutomationProperties.SetAutomationId(selectionRows, "BundledNewSelections");
-                bool onlyChangeReviews = preview.Rows.Count > 0 && preview.Rows.All(row => row.CanReviewChanges) && selections.Rows.Count == 0;
-                if (!onlyChangeReviews) repairRows.Children.Add(RepairText(Texts.T("plugins.reselection.repairSection")));
-                // Why these rows exist at all, in plain words; after #130 a relocation is the main remaining case.
-                if (preview.Rows.Count > 0) repairRows.Children.Add(RepairText(Texts.T("plugins.repair.intro")));
-                if (!onlyChangeReviews) repairRows.Children.Add(RepairText(Texts.T("plugins.repair.policy")));
-                if (preview.Rows.Count == 0) repairRows.Children.Add(RepairText(Texts.T("plugins.repair.empty")));
+                // The backend can still preview a saved selection as a different kind of repair
+                // until startup applies it. Its receipt is the only card for it in this dialog.
+                var repairOffers = preview.Rows.Where(row => approval.MayOffer(row.PluginId)).ToArray();
+                var reselectionOffers = selections.Rows.Where(row => approval.MayOffer(row.PluginId)).ToArray();
+                int pluginCount = repairOffers.Select(row => row.PluginId)
+                    .Union(reselectionOffers.Select(row => row.PluginId), StringComparer.Ordinal).Count();
+                countSummary.Text = Texts.T("plugins.repair.summary", pluginCount);
+                help.IsVisible = pluginCount > 0;
+                countSummary.IsVisible = pluginCount > 0;
+                steps.IsVisible = pluginCount > 0;
+                if (pluginCount == 0 && approval.Receipts.Count == 0)
+                    repairRows.Children.Add(RepairText(Texts.T("plugins.repair.empty")));
                 int repairRowIndex = 0;
-                foreach (BundledCandidateRepair row in preview.Rows.OrderByDescending(row => row.CanReviewChanges || row.CanReauthorize || row.CanConfirm))
+                bool changeOffered = false;
+                foreach (BundledCandidateRepair row in repairOffers.OrderByDescending(row => row.CanReviewChanges || row.CanReauthorize || row.CanConfirm))
                 {
                     string automationPrefix = "BundledRepairReauthorization" + repairRowIndex++;
-                    BundledRepairPermissions? permissions = ReadBundledRepairPermissions(row);
+                    if (!row.CanConfirm && !row.CanReauthorize && !row.CanReviewChanges &&
+                        reselectionOffers.Any(selection => selection.PluginId == row.PluginId && selection.CanConfirm)) continue;
                     if (row.CanReviewChanges)
                     {
-                        AddBundledChangeReviewRow(repairRows, row, preview.ProfileRevision, approval, SaveAsync,
-                            () => coherent, () => saving, UpdateSubmit);
+                        changeOffered |= AddBundledChangeReviewRow(repairRows, row, preview.ProfileRevision, approval, SaveAsync,
+                            () => coherent, () => saving, RegisterChoice);
                         continue;
                     }
+                    BundledRepairPermissions? permissions = ReadBundledRepairPermissions(row);
                     // One card per plugin: its name, one plain status line, the reason, the action; identities and hashes
                     // live in the collapsed technical details. What may be confirmed is unchanged (the row's own flags).
                     StackPanel content = new() { Spacing = 8 };
@@ -246,18 +293,15 @@ public partial class PluginsPage
                         Text = BundledRepairPresentation.DisplayName(row.PluginId, _catalog?.Profile, row.NewCandidateId, row.OldCandidateId),
                         FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
                     });
-                    TextBlock statusLine = RepairText(Texts.T(BundledRepairPresentation.StatusKey(BundledRepairPresentation.Status(row))));
-                    AutomationProperties.SetAutomationId(statusLine, "BundledRepairStatus:" + row.PluginId);
-                    content.Children.Add(statusLine);
-                    content.Children.Add(RepairText(Texts.T(BundledRepairPresentation.ReasonKey(row, permissions is not null))));
+                    content.Children.Add(RepairStatusBadge(BundledRepairPresentation.Status(row), "BundledRepairStatus:" + row.PluginId));
+                    if (!row.CanReauthorize || permissions is not null)
+                        content.Children.Add(RepairText(Texts.T(BundledRepairPresentation.ReasonKey(row, permissions is not null))));
                     if (row.CanReauthorize)
                     {
                         // Keep this permission decision bound to the exact backend row, fingerprint and profile revision.
                         var choice = new PluginApprovalChoice(PluginApprovalKind.Reauthorization, preview.ProfileRevision, Repair: row);
-                        content.Children.Add(RepairText(Texts.T("plugins.repair.reauthorize.policy")));
                         if (permissions is not null)
                         {
-                            content.Children.Add(RepairText(Texts.T("plugins.repair.reauthorize.rights", row.NewExecutionRevision!)));
                             foreach (string sourceId in permissions.SourceIds)
                                 content.Children.Add(RepairText(Texts.T("plugins.repair.reauthorize.source", sourceId)));
                             foreach (PluginGrantSnapshot grant in permissions.FilterGrants)
@@ -266,8 +310,7 @@ public partial class PluginsPage
                                     grant.Scope.RuleId ?? Texts.T("plugins.allRules"), grant.Access)));
                         }
                         else content.Children.Add(RepairText(Texts.T("plugins.repair.reauthorize.unavailable")));
-                        string acknowledgementText = Texts.T("plugins.repair.reauthorize.acknowledge", row.PluginId,
-                            row.NewExecutionRevision ?? Texts.T("plugins.repair.unknown"));
+                        string acknowledgementText = Texts.T("plugins.repair.ackRights");
                         CheckBox acknowledgement = new()
                         {
                             Content = RepairText(acknowledgementText), IsChecked = false, IsThreeState = false,
@@ -282,7 +325,7 @@ public partial class PluginsPage
                         };
                         AutomationProperties.SetAutomationId(reauthorize, automationPrefix + "Confirm");
                         AutomationProperties.SetName(reauthorize, Texts.T("plugins.repair.reauthorize.confirmNamed", row.PluginId));
-                        reauthorizations.Add((acknowledgement, choice));
+                        RegisterChoice(acknowledgement, () => choice);
                         void UpdateAcknowledgement()
                         {
                             reauthorize.IsEnabled = !saving && coherent && approval.MayOffer(row.PluginId) &&
@@ -306,6 +349,13 @@ public partial class PluginsPage
                     else
                     {
                         var choice = new PluginApprovalChoice(PluginApprovalKind.Repair, preview.ProfileRevision, Repair: row);
+                        if (row.CanConfirm)
+                        {
+                            CheckBox selection = ApprovalSelection(row.PluginId, "BundledRepairSelect:");
+                            selection.IsEnabled = coherent && approval.MayOffer(row.PluginId);
+                            RegisterChoice(selection, () => choice);
+                            content.Children.Add(selection);
+                        }
                         Button confirm = new()
                         {
                             Content = RepairText(Texts.T("plugins.repair.confirm")), IsEnabled = coherent && approval.MayOffer(row.PluginId) && row.CanConfirm,
@@ -318,27 +368,66 @@ public partial class PluginsPage
                             if (!saving && coherent && approval.MayOffer(row.PluginId) && row.CanConfirm)
                                 await SaveAsync(new[] { choice });
                         };
-                        content.Children.Add(confirm);
+                        if (row.CanConfirm) content.Children.Add(confirm);
                     }
                     content.Children.Add(RepairTechnicalDetails(row.PluginId, row.OldCandidateId, row.NewCandidateId, row.SlotId,
                         row.OldPath, row.NewPath, row.OldExecutionRevision, row.NewExecutionRevision, "BundledRepairTechnical:" + row.PluginId));
                     repairRows.Children.Add(RepairCard(content));
                 }
-                selectionRows.Children.Add(RepairText(Texts.T("plugins.reselection.section")));
-                selectionRows.Children.Add(RepairText(Texts.T("plugins.reselection.policy")));
-                selectionRows.Children.Add(RepairText(Texts.T("plugins.reselection.backup")));
-                if (selections.Rows.Count == 0) selectionRows.Children.Add(RepairText(Texts.T("plugins.reselection.empty")));
-                foreach (BundledCandidateReselection row in selections.Rows)
+                foreach (BundledCandidateReselection row in reselectionOffers.OrderByDescending(row => row.CanConfirm))
                 {
                     // Capture the exact backend row and revision. Never reconstruct settings or infer old provenance.
-                    var choice = new PluginApprovalChoice(PluginApprovalKind.Reselection, selections.ProfileRevision, Selection: row);
+                    var choice = new PluginApprovalChoice(PluginApprovalKind.Reselection, selections.ProfileRevision, Selection: row, AcknowledgeReselection: true);
                     StackPanel content = new() { Spacing = 8 };
-                    content.Children.Add(RepairText(Texts.T("plugins.reselection.section")));
                     content.Children.Add(new TextBlock
                     {
                         Text = BundledRepairPresentation.DisplayName(row.PluginId, _catalog?.Profile, row.NewCandidateId, row.OldCandidateId),
                         FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap
                     });
+                    content.Children.Add(RepairStatusBadge(BundledRepairPresentation.Status(row), "BundledReselectionStatus:" + row.PluginId));
+                    content.Children.Add(RepairText(ReselectionReason(row)));
+                    // A confirmable row of a pinned plugin is the pinned same-bundle rebuild: confirming replaces the pinned
+                    // build. Say so before the choice instead of letting the policy line read as "pins are never changed".
+                    if (ReleasesPin(row))
+                    {
+                        TextBlock pin = RepairText(Texts.T("plugins.reselection.releasesPin"));
+                        pin.FontWeight = FontWeight.SemiBold;
+                        AutomationProperties.SetAutomationId(pin, "BundledReselectionReleasesPin:" + row.PluginId);
+                        content.Children.Add(pin);
+                    }
+                    if (row.CanConfirm)
+                    {
+                        bool offered = coherent && approval.MayOffer(row.PluginId);
+                        CheckBox acknowledgement = new()
+                        {
+                            Content = RepairText(Texts.T("plugins.reselection.acknowledge")),
+                            IsChecked = false, IsEnabled = offered
+                        };
+                        AutomationProperties.SetName(acknowledgement, Texts.T("plugins.reselection.acknowledge"));
+                        AutomationProperties.SetAutomationId(acknowledgement, "BundledReselectionAcknowledge:" + row.PluginId);
+                        CheckBox selection = ApprovalSelection(row.PluginId, "BundledReselectionSelect:");
+                        selection.IsEnabled = false;
+                        RegisterChoice(selection, () => acknowledgement.IsChecked == true ? choice : null);
+                        Button confirm = new()
+                        {
+                            Content = RepairText(Texts.T("plugins.reselection.confirm")), IsEnabled = false,
+                            HorizontalAlignment = HorizontalAlignment.Left
+                        };
+                        AutomationProperties.SetName(confirm, Texts.T("plugins.reselection.confirmNamed", row.PluginId));
+                        acknowledgement.IsCheckedChanged += (_, _) =>
+                        {
+                            selection.IsEnabled = confirm.IsEnabled = offered && acknowledgement.IsChecked == true;
+                            if (!selection.IsEnabled) selection.IsChecked = false;
+                            UpdateSubmit();
+                        };
+                        confirm.Click += async (_, _) =>
+                        {
+                            if (offered && acknowledgement.IsChecked == true) await SaveAsync(new[] { choice });
+                        };
+                        content.Children.Add(acknowledgement);
+                        content.Children.Add(selection);
+                        content.Children.Add(confirm);
+                    }
                     content.Children.Add(RepairTechnicalDetails(row.PluginId, row.OldCandidateId, row.NewCandidateId, row.SlotId,
                         row.OldPath, row.NewPath, row.OldExecutionRevision, row.NewExecutionRevision, "BundledReselectionTechnical:" + row.PluginId));
                     Expander configurationDetails = new() { Header = RepairText(Texts.T("plugins.reselection.configuration")), IsExpanded = false };
@@ -354,49 +443,21 @@ public partial class PluginsPage
                     AutomationProperties.SetName(configuration, Texts.T("plugins.reselection.configuration"));
                     configurationDetails.Content = configuration;
                     content.Children.Add(configurationDetails);
-                    content.Children.Add(RepairText(ReselectionReason(row)));
-                    // A confirmable row of a pinned plugin is the pinned same-bundle rebuild: confirming replaces the pinned
-                    // build. Say so before the choice instead of letting the policy line read as "pins are never changed".
-                    if (ReleasesPin(row))
-                    {
-                        TextBlock pin = RepairText(Texts.T("plugins.reselection.releasesPin"));
-                        pin.FontWeight = FontWeight.SemiBold;
-                        AutomationProperties.SetAutomationId(pin, "BundledReselectionReleasesPin:" + row.PluginId);
-                        content.Children.Add(pin);
-                    }
-                    CheckBox acknowledgement = new()
-                    {
-                        Content = RepairText(Texts.T("plugins.reselection.acknowledge")),
-                        IsChecked = false, IsEnabled = coherent && approval.MayOffer(row.PluginId) && row.CanConfirm
-                    };
-                    AutomationProperties.SetName(acknowledgement, Texts.T("plugins.reselection.acknowledge"));
-                    Button confirm = new()
-                    {
-                        Content = RepairText(Texts.T("plugins.reselection.confirm")), IsEnabled = false,
-                        HorizontalAlignment = HorizontalAlignment.Left
-                    };
-                    AutomationProperties.SetName(confirm, Texts.T("plugins.reselection.confirmNamed", row.PluginId));
-                    acknowledgement.IsCheckedChanged += (_, _) => confirm.IsEnabled = !saving && coherent &&
-                        approval.MayOffer(row.PluginId) && acknowledgement.IsChecked == true && row.CanConfirm;
-                    confirm.Click += async (_, _) =>
-                    {
-                        if (!saving && coherent && approval.MayOffer(row.PluginId) && row.CanConfirm && acknowledgement.IsChecked == true)
-                            await SaveAsync(new[] { choice });
-                    };
-                    content.Children.Add(acknowledgement);
-                    content.Children.Add(confirm);
                     selectionRows.Children.Add(RepairCard(content));
                 }
-                actionable = reauthorizations.Any(item => item.Ack.IsEnabled) ||
-                    preview.Rows.Any(row => (row.CanReviewChanges || !row.CanReauthorize && row.CanConfirm) && coherent && approval.MayOffer(row.PluginId)) ||
-                    selections.Rows.Any(row => row.CanConfirm && coherent && approval.MayOffer(row.PluginId));
-                // Keep every proven repair available, but do not bury usable new choices below legacy denials.
-                bool hasNewChoice = selections.Rows.Any(row => row.CanConfirm);
+                actionable = changeOffered || choices.Any(item => item.Selection.IsEnabled) ||
+                    coherent && reselectionOffers.Any(row => row.CanConfirm);
                 if (receipts.Children.Count != 0) rows.Children.Add(receipts);
-                if (hasNewChoice) rows.Children.Add(selectionRows);
-                if (preview.Rows.Count != 0 || selections.Rows.Count == 0) rows.Children.Add(repairRows);
-                if (!hasNewChoice && selections.Rows.Count != 0) rows.Children.Add(selectionRows);
-                if (reauthorizations.Count > 1) rows.Children.Add(RepairText(Texts.T("plugins.approval.policy")));
+                if (reselectionOffers.Any(row => row.CanConfirm))
+                {
+                    rows.Children.Add(selectionRows);
+                    rows.Children.Add(repairRows);
+                }
+                else
+                {
+                    rows.Children.Add(repairRows);
+                    rows.Children.Add(selectionRows);
+                }
                 UpdateSubmit();
             }
             RenderRows();
@@ -404,9 +465,13 @@ public partial class PluginsPage
             submit.Click += async (_, _) =>
             {
                 if (saving || !coherent || !Admit()) return;
-                var frozen = reauthorizations.Where(item => item.Ack.IsEnabled && item.Ack.IsChecked == true)
-                    .Select(item => item.Choice).ToArray();
-                if (frozen.Length != 0) await SaveAsync(frozen);
+                List<PluginApprovalChoice> frozen = new();
+                foreach (var item in choices.Where(item => item.Selection.IsEnabled && item.Selection.IsChecked == true))
+                {
+                    if (item.Prepare() is not { } choice) return;
+                    frozen.Add(choice);
+                }
+                if (frozen.Count != 0) await SaveAsync(frozen);
             };
             reload.Click += async (_, _) =>
             {
@@ -422,7 +487,15 @@ public partial class PluginsPage
                     }
                 }
                 catch (Exception)
-                { coherent = false; if (SessionCurrent() && !closeRequested) { RenderRows(); SetStatus("plugins.approval.refreshFailed"); } }
+                {
+                    coherent = false;
+                    if (SessionCurrent() && !closeRequested)
+                    {
+                        RenderRows();
+                        Emphasise(false);
+                        SetStatus("plugins.approval.refreshFailed");
+                    }
+                }
                 finally
                 {
                     saving = false;
@@ -444,7 +517,7 @@ public partial class PluginsPage
                 AutomationProperties.SetAutomationId(buttons, "BundledApprovalActions");
             Border body = new() { Child = rows };
             body.Classes.Add("workspace-dialog-body");
-            DialogWindow.Frame(window, DialogFrame.Build(null, body, footer, DialogFrame.ErrorStrip(issue)), modal: true);
+            DialogWindow.Frame(window, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(issue)), modal: true);
             // Escape closes like ×; a save in flight turns it into a stop request (the Closing guard), never a hard close.
             DialogEscape.Attach(window);
             window.Opened += (_, _) => cancel.Focus();
@@ -500,7 +573,31 @@ public partial class PluginsPage
     private static TextBlock RepairText(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
     private static Border RepairCard(Control content) =>
-        new() { Child = content, Padding = new Thickness(12), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Stretch };
+        new() { Child = content, Classes = { "workspace-card" }, HorizontalAlignment = HorizontalAlignment.Stretch };
+
+    private static CheckBox ApprovalSelection(string pluginId, string automationPrefix)
+    {
+        string label = Texts.T("plugins.repair.select");
+        CheckBox selection = new() { Content = RepairText(label), IsChecked = false };
+        AutomationProperties.SetName(selection, Texts.T("plugins.repair.selectNamed", pluginId));
+        AutomationProperties.SetAutomationId(selection, automationPrefix + pluginId);
+        return selection;
+    }
+
+    private static Border RepairStatusBadge(BundledRepairStatus status, string automationId)
+    {
+        TextBlock text = RepairText(Texts.T(BundledRepairPresentation.StatusKey(status)));
+        AutomationProperties.SetAutomationId(text, automationId);
+        Border badge = new() { Child = text, HorizontalAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(8, 3), CornerRadius = new CornerRadius(5) };
+        badge.Classes.Add(status switch
+        {
+            BundledRepairStatus.Blocked or BundledRepairStatus.MissingCandidate => "workspace-status",
+            BundledRepairStatus.NeedsRights or BundledRepairStatus.NeedsChangeReview => "workspace-status-warning",
+            _ => "workspace-status-active"
+        });
+        return badge;
+    }
 
     /// <summary>The collapsed identities of one row: plugin ID, candidates, slot, paths and execution revisions.</summary>
     private static Expander RepairTechnicalDetails(string pluginId, string oldCandidateId, string? newCandidateId, string? slotId,

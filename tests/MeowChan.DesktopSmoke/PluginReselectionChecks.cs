@@ -102,10 +102,9 @@ internal static class PluginReselectionChecks
                     Require(ack.IsChecked == true && confirm.IsEnabled, "Native acknowledgement did not enable confirmation.");
                     await ClickAsync(modal, input, ack);
                     Require(ack.IsChecked == false && !confirm.IsEnabled, "Revoking acknowledgement left confirmation enabled.");
-                    Button blocked = NewConfirm(modal, store.Blocked.PluginId);
-                    Require(!blocked.IsEnabled && !Ack(blocked).IsEnabled, "Blocked row was actionable.");
-                    blocked.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Require(store.Calls == before && modal.IsVisible, "Blocked row handler accepted a forged click.");
+                    Require(!Buttons(modal).Any(button =>
+                        AutomationProperties.GetName(button) == Texts.T("plugins.reselection.confirmNamed", store.Blocked.PluginId)),
+                        "Blocked row offered confirmation.");
                     await ClickAsync(modal, input, Cancel(modal));
                 }
                 await ClosedAsync(page, modal);
@@ -266,7 +265,9 @@ internal static class PluginReselectionChecks
                     await ClickAsync(modal, input, ById(modal, "BundledApprovalSubmit"));
                 }
                 await SavedAsync(page, modal);
-                VerifyNeutralStatus(modal, Texts.T("plugins.approval.reviewAgain"));
+                Require(modal.GetVisualDescendants().OfType<Control>().Any(control =>
+                    AutomationProperties.GetAutomationId(control) == "BundledApprovalSuccess" && control.IsEffectivelyVisible),
+                    "The success banner did not replace the progress message.");
                 Require(ReferenceEquals(modal.FocusManager?.GetFocusedElement(), ById(modal, "BundledApprovalClose")),
                     "Keyboard focus did not move to Close once nothing actionable remained.");
                 VerifyFooter(modal, closePrimary: true);
@@ -358,8 +359,8 @@ internal static class PluginReselectionChecks
             await Program.WaitUntilAsync(() => details.IsExpanded && (details.Content as Control)?.IsEffectivelyVisible == true);
         }
         string[] labels = modal.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
-        Require(labels.Contains(Texts.T("plugins.reselection.repairSection")) && labels.Contains(Texts.T("plugins.reselection.section")),
-            "Proven repair and new selection sections are not separately displayed.");
+        Require(labels.Contains(Texts.T("plugins.repair.status.updatedElsewhere")) &&
+            labels.Contains(Texts.T("plugins.repair.status.reselection")), "Proven repair and new selection cards need distinct statuses.");
         string exactDetails = (technical.Content as TextBlock)?.Text ?? "";
         Require(exactDetails.Contains(Texts.T("plugins.repair.identities", store.Row.OldCandidateId, store.Row.NewCandidateId!, store.Row.SlotId!), StringComparison.Ordinal), "Exact IDs/slot missing.");
         Require(exactDetails.Contains(Texts.T("plugins.repair.paths", store.Row.OldPath!, store.Row.NewPath!), StringComparison.Ordinal), "Exact paths missing.");
@@ -370,10 +371,16 @@ internal static class PluginReselectionChecks
             configuration.IsEffectivelyVisible && AutomationProperties.GetName(configuration) == Texts.T("plugins.reselection.configuration"),
             "Full exact configuration is not read-only, copyable and reviewable.");
         await PluginNativeRepairHelper.VerifyRawConfigurationCopyAsync(modal, input, configuration, RecordingStore.Configuration);
-        Require(labels.Contains(Texts.T("plugins.reselection.backup")) && labels.Contains(Texts.T("plugins.reselection.policy")), "Safety/backup explanation missing.");
+        Expander help = modal.GetVisualDescendants().OfType<Expander>().Single(expander =>
+            AutomationProperties.GetAutomationId(expander) == "BundledApprovalHelp");
+        Require(!help.IsExpanded && help.Content is ScrollViewer { Content: StackPanel helpBody } &&
+            helpBody.Children.OfType<TextBlock>().Any(line => line.Text == Texts.T("plugins.reselection.backup")) &&
+            helpBody.Children.OfType<TextBlock>().Any(line => line.Text == Texts.T("plugins.reselection.policy")),
+            "The collapsed help should contain the safety and backup explanation.");
         Require(labels.Contains(Texts.T("plugins.reselection.blocked.pinned")), "Blocked reason is not localized.");
         foreach (BundledCandidateRepair repair in store.RepairRows.Where(row => !row.CanReauthorize))
-            Require(Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.confirmNamed", repair.PluginId)).IsEnabled == repair.CanConfirm,
+            Require(Buttons(modal).Any(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.confirmNamed", repair.PluginId) &&
+                b.IsEnabled) == repair.CanConfirm,
                 "A proven repair row disappeared or changed confirmability.");
         Program.CaptureWindow(modal, "smoke-reselection-exact-details-" + Texts.Language + ".png");
         // A second native click must return to the compact decision without discarding any review data.
@@ -403,8 +410,8 @@ internal static class PluginReselectionChecks
     private static IEnumerable<Button> Buttons(Window modal) => modal.GetVisualDescendants().OfType<Button>();
     private static Button NewConfirm(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.reselection.confirmNamed", id));
     private static Button ReauthorizeConfirm(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.reauthorize.confirmNamed", id));
-    private static CheckBox Ack(Button confirm) => ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().Single();
-    private static Button Cancel(Window modal) => Buttons(modal).Single(b => Equals(b.Content, Texts.T("plugins.repair.cancel")));
+    private static CheckBox Ack(Button confirm) => ((StackPanel)confirm.Parent!).Children.OfType<CheckBox>().First();
+    private static Button Cancel(Window modal) => ById(modal, "BundledApprovalClose");
     private static Task ClickAsync(Window window, MediaNativeInput input, Control control) =>
         PluginNativeRepairHelper.ClickAsync(window, input, control);
     private static Button ById(Window modal, string id) => Buttons(modal).Single(b => AutomationProperties.GetAutomationId(b) == id);
