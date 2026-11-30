@@ -93,7 +93,8 @@ public sealed class ApiReleaseReviewTests
     [Theory]
     [InlineData("1.0.0", true, false)]
     [InlineData("1.1.0", true, true)]
-    [InlineData("1.2.0", false, false)]
+    [InlineData("1.2.0", true, true)]
+    [InlineData("1.3.0", false, false)]
     [InlineData("1.1.0 ", false, false)]
     [InlineData("1.1", false, false)]
     public void DeclaredSdkVersionAndPostSearchCapabilityAreValidatedIndependently(

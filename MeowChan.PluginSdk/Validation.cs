@@ -622,7 +622,7 @@ public static partial class SdkValidation
             Identity(description.PluginId, path + ".pluginId");
             Text(description.Name, path + ".name", 256, required: true);
             Identity(description.PluginVersion, path + ".pluginVersion");
-            if (!SdkContract.IsSupported(description.SdkVersion)) Add(path + ".sdkVersion", "incompatible_sdk", $"This host supports SDK 1.0.0 and {SdkContract.Version}.");
+            if (!SdkContract.IsSupported(description.SdkVersion)) Add(path + ".sdkVersion", "incompatible_sdk", $"This host supports SDK 1.0.0, 1.1.0 and {SdkContract.Version}.");
             Text(description.Description, path + ".description", 16384, required: true);
             Text(description.Author, path + ".author", 256);
             if (description.AuthorUrl is not null) WebUri(description.AuthorUrl, path + ".authorUrl");
@@ -633,6 +633,8 @@ public static partial class SdkValidation
             {
                 Source(source, itemPath);
                 if (source is not null && !sourceIds.Add(source.SourceId)) Add(itemPath + ".sourceId", "duplicate_source", "Source identity is duplicated.");
+                if (source?.Account is not null && description.SdkVersion != SdkContract.Version)
+                    Add(itemPath + ".account", "incompatible_sdk", "Source accounts require SDK 1.2.0.");
             }, 64);
             HashSet<string> filterKeys = new HashSet<string>(StringComparer.Ordinal);
             List(description.Filters, path + ".filters", (filter, itemPath) =>
@@ -640,9 +642,9 @@ public static partial class SdkValidation
                 Filter(filter, itemPath);
                 if (filter is not null && !filterKeys.Add(filter.Key)) Add(itemPath + ".key", "duplicate_filter", "Filter key is duplicated.");
             }, 128);
-            if (SdkContract.IsSupported(description.SdkVersion) && description.SdkVersion != SdkContract.Version
+            if (description.SdkVersion == "1.0.0"
                 && description.Sources?.Any(source => source is not null && source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) == true)
-                Add(path + ".sdkVersion", "incompatible_sdk", $"Post search requires SDK {SdkContract.Version}.");
+                Add(path + ".sdkVersion", "incompatible_sdk", "Post search requires SDK 1.1.0 or later.");
             Taggers(description, path);
             bool hasCapability = description.Sources?.Count > 0 || description.Filters?.Count > 0 || description.Taggers?.Count > 0;
             if (!hasCapability && description.DeclarationStatus != PluginDeclarationStatus.Blocked)
@@ -695,6 +697,7 @@ public static partial class SdkValidation
                 if (!postSearch) Add(path + ".booruProfile", "unexpected_profile", "Only a post-search source declares a booru profile.");
                 else BooruProfileOf(source.BooruProfile, source.PostOrder, path + ".booruProfile");
             }
+            if (source.Account is { } account) CheckAccount(source, account, postSearch, path + ".account");
             EnumValue(source.PostOrder, path + ".postOrder");
             EnumValue(source.Maturity, path + ".maturity");
             Schema(source.Settings, path + ".settings", SettingScope.Source);

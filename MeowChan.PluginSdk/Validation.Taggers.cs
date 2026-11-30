@@ -41,8 +41,8 @@ public static partial class SdkValidation
         private void Taggers(PluginDescription description, string path)
         {
             if (description.Taggers is null) return;
-            if (description.Taggers.Count > 0 && description.SdkVersion != SdkContract.Version)
-                Add(path + ".sdkVersion", "incompatible_sdk", $"Taggers require SDK {SdkContract.Version}.");
+            if (description.Taggers.Count > 0 && description.SdkVersion == "1.0.0")
+                Add(path + ".sdkVersion", "incompatible_sdk", "Taggers require SDK 1.1.0 or later.");
             HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
             List(description.Taggers, path + ".taggers", (tagger, itemPath) =>
             {

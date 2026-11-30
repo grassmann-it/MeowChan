@@ -791,7 +791,7 @@ MeowChan.PluginSdk.ValidationIssue.Message.init -> void
 MeowChan.PluginSdk.ValidationIssue.Path.get -> string!
 MeowChan.PluginSdk.ValidationIssue.Path.init -> void
 MeowChan.PluginSdk.ValidationIssue.ValidationIssue(string! Path, string! Code, string! Message) -> void
-const MeowChan.PluginSdk.SdkContract.Version = "1.1.0" -> string!
+const MeowChan.PluginSdk.SdkContract.Version = "1.2.0" -> string!
 const MeowChan.PluginSdk.SdkLimits.MaximumCollectionCount = 100000 -> int
 const MeowChan.PluginSdk.SdkLimits.MaximumDecodedPixels = 16777216 -> long
 const MeowChan.PluginSdk.SdkLimits.MaximumDiagnosticLength = 2048 -> int

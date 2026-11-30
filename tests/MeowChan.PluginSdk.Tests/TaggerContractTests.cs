@@ -115,7 +115,7 @@ public sealed class TaggerContractTests
         Assert.Equal("1.0.0", TaggerContract.Version);
         Assert.True(TaggerContract.IsSupported("1.0.0"));
         Assert.False(TaggerContract.IsSupported("1.0"));
-        Assert.Equal("1.1.0", SdkContract.Version);
+        Assert.Equal("1.2.0", SdkContract.Version);
     }
 
     [Fact]

@@ -76,6 +76,10 @@ public sealed record SourceDescription(string SourceId, string Name, Uri BaseUri
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BooruSourceProfile? BooruProfile { get; init; }
+
+    /// <summary>Optional SDK 1.2.0 account metadata for a post-search source.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BooruAccountDescriptor? Account { get; init; }
 }
 
 /// <summary>Exact DNS host, without scheme, port, wildcard, credentials or path.</summary>

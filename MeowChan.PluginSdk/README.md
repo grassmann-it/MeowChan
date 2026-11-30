@@ -3,12 +3,11 @@
 Public .NET 10 source and image-filter contracts for MeowChan. The SDK is not
 stable in 1.x; minor releases may change its public API. The SDK version is
 independent of the product and the private worker protocol. The current SDK
-version is `1.1.0`; the host accepts exactly the declared versions `1.0.0` and
-`1.1.0`, and no other cross-version compatibility is promised. 1.1.0 adds booru
-post search (below) and `PluginDescription.DeclarationStatus`; both are
-additive, so a 1.0.0 plugin keeps working unchanged. A `Blocked` declaration
-is metadata only and is accepted with either SDK version. Source-build fingerprints must include the SDK and
-reference hashes.
+version is `1.2.0`. The host accepts SDK `1.0.0`, `1.1.0` and `1.2.0`.
+SDK 1.1.0 added Booru post search and declaration status. SDK 1.2.0 adds
+account metadata to post-search sources. The previous JSON shape is preserved
+when the account descriptor is absent. Source-build fingerprints include the
+SDK and reference hashes.
 
 A drop-in assembly has exactly one public, concrete `IPlugin` implementation
 with a public parameterless constructor. `Describe()` returns passive data and
@@ -58,7 +57,7 @@ timeout and worker failure are not thread-end signals.
 ## Booru post search (SDK 1.1.0)
 
 `IBooruSourcePlugin` searches booru posts and reads one post. A source declares
-`SourceCapabilities.PostSearch` with SDK `1.1.0`, at least one `Metadata` host
+`SourceCapabilities.PostSearch` with SDK `1.1.0` or `1.2.0`, at least one `Metadata` host
 and no board/thread routes. It is never combined with `ThreadRead`,
 `BoardCatalog` or `PostCapture`; booru posts are their own objects and never
 fake boards or threads.
@@ -139,11 +138,40 @@ filter implementation, settings/grants, optional hosting and validation. It link
 the maintained Lainchan, Kohlchan and ImageDimensionsFilter source files rather
 than duplicate documentation examples.
 
+## Booru accounts (SDK 1.2.0)
+
+Set the init-only `SourceDescription.Account` to declare an optional or required
+account. Declare a separate source ID for each provider instance and put its
+exact API host in the source's metadata hosts. The host selects the canonical
+HTTPS metadata origin from the source description and checks each request
+against the typed operation and its endpoint profile.
+
+- `BooruAccountAccess` is `None`, `Optional` or `Required`. An omitted
+  descriptor preserves anonymous behavior. A required source needs a matching
+  grant before its host HTTP operations can start.
+- `BooruAccountField` declares an ID, a field kind (`ApiKey`, `UserId` or
+  `LoginName`), an English label or other default label, optional language-tagged
+  translations, and whether the field is required when using an account.
+- `Basic` takes a required `LoginName` plus a required `ApiKey`. `Query` takes
+  a required `ApiKey` and any additional declared field kinds. Set each field's
+  `QueryParameter` to the provider's exact name, for example `api_key` and
+  `user_id`. Keep these names out of `BooruEndpoint.Parameters` and all URLs
+  submitted by the plugin. The host binds and checks the ordinary endpoint
+  before adding these query fields.
+- Choose `Search`, `ReadPost` and/or `Watcher` in
+  `BooruAccountOperations`. Search and single-post use share a consent action.
+  Watchers require separate consent. The host runs a separate one-time test
+  after explicit consent. Supply an HTTPS `HelpUri` for provider instructions.
+
+Plugins receive neither account values nor account grants. Keep the account
+declaration in `Describe()` and account values out of configuration, request
+construction and provider diagnostics.
+
 ## Taggers (tagger contract 1.0.0, preview)
 
 `ITaggerPlugin` proposes tags for a batch of media; it never writes tags. The
 tagger contract has its own version (`TaggerContract.Version`, exactly
-`1.0.0`) and a plugin with taggers declares SDK `1.1.0`. Taggers are declared in
+`1.0.0`) and a plugin with taggers declares SDK `1.1.0` or `1.2.0`. Taggers are declared in
 the init-only `PluginDescription.Taggers` (omitted from JSON when null), with
 media kinds, MIME types, required models and settings of scope `Tagger`. Models
 are installed data packs: a tagger never bundles or downloads one. A tagger is

@@ -3,15 +3,10 @@ namespace MeowChan.PluginSdk;
 /// <summary>The SDK version is independent of the product and private worker protocol.</summary>
 public static class SdkContract
 {
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
 
-    /// <summary>
-    /// 1.1.0 adds the booru post-search contract and <see cref="PluginDescription.DeclarationStatus"/> to
-    /// 1.0.0, both additively. The host accepts exactly 1.0.0 and 1.1.0 by ordinal comparison; no other
-    /// cross-version compatibility is promised in 1.x.
-    /// </summary>
-    public static bool IsSupported(string? version)
-        => string.Equals(version, "1.0.0", StringComparison.Ordinal) || string.Equals(version, Version, StringComparison.Ordinal);
+    /// <summary>Accepts the three shipped additive contracts by exact ordinal version.</summary>
+    public static bool IsSupported(string? version) => version is "1.0.0" or "1.1.0" or Version;
 }
 
 /// <summary>Contract defaults; the host may apply stricter limits to a particular operation.</summary>
