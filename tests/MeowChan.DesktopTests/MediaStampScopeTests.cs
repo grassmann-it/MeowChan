@@ -185,7 +185,10 @@ public sealed class MediaStampScopeTests
 
         SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
         Assert.Equal(2, viewer.Filmstrip.Count);
+        Assert.True(popover.IsOpen);
+        Assert.False(surface.WriteToken.IsCancellationRequested);
         Assert.Equal(QuickTagStampOutcome.Refused, (await surface.ApplyStampAsync()).Outcome);
+        Assert.Equal("tags.media.error.unavailable", surface.Session.Status.MessageKey);
         AssertInitialTags(session, fixture);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
 

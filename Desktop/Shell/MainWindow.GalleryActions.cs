@@ -67,6 +67,14 @@ public partial class MainWindow
         || Volatile.Read(ref _galleryContent) is { } snapshot
         && snapshot.Generation == GalleryContentGeneration() && snapshot.Allows(entry);
 
+    // The tag store calls this on its command worker immediately before the batch write.
+    private bool AllowsLocalGalleryStampWrite(IReadOnlyList<GalleryEntry> entries)
+    {
+        if (!entries.Any(entry => BooruMediaIdentity.IsBooruThread(entry.Key.Thread))) return true;
+        MediaContentBoundary? boundary = ReadLocalGalleryBoundary();
+        return boundary == null || entries.All(entry => boundary.Allows(entry.Key.Thread));
+    }
+
     private async Task<bool> RefreshLocalGalleryContentBoundaryAsync()
     {
         if (_gallery is not { AllowsMedia: not null } viewer) return false;
