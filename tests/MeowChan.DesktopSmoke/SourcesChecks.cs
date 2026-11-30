@@ -103,16 +103,22 @@ internal static class SourcesChecks
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads && downloadsInput.IsFocused);
             Require(string.IsNullOrEmpty(downloadsInput.Text),
                 "The Sources hand-off prefilled the Downloads field; a base URL would not be a valid thread link.");
-            downloadsInput.Text = "https://unknown.invalid/g/thread/123";
-            window.FindControl<Button>("AddUrlButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            // An earlier scenario may have left its report in the rows; wait for the one of this link.
-            await Program.WaitUntilAsync(() => window.FindControl<StackPanel>("AdmissionResultRows")!.Children.OfType<TextBox>()
-                .Any(row => row.Text?.Contains(Texts.T("admission.unsupported")) == true));
-            TextBox report = window.FindControl<StackPanel>("AdmissionResultRows")!.Children.OfType<TextBox>()
-                .Single(row => row.Text?.Contains(Texts.T("admission.unsupported")) == true);
-            Require(report.Text?.Contains(Texts.T("admission.unsupported")) == true
-                && downloadsInput.Text == "https://unknown.invalid/g/thread/123",
+            const string rejectedUrl = "https://unknown.invalid/g/thread/123";
+            downloadsInput.Text = rejectedUrl;
+            Button add = window.FindControl<Button>("AddUrlButton")!;
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Button status = DownloadsFeedbackChecks.Status(window);
+            await Program.WaitUntilAsync(() => add.IsEffectivelyEnabled && status.IsEffectivelyVisible && status.Focusable);
+            Require(!window.AdmissionFlyoutForTests.IsOpen, "The Downloads report opened without a user action.");
+            TextBox report = DownloadsFeedbackChecks.Report(await DownloadsFeedbackChecks.OpenReportAsync(window));
+            Require(report.Text == Texts.T("admission.unsupported") + " · " + rejectedUrl && downloadsInput.Text == rejectedUrl,
                 "The Downloads field did not use the shared admission/reporting path for a link entered after the Sources hand-off: report=\"" + report.Text + "\" input=\"" + downloadsInput.Text + "\".");
+            DownloadsFeedbackChecks.Press(report, Key.Escape);
+            Require(!window.AdmissionFlyoutForTests.IsOpen && status.IsEffectivelyVisible && status.IsKeyboardFocusWithin,
+                "Closing the Downloads report did not return focus to the rejection status.");
+            DownloadsFeedbackChecks.Press(status, Key.Escape);
+            Require(!status.IsEffectivelyVisible && downloadsInput.IsFocused && downloadsInput.Text == rejectedUrl,
+                "Dismissing the rejection status did not return focus to the Downloads URL field with its draft intact.");
             downloadsInput.Text = string.Empty;
         }
         string? editedSource = null, diagnosticsSource = null;
