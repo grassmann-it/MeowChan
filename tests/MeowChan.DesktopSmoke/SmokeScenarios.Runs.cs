@@ -73,7 +73,7 @@ internal static partial class SmokeScenarios
                 ? null : "startup repair uses the private Linux Xvfb runner.",
             Configure = config =>
             {
-                config.Language = "en";
+                config.Language = "de";
                 config.Theme = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_THEME") ?? "Light";
                 config.DownloadsPaused = true;
                 config.ShowWarningNotifications = false;

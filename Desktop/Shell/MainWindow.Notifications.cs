@@ -75,11 +75,12 @@ public partial class MainWindow
     // Separate helper preserves the five-parameter reflection entry point. Future structured
     // owners may supply a fault key, but disappearance/text changes never imply recovery.
     private void ShowNotificationCore(string title, string message, NotificationType type,
-        string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null, bool essential = false)
+        string? context, string operation, string? faultKey = null, IReadOnlyList<FeedbackToastAction>? actions = null,
+        bool essential = false, string? details = null)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential));
+            Dispatcher.UIThread.Post(() => ShowNotificationCore(title, message, type, context, operation, faultKey, actions, essential, details));
             return;
         }
         if (_allowClose) return;
@@ -91,7 +92,7 @@ public partial class MainWindow
             _ => FeedbackCategory.Information
         };
         // Capture first. Neither popup suppression nor a page rebuild can lose the error.
-        SessionFeedback? entry = _feedback.Record(category, operation, context, message, faultKey: faultKey);
+        SessionFeedback? entry = _feedback.Record(category, operation, context, message, details, faultKey: faultKey);
         if (entry != null)
         {
             // While media is open ordinary errors are diagnostic history, not another overlay.

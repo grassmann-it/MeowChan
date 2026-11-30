@@ -503,9 +503,9 @@ public partial class MainWindow : Window
         if (_session.Plugins?.StartupRepairWarning is { } repairWarning &&
             currentWarnings.Add(PluginStartupRepairOperation) && !_knownWarnings.Contains(PluginStartupRepairOperation))
         {
-            ShowActionNotification(Texts.T("notification.session"), repairWarning,
-                NotificationType.Warning, [new(Texts.T("plugins.repair.action"), ReviewStartupPluginRepairsAsync)],
-                operation: PluginStartupRepairOperation);
+            ShowNotificationCore(Texts.T("notification.session"), repairWarning.Message, NotificationType.Warning,
+                context: null, operation: PluginStartupRepairOperation, details: repairWarning.Details,
+                actions: [new(Texts.T("plugins.repair.action"), ReviewStartupPluginRepairsAsync)]);
         }
 
         _knownWarnings.Clear();

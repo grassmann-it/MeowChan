@@ -358,9 +358,11 @@ internal static class PluginReselectionChecks
             await ClickAsync(modal, input, header);
             await Program.WaitUntilAsync(() => details.IsExpanded && (details.Content as Control)?.IsEffectivelyVisible == true);
         }
-        string[] labels = modal.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text ?? "").ToArray();
-        Require(labels.Contains(Texts.T("plugins.repair.status.updatedElsewhere")) &&
-            labels.Contains(Texts.T("plugins.repair.status.reselection")), "Proven repair and new selection cards need distinct statuses.");
+        TextBlock[] labels = modal.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        Require(labels.Single(label => AutomationProperties.GetAutomationId(label) == "BundledRepairStatus:" + store.Repair.PluginId)
+            .Text == Texts.T("plugins.repair.status.updated"), "The proven repair update stays in the same folder.");
+        Require(labels.Single(label => AutomationProperties.GetAutomationId(label) == "BundledReselectionStatus:" + store.Row.PluginId)
+            .Text == Texts.T("plugins.repair.status.reselection"), "The new selection needs its own status.");
         string exactDetails = (technical.Content as TextBlock)?.Text ?? "";
         Require(exactDetails.Contains(Texts.T("plugins.repair.identities", store.Row.OldCandidateId, store.Row.NewCandidateId!, store.Row.SlotId!), StringComparison.Ordinal), "Exact IDs/slot missing.");
         Require(exactDetails.Contains(Texts.T("plugins.repair.paths", store.Row.OldPath!, store.Row.NewPath!), StringComparison.Ordinal), "Exact paths missing.");
@@ -377,7 +379,7 @@ internal static class PluginReselectionChecks
             helpBody.Children.OfType<TextBlock>().Any(line => line.Text == Texts.T("plugins.reselection.backup")) &&
             helpBody.Children.OfType<TextBlock>().Any(line => line.Text == Texts.T("plugins.reselection.policy")),
             "The collapsed help should contain the safety and backup explanation.");
-        Require(labels.Contains(Texts.T("plugins.reselection.blocked.pinned")), "Blocked reason is not localized.");
+        Require(labels.Any(label => label.Text == Texts.T("plugins.reselection.blocked.pinned")), "Blocked reason is not localized.");
         foreach (BundledCandidateRepair repair in store.RepairRows.Where(row => !row.CanReauthorize))
             Require(Buttons(modal).Any(b => AutomationProperties.GetName(b) == Texts.T("plugins.repair.confirmNamed", repair.PluginId) &&
                 b.IsEnabled) == repair.CanConfirm,

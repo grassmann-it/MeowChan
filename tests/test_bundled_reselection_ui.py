@@ -10,11 +10,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UI = (ROOT / "Desktop/Views/Plugins/PluginsPage.Migration.cs").read_text()
 CATALOG = (ROOT / "Desktop/Localization/BuiltInCatalog.cs").read_text()
+PLUGIN_CATALOG = (ROOT / "Desktop/Localization/PluginCatalog.cs").read_text()
 APPROVAL = (ROOT / "Desktop/Views/Plugins/PluginMultiApproval.cs").read_text()
 PAGE = (ROOT / "Desktop/Views/Plugins/PluginsPage.axaml.cs").read_text()
 ESCAPE = (ROOT / "Desktop/Controls/DialogEscape.cs").read_text()
-# The new-selection rows of the single multi-approval dialog (ends where the row loop hands over to the submit logic).
-NEW = UI[UI.index("foreach (BundledCandidateReselection row"):UI.index("actionable = reauthorizations.Any(")]
+NEW_START = UI.index("foreach (BundledCandidateReselection row in reselectionOffers")
+NEW = UI[NEW_START:UI.index("\n                }\n", NEW_START)]
 
 
 def squash(text):
@@ -42,32 +43,59 @@ class BundledReselectionUiContractTests(unittest.TestCase):
                       'NewPath', 'OldExecutionRevision', 'NewExecutionRevision'):
             self.assertIn('row.' + field, NEW)
 
-    def test_explicit_unchecked_acknowledgement_gates_click_and_button(self):
-        self.assertIn('IsChecked = false, IsEnabled = coherent && approval.MayOffer(row.PluginId) && row.CanConfirm', NEW_FLAT)
+    def test_explicit_unchecked_acknowledgement_gates_single_confirmation(self):
+        self.assertIn('if (row.CanConfirm) { bool offered = coherent && approval.MayOffer(row.PluginId);', NEW_FLAT)
+        self.assertIn('IsChecked = false, IsEnabled = offered', NEW_FLAT)
         # The wrapping TextBlock is presentation only; the button still has an accessible name and starts disabled.
         self.assertIn('Content = RepairText(Texts.T("plugins.reselection.confirm")), IsEnabled = false', NEW_FLAT)
         self.assertIn('AutomationProperties.SetName(confirm, Texts.T("plugins.reselection.confirmNamed", row.PluginId))', NEW_FLAT)
-        self.assertIn('confirm.IsEnabled = !saving && coherent && approval.MayOffer(row.PluginId) && '
-                      'acknowledgement.IsChecked == true && row.CanConfirm', NEW_FLAT)
-        self.assertIn('if (!saving && coherent && approval.MayOffer(row.PluginId) && row.CanConfirm && '
-                      'acknowledgement.IsChecked == true) await SaveAsync(new[] { choice });', NEW_FLAT)
+        self.assertIn('selection.IsEnabled = confirm.IsEnabled = offered && acknowledgement.IsChecked == true;', NEW_FLAT)
+        self.assertIn('confirm.Click += async (_, _) => { if (offered && acknowledgement.IsChecked == true) '
+                      'await SaveAsync(new[] { choice }); }', NEW_FLAT)
+
+    def test_batch_confirmation_requires_current_acknowledgement_and_selection(self):
+        self.assertIn('selection.IsEnabled = false; '
+                      'RegisterChoice(selection, () => acknowledgement.IsChecked == true ? choice : null);', NEW_FLAT)
+        self.assertIn('acknowledgement.IsCheckedChanged += (_, _) => { '
+                      'selection.IsEnabled = confirm.IsEnabled = offered && acknowledgement.IsChecked == true; '
+                      'if (!selection.IsEnabled) selection.IsChecked = false; UpdateSubmit(); }', NEW_FLAT)
+        self.assertIn('int count = choices.Count(item => item.Selection.IsEnabled && item.Selection.IsChecked == true);', UI_FLAT)
+        self.assertIn('submit.IsEnabled = !saving && coherent && count > 0;', UI_FLAT)
+        self.assertIn('submit.Click += async (_, _) => { if (saving || !coherent || !Admit()) return; '
+                      'List<PluginApprovalChoice> frozen = new(); '
+                      'foreach (var item in choices.Where(item => item.Selection.IsEnabled && item.Selection.IsChecked == true)) '
+                      '{ if (item.Prepare() is not { } choice) return; frozen.Add(choice); } '
+                      'if (frozen.Count != 0) await SaveAsync(frozen); }', UI_FLAT)
 
     def test_each_path_submits_its_own_frozen_row_and_revision(self):
         # The UI freezes the exact backend row together with the revision of the preview that produced it.
-        self.assertIn('new PluginApprovalChoice(PluginApprovalKind.Reselection, selections.ProfileRevision, Selection: row)', NEW_FLAT)
+        self.assertIn('new PluginApprovalChoice(PluginApprovalKind.Reselection, selections.ProfileRevision, '
+                      'Selection: row, AcknowledgeReselection: true)', NEW_FLAT)
         self.assertIn('new PluginApprovalChoice(PluginApprovalKind.Repair, preview.ProfileRevision, Repair: row)', UI_FLAT)
         self.assertIn('new PluginApprovalChoice(PluginApprovalKind.Reauthorization, preview.ProfileRevision, Repair: row)', UI_FLAT)
         # Mixed previews never become actionable.
         self.assertIn('coherent = preview.ProfileRevision == selections.ProfileRevision', UI_FLAT)
         # Dispatch uses the frozen row and the expected revision, and re-checks the row by value first.
         approval = squash(APPROVAL)
+        self.assertIn('PluginApprovalChoice[] frozen = selected.Select(CloneChoice).ToArray();', approval)
+        self.assertIn('long expected = frozen[0].Revision; '
+                      'if (frozen.Any(choice => choice.Revision != expected || !MayOffer(choice.PluginId) || !Eligible(choice)) || '
+                      'frozen.Select(choice => choice.PluginId).Distinct(StringComparer.Ordinal).Count() != frozen.Length) '
+                      '{ IssueKey = "plugins.approval.needsReview"; return; }', approval)
+        self.assertIn('PluginApprovalKind.Reselection => choice.Repair is null && choice.ChangeConfiguration is null && '
+                      'choice.Selection?.CanConfirm == true && choice.AcknowledgeReselection,', approval)
+        self.assertIn('same = preview.ProfileRevision == expected && matches.Length == 1 && '
+                      'matches[0] == choice.Selection && matches[0].CanConfirm;', approval)
+        self.assertIn('same = preview.ProfileRevision == expected && matches.Length == 1 && matches[0] == choice.Repair &&', approval)
+        self.assertIn('if (!same) { _receipts[start + i] = new(choice, PluginApprovalState.NeedsReview); '
+                      'IssueKey = "plugins.approval.needsReview"; return;', approval)
+        self.assertLess(approval.index('if (!same)'), approval.index('var result = await (choice.Kind switch'))
         self.assertIn('store.ReauthorizeBundledRepairAsync(choice.Repair!, expected, token)', approval)
         self.assertIn('store.ConfirmBundledRepairAsync(choice.Repair!, expected, token)', approval)
         self.assertIn('store.ConfirmBundledReselectionAsync(choice.Selection!, expected, token)', approval)
-        self.assertIn('matches[0] == choice.Selection && matches[0].CanConfirm', approval)
-        self.assertIn('matches[0] == choice.Repair', approval)
-        # Only reauthorizations may be batched; repair and new selection are always submitted alone.
-        self.assertIn('frozen.Any(choice => choice.Kind != PluginApprovalKind.Reauthorization)', approval)
+        self.assertIn('if (result.Revision <= expected) { IssueKey = "plugins.approval.needsReview"; return; } '
+                      'expected = result.Revision;', approval)
+        self.assertNotIn('expected = preview.ProfileRevision', approval)
         self.assertIn('window.ShowDialog<object?>(owner)', UI)
 
     def test_cancel_focus_staleness_visibility_language_and_deactivation_guards(self):
@@ -75,7 +103,7 @@ class BundledReselectionUiContractTests(unittest.TestCase):
         self.assertIn('!CommandRouter.IsRoutingContextActive(this, this) || TopLevel.GetTopLevel(this) is not Window owner', UI_FLAT)
         opening = UI_FLAT[UI_FLAT.index('BundledCandidateRepairPreview preview = await'):UI_FLAT.index('Window window =')]
         guard = ('if (!Current(generation) || !IsEffectivelyVisible || Texts.Language != language || '
-                 'Interlocked.Read(ref _migrationCatalogEpoch) != catalogEpoch) return;')
+                 'Interlocked.Read(ref _migrationCatalogEpoch) != catalogEpoch) return false;')
         self.assertRegex(opening, re.escape('PreviewBundledRepairsAsync(token); ' + guard) + r'.*' +
                          re.escape('PreviewBundledReselectionsAsync(token); ' + guard))
         # Session and admission guards used before every write.
@@ -96,8 +124,9 @@ class BundledReselectionUiContractTests(unittest.TestCase):
         for part in ('Interlocked.Increment(ref _migrationCatalogEpoch)', '_migrationApproval?.Stop()', 'CloseBundledRepairPreview()'):
             self.assertIn(part, handler)
         self.assertRegex(PAGE, r'internal void Deactivate\(\)[^\n]*CloseBundledRepairPreview\(\)')
-        self.assertRegex(PAGE, r'_ended = true;[^\n]*Texts\.Changed -= OnLanguageChanged')
-        self.assertRegex(PAGE, r'if \(_ended\) return; CloseBundledRepairPreview\(\)')
+        dispose = squash(PAGE[PAGE.index('protected virtual void Dispose(bool disposing)'):])
+        self.assertIn('if (!disposing || _ended) return; CloseBundledRepairPreview();', dispose)
+        self.assertRegex(dispose, r'_ended = true;.*Texts\.Changed -= OnLanguageChanged;')
 
     def test_shared_escape_closes_through_the_save_aware_closing_guard(self):
         # The helper, not a page-local KeyDown lambda, owns Escape. Plain unhandled Escape reaches Window.Close,
@@ -115,15 +144,15 @@ class BundledReselectionUiContractTests(unittest.TestCase):
                       'if (saving) { args.Cancel = true; SetStatus("plugins.approval.stopping"); } };', UI_FLAT)
         save = UI_FLAT[UI_FLAT.index('async Task SaveAsync('):UI_FLAT.index('void RenderRows()')]
         self.assertIn('if (saving || !coherent || !Admit()) return;', save)
-        self.assertIn('await approval.SubmitAsync(choices, Admit, token);', save)
+        self.assertIn('await approval.SubmitAsync(selected, Admit, token);', save)
         self.assertIn('if (!SessionCurrent() || closeRequested) return;', save)
         self.assertIn('finally { saving = false; if (closeRequested || !SessionCurrent()) window.Close();', save)
 
     def test_every_reason_has_both_translations_and_safe_fallback(self):
         entries = {}
         # The built-in catalog intentionally keeps each EN/DE pair on one line.
-        for line in CATALOG.splitlines():
-            if '("plugins.reselection.' in line:
+        for line in (CATALOG + '\n' + PLUGIN_CATALOG).splitlines():
+            if '("plugins.reselection.' in line or '("plugins.repair.status.reselection"' in line:
                 values = re.findall(r'"(?:[^"\\]|\\.)*"', line)
                 key, en, de = map(json.loads, values)
                 self.assertNotIn(key, entries)
@@ -131,14 +160,22 @@ class BundledReselectionUiContractTests(unittest.TestCase):
                 entries[key] = (en, de)
         for reason in REASONS:
             self.assertIn('plugins.reselection.blocked.' + reason, entries)
+        self.assertIn('plugins.reselection.ready', entries)
+        self.assertIn('plugins.repair.status.reselection', entries)
         self.assertIn('_ => Texts.T("plugins.reselection.blocked.unknown")', UI)
         for key in re.findall(r'Texts.T\("(plugins.reselection.[^\"]+)"', UI):
             if not key.endswith('.'):
                 self.assertIn(key, entries)
 
     def test_new_choice_explains_policy_backup_and_has_no_other_mutation(self):
-        for key in ('section', 'policy', 'backup', 'configuration', 'acknowledge'):
-            self.assertIn('Texts.T("plugins.reselection.' + key + '")', UI)
+        for key in ('configuration', 'acknowledge'):
+            self.assertIn('Texts.T("plugins.reselection.' + key + '")', NEW)
+        self.assertIn('RepairStatusBadge(BundledRepairPresentation.Status(row), "BundledReselectionStatus:" + row.PluginId)', NEW)
+        self.assertIn('content.Children.Add(RepairText(ReselectionReason(row)));', NEW)
+        self.assertIn('null => Texts.T(row.CanConfirm ? "plugins.reselection.ready" : "plugins.reselection.blocked.unknown")', UI)
+        self.assertRegex(UI_FLAT, r'foreach \(string key in new\[\] \{ [^}]*"plugins\.reselection\.policy", '
+                         r'"plugins\.reselection\.backup"[^}]* \}\) helpText.Children.Add\(RepairText\(Texts.T\(key\)\)\);')
+        self.assertIn('Content = new ScrollViewer { Content = helpText, MaxHeight = 168 }', UI_FLAT)
         self.assertIn('state.pre-v2.json', CATALOG)
         self.assertIn('enabled/disabled choice is preserved', CATALOG)
         for forbidden in ('SetEnabledAsync', 'SelectCandidateAsync', 'SetGrantAsync', 'SaveConfigurationAsync'):

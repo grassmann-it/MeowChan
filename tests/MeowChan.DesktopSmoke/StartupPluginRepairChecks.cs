@@ -1,8 +1,10 @@
+using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
@@ -90,8 +92,15 @@ internal static class StartupPluginRepairChecks
         await Program.WaitUntilAsync(() => action.IsEffectivelyVisible &&
             AutomationProperties.GetName(action) == Texts.T("plugins.repair.action"));
         string message = window.FindControl<TextBlock>("ShellActionError")!.Text ?? "";
-        const string missingVichan = "vichan family: Candidate is missing from the startup inventory.";
-        Require(message.Contains(missingVichan, StringComparison.Ordinal), "The real vichan warning was lost.");
+        const string vichanName = "vichan family";
+        const string missingCandidate = "Candidate is missing from the startup inventory.";
+        const string missingVichan = vichanName + ": " + missingCandidate;
+        Require(Texts.Language == "de" && message.Contains(Texts.T("plugins.repair.startup", vichanName), StringComparison.Ordinal) &&
+            !message.Contains(missingCandidate, StringComparison.Ordinal), "The banner should use the localized repair advisory.");
+        SessionFeedbackStore feedback = (SessionFeedbackStore)typeof(MainWindow)
+            .GetField("_feedback", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        SessionFeedback entry = feedback.Entries.Single(item => item.Operation == "plugins.startup.repair");
+        Require(entry.Details?.Contains(missingVichan, StringComparison.Ordinal) == true, "Diagnostics lost the original vichan warning.");
         Require(!session.Warnings.Contains(missingVichan), "The repair was also published as a generic session warning.");
 
         string theme = window.ActualThemeVariant.ToString().ToLowerInvariant();
@@ -115,6 +124,11 @@ internal static class StartupPluginRepairChecks
         {
             await PluginNativeRepairHelper.ClickAsync(modal, modalInput, acknowledge);
             Require(select.IsEnabled && select.IsChecked != true, "Acknowledgement should unlock the reselection checkbox.");
+            await PluginNativeRepairHelper.ClickAsync(modal, modalInput, select);
+            await PluginNativeRepairHelper.ClickAsync(modal, modalInput, acknowledge);
+            Require(!select.IsEnabled && select.IsChecked == false && !save.IsEnabled,
+                "Revoking acknowledgement should remove the reselection from the batch.");
+            await PluginNativeRepairHelper.ClickAsync(modal, modalInput, acknowledge);
             await PluginNativeRepairHelper.ClickAsync(modal, modalInput, select);
             await PluginNativeRepairHelper.ClickAsync(modal, modalInput, move);
             Require(AutomationProperties.GetName(save) == PluginCatalog.ApprovalSubmitLabel(2), "The footer missed a selected row.");

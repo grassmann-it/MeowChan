@@ -31,6 +31,8 @@ namespace MeowChan.Desktop;
 /// <summary>One profile's optional process runtime. Registry objects and archive stores never cross IPC.</summary>
 internal sealed partial class PluginSession : IAsyncDisposable
 {
+    internal sealed record StartupRepairNotice(string Message, string Details);
+
     private const string DanbooruPluginId = "meowchan.official.danbooru";
     private readonly object _state = new object();
     private readonly Dictionary<string, PluginActivationSnapshot> _active = new(StringComparer.Ordinal);
@@ -57,7 +59,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private readonly CancellationTokenSource _lifetime = new CancellationTokenSource();
     private readonly Dictionary<PluginSourceImageBoard, string> _sourceOwners = new();
     private string[] _warnings = Array.Empty<string>();
-    private string? _startupRepairWarning;
+    private StartupRepairNotice? _startupRepairWarning;
     private bool _disposed;
     // The read-only startup probe, begun at most once before StartAsync (see BeginProbe).
     private Task<StartupProbe>? _probe;
@@ -74,7 +76,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     internal ChanSiteSwitches SiteSwitches { get; }
     internal IReadOnlyList<PluginSourceImageBoard> Sources { get; private set; } = Array.Empty<PluginSourceImageBoard>();
     internal IReadOnlyList<string> Warnings => Volatile.Read(ref _warnings);
-    internal string? StartupRepairWarning => Volatile.Read(ref _startupRepairWarning);
+    internal StartupRepairNotice? StartupRepairWarning => Volatile.Read(ref _startupRepairWarning);
     // Observation only: the early probe's completion, never its result.
     internal Task? StartupProbeForTests { get { lock (_state) return _probe; } }
 
@@ -262,12 +264,13 @@ internal sealed partial class PluginSession : IAsyncDisposable
         foreach (PluginActivationSnapshot activation in activated.Plugins)
             PluginStartupDiagnostics.LogActivationProblem(_logger, activation);
         IReadOnlySet<string> repairIds = await ReadStartupRepairIdsAsync(activated.Revision, token).ConfigureAwait(false);
-        string[] repairWarnings = activated.Plugins.Where(plugin => repairIds.Contains(plugin.PluginId))
-            .Select(plugin =>
-            {
-                string name = BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.SelectedCandidateId);
-                return plugin.Problem is { } problem ? name + ": " + problem : Texts.T("plugins.repair.startup", name);
-            }).ToArray();
+        var repairWarnings = activated.Plugins.Where(plugin => repairIds.Contains(plugin.PluginId))
+            .Select(plugin => (Name: BundledRepairPresentation.DisplayName(plugin.PluginId, activated, plugin.SelectedCandidateId),
+                plugin.Problem)).ToArray();
+        StartupRepairNotice? repairNotice = repairWarnings.Length == 0 ? null : new(
+            string.Join("\n", repairWarnings.Select(warning => Texts.T("plugins.repair.startup", warning.Name))),
+            string.Join("\n", repairWarnings.Where(warning => warning.Problem is not null)
+                .Select(warning => warning.Name + ": " + warning.Problem)));
         long adaptersStarted = Stopwatch.GetTimestamp();
         using MeowChan.Diagnostics.PerformanceDiagnostics.Measurement adapters = PluginStartupDiagnostics.Span("adapters-routing");
         lock (_state) _grants = activated;
@@ -329,7 +332,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             foreach (PluginSourceImageBoard source in Sources)
                 SetSourceMediaIntegrityActive(source, IsSourceMediaIntegrityActive(source));
         }
-        Volatile.Write(ref _startupRepairWarning, repairWarnings.Length == 0 ? null : string.Join("\n", repairWarnings));
+        Volatile.Write(ref _startupRepairWarning, repairNotice);
         Volatile.Write(ref _warnings, warnings.Distinct(StringComparer.Ordinal).ToArray());
         LogStartupPhase("adapters-routing", null, adaptersStarted, true);
     }
