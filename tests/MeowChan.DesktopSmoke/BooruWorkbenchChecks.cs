@@ -310,7 +310,7 @@ internal static partial class BooruWorkbenchChecks
             // ---- states ----------------------------------------------------------------------------------------------------
             await CheckStateAsync(page, h, BooruCallStatus.Offline, "The source could not be reached", null, shots, "state-offline-light");
             DateTimeOffset retry = h.Clock.GetUtcNow() + TimeSpan.FromMinutes(5);
-            await CheckStateAsync(page, h, BooruCallStatus.RateLimited, "asked for a pause (HTTP 429)", retry, shots, "state-429-light");
+            await CheckStateAsync(page, h, BooruCallStatus.RateLimited, "asked for a pause", retry, shots, "state-429-light");
             int requests = h.Search.Requests;
             Require(!Find<Button>(page, BooruWorkbenchView.SubmitName).IsEnabled, "Search stayed enabled during the 429 pause.");
             Require(h.Search.Requests == requests, "A request was made during the pause.");
@@ -378,7 +378,7 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Cards(page, "BooruWatcher:").Count == 5, () => "watcher cards=" + Cards(page, "BooruWatcher:").Count);
             string watcherText = Text(page);
             foreach (string expected in new[] { "cat blue_eyes", "landscape", "scenery sky", "ruins", "Active", "Paused", "Cooling down", "Error",
-                "Last check:", "Next check:", "Hits: 6 · added to the download queue: 5", "Danbooru paused requests until",
+                "Last check:", "Next check:", "Hits: 6 · added to the download queue: 5", "The provider paused requests until",
                 // The app points the code seam at the booru message catalog, so the code reads as a sentence.
                 Texts.T("booru.ui.watcher.error", BooruText.CodeText("http-network")), "none while paused", "Removing a watcher only stops watching" })
                 Require(watcherText.Contains(expected), "Watcher list lacks '" + expected + "'.");

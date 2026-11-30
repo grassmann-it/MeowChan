@@ -1,4 +1,47 @@
 #nullable enable
+MeowChan.PluginSdk.BooruAccountAccess
+MeowChan.PluginSdk.BooruAccountAccess.None = 0 -> MeowChan.PluginSdk.BooruAccountAccess
+MeowChan.PluginSdk.BooruAccountAccess.Optional = 1 -> MeowChan.PluginSdk.BooruAccountAccess
+MeowChan.PluginSdk.BooruAccountAccess.Required = 2 -> MeowChan.PluginSdk.BooruAccountAccess
+MeowChan.PluginSdk.BooruAccountDescriptor
+MeowChan.PluginSdk.BooruAccountDescriptor.Access.get -> MeowChan.PluginSdk.BooruAccountAccess
+MeowChan.PluginSdk.BooruAccountDescriptor.Access.init -> void
+MeowChan.PluginSdk.BooruAccountDescriptor.BooruAccountDescriptor(MeowChan.PluginSdk.BooruAccountAccess Access, MeowChan.PluginSdk.BooruAccountScheme Scheme, System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.BooruAccountField!>! Fields, MeowChan.PluginSdk.BooruAccountOperations Operations, System.Uri? HelpUri = null) -> void
+MeowChan.PluginSdk.BooruAccountDescriptor.Fields.get -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.BooruAccountField!>!
+MeowChan.PluginSdk.BooruAccountDescriptor.Fields.init -> void
+MeowChan.PluginSdk.BooruAccountDescriptor.HelpUri.get -> System.Uri?
+MeowChan.PluginSdk.BooruAccountDescriptor.HelpUri.init -> void
+MeowChan.PluginSdk.BooruAccountDescriptor.Operations.get -> MeowChan.PluginSdk.BooruAccountOperations
+MeowChan.PluginSdk.BooruAccountDescriptor.Operations.init -> void
+MeowChan.PluginSdk.BooruAccountDescriptor.Scheme.get -> MeowChan.PluginSdk.BooruAccountScheme
+MeowChan.PluginSdk.BooruAccountDescriptor.Scheme.init -> void
+MeowChan.PluginSdk.BooruAccountField
+MeowChan.PluginSdk.BooruAccountField.BooruAccountField(string! Id, MeowChan.PluginSdk.BooruAccountFieldKind Kind, string! Label, bool Required, string? QueryParameter = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Translations = null) -> void
+MeowChan.PluginSdk.BooruAccountField.Id.get -> string!
+MeowChan.PluginSdk.BooruAccountField.Id.init -> void
+MeowChan.PluginSdk.BooruAccountField.Kind.get -> MeowChan.PluginSdk.BooruAccountFieldKind
+MeowChan.PluginSdk.BooruAccountField.Kind.init -> void
+MeowChan.PluginSdk.BooruAccountField.Label.get -> string!
+MeowChan.PluginSdk.BooruAccountField.Label.init -> void
+MeowChan.PluginSdk.BooruAccountField.QueryParameter.get -> string?
+MeowChan.PluginSdk.BooruAccountField.QueryParameter.init -> void
+MeowChan.PluginSdk.BooruAccountField.Required.get -> bool
+MeowChan.PluginSdk.BooruAccountField.Required.init -> void
+MeowChan.PluginSdk.BooruAccountField.Translations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+MeowChan.PluginSdk.BooruAccountField.Translations.init -> void
+MeowChan.PluginSdk.BooruAccountFieldKind
+MeowChan.PluginSdk.BooruAccountFieldKind.ApiKey = 0 -> MeowChan.PluginSdk.BooruAccountFieldKind
+MeowChan.PluginSdk.BooruAccountFieldKind.LoginName = 2 -> MeowChan.PluginSdk.BooruAccountFieldKind
+MeowChan.PluginSdk.BooruAccountFieldKind.UserId = 1 -> MeowChan.PluginSdk.BooruAccountFieldKind
+MeowChan.PluginSdk.BooruAccountOperations
+MeowChan.PluginSdk.BooruAccountOperations.None = 0 -> MeowChan.PluginSdk.BooruAccountOperations
+MeowChan.PluginSdk.BooruAccountOperations.ReadPost = 2 -> MeowChan.PluginSdk.BooruAccountOperations
+MeowChan.PluginSdk.BooruAccountOperations.Search = 1 -> MeowChan.PluginSdk.BooruAccountOperations
+MeowChan.PluginSdk.BooruAccountOperations.Watcher = 4 -> MeowChan.PluginSdk.BooruAccountOperations
+MeowChan.PluginSdk.BooruAccountScheme
+MeowChan.PluginSdk.BooruAccountScheme.Basic = 1 -> MeowChan.PluginSdk.BooruAccountScheme
+MeowChan.PluginSdk.BooruAccountScheme.None = 0 -> MeowChan.PluginSdk.BooruAccountScheme
+MeowChan.PluginSdk.BooruAccountScheme.Query = 2 -> MeowChan.PluginSdk.BooruAccountScheme
 MeowChan.PluginSdk.BooruAuthentication
 MeowChan.PluginSdk.BooruAuthentication.None = 0 -> MeowChan.PluginSdk.BooruAuthentication
 MeowChan.PluginSdk.BooruEndpoint
@@ -66,6 +109,8 @@ MeowChan.PluginSdk.ITaggerPlugin.TagAsync(MeowChan.PluginSdk.TaggerBatchRequest!
 MeowChan.PluginSdk.PluginDescription.Taggers.get -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.TaggerDescription!>?
 MeowChan.PluginSdk.PluginDescription.Taggers.init -> void
 MeowChan.PluginSdk.SettingScope.Tagger = 3 -> MeowChan.PluginSdk.SettingScope
+MeowChan.PluginSdk.SourceDescription.Account.get -> MeowChan.PluginSdk.BooruAccountDescriptor?
+MeowChan.PluginSdk.SourceDescription.Account.init -> void
 MeowChan.PluginSdk.SourceDescription.BooruProfile.get -> MeowChan.PluginSdk.BooruSourceProfile?
 MeowChan.PluginSdk.SourceDescription.BooruProfile.init -> void
 MeowChan.PluginSdk.SourceResourceKind.BoardArchive = 2 -> MeowChan.PluginSdk.SourceResourceKind
@@ -232,48 +277,3 @@ static MeowChan.PluginSdk.SdkValidation.ValidateTaggerRequest(MeowChan.PluginSdk
 static MeowChan.PluginSdk.SdkValidation.ValidateTaggerResult(MeowChan.PluginSdk.TaggerBatchRequest! request, MeowChan.PluginSdk.TaggerBatchResult! result, MeowChan.PluginSdk.TaggerDescription! tagger) -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.ValidationIssue!>!
 static MeowChan.PluginSdk.TaggerContract.IsSupported(string? version) -> bool
 static MeowChan.PluginSdk.TaggerDescriptionExtensions.TaggersOrEmpty(this MeowChan.PluginSdk.PluginDescription! description) -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.TaggerDescription!>!
-MeowChan.PluginSdk.BooruAccountAccess
-MeowChan.PluginSdk.BooruAccountAccess.None = 0 -> MeowChan.PluginSdk.BooruAccountAccess
-MeowChan.PluginSdk.BooruAccountAccess.Optional = 1 -> MeowChan.PluginSdk.BooruAccountAccess
-MeowChan.PluginSdk.BooruAccountAccess.Required = 2 -> MeowChan.PluginSdk.BooruAccountAccess
-MeowChan.PluginSdk.BooruAccountDescriptor
-MeowChan.PluginSdk.BooruAccountDescriptor.Access.get -> MeowChan.PluginSdk.BooruAccountAccess
-MeowChan.PluginSdk.BooruAccountDescriptor.Access.init -> void
-MeowChan.PluginSdk.BooruAccountDescriptor.BooruAccountDescriptor(MeowChan.PluginSdk.BooruAccountAccess Access, MeowChan.PluginSdk.BooruAccountScheme Scheme, System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.BooruAccountField!>! Fields, MeowChan.PluginSdk.BooruAccountOperations Operations, System.Uri? HelpUri = null) -> void
-MeowChan.PluginSdk.BooruAccountDescriptor.Fields.get -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.BooruAccountField!>!
-MeowChan.PluginSdk.BooruAccountDescriptor.Fields.init -> void
-MeowChan.PluginSdk.BooruAccountDescriptor.HelpUri.get -> System.Uri?
-MeowChan.PluginSdk.BooruAccountDescriptor.HelpUri.init -> void
-MeowChan.PluginSdk.BooruAccountDescriptor.Operations.get -> MeowChan.PluginSdk.BooruAccountOperations
-MeowChan.PluginSdk.BooruAccountDescriptor.Operations.init -> void
-MeowChan.PluginSdk.BooruAccountDescriptor.Scheme.get -> MeowChan.PluginSdk.BooruAccountScheme
-MeowChan.PluginSdk.BooruAccountDescriptor.Scheme.init -> void
-MeowChan.PluginSdk.BooruAccountField
-MeowChan.PluginSdk.BooruAccountField.BooruAccountField(string! Id, MeowChan.PluginSdk.BooruAccountFieldKind Kind, string! Label, bool Required, string? QueryParameter = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? Translations = null) -> void
-MeowChan.PluginSdk.BooruAccountField.Id.get -> string!
-MeowChan.PluginSdk.BooruAccountField.Id.init -> void
-MeowChan.PluginSdk.BooruAccountField.Kind.get -> MeowChan.PluginSdk.BooruAccountFieldKind
-MeowChan.PluginSdk.BooruAccountField.Kind.init -> void
-MeowChan.PluginSdk.BooruAccountField.Label.get -> string!
-MeowChan.PluginSdk.BooruAccountField.Label.init -> void
-MeowChan.PluginSdk.BooruAccountField.QueryParameter.get -> string?
-MeowChan.PluginSdk.BooruAccountField.QueryParameter.init -> void
-MeowChan.PluginSdk.BooruAccountField.Required.get -> bool
-MeowChan.PluginSdk.BooruAccountField.Required.init -> void
-MeowChan.PluginSdk.BooruAccountField.Translations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
-MeowChan.PluginSdk.BooruAccountField.Translations.init -> void
-MeowChan.PluginSdk.BooruAccountFieldKind
-MeowChan.PluginSdk.BooruAccountFieldKind.ApiKey = 0 -> MeowChan.PluginSdk.BooruAccountFieldKind
-MeowChan.PluginSdk.BooruAccountFieldKind.LoginName = 2 -> MeowChan.PluginSdk.BooruAccountFieldKind
-MeowChan.PluginSdk.BooruAccountFieldKind.UserId = 1 -> MeowChan.PluginSdk.BooruAccountFieldKind
-MeowChan.PluginSdk.BooruAccountOperations
-MeowChan.PluginSdk.BooruAccountOperations.None = 0 -> MeowChan.PluginSdk.BooruAccountOperations
-MeowChan.PluginSdk.BooruAccountOperations.ReadPost = 2 -> MeowChan.PluginSdk.BooruAccountOperations
-MeowChan.PluginSdk.BooruAccountOperations.Search = 1 -> MeowChan.PluginSdk.BooruAccountOperations
-MeowChan.PluginSdk.BooruAccountOperations.Watcher = 4 -> MeowChan.PluginSdk.BooruAccountOperations
-MeowChan.PluginSdk.BooruAccountScheme
-MeowChan.PluginSdk.BooruAccountScheme.Basic = 1 -> MeowChan.PluginSdk.BooruAccountScheme
-MeowChan.PluginSdk.BooruAccountScheme.None = 0 -> MeowChan.PluginSdk.BooruAccountScheme
-MeowChan.PluginSdk.BooruAccountScheme.Query = 2 -> MeowChan.PluginSdk.BooruAccountScheme
-MeowChan.PluginSdk.SourceDescription.Account.get -> MeowChan.PluginSdk.BooruAccountDescriptor?
-MeowChan.PluginSdk.SourceDescription.Account.init -> void
