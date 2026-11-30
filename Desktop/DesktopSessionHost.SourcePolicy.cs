@@ -122,9 +122,8 @@ internal sealed partial class DesktopSessionHost
         Plugins?.TryParseInstalledBooruAddress(url);
 
     /// <summary>
-    /// Shared source activation path used by Plugins/Sources, first-run onboarding, Downloads inline activation and
-    /// Booru workbench inline activation. Always delegates to the exact same <see cref="IPluginProfileStore.SetEnabledAsync"/>
-    /// and <see cref="ChanSiteSwitches"/> persistence used by the Plugins page.
+    /// Changes a source's site switch and, when needed, its master plugin switch. Experimental URL admission
+    /// uses the same switches after explicit confirmation.
     /// </summary>
     internal async Task<SourceToggleResult> SetSourceEnabledAsync(string pluginId, string sourceId, bool enabled,
         CancellationToken cancellationToken = default)
@@ -162,14 +161,8 @@ internal sealed partial class DesktopSessionHost
             if (activation is null)
                 return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
 
-            bool? booruSite = plugins.BooruSiteEnabled(pluginId, sourceId);
-            bool? chanSite = plugins.ChanSiteEnabled(pluginId, sourceId);
-            if (booruSite is not null && booruSite != enabled && !plugins.SetBooruSiteEnabled(sourceId, enabled)
-                || chanSite is not null && chanSite != enabled && !plugins.SetChanSiteEnabled(sourceId, enabled))
-                return new SourceToggleResult(false, Texts.T("sources.site.saveFailed"));
-
-            if ((enabled || booruSite is null && chanSite is null) && activation.Enabled != enabled)
-                await plugins.SetPluginEnabledAsync(pluginId, enabled, profile.Revision, cancellationToken).ConfigureAwait(false);
+            await plugins.SetSourceSwitchesAsync(pluginId, sourceId, enabled, activation.Enabled, profile.Revision,
+                cancellationToken).ConfigureAwait(false);
             if (enabled && activation.Active is null)
             {
                 if (PluginActivationProblems.RequiresRepairReview(activation.Problem))

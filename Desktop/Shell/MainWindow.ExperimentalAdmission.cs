@@ -185,16 +185,23 @@ public partial class MainWindow
                 error = Texts.T("activation.unavailable", current.Error ?? Texts.T("activation.targetChanged"));
             else
             {
-                var dialog = new ExperimentalActivationDialog(current.Target, _session.ActivateAndAllowExperimentalSourceAsync);
-                _experimentalAdmissionFocusReturn?.Observe(dialog);
-                ExperimentalActivationDecision? decision = await dialog.ShowDialog<ExperimentalActivationDecision?>(this);
+                error = await ConfirmExperimentalAdmissionAsync(current.Target);
                 RefreshSourcesPage();
-                if (_isClosing) throw new OperationCanceledException();
-                if (decision?.ContinueAdmission == true) continue;
-                error = decision?.Error ?? dialog.AdmissionError ?? Texts.T("activation.skipped", group.Target.SourceName);
+                if (error == null) continue;
             }
             foreach (int index in group.Entries) skipped[index] = error;
         }
         return skipped;
+    }
+
+    private async Task<string?> ConfirmExperimentalAdmissionAsync(ExperimentalSourceActivationTarget target)
+    {
+        if (_isClosing) throw new OperationCanceledException();
+        var dialog = new ExperimentalActivationDialog(target, _session.ActivateAndAllowExperimentalSourceAsync);
+        _experimentalAdmissionFocusReturn?.Observe(dialog);
+        ExperimentalActivationDecision? decision = await dialog.ShowDialog<ExperimentalActivationDecision?>(this);
+        if (_isClosing) throw new OperationCanceledException();
+        return decision?.ContinueAdmission == true ? null
+            : decision?.Error ?? dialog.AdmissionError ?? Texts.T("activation.skipped", target.SourceName);
     }
 }

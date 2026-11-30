@@ -14,6 +14,8 @@ internal partial class FirstRunSetupWindow
     private readonly List<(BundledSourceInfo Source, CheckBox Toggle)> _sourceToggles = new();
     private Func<Window, Task>? _openContentSettings;
     private bool _sourcesSkipped;
+    private bool _contentSettingsAvailable = true;
+    private bool _openingContentSettings;
 
     internal bool HasSourceStep => _sourceToggles is { Count: > 0 };
     internal bool SourcesSkipped => _sourcesSkipped;
@@ -101,11 +103,25 @@ internal partial class FirstRunSetupWindow
 
     private void OnSetupSourcesSettingsClick(object? sender, RoutedEventArgs e)
     {
-        if (_busy || _closed || _openContentSettings is not { } open) return;
+        if (_busy || _closed || !SetupSourcesSettingsLink.IsEnabled || _openContentSettings is not { } open) return;
         _hasAction = true;
+        _openingContentSettings = true;
+        SetContentSettingsAvailable(_contentSettingsAvailable);
         OpenActions.Start(async () =>
         {
-            if (!_closed) await open(this);
+            try { if (!_closed) await open(this); }
+            finally
+            {
+                _openingContentSettings = false;
+                SetContentSettingsAvailable(_contentSettingsAvailable);
+            }
         }, "setup.sources.settings");
+    }
+
+    internal void SetContentSettingsAvailable(bool available)
+    {
+        if (_closed) return;
+        _contentSettingsAvailable = available;
+        SetupSourcesSettingsLink.IsEnabled = available && !_openingContentSettings;
     }
 }

@@ -1,6 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Sources;
 using MeowChan.PluginHost.Configuration;
@@ -140,6 +144,35 @@ internal sealed partial class PluginSession
     /// <summary>The site's own switch, or null for a source that has none (a single-site or non-family plugin).</summary>
     internal bool? ChanSiteEnabled(string pluginOwnerId, string sourceId) =>
         ChanSourceFamilies.IsFamily(pluginOwnerId) ? SiteSwitches.IsEnabled(pluginOwnerId, sourceId) : null;
+
+    // The host serializes site changes. For a combined change, the store also holds the master switch's writer lease
+    // from the revision check through commit or site rollback, before it publishes the new plugin lifecycle.
+    internal async Task SetSourceSwitchesAsync(string pluginId, string sourceId, bool enabled, bool pluginEnabled,
+        long profileRevision, CancellationToken cancellationToken = default)
+    {
+        bool? booruSite = BooruSiteEnabled(pluginId, sourceId);
+        bool? siteEnabled = booruSite ?? ChanSiteEnabled(pluginId, sourceId);
+        bool changePlugin = (enabled || siteEnabled is null) && pluginEnabled != enabled;
+        if (siteEnabled is bool previous && previous != enabled)
+        {
+            if (changePlugin)
+                await ProfileStore.SetEnabledWithPreparationAsync(pluginId, enabled, profileRevision, () =>
+                {
+                    SaveSite(enabled);
+                    return () => SaveSite(previous);
+                }, cancellationToken).ConfigureAwait(false);
+            else
+                SaveSite(enabled);
+        }
+        else if (changePlugin)
+            await SetPluginEnabledAsync(pluginId, enabled, profileRevision, cancellationToken).ConfigureAwait(false);
+
+        void SaveSite(bool value)
+        {
+            bool saved = booruSite.HasValue ? SetBooruSiteEnabled(sourceId, value) : SetChanSiteEnabled(sourceId, value);
+            if (!saved) throw new IOException(Texts.T("sources.site.saveFailed"));
+        }
+    }
 
     internal IReadOnlyList<BundledSourceInfo> GetBundledSources()
     {

@@ -141,18 +141,23 @@ public partial class MainWindow
 
     private async Task ActivateDownloadsDisabledSourceAsync(DisabledSourceMatch match)
     {
-        if (_downloadsDisabledSourceActivating || _isClosing) return;
+        if (!_restoreCompleted || _downloadsDisabledSourceActivating || _importing || _applyingPreferences || _isClosing) return;
         string? pendingInput = _downloadsDisabledSourceInput ?? UrlInput.Text;
         int inputRevision = _urlInputRevision;
         _downloadsDisabledSourceActivating = true;
+        _importing = true;
         _downloadsDisabledSourceError = null;
-        RefreshDownloadsDisabledSourceBar();
         SourceToggleResult result;
         try
         {
-            result = SetSourceEnabledOverrideForTests != null
-                ? await SetSourceEnabledOverrideForTests(match.PluginId, match.SourceId, true)
-                : await _session.SetSourceEnabledAsync(match.PluginId, match.SourceId, true);
+            UpdateInteractionState();
+            RefreshDownloadsDisabledSourceBar();
+            if (match.IsExperimental)
+                result = await ConfirmInlineExperimentalSourceAsync(match);
+            else if (SetSourceEnabledOverrideForTests is { } enable)
+                result = await enable(match.PluginId, match.SourceId, true);
+            else
+                result = await _session.SetSourceEnabledAsync(match.PluginId, match.SourceId, true);
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -162,9 +167,10 @@ public partial class MainWindow
         finally
         {
             _downloadsDisabledSourceActivating = false;
+            _importing = false;
+            if (!_isClosing) UpdateInteractionState();
         }
         if (_isClosing) return;
-        if (result.Succeeded) RefreshSourcesPage();
         if (_urlInputRevision != inputRevision)
         {
             HideDownloadsDisabledSourceBar();
@@ -179,9 +185,17 @@ public partial class MainWindow
         }
         HideDownloadsDisabledSourceBar();
         if (string.IsNullOrWhiteSpace(pendingInput)) return;
-        if (string.Equals(UrlInput.Text, pendingInput, StringComparison.Ordinal))
-            await SubmitUrlFieldAsync();
-        else
-            await SubmitInputAsync(pendingInput);
+        await SubmitUrlFieldAsync(pendingInput);
+    }
+
+    private async Task<SourceToggleResult> ConfirmInlineExperimentalSourceAsync(DisabledSourceMatch match)
+    {
+        ExperimentalSourceActivationProjection projection = await ReadExperimentalProjectionAsync(match.MatchedUrl);
+        if (projection.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired
+            || projection.Target is not { } target || target.PluginOwnerId != match.PluginId || target.SourceId != match.SourceId)
+            return new(false, Texts.T("activation.unavailable", projection.Error ?? Texts.T("activation.targetChanged")));
+
+        string? error = await ConfirmExperimentalAdmissionAsync(target);
+        return new(error == null, error);
     }
 }

@@ -1,6 +1,7 @@
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
@@ -204,6 +205,33 @@ public sealed class ProfileSwitchTests
     }
 
     [Fact]
+    public async Task AProfileCreatedByTheManagerStartsWithAllBundledSourcesOnAndKeepsThemWhenSkipped()
+    {
+        using Fixture fixture = new();
+        string profile = fixture.In("cats"), downloads = fixture.In("cats-downloads");
+        Assert.Equal(ProfileActionStatus.Started, fixture.Service().Create(new("Cats", profile, downloads, null)).Status);
+        string started = Assert.Single(fixture.Launcher.Started);
+        Assert.Equal(ProfileOrigin.ExistingValid, Config.LoadConfig(started).Origin);
+        Assert.True(new ChanSiteSwitches(started).UsesBundledDefaults);
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
+        await using DesktopSessionHost host = new(started, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await host.StartAsync();
+
+        Assert.True(host.Config.FirstRunSetupPending);
+        var sources = host.GetBundledSources();
+        foreach (string sourceId in new[] { "kohlchan", "zzzchan", "safebooruorg", "konachan", "yandere" })
+            Assert.Contains(sources, source => source.SourceId == sourceId);
+        Assert.All(sources, source => Assert.True(source.IsEnabledNow, source.SourceId));
+
+        Directory.CreateDirectory(downloads);
+        Assert.True((await host.CompleteFirstRunSetupAsync(new(downloads, host.Config.BandwidthLimiter,
+            host.Config.MaxParallelDownloads, SourceChoices: null))).Persisted);
+        Assert.False(Config.LoadConfig(started).FirstRunSetupPending);
+        Assert.All(host.GetBundledSources(), source => Assert.True(source.IsEnabledNow, source.SourceId));
+    }
+
+    [Fact]
     public void AnExistingProfileFolderIsOpenedAsItIs()
     {
         using Fixture fixture = new();
@@ -218,6 +246,7 @@ public sealed class ProfileSwitchTests
         ProfileActionResult result = fixture.Service().Create(new NewProfileRequest("Old", folder, "", null));
         Assert.Equal(ProfileActionStatus.Started, result.Status);
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(folder, "settings.json")));
+        Assert.False(File.Exists(Path.Combine(folder, ChanSiteSwitches.FileName)));
         Assert.Null(ProfileInstanceIdentity.TryRead(folder));
         Assert.Contains(fixture.Registry.Read().Entries, entry => entry.Path == folder && entry.Name == "Old");
     }

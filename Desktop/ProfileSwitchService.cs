@@ -283,6 +283,9 @@ internal sealed class ProfileSwitchService
             throw new InvalidOperationException("The folder changed while the new profile was prepared.");
         config.DownloadPath = downloadFolder;
         if (!string.IsNullOrWhiteSpace(language)) config.Language = language;
+        // The new window will load existing settings. Record the source defaults while new-profile provenance is known.
+        if (!new ChanSiteSwitches(lease.ProfileDirectory).EnableBundledDefaultsForNewProfile())
+            throw new IOException("The bundled source defaults could not be saved.");
         config.SaveConfig(lease.ProfileDirectory);
         ProfileUpgrade.Complete(lease, [downloadFolder]);
         return ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)!.Id;

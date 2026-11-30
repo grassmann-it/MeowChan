@@ -50,14 +50,16 @@ internal sealed class ChanSiteSwitches
         get { lock (_sync) { Load(); return _bundledDefaults; } }
     }
 
-    internal void EnableBundledDefaultsForNewProfile()
+    internal bool EnableBundledDefaultsForNewProfile()
     {
         lock (_sync)
         {
             Load();
-            if (IsUnreadable || _bundledDefaults) return;
+            if (IsUnreadable) return false;
+            if (_bundledDefaults) return true;
             _bundledDefaults = true;
             if (!Write(_enabled, _migrated)) _bundledDefaults = false;
+            return _bundledDefaults;
         }
     }
 

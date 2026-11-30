@@ -18,9 +18,10 @@ namespace MeowChan;
 // so look-alike hosts are visible) highlighted. The choice not to ask again lasts for this session and is never saved.
 public partial class ArchivePage
 {
+    private enum TrustedLinkDestination { Browser, Booru }
     private Uri? _pendingExternalLink;
     private OverlayFrame.Scope? _externalLinkScope;
-    private bool _externalLinksTrusted;
+    private TrustedLinkDestination? _trustedLinkDestination;
 
     /// <summary>Test seam: receives the validated address instead of the system launcher and answers whether it started. Nothing is opened when it is set.</summary>
     internal Func<Uri, Task<bool>>? ExternalLinkLauncher { get; set; }
@@ -30,7 +31,7 @@ public partial class ArchivePage
     internal Func<Uri, Task<bool>>? OpenBooruLinkAsync { get; set; }
     internal bool IsExternalLinkDialogOpen => ReaderLinkDialog.IsVisible;
     internal Uri? PendingExternalLink => ReaderLinkDialog.IsVisible ? _pendingExternalLink : null;
-    internal bool ExternalLinksTrusted => _externalLinksTrusted;
+    internal bool ExternalLinksTrusted => _trustedLinkDestination != null;
     private (string SourceName, bool IsDisabled)? _pendingBooruLink;
 
     private void OnInlineLinkInvoked(object? sender, ReaderLinkInvokedEventArgs e)
@@ -45,8 +46,15 @@ public partial class ArchivePage
     {
         if (_ended || !ReaderExternalLink.IsOpenable(uri)) return;
         CloseQuotePreview();
-        _pendingBooruLink = OpenBooruLinkAsync != null ? ResolveBooruLink?.Invoke(uri) : null;
-        if (_externalLinksTrusted && _pendingBooruLink is null) { _ = LaunchExternalLinkAsync(uri); return; }
+        var booruLink = _trustedLinkDestination != TrustedLinkDestination.Browser && OpenBooruLinkAsync != null
+            ? ResolveBooruLink?.Invoke(uri) : null;
+        if (_trustedLinkDestination is { } destination)
+        {
+            if (destination == TrustedLinkDestination.Booru && booruLink != null) LaunchBooruLink(uri);
+            else _ = LaunchExternalLinkAsync(uri);
+            return;
+        }
+        _pendingBooruLink = booruLink;
         _pendingExternalLink = uri;
         // The overlay's own focus bookkeeping returns to the activated link (or whatever held focus) when it closes.
         _externalLinkScope ??= OverlayFrame.Attach(ReaderLinkDialog, CloseExternalLinkDialog);
@@ -114,9 +122,14 @@ public partial class ArchivePage
     private void OnReaderLinkOpenBooru(object? sender, RoutedEventArgs e)
     {
         Uri? uri = _pendingExternalLink;
-        Func<Uri, Task<bool>>? open = OpenBooruLinkAsync;
+        if (ReaderLinkRemember.IsChecked == true) _trustedLinkDestination = TrustedLinkDestination.Booru;
         CloseExternalLinkDialog();
-        if (uri != null && open != null)
+        if (uri != null) LaunchBooruLink(uri);
+    }
+
+    private void LaunchBooruLink(Uri uri)
+    {
+        if (OpenBooruLinkAsync is { } open)
             OpenActions.Start(async () =>
             {
                 if (!await open(uri) && !_ended) Message(Texts.T("sources.inline.unavailable"), true);
@@ -126,7 +139,7 @@ public partial class ArchivePage
     private void OnReaderLinkOpen(object? sender, RoutedEventArgs e)
     {
         Uri? uri = _pendingExternalLink;
-        if (ReaderLinkRemember.IsChecked == true) _externalLinksTrusted = true;
+        if (ReaderLinkRemember.IsChecked == true) _trustedLinkDestination = TrustedLinkDestination.Browser;
         CloseExternalLinkDialog();
         if (uri != null) _ = LaunchExternalLinkAsync(uri);
     }

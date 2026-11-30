@@ -52,21 +52,22 @@ internal static class FirstRunSetupCoordinator
                 bundledSources: host.GetBundledSources(),
                 openContentSettings: async setupWindow =>
                 {
-                    if (host.BooruContent != null && setupWindow.IsVisible)
-                    {
-                        var snapshot = await host.ReadBooruContentForEditAsync();
-                        if (!setupWindow.IsVisible) return;
-                        BooruContentDialog contentDialog = new(snapshot, host.SaveBooruContentAsync);
-                        await contentDialog.ShowDialog<bool>(setupWindow);
-                        return;
-                    }
-                    if (owner is MainWindow mainWindow)
-                    {
-                        setupWindow.Close();
-                        mainWindow.OpenSettingsFromSetup();
-                    }
+                    if (host.BooruContent == null || !setupWindow.IsVisible) return;
+                    var snapshot = await host.ReadBooruContentForEditAsync();
+                    if (host.BooruContent == null || !setupWindow.IsVisible) return;
+                    BooruContentDialog contentDialog = new(snapshot, host.SaveBooruContentAsync);
+                    await contentDialog.ShowDialog<bool>(setupWindow);
                 });
-            return await dialog.ShowAsync(owner);
+
+            void RefreshContentSettings() => dialog.SetContentSettingsAvailable(host.BooruContent != null);
+            void OnBooruChanged() => Dispatcher.UIThread.Post(RefreshContentSettings);
+            host.BooruChanged += OnBooruChanged;
+            try
+            {
+                RefreshContentSettings();
+                return await dialog.ShowAsync(owner);
+            }
+            finally { host.BooruChanged -= OnBooruChanged; }
         });
     }
 

@@ -582,12 +582,6 @@ public partial class MainWindow : Window
         }, DispatcherPriority.Background);
     }
 
-    internal void OpenSettingsFromSetup()
-    {
-        if (_isClosing) return;
-        NavigateWorkspace(WorkspacePage.Settings);
-    }
-
     private async Task<DesktopAdmissionResult?> AddUrlAsync(string url)
     {
         if (!_restoreCompleted || _isClosing) return null;
@@ -608,7 +602,7 @@ public partial class MainWindow : Window
 
     private async void OnAddUrl(object? sender, RoutedEventArgs e) => await SubmitUrlFieldAsync();
 
-    private async Task SubmitUrlFieldAsync()
+    private async Task SubmitUrlFieldAsync(string? pendingInput = null)
     {
         if (!_restoreCompleted || _isClosing || _importing || _applyingPreferences) return;
         TextBox urlInput = UrlInput;
@@ -616,7 +610,7 @@ public partial class MainWindow : Window
         using var focusReturn = new ExperimentalAdmissionFocusReturn(this, urlInput,
             AddUrlButton);
         _experimentalAdmissionFocusReturn = focusReturn;
-        string enteredText = urlInput.Text ?? string.Empty;
+        string enteredText = pendingInput ?? urlInput.Text ?? string.Empty;
         bool accepted = false;
         // DL-02: the user is adding in a row; after a successful Add the field stays the place to type the next address.
         bool typingInField = urlInput.IsKeyboardFocusWithin || AddUrlButton.IsKeyboardFocusWithin;

@@ -8,6 +8,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
+using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -94,6 +95,47 @@ public sealed class SourceOnboardingTests : IDisposable
         Assert.False(switches.IsBooruEnabled("e926"));
         Assert.False(switches.IsBooruEnabled("konachan"));
         Assert.True(switches.IsUnreadable);
+    }
+
+    [Fact]
+    public async Task FamilySiteStaysOffWhenTheMasterSwitchConflictsOrCannotBeWritten()
+    {
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
+        new Config { FirstRunSetupVersion = 1, AutomaticUpdateChecks = false }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = new(profile.Path, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await host.StartAsync();
+        PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
+        BundledSourceInfo source = Assert.Single(host.GetBundledSources(), item => item.SourceId == "konachan");
+        Assert.False(plugins.BooruSiteEnabled(source.PluginId, source.SourceId));
+        var initial = await plugins.ProfileStore.ReadAsync();
+        var disabled = await plugins.ProfileStore.SetEnabledAsync(source.PluginId, false, initial.Revision);
+        var otherPlugin = disabled.Plugins.First(item => item.PluginId != source.PluginId);
+        var current = await plugins.ProfileStore.SetEnabledAsync(otherPlugin.PluginId, !otherPlugin.Enabled, disabled.Revision);
+
+        await Assert.ThrowsAsync<PluginProfileConflictException>(() => plugins.SetSourceSwitchesAsync(
+            source.PluginId, source.SourceId, true, false, disabled.Revision));
+        Assert.False(plugins.BooruSiteEnabled(source.PluginId, source.SourceId));
+        Assert.False(new ChanSiteSwitches(profile.Path).IsBooruEnabled(source.SourceId));
+        Assert.False(Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, item => item.PluginId == source.PluginId).Enabled);
+
+        // Remove the staged master write after a real site write to force the replace to fail.
+        await Assert.ThrowsAnyAsync<IOException>(() => plugins.ProfileStore.SetEnabledWithPreparationAsync(
+            source.PluginId, true, current.Revision, () =>
+            {
+                string staged = Assert.Single(Directory.GetFiles(Path.GetDirectoryName(plugins.ProfileStore.StorePath)!, ".state-*.tmp"));
+                Assert.True(plugins.SetBooruSiteEnabled(source.SourceId, true));
+                File.Delete(staged);
+                return () => Assert.True(plugins.SetBooruSiteEnabled(source.SourceId, false));
+            }, CancellationToken.None));
+        Assert.False(plugins.BooruSiteEnabled(source.PluginId, source.SourceId));
+        Assert.False(new ChanSiteSwitches(profile.Path).IsBooruEnabled(source.SourceId));
+        Assert.False(Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, item => item.PluginId == source.PluginId).Enabled);
+
+        await plugins.SetSourceSwitchesAsync(source.PluginId, source.SourceId, true, false, current.Revision);
+        Assert.True(new ChanSiteSwitches(profile.Path).IsBooruEnabled(source.SourceId));
+        Assert.True(Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, item => item.PluginId == source.PluginId).Enabled);
     }
 
     [Fact]
@@ -200,6 +242,53 @@ public sealed class SourceOnboardingTests : IDisposable
     });
 
     [Fact]
+    public void FirstRunSetupKeepsSourceDraftWhileContentSettingsBecomeAvailable() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using DesktopSessionHost host = new(profile.Path, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"))
+        {
+            BeforeBooruStartForTests = token => release.Task.WaitAsync(token)
+        };
+        await using MainWindow window = new(host);
+        FirstRunSetupWindow? setup = null;
+        try
+        {
+            window.Show();
+            await window.StartupTimingRestoreTask;
+            await BooruTestSupport.WaitAsync(() => (setup = window.OwnedWindows.OfType<FirstRunSetupWindow>()
+                .SingleOrDefault(item => item.IsVisible)) != null, "first-run setup");
+            FirstRunSetupWindow dialog = setup!;
+            CheckBox konachan = Assert.Single(dialog.GetVisualDescendants().OfType<CheckBox>(),
+                item => AutomationProperties.GetAutomationId(item) == "SetupSourceToggle:konachan");
+            Button link = dialog.FindControl<Button>("SetupSourcesSettingsLink")!;
+            konachan.IsChecked = false;
+            Assert.True(link.IsVisible);
+            Assert.False(link.IsEnabled);
+            Click(link);
+            Assert.True(dialog.IsVisible);
+            Assert.False(konachan.IsChecked);
+
+            release.TrySetResult();
+            await BooruTestSupport.WaitAsync(() => link.IsEnabled, "content settings link enabled");
+            Click(link);
+            await BooruTestSupport.WaitAsync(() => dialog.OwnedWindows.OfType<BooruContentDialog>()
+                .Any(item => item.IsVisible), "content settings dialog");
+            Assert.Single(dialog.OwnedWindows.OfType<BooruContentDialog>()).Close();
+            Assert.True(dialog.IsVisible);
+            Assert.False(konachan.IsChecked);
+        }
+        finally
+        {
+            release.TrySetResult();
+            if (setup is { IsVisible: true }) setup.Close();
+        }
+    });
+
+    [Fact]
     public void DownloadsIntakeShowsInlineHintForDisabledSourceReportsErrorAndAdoptsOnSuccess() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -258,6 +347,52 @@ public sealed class SourceOnboardingTests : IDisposable
         Click(activate);
         await BooruTestSupport.WaitAsync(() => sourceEnabled && !bar.IsVisible, "inline activation success");
         Assert.Equal(2, enableCalls);
+    });
+
+    [Fact]
+    public void DownloadsInlineExperimentalSourceRequiresConsentBeforeAdmittingTheUrl() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures transport = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, DownloadsPaused = true }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = new(profile.Path, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(host);
+        window.Show();
+        await window.StartupTimingRestoreTask;
+        TextBox input = window.FindControl<TextBox>("UrlInput")!;
+        Button activate = window.FindControl<Button>("DownloadsDisabledSourceActivate")!;
+        string url = DesktopPluginFixtures.ThreadUrl("kohlchan");
+        DisabledSourceMatch match = Assert.IsType<DisabledSourceMatch>(host.FindDisabledSourceForUrl(url));
+        Assert.True(match.IsExperimental);
+        input.Text = url;
+        await BooruTestSupport.WaitAsync(() => activate.IsEffectivelyVisible, "experimental inline activation");
+
+        ExperimentalActivationDialog cancel = await OpenConsentAsync();
+        Assert.Equal(Texts.T("activation.confirm"), cancel.FindControl<TextBlock>("ActivationConfirmLabel")!.Text);
+        Assert.Empty(host.GetView().Threads);
+        Click(cancel.FindControl<Button>("ActivationCancel")!);
+        await BooruTestSupport.WaitAsync(() => !cancel.IsVisible && activate.IsEnabled, "inline consent canceled");
+        Assert.Equal(url, input.Text);
+        Assert.NotNull(host.FindDisabledSourceForUrl(url));
+        Assert.Empty(host.GetView().Threads);
+        Assert.Empty(transport.Requests);
+
+        ExperimentalActivationDialog confirm = await OpenConsentAsync();
+        Click(confirm.FindControl<Button>("ActivationConfirm")!);
+        await BooruTestSupport.WaitAsync(() => !confirm.IsVisible && string.IsNullOrEmpty(input.Text), "confirmed URL admission");
+        Assert.Single(host.GetView().Threads);
+        Assert.True(host.GetOrCreateSourceMediaIntegrityPolicy(match.PluginId, match.SourceId).GetView(SourceMaturity.Experimental).IsGranted);
+
+        async Task<ExperimentalActivationDialog> OpenConsentAsync()
+        {
+            Click(activate);
+            await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<ExperimentalActivationDialog>()
+                .Any(item => item.IsVisible), "experimental activation consent");
+            return Assert.Single(window.OwnedWindows.OfType<ExperimentalActivationDialog>(), item => item.IsVisible);
+        }
     });
 
     [Fact]
@@ -342,6 +477,56 @@ public sealed class SourceOnboardingTests : IDisposable
             Click(openBooru);
             await BooruTestSupport.WaitAsync(() => openedInBooru == konachanUri, "reader link open in booru");
             Assert.False(page.IsExternalLinkDialogOpen);
+        }
+        finally
+        {
+            page.EndLifetime();
+            window.Close();
+        }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReaderLinkSessionTrustSkipsConfirmationForRecognizedBooruLinks(bool useWorkbench) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+        List<Uri> browser = new();
+        List<Uri> booru = new();
+        page.ExternalLinkLauncher = uri => { browser.Add(uri); return Task.FromResult(true); };
+        page.ResolveBooruLink = uri => uri.Host switch { "konachan.com" => ("Konachan", false), "yande.re" => ("yande.re", true), _ => null };
+        page.OpenBooruLinkAsync = uri => { booru.Add(uri); return Task.FromResult(true); };
+        Window window = new() { Content = page };
+        window.Show();
+        try
+        {
+            Uri first = new("https://konachan.com/post/show/41");
+            page.RequestExternalLink(first);
+            page.FindControl<CheckBox>("ReaderLinkRemember")!.IsChecked = true;
+            Click(page.FindControl<Button>(useWorkbench ? "ReaderLinkOpenBooru" : "ReaderLinkOpen")!);
+            Assert.True(page.ExternalLinksTrusted);
+
+            Uri active = new("https://konachan.com/post/show/42");
+            Uri disabled = new("https://yande.re/post/show/43");
+            page.RequestExternalLink(active);
+            Assert.False(page.IsExternalLinkDialogOpen);
+            page.RequestExternalLink(disabled);
+            Assert.False(page.IsExternalLinkDialogOpen);
+            Uri unknown = new("https://example.invalid/page");
+            page.RequestExternalLink(unknown);
+            Assert.False(page.IsExternalLinkDialogOpen);
+            await BooruTestSupport.WaitAsync(() => browser.Count + booru.Count == 4, "trusted links opened");
+            if (useWorkbench)
+            {
+                Assert.Equal(new[] { first, active, disabled }, booru);
+                Assert.Equal(unknown, Assert.Single(browser));
+            }
+            else
+            {
+                Assert.Equal(new[] { first, active, disabled, unknown }, browser);
+                Assert.Empty(booru);
+            }
         }
         finally
         {
