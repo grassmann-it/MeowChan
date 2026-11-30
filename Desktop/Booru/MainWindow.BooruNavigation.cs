@@ -70,7 +70,10 @@ public partial class MainWindow
         // A provider/profile composition is a lifetime boundary, even when it exposes the
         // same provider id. Never let callbacks from the previous page reach the new one.
         DisposeBooruPage();
-        BooruPage page = new(services, sources);
+        var switchedSources = _session.Plugins?.BooruSources.Values
+            .Where(binding => binding.SupportsWorkbench && ChanSiteSwitches.HasBooruSwitch(binding.Source.SourceId))
+            .Select(binding => binding.Source).OrderBy(source => source.Name, StringComparer.Ordinal).ToArray();
+        BooruPage page = new(services, sources, switchedSources);
         page.View.EditContent = () => RequestBooruContentChoice();
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);

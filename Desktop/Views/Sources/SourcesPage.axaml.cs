@@ -301,7 +301,7 @@ public partial class SourcesPage : UserControl
         }
         watchList.IsVisible = shownWatches.Count > 0;
         SourceAddToDownloadsButton.IsVisible = SourceOpenWatchButton.IsVisible = !row.IsBooruOnly;
-        SourceBooruWatchersButton.IsVisible = row.IsBooruOnly && row.IsActive;
+        SourceBooruWatchersButton.IsVisible = row.IsBooruOnly && row.IsActive && row.SupportsBooruWatchers;
         SourceBooruWatchersButton.IsEnabled = _available && !IsBusy && CanOpenBooruWatchers?.Invoke() == true;
         CommandBindings.ApplyLabeled(SourceBooruWatchersButton, "navigation.booru", Texts.T("sources.booruWatchers"));
         Button allWatches = this.FindControl<Button>("SourceAllWatchesButton")!;
@@ -494,7 +494,7 @@ public partial class SourcesPage : UserControl
     private async void OnSourcesEmptyAddClick(object? sender, RoutedEventArgs e) { if (!IsBusy) await SourcePluginManagement.AddPluginAsync(); }
     private void OnBooruWatchersClick(object? sender, RoutedEventArgs e)
     {
-        if (!_ended && _available && !IsBusy && Selected is { IsBooruOnly: true, IsActive: true } row
+        if (!_ended && _available && !IsBusy && Selected is { IsBooruOnly: true, IsActive: true, SupportsBooruWatchers: true } row
             && CanOpenBooruWatchers?.Invoke() == true) OpenBooruWatchers?.Invoke(row.Id);
     }
 

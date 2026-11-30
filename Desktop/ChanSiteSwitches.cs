@@ -54,10 +54,12 @@ internal sealed class ChanSiteSwitches
     }
 
     internal static bool HasBooruSwitch(string sourceId) =>
-        sourceId is "e621" or "e926" or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg";
+        sourceId is "e621" or "e926" or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere";
 
     internal bool IsBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId)
-        || IsEnabled(sourceId, sourceId is "e926" or "safebooru" or "safebooruorg");
+        || IsEnabled(sourceId, DefaultBooruEnabled(sourceId));
+
+    internal static bool DefaultBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId) || sourceId is "e926" or "safebooru";
 
     private bool IsEnabled(string sourceId, bool defaultEnabled)
     {

@@ -27,6 +27,9 @@ internal static partial class BooruTabTitles
         {
             DanbooruPostReference.ProviderId => "Danb",
             SafeSource => "Safe",
+            "safebooruorg" => "SB",
+            "konachan" => "KO",
+            "yandere" => "YR",
             "e621" => "e621",
             "e926" => "e926",
             _ => FirstFour(string.IsNullOrWhiteSpace(name) ? sourceId : name)

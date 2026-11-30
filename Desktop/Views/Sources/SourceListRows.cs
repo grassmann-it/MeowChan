@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginSdk;
@@ -19,6 +20,7 @@ internal sealed record SourceListRow(SourceRow Source, PluginCatalogEntry? Plugi
     internal string Address => Source.Address;
     internal string Summary => Source.Summary;
     internal bool SupportsPostSearch { get; init; }
+    internal bool SupportsBooruWatchers { get; init; } = true;
     internal bool IsBooruOnly => SupportsPostSearch && Descriptor.Capabilities is { } capabilities
         && (capabilities & (ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog | ProviderCapabilities.PostCapture)) == 0;
     internal SourceWatchStats? Stats => Source.Stats;
@@ -70,14 +72,20 @@ internal static class SourceListRows
             bool active = matches.Length == 1 && source.Capabilities.HasFlag(SourceCapabilities.PostSearch)
                 && entry.PluginId is { } owner && entry.Activation is { Enabled: true, Active: not null }
                 && isBooruSourceActive?.Invoke(owner, source.SourceId) == true;
+            bool supportsBooruWatchers = source.SourceId == DanbooruPostReference.ProviderId
+                || source.PostOrder == PostOrderKind.DecimalPostId;
             string summary = !active ? "sources.inactiveHint"
-                : source.Capabilities.HasFlag(SourceCapabilities.ThreadRead) ? "sources.noObservation" : "sources.booruWatchHint";
+                : source.Capabilities.HasFlag(SourceCapabilities.ThreadRead) || !supportsBooruWatchers
+                    ? "sources.noObservation" : "sources.booruWatchHint";
             var row = new SourceRow(descriptor, Desktop.Localization.Texts.T(summary),
                 Array.Empty<SourceWatchRow>())
             { Classification = SourceWording.Classify(entry.Description, source) };
             // Keep the source visible even if several plugins self-declare its ID, but never attach arbitrary plugin actions.
             result.Add(new(row, matches.Length == 1 ? entry : null, active)
-            { SupportsPostSearch = source.Capabilities.HasFlag(SourceCapabilities.PostSearch) });
+            {
+                SupportsPostSearch = source.Capabilities.HasFlag(SourceCapabilities.PostSearch),
+                SupportsBooruWatchers = supportsBooruWatchers
+            });
         }
         return result.OrderBy(row => row.IsActive ? 0 : 1).ThenBy(row => SourceWording.MaturityRank(row.Classification))
             .ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Id, StringComparer.Ordinal).ToArray();

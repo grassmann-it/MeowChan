@@ -834,6 +834,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         string createName = Texts.T("booru.tabs.watchShort");
         _createWatcher.Content = createName;
         bool creatingWatcher = _model.Watchers.View.Creating;
+        _createWatcher.IsVisible = model.SupportsWatchers(view);
         _createWatcher.IsEnabled = model.CanCreateWatcher && !creatingWatcher;
         string createHelp = Texts.T(creatingWatcher ? "booru.ui.watcher.creating"
             : view.Mode == BooruInputMode.Post ? "booru.ui.watcher.createNeedsTags"

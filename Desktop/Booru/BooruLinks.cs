@@ -18,7 +18,12 @@ internal static class BooruPostLinks
     internal static bool TryCanonical(BooruPostKey post, out string url)
     {
         url = Host(post.SourceId, post.InstanceId) is { } host
-            && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}/posts/{post.PostId}" : string.Empty;
+            && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}" + (post.SourceId switch
+            {
+                "safebooruorg" => "/index.php?page=post&s=view&id=" + post.PostId,
+                "konachan" or "yandere" => "/post/show/" + post.PostId,
+                _ => "/posts/" + post.PostId
+            }) : string.Empty;
         return url.Length > 0;
     }
 
@@ -28,6 +33,9 @@ internal static class BooruPostLinks
             DanbooruPostReference.ProviderId => DanbooruPostReference.MetadataHost,
             "e621" => "e621.net",
             "e926" => "e926.net",
+            "safebooruorg" => "safebooru.org",
+            "konachan" => "konachan.com",
+            "yandere" => "yande.re",
             _ => null
         };
 
@@ -40,9 +48,19 @@ internal static class BooruSearchLinks
     internal static bool CanOpen(BooruSearchView search) =>
         BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
 
-    internal static string? ForSearch(BooruSearchView search) => CanOpen(search)
-        ? $"https://{BooruPostLinks.Host(search.ProviderId, search.InstanceId)}/posts?tags={Uri.EscapeDataString(search.ExecutedQuery!)}&page={search.Page.ToString(CultureInfo.InvariantCulture)}"
-        : null;
+    internal static string? ForSearch(BooruSearchView search)
+    {
+        if (!CanOpen(search)) return null;
+        string host = BooruPostLinks.Host(search.ProviderId, search.InstanceId)!;
+        string tags = Uri.EscapeDataString(search.ExecutedQuery!);
+        string page = search.Page.ToString(CultureInfo.InvariantCulture);
+        return search.ProviderId switch
+        {
+            "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
+            "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
+            _ => $"https://{host}/posts?tags={tags}&page={page}"
+        };
+    }
 }
 
 /// <summary>

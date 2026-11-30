@@ -40,7 +40,7 @@ internal static class BooruSdkMapper
     };
 
     private static BooruCallResult<T> Deferred<T>(DateTimeOffset retryAt, string reason, int? http) =>
-        BooruCallResult<T>.Of(http == 429 || reason == ThrottledReason ? BooruCallStatus.RateLimited : BooruCallStatus.Cooldown,
+        BooruCallResult<T>.Of(http is 421 or 429 || reason == ThrottledReason ? BooruCallStatus.RateLimited : BooruCallStatus.Cooldown,
             reason, retryAt, http);
 
     private static BooruCallResult<T> Failure<T>(FailureDetail failure)

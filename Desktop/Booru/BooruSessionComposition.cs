@@ -42,8 +42,10 @@ internal sealed class BooruProviderBinding
 
     internal SourceDescription Source { get; }
 
-    // This workbench uses decimal watcher cursors and the existing tag-search subset.
     internal bool SupportsWorkbench => Source.SourceId == DanbooruPostReference.ProviderId
+        || Services.ProfileOf(Source.SourceId) is not null;
+
+    internal bool SupportsWatchers => Source.SourceId == DanbooruPostReference.ProviderId
         || Source.PostOrder == PostOrderKind.DecimalPostId && Services.ProfileOf(Source.SourceId) is { } profile
             && (profile.Query.BeforeCursorPrefix is not null || profile.Endpoints.Any(endpoint => endpoint.Kind == BooruEndpointKind.Search
                 && endpoint.Parameters.Any(parameter => parameter.Kind == BooruParameterKind.PageOrBeforeCursor)))
@@ -58,7 +60,7 @@ internal sealed class BooruProviderBinding
     // The source registry supplies per-source state when it has an explicit choice.
     internal Func<bool>? SourceEnabled { get; init; }
     internal bool IsSourceEnabled => IsEnabled() && (SourceEnabled?.Invoke()
-        ?? Source.SourceId is not ("e621" or "gelbooru" or "gelbooru.com"));
+        ?? ChanSiteSwitches.DefaultBooruEnabled(Source.SourceId));
 
     /// <summary>The session's logger for this provider (never null).</summary>
     internal ILogger Logger => _logger;
@@ -170,7 +172,8 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             _watcherHost = CreateWatcherHost();
             _previewHttp = new BooruPreviewHttp(binding.Transport, binding.Source, timeProvider: clock);
             _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
-            _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, _availability,
+            var watcherAvailability = binding.SupportsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
+            _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, watcherAvailability,
                 () => binding.Services.BeginCooldownReset(binding.Source.SourceId));
             Services = new BooruWorkbenchServices(
                 new BooruHostSearchAdapter(
@@ -180,6 +183,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             {
                 Source = binding.Source,
                 PluginId = binding.PluginId,
+                SupportsWatchers = binding.SupportsWatchers,
                 Content = content
             };
             _binding.AvailabilityChanged += OnAvailabilityChanged;
@@ -229,7 +233,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_started || Volatile.Read(ref _stopped) != 0 || _content?.HasChoice == false) return;
+            if (!_binding.SupportsWatchers || _started || Volatile.Read(ref _stopped) != 0 || _content?.HasChoice == false) return;
             _started = true;
             SyncSessionPause();
             using BooruPortAvailabilityGate.Lease? start = _availability.TryEnter(cancellationToken);

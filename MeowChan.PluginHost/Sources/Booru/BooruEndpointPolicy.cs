@@ -40,6 +40,9 @@ internal static class BooruEndpointPolicy
         || source.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.Metadata)
             && host.Host.TrimEnd('.').ToUpperInvariant() is "E621.NET" or "E926.NET" or "WWW.E621.NET" or "WWW.E926.NET");
 
+    internal static bool IsMoebooru(SourceDescription source) => (source.SourceId, source.BaseUri.IdnHost) is
+        ("konachan", "konachan.com") or ("yandere", "yande.re");
+
     /// <summary>The profile the host enforces for this source, or null when it has none (fail closed).</summary>
     internal static BooruSourceProfile? Resolve(SourceDescription source)
     {
@@ -143,6 +146,7 @@ internal static class BooruEndpointPolicy
                 BooruParameterKind.PageOrBeforeCursor => before is null ? search!.Page.ToString(CultureInfo.InvariantCulture) : "b" + before,
                 BooruParameterKind.Limit => search!.Limit.ToString(CultureInfo.InvariantCulture),
                 BooruParameterKind.PostId => post!.Post.PostId,
+                BooruParameterKind.PostIdTag => "id:" + post!.Post.PostId,
                 _ => throw new InvalidOperationException("An undeclared booru parameter was selected.")
             };
             parameters.Add(parameter.Name + "=" + Uri.EscapeDataString(value));
@@ -226,7 +230,8 @@ internal static class BooruEndpointPolicy
             }
         }
         return endpoint.Parameters.All(parameter => (!parameter.Required && (IsDanbooru(sourceId)
-            || parameter.Kind is not (BooruParameterKind.Fixed or BooruParameterKind.TagQuery or BooruParameterKind.Limit or BooruParameterKind.PostId)))
+            || parameter.Kind is not (BooruParameterKind.Fixed or BooruParameterKind.TagQuery or BooruParameterKind.Limit
+                or BooruParameterKind.PostId or BooruParameterKind.PostIdTag)))
             || names.Contains(parameter.Name));
     }
 
@@ -254,6 +259,8 @@ internal static class BooruEndpointPolicy
                 return TryInteger(value, out int limit) && limit >= 1 && limit <= MaximumLimit(profile);
             case BooruParameterKind.PostId:
                 return IsCanonicalPostId(raw);
+            case BooruParameterKind.PostIdTag:
+                return value.StartsWith("id:", StringComparison.Ordinal) && IsCanonicalPostId(value[3..]);
             default:
                 return false;
         }

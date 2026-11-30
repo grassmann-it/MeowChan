@@ -1,0 +1,17 @@
+{
+  "posts": [
+    {
+      "id": 6001,
+      "rating": "s",
+      "file_url": "https://files.yande.re/image/aabbccddeeff00112233445566778899/example6001.gif",
+      "file_ext": "gif",
+      "new_scalar": 1,
+      "new_object": { "a": [1, 2, { "b": null }] },
+      "new_array": ["x", "y"],
+      "flag_detail": { "reason": "example", "user_id": 9 }
+    }
+  ],
+  "pools": [],
+  "pool_posts": [],
+  "votes": {}
+}

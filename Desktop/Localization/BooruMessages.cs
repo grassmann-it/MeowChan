@@ -39,6 +39,7 @@ internal static class BooruMessages
         ["invalid_post"] = "booru.failure.postId",
         ["wrong-post"] = "booru.failure.wrong-post",
         ["malformed"] = "booru.failure.malformed",
+        ["provider-error"] = "booru.failure.malformed",
         ["too-large"] = "booru.failure.too-large",
         ["not-json"] = "booru.failure.not-json",
         ["not-found"] = "booru.failure.not-found",

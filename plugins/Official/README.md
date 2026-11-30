@@ -11,6 +11,8 @@ not their editable source files:
 | `8kun` | `meowchan.official.8kun` | `EightKun/EightKun.cs` | `MeowChan.Plugin.EightKun.dll` | No |
 | `danbooru` | `meowchan.official.danbooru` | `Danbooru/Danbooru.cs` | `MeowChan.Plugin.Danbooru.dll` | No |
 | `e621`, `e926` | `meowchan.official.e621` | `E621/E621.cs` | `MeowChan.Plugin.E621.dll` | No |
+| `safebooruorg` | `meowchan.official.gelbooru02` | `Gelbooru02/Gelbooru02.cs` | `MeowChan.Plugin.Gelbooru02.dll` | No |
+| `konachan`, `yandere` | `meowchan.official.moebooru` | `Moebooru/Moebooru.cs` | `MeowChan.Plugin.Moebooru.dll` | No |
 
 [`PluginDelivery.targets`](../../packaging/PluginDelivery.targets) allowlists
 these projects for prebuilt delivery: each has a `.plugin.json` manifest under
@@ -19,12 +21,22 @@ source allowlist contains only example/filter files under `plugins/Examples/`,
 copied to `plugins/sources/`. The [complete inventory](../../docs/plugins/README.md#packaged-inventory)
 is checked against [`package-plugins.py`](../../scripts/package-plugins.py).
 
-4chan and 8kun are board/thread sources. Danbooru, e621 and e926 are booru
-post-search sources (SDK 1.1.0, `IBooruSourcePlugin`, capability `PostSearch`).
+4chan and 8kun are board/thread sources. The other official sources implement
+`IBooruSourcePlugin` with the `PostSearch` capability.
 They declare no URL routes and use the desktop Booru workbench. e621 and e926
 each declare their own public metadata endpoint profile and share an original
 media host. The host manages request pacing and original downloads; each Booru
 original requires matching provider length and MD5.
+
+Safebooru.org, Konachan and yande.re are anonymous sources that can be enabled
+individually in Sources. Safebooru.org offers numbered DAPI pages and previews.
+Its DAPI omits file length. Konachan and yande.re support numbered pages and
+before-ID continuation for watchers. The host treats a Moebooru HTTP 421 like
+HTTP 429 and observes the provider cooldown. Under Safe Only, Safebooru.org
+requires `safe`, `general` or `g`, and Moebooru requires `s`.
+
+Gelbooru.com requires the host credential flow for both `api_key` and
+`user_id`. Its `s` rating means Sensitive.
 
 The 4chan/8kun board routes declare ASCII word identifiers and their thread
 routes declare decimal identifiers, matching the legacy URL grammar without worker IPC.
@@ -56,7 +68,7 @@ dotnet restore plugins/Official/FourChan/MeowChan.Plugin.FourChan.csproj --locke
 dotnet build plugins/Official/FourChan/MeowChan.Plugin.FourChan.csproj -c Release --no-restore -m:1 -p:UseSharedCompilation=false
 ```
 
-Substitute the EightKun, Danbooru or E621 project path to build those entries. This
+Substitute another official plugin project path to build that entry. This
 builds an assembly, not an installed bundle: a loose DLL alone is not installable.
 Repository desktop delivery generates the matching manifests; separately
 packaged candidates must follow the [verified bundle contract](../../docs/plugins/hosting-and-resources.md#prebuilt-bundles).

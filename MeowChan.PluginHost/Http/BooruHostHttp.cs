@@ -207,13 +207,15 @@ public sealed class BooruHostHttp : IDisposable
                 DateTimeOffset now = _clock.GetUtcNow();
                 DateTimeOffset cooldownUntil;
                 DateTimeOffset challengeUntil;
+                int cooldownStatus;
                 lock (state.Gate)
                 {
                     cooldownUntil = ClampCooldown(state, now);
                     challengeUntil = state.ChallengeUntil;
+                    cooldownStatus = state.CooldownStatus;
                 }
                 if (cooldownUntil > now)
-                    return new HostHttpDeferred(cooldownUntil, "booru-cooldown", (int)HttpStatusCode.TooManyRequests);
+                    return new HostHttpDeferred(cooldownUntil, "booru-cooldown", cooldownStatus);
                 if (challengeUntil > now) return Challenge();
                 if (now >= job.Deadline) return Failure("booru-budget", "The booru job budget is exhausted.");
 
@@ -230,7 +232,7 @@ public sealed class BooruHostHttp : IDisposable
                     : _danbooruUserAgent is not null && BooruEndpointPolicy.IsDanbooru(source.SourceId)
                         && request.Url.IdnHost == "danbooru.donmai.us" ? _danbooruUserAgent : _userAgent;
                 HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
-                    account, IsCurrent, ReserveSend, cancellationToken, token).ConfigureAwait(false);
+                    account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source), cancellationToken, token).ConfigureAwait(false);
                 return IsCurrent() ? result : StaleSource();
             }
         }
@@ -386,7 +388,8 @@ public sealed class BooruHostHttp : IDisposable
 
     private async Task<HostHttpResult> SendWithRetryAsync(HostHttpRequest request,
         BooruJob job, SourceState state, TimeSpan spacing, string userAgent, BooruAccountBinding.Operation? account,
-        Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, CancellationToken cancellationToken, CancellationToken abort)
+        Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, bool throttleOn421,
+        CancellationToken cancellationToken, CancellationToken abort)
     {
         BooruAccountProbe? probe = account?.Probe;
         using HttpClient? probeTransport = probe is not null && _credentialTransport is not null
@@ -421,7 +424,7 @@ public sealed class BooruHostHttp : IDisposable
                     return ProjectResponse(request.Url, attempt, []);
                 if (status is >= 300 and <= 399)
                     return Failure("http-redirect", "Metadata redirects are not followed.", status);
-                if (status == 429)
+                if (status == 429 || (status == 421 && throttleOn421))
                 {
                     DateTimeOffset cooldown = CooldownUntil(ReadRetryAfter(response), _clock.GetUtcNow(), GetMaximumCooldown());
                     HostHttpDeferred deferred = new(cooldown, "booru-cooldown", status);
@@ -430,7 +433,11 @@ public sealed class BooruHostHttp : IDisposable
                     {
                         if (!isCurrent()) return StaleSource();
                         state.CooldownVersion++;
-                        if (cooldown > state.CooldownUntil) state.CooldownUntil = cooldown;
+                        if (cooldown > state.CooldownUntil)
+                        {
+                            state.CooldownUntil = cooldown;
+                            state.CooldownStatus = status;
+                        }
                         job.RecordCooldownStop(deferred);
                     }
                     // Closing cancels the job and can run callbacks synchronously.
@@ -969,6 +976,7 @@ public sealed class BooruHostHttp : IDisposable
         private TimeSpan _lastSpacing;
         internal DateTimeOffset ChallengeUntil;
         internal DateTimeOffset CooldownUntil;
+        internal int CooldownStatus;
         internal long CooldownVersion;
         internal bool Resetting;
         internal TaskCompletionSource? ResetCompleted;

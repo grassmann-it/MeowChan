@@ -1,0 +1,6 @@
+[
+  {"id":6004,"directory":"6","image":"nohash.jpg","width":100,"height":100,"rating":"safe","score":1,"tags":"no_hash"},
+  {"id":6003,"directory":"6","image":"badhash.jpg","hash":"not-a-hash","width":100,"height":100,"rating":"safe","score":1,"tags":"bad_hash"},
+  {"id":6002,"directory":"6","image":"nullhash.jpg","hash":null,"width":100,"height":100,"rating":"safe","score":1,"tags":"null_hash"},
+  {"id":6001,"directory":"../x","image":"a/b.jpg","hash":"0123456789ABCDEF0123456789ABCDEF","width":100,"height":100,"rating":"safe","score":1,"tags":"unsafe_path"}
+]

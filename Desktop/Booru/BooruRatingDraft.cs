@@ -41,6 +41,7 @@ internal static partial class BooruRatingDraft
         if (!term.Success || term.Value[0] == '-') return null;
         return term.Value["rating:".Length..] switch
         {
+            "g" or "general" => 'g',
             "s" or "safe" => 's',
             "q" or "questionable" => 'q',
             "e" or "explicit" => 'e',
@@ -48,11 +49,11 @@ internal static partial class BooruRatingDraft
         };
     }
 
-    internal static string ToggleFamily(string draft, char rating)
+    internal static string ToggleFamily(string draft, char rating, string? value = null)
     {
         Match term = RatingTerm().Match(draft);
         if (FamilySelection(draft) == rating) return RemoveTerm(draft, term);
-        return ReplaceTerm(draft, term, "rating:" + rating);
+        return ReplaceTerm(draft, term, "rating:" + (value ?? rating.ToString()));
     }
 
     private static string Selected(Match term)

@@ -47,7 +47,7 @@ internal static class BooruStatusCatalog
         ("booru.failure.unknown", "The request failed ({0}).", "Die Anfrage ist fehlgeschlagen ({0})."),
         ("booru.failure.unknownNoCode", "The request failed. Try again later; details are under Diagnostics.", "Die Anfrage ist fehlgeschlagen. Später erneut versuchen; Einzelheiten stehen unter Diagnose."),
         ("booru.deferred.booru-cooldown", "The provider asked MeowChan to wait. The next request is possible at {0:g}.", "Der Anbieter hat MeowChan um Wartezeit gebeten. Die nächste Anfrage ist ab {0:g} möglich."),
-        ("booru.deferred.provider-throttled", "The provider is limiting requests (HTTP 429). MeowChan waits until {0:g} before asking again.", "Der Anbieter begrenzt Anfragen (HTTP 429). MeowChan wartet bis {0:g}, bevor es erneut anfragt."),
+        ("booru.deferred.provider-throttled", "The provider is limiting requests. MeowChan waits until {0:g} before asking again.", "Der Anbieter begrenzt Anfragen. MeowChan wartet bis {0:g}, bevor es erneut anfragt."),
         ("booru.deferred.provider-unavailable", "The provider is temporarily unavailable. The next attempt is possible at {0:g}.", "Der Anbieter ist vorübergehend nicht verfügbar. Der nächste Versuch ist ab {0:g} möglich."),
         ("booru.deferred.unknown", "The request is postponed until {0:g}.", "Die Anfrage ist bis {0:g} zurückgestellt."),
         ("booru.watcher.state.Active", "Active", "Aktiv"),

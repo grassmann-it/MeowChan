@@ -84,7 +84,7 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     private readonly object _gate = new();
     internal sealed record Binding(IBooruSearchPort Search, IBooruQueuePort Queue, IBooruPreviewPort Previews,
-        SourceDescription? Source = null, BooruWorkspaceContent? Content = null);
+        SourceDescription? Source = null, BooruWorkspaceContent? Content = null, bool SupportsWatchers = true);
 
     private readonly IReadOnlyList<Binding> _bindings;
     private readonly Binding _defaultBinding;
@@ -143,10 +143,12 @@ internal sealed partial class BooruSearchModel : IDisposable
         get
         {
             BooruSearchView view = View;
-            return !_disposed && IsBound(view) && view.Mode == BooruInputMode.Tags && view.Parsed.Kind == BooruInputKind.Tags
+            return !_disposed && SupportsWatchers(view) && view.Mode == BooruInputMode.Tags && view.Parsed.Kind == BooruInputKind.Tags
                 && !BooruMd5Lookup.IsMd5Query(view.Parsed.Canonical);
         }
     }
+
+    internal bool SupportsWatchers(BooruSearchView view) => BindingFor(view)?.SupportsWatchers == true;
 
     // ---- input (never requests) ----------------------------------------------------------
 

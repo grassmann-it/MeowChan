@@ -73,8 +73,9 @@ internal sealed class BooruContentFilter
         BooruPostKey identity = post.Identity;
         if (!identity.IsValid) return new(Revision, BooruContentReason.InvalidPostIdentity);
 
+        bool requiresRawRating = post.SourceId is "safebooruorg" or "konachan" or "yandere";
         if (!post.Fields.HasFlag(BooruPostClaimPresence.Rating) || !IsKnownRating(post.Rating) ||
-            (post.RawRating is not null && ReadRawRating(post.SourceId, post.RawRating) != post.Rating))
+            (requiresRawRating || post.RawRating is not null) && ReadRawRating(post.SourceId, post.RawRating) != post.Rating)
             return new(Revision, BooruContentReason.UnknownRating);
 
         if (!IsKnownRating(_maximumRating.Value) || post.Rating > _maximumRating.Value)
@@ -115,12 +116,16 @@ internal sealed class BooruContentFilter
     internal static bool IsKnownRating(BooruPostClaimRating rating) =>
         rating is >= BooruPostClaimRating.General and <= BooruPostClaimRating.Explicit;
 
-    private static BooruPostClaimRating ReadRawRating(string sourceId, string raw) => (sourceId, raw) switch
+    private static BooruPostClaimRating ReadRawRating(string sourceId, string? raw) =>
+        (sourceId, sourceId == "safebooruorg" ? raw?.ToLowerInvariant() : raw) switch
     {
-        ("danbooru", "g") or ("e621" or "e926", "s" or "safe") => BooruPostClaimRating.General,
-        ("danbooru", "s") => BooruPostClaimRating.Sensitive,
-        ("danbooru" or "e621" or "e926", "q") => BooruPostClaimRating.Questionable,
-        ("danbooru" or "e621" or "e926", "e") => BooruPostClaimRating.Explicit,
+        ("danbooru", "g") or ("e621" or "e926", "s" or "safe") or ("konachan" or "yandere", "s")
+            or ("safebooruorg", "general" or "g" or "safe") => BooruPostClaimRating.General,
+        ("danbooru", "s") or ("safebooruorg", "sensitive") => BooruPostClaimRating.Sensitive,
+        ("danbooru" or "e621" or "e926" or "konachan" or "yandere", "q")
+            or ("safebooruorg", "questionable" or "q") => BooruPostClaimRating.Questionable,
+        ("danbooru" or "e621" or "e926" or "konachan" or "yandere", "e")
+            or ("safebooruorg", "explicit" or "e") => BooruPostClaimRating.Explicit,
         _ => BooruPostClaimRating.Unknown
     };
 }

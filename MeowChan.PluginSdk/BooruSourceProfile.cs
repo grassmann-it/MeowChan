@@ -22,7 +22,9 @@ public enum BooruParameterKind
     /// <summary>The page size, from 1 to the profile's maximum limit.</summary>
     Limit,
     /// <summary>A positive decimal post id without leading zeros, at most 18 digits.</summary>
-    PostId
+    PostId,
+    /// <summary>Exactly <c>id:</c> followed by the typed post id, for a post endpoint's <c>tags</c> parameter.</summary>
+    PostIdTag
 }
 
 /// <summary>One declared query parameter of a booru endpoint. Names are lower-case ASCII.</summary>

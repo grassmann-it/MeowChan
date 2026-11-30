@@ -1,0 +1,20 @@
+{
+  "posts": [
+    {
+      "id": 4001,
+      "tags": "deleted_tag",
+      "created_at": 1700000000,
+      "source": "",
+      "score": -2,
+      "md5": "ffeeddccbbaa99887766554433221100",
+      "file_size": 9999,
+      "file_ext": "jpg",
+      "preview_url": "https://assets.yande.re/data/preview/ff/ee/ffeeddccbbaa99887766554433221100.jpg",
+      "rating": "e",
+      "status": "deleted",
+      "width": 700,
+      "height": 900
+    }
+  ],
+  "tags": { "deleted_tag": "general" }
+}

@@ -13,6 +13,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -28,13 +29,16 @@ internal sealed partial class BooruWorkbenchView
     private ComboBox BuildSourcePicker()
     {
         AutomationProperties.SetAutomationId(_sourcePicker, _sourcePicker.Name);
-        _sourcePicker.IsVisible = _model.Sources.Count > 1;
-        if (!_sourcePicker.IsVisible) return _sourcePicker;
-        _sourcePicker.ItemsSource = _model.Sources.Select(source => new ComboBoxItem
+        var inactive = _model.SwitchedSources.Where(declared => !_model.Sources.Any(source =>
+            source.Search.ProviderId == declared.SourceId && source.Search.InstanceId == BooruPostKey.DefaultInstance));
+        ComboBoxItem[] items = _model.Sources.Select(source => new ComboBoxItem
         {
             Content = source.Search.ProviderName,
             Tag = source.Search
-        }).ToArray();
+        }).Concat(inactive.Select(source => new ComboBoxItem { IsEnabled = false, Tag = source })).ToArray();
+        _sourcePicker.ItemsSource = items;
+        _sourcePicker.IsVisible = items.Length > 1;
+        if (!_sourcePicker.IsVisible) return _sourcePicker;
         _sourcePicker.SelectionChanged += (_, _) =>
         {
             if (_applying || _sourcePicker.SelectedItem is not ComboBoxItem { Tag: IBooruSearchPort source }) return;
@@ -53,8 +57,13 @@ internal sealed partial class BooruWorkbenchView
         string label = Texts.T("booru.tabs.source");
         AutomationProperties.SetName(_sourcePicker, label);
         ToolTip.SetTip(_sourcePicker, label);
+        foreach (ComboBoxItem item in items)
+            if (item.Tag is SourceDescription source)
+                item.Content = source.Name + " · " + Texts.T("plugins.state.disabled");
         _sourcePicker.SelectedItem = items.FirstOrDefault(item => item.Tag is IBooruSearchPort source
-            && source.ProviderId == view.ProviderId && source.InstanceId == view.InstanceId);
+            ? source.ProviderId == view.ProviderId && source.InstanceId == view.InstanceId
+            : item.Tag is SourceDescription declared && declared.SourceId == view.ProviderId
+                && view.InstanceId == BooruPostKey.DefaultInstance);
     }
 
     internal const string SearchOverflowName = "BooruSearchOverflow";
@@ -162,12 +171,15 @@ internal sealed partial class BooruWorkbenchView
                 SupportsRating(view, rating.Code), CanRate(view), family: !danbooru);
     }
 
-    private bool SupportsRating(BooruSearchView view, char code) => view.ProviderId switch
+    private bool SupportsRating(BooruSearchView view, char code) =>
+        view.ProviderId == DanbooruPostReference.ProviderId || FamilyRatingTerm(view, code) is not null;
+
+    private string? FamilyRatingTerm(BooruSearchView view, char code)
     {
-        DanbooruPostReference.ProviderId => true,
-        "e621" or "e926" => _model.Search.ProfileFor(view)?.Query.RatingValues.Contains(code.ToString(), StringComparer.Ordinal) == true,
-        _ => false
-    };
+        string word = code switch { 's' => "safe", 'q' => "questionable", 'e' => "explicit", _ => "general" };
+        var values = _model.Search.ProfileFor(view)?.Query.RatingValues;
+        return values?.FirstOrDefault(value => value == code.ToString() || value == word);
+    }
 
     private static bool CanRate(BooruSearchView view) => view.Mode == BooruInputMode.Tags && view.Parsed.Kind != BooruInputKind.Post;
 
@@ -176,7 +188,7 @@ internal sealed partial class BooruWorkbenchView
         BooruSearchView view = _model.Search.View;
         if (_closed || !CanRate(view) || !SupportsRating(view, rating)) return;
         _input.Text = view.ProviderId == DanbooruPostReference.ProviderId
-            ? BooruRatingDraft.Toggle(view.Input, rating) : BooruRatingDraft.ToggleFamily(view.Input, rating);
+            ? BooruRatingDraft.Toggle(view.Input, rating) : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating));
     }
 
     private static string AddSearchShortcut(string label, string command) =>

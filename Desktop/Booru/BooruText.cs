@@ -124,8 +124,14 @@ internal static class BooruText
 
     // ---- rows ------------------------------------------------------------------------------------
 
-    internal static string ProviderName(string sourceId) => sourceId == DanbooruPostReference.ProviderId
-        ? Texts.T("booru.ui.title") : sourceId;
+    internal static string ProviderName(string sourceId) => sourceId switch
+    {
+        DanbooruPostReference.ProviderId => Texts.T("booru.ui.title"),
+        "safebooruorg" => "Safebooru (safebooru.org)",
+        "konachan" => "Konachan (konachan.com)",
+        "yandere" => "yande.re",
+        _ => sourceId
+    };
 
     internal static string ProviderRating(BooruPostView post) =>
         Texts.T("booru.ui.post.rating", Rating(post.Rating), ProviderName(post.SourceId));

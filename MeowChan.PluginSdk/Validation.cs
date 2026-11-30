@@ -813,6 +813,11 @@ public static partial class SdkValidation
                         case BooruParameterKind.PageOrBeforeCursor: pages++; cursorParameter = true; break;
                         case BooruParameterKind.Limit: limits++; break;
                         case BooruParameterKind.PostId: ids++; break;
+                        case BooruParameterKind.PostIdTag:
+                            ids++;
+                            if (parameter.Name != "tags")
+                                Add(parameterPath + ".name", "invalid_name", "An exact post-id tag uses the tags parameter.");
+                            break;
                     }
                 }, 16);
                 if (endpoint.Kind == BooruEndpointKind.Search && (tags != 1 || pages > 1 || limits != 1 || ids != 0))

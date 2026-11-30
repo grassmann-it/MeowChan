@@ -17,6 +17,9 @@ public sealed class BooruTabTitleSettingsTests
     [InlineData(BooruTabTitles.SafeSource, "Safebooru (donmai)", "Safe")]
     [InlineData("e621", "e621", "e621")]
     [InlineData("e926", "e926", "e926")]
+    [InlineData("safebooruorg", "Safebooru (safebooru.org)", "SB")]
+    [InlineData("konachan", "Konachan (konachan.com)", "KO")]
+    [InlineData("yandere", "yande.re", "YR")]
     [InlineData("other", "あ🐾猫ÉBo", "あ🐾猫É")]
     public void DefaultPrefixesUseTheSourceIdentityOrName(string source, string name, string expected) =>
         Assert.Equal(expected, BooruTabTitles.Prefix(source, "default", name, null));

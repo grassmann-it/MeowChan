@@ -537,10 +537,12 @@ internal sealed partial class BooruWorkbenchView
     private static void RenderTabHeader(TabItem item, TabHeader header, string title, BooruSearchView? search = null)
     {
         header.Title.Text = title;
+        string accessibleTitle = search is { ProviderId: "safebooruorg" or "konachan" or "yandere" }
+            ? $"{title} · {BooruText.ProviderName(search.ProviderId)}" : title;
         string? draft = search != null ? DraftSearchText(search) : null;
         string? executed = search != null ? ExecutedSearchText(search) : null;
         string? details = draft == null ? null : string.Join(Environment.NewLine, new[] { executed, draft }.OfType<string>());
-        string tip = details is null ? title : title + Environment.NewLine + details;
+        string tip = details is null ? accessibleTitle : accessibleTitle + Environment.NewLine + details;
         header.Draft.IsVisible = draft != null;
         ToolTip.SetTip(header.Title, tip);
         ToolTip.SetTip(header.Draft, tip);
@@ -549,7 +551,7 @@ internal sealed partial class BooruWorkbenchView
         string closeName = Texts.T("booru.tabs.closeFor", title);
         ToolTip.SetTip(header.Close, closeName);
         AutomationProperties.SetName(header.Close, closeName);
-        AutomationProperties.SetName(item, title);
+        AutomationProperties.SetName(item, accessibleTitle);
     }
 
     // ---- render ----------------------------------------------------------------------------------------
@@ -571,6 +573,7 @@ internal sealed partial class BooruWorkbenchView
         int activeWatchers = watchers.Rows.Count(row => row.Watcher.Status is not (BooruWatcherStatus.Paused or BooruWatcherStatus.Removed));
         string watchersLabel = Texts.Count("booru.ui.tab.watchers", activeWatchers);
         string watchersTip = Texts.Count("booru.tabs.watchersTip", activeWatchers);
+        _openWatchers.IsVisible = _model.Search.SupportsWatchers(view);
         _openWatchers.Content = watchersLabel;
         AutomationProperties.SetName(_openWatchers, watchersLabel);
         AutomationProperties.SetHelpText(_openWatchers, watchersTip);

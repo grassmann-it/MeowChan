@@ -9,6 +9,7 @@ using Avalonia.Input;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -25,11 +26,12 @@ internal sealed class BooruPage : UserControl, IDisposable
     private bool _disposed;
     private Task? _pendingActivation;
 
-    internal BooruPage(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null)
+    internal BooruPage(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null,
+        IReadOnlyList<SourceDescription>? switchedSources = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         Name = "BooruPage";
-        BooruWorkbenchModel model = new(services, sources);
+        BooruWorkbenchModel model = new(services, sources, switchedSources);
         try
         {
             // Keep the view itself in the tree: focus, clipboard, clock and future media hooks

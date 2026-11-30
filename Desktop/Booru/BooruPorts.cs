@@ -191,5 +191,6 @@ internal sealed class BooruWorkbenchServices
     internal BooruLinkActions Links { get; }
     internal SourceDescription? Source { get; init; }
     internal string? PluginId { get; init; }
+    internal bool SupportsWatchers { get; init; } = true;
     internal BooruWorkspaceContent? Content { get; init; }
 }

@@ -169,6 +169,18 @@
           "MeowChan.PluginSdk": "[1.2.0, )"
         }
       },
+      "meowchan.plugin.gelbooru02": {
+        "type": "Project",
+        "dependencies": {
+          "MeowChan.PluginSdk": "[1.2.0, )"
+        }
+      },
+      "meowchan.plugin.moebooru": {
+        "type": "Project",
+        "dependencies": {
+          "MeowChan.PluginSdk": "[1.2.0, )"
+        }
+      },
       "meowchan.plugin.eightkun": {
         "type": "Project",
         "dependencies": {

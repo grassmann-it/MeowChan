@@ -111,6 +111,8 @@ def main():
                     'MeowChan.Plugin.CapybaraChan': 'meowchan.source.capybarachan',
                     'MeowChan.Plugin.EightchanMoe': 'meowchan.source.eightchanmoe',
                     'MeowChan.Plugin.Fchan': 'meowchan.source.fchan',
+                    'MeowChan.Plugin.Gelbooru02': 'meowchan.official.gelbooru02',
+                    'MeowChan.Plugin.Moebooru': 'meowchan.official.moebooru',
                     'MeowChan.Plugin.E621': 'meowchan.official.e621'}
     blocked_ids = {'meowchan.source.anonimageboards', 'meowchan.source.gurocx'}
     manifests = sorted((bundle / 'plugins').glob('*.plugin.json'))

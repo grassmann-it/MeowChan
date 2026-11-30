@@ -1,0 +1,29 @@
+{
+  "posts": [
+    {
+      "id": 999,
+      "tags": "sky original",
+      "created_at": 1709000999,
+      "score": 5,
+      "rating": "s",
+      "file_ext": "png",
+      "file_size": 1024,
+      "md5": "11111111111111111111111111111111",
+      "file_url": "https://files.yande.re/image/11111111111111111111111111111111/yande.re%20999.png",
+      "preview_url": "https://assets.yande.re/data/preview/11/11/11111111111111111111111111111111.jpg"
+    },
+    {
+      "id": 998,
+      "tags": "sea original",
+      "created_at": 1709000998,
+      "score": 1,
+      "rating": "q",
+      "file_ext": "jpg",
+      "file_size": 2048,
+      "md5": "22222222222222222222222222222222",
+      "file_url": "https://files.yande.re/image/22222222222222222222222222222222/yande.re%20998.jpg",
+      "preview_url": "https://assets.yande.re/data/preview/22/22/22222222222222222222222222222222.jpg"
+    }
+  ],
+  "tags": { "sky": "general", "sea": "general", "original": "copyright" }
+}

@@ -1,0 +1,12 @@
+{
+  "posts": [
+    {
+      "id": 7001,
+      "file_ext": "jpg",
+      "file_size": 1000,
+      "file_url": "http://files.yande.re/image/plain-http.jpg",
+      "sample_url": "https://files.yande.re.evil.invalid/sample/x.jpg",
+      "preview_url": "https://example.invalid/preview.jpg"
+    }
+  ]
+}

@@ -26,7 +26,7 @@ internal sealed record BooruContentBlacklist(IReadOnlyList<BooruContentBlacklist
                 TermKind.SourceRatingS => post.SourceId switch
                 {
                     "danbooru" => post.Rating == BooruPostClaimRating.Sensitive,
-                    "e621" or "e926" => post.Rating == BooruPostClaimRating.General,
+                    "e621" or "e926" or "konachan" or "yandere" => post.Rating == BooruPostClaimRating.General,
                     _ => null
                 },
                 TermKind.ScoreBelow => post.Fields.HasFlag(BooruPostClaimPresence.Score) && post.Score is int score
