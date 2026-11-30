@@ -17,7 +17,7 @@ is not the same as [importing your own files](#importing-your-own-files).
 Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
 Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
 
-The supplied payload contains **19 plugins**, including **14 source-plugin entries**
+The supplied payload contains **22 plugins**, including **17 source-plugin entries**
 and **5 image filters**. It includes
 **15 editable example/filter source files**. Official plugins are prebuilt,
 with their source code available in the repository, not the application package.

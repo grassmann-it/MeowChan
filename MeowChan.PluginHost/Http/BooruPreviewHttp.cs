@@ -1,4 +1,5 @@
 using System.Net;
+using MeowChan.PluginHost.Sources.Booru;
 using System.Net.Http.Headers;
 using MeowChan.Http;
 using MeowChan.PluginSdk;
@@ -34,10 +35,12 @@ public sealed partial class BooruPreviewHttp : IDisposable
     private readonly HashSet<string> _hosts;
     private readonly string _userAgent;
     private readonly TimeProvider _clock;
+    private readonly bool _providerFreshness;
     private readonly SemaphoreSlim _gate = new(MaximumConcurrentRequests, MaximumConcurrentRequests);
     private readonly object _cacheSync = new();
-    private readonly Dictionary<string, LinkedListNode<(string Url, byte[] Bytes)>> _cache = new(StringComparer.Ordinal);
-    private readonly LinkedList<(string Url, byte[] Bytes)> _order = new();
+    private sealed record CachedMedia(string Url, byte[] Bytes, DateTimeOffset FreshUntil);
+    private readonly Dictionary<string, LinkedListNode<CachedMedia>> _cache = new(StringComparer.Ordinal);
+    private readonly LinkedList<CachedMedia> _order = new();
     private int _gateUsers;
     private int _requests;
     private volatile bool _disposed;
@@ -57,6 +60,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         _source = source ?? throw new ArgumentNullException(nameof(source));
+        _providerFreshness = BooruEndpointPolicy.IsDerpibooru(source);
         _provider = provider;
         _hosts = source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.PreviewMedia))
             .Select(host => host.Host).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -91,8 +95,8 @@ public sealed partial class BooruPreviewHttp : IDisposable
             if (TryGetCached(key, out cached)) return cached;
             using CancellationTokenSource deadline = new(ResponseTimeout, _clock);
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
-            byte[]? bytes = await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
-            if (bytes != null) Remember(key, bytes);
+            (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url, MaximumPreviewBytes, linked.Token).ConfigureAwait(false);
+            if (bytes != null) Remember(key, bytes, freshUntil);
             return bytes;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
@@ -132,7 +136,7 @@ public sealed partial class BooruPreviewHttp : IDisposable
             if (--_gateUsers == 0 && _disposed) _gate.Dispose();
     }
 
-    private async Task<byte[]?> FetchAsync(Uri url, int maximumBytes, CancellationToken token)
+    private async Task<(byte[]? Bytes, DateTimeOffset FreshUntil)> FetchAsync(Uri url, int maximumBytes, CancellationToken token)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, url);
         request.Headers.TryAddWithoutValidation("User-Agent", _userAgent);
@@ -148,14 +152,16 @@ public sealed partial class BooruPreviewHttp : IDisposable
             received = await (_provider is null ? Send() : _provider.SendMediaAsync(_source, url, Send, waitForCooldown: false, token))
                 .ConfigureAwait(false);
         }
-        catch (RequestPolicyDeferredException) { return null; }
+        catch (RequestPolicyDeferredException) { return default; }
         using HttpResponseMessage response = received;
-        if ((response.RequestMessage?.RequestUri ?? url) != url) return null; // the transport followed a redirect
-        if (response.StatusCode != HttpStatusCode.OK) return null;
+        if ((response.RequestMessage?.RequestUri ?? url) != url) return default; // the transport followed a redirect
+        if (response.StatusCode != HttpStatusCode.OK) return default;
+        DateTimeOffset freshUntil = _providerFreshness
+            ? DerpibooruHttpCache.FreshUntil(response, _clock.GetUtcNow()) : DateTimeOffset.MaxValue;
         HttpContent content = response.Content;
-        if (content.Headers.ContentLength is long length && (length <= 0 || length > maximumBytes)) return null;
+        if (content.Headers.ContentLength is long length && (length <= 0 || length > maximumBytes)) return default;
         if (content.Headers.ContentEncoding.Any(encoding => !string.Equals(encoding, "identity", StringComparison.OrdinalIgnoreCase)))
-            return null;
+            return default;
         await using Stream body = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using MemoryStream buffer = new();
         byte[] chunk = new byte[16 * 1024];
@@ -163,11 +169,11 @@ public sealed partial class BooruPreviewHttp : IDisposable
         {
             int read = await body.ReadAsync(chunk, token).ConfigureAwait(false);
             if (read == 0) break;
-            if (buffer.Length + read > maximumBytes) return null;
+            if (buffer.Length + read > maximumBytes) return default;
             buffer.Write(chunk, 0, read);
         }
         byte[] bytes = buffer.ToArray();
-        return LooksLikeImage(bytes) ? bytes : null;
+        return LooksLikeImage(bytes) ? (bytes, freshUntil) : default;
 
         Task<HttpResponseMessage> Send()
         {
@@ -193,25 +199,29 @@ public sealed partial class BooruPreviewHttp : IDisposable
     {
         lock (_cacheSync)
         {
-            if (_cache.TryGetValue(key, out LinkedListNode<(string Url, byte[] Bytes)>? node))
+            if (_cache.TryGetValue(key, out LinkedListNode<CachedMedia>? node))
             {
                 _order.Remove(node);
-                _order.AddFirst(node);
-                bytes = node.Value.Bytes;
-                return true;
+                if (node.Value.FreshUntil > _clock.GetUtcNow())
+                {
+                    _order.AddFirst(node);
+                    bytes = node.Value.Bytes;
+                    return true;
+                }
+                _cache.Remove(key);
             }
         }
         bytes = null;
         return false;
     }
 
-    private void Remember(string key, byte[] bytes)
+    private void Remember(string key, byte[] bytes, DateTimeOffset freshUntil)
     {
         lock (_cacheSync)
         {
             // A request that was in flight at disposal must not repopulate the cleared cache.
-            if (_disposed || _cache.ContainsKey(key)) return;
-            _cache[key] = _order.AddFirst((key, bytes));
+            if (_disposed || _cache.ContainsKey(key) || freshUntil <= _clock.GetUtcNow()) return;
+            _cache[key] = _order.AddFirst(new CachedMedia(key, bytes, freshUntil));
             while (_cache.Count > MaximumCachedPreviews && _order.Last is { } last)
             {
                 _order.RemoveLast();

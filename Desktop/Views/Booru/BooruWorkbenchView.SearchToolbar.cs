@@ -238,7 +238,8 @@ internal sealed partial class BooruWorkbenchView
 
     private HelpContent BuildSearchHelp(BooruSearchView view)
     {
-        List<string> paragraphs = [Texts.T("booru.ui.provider", view.ProviderName), Texts.T("booru.ui.intro")];
+        string intro = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.intro.philomena" : "booru.ui.intro";
+        List<string> paragraphs = [Texts.T("booru.ui.provider", view.ProviderName), Texts.T(intro)];
         if (ExecutedSearchText(view) is { } executed) paragraphs.Add(executed);
         if (DraftSearchText(view) is { } draft) paragraphs.Add(draft);
         if (view.Mode == BooruInputMode.Tags) paragraphs.Add(QueryHint(view));
@@ -246,7 +247,8 @@ internal sealed partial class BooruWorkbenchView
         return new HelpContent(view.ProviderName, paragraphs, []);
     }
 
-    private string QueryHint(BooruSearchView view) => Texts.T("booru.ui.query.hint",
+    private string QueryHint(BooruSearchView view) => Texts.T(view.ProviderId == DerpibooruRules.SourceId
+        ? "booru.ui.query.hint.philomena" : "booru.ui.query.hint",
         BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, _model.Search.ProfileFor(view)));
 
     private static string? ExecutedSearchText(BooruSearchView view) =>

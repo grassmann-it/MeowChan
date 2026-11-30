@@ -77,6 +77,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         set => _sample.AllowsMedia = value;
     }
     private readonly Image _image = new() { Name = ImageName, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
+    private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
@@ -137,7 +138,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
         _tags.StackWhenNarrow(middle, _right, 2, inline: true);
 
-        StackPanel frame = new() { Spacing = 8, Children = { _toolbar, middle, _bottom, _status } };
+        StackPanel frame = new() { Spacing = 8, Children = { _toolbar, middle, _attribution, _bottom, _status } };
         Child = frame;
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
@@ -179,6 +180,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Action<string>? Moved { get; set; }
     /// <summary>The person asked to leave the gallery (Escape).</summary>
     internal Action? LeaveRequested { get; set; }
+    internal Action<string>? OpenOriginalSource { get => _attribution.OpenSource; set => _attribution.OpenSource = value; }
 
     /// <summary>Puts <paramref name="content"/> (null: nothing) into a dock around the stage. An empty dock takes no room.</summary>
     internal void SetDock(BooruGalleryDock dock, Control? content)
@@ -242,6 +244,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.IsVisible = post is not null;
         if (post is null)
         {
+            _attribution.Present(null);
             _tags.Present(null);
             _right.IsVisible = false;
         }
@@ -338,6 +341,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Button? focusedNavigation = PreviousButton.IsFocused ? PreviousButton : NextButton.IsFocused ? NextButton : null;
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
         _tags.Present(row.Post);
+        _attribution.Present(row.Post);
         _right.IsVisible = _tags.IsVisible;
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None;

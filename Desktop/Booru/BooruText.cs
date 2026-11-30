@@ -130,6 +130,7 @@ internal static class BooruText
         "safebooruorg" => "Safebooru (safebooru.org)",
         "konachan" => "Konachan (konachan.com)",
         "yandere" => "yande.re",
+        DerpibooruRules.SourceId => "Derpibooru",
         _ => sourceId
     };
 
@@ -149,7 +150,9 @@ internal static class BooruText
     internal static string TagCategory(BooruTagCategory category) => Texts.T(Prefix + "tagCategory." + category);
 
     internal static string Original(BooruOriginalAccess access, bool withdrawn, string sourceId) =>
-        Texts.T(Prefix + "original." + (withdrawn ? "Withdrawn" : access.ToString()), ProviderName(sourceId));
+        !withdrawn && access == BooruOriginalAccess.Restricted && sourceId == DerpibooruRules.SourceId
+            ? Texts.T(Prefix + "original.integrity")
+            : Texts.T(Prefix + "original." + (withdrawn ? "Withdrawn" : access.ToString()), ProviderName(sourceId));
 
     /// <summary>The line under a result: the load state, or null while nothing happened yet.</summary>
     internal static string? Load(BooruResultRowView row) => row.Load switch

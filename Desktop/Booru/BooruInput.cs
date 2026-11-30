@@ -63,10 +63,12 @@ internal static class BooruInput
             && uri.Scheme == Uri.UriSchemeHttps && uri.Host == host && uri.IsDefaultPort
             && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0)
         {
-            if (sourceId == "safebooruorg" && uri.AbsolutePath == BooruPostLinks.SafebooruPostPath
+            if (sourceId == DerpibooruRules.SourceId && BooruSourceAddress.TryParseDerpibooruPost(uri.AbsolutePath.TrimEnd('/'), out string imageId))
+                id = imageId;
+            else if (sourceId == "safebooruorg" && uri.AbsolutePath == BooruPostLinks.SafebooruPostPath
                 && uri.Query.StartsWith(BooruPostLinks.SafebooruPostQuery, StringComparison.Ordinal))
                 id = uri.Query[BooruPostLinks.SafebooruPostQuery.Length..];
-            else if (uri.Query.Length == 0)
+            else if (uri.Query.Length == 0 && sourceId != DerpibooruRules.SourceId)
             {
                 const string prefix = "/posts/";
                 if ((sourceId is "konachan" or "yandere")

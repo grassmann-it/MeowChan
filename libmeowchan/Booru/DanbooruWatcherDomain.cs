@@ -510,7 +510,11 @@ internal static class BooruProfileQuery
     internal static bool TryNormalizeStored(string sourceId, string? input, out string canonical)
     {
         if (sourceId != DanbooruWatcher.ProviderId)
-            return Parse(input, MaximumTagTerms, true, null, null, out canonical) == DanbooruTagQueryError.None;
+        {
+            bool derpibooru = sourceId == DerpibooruRules.SourceId;
+            return Parse(input, MaximumTagTerms, true, derpibooru ? DerpibooruRules.RatingTags : null, null, out canonical) == DanbooruTagQueryError.None
+                && (!derpibooru || DerpibooruRules.ToWireQuery(canonical) is not null);
+        }
 
         bool accepted = DanbooruTagQuery.TryParse(input, out DanbooruTagQuery? parsed, out _);
         canonical = parsed?.ProviderQuery ?? string.Empty;

@@ -527,13 +527,13 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.True(File.Exists(Path.Combine(app, "plugin-worker", "MeowChan.PluginWorker" + suffix)));
         Assert.True(File.Exists(Path.Combine(app, "plugin-compiler", "MeowChan.PluginCompiler" + suffix)));
         string[] manifests = Directory.GetFiles(Path.Combine(app, "plugins"), "*.plugin.json");
-        // Danbooru, the e621/e926 family, Gelbooru 0.2 and Moebooru are official post-search bundles.
+        // Danbooru, the e621/e926 family, Gelbooru 0.2, Moebooru and Philomena are official post-search bundles.
         // The vichan and jschan family bundles replace the six single-site bundles of 1.0.x.
-        Assert.Equal(21, manifests.Length);
+        Assert.Equal(22, manifests.Length);
         foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Zzzchan", "AnonImageboards", "GuroCx" })
             Assert.DoesNotContain(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         foreach (string name in new[] { "SevenChan", "BbwChan", "EightchanMoe", "Fchan", "CapybaraChan", "Danbooru", "E621",
-            "Gelbooru02", "Moebooru", "VichanFamily", "JschanFamily" })
+            "Gelbooru02", "Moebooru", "Philomena", "VichanFamily", "JschanFamily" })
             Assert.Contains(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         string cache = Path.Combine(host.ProfileDirectory, "plugin-cache", "artifacts");
         int priorArtifacts = Directory.Exists(cache) ? Directory.GetDirectories(cache).Length : 0;
@@ -555,7 +555,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.Equal(0, fixture.Unexpected);
         PluginProfileSnapshot profile = await host.Plugins.ProfileStore.ReadAsync();
         Assert.Equal(manifests.Length, profile.Plugins.Count);
-        Assert.Equal(new[] { "danbooru", "e621", "e926", "konachan", "safebooruorg", "yandere" },
+        Assert.Equal(new[] { "danbooru", "derpibooru", "e621", "e926", "konachan", "safebooruorg", "yandere" },
             host.Plugins.BooruSources.Keys.Order(StringComparer.Ordinal));
         foreach (PluginActivationSnapshot plugin in profile.Plugins)
         {

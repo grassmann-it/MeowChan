@@ -61,6 +61,12 @@ internal sealed partial class BooruWorkbenchView
                 OpenActions.Start(() => OpenLinkAsync(url), "booru.gallery.openPost");
         };
         _gallery.OpenWindowRequested = postId => OpenResultViewer(postId);
+        _gallery.OpenOriginalSource = url =>
+        {
+            if (!_closed && _model.Search.View.Rows.FirstOrDefault(row => row.Post.PostId == _gallery.CurrentPostId) is { } row
+                && _model.Search.IsMediaAllowed(row.Post))
+                OpenActions.Start(() => OpenLinkAsync(url), "booru.attribution");
+        };
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {

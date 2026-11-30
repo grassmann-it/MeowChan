@@ -113,7 +113,8 @@ def main():
                     'MeowChan.Plugin.Fchan': 'meowchan.source.fchan',
                     'MeowChan.Plugin.Gelbooru02': 'meowchan.official.gelbooru02',
                     'MeowChan.Plugin.Moebooru': 'meowchan.official.moebooru',
-                    'MeowChan.Plugin.E621': 'meowchan.official.e621'}
+                    'MeowChan.Plugin.E621': 'meowchan.official.e621',
+                    'MeowChan.Plugin.Philomena': 'meowchan.official.philomena'}
     blocked_ids = {'meowchan.source.anonimageboards', 'meowchan.source.gurocx'}
     manifests = sorted((bundle / 'plugins').glob('*.plugin.json'))
     assert {path.stem.removesuffix(".plugin") for path in manifests} == set(expected_ids)

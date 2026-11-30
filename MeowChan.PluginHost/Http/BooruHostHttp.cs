@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
+using MeowChan.Booru;
 using MeowChan.Http;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Secrets;
@@ -16,7 +17,7 @@ namespace MeowChan.PluginHost.Http;
 /// reuse <see cref="RequestPolicyHandler"/>: booru retries, pacing and job budgets differ
 /// from the ordinary chan policy.
 /// </summary>
-public sealed class BooruHostHttp : IDisposable
+public sealed partial class BooruHostHttp : IDisposable
 {
     public const int MaximumWireBytes = 2 * 1024 * 1024;
     public const int MaximumDecodedBytes = 4 * 1024 * 1024;
@@ -38,6 +39,8 @@ public sealed class BooruHostHttp : IDisposable
     // The request policy belongs to the host session. Compatibility entry points and
     // separately activated plugin builds must share the family budget within it.
     private static readonly ConditionalWeakTable<RequestPolicyState, SourceState> E621Family = new();
+    // The operator's pause applies across profiles and worker lifetimes within the process.
+    private static readonly ConditionalWeakTable<TimeProvider, SourceState> DerpibooruBudget = new();
     private readonly HttpClient _transport;
     private readonly HttpClient? _credentialTransport;
     private readonly bool _disposeTransport;
@@ -52,6 +55,8 @@ public sealed class BooruHostHttp : IDisposable
     private readonly object _stateGate = new();
     private readonly Dictionary<string, SourceState> _states = new(StringComparer.Ordinal);
     private readonly SourceState? _familyState;
+    private readonly SourceState? _derpibooruState;
+    private readonly DerpibooruHttpCache? _derpibooruCache;
     private int _stateUsers;
     private bool _disposed;
 
@@ -93,6 +98,15 @@ public sealed class BooruHostHttp : IDisposable
                 _familyState = E621Family.GetValue(policy, static _ => new SourceState());
                 _familyState.AddOwner();
             }
+        }
+        if (_sources.Values.Any(BooruEndpointPolicy.IsDerpibooru))
+        {
+            lock (DerpibooruBudget)
+            {
+                _derpibooruState = DerpibooruBudget.GetValue(_clock, static _ => new SourceState());
+                _derpibooruState.AddOwner();
+            }
+            _derpibooruCache = new();
         }
         if (protectCredentialTransport && _sources.Values.Any(source => source.Account is { Access: not BooruAccountAccess.None }))
             _credentialTransport = BooruCredentialTransport.Create();
@@ -151,6 +165,11 @@ public sealed class BooruHostHttp : IDisposable
         if (use is null) return StaleSource();
         SourceState state = use.State;
         TimeSpan spacing = BooruEndpointPolicy.Spacing(ProfileOf(source.SourceId), MinimumStartSpacing);
+        bool derpibooru = BooruEndpointPolicy.IsDerpibooru(source);
+        DerpibooruHttpCache? cache = derpibooru && probe is null && account?.CanAttempt != true
+            && request.Validators is null && request.Headers is { Count: 1 }
+            && request.Headers.TryGetValue("Accept", out string? accept) && accept == "application/json"
+            ? _derpibooruCache : null;
         using CancellationTokenSource abort = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, job.Token, shutdown);
         CancellationToken token = abort.Token;
         Task? accountWatch = account is null ? null : CancelWhenGenerationEndsAsync(account.GenerationEnded, abort);
@@ -197,6 +216,8 @@ public sealed class BooruHostHttp : IDisposable
                 int cooldownStatus;
                 lock (state.Gate)
                 {
+                    if (state.ProviderPauseUntil > now)
+                        return new HostHttpDeferred(state.ProviderPauseUntil, "provider-challenge", state.ProviderPauseStatus);
                     cooldownUntil = ClampCooldown(state, now);
                     challengeUntil = state.ChallengeUntil;
                     cooldownStatus = state.CooldownStatus;
@@ -205,6 +226,8 @@ public sealed class BooruHostHttp : IDisposable
                     return new HostHttpDeferred(cooldownUntil, "booru-cooldown", cooldownStatus);
                 if (challengeUntil > now) return Challenge();
                 if (now >= job.Deadline) return Failure("booru-budget", "The booru job budget is exhausted.");
+                if (cache?.Read(request.Url, now) is { } cached)
+                    return IsCurrent() ? cached : StaleSource();
 
                 DateTimeOffset due = state.NextStartFor(spacing);
                 if (due > now)
@@ -221,7 +244,7 @@ public sealed class BooruHostHttp : IDisposable
                 HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
                     account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source),
                     source.SourceId == "safebooruorg" && request.Url.IdnHost == "safebooru.org" && request.Url.AbsolutePath == "/index.php",
-                    cancellationToken, token).ConfigureAwait(false);
+                    derpibooru, cache, cancellationToken, token).ConfigureAwait(false);
                 return IsCurrent() ? result : StaleSource();
             }
         }
@@ -268,13 +291,13 @@ public sealed class BooruHostHttp : IDisposable
         return retryAt != default;
     }
 
-    // A shared origin uses the metadata budget. Moebooru also serves media on declared
-    // sibling hosts of the instance, so those requests belong to its provider budget.
+    // A shared origin and declared media siblings of Moebooru and Derpibooru use the metadata budget.
     internal async Task<HttpResponseMessage> SendMediaAsync(SourceDescription source, Uri uri,
         Func<Task<HttpResponseMessage>> send, bool waitForCooldown, CancellationToken token)
     {
         bool moebooru = BooruEndpointPolicy.IsMoebooru(source);
-        if (!moebooru && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
+        bool derpibooru = BooruEndpointPolicy.IsDerpibooru(source);
+        if (!moebooru && !derpibooru && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
             return await send().ConfigureAwait(false);
 
         using StateUse use = TryUseState(source) ?? throw new ObjectDisposedException(nameof(BooruHostHttp));
@@ -295,12 +318,26 @@ public sealed class BooruHostHttp : IDisposable
                     try { sending = send(); }
                     finally { state.RecordStart(_clock.GetUtcNow(), spacing); }
                     HttpResponseMessage response = await sending.ConfigureAwait(false);
-                    if ((response.RequestMessage?.RequestUri ?? uri) == uri
-                        && ((int)response.StatusCode == 429 || moebooru && (int)response.StatusCode == 421))
+                    try
                     {
-                        lock (state.Gate) RecordCooldown(state, response);
+                        if ((response.RequestMessage?.RequestUri ?? uri) == uri)
+                        {
+                            int status = (int)response.StatusCode;
+                            if (status == 429 || moebooru && status == 421)
+                            {
+                                lock (state.Gate) RecordCooldown(state, response);
+                            }
+                            if (derpibooru && (IsDerpibooruChallenge(status, response)
+                                || status == 500 && await HasEmptyBodyAsync(response.Content, token).ConfigureAwait(false)))
+                                PauseDerpibooru(state, status);
+                        }
+                        return response;
                     }
-                    return response;
+                    catch
+                    {
+                        response.Dispose();
+                        throw;
+                    }
                 }
             }
             finally { state.SendGate.Release(); }
@@ -316,6 +353,7 @@ public sealed class BooruHostHttp : IDisposable
         {
             DateTimeOffset cooldown = ClampCooldown(state, now);
             DateTimeOffset fence = cooldown > state.ChallengeUntil ? cooldown : state.ChallengeUntil;
+            if (state.ProviderPauseUntil > fence) fence = state.ProviderPauseUntil;
             return fence > now ? fence : default;
         }
     }
@@ -428,7 +466,7 @@ public sealed class BooruHostHttp : IDisposable
     private async Task<HostHttpResult> SendWithRetryAsync(HostHttpRequest request,
         BooruJob job, SourceState state, TimeSpan spacing, string userAgent, BooruAccountBinding.Operation? account,
         Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, bool throttleOn421, bool allowMislabeledJson,
-        CancellationToken cancellationToken, CancellationToken abort)
+        bool derpibooru, DerpibooruHttpCache? cache, CancellationToken cancellationToken, CancellationToken abort)
     {
         BooruAccountProbe? probe = account?.Probe;
         using HttpClient? probeTransport = probe is not null && _credentialTransport is not null
@@ -456,6 +494,8 @@ public sealed class BooruHostHttp : IDisposable
                     return Failure("http-redirect", "Metadata redirects are not followed.");
 
                 int status = (int)response.StatusCode;
+                if (derpibooru && IsDerpibooruChallenge(status, response))
+                    return PauseDerpibooru(state, status, isCurrent);
                 // Decide on redirects, cooldowns and retries before any body byte is read.
                 // A 304 answers the plugin's own conditional request: it is not a redirect and
                 // carries no body. An unconditional 304 stays a terminal 3xx like any other.
@@ -489,11 +529,8 @@ public sealed class BooruHostHttp : IDisposable
                     continue;
                 }
 
-                if (probe is not null && status != 200)
-                {
-                    probe.State = status is 401 or 403 ? BooruAccountTestState.Rejected : BooruAccountTestState.Failed;
-                    return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
-                }
+                if (probe is not null && status != 200 && !(derpibooru && status == 500))
+                    return ProbeFailure(probe, request.Url, status);
                 bool htmlContentType = status == 200 && IsHtml(response.Content.Headers.ContentType?.MediaType);
                 if (htmlContentType && !allowMislabeledJson) return StopForChallenge(state, isCurrent);
                 byte[] body = await ReadBodyAsync(response.Content, window, abort).ConfigureAwait(false);
@@ -502,15 +539,34 @@ public sealed class BooruHostHttp : IDisposable
                 {
                     window.Token.ThrowIfCancellationRequested();
                     if (!isCurrent()) return StaleSource();
+                    if (derpibooru && status == 500 && body.Length == 0)
+                        return PauseDerpibooru(state, status, isCurrent);
                     if (status == 200 && (LooksLikeHtml(body) || htmlContentType && !StartsWithJsonContainer(body)))
                         return StopForChallenge(state, isCurrent);
                     if (probe is not null)
                     {
-                        probe.State = probe.VerifyDanbooru && attempt.IsDanbooruProfile(body)
-                            ? BooruAccountTestState.Verified : BooruAccountTestState.Reachable;
+                        if (status != 200) return ProbeFailure(probe, request.Url, status);
+                        bool verified = probe.Proof switch
+                        {
+                            BooruAccountProof.DanbooruProfile => attempt.IsDanbooruProfile(body),
+                            BooruAccountProof.DerpibooruFilters => attempt.IsAuthenticated && attempt.IsBodySafe(body)
+                                && IsDerpibooruAccountProof(body),
+                            _ => false
+                        };
+                        probe.State = verified ? BooruAccountTestState.Verified : BooruAccountTestState.Reachable;
                         return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
                     }
                     HostHttpResult projected = ProjectResponse(request.Url, attempt, body);
+                    if (projected is HostHttpResponse usable && derpibooru && status == 200)
+                    {
+                        if (attempt.IsAuthenticated)
+                        {
+                            try { return usable with { Body = PublicDerpibooruResponse(body, request.Url.AbsolutePath == DerpibooruRules.SearchEndpoint) }; }
+                            catch (System.Text.Json.JsonException) { return Failure("malformed", "Derpibooru returned invalid image metadata.", status); }
+                        }
+                        DateTimeOffset now = _clock.GetUtcNow();
+                        cache?.Remember(usable, DerpibooruHttpCache.FreshUntil(response, now), now);
+                    }
                     published = projected is HostHttpResponse;
                     return projected;
                 }
@@ -637,6 +693,12 @@ public sealed class BooruHostHttp : IDisposable
     }
 
     private static HostHttpFailure Challenge() => Failure("http-challenge", "The provider returned an HTML challenge.", 200);
+
+    private static HostHttpResponse ProbeFailure(BooruAccountProbe probe, Uri url, int status)
+    {
+        probe.State = status is 401 or 403 ? BooruAccountTestState.Rejected : BooruAccountTestState.Failed;
+        return new(status, url, new Dictionary<string, string>(), []);
+    }
 
     internal static HostHttpFailure AccountRequired() => Failure("account_required", "This source requires account approval.");
 
@@ -786,7 +848,8 @@ public sealed class BooruHostHttp : IDisposable
         lock (_stateGate)
         {
             if (_disposed) return null;
-            SourceState? state = BooruEndpointPolicy.IsE621Family(source) ? _familyState : _states.GetValueOrDefault(source.SourceId);
+            SourceState? state = BooruEndpointPolicy.IsE621Family(source) ? _familyState
+                : BooruEndpointPolicy.IsDerpibooru(source) ? _derpibooruState : _states.GetValueOrDefault(source.SourceId);
             if (state is null) _states.Add(source.SourceId, state = new SourceState());
             _stateUsers++;
             return new StateUse(this, state);
@@ -804,9 +867,10 @@ public sealed class BooruHostHttp : IDisposable
     {
         foreach (SourceState state in _states.Values) state.Dispose();
         _states.Clear();
-        if (_familyState is null) return;
         lock (E621Family)
-            _familyState.ReleaseOwner();
+            _familyState?.ReleaseOwner();
+        lock (DerpibooruBudget)
+            _derpibooruState?.ReleaseOwner();
     }
 
     private bool HasForbiddenTransportDefaults() =>
@@ -902,7 +966,7 @@ public sealed class BooruHostHttp : IDisposable
         response?.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
             or HttpStatusCode.NotFound or HttpStatusCode.Gone;
 
-    private static DateTimeOffset AddSaturating(DateTimeOffset now, TimeSpan delay) =>
+    internal static DateTimeOffset AddSaturating(DateTimeOffset now, TimeSpan delay) =>
         delay >= DateTimeOffset.MaxValue - now ? DateTimeOffset.MaxValue : now + delay;
 
     private static DateTimeOffset RetryAt(RetryAfterValue? header, DateTimeOffset now, TimeSpan maximumCooldown)
@@ -1010,12 +1074,14 @@ public sealed class BooruHostHttp : IDisposable
     internal sealed class SourceState : IDisposable
     {
         private SemaphoreSlim? _sendGate = new(1, 1);
-        private int _owners; // Shared family hosts, guarded by E621Family.
+        private int _owners; // Guarded by the corresponding shared budget table.
         internal SemaphoreSlim SendGate => _sendGate ?? throw new ObjectDisposedException(nameof(SourceState));
         internal readonly object Gate = new();
         private DateTimeOffset _lastStart;
         private TimeSpan _lastSpacing;
         internal DateTimeOffset ChallengeUntil;
+        internal DateTimeOffset ProviderPauseUntil;
+        internal int ProviderPauseStatus;
         internal DateTimeOffset CooldownUntil;
         internal int CooldownStatus;
         internal long CooldownVersion;

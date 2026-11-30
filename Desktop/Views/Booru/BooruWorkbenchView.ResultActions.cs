@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -26,6 +27,20 @@ internal sealed partial class BooruWorkbenchView
 
     private bool IsCurrentResultLink(ResultLinkScope scope) =>
         !_closed && ReferenceEquals(scope.Tab, _tabs.SelectedItem) && _model.Search.ResultRow(scope.Target) != null;
+
+    private BooruAttribution? CreateAttribution(BooruPostView post, ResultActions result)
+    {
+        if (post.SourceId != DerpibooruRules.SourceId) return null;
+        BooruAttribution credit = new()
+        {
+            OpenSource = url =>
+            {
+                if (result.IsCurrent()) OpenActions.Start(() => OpenLinkAsync(url, result.Target), "booru.attribution");
+            }
+        };
+        credit.Present(post);
+        return credit;
+    }
 
     private Task ShowResultInMediaAsync(BooruResultTarget target)
     {

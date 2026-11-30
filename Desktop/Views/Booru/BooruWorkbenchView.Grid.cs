@@ -342,6 +342,7 @@ internal sealed partial class BooruWorkbenchView
         StackPanel body = new() { Spacing = 8 };
         body.Children.Add(frame);
         body.Children.Add(line);
+        if (CreateAttribution(post, result) is { } attribution) body.Children.Add(attribution);
         body.Children.Add(actions);
 
         Border bar = new()

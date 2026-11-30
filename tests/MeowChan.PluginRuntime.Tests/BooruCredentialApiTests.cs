@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using MeowChan.OfficialSources.Philomena;
 using MeowChan.Http;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Contracts;
@@ -14,7 +15,7 @@ using MeowChan.Secrets;
 
 namespace MeowChan.PluginRuntime.Tests;
 
-public sealed class BooruCredentialApiTests
+public sealed partial class BooruCredentialApiTests
 {
     private const string Canary = "MC-Account-Credential+/%=";
     private const string Login = "MC-Credential-Login";
@@ -260,36 +261,38 @@ public sealed class BooruCredentialApiTests
         internal readonly ProfileLease Lease;
         internal readonly BooruAccountBinding Accounts;
         internal readonly BooruHostServices Services;
-        private readonly HttpClient _client;
-        private readonly BooruHostHttp _http;
+        internal readonly HttpClient Client;
+        internal readonly BooruHostHttp Http;
 
         internal SourceDescription Query { get; } = Source("query-test", "primary.test", BooruAccountAccess.Required, BooruAccountScheme.Query);
         internal SourceDescription E621 { get; } = Source("e621", "e621.net", BooruAccountAccess.Optional, BooruAccountScheme.Basic);
         internal SourceDescription E926 { get; } = Source("e926", "e926.net", BooruAccountAccess.Optional, BooruAccountScheme.Basic);
         internal SourceDescription Danbooru { get; } = Source("danbooru", "danbooru.donmai.us", BooruAccountAccess.Optional, BooruAccountScheme.Basic);
+        internal SourceDescription Derpibooru { get; } = new PhilomenaPlugin().Describe().Sources.Single();
 
         internal Rig()
         {
             string profile = Directory.CreateDirectory(Path.Combine(Root, "profile")).FullName;
             Lease = ProfileLease.Acquire(profile);
             Accounts = new(Lease, Store);
-            _client = new(Network, disposeHandler: false);
-            _http = new(_client, new RequestPolicyState(Clock), [Query, E621, E926, Danbooru]);
-            Services = new(new NoInner(), _http, Accounts, Scope);
+            Client = new(Network, disposeHandler: false);
+            Http = new(Client, new RequestPolicyState(Clock), [Query, E621, E926, Danbooru, Derpibooru]);
+            Services = new(new NoInner(), Http, Accounts, Scope);
         }
 
         internal static BooruAccountScope Scope(SourceDescription source) =>
-            BooruAccountScope.Create(source.SourceId == "danbooru" ? "meowchan.official.danbooru" : "fixture",
+            BooruAccountScope.Create(source.SourceId switch
+                { "danbooru" => "meowchan.official.danbooru", "derpibooru" => "meowchan.official.philomena", _ => "fixture" },
                 "revision", source.SourceId, "default", source.BaseUri);
 
         internal async Task SaveAsync(SourceDescription source)
         {
-            var values = new Dictionary<string, string>
+            var values = source.Account!.Fields.ToDictionary(field => field.Id, field => field.Kind switch
             {
-                ["key"] = Canary,
-                [source.Account!.Scheme == BooruAccountScheme.Query ? "uid" : "login"] =
-                    source.Account.Scheme == BooruAccountScheme.Query ? UserId : Login
-            };
+                BooruAccountFieldKind.UserId => UserId,
+                BooruAccountFieldKind.LoginName => Login,
+                _ => Canary
+            }, StringComparer.Ordinal);
             Assert.Equal(BooruAccountState.Saved, (await Accounts.SaveAsync(Scope(source), source.Account, values)).State);
         }
 
@@ -297,17 +300,21 @@ public sealed class BooruCredentialApiTests
             Assert.Equal(BooruAccountState.Ready, (await Accounts.GrantAsync(Scope(source), source.Account!, grant)).State);
 
         internal async Task<HostHttpResult> SendAsync(SourceDescription source, Uri? uri = null, bool watcher = false,
-            HostHttpMethod method = HostHttpMethod.Get, string? postId = null)
+            HostHttpMethod method = HostHttpMethod.Get, string? postId = null, string query = "cat",
+            string? before = null)
         {
             BooruJob job = Services.OpenJob();
             try
             {
-                object operation = postId is null ? new BooruSearchRequest(source.SourceId, "cat", 1, 1)
+                object operation = postId is null ? new BooruSearchRequest(source.SourceId, query, 1, 1, before)
                     : new BooruPostRequest(new(source.SourceId, postId));
                 PluginOperationContext context;
                 try { context = Services.BindOperation(job.Operation, operation, source, default, watcher); }
                 catch (BooruAccountRequiredException) { return BooruHostHttp.AccountRequired(); }
-                HostHttpRequest request = new(source.SourceId, method, uri ?? BooruEndpointPolicy.CreateCanonicalUri(source, operation)!);
+                Uri? address = uri ?? BooruEndpointPolicy.CreateCanonicalUri(source, operation);
+                if (address is null) return BooruEndpointPolicy.OperationDenied();
+                HostHttpRequest request = new(source.SourceId, method, address,
+                    source == Derpibooru ? new Dictionary<string, string> { ["Accept"] = "application/json" } : null);
                 return await Services.SendHttpAsync(request, context, default);
             }
             finally { Services.CloseJob(job); }
@@ -317,8 +324,8 @@ public sealed class BooruCredentialApiTests
 
         public void Dispose()
         {
-            _http.Dispose();
-            _client.Dispose();
+            Http.Dispose();
+            Client.Dispose();
             Network.Dispose();
             Lease.Dispose();
             Directory.Delete(Root, recursive: true);
@@ -346,12 +353,12 @@ public sealed class BooruCredentialApiTests
 
     private sealed class FakeTransport : HttpMessageHandler
     {
-        internal readonly List<(Uri Uri, string? Auth)> Requests = [];
+        internal readonly List<(Uri Uri, string? Auth, string UserAgent)> Requests = [];
         internal Func<HttpResponseMessage> Reply { get; set; } = () => Json("[]");
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add((request.RequestUri!, request.Headers.Authorization?.ToString()));
+            Requests.Add((request.RequestUri!, request.Headers.Authorization?.ToString(), request.Headers.UserAgent.ToString()));
             HttpResponseMessage result = Reply();
             result.RequestMessage = request;
             return Task.FromResult(result);

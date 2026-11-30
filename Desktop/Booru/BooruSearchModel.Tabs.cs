@@ -67,6 +67,8 @@ internal sealed partial class BooruSearchModel
 
     internal BooruSearchView ViewFromTarget(BooruSearchTabTarget target, int resultLimit, SourceDescription? source)
     {
+        if (target.Source == DerpibooruRules.SourceId)
+            target = target with { Rows = null, Empty = false, LastResultPage = null };
         Binding? binding = BindingFor(target.Source, target.Instance);
         bool bound = binding is not null;
         source = binding?.Source ?? (source?.SourceId == target.Source ? source : null);

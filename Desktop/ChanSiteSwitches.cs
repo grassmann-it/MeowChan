@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using MeowChan.Booru;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using Serilog;
@@ -74,7 +75,8 @@ internal sealed class ChanSiteSwitches
     }
 
     internal static bool HasBooruSwitch(string sourceId) =>
-        sourceId is "e621" or "e926" or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere";
+        sourceId is "e621" or "e926" or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere"
+            or DerpibooruRules.SourceId;
 
     internal bool IsBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId)
         || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));

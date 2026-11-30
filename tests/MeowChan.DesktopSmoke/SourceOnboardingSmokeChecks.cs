@@ -27,7 +27,8 @@ internal static class SourceOnboardingSmokeChecks
         new("meowchan.official.e621", "e926", "e926", BundledSourceKind.Booru, true, true),
         new("meowchan.official.gelbooru02", "safebooruorg", "Safebooru (safebooru.org)", BundledSourceKind.Booru, true, true),
         new("meowchan.official.moebooru", "konachan", "Konachan (konachan.com)", BundledSourceKind.Booru, true, true),
-        new("meowchan.official.moebooru", "yandere", "yande.re", BundledSourceKind.Booru, true, true)
+        new("meowchan.official.moebooru", "yandere", "yande.re", BundledSourceKind.Booru, true, true),
+        new("meowchan.official.philomena", "derpibooru", "Derpibooru", BundledSourceKind.Booru, true, true)
     ];
 
     internal static async Task RunDownloadsIntakeAsync(MainWindow window)

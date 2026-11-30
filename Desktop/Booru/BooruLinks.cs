@@ -26,6 +26,7 @@ internal static class BooruPostLinks
             {
                 "safebooruorg" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
                 "konachan" or "yandere" => MoebooruPostPath + post.PostId,
+                DerpibooruRules.SourceId => DerpibooruRules.ImagePath + post.PostId,
                 _ => "/posts/" + post.PostId
             }) : string.Empty;
         return url.Length > 0;
@@ -40,6 +41,7 @@ internal static class BooruPostLinks
             "safebooruorg" => "safebooru.org",
             "konachan" => "konachan.com",
             "yandere" => "yande.re",
+            DerpibooruRules.SourceId => DerpibooruRules.Host,
             _ => null
         };
 
@@ -50,7 +52,8 @@ internal static class BooruPostLinks
 internal static class BooruSearchLinks
 {
     internal static bool CanOpen(BooruSearchView search) =>
-        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
+        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.ExecutedQuery is { Length: > 0 } && search.Page > 0
+        && (search.ProviderId != DerpibooruRules.SourceId || DerpibooruRules.ToWireQuery(search.ExecutedQuery) is not null);
 
     internal static string? ForSearch(BooruSearchView search)
     {
@@ -62,6 +65,7 @@ internal static class BooruSearchLinks
         {
             "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
             "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
+            DerpibooruRules.SourceId => $"https://{host}/search?q={Uri.EscapeDataString(DerpibooruRules.ToWireQuery(search.ExecutedQuery)!)}&page={page}&sf=id&sd=desc",
             _ => $"https://{host}/posts?tags={tags}&page={page}"
         };
     }

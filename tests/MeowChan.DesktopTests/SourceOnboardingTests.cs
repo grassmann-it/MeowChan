@@ -39,6 +39,7 @@ public sealed class SourceOnboardingTests : IDisposable
     [InlineData("safebooruorg")]
     [InlineData("konachan")]
     [InlineData("yandere")]
+    [InlineData("derpibooru")]
     [InlineData("aibooru")]
     public void DefaultBooruEnabledIsTrueForAllBundledAndFutureSources(string sourceId)
     {
@@ -63,7 +64,9 @@ public sealed class SourceOnboardingTests : IDisposable
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
         await using (DesktopSessionHost host = new(profile.Path, providers: null,
+            pluginTransportFactory: transport.Client,
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1")))
         {
             await host.StartAsync();
@@ -72,6 +75,15 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.Contains(sources, source => source.SourceId == "kohlchan");
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
+            BundledSourceInfo derpibooru = Assert.Single(sources, source => source.SourceId == "derpibooru");
+            Assert.Equal("meowchan.official.philomena", derpibooru.PluginId);
+            Assert.True(derpibooru.HasSiteSwitch);
+            PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
+            Assert.True(plugins.BooruSources["derpibooru"].SupportsWorkbench);
+            Assert.False(plugins.BooruSources["derpibooru"].SupportsWatchers);
+            BooruAccountManagement account = Assert.Single(plugins.GetBooruAccounts(), entry => entry.Source.SourceId == "derpibooru");
+            Assert.Equal("https://derpibooru.org", account.Scope.Origin);
+            Assert.Equal(BooruAccountAccess.Optional, account.Descriptor.Access);
             Assert.All(sources, source => Assert.True(source.IsEnabledNow, source.SourceId));
             string downloadPath = Path.Combine(profile.Path, "media");
             Directory.CreateDirectory(downloadPath);
@@ -83,6 +95,7 @@ public sealed class SourceOnboardingTests : IDisposable
         Assert.True(reopened.IsEnabled(ChanSourceFamilies.Vichan, "wizchan"));
         Assert.False(reopened.IsEnabled(ChanSourceFamilies.Jschan, "zzzchan"));
         Assert.True(reopened.IsBooruEnabled("konachan"));
+        Assert.True(reopened.IsBooruEnabled("derpibooru"));
         Assert.False(Config.LoadConfig(profile.Path).FirstRunSetupPending);
     });
 
@@ -94,6 +107,7 @@ public sealed class SourceOnboardingTests : IDisposable
         ChanSiteSwitches switches = new(profile.Path);
         Assert.False(switches.IsBooruEnabled("e926"));
         Assert.False(switches.IsBooruEnabled("konachan"));
+        Assert.False(switches.IsBooruEnabled("derpibooru"));
         Assert.True(switches.IsUnreadable);
     }
 

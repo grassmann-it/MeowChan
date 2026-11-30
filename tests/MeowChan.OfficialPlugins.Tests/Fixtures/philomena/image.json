@@ -1,0 +1,29 @@
+{
+  "image": {
+    "id": 42,
+    "created_at": "2024-01-02T03:04:05Z",
+    "updated_at": "2024-01-02T03:04:05Z",
+    "first_seen_at": "2024-01-02T03:04:05Z",
+    "tags": ["safe", "rainbow dash", "artist:sample artist"],
+    "width": 1200,
+    "height": 900,
+    "format": "png",
+    "size": 32768,
+    "orig_size": 65536,
+    "sha512_hash": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "score": -3,
+    "faves": 5,
+    "representations": {
+      "full": "https://derpicdn.net/img/view/2024/1/2/42.png",
+      "large": "https://derpicdn.net/img/2024/1/2/42/full.png",
+      "medium": "https://derpicdn.net/img/2024/1/2/42/medium.png",
+      "thumb": "https://derpicdn.net/img/2024/1/2/42/thumb.png"
+    },
+    "thumbnails_generated": true,
+    "processed": true,
+    "hidden_from_users": false,
+    "source_urls": ["http://example.com/art/42"],
+    "source_url": "https://example.com/legacy"
+  },
+  "interactions": []
+}

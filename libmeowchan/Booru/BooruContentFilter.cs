@@ -73,9 +73,14 @@ internal sealed class BooruContentFilter
         BooruPostKey identity = post.Identity;
         if (!identity.IsValid) return new(Revision, BooruContentReason.InvalidPostIdentity);
 
-        bool requiresRawRating = post.SourceId is "safebooruorg" or "konachan" or "yandere";
+        bool derpibooru = post.SourceId == DerpibooruRules.SourceId;
+        bool requiresRawRating = derpibooru || post.SourceId is "safebooruorg" or "konachan" or "yandere";
         if (!post.Fields.HasFlag(BooruPostClaimPresence.Rating) || !IsKnownRating(post.Rating) ||
             (requiresRawRating || post.RawRating is not null) && ReadRawRating(post.SourceId, post.RawRating) != post.Rating)
+            return new(Revision, BooruContentReason.UnknownRating);
+
+        if (derpibooru && (!post.Fields.HasFlag(BooruPostClaimPresence.Tags) || post.Tags is null
+            || DerpibooruRules.RatingOf(post.Tags.Select(tag => tag.Name)) != post.RawRating))
             return new(Revision, BooruContentReason.UnknownRating);
 
         if (!IsKnownRating(_maximumRating.Value) || post.Rating > _maximumRating.Value)
@@ -117,7 +122,14 @@ internal sealed class BooruContentFilter
         rating is >= BooruPostClaimRating.General and <= BooruPostClaimRating.Explicit;
 
     private static BooruPostClaimRating ReadRawRating(string sourceId, string? raw) =>
-        (sourceId, sourceId == "safebooruorg" ? raw?.ToLowerInvariant() : raw) switch
+        sourceId == DerpibooruRules.SourceId ? DerpibooruRules.RatingRank(raw) switch
+        {
+            1 => BooruPostClaimRating.General,
+            2 => BooruPostClaimRating.Sensitive,
+            3 => BooruPostClaimRating.Questionable,
+            4 => BooruPostClaimRating.Explicit,
+            _ => BooruPostClaimRating.Unknown
+        } : (sourceId, sourceId == "safebooruorg" ? raw?.ToLowerInvariant() : raw) switch
     {
         ("danbooru", "g") or ("e621" or "e926", "s" or "safe") or ("konachan" or "yandere", "s")
             or ("safebooruorg", "general" or "g" or "safe") => BooruPostClaimRating.General,
