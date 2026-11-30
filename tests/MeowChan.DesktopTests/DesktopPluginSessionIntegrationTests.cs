@@ -527,7 +527,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.True(File.Exists(Path.Combine(app, "plugin-worker", "MeowChan.PluginWorker" + suffix)));
         Assert.True(File.Exists(Path.Combine(app, "plugin-compiler", "MeowChan.PluginCompiler" + suffix)));
         string[] manifests = Directory.GetFiles(Path.Combine(app, "plugins"), "*.plugin.json");
-        // Danbooru, e621/e926, Gelbooru 0.2 and Moebooru are official post-search bundles.
+        // Danbooru, the e621/e926 family, Gelbooru 0.2 and Moebooru are official post-search bundles.
         // The vichan and jschan family bundles replace the six single-site bundles of 1.0.x.
         Assert.Equal(21, manifests.Length);
         foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Zzzchan", "AnonImageboards", "GuroCx" })
@@ -554,7 +554,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.Empty(fixture.Requests);
         Assert.Equal(0, fixture.Unexpected);
         PluginProfileSnapshot profile = await host.Plugins.ProfileStore.ReadAsync();
-        Assert.Equal(21, profile.Plugins.Count);
+        Assert.Equal(manifests.Length, profile.Plugins.Count);
         Assert.Equal(new[] { "danbooru", "e621", "e926", "konachan", "safebooruorg", "yandere" },
             host.Plugins.BooruSources.Keys.Order(StringComparer.Ordinal));
         foreach (PluginActivationSnapshot plugin in profile.Plugins)

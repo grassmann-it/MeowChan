@@ -151,8 +151,10 @@ public partial class MainWindow
                 return null;
             }
             unavailableReason = null;
-            return QuickTagTarget.For(new MediaTagSession(subject, window._session.GetPublishedPrivateTagSnapshot,
-                window._session.DefineAndSetMediaSubjectTagAsync, window._session.SetMediaSubjectTagAsync));
+            MediaSelectionTagServices services = window._session.SelectionTagServices(window._session.AllowsLocalMediaSubjects);
+            return QuickTagTarget.For(new MediaTagSession(subject, services.Load,
+                (name, target, token) => services.DefineAndSetMany(name, [target], null, token),
+                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token)));
         }
 
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason)
@@ -174,7 +176,7 @@ public partial class MainWindow
                 return null;
             }
             unavailableReason = null;
-            MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite);
+            MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite ?? window._session.AllowsLocalMediaSubjects);
             return QuickTagTarget.For(MediaSelectionTagSession.ForSubjects(subjects, services.Load, services.DefineAndSetMany, services.SetMany));
         }
 

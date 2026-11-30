@@ -17,7 +17,7 @@ internal sealed partial class GalleryViewer
 {
     internal int StampOmittedEntries { get; init; }
     internal int? StampScopeTotal { get; init; }
-    internal Func<IReadOnlyList<GalleryEntry>, IReadOnlyList<GalleryEntry>>? FilterStampEntries { get; init; }
+    internal Func<IReadOnlyList<GalleryEntry>, bool>? AllowsStampWrite { get; init; }
 
     private MediaStampBar? _galleryStampBar;
     private MediaStampRun? _galleryStampRun;
@@ -58,15 +58,12 @@ internal sealed partial class GalleryViewer
     private GalleryStampItem[] GalleryStampItems(IGalleryTagPanelOwner owner, bool recheck = false)
     {
         IReadOnlyList<GalleryEntry> entries = owner.Entries;
-        if (recheck) entries = AllowedGalleryStampEntries(entries);
+        if (recheck && AllowsMedia is { } allowsMedia) entries = entries.Where(allowsMedia).ToArray();
         return entries.Select(entry => (Entry: entry, Subject: owner.SubjectOf(entry, out _)))
             .Where(item => item.Subject != null)
             .Select(item => new GalleryStampItem(item.Entry, item.Subject!))
             .ToArray();
     }
-
-    private IReadOnlyList<GalleryEntry> AllowedGalleryStampEntries(IReadOnlyList<GalleryEntry> entries) =>
-        FilterStampEntries?.Invoke(entries) ?? (AllowsMedia == null ? entries : entries.Where(AllowsMedia).ToArray());
 
     private bool AllowsGalleryStampWrite(GalleryStampItem[] items, IReadOnlyList<MediaTagSubject> subjects)
     {
@@ -75,8 +72,8 @@ internal sealed partial class GalleryViewer
         HashSet<MediaTagSubject> written = subjects.Select(MediaTagSubjects.WithoutRegistration).ToHashSet();
         GalleryEntry[] targets = items.Where(item => written.Contains(MediaTagSubjects.WithoutRegistration(item.Subject)))
             .Select(item => item.Entry).ToArray();
-        HashSet<GalleryEntryKey> allowed = AllowedGalleryStampEntries(targets).Select(entry => entry.EntryKey).ToHashSet();
-        return targets.All(entry => allowed.Contains(entry.EntryKey));
+        return (AllowsMedia is not { } allowsMedia || targets.All(allowsMedia))
+            && AllowsStampWrite?.Invoke(targets) != false;
     }
 
     private int GalleryScopeTotal(IGalleryTagPanelOwner owner) =>

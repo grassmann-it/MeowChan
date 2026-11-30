@@ -185,7 +185,49 @@ public sealed class MediaStampScopeTests
 
         SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
         Assert.Equal(2, viewer.Filmstrip.Count);
+        Assert.True(popover.IsOpen);
+        Assert.False(surface.WriteToken.IsCancellationRequested);
         Assert.Equal(QuickTagStampOutcome.Refused, (await surface.ApplyStampAsync()).Outcome);
+        Assert.Equal("tags.media.error.unavailable", surface.Session.Status.MessageKey);
+        AssertInitialTags(session, fixture);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GalleryPanelFooterStampReadsTheCurrentCeilingAtWriteTime(bool marked) => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryEntry[] entries = marked ? [fixture.Entries[0], fixture.Entries[2]] : [fixture.Entries[2], fixture.Entries[0]];
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, entries[0], entries[1]);
+        if (marked) Click(ById<Button>(viewer, "GalleryMarkAll"));
+        Assert.Equal(marked ? 2 : 0, viewer.Marks?.Count);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        Assert.Equal(marked ? 2 : 1, surface.Session.Target.Coverage().Total);
+        Button stamp = surface.StampButton;
+        Assert.True(stamp.IsEffectivelyVisible);
+        Assert.True(stamp.IsEnabled);
+
+        long revision = Snapshot(session).Revision;
+        MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]);
+        var (entered, release) = HoldStampWrite(session, blocked);
+        TaskCompletionSource<QuickTagStampResult> finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        surface.StampApplied += result => finished.TrySetResult(result);
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        try
+        {
+            Click(stamp);
+            CancellationToken write = await entered.Task.WaitAsync(deadline);
+            SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+            Assert.True(viewer.IsTagPanelOpen);
+            Assert.Same(surface, viewer.TagSurface);
+            Assert.False(surface.WriteToken.IsCancellationRequested);
+            Assert.False(write.IsCancellationRequested);
+        }
+        finally { release.TrySetResult(); }
+
+        Assert.Equal(QuickTagStampOutcome.Refused, (await finished.Task.WaitAsync(deadline)).Outcome);
+        Assert.Equal("tags.media.error.unavailable", surface.Session.Status.MessageKey);
+        Assert.Equal(revision, session.GetPrivateTagSnapshot().Snapshot?.Revision);
         AssertInitialTags(session, fixture);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
 

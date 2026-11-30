@@ -184,14 +184,17 @@ public sealed class BooruLocalizationTests : IDisposable
         }
     }
 
-    [BooruSharedFact]
-    public void ARateLimitTextNamesTheTimeAndStatesNothingIsSentUntilThen()
+    [BooruSharedTheory]
+    [InlineData("danbooru", "Danbooru")]
+    [InlineData("gelbooru", "Gelbooru")]
+    public void ARateLimitTextNamesTheTimeAndStatesNothingIsSentUntilThen(string providerId, string providerName)
     {
         DateTimeOffset until = new(2026, 11, 12, 10, 5, 0, TimeSpan.Zero);
-        BooruSearchView view = new("gelbooru", "Gelbooru", BooruInputMode.Tags, "cat", new BooruParsedInput(BooruInputKind.Tags, "cat"),
+        BooruSearchView view = new(providerId, providerName, BooruInputMode.Tags, "cat", new BooruParsedInput(BooruInputKind.Tags, "cat"),
             BooruSearchStatus.RateLimited, "cat", null, 1, false, ImmutableArray<BooruResultRowView>.Empty, until, "x", null);
         string text = BooruText.SearchStatus(view, paused: true);
         Assert.Contains(view.ProviderName, text);
+        Assert.DoesNotContain("429", text);
         Assert.Contains(BooruText.Time(until), text);
         Assert.Contains("nothing is sent", text);
         Assert.Contains("pause is over", BooruText.SearchStatus(view, paused: false));

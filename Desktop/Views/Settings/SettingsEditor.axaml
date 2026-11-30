@@ -1202,7 +1202,7 @@
                                 <TextBlock Text="{Binding BooruTabSourcePrefixHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                <ComboBox ItemsSource="{Binding BooruTabSourceChoices}" SelectedItem="{Binding BooruTabSourceSelection, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding BooruTabSourceLabel}" />
+                                <ComboBox ItemsSource="{Binding BooruTabSourceChoices}" SelectedItem="{Binding BooruTabSourceSelection, Mode=TwoWay}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding BooruTabSourceLabel}" AutomationProperties.HelpText="{Binding BooruTabSourcePrefixHint}" />
                                 <TextBox x:Name="BooruTabSourcePrefixInput" Text="{Binding BooruTabSourcePrefix, Mode=TwoWay}" PlaceholderText="{Binding BooruTabSourcePrefixDefault}" MaxLength="{Binding BooruTabSourcePrefixMaximum}" AutomationProperties.LabeledBy="{Binding ElementName=BooruTabSourcePrefixFieldLabel}" AutomationProperties.HelpText="{Binding BooruTabSourcePrefixHint}" />
                             </StackPanel>
                         </Grid>

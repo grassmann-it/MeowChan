@@ -171,10 +171,23 @@ public sealed class PaletteContrastTests
     [Fact]
     public void ProgressBarsAreFourDipHighAndTheSavedCountIsSemiBold()
     {
-        string window = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml"));
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(window, "<ProgressBar [^>]*Height=\"4\" MinHeight=\"0\" MaxHeight=\"4\"").Count);
-        Assert.DoesNotContain("MaxHeight=\"3\"", window);
-        Assert.Contains("Text=\"{Binding CompletedMedia}\" Classes=\"mono\" FontSize=\"{StaticResource Workspace.Text.Meta}\" FontWeight=\"SemiBold\"", window);
+        XElement spacing = Assert.Single(Styles().Descendants(X + "Double"), item => (string?)item.Attribute(X + "Key") == "Workspace.Space.4");
+        Assert.Equal("4", spacing.Value.Trim());
+        XDocument window = XDocument.Load(Root("Desktop/Shell/MainWindow.axaml"));
+        XElement[] bars = window.Descendants(A + "ProgressBar").ToArray();
+        Assert.Equal(2, bars.Length);
+        Assert.Contains(bars, bar => (string?)bar.Attribute("Value") == "{Binding Completion}");
+        Assert.Contains(bars, bar => (string?)bar.Attribute(X + "Name") == "InspectorProgressBar");
+        Assert.All(bars, bar =>
+        {
+            Assert.Equal("{StaticResource Workspace.Space.4}", (string?)bar.Attribute("Height"));
+            Assert.Equal("0", (string?)bar.Attribute("MinHeight"));
+            Assert.Equal("{StaticResource Workspace.Space.4}", (string?)bar.Attribute("MaxHeight"));
+        });
+        XElement saved = Assert.Single(window.Descendants(A + "TextBlock"), text => (string?)text.Attribute("Text") == "{Binding CompletedMedia}");
+        Assert.Equal("mono", (string?)saved.Attribute("Classes"));
+        Assert.Equal("{StaticResource Workspace.Text.Meta}", (string?)saved.Attribute("FontSize"));
+        Assert.Equal("SemiBold", (string?)saved.Attribute("FontWeight"));
     }
 
     // Owner decision: the empty track is clearly visible in Light, a warm mid-grey (#857D74). 3:1 against the surfaces of the lists and

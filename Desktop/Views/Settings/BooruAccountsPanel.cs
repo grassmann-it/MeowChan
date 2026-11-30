@@ -26,7 +26,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
     private readonly TextBlock _status = Paragraph();
     private readonly TextBlock _result = Paragraph();
     private readonly TextBlock _feedback = Paragraph();
-    private readonly StackPanel _fields = new() { Spacing = 6 };
+    private readonly StackPanel _fields = new() { Spacing = 8 };
     private readonly Button _help = new();
     private readonly Button _save = new();
     private readonly Button _test = new();
@@ -46,7 +46,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
 
     internal BooruAccountsPanel()
     {
-        Spacing = 10;
+        Spacing = 12;
         AddAction(_save, "Save");
         AddAction(_test, "Test");
         AddAction(_foreground, "Grant");
@@ -73,7 +73,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
 
     private void AddAction(Button button, string id)
     {
-        button.Margin = new Thickness(0, 0, 8, 6);
+        button.Margin = new Thickness(0, 0, 8, 8);
         button.MaxWidth = 320;
         AutomationProperties.SetAutomationId(button, "BooruAccount" + id);
         _actions.Children.Add(button);
@@ -82,7 +82,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
     private static void Label(Button button, string key)
     {
         string label = T(key);
-        button.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap };
+        button.Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-body-text" } };
         AutomationProperties.SetName(button, label);
     }
 
@@ -357,7 +357,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         foreach (var controls in _inputs.Values) controls.Input.Text = null;
     }
 
-    private static TextBlock Paragraph() => new() { TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Paragraph() => new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-body-text" } };
 
     private static string T(string key, params object?[] values) => Texts.T("booru.accounts." + key, values);
 

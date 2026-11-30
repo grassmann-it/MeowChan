@@ -237,6 +237,7 @@ public partial class MainWindow
             ReadMediaMenuOwnTags = entry => MediaSourceMenu.OwnTags(_session.GetPublishedPrivateTagSnapshot().Snapshot, MediaTagSubjects.Of(entry)),
             ThreadPositions = threadPositions,
             AllowsMedia = checkLocalContent ? AllowsLocalGalleryEntry : null,
+            AllowsStampWrite = checkLocalContent ? AllowsLocalGalleryStampWrite : null,
             StampOmittedEntries = stampOmittedEntries,
             StampScopeTotal = stampScopeTotal
         };
