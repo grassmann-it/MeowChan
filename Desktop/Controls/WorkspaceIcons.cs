@@ -170,7 +170,7 @@ internal static class WorkspaceIcons
         // Calling it again (a language change) renames the button and keeps its icon.
         if (KeyOf(button.Content) != key) button.Content = Create(key);
         if (!button.Classes.Contains(SquareClass)) button.Classes.Add(SquareClass);
-        if (subtle && !button.Classes.Contains("subtle")) button.Classes.Add("subtle");
+        if (subtle && !button.Classes.Contains("bar-flat") && !button.Classes.Contains("subtle")) button.Classes.Add("subtle");
         AutomationProperties.SetName(button, name);
         ToolTip.SetTip(button, tip ?? name);
     }

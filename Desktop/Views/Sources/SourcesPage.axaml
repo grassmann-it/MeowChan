@@ -65,10 +65,10 @@
                     </Expander>
                     <WrapPanel Classes="workspace-toolbar">
                         <Button x:Name="SourceAddToDownloadsButton" wv:WorkViewElement.Id="sources.detail.add-downloads" Click="OnAddToDownloadsClick" />
-                        <Button x:Name="SourceRulesButton" wv:WorkViewElement.Id="sources.detail.rules" Tag="sources.rules" Classes="localized" Click="OnRulesClick" />
-                        <Button x:Name="SourceDiagnosticsButton" wv:WorkViewElement.Id="sources.detail.diagnostics" Tag="sources.diagnostics" Classes="localized" Click="OnDiagnosticsClick" />
+                        <Button x:Name="SourceRulesButton" wv:WorkViewElement.Id="sources.detail.rules" Tag="sources.rules" Classes="localized bar-flat" Click="OnRulesClick" />
+                        <Button x:Name="SourceDiagnosticsButton" wv:WorkViewElement.Id="sources.detail.diagnostics" Tag="sources.diagnostics" Classes="localized bar-flat" Click="OnDiagnosticsClick" />
                         <!-- What the work view moved off this row (rules, plugin settings, diagnostics): shown only when something is there. -->
-                        <Button x:Name="SourcesMoreButton" Classes="subtle icon-square" IsVisible="False" Click="OnSourcesMoreClick" />
+                        <Button x:Name="SourcesMoreButton" Classes="bar-flat icon-square" IsVisible="False" Click="OnSourcesMoreClick" />
                     </WrapPanel>
                     <TextBlock Tag="sources.watches" Classes="section-title localized" TextWrapping="Wrap" />
                     <TextBlock x:Name="SourceWatchSummary" Classes="workspace-help" TextWrapping="Wrap" />
@@ -85,9 +85,9 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                     <WrapPanel Classes="workspace-toolbar">
-                        <Button x:Name="SourceBooruWatchersButton" AutomationProperties.AutomationId="SourceBooruWatchersButton" Click="OnBooruWatchersClick" IsVisible="False" />
-                        <Button x:Name="SourceOpenWatchButton" Tag="diagnostics.openWatch" Classes="localized" Click="OnOpenWatchClick" />
-                        <Button x:Name="SourceAllWatchesButton" Classes="subtle" Click="OnAllWatchesClick" IsVisible="False" />
+                        <Button x:Name="SourceBooruWatchersButton" Classes="bar-flat" AutomationProperties.AutomationId="SourceBooruWatchersButton" Click="OnBooruWatchersClick" IsVisible="False" />
+                        <Button x:Name="SourceOpenWatchButton" Tag="diagnostics.openWatch" Classes="localized bar-flat" Click="OnOpenWatchClick" />
+                        <Button x:Name="SourceAllWatchesButton" Classes="bar-flat" Click="OnAllWatchesClick" IsVisible="False" />
                     </WrapPanel>
                     <Border x:Name="SourcePluginBlock" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Border}" Padding="0,12,0,0" IsVisible="False">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">

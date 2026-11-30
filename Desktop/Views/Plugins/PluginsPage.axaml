@@ -19,13 +19,13 @@
             <ComboBox x:Name="PluginCategory" MinWidth="160" SelectionChanged="OnCategoryChanged" />
           </StackPanel>
           <Button x:Name="PluginsAdd" wv:WorkViewElement.Id="plugins.header.add" Click="OnAddClick" />
-          <Button x:Name="PluginsMarketplace" Click="OnMarketplaceClick" IsVisible="False" />
-          <Button x:Name="PluginsLocalTagger" Click="OnLocalTaggerClick" IsVisible="False" />
-          <Button x:Name="PluginsRefresh" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" />
-          <Button x:Name="PluginsFolder" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" />
+          <Button x:Name="PluginsMarketplace" Classes="bar-flat" Click="OnMarketplaceClick" IsVisible="False" />
+          <Button x:Name="PluginsLocalTagger" Classes="bar-flat" Click="OnLocalTaggerClick" IsVisible="False" />
+          <Button x:Name="PluginsRefresh" Classes="bar-flat" wv:WorkViewElement.Id="plugins.header.refresh" Click="OnRefreshClick" />
+          <Button x:Name="PluginsFolder" Classes="bar-flat" wv:WorkViewElement.Id="plugins.header.folder" Click="OnFolderClick" />
           <Button x:Name="PluginsReviewRepairs" wv:WorkViewElement.Id="plugins.header.review-repairs" Click="OnReviewBundledRepairsClick" />
           <!-- What the work view moved off this row (add file, plugin folder): shown only when something is there. -->
-          <Button x:Name="PluginsMoreButton" Classes="subtle icon-square" IsVisible="False" Click="OnPluginsMoreClick" />
+          <Button x:Name="PluginsMoreButton" Classes="bar-flat icon-square" IsVisible="False" Click="OnPluginsMoreClick" />
         </WrapPanel>
         <!-- HB2: trust, when a change applies and what an image filter may access. -->
         <controls:HelpButton x:Name="PluginsHelpButton" controls:PageHeader.Role="Help" HelpKey="help.plugins" IsEnabled="{Binding #PluginsHeaderActions.IsEnabled}" />

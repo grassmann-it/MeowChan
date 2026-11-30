@@ -222,7 +222,7 @@
                     <Button x:Name="AddUrlButton" AutomationProperties.AutomationId="AddUrlButton" Grid.Column="1"
                             Classes="primary" Height="{StaticResource Workspace.Size.Input}" Click="OnAddUrl" />
                     <Button x:Name="DownloadsIntakeMenuButton" AutomationProperties.AutomationId="DownloadsIntakeMenuButton"
-                            Grid.Column="2" Classes="subtle icon-square" />
+                            Grid.Column="2" Classes="bar-flat icon-square" />
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
             </StackPanel>
