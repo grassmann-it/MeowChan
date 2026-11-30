@@ -353,7 +353,7 @@ internal static partial class SmokeScenarios
         ["downloads-intake"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {
             await DownloadsFeedbackChecks.RunAsync(mainWindow);
-            await ClipboardChecks.RunAsync(mainWindow);
+            await ClipboardChecks.RunAsync(mainWindow, captureIntakeMenu: true);
             await UrlDropChecks.RunAsync(mainWindow);
         }),
         ["settings-footer"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SettingsPageChecks.RunFooterOverlapDiagnosticAsync(mainWindow)),

@@ -86,6 +86,7 @@ public partial class MainWindow
     {
         bool enabled = _config.SubmitUrlsOnPaste;
         _submitOnPasteItem.IsChecked = enabled;
+        _submitOnPasteItem.Icon = enabled ? _submitOnPasteItem.Icon ?? WorkspaceIcons.Create(WorkspaceIcons.Check) : null;
         UrlInput.PlaceholderText = Texts.T(enabled ? "downloads.pasteSubmits.placeholder" : "downloads.urlPlaceholder");
     }
 
@@ -119,7 +120,7 @@ public partial class MainWindow
 
     private void RefreshIntakeMenu()
     {
-        _submitOnPasteItem.IsChecked = _config.SubmitUrlsOnPaste;
+        RefreshSubmitOnPaste();
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
@@ -154,11 +155,7 @@ public partial class MainWindow
         finally
         {
             _intakeSettingSaving = false;
-            if (!_isClosing)
-            {
-                RefreshSubmitOnPaste();
-                RefreshIntakeMenu();
-            }
+            if (!_isClosing) RefreshIntakeMenu();
         }
     }
 

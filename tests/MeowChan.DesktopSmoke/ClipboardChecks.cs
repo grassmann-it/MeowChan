@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
 
@@ -117,7 +118,7 @@ internal static class ClipboardChecks
         Console.WriteLine("SMOKE isolated clipboard: selected thread/board and all tracked URLs copied without reading the desktop clipboard.");
     }
 
-    public static async Task RunAsync(MainWindow window)
+    public static async Task RunAsync(MainWindow window, bool captureIntakeMenu = false)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -201,12 +202,13 @@ internal static class ClipboardChecks
         CloseNotifications(window);
         Click(window.FindControl<Button>("ShellFeedbackDismissButton")!);
         clipboard.Read = () => Task.FromResult<IAsyncDataTransfer?>(null);
-        await CheckSubmitOnPasteAsync(window, input, clipboard);
+        await CheckSubmitOnPasteAsync(window, input, clipboard, captureIntakeMenu);
 
         Console.WriteLine("SMOKE isolated clipboard: explicit/batch Add bypassed clipboard; every valid-shaped and invalid token got an ordered result; empty Add imported once; overlapping Add ignored; empty/error feedback restored controls.");
     }
 
-    private static async Task CheckSubmitOnPasteAsync(MainWindow window, TextBox input, FixtureClipboard clipboard)
+    private static async Task CheckSubmitOnPasteAsync(MainWindow window, TextBox input, FixtureClipboard clipboard,
+        bool captureIntakeMenu)
     {
         Config config = window.SessionHost.Config;
         Button status = DownloadsFeedbackChecks.Status(window);
@@ -231,7 +233,7 @@ internal static class ClipboardChecks
                     throw new InvalidOperationException("Paste did not read the fixture clipboard exactly once.");
             }
 
-            if (original || option.IsChecked || settingsToggle.IsChecked != false
+            if (original || option.IsChecked || option.Icon is not null || settingsToggle.IsChecked != false
                 || window.FindControl<CheckBox>("SubmitUrlsOnPasteCheckBox") is not null
                 || option.ToggleType != MenuItemToggleType.CheckBox || !option.Focusable
                 || AutomationProperties.GetName(option) != Texts.T("downloads.pasteSubmits"))
@@ -250,13 +252,16 @@ internal static class ClipboardChecks
                 menu.Hide();
                 await WaitUntilAsync(() => config.SubmitUrlsOnPaste == enabled && option.IsChecked == enabled
                     && option.IsEnabled && settingsToggle.IsChecked == enabled);
+                if (WorkspaceIcons.KeyOf(option.Icon) != (enabled ? WorkspaceIcons.Check : null))
+                    throw new InvalidOperationException("The Downloads menu did not render the confirmed paste preference as a checkmark.");
             }
 
             await SetFromMenuAsync(true);
             if (input.PlaceholderText != Texts.T("downloads.pasteSubmits.placeholder")
                 || !Config.LoadConfig(Config.GetConfigDirectory()).SubmitUrlsOnPaste)
                 throw new InvalidOperationException("The Downloads menu did not persist the setting.");
-            await CaptureIntakeMenuThemesAsync(window, anchor, menu, option);
+            if (captureIntakeMenu)
+                await CaptureIntakeMenuThemesAsync(window, anchor, menu, option);
 
             input.Text = "";
             await PasteAsync(single + "\n" + single + "/second", single + "\n" + single + "/second");
@@ -315,6 +320,7 @@ internal static class ClipboardChecks
                 await WorkViewCaptures.SettleAsync(window, "downloads");
                 menu.ShowAt(anchor);
                 await Program.WaitUntilAsync(() => menu.IsOpen && option.IsEffectivelyVisible && option.Bounds.Width > 0);
+                await WorkViewCaptures.SettleAsync(window, "downloads");
                 if (!ReferenceEquals(TopLevel.GetTopLevel(option), window))
                     throw new InvalidOperationException("The Downloads menu must be in the window capture.");
                 Program.CaptureWindow(window, $"smoke-downloads-intake-menu-{theme.ToLowerInvariant()}.png");
