@@ -37,7 +37,7 @@ public partial class MainWindow
             return new BoardAdmissionPolicy(Array.Empty<ThreadTextRule>(), saved.Exceptions, saved.WatcherName, interval);
         }, StringComparer.Ordinal), true);
 
-    private async Task<bool> SubmitAdmissionBatchAsync(string? input)
+    private async Task<bool> SubmitAdmissionBatchAsync(string? input, InlineExperimentalAdmissions? inline)
     {
         _admissionBatchCanceled = false;
         _admissionBooruOpened = false;
@@ -64,7 +64,7 @@ public partial class MainWindow
         // Booru addresses are read as text first: they never reach the chan registry, its logs or the board dialog.
         IReadOnlyDictionary<int, BooruSourceAddress> booru = RecognizeBooruAddresses(entries, disabledSources.Keys);
         IReadOnlyDictionary<int, string> skipped = await FilterExperimentalAdmissionsAsync(entries,
-            booru.Keys.Concat(disabledSources.Keys));
+            booru.Keys.Concat(disabledSources.Keys), inline);
         var boardUrls = new HashSet<string>(StringComparer.Ordinal);
         var archives = new Dictionary<int, BoardArchiveLocation>();
         for (int index = 0; index < entries.Count; index++)

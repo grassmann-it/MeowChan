@@ -16,6 +16,10 @@ public partial class MainWindow
 {
     private ExperimentalAdmissionFocusReturn? _experimentalAdmissionFocusReturn;
 
+    private sealed record InlineExperimentalAdmissions(
+        IReadOnlyDictionary<string, ExperimentalSourceActivationProjection> BeforeActivation,
+        ExperimentalSourceActivationTarget? ConfirmedTarget);
+
     // A canceled owned modal may leave Avalonia's owner FocusManager empty.
     // This scope belongs only to a topbar submission; Sources keeps its own
     // independent busy/input/lifetime guards.
@@ -124,10 +128,10 @@ public partial class MainWindow
     }
 
     internal static bool IsSameExperimentalAdmissionTarget(ExperimentalSourceActivationTarget frozen,
-        ExperimentalSourceActivationTarget? current) => current != null
+        ExperimentalSourceActivationTarget? current, bool matchUrl = true) => current != null
         && current.SessionId == frozen.SessionId && current.ProfileId == frozen.ProfileId
         && current.PluginOwnerId == frozen.PluginOwnerId && current.SourceId == frozen.SourceId
-        && current.Url == frozen.Url && current.CandidateId == frozen.CandidateId
+        && (!matchUrl || current.Url == frozen.Url) && current.CandidateId == frozen.CandidateId
         && current.ExecutionRevision == frozen.ExecutionRevision
         && current.CompilationFingerprint == frozen.CompilationFingerprint
         && current.AssemblySha256 == frozen.AssemblySha256
@@ -145,10 +149,10 @@ public partial class MainWindow
     }
 
     private async Task<IReadOnlyDictionary<int, string>> FilterExperimentalAdmissionsAsync(IReadOnlyList<string> entries,
-        IEnumerable<int>? ignoredIndexes = null)
+        IEnumerable<int> ignoredIndexes, InlineExperimentalAdmissions? inline)
     {
         var skipped = new Dictionary<int, string>();
-        HashSet<int> ignored = ignoredIndexes is null ? new() : new(ignoredIndexes);
+        HashSet<int> ignored = new(ignoredIndexes);
         var groups = new Dictionary<(string Owner, string Source), (ExperimentalSourceActivationTarget Target, List<int> Entries)>();
         // Freeze the original URL grouping before any Enable can change projection results.
         // Invalid/unsupported URLs and existing watches keep normal per-entry feedback.
@@ -158,15 +162,30 @@ public partial class MainWindow
             if (ignored.Contains(index)) continue;
             if (await _session.ClassifyAdmissionAsync(entries[index]) is { AlreadyWatching: true }) continue;
             ExperimentalSourceActivationProjection projection = await ReadExperimentalProjectionAsync(entries[index]);
-            if (projection.Status == ExperimentalSourceActivationProjectionStatus.NotRequired) continue;
-            if (projection.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired || projection.Target == null)
+            ExperimentalSourceActivationProjection? before = null;
+            if (inline != null && (!inline.BeforeActivation.TryGetValue(entries[index], out before)
+                || before.Status == ExperimentalSourceActivationProjectionStatus.Unavailable
+                || (before.Target is { } expected
+                    ? !IsSameExperimentalAdmissionTarget(expected, projection.Target)
+                    : projection.Target != null)))
+            {
+                skipped[index] = Texts.T("activation.unavailable", before?.Error ?? projection.Error ?? Texts.T("activation.targetChanged"));
+                continue;
+            }
+            if (projection.Status == ExperimentalSourceActivationProjectionStatus.NotRequired
+                && before?.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired) continue;
+            if (projection.Status == ExperimentalSourceActivationProjectionStatus.Unavailable || projection.Target is not { } target)
             {
                 skipped[index] = Texts.T("activation.unavailable", projection.Error ?? "");
                 continue;
             }
-            ExperimentalSourceActivationTarget target = projection.Target;
             var key = (target.PluginOwnerId, target.SourceId);
             if (!groups.TryGetValue(key, out var group)) groups.Add(key, group = (target, new List<int>()));
+            else if (!IsSameExperimentalAdmissionTarget(group.Target, target, matchUrl: false))
+            {
+                skipped[index] = Texts.T("activation.unavailable", Texts.T("activation.targetChanged"));
+                continue;
+            }
             group.Entries.Add(index);
         }
         // Dictionary insertion order is made explicit: first submitted URL determines prompt order.
@@ -175,17 +194,19 @@ public partial class MainWindow
             if (_isClosing) throw new OperationCanceledException();
             // Earlier confirmed sources may change the global profile revision. Capture a fresh
             // target before displaying the next warning, never after its confirmation.
-            // A newly active target may proceed strictly only if it is the same captured
-            // authority and build. NotRequired alone must not silently retarget this group.
+            // Enabling a family can make a sibling active without confirming its admission.
             ExperimentalSourceActivationProjection current = await ReadExperimentalProjectionAsync(entries[group.Entries[0]]);
-            bool sameTarget = IsSameExperimentalAdmissionTarget(group.Target, current.Target);
-            if (current.Status == ExperimentalSourceActivationProjectionStatus.NotRequired && sameTarget) continue;
-            string? error = null;
-            if (current.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired || current.Target == null || !sameTarget)
+            string? error;
+            if (current.Status == ExperimentalSourceActivationProjectionStatus.Unavailable
+                || current.Target is not { } target || !IsSameExperimentalAdmissionTarget(group.Target, target))
                 error = Texts.T("activation.unavailable", current.Error ?? Texts.T("activation.targetChanged"));
+            else if (inline?.ConfirmedTarget is { } confirmed
+                && IsSameExperimentalAdmissionTarget(confirmed, target, matchUrl: false)
+                && target.IsEnabled && (!target.RequestsMismatchPermission || target.IsGranted))
+                continue;
             else
             {
-                error = await ConfirmExperimentalAdmissionAsync(current.Target);
+                error = await ConfirmExperimentalAdmissionAsync(target);
                 RefreshSourcesPage();
                 if (error == null) continue;
             }

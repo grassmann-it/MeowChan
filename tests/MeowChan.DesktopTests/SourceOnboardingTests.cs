@@ -396,6 +396,56 @@ public sealed class SourceOnboardingTests : IDisposable
     });
 
     [Fact]
+    public void DisabledSourceIntakeKeepsWizchanConsentWhenLainchanEnablesVichan() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
+        new Config { DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1,
+            AutomaticUpdateChecks = false, DownloadsPaused = true }.SaveConfig(profile.Path);
+        var sites = new ChanSiteSwitches(profile.Path);
+        Assert.True(sites.SetEnabled(ChanSourceFamilies.Vichan, "lainchan", true));
+        Assert.True(sites.SetEnabled(ChanSourceFamilies.Vichan, "wizchan", true));
+        await using DesktopSessionHost host = new(profile.Path, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await using MainWindow window = new(host);
+        window.Show();
+        await window.StartupTimingRestoreTask;
+
+        PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
+        var persisted = await plugins.ProfileStore.ReadAsync();
+        await plugins.SetPluginEnabledAsync(ChanSourceFamilies.Vichan, false, persisted.Revision, default);
+        string lainchan = DesktopPluginFixtures.ThreadUrl("lainchan");
+        const string wizchan = "https://wizchan.org/demo/res/123.html";
+        Assert.Equal(ExperimentalSourceActivationProjectionStatus.ConfirmationRequired,
+            (await host.ProjectExperimentalSourceActivationAsync(wizchan)).Status);
+
+        var input = window.FindControl<TextBox>("UrlInput")!;
+        var activate = window.FindControl<Button>("DownloadsDisabledSourceActivate")!;
+        var hint = window.FindControl<TextBlock>("DownloadsDisabledSourceText")!;
+        var add = window.FindControl<Button>("AddUrlButton")!;
+        string batch = lainchan + "\n" + wizchan;
+        input.Text = batch;
+        await BooruTestSupport.WaitAsync(() => activate.IsEffectivelyVisible, "Lainchan inline activation");
+        Assert.Equal(Texts.T("downloads.disabledSource.hint", "Lainchan"), hint.Text);
+        Click(activate);
+
+        await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<ExperimentalActivationDialog>()
+            .Any(item => item.IsVisible) || add.IsEnabled, "Wizchan consent or completed admission");
+        var consent = Assert.Single(window.OwnedWindows.OfType<ExperimentalActivationDialog>(), item => item.IsVisible);
+        Assert.Equal(Texts.T("activation.title", "Wizchan"), consent.Title);
+        Assert.Null(host.FindDisabledSourceForUrl(wizchan));
+        Click(consent.FindControl<Button>("ActivationCancel")!);
+        await BooruTestSupport.WaitAsync(() => add.IsEnabled, "admission after canceling Wizchan consent");
+
+        Assert.Equal(lainchan, Assert.Single(host.GetView().Threads).Snapshot.Url);
+        Assert.Equal(batch, input.Text);
+        Assert.False(host.GetOrCreateSourceMediaIntegrityPolicy(ChanSourceFamilies.Vichan, "wizchan")
+            .GetView(SourceMaturity.Experimental).IsGranted);
+        Assert.Empty(transport.Requests);
+    });
+
+    [Fact]
     public void BooruWorkbenchAllowsSelectingDisabledSourceEnablesInlineAndShowsInOtherSourceMenu() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

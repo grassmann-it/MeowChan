@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -143,17 +145,35 @@ public partial class MainWindow
     {
         if (!_restoreCompleted || _downloadsDisabledSourceActivating || _importing || _applyingPreferences || _isClosing) return;
         string? pendingInput = _downloadsDisabledSourceInput ?? UrlInput.Text;
+        if (string.IsNullOrWhiteSpace(pendingInput)) return;
         int inputRevision = _urlInputRevision;
         _downloadsDisabledSourceActivating = true;
         _importing = true;
         _downloadsDisabledSourceError = null;
         SourceToggleResult result;
+        var beforeActivation = new Dictionary<string, ExperimentalSourceActivationProjection>(StringComparer.Ordinal);
+        ExperimentalSourceActivationTarget? confirmedTarget = null;
         try
         {
             UpdateInteractionState();
             RefreshDownloadsDisabledSourceBar();
+            // The master switch can enable other sites in the same input. Read their consent requirements first.
+            string[] entries = AddInput.Split(pendingInput).ToArray();
+            var booru = RecognizeBooruAddresses(entries);
+            for (int index = 0; index < entries.Length; index++)
+            {
+                if (_isClosing) return;
+                string url = entries[index];
+                if (!booru.ContainsKey(index) && !beforeActivation.ContainsKey(url))
+                    beforeActivation.Add(url, await ReadExperimentalProjectionAsync(url));
+            }
+            if (_isClosing) return;
             if (match.IsExperimental)
-                result = await ConfirmInlineExperimentalSourceAsync(match);
+            {
+                var projection = beforeActivation.GetValueOrDefault(match.MatchedUrl);
+                result = await ConfirmInlineExperimentalSourceAsync(match, projection);
+                confirmedTarget = projection?.Target;
+            }
             else if (SetSourceEnabledOverrideForTests is { } enable)
                 result = await enable(match.PluginId, match.SourceId, true);
             else
@@ -184,15 +204,16 @@ public partial class MainWindow
             return;
         }
         HideDownloadsDisabledSourceBar();
-        if (string.IsNullOrWhiteSpace(pendingInput)) return;
-        await SubmitUrlFieldAsync(pendingInput);
+        await SubmitUrlFieldAsync(pendingInput, new(beforeActivation, confirmedTarget));
     }
 
-    private async Task<SourceToggleResult> ConfirmInlineExperimentalSourceAsync(DisabledSourceMatch match)
+    private async Task<SourceToggleResult> ConfirmInlineExperimentalSourceAsync(DisabledSourceMatch match,
+        ExperimentalSourceActivationProjection? before)
     {
         ExperimentalSourceActivationProjection projection = await ReadExperimentalProjectionAsync(match.MatchedUrl);
         if (projection.Status != ExperimentalSourceActivationProjectionStatus.ConfirmationRequired
-            || projection.Target is not { } target || target.PluginOwnerId != match.PluginId || target.SourceId != match.SourceId)
+            || projection.Target is not { } target || target.PluginOwnerId != match.PluginId || target.SourceId != match.SourceId
+            || before?.Target is not { } frozen || !IsSameExperimentalAdmissionTarget(frozen, target))
             return new(false, Texts.T("activation.unavailable", projection.Error ?? Texts.T("activation.targetChanged")));
 
         string? error = await ConfirmExperimentalAdmissionAsync(target);
