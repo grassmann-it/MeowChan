@@ -75,15 +75,23 @@ public sealed class GalleryTerminalRetirementTests
         Assert.True(firstAwait.Success, "StopAsync no longer has the expected asynchronous cleanup boundary.");
         string admission = stop[..firstAwait.Index];
 
-        int terminal = admission.IndexOf("_terminalRetirement = true;", StringComparison.Ordinal);
-        int cancel = admission.IndexOf("GalleryControlTransfer.Cancel(control);", StringComparison.Ordinal);
+        // The thread-tag write admission reads this flag from the store worker.
+        int terminal = admission.IndexOf("Volatile.Write(ref _terminalRetirement, true);", StringComparison.Ordinal);
+        int controls = admission.IndexOf("foreach (Control control", StringComparison.Ordinal);
+        int placement = admission.IndexOf("GalleryControlTransfer.Cancel(control);", StringComparison.Ordinal);
+        int filmstrip = admission.IndexOf("RetireFilmstrip();", StringComparison.Ordinal);
         int player = admission.IndexOf("_video?.RetireTransportPlacement();", StringComparison.Ordinal);
         int interaction = admission.IndexOf("StopViewerInteraction();", StringComparison.Ordinal);
-        Assert.True(terminal >= 0 && cancel > terminal && player > cancel && interaction > player,
-            "Close viewer admission, cancel owned placements, and retire player placement before interaction callbacks or any await.");
+        int unbind = admission.IndexOf("UnbindVideoPlaybackSignals();", StringComparison.Ordinal);
+        int cancelLoads = admission.IndexOf("CancelLoads();", StringComparison.Ordinal);
+        Assert.True(terminal >= 0 && controls > terminal && placement > controls
+            && filmstrip > placement && player > filmstrip && interaction > player,
+            "Close viewer admission and retire viewer, filmstrip, and player placements before stopping viewer interaction or awaiting cleanup.");
+        Assert.True(unbind > interaction && cancelLoads > unbind,
+            "Unbind playback signals and cancel pending loads after stopping viewer interaction and before awaiting cleanup.");
         foreach (string control in new[] { "_overlayFooter", "_chrome", "_infoOverlay", "_contextPanel",
-            "_helpPanel", "_controlsEdgeIndicator", "_postEdgeIndicator" })
-            Assert.Contains(control, admission[terminal..cancel]);
+            "_helpPanel", "_favoriteConfirmPanel", "_controlsEdgeIndicator", "_postEdgeIndicator", "_close" })
+            Assert.Contains(control, admission[controls..placement]);
         Assert.DoesNotContain("IsDisposed", admission);
     }
 
