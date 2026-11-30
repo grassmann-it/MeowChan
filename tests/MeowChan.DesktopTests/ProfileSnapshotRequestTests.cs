@@ -368,14 +368,15 @@ public sealed class ProfileSnapshotRequestTests
     {
         using TempDirectory root = new();
         string legacy = Path.Combine(root.Path, "legacy");
-        string downloads = Directory.CreateDirectory(Path.Combine(legacy, "downloads")).FullName;
+        string downloads = Path.Combine(legacy, "downloads");
         const string name = "original.png";
         byte[] original = BooruUiFixtures.Png(5);
+        using Legacy113ProfileWriter released = new();
+        await released.WriteAsync(legacy, downloads, name);
+        Directory.CreateDirectory(downloads);
         await File.WriteAllBytesAsync(Path.Combine(downloads, name), original);
         string large = Path.Combine(downloads, "large.bin");
         using (FileStream file = File.Create(large)) file.SetLength(1L << 30);
-        using Legacy113ProfileWriter released = new();
-        await released.WriteAsync(legacy, downloads, name);
         await released.WriteTabsAsync(legacy, draft: false);
         using (ProfileLease lease = ProfileLease.Acquire(legacy))
             ProfileUpgrade.Complete(lease, []);
