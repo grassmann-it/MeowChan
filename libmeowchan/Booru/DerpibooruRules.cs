@@ -20,6 +20,7 @@ internal static class DerpibooruRules
     internal const int MaximumPage = 200;
     internal const int MaximumLimit = 50;
     internal const int MaximumTerms = 8;
+    private const string RatingPrefix = "rating:";
     internal static readonly IReadOnlyList<string> RatingTags =
         Array.AsReadOnly(new[] { "safe", "suggestive", "questionable", "explicit", "semi_grimdark", "grimdark", "grotesque" });
 
@@ -37,9 +38,9 @@ internal static class DerpibooruRules
             string term = terms[index];
             bool negative = term.StartsWith('-');
             string tag = negative ? term[1..] : term;
-            if (tag.StartsWith("rating:", StringComparison.Ordinal))
+            if (tag.StartsWith(RatingPrefix, StringComparison.Ordinal))
             {
-                tag = tag["rating:".Length..];
+                tag = tag[RatingPrefix.Length..];
                 if (hasRating || !RatingTags.Contains(tag, StringComparer.Ordinal)) return null;
                 hasRating = true;
                 if (tag == "semi_grimdark") tag = "semi-grimdark";
@@ -63,11 +64,13 @@ internal static class DerpibooruRules
             || Rune.GetUnicodeCategory(rune) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
                 or UnicodeCategory.EnclosingMark || rune.Value is '_' or '-' or '.');
 
-    /// <summary>Accept only the literal subset when importing a provider search URL.</summary>
+    /// <summary>Recover a canonical query from the supported wire syntax for host checks and URL imports.</summary>
     internal static string? FromWireQuery(string query)
     {
         if (query.Length == 0) return string.Empty;
         string[] terms = query.Split(',');
+        if (terms.Length > MaximumTerms + 1) return null;
+        bool needsRating = terms.Length == MaximumTerms + 1;
         for (int i = 0; i < terms.Length; i++)
         {
             string term = terms[i].Trim();
@@ -78,6 +81,16 @@ internal static class DerpibooruRules
             if (!quoted && tag.Split(' ').Any(word => word is "AND" or "OR" or "NOT")) return null;
             tag = tag.Replace(' ', '_');
             if (!IsLiteral(tag)) return null;
+            // A bare rating is also a literal tag on the wire. Use the separate rating slot only when needed.
+            if (needsRating && !quoted && !tag.Contains('_'))
+            {
+                string rating = tag == "semi-grimdark" ? "semi_grimdark" : tag;
+                if (RatingTags.Contains(rating, StringComparer.Ordinal))
+                {
+                    tag = RatingPrefix + rating;
+                    needsRating = false;
+                }
+            }
             terms[i] = (negative ? "-" : "") + tag;
         }
         string canonical = string.Join(' ', terms);

@@ -22,6 +22,7 @@ public sealed class PhilomenaSourceTests
         Assert.Equal("key", Assert.Single(Source.Account.Fields).QueryParameter);
         Assert.Equal("https://derpibooru.org/registrations/edit", Source.Account.HelpUri!.AbsoluteUri);
         Assert.Equal(BooruAccountOperations.Search | BooruAccountOperations.ReadPost, Source.Account.Operations);
+        Assert.Equal(BooruTagCategory.Artist, Assert.Single(Source.BooruProfile!.TagCategories));
         Assert.Empty(Source.Settings.Fields);
         Assert.Empty(Plugin.Describe().Settings.Fields);
         Assert.DoesNotContain(typeof(PhilomenaPlugin).Assembly.GetReferencedAssemblies(), reference => reference.Name == "libmeowchan");
@@ -60,15 +61,39 @@ public sealed class PhilomenaSourceTests
     }
 
     [Fact]
-    public async Task FinalPageAndDuplicateIdsAreDifferentOutcomes()
+    public async Task SearchReturnsDistinctImagesInResponseOrder()
+    {
+        BooruSearchRequest request = new("derpibooru", "pony", 1, 2);
+        FixtureHttp http = new(ReadFixture("search.json"));
+
+        BooruSearchSnapshot result = Assert.IsType<BooruSearchSnapshot>(await Plugin.SearchPostsAsync(request, http.Context));
+
+        Assert.Empty(SdkValidation.ValidateBooruSearchResult(request, result, Source));
+        // The fixture uses ascending IDs so sorting by descending ID would change the response order.
+        Assert.Equal(new[] { "42", "43" }, result.Page.Posts.Select(post => post.Id.PostId));
+        Assert.False(result.Page.IsEnd);
+        Assert.Null(result.Page.NextBeforePostId);
+    }
+
+    [Fact]
+    public async Task MaximumPageIsFinalEvenWhenTheProviderReportsMoreImages()
     {
         BooruSearchRequest request = new("derpibooru", "cat", 200, 1);
         FixtureHttp last = new(SearchResult(Image(), total: 8000));
         Assert.True(Assert.IsType<BooruSearchSnapshot>(await Plugin.SearchPostsAsync(request, last.Context)).Page.IsEnd);
+    }
+
+    [Fact]
+    public async Task SearchRejectsDuplicateImageIdsAsMalformed()
+    {
+        BooruSearchRequest request = new("derpibooru", "cat", 1, 2);
         JsonObject duplicate = SearchResult(Image(), total: 2);
         duplicate["images"]!.AsArray().Add(Image());
-        Assert.IsType<BooruSearchFailure>(await Plugin.SearchPostsAsync(request with { Page = 1, Limit = 2 },
+
+        BooruSearchFailure result = Assert.IsType<BooruSearchFailure>(await Plugin.SearchPostsAsync(request,
             new FixtureHttp(duplicate).Context));
+
+        Assert.Equal("malformed", result.Failure.Code);
     }
 
     [Fact]
@@ -80,7 +105,12 @@ public sealed class PhilomenaSourceTests
         Assert.Equal("https://derpibooru.org/api/v1/json/images/42", Assert.Single(http.Requests).Url.AbsoluteUri);
         Assert.Equal("https://derpibooru.org/images/42", result.Post.PostUrl!.AbsoluteUri);
         Assert.Equal("https://example.com/art/42", result.Post.SourceClaim);
-        Assert.Contains(new BooruTag("artist:sample_artist", BooruTagCategory.Artist), result.Post.Tags!);
+        Assert.Equal(new[]
+        {
+            new BooruTag("safe", BooruTagCategory.Unknown),
+            new BooruTag("rainbow_dash", BooruTagCategory.Unknown),
+            new BooruTag("artist:sample_artist", BooruTagCategory.Artist)
+        }, result.Post.Tags!);
         Assert.Equal(BooruRating.General, result.Post.Rating);
         Assert.Equal(-3, result.Post.Score);
         BooruMediaVariant original = Assert.Single(result.Post.Media!, value => value.Role == BooruMediaRole.Original);
@@ -156,11 +186,13 @@ public sealed class PhilomenaSourceTests
         Assert.IsType<BooruPostNotFound>(await Plugin.ReadPostAsync(Post, new FixtureHttp(new JsonObject(), 404).Context));
     }
 
-    private static JsonObject Image() => JsonNode.Parse(File.ReadAllText(Path.Combine(
-        AppContext.BaseDirectory, "Fixtures", "philomena", "image.json")))!["image"]!.AsObject();
+    private static JsonObject Image() => ReadFixture("image.json")["image"]!.DeepClone().AsObject();
+
+    private static JsonObject ReadFixture(string name) => JsonNode.Parse(File.ReadAllText(Path.Combine(
+        AppContext.BaseDirectory, "Fixtures", "philomena", name)))!.AsObject();
 
     private static JsonObject SearchResult(JsonObject image, int total) =>
-        new() { ["images"] = new JsonArray(image.DeepClone()), ["total"] = total, ["interactions"] = new JsonArray() };
+        new() { ["images"] = new JsonArray(image), ["total"] = total, ["interactions"] = new JsonArray() };
 
     private sealed class FixtureHttp : IHostHttp, IImageAssetReader, IPluginResources, IPluginLog
     {

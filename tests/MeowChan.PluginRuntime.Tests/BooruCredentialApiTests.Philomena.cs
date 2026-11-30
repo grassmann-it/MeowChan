@@ -11,6 +11,34 @@ namespace MeowChan.PluginRuntime.Tests;
 
 public sealed partial class BooruCredentialApiTests
 {
+    [Theory]
+    [InlineData("rating:safe", "safe")]
+    [InlineData("-rating:semi_grimdark", "-semi-grimdark")]
+    public async Task PhilomenaSendsEightLiteralTagsAndOneRating(string rating, string wireRating)
+    {
+        using Rig rig = new();
+        rig.Network.Reply = () => Json("{\"images\":[],\"total\":0}");
+        string query = "rainbow_dash -comic pony wings cloud sky cloudsdale flight " + rating;
+
+        Assert.IsType<HostHttpResponse>(await rig.SendAsync(rig.Derpibooru, query: query).WaitAsync(Timeout));
+
+        var sent = Assert.Single(rig.Network.Requests);
+        Assert.Equal("\"rainbow dash\", -comic, pony, wings, cloud, sky, cloudsdale, flight, " + wireRating,
+            Value(sent.Uri, "q"));
+    }
+
+    [Theory]
+    [InlineData("cat dog pony wings cloud sky cloudsdale flight meadow")]
+    [InlineData("cat dog pony wings cloud sky cloudsdale flight meadow rating:safe")]
+    [InlineData("cat dog pony wings cloud sky cloudsdale flight rating:safe -rating:explicit")]
+    public async Task PhilomenaRejectsQueriesOverTheTagOrRatingLimit(string query)
+    {
+        using Rig rig = new();
+
+        Assert.Equal("http-request", Failure(await rig.SendAsync(rig.Derpibooru, query: query).WaitAsync(Timeout)));
+        Assert.Empty(rig.Network.Requests);
+    }
+
     [Fact]
     public async Task PhilomenaSendsOnlyGuestMetadataUntilTheSeparateAccountGrant()
     {

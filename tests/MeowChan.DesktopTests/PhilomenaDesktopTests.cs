@@ -7,6 +7,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -36,6 +37,18 @@ public sealed class PhilomenaDesktopTests
         Assert.Equal("rainbow_dash -comic safe", parsed!.PrefilledQuery(out _));
         Assert.False(BooruSourceAddress.TryParse("https://derpibooru.org/search?q=cat%20OR%20dog", known, out _));
         Assert.Equal("DP", BooruTabTitles.Prefix("derpibooru", "default", "Derpibooru", null));
+    }
+
+    [Fact]
+    public void SearchLinkWithEightTagsAndARatingCanBeImported()
+    {
+        const string query = "rainbow_dash -comic pony wings cloud sky cloudsdale flight rating:safe";
+        (SourceDescription, string?)[] known = [(Source, "meowchan.official.philomena")];
+        using BooruSearchModel search = Model();
+        string url = BooruSearchLinks.ForSearch(search.View with { ExecutedQuery = query, Page = 1 })!;
+
+        Assert.True(BooruSourceAddress.TryParse(url, known, out var parsed));
+        Assert.Equal(query, parsed!.PrefilledQuery(out _));
     }
 
     [Theory]
@@ -144,7 +157,7 @@ public sealed class PhilomenaDesktopTests
     private static BooruPostView Post(string tag) => BooruPostView.From(new BooruPost(
         new("derpibooru", "42"), BooruFieldPresence.Rating | BooruFieldPresence.Tags | BooruFieldPresence.Media
             | BooruFieldPresence.SourceClaim, new("https://derpibooru.org/images/42"), Rating: BooruRating.General, RawRating: "safe",
-        Tags: [new("safe", BooruTagCategory.General), new(tag, BooruTagCategory.General), new("artist:fixture_artist", BooruTagCategory.Artist)],
+        Tags: [new("safe", BooruTagCategory.Unknown), new(tag, BooruTagCategory.Unknown), new("artist:fixture_artist", BooruTagCategory.Artist)],
         Media: [new(BooruMediaRole.Preview, new("https://derpicdn.net/img/2024/1/2/42/thumb.png")),
             new(BooruMediaRole.Sample, new("https://derpicdn.net/img/2024/1/2/42/large.png")),
             new(BooruMediaRole.Original, new("https://derpicdn.net/img/view/2024/1/2/42.png"), ".png", 128,

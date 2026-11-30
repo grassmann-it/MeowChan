@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using MeowChan.Booru;
@@ -58,7 +61,7 @@ internal static class PhilomenaPost
             string name = text.Replace(' ', '_');
             if (!names.Add(name)) continue;
             bool artist = name.StartsWith("artist:", StringComparison.OrdinalIgnoreCase) && name.Length > "artist:".Length;
-            result.Add(new(name, artist ? BooruTagCategory.Artist : BooruTagCategory.General));
+            result.Add(new(name, artist ? BooruTagCategory.Artist : BooruTagCategory.Unknown));
         }
         return result;
     }

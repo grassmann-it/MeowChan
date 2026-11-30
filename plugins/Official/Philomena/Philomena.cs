@@ -1,5 +1,9 @@
+using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using MeowChan.Booru;
 using MeowChan.PluginSdk;
 
@@ -22,7 +26,7 @@ public sealed class PhilomenaPlugin : IBooruSourcePlugin
                  new("sd", BooruParameterKind.Fixed, FixedValue: "desc")]),
              new(BooruEndpointKind.Post, DerpibooruRules.PostEndpoint + "{post}", [])],
             new(DerpibooruRules.MaximumTerms, DerpibooruRules.RatingTags),
-            [BooruTagCategory.General, BooruTagCategory.Artist],
+            [BooruTagCategory.Artist],
             [BooruRating.General, BooruRating.Sensitive, BooruRating.Questionable, BooruRating.Explicit],
             DerpibooruRules.MaximumPage, DerpibooruRules.MaximumLimit),
         Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Query,
