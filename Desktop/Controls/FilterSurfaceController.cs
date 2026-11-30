@@ -109,6 +109,7 @@ internal sealed class FilterSurfaceController
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
+        if (IdentitySuggestionBox.IsCompositionEscape(e)) return;
         // Open dropdowns, suggestions and date editors handle their own Escape first (the overlay policy skips handled keys).
         OverlayFrame.TryHandleEscape(e, () => Close(restoreFocus: true));
     }

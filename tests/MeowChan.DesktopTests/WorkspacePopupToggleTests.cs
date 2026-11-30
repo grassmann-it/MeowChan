@@ -480,22 +480,9 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(editor.Focus());
             field.Text = "draft";
             await BooruTestSupport.WaitAsync(() => field.IsDropDownOpen, "the thread tag suggestions");
-            bool? escapeHandledAtEditor = null;
-            editor.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-            {
-                if (e.Key == Key.Escape) escapeHandledAtEditor = e.Handled;
-            }, RoutingStrategies.Tunnel, handledEventsToo: true);
             TextPresenter presenter = Assert.Single(field.GetVisualDescendants().OfType<TextPresenter>());
             presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "candidate");
             Assert.True(field.IsComposing);
-
-            PressAtFocus(window, Key.Escape);
-            Assert.False(escapeHandledAtEditor);
-            Assert.True(field.IsDropDownOpen);
-            Assert.True(viewer.IsTagPanelOpen, "Escape belongs to the composition: the tag panel stays open.");
-            Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
-            Assert.True(field.IsEffectivelyVisible && field.IsKeyboardFocusWithin);
-            Assert.Equal("draft", field.Text);
             PressAtFocus(window, Key.Tab);
             Assert.True(field.IsKeyboardFocusWithin && field.IsDropDownOpen);
             Assert.Equal("draft", field.Text);
@@ -503,10 +490,27 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.StartsWith(Texts.T("shortcuts.group.expanded") + " · ", AutomationProperties.GetItemStatus(opener), StringComparison.Ordinal);
             Assert.True(viewer.IsTagPanelOpen && field.IsKeyboardFocusWithin);
 
-            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
-            Layout(window);
+            bool? escapeHandledAtEditor = null;
+            editor.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if (e.Key != Key.Escape || !field.IsComposing) return;
+                escapeHandledAtEditor = e.Handled;
+                presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+            }, RoutingStrategies.Bubble, handledEventsToo: true);
+            PressAtFocus(window, Key.Escape);
+            Assert.False(escapeHandledAtEditor);
+            Assert.False(field.IsComposing);
+            Assert.True(field.IsDropDownOpen);
+            Assert.True(viewer.IsTagPanelOpen, "Escape belongs to the composition: the tag panel stays open.");
+            Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
+            Assert.True(field.IsEffectivelyVisible && editor.IsFocused);
+            Assert.Equal("draft", field.Text);
+            Assert.Equal("draft", editor.Text);
+
             PressAtFocus(window, Key.Escape);
             Assert.Equal(string.Empty, field.Text);
+            Assert.False(field.HasSuggestionList);
+            Assert.True(editor.IsFocused);
             Assert.Equal(ExpandCollapseState.Expanded, disclosure.ExpandCollapseState);
             QuickTagSurface surface = viewer.TagSurface!;
             surface.Input.Text = "media draft";

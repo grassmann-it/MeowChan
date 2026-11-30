@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -388,6 +389,52 @@ public sealed class ArchiveReaderPopupToggleTests
                 && !ReferenceEquals(b, headerClose));
         Click(fixture, headerClose);
         Assert.False(surface.IsEffectivelyVisible);
+        Assert.True(Find<ListBox>(fixture.Window, "ArchiveThreads").IsKeyboardFocusWithin);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData("ArchiveSourceFilter")]
+    [InlineData("ArchiveBoardFilter")]
+    public void FilterKeepsSuggestionsAndFocusWhenEscapeEndsPreeditInTheEditor(string fieldName) => WithArchive(fixture =>
+    {
+        ArchivePage page = fixture.Window.ArchivePage;
+        page.ArchiveLayoutPreference = "List";
+        Click(fixture, Find<Button>(fixture.Window, "ArchiveFilters"));
+        var field = Assert.IsType<IdentitySuggestionBox>(page.FindControl<IdentitySuggestionBox>(fieldName));
+        var editor = Assert.Single(field.GetVisualDescendants().OfType<TextBox>());
+        Assert.True(editor.Focus());
+        field.Candidates = (_, _) => Task.FromResult<IdentitySuggestion[]>([new("draftable", null, "draftable")]);
+        field.Text = "draft";
+        fixture.Layout();
+        Assert.True(field.IsDropDownOpen && editor.IsFocused);
+
+        var presenter = Assert.Single(editor.GetVisualDescendants().OfType<TextPresenter>());
+        presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "candidate");
+        Assert.True(field.IsComposing);
+        bool? escapeHandledAtEditor = null;
+        editor.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key != Key.Escape || !field.IsComposing) return;
+            escapeHandledAtEditor = e.Handled;
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, null);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+
+        KeyGesture escape = new(Key.Escape);
+        Press(fixture, escape);
+        Assert.False(escapeHandledAtEditor);
+        Assert.False(field.IsComposing);
+        Assert.True(field.IsDropDownOpen && page.IsFilterSurfaceOpen && editor.IsFocused);
+        Assert.Equal("draft", field.Text);
+        Assert.Equal("draft", editor.Text);
+
+        Press(fixture, escape);
+        Assert.False(field.HasSuggestionList);
+        Assert.True(page.IsFilterSurfaceOpen && editor.IsFocused);
+        Assert.Equal("draft", field.Text);
+
+        Press(fixture, escape);
+        Assert.False(page.IsFilterSurfaceOpen);
         Assert.True(Find<ListBox>(fixture.Window, "ArchiveThreads").IsKeyboardFocusWithin);
         return Task.CompletedTask;
     });

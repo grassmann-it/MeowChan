@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -20,6 +21,12 @@ namespace MeowChan.Desktop;
 /// this control never applies a search, opens a rule scope or writes a profile.</summary>
 public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisposable
 {
+    // The editor can end preedit before the key bubbles. Keep the tunnel decision with the event.
+    private static readonly ConditionalWeakTable<KeyEventArgs, object> CompositionEscapes = new();
+
+    internal static bool IsCompositionEscape(KeyEventArgs e) =>
+        e.Key == Key.Escape && CompositionEscapes.TryGetValue(e, out _);
+
     internal Func<string, CancellationToken, Task<IdentitySuggestion[]>>? Candidates { get; set; }
     internal event Action<IdentitySuggestion>? CandidateAccepted;
     internal event Action<Exception?>? LoadCompleted;
@@ -324,7 +331,7 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
     {
         // The editor has received the key. Keep the base autocomplete handler from
         // cancelling the dropdown or moving its selection during composition.
-        if (ProtectComposition && IsComposing) return;
+        if (IsCompositionEscape(e) || (ProtectComposition && IsComposing)) return;
         base.OnKeyDown(e);
     }
 
@@ -332,6 +339,7 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
     {
         if ((ProtectComposition || e.Key == Key.Enter) && IsComposing)
         {
+            if (e.Key == Key.Escape) CompositionEscapes.GetOrCreateValue(e);
             // Preserve native composition keys. Tab would otherwise move keyboard focus out of the editor.
             if (e.Key is Key.Enter or Key.Tab) e.Handled = true;
             return;
