@@ -239,7 +239,7 @@ public sealed partial class TaggingPage
         };
         _panelPointerFocus = PointerFocusReclaim.Attach(panel, () =>
         {
-            if (IsPanelShown) FocusContent(_panelRow?.Key);
+            if (IsPanelShown) FocusContent(PendingPanelCursorKey ?? _panelRow?.Key);
         });
         panel.AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Tunnel);
         panel.Frame.SizeChanged += (_, _) =>
@@ -301,6 +301,9 @@ public sealed partial class TaggingPage
 
     private TaggingQueueRow? PanelCursor() =>
         RowForPanel(FocusedResultKey()) ?? Lead ?? _rows.FirstOrDefault(row => row.Next) ?? _rows.FirstOrDefault();
+
+    // A sidebar action can run while the panel still shows the previous row.
+    private TagQueueKey? PendingPanelCursorKey => _panelThrottle.Pending ? _panelWanted?.Key : null;
 
     private void RebindPanel()
     {

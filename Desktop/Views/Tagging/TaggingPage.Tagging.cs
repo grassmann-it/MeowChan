@@ -65,10 +65,10 @@ public sealed partial class TaggingPage
         Lead is { } lead ? TagRowsAsync(Selected, lead, anchor, includeRating, CancellationToken.None) : Task.CompletedTask;
 
     internal Task TagRowAsync(TaggingQueueRow row, Control anchor, CancellationToken token) =>
-        TagRowsAsync([row], row, anchor, false, token);
+        TagRowsAsync([row], row, anchor, false, token, PendingPanelCursorKey);
 
     private async Task TagRowsAsync(IReadOnlyList<TaggingQueueRow> rows, TaggingQueueRow lead, Control? anchor,
-        bool includeRating, CancellationToken token)
+        bool includeRating, CancellationToken token, TagQueueKey? focusAfterClose = null)
     {
         if (!CanTag || token.IsCancellationRequested) return;
         IReadOnlyList<TaggingQueueRow> taggable = TaggingRowCommands.Taggable(rows);
@@ -103,7 +103,7 @@ public sealed partial class TaggingPage
                 ReadSourceTags = ReadBooruCatalog,
                 IsCurrent = () => !_queueWork.Ended && IsEffectivelyVisible && !token.IsCancellationRequested,
                 RestoreFocus = true,
-                FocusFallback = () => FocusListNow(lead.Key),
+                FocusFallback = () => FocusListNow(focusAfterClose ?? lead.Key),
                 Name = "TaggingTagPopover",
                 // R: the stars of the selected entries on top; the tag field takes focus (a Danbooru medium can be rated though it takes no own tags).
                 Decision = includeRating ? DecisionForEntries?.Invoke(rows.Select(row => EntryOf(row.Item)).ToArray(), QuickTagInitialFocus.TagInput) : null
@@ -146,8 +146,8 @@ public sealed partial class TaggingPage
         return TagSelectionAsync(anchor, includeRating: true);
     }
 
-    // The count button can disappear after the first tag was saved. Return to the edited row,
-    // which can be the sidebar cursor outside the current selection.
+    // The count button can disappear after the first tag was saved. Return to the sidebar cursor
+    // or the edited row, which can be outside the current selection.
     private bool FocusListNow(TagQueueKey preferred)
     {
         if (_queueWork.Ended || !ActiveList.IsEffectivelyVisible) return false;
