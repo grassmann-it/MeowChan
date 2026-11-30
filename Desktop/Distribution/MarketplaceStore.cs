@@ -76,15 +76,20 @@ internal sealed class MarketplaceStore(ProfileLease lease)
 
     private string CachePath(Uri source) => Path.Combine(_root, "catalogs", Hash(Encoding.UTF8.GetBytes(source.AbsoluteUri)) + ".json");
 
-    internal string CreateStage()
+    internal static string CreateDownloadStage()
     {
-        string root = Path.Combine(_root, "staging");
-        EnsureDirectory(root);
-        string path = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        if (!OperatingSystem.IsWindows()) return Directory.CreateTempSubdirectory("meowchan-marketplace-").FullName;
+
+        string path = Path.Combine(Path.GetTempPath(), "meowchan-marketplace-" + Guid.NewGuid().ToString("N"));
+        CreatePrivateStage(path);
+        return path;
+    }
+
+    private static void CreatePrivateStage(string path)
+    {
         if (OperatingSystem.IsWindows()) CreateWindowsStage(path);
         else Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         RequireRealDirectory(path);
-        return path;
     }
 
     [SupportedOSPlatform("windows")]
@@ -120,15 +125,67 @@ internal sealed class MarketplaceStore(ProfileLease lease)
         }
     }
 
-    internal string PublishPlugin(string stage, MarketplaceReceipt receipt, CancellationToken token)
+    internal ProfileAdmissionToken EnterPluginPublication(CancellationToken token)
     {
-        AtomicJsonFile.ReplaceAllText(Path.Combine(stage, ReceiptName), JsonSerializer.Serialize(receipt, JsonOptions), token);
-        string destination = Path.Combine(_packages, Path.GetFileName(stage));
-        WithWriter(() =>
+        ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter(token);
+        try
         {
+            lease.RunStoreWrite(admission, () => { lease.EnsureDirectoryIdentity(); return true; });
+            return admission;
+        }
+        catch
+        {
+            admission.Dispose();
+            throw;
+        }
+    }
+
+    internal string PublishPlugin(string stage, IReadOnlyList<MarketplaceFile> files, MarketplaceReceipt receipt,
+        ProfileAdmissionToken admission, CancellationToken token)
+    {
+        string id = Guid.NewGuid().ToString("N");
+        string destination = Path.Combine(_packages, id);
+        string pending = Path.Combine(_packages, ".pending-" + id);
+        lease.RunStoreWrite(admission, () =>
+        {
+            lease.EnsureDirectoryIdentity();
+            token.ThrowIfCancellationRequested();
             EnsureDirectory(_packages);
-            Directory.Move(stage, destination);
-        }, token);
+            CreatePrivateStage(pending);
+            bool published = false;
+            try
+            {
+                // System temp and profile storage may be on different filesystems.
+                // Finish the copy in a private sibling before making the package discoverable.
+                foreach (MarketplaceFile file in files)
+                {
+                    token.ThrowIfCancellationRequested();
+                    lease.EnsureDirectoryIdentity();
+                    string target = Path.Combine(pending, file.Path);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(Path.Combine(stage, file.Path), target);
+                }
+                lease.EnsureDirectoryIdentity();
+                AtomicJsonFile.ReplaceAllText(Path.Combine(pending, ReceiptName), JsonSerializer.Serialize(receipt, JsonOptions), token);
+                lease.EnsureDirectoryIdentity();
+                token.ThrowIfCancellationRequested();
+                Directory.Move(pending, destination);
+                published = true;
+            }
+            finally
+            {
+                if (!published)
+                {
+                    try
+                    {
+                        lease.EnsureDirectoryIdentity();
+                        Directory.Delete(pending, recursive: true);
+                    }
+                    catch (Exception error) when (IsDataError(error)) { }
+                }
+            }
+            return true;
+        });
         return Path.Combine(destination, receipt.ManifestName!);
     }
 
@@ -153,7 +210,8 @@ internal sealed class MarketplaceStore(ProfileLease lease)
         RequireRealDirectory(_root);
         RequireRealDirectory(_packages);
         List<MarketplaceApprovedPlugin> packages = [];
-        foreach (string package in Directory.EnumerateDirectories(_packages).Take(MaximumInstalledPlugins))
+        foreach (string package in Directory.EnumerateDirectories(_packages)
+            .Where(path => Guid.TryParseExact(Path.GetFileName(path), "N", out _)).Take(MaximumInstalledPlugins))
         {
             token.ThrowIfCancellationRequested();
             if (await ReadPackageAsync(package, token).ConfigureAwait(false) is { } approved) packages.Add(approved);
@@ -170,12 +228,18 @@ internal sealed class MarketplaceStore(ProfileLease lease)
         return ReadPackageAsync(Path.Combine(_packages, packageId), token);
     }
 
-    internal static async Task<MarketplaceApprovedPlugin?> ReadReceiptForCandidateAsync(string manifestPath, CancellationToken token)
+    internal static string? PackageIdForCandidatePath(string? manifestPath)
     {
-        if (Path.GetDirectoryName(manifestPath) is not { } package) return null;
+        if (manifestPath is null || !Path.IsPathFullyQualified(manifestPath) ||
+            !manifestPath.EndsWith(".plugin.json", StringComparison.Ordinal) ||
+            Path.GetDirectoryName(manifestPath) is not { } package ||
+            Path.GetDirectoryName(package) is not { } packages) return null;
+
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        MarketplaceApprovedPlugin? approved = await ReadPackageAsync(package, token).ConfigureAwait(false);
-        return string.Equals(approved?.ManifestPath, manifestPath, comparison) ? approved : null;
+        string id = Path.GetFileName(package);
+        // Copied profiles can retain the absolute candidate path from the source profile.
+        return Guid.TryParseExact(id, "N", out _) && string.Equals(Path.GetFileName(packages), "packages", comparison) &&
+            string.Equals(Path.GetFileName(Path.GetDirectoryName(packages)), "distribution", comparison) ? id : null;
     }
 
     private static async Task<MarketplaceApprovedPlugin?> ReadPackageAsync(string package, CancellationToken token)

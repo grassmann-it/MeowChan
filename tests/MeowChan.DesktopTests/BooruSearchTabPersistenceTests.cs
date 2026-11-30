@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
@@ -97,6 +98,63 @@ public sealed class BooruSearchTabPersistenceTests
         Assert.Equal("Wolves", restored.Tabs[0]!.CustomTitle);
         Assert.True(restored.Tabs[0]!.IsSafebooru);
         Assert.Null(restored.Tabs[1]!.CustomTitle);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedV2ReplacementKeepsLastPublishedTitlesOriginsAndRows(bool legacySideFile)
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabStore store = new(lease);
+        BooruSearchTabTarget original = new("danbooru", BooruPostKey.DefaultInstance, null, "wolf",
+            Rows: [new(Post("42").Post, null)], CustomTitle: "Wolves", IsSafebooru: true);
+        BooruSearchTabTarget unchanged = new("danbooru", BooruPostKey.DefaultInstance, null, "dog",
+            Rows: [new(Post("43").Post, null)], CustomTitle: "Dogs", IsSafebooru: true);
+        store.Write(new(0, [original, unchanged]));
+
+        string primary = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
+        string side = Path.Combine(profile.Path, BooruSearchTabStore.TitlesFileName);
+        if (legacySideFile)
+        {
+            JsonObject metadata = JsonNode.Parse(await File.ReadAllTextAsync(side))!.AsObject();
+            metadata["version"] = 1;
+            await File.WriteAllTextAsync(side, metadata.ToJsonString());
+        }
+        string confirmedPrimary = await File.ReadAllTextAsync(primary);
+        string confirmedSide = await File.ReadAllTextAsync(side);
+        string blockedReplacement = Path.Combine(profile.Path, $".{BooruSearchTabStore.FileName}.tmp");
+        Directory.CreateDirectory(blockedReplacement);
+        BooruSearchTabTarget changed = original with
+        {
+            Query = "bird", Rows = [new(Post("44").Post, null)], CustomTitle = "Birds", IsSafebooru = false
+        };
+        BooruSearchTabState next = new(1, [changed, unchanged]);
+        try
+        {
+            // Each attempt replaces the side file, then fails to create the primary's staging file.
+            Assert.False(await store.Save(next));
+            Assert.NotEqual(confirmedSide, await File.ReadAllTextAsync(side));
+            Assert.False(await store.Save(next with { ActiveIndex = 0 }));
+            Assert.Equal(confirmedPrimary, await File.ReadAllTextAsync(primary));
+
+            BooruSearchTabState restored = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(lease).Read());
+            Assert.Equal(0, restored.ActiveIndex);
+            Assert.Equal(new[] { "Wolves", "Dogs" }, restored.Tabs.Select(tab => tab!.CustomTitle));
+            Assert.All(restored.Tabs, tab => Assert.True(tab!.IsSafebooru));
+            Assert.Equal(new[] { "42", "43" }, restored.Tabs.Select(tab => Assert.Single(tab!.Rows!).Post.Id.PostId));
+        }
+        finally { Directory.Delete(blockedReplacement); }
+
+        Assert.True(await store.Save(next));
+        BooruSearchTabState published = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(lease).Read());
+        Assert.Equal(1, published.ActiveIndex);
+        Assert.Equal(new[] { "Birds", "Dogs" }, published.Tabs.Select(tab => tab!.CustomTitle));
+        Assert.False(published.Tabs[0]!.IsSafebooru);
+        Assert.True(published.Tabs[1]!.IsSafebooru);
+        Assert.Equal(new[] { "44", "43" }, published.Tabs.Select(tab => Assert.Single(tab!.Rows!).Post.Id.PostId));
     }
 
     private static void ReadWithPreviousV2Assembly(string directory, string profile)

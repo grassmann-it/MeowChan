@@ -109,7 +109,12 @@ internal static class WorkViewCaptures
                                 RequireState(window, page, view, theme, language);
                                 CheckPageRegistrations(window, page);
                                 CheckPresence(window, page, view);
-                                if (page == "downloads") CheckShellAndDownloads(window, view);
+                                if (page == "downloads")
+                                {
+                                    CheckShellAndDownloads(window, view);
+                                    if (window.FindControl<Control>("TransferSpeed")!.IsEffectivelyVisible != (sizeName == "wide"))
+                                        throw new InvalidOperationException($"downloads/{view}: unexpected transfer monitor visibility at {width} DIPs.");
+                                }
                                 CheckSectionsAndMore(window, page, view);
                                 if (page == "settings") WorkViewSettingsChecks.CheckGroups(window, view);
                                 if (page == "gallery") await WorkViewGalleryChecks.CheckAsync(window, WorkViewSetting.Parse(view), view);
@@ -454,9 +459,6 @@ internal static class WorkViewCaptures
         foreach (string name in new[] { "PauseButton", "FullscreenButton", "ThemeToggleButton" })
             if (!window.FindControl<Control>(name)!.IsEffectivelyVisible)
                 throw new InvalidOperationException($"{scene}: the neutral header element {name} is not visible.");
-        bool monitorFits = MainWindow.HeaderMonitorShown(hiddenBySetting: false, window.Bounds.Width, optionalIcons: 0);
-        if (window.FindControl<Control>("TransferSpeed")!.IsEffectivelyVisible != monitorFits)
-            throw new InvalidOperationException($"{scene}: transfer monitor visibility does not match the fixture width {window.Bounds.Width}.");
         MenuItem appMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
         // F1: the ⋯ menu lists the tools and the application, no pages (those are the footer buttons, the footer's More menu and the digits).
         string[] required = ["ManualImportMenuItem", "PauseMenuItem", "ThemeMenuItem", "FullscreenMenuItem",

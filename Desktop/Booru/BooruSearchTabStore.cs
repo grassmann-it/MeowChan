@@ -88,8 +88,9 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     internal const string FileName = "booru-search-tabs.json";
     internal const string TitlesFileName = "booru-tab-titles.json";
     private const int Version = 2;
-    private const int TitlesVersion = 1;
-    private const int MaximumTitlesBytes = 32 * 1024;
+    private const int LegacyTitlesVersion = 1;
+    private const int TitlesVersion = 2;
+    private const int MaximumTitlesBytes = 64 * 1024;
     private const int LegacyVersion = 1;
     private const int MaximumFileBytes = 16 * 1024 * 1024;
     private const int MaximumRowsJsonBytes = 448 * 1024;
@@ -110,7 +111,13 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     };
 
     private sealed record Document(int Version, BooruSearchTabState State);
-    private sealed record TitlesDocument(int Version, string StateSha256, TabTitle?[] Tabs);
+    private sealed record TitlesDocument(int Version, string StateSha256, TabTitle?[] Tabs,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TitleSet? Previous = null)
+    {
+        internal TitleSet? ForState(string digest) => StateSha256 == digest && Tabs is not null ? new(StateSha256, Tabs)
+            : Version == TitlesVersion && Previous is { Tabs: not null } previous && previous.StateSha256 == digest ? previous : null;
+    }
+    private sealed record TitleSet(string StateSha256, TabTitle?[] Tabs);
     private sealed record TabTitle(string? CustomTitle, bool IsSafebooru);
     private sealed record ScopedV1File(int Version, ScopedV1State State);
     private sealed record ScopedV1State(int ActiveIndex, ScopedV1Target?[] Tabs);
@@ -332,28 +339,32 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
 
     private BooruSearchTabState ReadTitles(BooruSearchTabState state, string stateText)
     {
-        try
-        {
-            string? text = RegularProfileFile.ReadBoundedText(_titlesPath, MaximumTitlesBytes);
-            if (text is null || JsonSerializer.Deserialize<TitlesDocument>(text, Json) is not { Version: TitlesVersion } titles
-                || titles.Tabs?.Length != state.Tabs.Length
-                || titles.StateSha256 != StateDigest(Encoding.UTF8.GetBytes(stateText)))
-                return state;
-
-            BooruSearchTabTarget?[] tabs = (BooruSearchTabTarget?[])state.Tabs.Clone();
-            for (int index = 0; index < tabs.Length; index++)
-            {
-                if (tabs[index] is not { } tab || titles.Tabs[index] is not { } title) continue;
-                BooruSearchTabTarget updated = tab with { CustomTitle = title.CustomTitle, IsSafebooru = title.IsSafebooru };
-                if (updated.IsValid) tabs[index] = updated;
-            }
-            return state with { Tabs = tabs };
-        }
+        TitleSet? titles;
+        try { titles = ReadTitlesDocument()?.ForState(StateDigest(Encoding.UTF8.GetBytes(stateText))); }
         catch (Exception error) when (IsStoreError(error) || error is FormatException)
         {
             _logger.Warning("Could not read local Booru tab titles");
             return state;
         }
+        if (titles is null
+            || titles.Tabs.Length != state.Tabs.Length)
+            return state;
+
+        BooruSearchTabTarget?[] tabs = (BooruSearchTabTarget?[])state.Tabs.Clone();
+        for (int index = 0; index < tabs.Length; index++)
+        {
+            if (tabs[index] is not { } tab || titles.Tabs[index] is not { } title) continue;
+            BooruSearchTabTarget updated = tab with { CustomTitle = title.CustomTitle, IsSafebooru = title.IsSafebooru };
+            if (updated.IsValid) tabs[index] = updated;
+        }
+        return state with { Tabs = tabs };
+    }
+
+    private TitlesDocument? ReadTitlesDocument()
+    {
+        string? text = RegularProfileFile.ReadBoundedText(_titlesPath, MaximumTitlesBytes);
+        return text is not null && JsonSerializer.Deserialize<TitlesDocument>(text, Json) is
+            { Version: LegacyTitlesVersion or TitlesVersion } titles ? titles : null;
     }
 
     private static string StateDigest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
@@ -436,9 +447,29 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
             ? new TabTitle(tab.CustomTitle, tab.IsSafebooru) : null);
         if (titles.Any(title => title is not null) || File.Exists(_titlesPath))
         {
-            byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new TitlesDocument(TitlesVersion, StateDigest(bytes), titles), Json);
+            string digest = StateDigest(bytes);
+            string? publishedDigest = null;
+            try
+            {
+                if (RegularProfileFile.ReadBoundedText(_path, MaximumFileBytes) is { } published)
+                    publishedDigest = StateDigest(Encoding.UTF8.GetBytes(published));
+            }
+            catch (ProfileDocumentTooLargeException) { } // The reader cannot restore an oversized state.
+            // Keep the metadata for the state on disk, including after an earlier interrupted save.
+            TitleSet? previous = null;
+            if (publishedDigest is not null && publishedDigest != digest)
+            {
+                try { previous = ReadTitlesDocument()?.ForState(publishedDigest); }
+                catch (Exception error) when (error is JsonException or FormatException or ProfileDocumentTooLargeException)
+                {
+                    _logger.Warning("Could not read local Booru tab titles");
+                }
+            }
+            byte[] metadata = JsonSerializer.SerializeToUtf8Bytes(new TitlesDocument(TitlesVersion, digest, titles, previous), Json);
             if (metadata.Length > MaximumTitlesBytes) throw new InvalidDataException("The Booru tab titles exceed their file bound.");
             AtomicJsonFile.ReplaceUnderLease(_titlesPath, metadata, lease.EnsureDirectoryIdentity, CancellationToken.None);
+            // For a title-only edit the side file is the entire commit.
+            if (publishedDigest == digest) return;
         }
         AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, CancellationToken.None);
     }

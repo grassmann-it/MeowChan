@@ -118,7 +118,7 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
             if (!await consent(item, token).ConfigureAwait(false)) return MarketplaceInstallResult.Declined;
             token.ThrowIfCancellationRequested();
 
-            stage = _store.CreateStage();
+            stage = MarketplaceStore.CreateDownloadStage();
             using HttpClient client = _createTransport();
             using CancellationTokenSource budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(TimeSpan.FromMinutes(30));
@@ -134,9 +134,7 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
                 await InstallModelAsync(entry, stage, token).ConfigureAwait(false);
                 return MarketplaceInstallResult.ModelInstalled;
             }
-            MarketplaceInstallResult installed = await InstallPluginAsync(entry, stage, token).ConfigureAwait(false);
-            stage = null; // The final directory now owns the complete package.
-            return installed;
+            return await InstallPluginAsync(entry, stage, token).ConfigureAwait(false);
         }
         finally
         {
@@ -164,6 +162,7 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
             ?? throw new InvalidDataException("Missing marketplace bundle manifest.");
         ValidateBundle(entry, bundle);
 
+        using ProfileAdmissionToken admission = _store.EnterPluginPublication(token);
         PluginBuildResult build = await installer.ImportBundleAsync(path, token).ConfigureAwait(false);
         if (!build.Succeeded || build.Artifact is not { } artifact)
         {
@@ -174,27 +173,30 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
             artifact.CompilerFingerprint != bundle.CompilerFingerprint || !artifact.Resources.ToHashSet().SetEquals(bundle.Resources))
             throw new InvalidDataException("The imported plugin does not match the approved bundle.");
         token.ThrowIfCancellationRequested();
+        lease.EnsureDirectoryIdentity();
         PluginDescription description = await describe(artifact with { VerifyAssemblyOnLoad = true, StagedMarketplaceRuntime = _rid }, token).ConfigureAwait(false);
         if (description.PluginId != entry.Id || description.PluginVersion != entry.Version.ToString() ||
             SdkValidation.ValidateDescription(description).Count != 0)
             throw new InvalidDataException("The plugin declaration does not match the marketplace entry.");
 
+        lease.EnsureDirectoryIdentity();
         PluginProfileSnapshot current = await profile.ReadAsync(token).ConfigureAwait(false);
         if (current.Plugins.Any(plugin => plugin.PluginId != entry.Id &&
             ExistingDescription(plugin) is { } other && other.Sources.Any(source => description.Sources.Any(item => item.SourceId == source.SourceId))))
             throw new InvalidDataException("The marketplace plugin declares a source owned by another plugin.");
 
-        string published = _store.PublishPlugin(stage, MarketplaceReceipt.Create(entry, manifest.Sha256) with
+        string published = _store.PublishPlugin(stage, entry.Files, MarketplaceReceipt.Create(entry, manifest.Sha256) with
         {
             ManifestName = manifest.Path, RuntimeIdentifier = _rid,
             ExecutionRevision = artifact.ExecutionRevision, DescriptionSha256 = BundledCandidateMigration.DescriptionHash(description),
             AssemblySha256 = bundle.AssemblySha256
-        }, token);
+        }, admission, token);
         try
         {
             PluginInstallationCandidate candidate = await PluginInstallationInventory.InspectAsync(published, cancellationToken: token).ConfigureAwait(false);
             if (candidate.Diagnostics.Count != 0) return MarketplaceInstallResult.PluginInstalled;
-            PluginArtifact approvedArtifact = artifact with { MarketplacePackageId = Path.GetFileName(stage) };
+            PluginArtifact approvedArtifact = artifact with { MarketplacePackageId = MarketplaceStore.PackageIdForCandidatePath(published) };
+            lease.EnsureDirectoryIdentity();
             await profile.ObserveCandidateAsync(new(candidate.CandidateId, entry.Id, approvedArtifact, description, CandidatePath: published),
                 current.Revision, token).ConfigureAwait(false);
             return MarketplaceInstallResult.PluginRegistered;
@@ -274,7 +276,7 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
         try
         {
             MarketplaceApprovedPlugin? package;
-            if (artifact.MarketplacePackageId is { } packageId)
+            if ((artifact.MarketplacePackageId ?? MarketplaceStore.PackageIdForCandidatePath(candidatePath)) is { } packageId)
             {
                 package = await _store.ReadPluginByIdAsync(packageId, token).ConfigureAwait(false);
                 if (package is null) throw new PluginWorkerException("source_unavailable", MissingReceipt);
@@ -285,8 +287,6 @@ internal sealed class MarketplaceSession(ProfileLease lease, IPluginProfileStore
                 MarketplaceApprovedPlugin[] matching = (await _store.ReadPluginsAsync(token).ConfigureAwait(false))
                     .Where(item => MatchesArtifact(item, artifact, pluginId)).ToArray();
                 package = Array.Find(matching, IsCurrentRuntime) ?? matching.FirstOrDefault();
-                if (package is null && candidatePath is not null)
-                    package = await MarketplaceStore.ReadReceiptForCandidateAsync(candidatePath, token).ConfigureAwait(false);
                 if (package is null) return false;
             }
 

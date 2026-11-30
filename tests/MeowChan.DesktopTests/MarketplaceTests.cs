@@ -287,6 +287,68 @@ public sealed class MarketplaceTests
         Assert.Equal(2, probes);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InterruptedDownloadLeavesReplacementProfileUntouched(bool cancel)
+    {
+        using Fixture fixture = new();
+        using TempDirectory moved = new();
+        using CancellationTokenSource cancellation = new();
+        string original = Path.Combine(moved.Path, "original");
+        byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new PluginBundleManifest(1, "plugin.dll",
+            MarketplaceStore.Hash(AssemblyBytes), Sha, Sha, []));
+        JsonObject plugin = PluginEntry();
+        plugin["files"]![0] = ArtifactFile("bundle", "plugin.plugin.json", "plugin.plugin.json", manifest.Length, MarketplaceStore.Hash(manifest));
+        MarketplaceEntry entry = Assert.Single(Parse(Index(plugin)));
+        fixture.Http.Content["plugin.plugin.json"] = manifest;
+        fixture.Http.Content["plugin.dll"] = AssemblyBytes;
+        TaskCompletionSource downloading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        fixture.Http.BeforeResponse = (name, token) =>
+        {
+            if (name != "plugin.dll") return Task.CompletedTask;
+            downloading.SetResult();
+            return resume.Task.WaitAsync(token);
+        };
+
+        Task<MarketplaceInstallResult> install = fixture.Session.InstallAsync(entry, (_, _) => Task.FromResult(true), cancellation.Token);
+        try
+        {
+            await downloading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(Directory.Exists(Path.Combine(fixture.Root, "distribution")));
+            Directory.Move(fixture.Root, original);
+            Directory.CreateDirectory(fixture.Root);
+            string sentinel = Path.Combine(fixture.Root, "replacement.txt");
+            await File.WriteAllTextAsync(sentinel, "replacement");
+
+            if (cancel)
+            {
+                await cancellation.CancelAsync();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => install);
+            }
+            else
+            {
+                resume.SetResult();
+                await Assert.ThrowsAsync<InvalidDataException>(() => install);
+            }
+            Assert.Equal(sentinel, Assert.Single(Directory.EnumerateFileSystemEntries(fixture.Root)));
+            Assert.False(Directory.Exists(Path.Combine(original, "distribution")));
+            fixture.AssertUnpublished();
+        }
+        finally
+        {
+            await cancellation.CancelAsync();
+            try { await install; }
+            catch (Exception error) when (error is InvalidDataException or OperationCanceledException) { }
+            if (Directory.Exists(original))
+            {
+                Directory.Delete(fixture.Root, recursive: true);
+                Directory.Move(original, fixture.Root);
+            }
+        }
+    }
+
     [Fact]
     public async Task FakeHttpModelInstallationUsesTheExistingActiveSlot()
     {
@@ -445,48 +507,13 @@ public sealed class MarketplaceTests
     public async Task PinnedMarketplaceReleaseWithIntactCacheCannotStartOnAnotherRid()
     {
         using TempDirectory profile = new();
-        ConfigureProfile(profile.Path);
-        using FakeHttp http = new();
-        await using PluginCompilationService compiler = CreateCompiler(profile.Path);
-        await PublishTaggerInCatalogAsync(http, compiler, profile.Path, "1.0.0");
-        string receiptPath;
-        PluginReleaseSnapshot pinned;
-        await using (DesktopSessionHost host = new(profile.Path))
-        {
-            await host.StartAsync();
-            Assert.Null(host.StartupError);
-            MarketplaceSession marketplace = CreateMarketplace(host, http);
-            Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(marketplace, MarketplaceAvailability.Install));
-            MarketplaceApprovedPlugin package = Assert.Single(await marketplace.ReadStartupPluginsAsync(CancellationToken.None));
-            receiptPath = Path.Combine(Path.GetDirectoryName(package.ManifestPath)!, ".receipt.json");
-        }
-        await using (DesktopSessionHost host = new(profile.Path))
-        {
-            await host.StartAsync();
-            Assert.Null(host.StartupError);
-            IPluginProfileStore store = host.Plugins!.ProfileStore;
-            PluginProfileSnapshot snapshot = await store.ReadAsync();
-            Assert.NotNull(Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId).Active);
-            snapshot = await store.SelectRollbackAsync(TaggerId, snapshot.Revision);
-            pinned = Assert.IsType<PluginReleaseSnapshot>(Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId).Pinned);
-            await ArtifactVerifier.VerifyAsync(pinned.Artifact, CancellationToken.None);
-        }
+        (string receiptPath, PluginReleaseSnapshot pinned) = await CreatePinnedMarketplaceReleaseAsync(profile.Path);
 
         // A profile copy keeps the package receipt, while its saved candidate and cache paths
         // can still refer to the original profile.
         using TempDirectory copied = new();
-        ConfigureProfile(copied.Path);
         string packageDirectory = Path.GetDirectoryName(receiptPath)!;
-        string relativePackage = Path.GetRelativePath(profile.Path, packageDirectory);
-        IEnumerable<string> files = Directory.EnumerateFiles(Path.Combine(profile.Path, "plugin-state"), "*.json*")
-            .Concat(Directory.EnumerateFiles(packageDirectory, "*", SearchOption.AllDirectories));
-        foreach (string source in files)
-        {
-            string target = Path.Combine(copied.Path, Path.GetRelativePath(profile.Path, source));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target);
-        }
-        await SetOtherRidAsync(Path.Combine(copied.Path, relativePackage, ".receipt.json"));
+        await SetOtherRidAsync(CopyMarketplaceProfile(profile.Path, copied.Path, receiptPath));
         using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-rid", "", "");
         await using (DesktopSessionHost host = new(copied.Path))
         {
@@ -504,6 +531,122 @@ public sealed class MarketplaceTests
             Assert.Empty(plugins.Runtime.GetSnapshots());
         }
         Assert.DoesNotContain(trace.Snapshot().Events, item => item.Phase == "plugin.worker.spawn" && item.Asset == pinned.ExecutionRevision);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("invalid")]
+    [InlineData("removed-after-startup")]
+    public async Task LegacyMarketplacePinWithIntactCacheRequiresItsOwnReadableReceipt(string receiptState)
+    {
+        using TempDirectory original = new();
+        (string originalReceipt, PluginReleaseSnapshot pinned) = await CreatePinnedMarketplaceReleaseAsync(original.Path);
+        using TempDirectory copied = new();
+        bool removeAfterStartup = receiptState == "removed-after-startup";
+        string profile = removeAfterStartup ? original.Path : copied.Path;
+        string receipt = removeAfterStartup ? originalReceipt : CopyMarketplaceProfile(original.Path, profile, originalReceipt);
+        await RemoveMarketplacePackageIdsAsync(new PluginProfileStore(profile).StorePath);
+        if (receiptState == "missing") File.Delete(receipt);
+        if (receiptState == "invalid") await File.WriteAllTextAsync(receipt, "{ invalid JSON");
+        await ArtifactVerifier.VerifyAsync(pinned.Artifact, CancellationToken.None);
+
+        using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("marketplace-legacy-receipt", "", "");
+        await using (DesktopSessionHost host = new(profile))
+        {
+            await host.StartAsync();
+            Assert.Null(host.StartupError);
+            PluginSession plugins = host.Plugins!;
+            PluginActivationSnapshot state = Assert.Single((await plugins.ProfileStore.ReadAsync()).Plugins, plugin => plugin.PluginId == TaggerId);
+            PluginReleaseSnapshot restored = Assert.IsType<PluginReleaseSnapshot>(state.Pinned);
+            Assert.Equal(pinned.Artifact.AssemblyPath, restored.Artifact.AssemblyPath);
+            Assert.Equal(pinned.Artifact.MarketplacePackageId, restored.Artifact.MarketplacePackageId);
+            if (removeAfterStartup)
+            {
+                Assert.NotNull(state.Active);
+                File.Delete(receipt);
+            }
+            else
+            {
+                Assert.Null(state.Active);
+                Assert.Contains("no matching installation receipt", state.Problem, StringComparison.Ordinal);
+            }
+
+            foreach (Func<Task> start in new Func<Task>[]
+            {
+                () => plugins.GetWorkerAsync(TaggerId, CancellationToken.None),
+                () => plugins.DescribeTestAsync(restored.Artifact),
+                () => plugins.StartTestWorkerAsync(restored.Artifact, restored.Configuration)
+            })
+            {
+                PluginWorkerException error = await Assert.ThrowsAsync<PluginWorkerException>(start);
+                Assert.Equal("source_unavailable", error.Code);
+                Assert.Contains("no matching installation receipt", error.Message, StringComparison.Ordinal);
+            }
+            Assert.Empty(plugins.Runtime.GetSnapshots());
+        }
+        Assert.DoesNotContain(trace.Snapshot().Events, item => item.Phase == "plugin.worker.spawn" && item.Asset == pinned.ExecutionRevision);
+    }
+
+    private static async Task<(string Receipt, PluginReleaseSnapshot Pinned)> CreatePinnedMarketplaceReleaseAsync(string profile)
+    {
+        ConfigureProfile(profile);
+        using FakeHttp http = new();
+        await using PluginCompilationService compiler = CreateCompiler(profile);
+        await PublishTaggerInCatalogAsync(http, compiler, profile, "1.0.0");
+        string receipt;
+        await using (DesktopSessionHost host = new(profile))
+        {
+            await host.StartAsync();
+            Assert.Null(host.StartupError);
+            MarketplaceSession marketplace = CreateMarketplace(host, http);
+            Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(marketplace, MarketplaceAvailability.Install));
+            MarketplaceApprovedPlugin package = Assert.Single(await marketplace.ReadStartupPluginsAsync(CancellationToken.None));
+            receipt = Path.Combine(Path.GetDirectoryName(package.ManifestPath)!, ".receipt.json");
+        }
+        await using (DesktopSessionHost host = new(profile))
+        {
+            await host.StartAsync();
+            Assert.Null(host.StartupError);
+            IPluginProfileStore store = host.Plugins!.ProfileStore;
+            PluginProfileSnapshot snapshot = await store.ReadAsync();
+            Assert.NotNull(Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId).Active);
+            snapshot = await store.SelectRollbackAsync(TaggerId, snapshot.Revision);
+            PluginReleaseSnapshot pinned = Assert.IsType<PluginReleaseSnapshot>(Assert.Single(snapshot.Plugins, plugin => plugin.PluginId == TaggerId).Pinned);
+            await ArtifactVerifier.VerifyAsync(pinned.Artifact, CancellationToken.None);
+            return (receipt, pinned);
+        }
+    }
+
+    private static string CopyMarketplaceProfile(string original, string copy, string receipt)
+    {
+        ConfigureProfile(copy);
+        IEnumerable<string> files = Directory.EnumerateFiles(Path.Combine(original, "plugin-state"), "*.json*")
+            .Concat(Directory.EnumerateFiles(Path.GetDirectoryName(receipt)!, "*", SearchOption.AllDirectories));
+        foreach (string source in files)
+        {
+            string target = Path.Combine(copy, Path.GetRelativePath(original, source));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target);
+        }
+        return Path.Combine(copy, Path.GetRelativePath(original, receipt));
+    }
+
+    private static async Task RemoveMarketplacePackageIdsAsync(string statePath)
+    {
+        JsonObject envelope = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+        JsonNode payload = JsonNode.Parse(Convert.FromBase64String(envelope["payload"]!.GetValue<string>()))!;
+        Assert.True(RemoveIds(payload) > 0);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+        envelope["payload"] = Convert.ToBase64String(bytes);
+        envelope["sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        await File.WriteAllTextAsync(statePath, envelope.ToJsonString());
+
+        static int RemoveIds(JsonNode? value) => value switch
+        {
+            JsonObject fields => (fields.Remove("marketplacePackageId") ? 1 : 0) + fields.Sum(field => RemoveIds(field.Value)),
+            JsonArray items => items.Sum(RemoveIds),
+            _ => 0
+        };
     }
 
     private const string TaggerId = "fixture.marketplace.tagger";
@@ -698,15 +841,18 @@ public sealed class MarketplaceTests
     {
         internal Dictionary<string, byte[]> Content { get; } = new(StringComparer.Ordinal);
         internal int Requests { get; private set; }
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        internal Func<string, CancellationToken, Task>? BeforeResponse { get; set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests++;
             Assert.Equal("raw.githubusercontent.com", request.RequestUri!.Host);
             Assert.Equal(HttpMethod.Get, request.Method);
-            return Task.FromResult(Content.TryGetValue(Path.GetFileName(request.RequestUri.AbsolutePath), out byte[]? bytes)
+            string name = Path.GetFileName(request.RequestUri.AbsolutePath);
+            if (BeforeResponse is { } beforeResponse) await beforeResponse(name, cancellationToken);
+            return Content.TryGetValue(name, out byte[]? bytes)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }
-                : new HttpResponseMessage(HttpStatusCode.NotFound));
+                : new HttpResponseMessage(HttpStatusCode.NotFound);
         }
     }
 

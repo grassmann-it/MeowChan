@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
-using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -13,13 +12,21 @@ internal static class MediaRetryChecks
 {
     internal static async Task RunAsync(MainWindow window)
     {
-        DesktopThreadEntry entry = SnapshotFixtures.Thread(long.MaxValue - 50, "123", "Media pause fixture");
+        await CheckAsync(window, MediaWorkStatus.Waiting, 503, long.MaxValue - 51);
+        await CheckAsync(window, MediaWorkStatus.NeedsIntervention, 404, long.MaxValue - 50);
+        Console.WriteLine("SMOKE media retry: EN/DE Waiting and NeedsIntervention, separate commands and stale-watch protection passed.");
+    }
+
+    private static async Task CheckAsync(MainWindow window, MediaWorkStatus status, int httpStatus, long watchId)
+    {
+        bool needsIntervention = status == MediaWorkStatus.NeedsIntervention;
+        DesktopThreadEntry entry = SnapshotFixtures.Thread(watchId, "123", "Media pause fixture");
         DateTimeOffset due = DateTimeOffset.UtcNow.AddMinutes(15);
         ThreadWorkSnapshot work = new(entry.Snapshot.Url, WorkIntent.Watching, ThreadSourceStateValue.Active, null, false,
             new[] { new MediaWork { ResourceUrl = entry.Snapshot.Url, Generation = 1, MediaIdentifier = "fixture",
                 DestinationPath = Path.Combine(entry.Snapshot.DownloadDirectory, "fixture.jpg"),
                 DownloadUrl = "https://fixture.invalid/media.jpg", OriginalFileName = "fixture.jpg",
-                Status = MediaWorkStatus.NeedsIntervention, HttpStatus = 404, Attempts = 1, DueAt = due } });
+                Status = status, HttpStatus = httpStatus, Attempts = 1, DueAt = due } });
         await using SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window,
             [entry with { Snapshot = entry.Snapshot with { Work = work } }]);
         ThreadRow row = synthetic.Threads[0];
@@ -41,7 +48,7 @@ internal static class MediaRetryChecks
                 // The fixture is intentionally not a provider watch: the host must return stale safely.
                 await synthetic.WaitForAppliedAsync();
                 Button retry = window.FindControl<Button>("InspectorMediaRetryButton")!;
-                await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible && retry.IsEnabled);
+                await Program.WaitUntilAsync(() => retry.IsEffectivelyVisible == needsIntervention && retry.IsEnabled);
                 if (window.FindControl<Button>("InspectorCheckButton")!.IsEnabled)
                     throw new InvalidOperationException("A passive fixture unexpectedly enabled source checking.");
                 var enabledChanges = new List<bool>();
@@ -58,10 +65,27 @@ internal static class MediaRetryChecks
                         throw new InvalidOperationException("Progress-only projections toggled Retry missing media.");
                 }
                 finally { retry.PropertyChanged -= RecordChange; }
-                retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Program.WaitUntilAsync(() => retry.IsEnabled && window.GetVisualDescendants().OfType<NotificationCard>()
-                    .Any(card => card.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == Texts.T("work.retryNoneUnavailable"))));
-                if (!row.Progress.Contains("404") || row.Completion != 0)
+                if (needsIntervention) SmokeActionClick.Execute(retry);
+                else
+                {
+                    Button more = window.FindControl<Button>("InspectorMoreActions")!;
+                    MenuItem menu = window.FindControl<MenuItem>("InspectorRetryMenu")!;
+                    more.BringIntoView();
+                    more.Flyout!.ShowAt(more);
+                    try
+                    {
+                        await Program.WaitUntilAsync(() => menu.IsEffectivelyVisible && menu.IsEffectivelyEnabled);
+                        SmokeActionClick.Execute(menu);
+                    }
+                    finally { more.Flyout.Hide(); }
+                }
+                NotificationCard? notice = null;
+                await Program.WaitUntilAsync(() => retry.IsEnabled && (notice = window.GetVisualDescendants().OfType<NotificationCard>()
+                    .FirstOrDefault(card => card.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(text => text.Text == Texts.T("work.retryNoneUnavailable")))) is not null);
+                notice!.Close();
+                await Program.WaitUntilAsync(() => !window.GetVisualDescendants().Contains(notice));
+                if (!row.Progress.Contains(httpStatus.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal) || row.Completion != 0)
                     throw new InvalidOperationException("Missing media was shown as successfully saved.");
             }
         }
@@ -72,6 +96,5 @@ internal static class MediaRetryChecks
                 SmokeActionClick.Execute(window.FindControl<Button>("DetailsToggleButton")!);
             await synthetic.DisposeAsync();
         }
-        Console.WriteLine("SMOKE media retry: EN/DE durable pause projection, separate command and stale-watch protection passed.");
     }
 }

@@ -117,6 +117,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
         }, sourcePermissionCommitGate)
         {
             SupersededBundledPlugins = ChanSourceFamilies.Successors, Logger = logger,
+            MarketplacePackageIdForCandidatePath = MarketplaceStore.PackageIdForCandidatePath,
             CheckArtifactAsync = (artifact, id, path, token) => Marketplace!.CheckArtifactAsync(artifact, id, path, token)
         };
         Marketplace = new(profileLease, ProfileStore, (IPluginBundleInstaller)CompilationService, LocalTaggerModels, DescribeTestAsync);

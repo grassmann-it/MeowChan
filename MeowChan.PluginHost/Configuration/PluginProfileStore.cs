@@ -58,6 +58,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
     public Serilog.ILogger? Logger { get; init; }
 
     internal Func<PluginArtifact, string?, string?, CancellationToken, Task<string?>>? CheckArtifactAsync { get; init; }
+    internal Func<string?, string?>? MarketplacePackageIdForCandidatePath { get; init; }
 
     public string StorePath => path;
     /// <summary>Immutable original v1 envelope, not an automatic recovery source. Restore only
@@ -915,10 +916,39 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             ValidateState(document.Profile);
             BundledCandidateMigration.Validate(document);
             validatedEnvelope?.Invoke(bytes, envelope.Version);
-            return document;
+            return MarketplacePackageIdForCandidatePath is { } packageIdForPath
+                ? document with { Profile = document.Profile with
+                    { Plugins = document.Profile.Plugins.Select(plugin => BindMarketplaceArtifacts(plugin, packageIdForPath)).ToArray() } }
+                : document;
         }
         catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException or OverflowException or NullReferenceException or EndOfStreamException)
         { throw new PluginProfileCorruptException(path, exception); }
+    }
+
+    private static PluginActivationSnapshot BindMarketplaceArtifacts(PluginActivationSnapshot plugin, Func<string?, string?> packageIdForPath)
+    {
+        // The candidate path records the origin even when the package or its receipt is missing.
+        Dictionary<string, string> packages = new(StringComparer.Ordinal);
+        foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
+            if (packageIdForPath(candidate.CandidatePath) is { } packageId) packages.Add(candidate.CandidateId, packageId);
+        if (packages.Count == 0) return plugin;
+
+        PluginArtifact? Bind(PluginArtifact? artifact, string? candidateId) =>
+            artifact is { MarketplacePackageId: null } && candidateId is not null && packages.TryGetValue(candidateId, out string? id)
+                ? artifact with { MarketplacePackageId = id } : artifact;
+        PluginReleaseSnapshot? Release(PluginReleaseSnapshot? release) => release is null ? null
+            : release with { Artifact = Bind(release.Artifact, release.CandidateId)! };
+        PluginCandidateSnapshot Candidate(PluginCandidateSnapshot candidate) =>
+            candidate with { Artifact = Bind(candidate.Artifact, candidate.CandidateId) };
+
+        return plugin with
+        {
+            Active = Release(plugin.Active), Pending = Release(plugin.Pending), LastGood = Release(plugin.LastGood),
+            Pinned = Release(plugin.Pinned), InstalledBuildDraft = Release(plugin.InstalledBuildDraft),
+            Candidates = plugin.Candidates.Select(Candidate).ToArray(),
+            ExplicitlySelectedBuild = plugin.ExplicitlySelectedBuild is { } selected ? Candidate(selected) : null,
+            UnconfiguredInstalledBuild = Bind(plugin.UnconfiguredInstalledBuild, plugin.SelectedCandidateId)
+        };
     }
 
     private async Task<FileStream> AcquireLockAsync(CancellationToken cancellationToken, FileAccess access = FileAccess.ReadWrite)

@@ -90,6 +90,7 @@ internal static class DownloadSessionChecks
             TraceLayout(initial, "before Simple mode");
             await PresentationChecks.SwitchModeAsync(initial, "Simple");
             TraceLayout(initial, "after Simple mode");
+            await MediaRetryChecks.RunAsync(initial);
             TextBox input = initial.FindControl<TextBox>("UrlInput")!;
             Button add = initial.FindControl<Button>("AddUrlButton")!;
             DataGrid grid = initial.FindControl<DataGrid>("ThreadsDataGrid")!;
