@@ -35,6 +35,7 @@ internal static class BooruPostLinks
         instanceId != BooruPostKey.DefaultInstance ? null : sourceId switch
         {
             DanbooruPostReference.ProviderId => DanbooruPostReference.MetadataHost,
+            AIBooruSource.Id => AIBooruSource.MetadataHost,
             "e621" => "e621.net",
             "e926" => "e926.net",
             "safebooruorg" => "safebooru.org",

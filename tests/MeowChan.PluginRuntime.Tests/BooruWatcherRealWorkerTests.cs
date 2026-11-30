@@ -72,7 +72,7 @@ public sealed class BooruWatcherRealWorkerTests
         try
         {
             await using PluginWorkerManager manager = new();
-            PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []) });
+            PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []), ["aibooru"] = new("1", []) });
             await using IPluginWorkerClient worker = await manager.StartAsync(
                 new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "/usr/share/dotnet/dotnet", [workerPath], workspace),
                 new PluginArtifact("compile1", "build1", pluginPath, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(pluginPath))),

@@ -48,9 +48,15 @@ internal static class BooruEndpointPolicy
     {
         if (source is null || !source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) return null;
         if (IsDanbooru(source.SourceId)) return Danbooru;
+        if (source.SourceId == AIBooruSource.Id && !IsFixedAIBooru(source)) return null;
         if (source.BooruProfile is null || source.BooruProfile.Authentication != BooruAuthentication.None) return null;
         return SdkValidation.ValidateBooruProfile(source).Count == 0 ? source.BooruProfile : null;
     }
+
+    private static bool IsFixedAIBooru(SourceDescription source) =>
+        source.BaseUri is { IsAbsoluteUri: true, AbsoluteUri: AIBooruSource.Origin } && source.HttpHosts.Count == 2
+        && source.HttpHosts.Contains(new HttpHostDeclaration(AIBooruSource.MetadataHost, HttpHostPurpose.Metadata))
+        && source.HttpHosts.Contains(new HttpHostDeclaration(AIBooruSource.MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia));
 
     internal static int MaximumPage(BooruSourceProfile profile) => Math.Min(profile.MaximumPage, HostMaximumPage);
     internal static int MaximumLimit(BooruSourceProfile profile) => Math.Min(profile.MaximumLimit, HostMaximumLimit);

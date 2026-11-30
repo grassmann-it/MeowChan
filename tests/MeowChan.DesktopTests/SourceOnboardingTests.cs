@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
@@ -63,8 +64,9 @@ public sealed class SourceOnboardingTests : IDisposable
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
-        await using (DesktopSessionHost host = new(profile.Path, providers: null,
-            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1")))
+        using DesktopPluginFixtures transport = new() { RejectAll = true };
+        await using (DesktopSessionHost host = new(profile.Path, providers: null, pluginTransportFactory: transport.Client,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, transport.Client(), disableEnvironment: () => "1")))
         {
             await host.StartAsync();
             Assert.True(host.Config.FirstRunSetupPending);
@@ -72,17 +74,32 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.Contains(sources, source => source.SourceId == "kohlchan");
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
+            BundledSourceInfo aibooru = Assert.Single(sources, source => source.SourceId == "aibooru");
+            Assert.Equal(("meowchan.official.danbooru", "AIBooru", true), (aibooru.PluginId, aibooru.DisplayName, aibooru.HasSiteSwitch));
+            var account = Assert.Single(host.Plugins!.GetBooruAccounts(), entry => entry.Source.SourceId == aibooru.SourceId);
+            Assert.Equal("https://aibooru.online", account.Scope.Origin);
+            Assert.Equal(BooruAccountScheme.Basic, account.Descriptor.Scheme);
             Assert.All(sources, source => Assert.True(source.IsEnabledNow, source.SourceId));
+            await BooruTestSupport.WaitAsync(() => host.BooruContent is not null, "content rules available during setup");
+            var rules = await host.ReadBooruContentForEditAsync();
+            await host.SaveBooruContentAsync(new(rules, BooruPostClaimRating.General, ""));
             string downloadPath = Path.Combine(profile.Path, "media");
             Directory.CreateDirectory(downloadPath);
             Assert.True((await host.CompleteFirstRunSetupAsync(new(downloadPath, host.Config.BandwidthLimiter,
-                host.Config.MaxParallelDownloads, [new(ChanSourceFamilies.Jschan, "zzzchan", false)]))).Persisted);
+                host.Config.MaxParallelDownloads, [new(ChanSourceFamilies.Jschan, "zzzchan", false),
+                    new(aibooru.PluginId, aibooru.SourceId, false)]))).Persisted);
+            Assert.False(host.Plugins.BooruSources[aibooru.SourceId].IsSourceEnabled);
+            Assert.True(host.Plugins.BooruSources["danbooru"].IsSourceEnabled);
+            Assert.Equal(BooruPostClaimRating.General, (await host.ReadBooruContentForEditAsync()).Settings.MaximumRating);
+            Assert.Empty(transport.Requests);
         }
         ChanSiteSwitches reopened = new(profile.Path);
         Assert.True(reopened.UsesBundledDefaults);
         Assert.True(reopened.IsEnabled(ChanSourceFamilies.Vichan, "wizchan"));
         Assert.False(reopened.IsEnabled(ChanSourceFamilies.Jschan, "zzzchan"));
         Assert.True(reopened.IsBooruEnabled("konachan"));
+        Assert.False(reopened.IsBooruEnabled("aibooru"));
+        Assert.True(reopened.IsBooruEnabled("danbooru"));
         Assert.False(Config.LoadConfig(profile.Path).FirstRunSetupPending);
     });
 
@@ -149,7 +166,7 @@ public sealed class SourceOnboardingTests : IDisposable
             (MakeBooruSource("safebooruorg", "Safebooru (safebooru.org)", "safebooru.org"), "meowchan.official.gelbooru02"),
             (MakeBooruSource("konachan", "Konachan (konachan.com)", "konachan.com"), "meowchan.official.moebooru"),
             (MakeBooruSource("yandere", "yande.re", "yande.re"), "meowchan.official.moebooru"),
-            (MakeBooruSource("aibooru", "AIBooru", "aibooru.online"), "meowchan.official.aibooru")
+            (DanbooruTestPlugin.Plugin.Describe().Sources.Single(source => source.SourceId == "aibooru"), "meowchan.official.danbooru")
         ];
 
         Assert.True(BooruSourceAddress.TryParse("https://danbooru.donmai.us/posts/42", known, out var dan));
@@ -169,6 +186,11 @@ public sealed class SourceOnboardingTests : IDisposable
 
         Assert.True(BooruSourceAddress.TryParse("https://aibooru.online/posts?tags=landscape", known, out var ai));
         Assert.Equal(("aibooru", DanbooruAddressKind.Search, "landscape"), (ai!.SourceId, ai.Kind, ai.Tags));
+        Assert.True(BooruSourceAddress.TryParse("https://aibooru.online/posts/42.json", known, out var aibPost));
+        Assert.Equal(("aibooru", "42", "https://aibooru.online/posts/42"),
+            (aibPost!.SourceId, aibPost.PostId, aibPost.CanonicalText));
+        Assert.False(BooruSourceAddress.TryParse("https://aibooru.ovh/posts/42", known, out _));
+        Assert.False(BooruSourceAddress.TryParse("https://cdn.aibooru.download/posts/42", known, out _));
 
         Assert.False(BooruSourceAddress.TryParse("https://unknown.example/posts/42", known, out _));
     }

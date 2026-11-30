@@ -1,5 +1,5 @@
 // This is a complete editable drop-in source: only framework + MeowChan.PluginSdk references.
-// Danbooru is a booru post source (SDK 1.2.0): typed post search and single-post reads. It makes
+// Fixed Danbooru v2 instances (SDK 1.2.0): typed post search and single-post reads. The adapter makes
 // metadata requests only through IHostHttp, never retries, never downloads media and never invents
 // a CDN address. Every returned value is a provider claim; the host owns pacing, retries and the
 // media queue.
@@ -26,60 +26,94 @@ namespace MeowChan.OfficialSources.Danbooru;
 public sealed class DanbooruPlugin : IBooruSourcePlugin
 {
     private static readonly SettingsSchema EmptySettings = new("1", Array.Empty<SettingDefinition>());
-    private static readonly PluginDescription Description = new("meowchan.official.danbooru", "Danbooru", "1.0.0", SdkContract.Version,
-        "Official Danbooru source: typed post search and single-post metadata with original, sample and preview media claims.",
-        new SourceDescription[]
+    private const string DanbooruId = "danbooru";
+    private const string AIBooruId = "aibooru";
+    private static readonly Instance Danbooru = new(DanbooruId, "Danbooru", "danbooru.donmai.us", "cdn.donmai.us");
+    private static readonly Instance AIBooru = new(AIBooruId, "AIBooru", "aibooru.online", "cdn.aibooru.download")
+    {
+        Profile = new(
+            [
+                new(BooruEndpointKind.Search, "/posts.json",
+                [
+                    new("tags", BooruParameterKind.TagQuery, Required: true),
+                    new("page", BooruParameterKind.PageOrBeforeCursor, Required: true),
+                    new("limit", BooruParameterKind.Limit, Required: true)
+                ]),
+                new(BooruEndpointKind.Post, "/posts/{post}.json", [])
+            ],
+            new BooruQueryRules(2, ["g", "s", "q", "e"]),
+            [BooruTagCategory.General, BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character, BooruTagCategory.Meta],
+            [BooruRating.General, BooruRating.Sensitive, BooruRating.Questionable, BooruRating.Explicit],
+            MaximumPage: 1000, MaximumLimit: 20)
+    };
+
+    internal sealed record Instance(string SourceId, string Name, string MetadataHost, string MediaHost)
+    {
+        internal BooruSourceProfile? Profile { get; init; }
+        internal bool IsAIBooru => SourceId == AIBooruId;
+
+        internal SourceDescription Describe() => new(SourceId, Name, new Uri($"https://{MetadataHost}/"),
+            SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews,
+            Array.Empty<UrlRoute>(),
+            [
+                new(MetadataHost, HttpHostPurpose.Metadata),
+                new(MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
+            ], EmptySettings, PostOrderKind.DecimalPostId)
         {
-            new(DanbooruParser.SourceId, "Danbooru", new Uri("https://danbooru.donmai.us/"),
-                SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews,
-                Array.Empty<UrlRoute>(),
-                new HttpHostDeclaration[]
-                {
-                    new(DanbooruParser.MetadataHost, HttpHostPurpose.Metadata),
-                    new(DanbooruParser.MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia)
-                }, EmptySettings, PostOrderKind.DecimalPostId)
-            {
-                Maturity = SourceMaturity.Experimental,
-                Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
-                    [new("login", BooruAccountFieldKind.LoginName, "Username", true),
-                     new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
-                    BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
-                    new Uri("https://danbooru.donmai.us/profile"))
-            }
-        }, Array.Empty<FilterDescription>(), EmptySettings,
+            Maturity = SourceMaturity.Experimental,
+            BooruProfile = Profile,
+            Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+                [new("login", BooruAccountFieldKind.LoginName, "Username", true),
+                 new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+                BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+                new Uri($"https://{MetadataHost}/profile"))
+        };
+    }
+
+    private static readonly PluginDescription Description = new("meowchan.official.danbooru", "Danbooru", "1.0.0", SdkContract.Version,
+        "Official Danbooru and AIBooru sources: typed post search and single-post metadata with original, sample and preview media claims.",
+        [Danbooru.Describe(), AIBooru.Describe()], Array.Empty<FilterDescription>(), EmptySettings,
         new InformationEntry[] { new("access", "Access and tags", InformationKind.Text,
-            "Read-only access with an optional account managed by MeowChan. Tags are Danbooru's provider tags (source tags), never private tags. " +
+            "Read-only access with an optional account managed by MeowChan. Each source supplies its own provider tags (source tags). " +
             "Ratings, scores, sizes and hashes are provider claims. Original files are acquired by MeowChan's media queue, not by this plugin.") },
         Author: "MeowChan", DocumentationUrl: new Uri("https://github.com/grassmann-it/MeowChan"));
+
+    private static Instance? FindInstance(string? sourceId) => sourceId switch
+    {
+        DanbooruId => Danbooru,
+        AIBooruId => AIBooru,
+        _ => null
+    };
 
     public PluginDescription Describe() => Description;
 
     public async Task<BooruSearchResult> SearchPostsAsync(BooruSearchRequest request, PluginCallContext context,
         CancellationToken cancellationToken = default)
     {
-        if (request is null || SdkValidation.ValidateBooruSearchRequest(request, Description.Sources[0]).Count != 0)
-            return new BooruSearchFailure(request?.SourceId ?? DanbooruParser.SourceId, new FailureDetail("invalid-request", "The search request is not valid for this source."));
+        if (request is null || FindInstance(request.SourceId) is not { } instance
+            || SdkValidation.ValidateBooruSearchRequest(request, Description.Sources.Single(source => source.SourceId == instance.SourceId)).Count != 0)
+            return new BooruSearchFailure(request?.SourceId ?? Danbooru.SourceId, new FailureDetail("invalid-request", "The search request is not valid for this source."));
         // Danbooru post ids fit a 64-bit integer; a longer cursor is not one of its ids. Never echoed.
         if (request.BeforePostId is not null && !DanbooruParser.ValidPostId(request.BeforePostId))
-            return new BooruSearchFailure(request.SourceId, new FailureDetail("invalid-cursor", "The cursor is not a Danbooru post id."));
+            return new BooruSearchFailure(request.SourceId, new FailureDetail("invalid-cursor", "The cursor is not a valid decimal post id."));
         string page = request.BeforePostId is null
             ? request.Page.ToString(CultureInfo.InvariantCulture)
             : DanbooruParser.BeforeCursor(request.BeforePostId);
-        HostHttpResult result = await context.Http.SendAsync(Get(new Uri(
-            $"https://{DanbooruParser.MetadataHost}/posts.json?tags={Uri.EscapeDataString(request.Query)}&page={page}&limit={request.Limit.ToString(CultureInfo.InvariantCulture)}")),
+        HostHttpResult result = await context.Http.SendAsync(Get(instance, new Uri(
+            $"https://{instance.MetadataHost}/posts.json?tags={Uri.EscapeDataString(request.Query)}&page={page}&limit={request.Limit.ToString(CultureInfo.InvariantCulture)}")),
             cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new BooruSearchDeferred(request.SourceId, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new BooruSearchFailure(request.SourceId, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
-        DanbooruParser.Outcome outcome = DanbooruParser.Classify(response, notFoundIsAbsence: false);
+        DanbooruParser.Outcome outcome = DanbooruParser.Classify(instance.Name, response, notFoundIsAbsence: false);
         if (outcome.Deferred is not null) return new BooruSearchDeferred(request.SourceId, outcome.Deferred.RetryAt, outcome.Deferred.ReasonCode, outcome.Deferred.HttpStatusCode);
         if (outcome.Failure is not null) return new BooruSearchFailure(request.SourceId, outcome.Failure);
         try
         {
-            IReadOnlyList<BooruPost> posts = DanbooruParser.ParseSearch(response.Body, request.Limit, cancellationToken);
+            IReadOnlyList<BooruPost> posts = DanbooruParser.ParseSearch(instance, response.Body, request.Limit, cancellationToken);
             if (!DanbooruParser.StrictlyDescending(posts, request.BeforePostId))
-                return new BooruSearchFailure(request.SourceId, new FailureDetail("unexpected-order", "Danbooru did not list the posts by descending id."));
+                return new BooruSearchFailure(request.SourceId, new FailureDetail("unexpected-order", $"{instance.Name} did not list the posts by descending id."));
             // IsEnd is a heuristic: Danbooru's JSON array carries no "last page" marker, so a page with
             // fewer posts than requested is taken as the end. A full page is never the end and continues
             // below its lowest id. Hosts treat IsEnd as "stop this pass", never as proof that nothing else
@@ -94,30 +128,30 @@ public sealed class DanbooruPlugin : IBooruSourcePlugin
     public async Task<BooruPostResult> ReadPostAsync(BooruPostRequest request, PluginCallContext context,
         CancellationToken cancellationToken = default)
     {
-        if (request?.Post is null || request.Post.SourceId != DanbooruParser.SourceId)
-            return new BooruPostFailure(request?.Post ?? new BooruPostId(DanbooruParser.SourceId, string.Empty), new FailureDetail("invalid-request", "The post request is not valid for this source."));
+        if (request?.Post is null || FindInstance(request.Post.SourceId) is not { } instance)
+            return new BooruPostFailure(request?.Post ?? new BooruPostId(Danbooru.SourceId, string.Empty), new FailureDetail("invalid-request", "The post request is not valid for this source."));
         if (!DanbooruParser.ValidPostId(request.Post.PostId))
             return new BooruPostFailure(request.Post, new FailureDetail("post-id", "A post id is a positive decimal number without leading zeros."));
-        HostHttpResult result = await context.Http.SendAsync(Get(new Uri(
-            $"https://{DanbooruParser.MetadataHost}/posts/{request.Post.PostId}.json")), cancellationToken).ConfigureAwait(false);
+        HostHttpResult result = await context.Http.SendAsync(Get(instance, new Uri(
+            $"https://{instance.MetadataHost}/posts/{request.Post.PostId}.json")), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new BooruPostDeferred(request.Post, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
         if (result is HostHttpFailure failure) return new BooruPostFailure(request.Post, failure.Failure);
         HostHttpResponse response = (HostHttpResponse)result;
-        DanbooruParser.Outcome outcome = DanbooruParser.Classify(response, notFoundIsAbsence: true);
+        DanbooruParser.Outcome outcome = DanbooruParser.Classify(instance.Name, response, notFoundIsAbsence: true);
         if (outcome.Deferred is not null) return new BooruPostDeferred(request.Post, outcome.Deferred.RetryAt, outcome.Deferred.ReasonCode, outcome.Deferred.HttpStatusCode);
         if (outcome.NotFound) return new BooruPostNotFound(request.Post, 404);
         if (outcome.Failure is not null) return new BooruPostFailure(request.Post, outcome.Failure);
         try
         {
-            BooruPost post = DanbooruParser.ParseSinglePost(response.Body, cancellationToken);
+            BooruPost post = DanbooruParser.ParseSinglePost(instance, response.Body, cancellationToken);
             return post.Id == request.Post ? new BooruPostSnapshot(post)
                 : new BooruPostFailure(request.Post, new FailureDetail("wrong-post", "The response describes another post."));
         }
         catch (DanbooruParser.ResponseException exception) { return new BooruPostFailure(request.Post, exception.Detail); }
     }
 
-    private static HostHttpRequest Get(Uri url) => new(DanbooruParser.SourceId, HostHttpMethod.Get, url,
+    private static HostHttpRequest Get(Instance instance, Uri url) => new(instance.SourceId, HostHttpMethod.Get, url,
         new Dictionary<string, string> { ["Accept"] = "application/json" });
 }
 
@@ -127,15 +161,12 @@ public sealed class DanbooruPlugin : IBooruSourcePlugin
 // malformed: nothing is dropped, truncated or repaired silently.
 internal static class DanbooruParser
 {
-    internal const string SourceId = "danbooru";
-    internal const string MetadataHost = "danbooru.donmai.us";
-    internal const string MediaHost = "cdn.donmai.us";
     private const int MaximumTags = 4096;
     private const int DefaultThrottleSeconds = 60;
     private const int DefaultUnavailableSeconds = 5;
     private static readonly TimeSpan MaximumRetryAfter = TimeSpan.FromHours(168);
 
-    internal sealed class ResponseException(FailureDetail detail) : Exception("The Danbooru response is unusable.")
+    internal sealed class ResponseException(FailureDetail detail) : Exception("The booru response is unusable.")
     {
         internal FailureDetail Detail { get; } = detail;
     }
@@ -176,10 +207,10 @@ internal static class DanbooruParser
     private static DateTimeOffset Now() => TimeProvider.System.GetUtcNow();
 
     private static FailureDetail Failed(string code, string message, int? status = null) => new(code, message, status);
-    private static ResponseException Malformed() => new(Failed("malformed", "The Danbooru response is not the expected post data."));
+    private static ResponseException Malformed() => new(Failed("malformed", "The booru response is not the expected post data."));
 
     // Maps the HTTP status and content type. A null Failure/Deferred/NotFound means: parse the JSON body.
-    internal static Outcome Classify(HostHttpResponse response, bool notFoundIsAbsence)
+    internal static Outcome Classify(string name, HostHttpResponse response, bool notFoundIsAbsence)
     {
         int status = response.StatusCode;
         if (status == 200)
@@ -193,10 +224,10 @@ internal static class DanbooruParser
         switch (status)
         {
             case 404:
-                return notFoundIsAbsence ? new Outcome(null, null, true) : new Outcome(null, Failed("not-found", "Danbooru did not find the requested resource.", status), false);
+                return notFoundIsAbsence ? new Outcome(null, null, true) : new Outcome(null, Failed("not-found", $"{name} did not find the requested resource.", status), false);
             case 410:
-                return notFoundIsAbsence ? new Outcome(null, Failed("http-410", "Danbooru returned HTTP 410.", status), false)
-                    : new Outcome(null, Failed("page-limit", "Danbooru does not serve this page.", status), false);
+                return notFoundIsAbsence ? new Outcome(null, Failed("http-410", $"{name} returned HTTP 410.", status), false)
+                    : new Outcome(null, Failed("page-limit", $"{name} does not serve this page.", status), false);
             case 429:
                 return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultThrottleSeconds), "provider-throttled", status), null, false);
             case 502:
@@ -204,11 +235,11 @@ internal static class DanbooruParser
                 return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultUnavailableSeconds), "provider-unavailable", status), null, false);
             case 401:
             case 403:
-                return new Outcome(null, Failed("access-denied", "Danbooru denied access to this public request.", status), false);
+                return new Outcome(null, Failed("access-denied", $"{name} denied access to this public request.", status), false);
             case >= 300 and < 400:
-                return new Outcome(null, Failed("redirect", "Danbooru answered with a redirect, which is not followed.", status), false);
+                return new Outcome(null, Failed("redirect", $"{name} answered with a redirect, which is not followed.", status), false);
             default:
-                return new Outcome(null, Failed("http-" + status.ToString(CultureInfo.InvariantCulture), "Danbooru returned an unexpected HTTP status.", status), false);
+                return new Outcome(null, Failed("http-" + status.ToString(CultureInfo.InvariantCulture), $"{name} returned an unexpected HTTP status.", status), false);
         }
     }
 
@@ -250,15 +281,23 @@ internal static class DanbooruParser
         return now.AddSeconds(defaultSeconds);
     }
 
-    private static JsonDocument Parse(byte[] body)
+    private static JsonDocument Parse(DanbooruPlugin.Instance instance, byte[] body)
     {
-        try { return JsonDocument.Parse(body, new JsonDocumentOptions { MaxDepth = 32 }); }
+        try
+        {
+            return JsonDocument.Parse(body, new JsonDocumentOptions
+            {
+                MaxDepth = 32,
+                // AIBooru rejects ambiguous JSON claims, including repeated rating and tag fields.
+                AllowDuplicateProperties = !instance.IsAIBooru
+            });
+        }
         catch (Exception exception) when (exception is JsonException or ArgumentException or InvalidOperationException) { throw Malformed(); }
     }
 
-    internal static IReadOnlyList<BooruPost> ParseSearch(byte[] body, int limit, CancellationToken cancellationToken)
+    internal static IReadOnlyList<BooruPost> ParseSearch(DanbooruPlugin.Instance instance, byte[] body, int limit, CancellationToken cancellationToken)
     {
-        using JsonDocument document = Parse(body);
+        using JsonDocument document = Parse(instance, body);
         if (document.RootElement.ValueKind != JsonValueKind.Array) throw Malformed();
         if (document.RootElement.GetArrayLength() > limit)
             throw new ResponseException(Failed("too-many-posts", "The response holds more posts than the requested limit."));
@@ -269,7 +308,7 @@ internal static class DanbooruParser
             foreach (JsonElement element in document.RootElement.EnumerateArray())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                BooruPost post = ParsePost(element);
+                BooruPost post = ParsePost(instance, element);
                 if (!ids.Add(post.Id.PostId)) throw Malformed();
                 posts.Add(post);
             }
@@ -279,22 +318,23 @@ internal static class DanbooruParser
         return posts;
     }
 
-    internal static BooruPost ParseSinglePost(byte[] body, CancellationToken cancellationToken)
+    internal static BooruPost ParseSinglePost(DanbooruPlugin.Instance instance, byte[] body, CancellationToken cancellationToken)
     {
-        using JsonDocument document = Parse(body);
+        using JsonDocument document = Parse(instance, body);
         if (document.RootElement.ValueKind != JsonValueKind.Object) throw Malformed();
         cancellationToken.ThrowIfCancellationRequested();
-        try { return ParsePost(document.RootElement); }
+        try { return ParsePost(instance, document.RootElement); }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException or OverflowException or ArgumentException or InvalidDataException)
         { throw Malformed(); }
     }
 
-    private static BooruPost ParsePost(JsonElement element)
+    private static BooruPost ParsePost(DanbooruPlugin.Instance instance, JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object) throw Malformed();
         if (!element.TryGetProperty("id", out JsonElement idElement) || idElement.ValueKind != JsonValueKind.Number
             || !idElement.TryGetInt64(out long id) || id <= 0) throw Malformed();
         string postId = id.ToString(CultureInfo.InvariantCulture);
+        if (instance.IsAIBooru && !ValidPostId(postId)) throw Malformed();
         BooruFieldPresence fields = BooruFieldPresence.None;
 
         DateTimeOffset? createdAt = null;
@@ -314,7 +354,7 @@ internal static class DanbooruParser
             if (text is not null)
             {
                 rating = text switch { "g" => BooruRating.General, "s" => BooruRating.Sensitive, "q" => BooruRating.Questionable, "e" => BooruRating.Explicit, _ => BooruRating.Unknown };
-                if (rating == BooruRating.Unknown)
+                if (rating == BooruRating.Unknown || instance.IsAIBooru)
                 {
                     if (text.Length > 16) throw Malformed();
                     rawRating = text;
@@ -349,9 +389,9 @@ internal static class DanbooruParser
         if (element.TryGetProperty("is_banned", out JsonElement bannedElement) && BoolOrNull(bannedElement) is bool banned)
         { fields |= BooruFieldPresence.IsBanned; isBanned = banned; }
 
-        IReadOnlyList<BooruMediaVariant>? media = ParseMedia(element, ref fields);
+        IReadOnlyList<BooruMediaVariant>? media = ParseMedia(instance, element, ref fields);
 
-        return new BooruPost(new BooruPostId(SourceId, postId), fields, new Uri($"https://{MetadataHost}/posts/{postId}"),
+        return new BooruPost(new BooruPostId(instance.SourceId, postId), fields, new Uri($"https://{instance.MetadataHost}/posts/{postId}"),
             createdAt, rating, rawRating, score, favorites, tags, media, sourceClaim, isDeleted, isBanned);
     }
 
@@ -377,7 +417,7 @@ internal static class DanbooruParser
         return tags;
     }
 
-    private static IReadOnlyList<BooruMediaVariant>? ParseMedia(JsonElement element, ref BooruFieldPresence fields)
+    private static IReadOnlyList<BooruMediaVariant>? ParseMedia(DanbooruPlugin.Instance instance, JsonElement element, ref BooruFieldPresence fields)
     {
         if (!MediaProperties.Any(property => element.TryGetProperty(property, out _))) return null;
         fields |= BooruFieldPresence.Media;
@@ -395,26 +435,39 @@ internal static class DanbooruParser
         string? base64Md5 = md5 is null ? null : Md5(md5);
         string? dotted = extension is { Length: > 0 and <= 32 } && extension.All(char.IsAsciiLetterOrDigit) ? "." + extension : null;
 
-        Uri? original = CdnUri(fileUrl);
+        Uri? original = CdnUri(instance, fileUrl);
         if (!string.IsNullOrEmpty(fileUrl) || dotted is not null || size is not null || width is not null || height is not null || base64Md5 is not null)
             variants.Add(new BooruMediaVariant(BooruMediaRole.Original, original, dotted, size, width, height, base64Md5));
         // Danbooru can repeat the original address in a display field.
-        Uri? sample = CdnUri(largeUrl);
+        Uri? sample = CdnUri(instance, largeUrl);
         if (!string.IsNullOrEmpty(largeUrl) && !string.Equals(largeUrl, fileUrl, StringComparison.Ordinal)
             && (sample is null || sample != original))
             variants.Add(new BooruMediaVariant(BooruMediaRole.Sample, sample));
-        Uri? preview = CdnUri(previewUrl);
+        Uri? preview = CdnUri(instance, previewUrl);
         if (!string.IsNullOrEmpty(previewUrl) && (preview is null || preview != original))
             variants.Add(new BooruMediaVariant(BooruMediaRole.Preview, preview));
         return variants;
     }
 
     // Only an absolute default-port https address on the declared media host is used; anything else is dropped.
-    private static Uri? CdnUri(string? text)
+    private static Uri? CdnUri(DanbooruPlugin.Instance instance, string? text)
     {
-        if (string.IsNullOrEmpty(text) || text.Length > 2048 || !Uri.TryCreate(text, UriKind.Absolute, out Uri? uri)) return null;
+        if (string.IsNullOrEmpty(text) || text.Length > 2048) return null;
+        if (instance.IsAIBooru)
+        {
+            if (text.Any(character => char.IsControl(character) || char.IsWhiteSpace(character) || character == '\\')) return null;
+            if (text.StartsWith("//", StringComparison.Ordinal)) text = "https:" + text;
+            const string https = "https://";
+            if (!text.StartsWith(https, StringComparison.OrdinalIgnoreCase)) return null;
+            ReadOnlySpan<char> authority = text.AsSpan(https.Length);
+            int separator = authority.IndexOfAny('/', '?', '#');
+            if (separator >= 0) authority = authority[..separator];
+            if (!authority.Equals(instance.MediaHost, StringComparison.OrdinalIgnoreCase)
+                && !authority.Equals(instance.MediaHost + ":443", StringComparison.OrdinalIgnoreCase)) return null;
+        }
+        if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? uri)) return null;
         return uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.IsDefaultPort && uri.Fragment.Length == 0
-            && string.Equals(uri.IdnHost, MediaHost, StringComparison.OrdinalIgnoreCase) ? uri : null;
+            && string.Equals(uri.IdnHost, instance.MediaHost, StringComparison.OrdinalIgnoreCase) ? uri : null;
     }
 
     private static string Md5(string hex)

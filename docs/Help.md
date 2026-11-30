@@ -91,9 +91,14 @@ active later under **Plugins → Sources**.
    preselected. The ceiling applies across Booru sources, including to watcher
    downloads and to the display of saved Booru media in Media and the gallery.
    Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
-2. Select **e926**, enter a tag and choose **Search**. A disabled source in
+2. Select **AIBooru**, enter a tag and choose **Search**. A disabled source in
    the picker is marked **Disabled**. Select it and choose **Enable** in the
    tab. Any account credentials are managed separately in Settings.
+
+AIBooru is enabled by default during setup and has its own source switch.
+With **General only (g)**, MeowChan limits AIBooru tag searches and watcher
+queries to `rating:g` and checks each returned post before displaying it
+or fetching media.
 
 The blacklist hides matching results and shows a count. Watchers skip filtered
 posts, and changing the rules preserves originals already on disk. As you type
@@ -175,7 +180,7 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    wählst du eine Inhaltsgrenze und speicherst die **Inhaltsregeln**.
    **Allgemein und sensibel (g/s)** ist vorausgewählt. Die Grenze gilt für
    Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
-2. Wähle zum Beispiel **e926**, gib einen Tag ein und wähle **Suchen**. Wähle
+2. Wähle zum Beispiel **AIBooru**, gib einen Tag ein und wähle **Suchen**. Wähle
    bei einer deaktivierten Quelle in der Quellenauswahl im Tab **Aktivieren**.
    Zugangsdaten verwaltest du separat in den Einstellungen.
 3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
@@ -185,6 +190,14 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    lässt sich in einem neuen Tab für eine andere Quelle wiederverwenden. Ist
    die Zielquelle deaktiviert, zeigt der Tab **Aktivieren** an. Das gilt auch
    für **In Booru öffnen** bei Links im Reader.
+
+AIBooru ist im Setup standardmäßig aktiviert und hat einen eigenen
+Quellenschalter. Bei **Nur allgemein (g)** beschränkt MeowChan Tag-Suchen
+und Suchbeobachtungen auf AIBooru auf `rating:g` und prüft jeden Treffer
+vor der Anzeige oder dem Medienabruf. Ein optionales Konto für AIBooru
+kannst du unter **Einstellungen → Quellen / Konten** hinterlegen. Die
+Freigaben für Suche und Einzelposts sowie für Suchbeobachtungen gelten
+getrennt und nur für `aibooru.online`.
 
 Über das Menü einer gespeicherten Datei kannst du deren MD5-Prüfsumme bei
 einer aktiven Quelle mit MD5-Unterstützung suchen. Die Danbooru-Stapelprüfung
@@ -621,7 +634,9 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 #### Booru accounts
 
 Open **Settings → Sources / Accounts** to save a username and API key for
-Danbooru, e621 or e926. Each source has its own destination and approvals.
+Danbooru, AIBooru, e621 or e926. Each source has its own destination and approvals.
+AIBooru's account test checks reachability. Search and single-post access and
+watcher access require separate approval for `aibooru.online`.
 Saving stores the account in the system keyring. Before a test, MeowChan
 shows which fields it will send and the exact destination. Use **Allow for
 search and single posts** or **Allow for watchers** to grant ongoing access.

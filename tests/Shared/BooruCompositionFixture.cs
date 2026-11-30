@@ -251,7 +251,7 @@ internal sealed class InProcessDanbooruWorker(IBooruSourcePlugin plugin, IPlugin
 {
     private static readonly SettingsSnapshot Empty = new("1", []);
     private static readonly PluginConfiguration Configuration = new("stub", Empty,
-        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty });
+        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty, ["aibooru"] = Empty });
     private int _searches;
     private int _posts;
 
