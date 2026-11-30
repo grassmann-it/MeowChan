@@ -92,6 +92,8 @@ internal sealed record BooruSourceAddress(
 
     private static bool MatchesSourceHost(string host, SourceDescription source)
     {
+        if (source.SourceId == AIBooruSource.Id)
+            return string.Equals(host, AIBooruSource.MetadataHost, StringComparison.OrdinalIgnoreCase);
         if (string.Equals(host, source.BaseUri.Host, StringComparison.OrdinalIgnoreCase)) return true;
         if (BooruPostLinks.Host(source.SourceId) is { } known && string.Equals(host, known, StringComparison.OrdinalIgnoreCase))
             return true;

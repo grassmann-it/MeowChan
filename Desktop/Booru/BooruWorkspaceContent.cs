@@ -21,6 +21,8 @@ internal sealed class BooruWorkspaceContent(BooruContentProfileSnapshot initial)
 
     internal BooruContentProfileSnapshot Snapshot => Volatile.Read(ref _snapshot);
     internal bool HasChoice => Snapshot.State == BooruContentProfileState.Ready && Snapshot.Settings.MaximumRating.HasValue;
+    internal bool HasGeneralOnlyCeiling => Snapshot is { State: BooruContentProfileState.Ready,
+        Settings.MaximumRating: BooruPostClaimRating.General };
     internal event Action? Changed;
 
     internal void Publish(BooruContentProfileSnapshot snapshot)

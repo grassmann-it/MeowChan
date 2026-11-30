@@ -112,8 +112,13 @@ internal sealed partial class PluginSession
         && BooruPostKey.IsValidScope(source.SourceId, BooruPostKey.DefaultInstance)
         && source.Account is { Access: BooruAccountAccess.Optional or BooruAccountAccess.Required }
         && BooruEndpointPolicy.Resolve(source) is { } policy && BooruEndpointPolicy.MetadataOrigin(source) is { } origin
-        && (!BooruEndpointPolicy.IsDanbooru(source.SourceId)
-            || pluginId == DanbooruPluginId && origin.AbsoluteUri == "https://danbooru.donmai.us/")
+        && (source.SourceId switch
+        {
+            DanbooruPostReference.ProviderId => pluginId == DanbooruPluginId && origin.AbsoluteUri == "https://danbooru.donmai.us/",
+            AIBooruSource.Id => pluginId == DanbooruPluginId && origin.AbsoluteUri == AIBooruSource.Origin
+                && source.Account.Scheme == BooruAccountScheme.Basic,
+            _ => true
+        })
             ? BooruAccountScope.Create(pluginId, executionRevision, source.SourceId, BooruPostKey.DefaultInstance, origin, policy)
             : null;
 
@@ -156,7 +161,7 @@ internal sealed partial class PluginSession
             previous.Ended.SetResult();
             pluginId = binding.PluginId;
         }
-        if (pluginId is not null) NotifyBooruLifecycle(pluginId);
+        if (pluginId is not null) NotifyBooruLifecycle(pluginId, sourceId);
         return true;
     }
 
@@ -212,10 +217,11 @@ internal sealed partial class PluginSession
     }
 
     // Called after OnLifecycleChanged applied the new state, outside _state.
-    private void NotifyBooruLifecycle(string pluginId)
+    private void NotifyBooruLifecycle(string pluginId, string? sourceId = null)
     {
         BooruProviderBinding[] bindings;
-        lock (_state) bindings = _booruSources.Values.Where(binding => binding.PluginId == pluginId).ToArray();
+        lock (_state) bindings = _booruSources.Values.Where(binding => binding.PluginId == pluginId
+            && (sourceId is null || binding.Source.SourceId == sourceId)).ToArray();
         foreach (BooruProviderBinding binding in bindings)
             if (CreateBooruAccountScope(pluginId, RunningExecutionRevision(pluginId), binding.Source) is { } scope)
                 _booruAccounts?.InvalidateOperations(scope);

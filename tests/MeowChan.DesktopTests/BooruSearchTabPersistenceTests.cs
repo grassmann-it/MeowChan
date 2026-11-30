@@ -22,7 +22,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class BooruSearchTabPersistenceTests
 {
-    private static SourceDescription Source => DanbooruTestPlugin.Plugin.Describe().Sources.Single();
+    private static SourceDescription Source => DanbooruTestPlugin.Plugin.Describe().Sources.Single(source => source.SourceId == "danbooru");
 
     [Fact]
     public void CustomTitleAndSafebooruOriginSurviveReopenAndBlankResetsTitle() => BooruComponentDispatcher.Run(() =>

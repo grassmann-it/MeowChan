@@ -210,7 +210,7 @@ internal sealed partial class BooruWorkbenchView
         _ratingButtons.IsVisible = _ratings.Any(rating => SupportsRating(view, rating.Code));
         foreach (RatingSwitch rating in _ratings)
             rating.Render(danbooru ? selected.Contains(rating.Code) : familyRating == rating.Code,
-                SupportsRating(view, rating.Code), CanRate(view), family: !danbooru);
+                SupportsRating(view, rating.Code), CanRate(view), usesSafeS: !danbooru && view.ProviderId != AIBooruSource.Id);
     }
 
     private bool SupportsRating(BooruSearchView view, char code) =>
@@ -246,8 +246,12 @@ internal sealed partial class BooruWorkbenchView
         return new HelpContent(view.ProviderName, paragraphs, []);
     }
 
-    private string QueryHint(BooruSearchView view) => Texts.T("booru.ui.query.hint",
-        BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, _model.Search.ProfileFor(view)));
+    private string QueryHint(BooruSearchView view)
+    {
+        string hint = Texts.T("booru.ui.query.hint", BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, _model.Search.ProfileFor(view)));
+        return _model.Search.IsAIBooruGeneralOnly(view)
+            ? hint + " " + Texts.T("booru.ui.query.aibooruGeneralOnly", Texts.T("booru.content.general")) : hint;
+    }
 
     private static string? ExecutedSearchText(BooruSearchView view) =>
         view.ExecutedQuery is { } query ? Texts.T("booru.ui.query.sent", query)
@@ -286,9 +290,9 @@ internal sealed partial class BooruWorkbenchView
         internal ToggleButton Button { get; }
         internal MenuItem Item { get; }
 
-        internal void Render(bool selected, bool visible, bool enabled, bool family)
+        internal void Render(bool selected, bool visible, bool enabled, bool usesSafeS)
         {
-            string label = Texts.T(family && Code == 's' ? "booru.tabs.rating.safe" : _labelKey);
+            string label = Texts.T(usesSafeS && Code == 's' ? "booru.tabs.rating.safe" : _labelKey);
             Button.IsVisible = visible;
             Button.IsChecked = Item.IsChecked = selected;
             Button.IsEnabled = enabled;

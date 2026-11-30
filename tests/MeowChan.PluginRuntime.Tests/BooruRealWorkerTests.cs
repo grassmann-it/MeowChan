@@ -65,7 +65,7 @@ public sealed class BooruRealWorkerTests
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
         PluginConfiguration configuration = new("config1", new("1", []),
-            new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []) });
+            new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []), ["aibooru"] = new("1", []) });
         await using IPluginWorkerClient worker = await manager.StartAsync(
             new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "/usr/share/dotnet/dotnet",
                 [BuiltTestBinaries.WorkerAssembly()], workspace.Path), artifact, configuration, services);
@@ -213,7 +213,7 @@ public sealed class BooruRealWorkerTests
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
         PluginConfiguration configuration = new("config1", new("1", []),
-            new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []) });
+            new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []), ["aibooru"] = new("1", []) });
         PluginArtifact artifact = Artifact(pluginPath);
         PluginWorkerLaunch launch = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "/usr/share/dotnet/dotnet", [workerPath], workspace.Path);
         await using IPluginWorkerClient worker = await manager.StartAsync(launch, artifact, configuration, services);
@@ -248,7 +248,7 @@ public sealed class BooruRealWorkerTests
         BooruSearchService search = new(services);
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
-        PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []) });
+        PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []), ["aibooru"] = new("1", []) });
         await using IPluginWorkerClient worker = await manager.StartAsync(
             new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "/usr/share/dotnet/dotnet", [workerPath], workspace.Path),
             Artifact(pluginPath), configuration, services);
@@ -276,7 +276,7 @@ public sealed class BooruRealWorkerTests
         BooruSearchService search = new(services);
         using Workspace workspace = new();
         await using PluginWorkerManager manager = new();
-        PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []) });
+        PluginConfiguration configuration = new("config1", new("1", []), new Dictionary<string, SettingsSnapshot> { ["danbooru"] = new("1", []), ["aibooru"] = new("1", []) });
         await using IPluginWorkerClient worker = await manager.StartAsync(
             new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "/usr/share/dotnet/dotnet", [workerPath], workspace.Path),
             Artifact(pluginPath), configuration, services);

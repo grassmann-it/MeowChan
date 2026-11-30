@@ -16,7 +16,8 @@ internal readonly record struct BooruPostKey(string SourceId, string InstanceId,
     internal bool IsLegacyDanbooru => IsLegacyScope(SourceId, InstanceId);
 
     internal bool IsValid => IsValidScope(SourceId, InstanceId) && IsToken(PostId)
-        && (!IsLegacyDanbooru || DanbooruPostReference.IsValidPostId(PostId));
+        && (!IsLegacyDanbooru || DanbooruPostReference.IsValidPostId(PostId))
+        && (SourceId != AIBooruSource.Id || InstanceId == DefaultInstance && DanbooruPostReference.IsValidPostId(PostId));
 
     internal static bool IsLegacyScope(string sourceId, string instanceId) =>
         sourceId == DanbooruPostReference.ProviderId && instanceId == DefaultInstance;

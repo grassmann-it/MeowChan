@@ -70,23 +70,29 @@ def send(process, value, http_fixture=None):
 
 
 source_probes = {
-    'meowchan.official.4chan': (
+    'meowchan.official.4chan': [(
         '4chan', 'catalog', {'board': {'sourceId': '4chan', 'boardId': 'g'}},
-        'https://a.4cdn.org/g/catalog.json', '[{"threads":[{"no":42}]}]'),
-    'meowchan.official.danbooru': (
+        'https://a.4cdn.org/g/catalog.json', '[{"threads":[{"no":42}]}]')],
+    'meowchan.official.danbooru': [(
         'danbooru', 'booru.search', {'sourceId': 'danbooru', 'query': 'cat', 'page': 1, 'limit': 20, 'beforePostId': '1004'},
-        'https://danbooru.donmai.us/posts.json?tags=cat&page=b1004&limit=20', '[{"id":1003,"rating":"g"}]'),
+        'https://danbooru.donmai.us/posts.json?tags=cat&page=b1004&limit=20', '[{"id":1003,"rating":"g"}]'), (
+        'aibooru', 'booru.search', {'sourceId': 'aibooru', 'query': 'rating:g', 'page': 1, 'limit': 1, 'beforePostId': '1004'},
+        'https://aibooru.online/posts.json?tags=rating%3Ag&page=b1004&limit=1',
+        '[{"id":1003,"rating":"g","preview_file_url":"//cdn.aibooru.download/preview.jpg"}]')],
 }
 
-
-def assert_source_result(operation, result):
+def assert_source_result(source_id, operation, result):
     assert result['kind'] == 'snapshot', result
     if operation == 'catalog':
         threads = result['snapshot']['threads']
         assert [thread['id'] for thread in threads] == [{'sourceId': '4chan', 'boardId': 'g', 'threadId': '42'}], result
     elif operation == 'booru.search':
         posts = result['page']['posts']
-        assert [post['id'] for post in posts] == [{'sourceId': 'danbooru', 'postId': '1003'}], result
+        assert [post['id'] for post in posts] == [{'sourceId': source_id, 'postId': '1003'}], result
+        if source_id == 'aibooru':
+            assert posts[0]['rawRating'] == 'g', result
+            assert posts[0]['media'][0]['url'] == 'https://cdn.aibooru.download/preview.jpg', result
+            assert result['page']['nextBeforePostId'] == '1003', result
 
 
 def main():
@@ -120,8 +126,8 @@ def main():
     for index, manifest_path in enumerate(manifests):
         manifest = json.loads(manifest_path.read_text())
         plugin_id = expected_ids[manifest_path.name.removesuffix('.plugin.json')]
-        source_probe = source_probes.get(plugin_id)
-        required = ['describe'] if source_probe is None else ['describe', 'http', source_probe[1]]
+        probes = source_probes.get(plugin_id, [])
+        required = ['describe'] if not probes else ['describe', 'http', *dict.fromkeys(probe[1] for probe in probes)]
         relative_assembly = manifest['AssemblyRelativePath']
         assembly_sha = hashlib.sha256((bundle / 'plugins' / relative_assembly).read_bytes()).hexdigest()
         assert assembly_sha == manifest['AssemblySha256'], manifest
@@ -138,12 +144,12 @@ def main():
             try:
                 hello = send(process, envelope('hello', 'hello-1', {'requiredOperations': required}))
                 assert set(required).issubset(hello['operations']), hello
-                source_settings = {} if source_probe is None else {source_probe[0]: {'schemaVersion': '1', 'values': []}}
+                source_settings = {probe[0]: {'schemaVersion': '1', 'values': []} for probe in probes}
                 description = send(process, envelope('describe', 'describe-1', {
                     'assemblyPath': '/application/plugins/' + relative_assembly, 'resourcePaths': {},
                     'configuration': {'revision': 'delivery-config', 'pluginSettings': {'schemaVersion': '1', 'values': []},
                                       'sourceSettings': source_settings},
-                    'validateConfiguration': source_probe is not None}))
+                    'validateConfiguration': bool(probes)}))
                 assert description['pluginId'] == plugin_id, description
                 if plugin_id in blocked_ids:
                     # Documented technical blocks register no route; they must say so explicitly.
@@ -152,10 +158,9 @@ def main():
                 else:
                     assert description['sources'] or description['filters'], description
                 operation = None
-                if source_probe is not None:
-                    source_id, operation, request, url, body = source_probe
-                    result = send(process, envelope(operation, 'source-1', request), (source_id, url, body))
-                    assert_source_result(operation, result)
+                for probe_index, (source_id, operation, request, url, body) in enumerate(probes, start=1):
+                    result = send(process, envelope(operation, f'source-{probe_index}', request), (source_id, url, body))
+                    assert_source_result(source_id, operation, result)
                 process.stdin.close()
                 assert process.wait(timeout=5) == 0
                 results.append({'manifest': manifest_path.name, 'pluginId': plugin_id,

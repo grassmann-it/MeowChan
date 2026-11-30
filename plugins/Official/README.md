@@ -23,7 +23,16 @@ is checked against [`package-plugins.py`](../../scripts/package-plugins.py).
 
 4chan and 8kun are board/thread sources. The other official sources implement
 `IBooruSourcePlugin` with the `PostSearch` capability.
-They declare no URL routes and use the desktop Booru workbench. e621 and e926
+They declare no URL routes and use the desktop Booru workbench. The Danbooru
+bundle serves two fixed sources. Danbooru and AIBooru each use their own
+metadata origin, media allowlist and optional Basic account. AIBooru uses
+`aibooru.online` for searches and single-post reads and
+`cdn.aibooru.download` for media claims. It supports the before-ID cursor
+and distinguishes General (`g`), Sensitive (`s`), Questionable (`q`) and
+Explicit (`e`). The General-only content ceiling admits only a matching
+`g` claim, including for cached media and watcher downloads.
+
+e621 and e926
 each declare their own public metadata endpoint profile and share an original
 media host. The host manages request pacing and original downloads; each Booru
 original requires matching provider length and MD5.

@@ -58,7 +58,7 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         probe = ast.parse((repository / 'tests/PluginDeliverySmoke/sdk_free_worker_probe.py').read_text())
         expected = next(ast.literal_eval(node.value) for node in ast.walk(probe)
                         if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'expected_ids' for target in node.targets))
-        self.assertEqual(20, len(expected))
+        self.assertEqual(21, len(expected))
         self.assertEqual(set(expected.values()), runner.PLUGIN_IDS)
         smoke = (repository / 'tests/Shared/Apphost/ApphostAcceptanceAssertions.cs').read_text()
         def cs_array(name):
@@ -69,25 +69,22 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         self.assertEqual(runner.PLUGIN_IDS, cs_array('ApphostBundledPluginIds'))
         policy = (repository / 'Desktop/ExperimentalSourceActivationPolicy.cs').read_text()
         default_off = set(re.findall(r'\["(meowchan[^"]+)"\] = "', policy))
-        self.assertEqual(15, len(default_off))
         # The policy still gates the replaced single-site identities (a user's own copy of an old file);
         # the delivered default-off set is the policy without them.
         families = (repository / 'Desktop/ChanSourceFamilies.cs').read_text()
         replaced = set(re.findall(r'\["(meowchan[^"]+)"\] = \(', families))
-        self.assertEqual(6, len(replaced))
-        self.assertEqual(default_off - replaced, runner.DEFAULT_OFF_PLUGIN_IDS)
-        self.assertEqual(default_off - replaced, cs_array('ApphostDefaultOffPluginIds'))
-        blocked = {'meowchan.source.anonimageboards', 'meowchan.source.gurocx'}
+        self.assertTrue(default_off - runner.PLUGIN_IDS <= replaced)
+        self.assertEqual(default_off & runner.PLUGIN_IDS, runner.DEFAULT_OFF_PLUGIN_IDS)
+        self.assertEqual(runner.DEFAULT_OFF_PLUGIN_IDS, cs_array('ApphostDefaultOffPluginIds'))
         filters = {value for value in expected.values() if value.startswith('meowchan.filter.')} | {'meowchan.example.image-dimensions'}
-        booru = {'meowchan.official.danbooru'}
-        chan = runner.PLUGIN_IDS - blocked - filters - booru
+        booru = {'meowchan.official.danbooru', 'meowchan.official.e621', 'meowchan.official.gelbooru02', 'meowchan.official.moebooru'}
+        chan = runner.PLUGIN_IDS - filters - booru
         self.assertEqual(5, len(filters))
         self.assertEqual(12, len(chan))
         sources = {site for value in chan for site in runner.FAMILY_SITES.get(value, (value.rsplit('.', 1)[1],))}
         self.assertEqual(16, len(sources))
         self.assertEqual(sources, cs_array('ApphostChanSourceIds'))
-        self.assertEqual(12, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
-        self.assertTrue(blocked.isdisjoint(runner.FIXTURE_ENABLED_PLUGIN_IDS))
+        self.assertEqual(15, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
         self.assertTrue(booru <= runner.FIXTURE_ENABLED_PLUGIN_IDS)
 
     def test_each_delivered_identity_is_required_without_foreign_or_extra_ids(self):

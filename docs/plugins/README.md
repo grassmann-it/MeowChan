@@ -39,7 +39,7 @@ editable `.cs` file; there is no separate documentation copy to keep in sync.
 | [Endchan.cs](../../plugins/Examples/Endchan/Endchan.cs) · [notes and evidence](../../plugins/Examples/Endchan/README.md) | Independent SDK-only source, LynxChan OP/replies and original-media metadata | Source plugin; see provider notes for evidence and limits |
 | [ImageDimensionsFilter.cs](../../plugins/Examples/ImageDimensionsFilter/ImageDimensionsFilter.cs) | Scoped rule schema, domain validation, token-based original-byte reads | Static JPEG/PNG dimensions and aspect ratio; no OCR or general image decoding |
 | [SyntheticPlugin.cs](../../samples/MeowChan.PluginSdk.Consumer/SyntheticPlugin.cs) · [consumer](../../samples/MeowChan.PluginSdk.Consumer/Program.cs) | Small independent SDK consumer, settings and passive information | Synthetic data only; references the SDK package |
-| [Official source plugins](../../plugins/Official/README.md) | 4chan and 8kun board sources and Danbooru, e621, e926, Safebooru.org, Konachan and yande.re post search | Bundled official source implementations |
+| [Official source plugins](../../plugins/Official/README.md) | 4chan and 8kun board sources and Danbooru, AIBooru, e621, e926, Safebooru.org, Konachan and yande.re post search | Bundled official source implementations |
 
 ## Packaged inventory
 
@@ -59,7 +59,7 @@ package**. Official implementations are available in the repository for
 [authoring and local builds](../../plugins/Official/README.md#authoring-and-local-builds).
 
 The source-plugin count includes 12 board and thread entries and four Booru
-entries for post search. The Booru bundles serve Danbooru, e621 and e926,
+entries for post search. The Booru bundles serve Danbooru and AIBooru, e621 and e926,
 Safebooru.org, and Konachan and yande.re. Two of the board and thread entries are engine families that serve
 several sites with their own source IDs: the vichan family (Lainchan, Leftypol,
 SushiChan, Uboachan, Wizchan) and the jschan family (ZZZchan). The other example

@@ -8,6 +8,9 @@ internal sealed partial class BooruSearchModel
 {
     private readonly BooruWorkspaceContent? _content;
 
+    internal bool IsAIBooruGeneralOnly(BooruSearchView view) =>
+        view.ProviderId == AIBooruSource.Id && _content?.HasGeneralOnlyCeiling == true;
+
     internal bool IsMediaAllowed(BooruPostView post) => BooruWorkspaceContent.Allows(_content?.Snapshot.Filter, post);
 
     private BooruSearchView FilterView(BooruSearchView view)

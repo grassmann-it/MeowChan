@@ -73,7 +73,7 @@ internal sealed class BooruContentFilter
         BooruPostKey identity = post.Identity;
         if (!identity.IsValid) return new(Revision, BooruContentReason.InvalidPostIdentity);
 
-        bool requiresRawRating = post.SourceId is "safebooruorg" or "konachan" or "yandere";
+        bool requiresRawRating = post.SourceId is AIBooruSource.Id or "safebooruorg" or "konachan" or "yandere";
         if (!post.Fields.HasFlag(BooruPostClaimPresence.Rating) || !IsKnownRating(post.Rating) ||
             (requiresRawRating || post.RawRating is not null) && ReadRawRating(post.SourceId, post.RawRating) != post.Rating)
             return new(Revision, BooruContentReason.UnknownRating);
@@ -119,12 +119,12 @@ internal sealed class BooruContentFilter
     private static BooruPostClaimRating ReadRawRating(string sourceId, string? raw) =>
         (sourceId, sourceId == "safebooruorg" ? raw?.ToLowerInvariant() : raw) switch
     {
-        ("danbooru", "g") or ("e621" or "e926", "s" or "safe") or ("konachan" or "yandere", "s")
+        (DanbooruPostReference.ProviderId or AIBooruSource.Id, "g") or ("e621" or "e926", "s" or "safe") or ("konachan" or "yandere", "s")
             or ("safebooruorg", "general" or "g" or "safe") => BooruPostClaimRating.General,
-        ("danbooru", "s") or ("safebooruorg", "sensitive") => BooruPostClaimRating.Sensitive,
-        ("danbooru" or "e621" or "e926" or "konachan" or "yandere", "q")
+        (DanbooruPostReference.ProviderId or AIBooruSource.Id, "s") or ("safebooruorg", "sensitive") => BooruPostClaimRating.Sensitive,
+        (DanbooruPostReference.ProviderId or AIBooruSource.Id or "e621" or "e926" or "konachan" or "yandere", "q")
             or ("safebooruorg", "questionable" or "q") => BooruPostClaimRating.Questionable,
-        ("danbooru" or "e621" or "e926" or "konachan" or "yandere", "e")
+        (DanbooruPostReference.ProviderId or AIBooruSource.Id or "e621" or "e926" or "konachan" or "yandere", "e")
             or ("safebooruorg", "explicit" or "e") => BooruPostClaimRating.Explicit,
         _ => BooruPostClaimRating.Unknown
     };

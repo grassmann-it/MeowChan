@@ -18,7 +18,7 @@ public sealed class WorkerConnectionTests
         string hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(assembly)));
         PluginArtifact artifact = new("compile1", "build1", assembly, hash, "sdk1", "compiler1", []);
         SettingsSnapshot settings = new("1", []);
-        PluginConfiguration configuration = new("config1", settings, new Dictionary<string, SettingsSnapshot> { ["danbooru"] = settings });
+        PluginConfiguration configuration = new("config1", settings, new Dictionary<string, SettingsSnapshot> { ["danbooru"] = settings, ["aibooru"] = settings });
 
         using TempDirectory workspace = new();
         await using PluginWorkerManager manager = new();

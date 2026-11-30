@@ -555,7 +555,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.Equal(0, fixture.Unexpected);
         PluginProfileSnapshot profile = await host.Plugins.ProfileStore.ReadAsync();
         Assert.Equal(manifests.Length, profile.Plugins.Count);
-        Assert.Equal(new[] { "danbooru", "e621", "e926", "konachan", "safebooruorg", "yandere" },
+        Assert.Equal(new[] { "aibooru", "danbooru", "e621", "e926", "konachan", "safebooruorg", "yandere" },
             host.Plugins.BooruSources.Keys.Order(StringComparer.Ordinal));
         foreach (PluginActivationSnapshot plugin in profile.Plugins)
         {

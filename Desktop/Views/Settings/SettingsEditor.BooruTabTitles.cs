@@ -19,6 +19,7 @@ public partial class SettingsEditor
     [
         new(DanbooruPostReference.ProviderId, BooruPostKey.DefaultInstance, "Danbooru"),
         new(BooruTabTitles.SafeSource, BooruPostKey.DefaultInstance, "Safebooru (donmai)"),
+        new(AIBooruSource.Id, BooruPostKey.DefaultInstance, AIBooruSource.Name),
         new("e621", BooruPostKey.DefaultInstance, "e621"),
         new("e926", BooruPostKey.DefaultInstance, "e926"),
         new("safebooruorg", BooruPostKey.DefaultInstance, "Safebooru (safebooru.org)"),

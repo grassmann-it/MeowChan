@@ -37,12 +37,12 @@ REQUESTS = {'https://lainchan.org/demo/res/123.json', 'https://kohlchan.net/demo
 # Lainchan and Wizchan are sites of the vichan family plugin, ZZZchan of the jschan family.
 PLUGIN_IDS = {
     'meowchan.official.4chan', 'meowchan.official.8kun', 'meowchan.official.danbooru',
+    'meowchan.official.e621', 'meowchan.official.gelbooru02', 'meowchan.official.moebooru',
     'meowchan.source.vichan', 'meowchan.source.kohlchan',
     'meowchan.source.endchan', 'meowchan.example.image-dimensions', 'meowchan.filter.file-rules',
     'meowchan.filter.hash-blocklist', 'meowchan.filter.animation-format', 'meowchan.filter.png-metadata',
     'meowchan.source.2ch', 'meowchan.source.jschan', 'meowchan.source.sevenchan',
-    'meowchan.source.bbwchan', 'meowchan.source.anonimageboards', 'meowchan.source.capybarachan',
-    'meowchan.source.eightchanmoe', 'meowchan.source.fchan', 'meowchan.source.gurocx',
+    'meowchan.source.bbwchan', 'meowchan.source.capybarachan', 'meowchan.source.eightchanmoe', 'meowchan.source.fchan',
 }
 # Sites of the engine-family plugins; every other chan plugin serves the source named by its ID.
 FAMILY_SITES = {'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan'),
@@ -56,8 +56,7 @@ def source_owner(source):
 # Family plugins are on by default; their experimental sites start off behind their own site switch.
 DEFAULT_OFF_PLUGIN_IDS = {
     'meowchan.source.kohlchan', 'meowchan.source.endchan', 'meowchan.source.2ch', 'meowchan.source.sevenchan',
-    'meowchan.source.bbwchan', 'meowchan.source.anonimageboards', 'meowchan.source.eightchanmoe',
-    'meowchan.source.gurocx', 'meowchan.source.fchan', 'meowchan.source.capybarachan',
+    'meowchan.source.bbwchan', 'meowchan.source.eightchanmoe', 'meowchan.source.fchan', 'meowchan.source.capybarachan',
 }
 FIXTURE_ENABLED_PLUGIN_IDS = (PLUGIN_IDS - DEFAULT_OFF_PLUGIN_IDS) | {
     'meowchan.source.kohlchan', 'meowchan.source.endchan'}
