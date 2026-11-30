@@ -275,6 +275,8 @@ public sealed class BooruPluginRuntimeCompositionTests
         const string canary = "MC-backup-credential+/%";
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        Config config = new() { DownloadPath = profile, AutomaticUpdateChecks = false };
+        config.SaveConfig(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         AccountStore keyring = new();
         BooruAccountBinding accounts = new(lease, keyring);
@@ -290,8 +292,6 @@ public sealed class BooruPluginRuntimeCompositionTests
         Assert.Equal(BooruAccountState.Ready, (await accounts.GrantAsync(scope, descriptor, BooruAccountGrant.Foreground)).State);
         Assert.Equal(2, Directory.GetFiles(profile).Count(file => BooruSecretReference.IsLocalProfileEntry(Path.GetFileName(file))));
 
-        Config config = new() { DownloadPath = profile, AutomaticUpdateChecks = false };
-        config.SaveConfig(profile);
         string export = SettingsTransfer.Export(config).ToJsonString();
         AssertClean(export);
 
