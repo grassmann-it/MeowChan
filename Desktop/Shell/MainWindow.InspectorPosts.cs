@@ -144,7 +144,8 @@ public partial class MainWindow
         if (_inspectorOpeningMediaStamp == media || _inspectorOpeningMediaRead != null) return;
         _inspectorOpeningMediaStamp = media;
         _inspectorOpeningMediaRead = new CancellationTokenSource();
-        _ = LoadInspectorOpeningMediaAsync(result, media, opening.Post, _inspectorOpeningMediaRead.Token);
+        CancellationToken token = _inspectorOpeningMediaRead.Token;
+        OpenActions.Start(() => LoadInspectorOpeningMediaAsync(result, media, opening.Post, token), "inspector.opening-thumbnail");
     }
 
     private async Task LoadInspectorOpeningMediaAsync(InspectorPostRead result, InspectorThreadStamp media,
