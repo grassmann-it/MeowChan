@@ -39,6 +39,9 @@ internal sealed class ProfileDownloadRootUnavailableException(string path, Excep
 internal readonly record struct ProfileCopyOperation(Action<string, long>? Progress, IProfileCopyAccess? CopyAccess,
     CancellationToken Token)
 {
+    // Tests can simulate case-insensitive lookups on a case-sensitive volume.
+    internal Func<string, ProfileDirectoryIdentity?>? CaptureEntryIdentity { get; init; }
+
     internal void Report(string path, long bytes = 0)
     {
         Progress?.Invoke(path, bytes);
@@ -332,13 +335,14 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)),
             excludedDirectories: excluded);
         // Earlier snapshots could include media directories in the profile payload itself.
-        var identities = CaptureMediaDirectoryIdentities(excluded);
+        var captureEntry = operation.CaptureEntryIdentity ?? ProfileDirectoryIdentity.TryCaptureEntry;
+        var identities = CaptureMediaDirectoryIdentities(excluded, captureEntry);
         HashSet<string> previouslyIncludedMedia = new(PathComparer);
         foreach (string name in Directories)
         {
             string path = SafeChildPath(directory, name);
             if (!ProfileMediaRelocation.IncludesPath(previouslyIncludedMedia, path)
-                && IsExcludedMediaDirectory(directory, path, excluded, identities))
+                && IsExcludedMediaDirectory(directory, path, excluded, identities, captureEntry))
                 previouslyIncludedMedia.Add(path);
         }
         string[] directories = Directories.Where(name =>
@@ -432,36 +436,53 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         if (FindLinkedEntry(path) is { } linked) throw new ProfileLinkedEntryException(linked);
     }
 
-    internal static void CheckProfileTree(string root, string legacyDownloads, CancellationToken token)
+    internal static void CheckProfileTree(string root, string legacyDownloads, CancellationToken token,
+        Func<string, ProfileDirectoryIdentity?>? captureEntryIdentity = null)
     {
         var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, token: token);
-        foreach (var _ in EnumerateTree(root, new(null, null, token), excluded)) { }
+        var operation = new ProfileCopyOperation(null, null, token) { CaptureEntryIdentity = captureEntryIdentity };
+        foreach (var _ in EnumerateTree(root, operation, excluded)) { }
     }
 
-    private static bool IsUpgradeDownloadsDirectory(string root, string entry) =>
-        PathComparer.Equals(root, Path.GetDirectoryName(entry))
-        && (PathComparer.Equals(Path.GetFileName(entry), "upgrade-downloads")
-            || Path.GetFileName(entry).StartsWith("upgrade-downloads-",
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+    private static bool IsUpgradeDownloadsDirectory(string root, string entry, Func<string, ProfileDirectoryIdentity?> captureEntry)
+    {
+        if (!PathComparer.Equals(root, Path.GetDirectoryName(entry))) return false;
+        const string reservedName = "upgrade-downloads";
+        const string reservedPrefix = reservedName + "-";
+        string name = Path.GetFileName(entry);
+        if (PathComparer.Equals(name, reservedName) || name.StartsWith(reservedPrefix,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            return true;
 
-    private static HashSet<(ulong Device, ulong Inode)> CaptureMediaDirectoryIdentities(HashSet<string>? directories)
+        return (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            && (name.Equals(reservedName, StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith(reservedPrefix, StringComparison.OrdinalIgnoreCase))
+            && captureEntry(entry) is { } identity
+            && captureEntry(Path.Combine(root, name.ToLowerInvariant())) is { } lowercase
+            && identity.SameDirectory(lowercase);
+    }
+
+    private static HashSet<(ulong Device, ulong Inode)> CaptureMediaDirectoryIdentities(HashSet<string>? directories,
+        Func<string, ProfileDirectoryIdentity?> captureEntry)
     {
         var identities = new HashSet<(ulong Device, ulong Inode)>();
         foreach (string path in directories ?? [])
-            if (FindLinkedEntry(path) is null && ProfileDirectoryIdentity.TryCapture(path) is { } identity)
+            if (Path.GetDirectoryName(path) is { } parent && FindLinkedEntry(parent) is null
+                && captureEntry(path) is { } identity)
                 identities.Add(identity.Key);
         return identities;
     }
 
     private static bool IsExcludedMediaDirectory(string root, string path, HashSet<string> directories,
-        HashSet<(ulong Device, ulong Inode)> identities) =>
-        directories.Contains(path) || IsUpgradeDownloadsDirectory(root, path)
-        || identities.Count > 0 && ProfileDirectoryIdentity.TryCapture(path) is { } identity && identities.Contains(identity.Key);
+        HashSet<(ulong Device, ulong Inode)> identities, Func<string, ProfileDirectoryIdentity?> captureEntry) =>
+        directories.Contains(path) || IsUpgradeDownloadsDirectory(root, path, captureEntry)
+        || identities.Count > 0 && captureEntry(path) is { } identity && identities.Contains(identity.Key);
 
     private static IEnumerable<(string Path, FileAttributes Attributes)> EnumerateTree(string root, ProfileCopyOperation operation,
         HashSet<string>? excludedDirectories)
     {
-        var identities = CaptureMediaDirectoryIdentities(excludedDirectories);
+        var captureEntry = operation.CaptureEntryIdentity ?? ProfileDirectoryIdentity.TryCaptureEntry;
+        var identities = CaptureMediaDirectoryIdentities(excludedDirectories, captureEntry);
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.TryPop(out string? directory))
@@ -473,7 +494,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 operation.Token.ThrowIfCancellationRequested();
                 FileAttributes attributes = RegularProfileFile.GetEntryAttributes(entry);
                 if (excludedDirectories is not null && (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
-                    && IsExcludedMediaDirectory(root, entry, excludedDirectories, identities))
+                    && IsExcludedMediaDirectory(root, entry, excludedDirectories, identities, captureEntry))
                     continue;
                 if (operation.Progress is not null)
                 {
@@ -491,7 +512,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     }
 
     // Inspect parents first, so looking up a descendant never requires resolving a known link.
-    private static string? FindLinkedEntry(string path)
+    internal static string? FindLinkedEntry(string path)
     {
         var entries = new Stack<string>();
         for (string? entry = path; entry is not null; entry = Path.GetDirectoryName(entry))

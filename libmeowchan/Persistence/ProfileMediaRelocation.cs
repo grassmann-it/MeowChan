@@ -251,10 +251,12 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             token.ThrowIfCancellationRequested();
             try
             {
-                if (value.ValueKind == JsonValueKind.String && value.GetString() is { } target && Path.IsPathFullyQualified(target)
-                    && NormalizeRoot(target) is { } root
-                    && (name != BooruCatalogStore.FileName || IsStrictDescendant(directory, root) && Directory.Exists(root)))
-                    roots.Add(root);
+                if (value.ValueKind != JsonValueKind.String || value.GetString() is not { } target
+                    || !Path.IsPathFullyQualified(target) || NormalizeRoot(target) is not { } root) return;
+                if (name == BooruCatalogStore.FileName && (IncludesPath(roots, root) || !IsStrictDescendant(directory, root)
+                    || ProfileSnapshot.FindLinkedEntry(root) is not null || ProfileDirectoryIdentity.TryCapture(root) is null))
+                    return;
+                roots.Add(root);
             }
             catch (InvalidOperationException) { } // A malformed string can fail during decoding.
         }

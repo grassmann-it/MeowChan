@@ -223,6 +223,38 @@ public sealed class ProfileSnapshotRequestTests
         }
     }
 
+    [UnixLinksFact]
+    public void CaseInsensitiveDownloadExclusionMatchesTheLinkItself()
+    {
+        using TempDirectory root = new();
+        string profile = CreateProfile(root.Path, legacy: false);
+        string actual = Path.Combine(profile, "Downloads");
+        string configured = Path.Combine(profile, "downloads");
+        string missingTarget = Path.Combine(root.Path, "offline");
+        Directory.CreateSymbolicLink(actual, missingTarget);
+        File.WriteAllText(Path.Combine(profile, "settings.json"), JsonSerializer.Serialize(new { DownloadPath = configured }));
+        Assert.NotNull(ProfileDirectoryIdentity.TryCaptureEntry(actual));
+        Assert.Null(ProfileDirectoryIdentity.TryCapture(actual));
+
+        ProfileDirectoryIdentity? CaptureEntry(string path) =>
+            ProfileDirectoryIdentity.TryCaptureEntry(path == configured ? actual : path);
+
+        ProfileSnapshot.CheckProfileTree(profile, root.Path, default, CaptureEntry);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        var manifest = Assert.IsType<ProfileManifest>(ProfileManifest.Read(profile));
+        var operation = new ProfileCopyOperation { CaptureEntryIdentity = CaptureEntry };
+        string backup = Path.Combine(root.Path, "manual");
+        var snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, operation);
+        Assert.DoesNotContain("Downloads", snapshot.Directories);
+        Assert.False(Path.Exists(Path.Combine(backup, ProfileSnapshot.DataName, "Downloads")));
+
+        string ordinaryLink = Path.Combine(profile, "ordinary-link");
+        Directory.CreateSymbolicLink(ordinaryLink, missingTarget);
+        var error = Assert.Throws<ProfileLinkedEntryException>(() =>
+            ProfileSnapshot.CheckProfileTree(profile, root.Path, default, CaptureEntry));
+        Assert.Equal(ordinaryLink, error.Path);
+    }
+
     [Fact]
     public void HostCancellationDuringCopyKeepsTheRequestAndDoesNotOpenStores()
     {

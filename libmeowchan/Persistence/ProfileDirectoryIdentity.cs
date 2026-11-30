@@ -32,15 +32,24 @@ internal sealed class ProfileDirectoryIdentity
         catch (InvalidDataException) { return null; }
     }
 
-    internal static ProfileDirectoryIdentity Capture(string path)
+    internal static ProfileDirectoryIdentity? TryCaptureEntry(string path)
+    {
+        try { return Capture(path, allowLinks: true); }
+        catch (InvalidDataException) { return null; }
+    }
+
+    internal static ProfileDirectoryIdentity Capture(string path) => Capture(path, allowLinks: false);
+
+    private static ProfileDirectoryIdentity Capture(string path, bool allowLinks)
     {
         try
         {
-            if (OperatingSystem.IsWindows()) return CaptureWindows(path);
+            if (OperatingSystem.IsWindows()) return CaptureWindows(path, allowLinks);
             if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
                 || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)) throw Invalid();
-            if (UnixLStat(path, out FileStatus status) != 0 || (status.Mode & 0xF000) != 0x4000
-                || status.Ino == 0) throw Invalid();
+            if (UnixLStat(path, out FileStatus status) != 0 || status.Ino == 0) throw Invalid();
+            int kind = status.Mode & 0xF000;
+            if (kind != 0x4000 && !(allowLinks && kind == 0xA000)) throw Invalid();
             return new(unchecked((ulong)status.Dev), unchecked((ulong)status.Ino));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
@@ -117,19 +126,20 @@ internal sealed class ProfileDirectoryIdentity
         return UnixLStat(path, out FileStatus status) == 0 && status.Uid == UnixEffectiveUserId();
     }
 
-    private static ProfileDirectoryIdentity CaptureWindows(string path)
+    private static ProfileDirectoryIdentity CaptureWindows(string path, bool allowLinks)
     {
         using SafeFileHandle handle = CreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
             7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
             0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
-        return CaptureWindows(handle);
+        return CaptureWindows(handle, allowLinks);
     }
 
-    private static ProfileDirectoryIdentity CaptureWindows(SafeFileHandle handle)
+    private static ProfileDirectoryIdentity CaptureWindows(SafeFileHandle handle, bool allowLinks = false)
     {
         if (handle.IsInvalid || !GetFileInformation(handle, out WindowsFileInformation information)
-            || (information.Attributes & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0
-            || (information.Attributes & FileAttributes.Directory) == 0) throw Invalid();
+            || (information.Attributes & FileAttributes.Device) != 0) throw Invalid();
+        bool isReparsePoint = (information.Attributes & FileAttributes.ReparsePoint) != 0;
+        if (isReparsePoint ? !allowLinks : (information.Attributes & FileAttributes.Directory) == 0) throw Invalid();
         ulong file = ((ulong)information.FileIndexHigh << 32) | information.FileIndexLow;
         if (file == 0) throw Invalid();
         return new(information.VolumeSerialNumber, file);

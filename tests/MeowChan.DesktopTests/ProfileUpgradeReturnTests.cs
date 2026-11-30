@@ -546,6 +546,81 @@ public sealed class ProfileUpgradeReturnTests
         }
     }
 
+    [UnixLinksFact]
+    public void CaseInsensitiveReservedMediaDirectoriesAreSkippedByPreflightAndBothSnapshotKinds()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string legacyDownloads = Path.Combine(root.Path, "external");
+        string reserved = Directory.CreateDirectory(Path.Combine(source, "Upgrade-Downloads")).FullName;
+        string numbered = Directory.CreateDirectory(Path.Combine(source, "Upgrade-Downloads-1")).FullName;
+        string reservedLink = Path.Combine(source, "Upgrade-Downloads-2");
+        string missingTarget = Path.Combine(root.Path, "offline");
+        Directory.CreateSymbolicLink(reservedLink, missingTarget);
+        Directory.CreateSymbolicLink(Path.Combine(numbered, "offline"), missingTarget);
+        const long mediaBytes = 1L << 30;
+        foreach (string directory in new[] { reserved, numbered })
+        {
+            using FileStream media = File.Create(Path.Combine(directory, "large.bin"));
+            media.SetLength(mediaBytes);
+        }
+
+        var aliases = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Path.Combine(source, "upgrade-downloads")] = reserved,
+            [Path.Combine(source, "upgrade-downloads-1")] = numbered,
+            [Path.Combine(source, "upgrade-downloads-2")] = reservedLink,
+        };
+        ProfileDirectoryIdentity? CaptureEntry(string path) =>
+            ProfileDirectoryIdentity.TryCaptureEntry(aliases.GetValueOrDefault(path, path));
+
+        ProfileSnapshot.CheckProfileTree(source, legacyDownloads, default, CaptureEntry);
+        using ProfileLease lease = ProfileLease.Acquire(source);
+        var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, [], []);
+        var operation = new ProfileCopyOperation { CaptureEntryIdentity = CaptureEntry };
+        const long freeBytes = 64 * 1024;
+        string upgrade = Path.Combine(root.Path, "upgrade");
+        string manual = Path.Combine(root.Path, "manual");
+        var upgradeSnapshot = ProfileSnapshot.CaptureUpgrade(lease, upgrade, manifest, legacyDownloads, _ => freeBytes, operation);
+        var manualSnapshot = ProfileSnapshot.CaptureManual(lease, manual, manifest, legacyDownloads, _ => freeBytes, operation);
+        foreach (var (snapshot, destination) in new[] { (upgradeSnapshot, upgrade), (manualSnapshot, manual) })
+        {
+            Assert.Empty(snapshot.Directories);
+            Assert.DoesNotContain(snapshot.Files, file => file.Name.StartsWith("Upgrade-Downloads", StringComparison.Ordinal));
+            string data = Path.Combine(destination, ProfileSnapshot.DataName);
+            Assert.Equal("pending", File.ReadAllText(Path.Combine(data, "unfinished.journal")));
+            foreach (string path in new[] { reserved, numbered, reservedLink })
+                Assert.False(Path.Exists(Path.Combine(data, Path.GetFileName(path))));
+        }
+
+        // A lowercase path with a distinct identity must not exclude the uppercase entry.
+        aliases[Path.Combine(source, "upgrade-downloads")] = numbered;
+        var space = Assert.Throws<ProfileCopySpaceException>(() =>
+            ProfileSnapshot.CaptureUpgrade(lease, Path.Combine(root.Path, "distinct"), manifest, legacyDownloads, _ => freeBytes, operation));
+        Assert.Equal(2 * (mediaBytes + upgradeSnapshot.Files.Sum(file => file.Length)), space.RequiredBytes);
+    }
+
+    [UnixLinksFact]
+    public void BooruCatalogRootsSkipCoveredPathsAndPathsUnderLinkedParents()
+    {
+        using TempDirectory root = new();
+        string source = CreateSource(root.Path);
+        string downloads = Directory.CreateDirectory(Path.Combine(source, "downloads")).FullName;
+        string external = Directory.CreateDirectory(Path.Combine(root.Path, "external")).FullName;
+        Directory.CreateDirectory(Path.Combine(external, "FK"));
+        string covered = Path.Combine(downloads, "FK");
+        string ordinaryLink = Path.Combine(source, "ordinary-link");
+        Directory.CreateSymbolicLink(covered, external);
+        Directory.CreateSymbolicLink(ordinaryLink, external);
+        string[] paths = [downloads, covered, Path.Combine(ordinaryLink, "FK")];
+        File.WriteAllText(Path.Combine(source, BooruCatalogStore.FileName),
+            JsonSerializer.Serialize(new { posts = paths.Select(localPath => new { localPath }) }));
+
+        Assert.Equal(downloads, Assert.Single(ProfileMediaRelocation.ProfileMediaDirectories(source)));
+        var error = Assert.Throws<ProfileLinkedEntryException>(() => ProfileSnapshot.CheckProfileTree(source, root.Path, default));
+        Assert.Equal(ordinaryLink, error.Path);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
