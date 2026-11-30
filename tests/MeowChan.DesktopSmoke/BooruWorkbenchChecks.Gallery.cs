@@ -268,8 +268,12 @@ internal static partial class BooruWorkbenchChecks
             TabItem active = (TabItem)tabs.SelectedItem!;
             Button close = active.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("booru-tab-close"));
             ScrollViewer strip = Find<ScrollViewer>(page, "BooruTabStrip");
-            window.Width = 1440;
-            await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 1440) <= 1 && strip.Offset.X == 0);
+            double overflow = strip.Extent.Width - strip.Viewport.Width;
+            Require(overflow > 0, "The filled tab strip must overflow at 760 DIP.");
+            double wideWidth = Math.Ceiling(window.ClientSize.Width + overflow) + 1;
+            window.Width = wideWidth;
+            await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - wideWidth) <= 1 && strip.Offset.X == 0,
+                () => $"The widened tab strip did not reset: window={window.ClientSize.Width}, extent={strip.Extent.Width}, viewport={strip.Viewport.Width}, offset={strip.Offset.X}.");
             window.Width = 760;
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 760) <= 1);
             await SettleAsync(window);
