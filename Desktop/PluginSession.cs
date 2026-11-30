@@ -63,7 +63,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     private Task<StartupProbe>? _probe;
     private CancellationTokenSource? _probeCancellation;
 
-    internal IPluginProfileStore ProfileStore { get; }
+    internal PluginProfileStore ProfileStore { get; }
     internal IPluginCompilationService CompilationService { get; }
     internal IPluginInstallationInventory Inventory { get; }
     internal PluginWorkerManager Runtime { get; }
