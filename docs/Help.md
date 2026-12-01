@@ -3013,28 +3013,140 @@ other failures are reported; affected archive records remain for another attempt
 
 ## Portable HTML export
 
-Right-click an Archive thread or use **HTML…** in its reader. The compact dialog
-binds the chosen thread; choose a destination and whether to include saved media.
-Exports contain captured posts, CSS and verified matching saved originals, or a
-media gallery for media-only threads. Missing files, historical mismatches and
-rule exclusions are reported. Exporting does not fetch remote content.
+**English:** Choose **Export** in an Archive thread's context menu or in its
+Reader toolbar (under **More** in Barebones). Set **Format** to **HTML page**,
+choose the destination and set **Include matching saved original media**.
+The export uses local data. It contains the captured posts and, with the box
+checked, verified matching originals. A thread without captured posts has a
+**Saved media** section on its page. With media included, it shows verified
+current originals linked to that thread. Originals with no thread assignment
+can also appear if they are in a media folder used only by that thread. For a
+text-only export, clear the box.
 
-For a known earlier export, choose **New folder** (the default) or explicitly
-**Update existing export**. A new folder keeps the earlier copy. Update rebuilds
-the selected export and exchanges the completed folder; it does not merge custom
-files. Changed/additional files, an associated legacy export or a reduced new
-export require confirmation that the previous folder will be retained as a backup.
-Read the result for its actual backup path. Allow space for both old and new data.
-An unavailable previous target cannot be updated; choose a new folder or associate
-a moved export. Legacy candidates need explicit association, not merely a similar
-name. No system-wide search runs automatically.
+Open `index.html` with a browser. When omissions are recorded, **Attachment
+omissions** at the bottom of the page lists counts by reason and links to the
+affected posts or gallery. Reasons include unavailable files, a different saved
+version or failed verification. A text-only export counts omitted post
+attachments under **Media omitted by export choice**. On a page without captured
+posts, **Saved media** shows **Saved media omitted by export choice.** and the
+page still reports `0 attachment omissions`.
 
-**Open previous export** opens a verified earlier result. **Open folder** stays
-disabled until the current export succeeds and then opens exactly that result.
-Open `index.html` in the result folder in a browser. Copy the **entire folder** to
-another machine for portable offline reading. Keep its metadata file for future
-association and updates. A failure to open the system folder does not invalidate
-an otherwise successful export. Exports are not a full profile backup.
+For a known earlier export, **Create new folder** is the default and keeps the
+earlier copy. To replace it, select it under **More options** and choose
+**Update selected export**.
+Even after restarting MeowChan, the media checkbox takes its value from the
+selected export's local receipt. The box starts cleared when updating a text-only
+export or one with an unrecorded media choice. You can change it before exporting.
+
+The update rebuilds and replaces the entire folder. Modified or extra files,
+an associated legacy export or a reduction in posts or media require confirmation
+to retain the old folder as a backup. Allow space for both copies and check the
+result for the backup path. If an earlier export is unavailable, create a new
+folder or use **Associate export folder…** to locate the moved local export.
+Older single-thread exports without a receipt require explicit association
+through **Older exports without metadata**. Use **Find older exports in target
+parent folder** there to search the parent of the chosen destination. **Open
+previous export** opens the selected verified export. **Open folder** opens the
+current result after a successful export. If the file manager fails to open, the
+completed export is still valid. Keep a separate backup of your MeowChan profile.
+
+**Deutsch:** Wähle **Exportieren** im Kontextmenü eines Archivthreads oder in
+der Reader-Werkzeugleiste (in Minimal unter **Mehr**). Stelle **Format** auf
+**HTML-Seite**, wähle das Ziel und setze **Passende gespeicherte Originalmedien
+einschließen** nach Bedarf. Der Export verwendet lokale Daten. Er enthält die
+erfassten Posts und bei gesetztem Haken die verifizierten passenden Originale.
+Ein Thread ohne erfasste Posts hat auf seiner Seite den Abschnitt **Gespeicherte
+Medien**. Bei gesetztem Haken zeigt er die verifizierten aktuellen Originale,
+die diesem Thread zugeordnet sind. Aus einem ausschließlich von diesem Thread
+genutzten Medienordner können auch Originale ohne ausdrückliche Zuordnung
+erscheinen. Für einen reinen Textexport entferne den Haken.
+
+Öffne `index.html` im Browser. Wenn Auslassungen erfasst wurden, zeigt
+**Ausgelassene Anhänge** am Seitenende die Anzahl pro Grund und verlinkt die
+betroffenen Posts oder die Galerie. Gründe sind etwa fehlende Dateien, eine
+abweichende gespeicherte Fassung oder eine fehlgeschlagene Prüfung. Ein reiner
+Textexport zählt ausgelassene Post-Anhänge unter **Medien gemäß Exportauswahl
+ausgelassen**. Auf einer Seite ohne erfasste Posts steht unter **Gespeicherte
+Medien** der Hinweis **Gespeicherte Medien gemäß Exportauswahl ausgelassen.**
+Die Seite meldet dabei `0 ausgelassene Anhänge`.
+
+Bei einem bekannten früheren Export ist **Neuen Ordner erstellen** vorausgewählt.
+Damit bleibt die frühere Kopie erhalten.
+Zum Ersetzen der lokalen Kopie wählst du sie unter **Weitere Optionen** aus und
+klickst **Gewählten Export aktualisieren** an. Auch nach einem Neustart von
+MeowChan übernimmt der Medienhaken die Wahl aus dem lokalen Beleg des gewählten
+Exports. Bei einem Textexport bleibt der Haken leer. Du kannst ihn vor dem
+Export bewusst setzen. Fehlt im Beleg die Medienwahl, beginnt der Dialog beim
+Aktualisieren mit leerem Haken.
+
+Die Aktualisierung erzeugt den gesamten Ordner neu und ersetzt ihn. Bei
+geänderten oder zusätzlichen Dateien, einem zugeordneten Alt-Export oder
+weniger Posts oder Medien bestätigst du, dass der bisherige Ordner als Sicherung
+erhalten bleibt. Plane Platz für beide Kopien ein und prüfe den Sicherungspfad
+im Ergebnis. Ist ein früherer Export nicht verfügbar, erstelle einen neuen Ordner
+oder finde den verschobenen lokalen Export über **Exportordner zuordnen…** wieder.
+Ältere Einzelthread-Exporte ohne Beleg ordnest du ausdrücklich
+über **Ältere Exporte ohne Metadaten** zu. **Ältere Exporte im Ziel-Elternordner
+suchen** prüft dort den übergeordneten Ordner des gewählten Ziels. **Früheren
+Export öffnen** öffnet den gewählten geprüften Export. **Ordner öffnen** öffnet
+das Ergebnis nach dem erfolgreichen Export. Falls sich der Dateimanager dabei
+nicht öffnet, bleibt der fertige Export gültig. Sichere dein MeowChan-Profil
+separat.
+
+### Copy the web view to a static server
+
+**English:** For a static HTTP copy, use the generated files below. The same
+paths apply when you open the files locally.
+
+- For a single thread, copy `index.html`, `style.css` and `meowchan-cats.png`
+  together at the export root.
+- For a collection, copy those same three files plus the generated `threads/*.html`
+  pages in their `threads/` subdirectory.
+- For either export, copy generated files in `media/` when files were exported.
+  A text-only export needs only the HTML, CSS and logo.
+
+Keep the relative paths. For example, from a collection's thread page,
+`../index.html` leads back to the index and `../media/` leads to the shared media
+directory. Quotes jump to captured posts in the same page or another exported
+thread. References without an exported target appear as notes. You can place
+or move the whole copy under a different URL subdirectory with its layout intact.
+
+Keep the original export folder and its update receipt locally.
+`meowchan-export.json` (single thread) and `meowchan-collection-export.json`
+(collection) record source URLs, export identity and generation, the media
+choice and the file inventory. Keep the profile's `export-history.json`,
+`collection-export-history.json` and any backup folders local as well. Before
+copying to a public server, check the exported text and media and make sure
+you have permission to publish them. After a local update, assemble a fresh
+web copy from the new output so older media do not linger there.
+
+**Deutsch:** Für eine Kopie auf einem statischen HTTP-Server übernimmst du die
+folgenden erzeugten Dateien. Dieselben Pfade gelten beim lokalen Öffnen.
+
+- Einzelthread: `index.html`, `style.css` und `meowchan-cats.png` zusammen in
+  der obersten Ebene des Exportordners.
+- Sammlung: dieselben drei Dateien und die erzeugten `threads/*.html`-Seiten
+  im Unterordner `threads/`.
+- Bei beiden Exporten kommen erzeugte Dateien im Unterordner `media/` hinzu,
+  sofern Medien kopiert wurden. Für einen reinen Textexport genügen HTML, CSS
+  und Logo.
+
+Erhalte die relativen Pfade. Von einer Threadseite der Sammlung führt
+`../index.html` zum Index zurück und `../media/` zum gemeinsamen Medienordner.
+Zitate springen zu erfassten Posts auf derselben Seite oder in einem anderen
+exportierten Thread. Verweise ohne exportiertes Ziel erscheinen als Hinweis.
+Die gesamte Kopie lässt sich mit derselben Ordnerstruktur in ein anderes
+URL-Unterverzeichnis legen oder verschieben.
+
+Behalte den ursprünglichen Exportordner samt Aktualisierungsbeleg lokal.
+`meowchan-export.json` (Einzelthread) und `meowchan-collection-export.json`
+(Sammlung) enthalten Quell-URLs, Export-ID und Generation, die Medienwahl und
+die Dateiliste. Auch `export-history.json` und `collection-export-history.json`
+aus dem Profil sowie Sicherungsordner bleiben lokal. Prüfe vor dem Kopieren auf
+einen öffentlichen Server die exportierten Texte und Medien sowie deine
+Berechtigung, sie zu veröffentlichen.
+Stelle nach einer lokalen Aktualisierung die Webkopie frisch aus der neuen
+Ausgabe zusammen, damit dort keine alten Mediendateien liegen bleiben.
 
 Exported pages have a **Theme** switch (**System**, **Light**, **Dark**) in their
 header. It works without scripts and returns to System after a reload. **About**
@@ -3050,16 +3162,45 @@ post text, source names and other saved content are not translated.
 
 ### Combined export of selected threads
 
-Export a multi-selection as one offline folder: `index.html` is the landing page,
-individual thread pages live under `threads/`, and verified media are pooled under
-`media/`. Each member shows its captured read time; the export does not claim a
-single simultaneous snapshot across threads. Only saved local data are used.
+**English:** Select multiple threads on the current Archive results page and
+right-click one of them. With three threads selected, choose **Export (3 threads)**.
+The dialog shows **HTML page** as the fixed **Format**. Check **Selected threads
+(3)** under **Scope**, choose the destination and click **Export**. The Archive
+header's **Export archive** command creates a ZIP transfer package.
+
+The collection has one `index.html`, thread pages under `threads/` and any
+verified media in a shared `media/` folder. Each title in the index links to the
+thread's own page, including for threads with only saved media. The index shows
+each thread's last observed capture time when available. For a thread without a
+capture time it shows **Last observed capture: No captured posts**.
 
 The dialog recognizes an earlier export of the same ordered selection. Choose a
-new folder or explicitly update an inspected result. Changing the selection
-requires a new folder. Updates check identity/generation and observed content;
-modified/extra files or reduced posts/media require a retained backup. Copy the
-whole folder for portable reading. This combined export is part of 0.9.0.
+new folder or update an inspected result. A different ordered selection requires
+a new folder. Before replacing a collection, MeowChan rechecks its export ID,
+generation and the contents observed during inspection. The same
+[web copy instructions](#copy-the-web-view-to-a-static-server)
+apply to collections.
+
+**Deutsch:** Markiere mehrere Threads auf der aktuellen Archiv-Ergebnisseite und
+klicke mit der rechten Maustaste auf einen davon. Bei drei markierten Threads
+wählst du **Exportieren (3 Threads)**. Im Dialog steht **HTML-Seite** als
+**Format** fest. Prüfe unter **Umfang** den Eintrag **Ausgewählte Threads (3)**,
+wähle das Ziel und klicke auf **Exportieren**. Der Befehl **Archiv exportieren**
+im Archivkopf erstellt ein ZIP-Transferpaket.
+
+Die Sammlung enthält eine `index.html`, die Threadseiten unter `threads/` und
+gegebenenfalls verifizierte Medien im gemeinsamen Ordner `media/`. Über den
+Threadtitel im Index öffnest du die zugehörige Seite, auch bei Threads mit
+ausschließlich gespeicherten Medien. Der Index zeigt für jeden Thread den
+Zeitpunkt der letzten beobachteten Erfassung, soweit vorhanden. Fehlt der
+Zeitpunkt, steht dort **Letzte beobachtete Erfassung: Keine erfassten Posts**.
+
+Der Dialog erkennt frühere Exporte derselben Auswahl in derselben Reihenfolge.
+Erstelle einen neuen Ordner oder aktualisiere einen geprüften Export. Eine
+andere Auswahl oder Reihenfolge braucht einen neuen Ordner. Vor dem Ersetzen
+gleicht MeowChan Export-ID, Generation und den Ordnerinhalt mit dem zuvor
+geprüften Stand ab. Für Sammlungen gelten dieselben
+[Schritte zur Webkopie](#copy-the-web-view-to-a-static-server).
 
 ### Export every matching archive thread
 
