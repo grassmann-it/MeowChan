@@ -4863,6 +4863,7 @@
     "tags.quick.dock.media.one": "{0} plik",
     "tags.quick.dock.marked": "Zaznaczono: {0}",
     "tags.quick.dock.mediaField": "Tagi tego pliku multimedialnego",
+    "tags.quick.dock.markedMediaField": "Tagi zaznaczonych plików multimedialnych ({0})",
     "tags.quick.dock.mediaEmpty": "Brak tagów. Wpisz tag powyżej lub wybierz podpowiedź.",
     "tags.quick.dock.threadEmpty": "Brak tagów wątku. Te tagi opisują cały wątek.",
     "tags.quick.dock.stamp": "Stempel: {0}",

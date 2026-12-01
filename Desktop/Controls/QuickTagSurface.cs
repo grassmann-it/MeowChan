@@ -469,6 +469,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         TextBox editor = new() { Name = "PART_TextBox", Height = WorkspaceMetrics.InputHeight };
         editor.Bind(TextBox.PlaceholderTextProperty, input.GetObservable(IdentitySuggestionBox.PlaceholderTextProperty));
+        editor.Bind(AutomationProperties.NameProperty, input.GetObservable(AutomationProperties.NameProperty));
         AutomationProperties.SetAutomationId(editor, input.Name + "Editor");
         scope.Register("PART_TextBox", editor);
 
@@ -556,6 +557,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         UseWrappingActions();
         StackPanel actions = new() { Spacing = FooterGap, Children = { _sidebarActions, Footer } };
         _sidebarSections = new MediaPanelSections { Tags = tags, Actions = actions };
+        _more.Focusable = true;
+        _more.GettingFocus += (_, e) =>
+        {
+            // A second pointer click must reach the open list's toggle before focus loss dismisses it.
+            if (e.NavigationMethod == NavigationMethod.Pointer && _input.IsKeyboardFocusWithin) e.TryCancel();
+        };
         _flow.Content = _sidebarSections;
         _sidebarSections.ReserveScrollGutter(_flow);
         ApplyFooterMode();
@@ -1062,7 +1069,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (_disposed) return;
         string label = _targetLabel.Trim();
         TagCoverage coverage = _session.Coverage();
-        if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
+        if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
+        else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
         _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         _stripEmpty.IsVisible = _shown.Count == 0;
@@ -1085,6 +1093,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
         if (!noticed) _notice = null;
         _markBar.IsVisible = _markedCount > 0;
+        if (_sidebarSections != null)
+            AutomationProperties.SetName(_input, _markedCount > 0
+                ? Texts.T("tags.quick.dock.markedMediaField", _markedCount)
+                : Texts.T("tags.quick.dock.mediaField"));
         _markedLabel.Text = _markedCount > 0 ? Texts.T("tags.quick.marked", _markedCount.ToString(Texts.Culture)) : string.Empty;
         AutomationProperties.SetName(_markedBadge, _markedLabel.Text);
         _status.Text = noticed ? _notice! : status.Text;
@@ -1111,8 +1123,6 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
-        if (_sidebarSections != null)
-            AutomationProperties.SetName(_input, Texts.T("tags.quick.dock.mediaField"));
         string hint = Texts.T("tags.suggest.hint") + " " + Texts.T("tags.quick.fieldNavigation") + " " + Texts.T("tags.quick.fieldHint");
         if (NavigationEnabled) hint += " " + QuickTagKeys.TextWithKey("tags.quick.fieldHintNavigation", QuickTagKeys.CommitNextGesture(_platform));
         AutomationProperties.SetHelpText(_input, hint);

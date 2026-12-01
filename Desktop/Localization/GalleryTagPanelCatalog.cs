@@ -27,6 +27,7 @@ internal static class GalleryTagPanelCatalog
         ("tags.quick.dock.media.one", "{0} medium", "{0} Medium"),
         ("tags.quick.dock.marked", "{0} marked", "{0} markiert"),
         ("tags.quick.dock.mediaField", "Tags for this media file", "Tags für diese Mediendatei"),
+        ("tags.quick.dock.markedMediaField", "Tags for marked media ({0})", "Tags für markierte Medien ({0})"),
         ("tags.quick.dock.mediaEmpty", "No tags yet. Type above or pick a suggestion.", "Noch keine Tags. Oben tippen oder einen Vorschlag wählen."),
         ("tags.quick.dock.threadEmpty", "No thread tags. They label the thread, not its files.", "Keine Thread-Tags. Sie kennzeichnen den Thread, nicht seine Dateien."),
         ("tags.quick.dock.stamp", "Stamp: {0}", "Stempel: {0}"),

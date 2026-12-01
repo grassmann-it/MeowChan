@@ -4760,6 +4760,7 @@
     "tags.quick.dock.media": "{0} 个媒体",
     "tags.quick.dock.marked": "已选 {0} 个",
     "tags.quick.dock.mediaField": "此媒体文件的标签",
+    "tags.quick.dock.markedMediaField": "已标记媒体的标签（{0} 项）",
     "tags.quick.dock.mediaEmpty": "暂无标签。请在上方输入或从建议中选择。",
     "tags.quick.dock.threadEmpty": "暂无主题标签。主题标签用于标记整个主题。",
     "tags.quick.dock.stamp": "印章：{0}",

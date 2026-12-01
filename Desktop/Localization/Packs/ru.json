@@ -4840,6 +4840,7 @@
     "tags.quick.dock.media.one": "{0} файл",
     "tags.quick.dock.marked": "Отмечено: {0}",
     "tags.quick.dock.mediaField": "Теги этого медиафайла",
+    "tags.quick.dock.markedMediaField": "Теги отмеченных медиафайлов ({0})",
     "tags.quick.dock.mediaEmpty": "Тегов пока нет. Введите тег выше или выберите предложенный.",
     "tags.quick.dock.threadEmpty": "Тегов темы нет. Эти теги относятся ко всей теме.",
     "tags.quick.dock.stamp": "Штамп: {0}",

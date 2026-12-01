@@ -114,7 +114,13 @@ internal sealed partial class GalleryViewer
         ApplyTaggingLabels();
         RefreshTaggingStrip();
         StartCards(); // the saved card setting (PT4)
-        if (_tagPanelOpen && _tagSurface != null && _tagController != null) CoupleTaggingPanel(_tagSurface, _tagController);
+        if (_tagPanelOpen && _tagSurface != null && _tagController != null)
+        {
+            if (_galleryStampBar?.IsKeyboardFocusWithin == true) _threadDock?.Header.Focus();
+            ReleaseGalleryStampBar();
+            CoupleTaggingPanel(_tagSurface, _tagController);
+            RefreshThreadDockSummary();
+        }
         else ShowTagPanel(owner);
         // QW2: the first sentence goes through the one status line (the panel's while it is open, else the strip's); the first
         // decision replaces it. QW3: the slideshow line is not for this mode.

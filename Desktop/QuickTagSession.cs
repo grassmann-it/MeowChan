@@ -193,11 +193,7 @@ internal enum QuickTagStatusKind
     /// <summary>The stamp is empty or the target already carries all of it: nothing was written.</summary>
     StampEmpty, StampComplete,
     StampAdded, StampRemoved,
-    /// <summary>
-    /// One entry added several tags, or a name an alias mapped, or named tags the target already had: <see cref="QuickTagStatus.Name"/> lists
-    /// the added ones (TagEntryParser.Describe: "(from x)" for a mapped name, "(new)" for a created tag) and <see cref="QuickTagStatus.Detail"/>
-    /// the ones that were there already.
-    /// </summary>
+    /// <summary>One entry added several tags, resolved an alias, or named tags the target already had.</summary>
     AddedSeveral,
     /// <summary>A tag was refused because the stamp holds its most (<see cref="QuickTagStatus.Files"/> = the limit).</summary>
     StampFull
@@ -237,7 +233,7 @@ internal sealed record QuickTagStampResult(QuickTagStampOutcome Outcome, int Giv
 /// The status line: the last change (polite), its undo, or a refused write (assertive, kept until the next successful change).
 /// </summary>
 internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "", int Files = 0, string? MessageKey = null, string? Medium = null,
-    string? Detail = null)
+    string? Detail = null, IReadOnlyList<TagEntryItem>? AddedTags = null, string? AlreadyPresent = null)
 {
     internal static readonly QuickTagStatus None = new(QuickTagStatusKind.None);
     internal bool IsError => Kind is QuickTagStatusKind.Error or QuickTagStatusKind.Unavailable or QuickTagStatusKind.StampFull;
@@ -249,8 +245,9 @@ internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "",
         // An undo that reached a step of another medium (the gallery panel moved on) names that medium.
         QuickTagStatusKind.UndoneAdd => Medium == null ? Texts.T("tags.quick.status.undoneAdd", Name) : Texts.T("tags.quick.status.undoneAddOn", Name, Medium),
         QuickTagStatusKind.UndoneRemove => Medium == null ? Texts.T("tags.quick.status.undoneRemove", Name) : Texts.T("tags.quick.status.undoneRemoveOn", Name, Medium),
-        // A refused entry that had already written some of its tags adds what stayed (Detail).
-        QuickTagStatusKind.Error => string.IsNullOrEmpty(Detail) ? Texts.T(MessageKey ?? "tags.error.other") : Texts.T(MessageKey ?? "tags.error.other") + " " + Detail,
+        QuickTagStatusKind.Error => string.Join(" ", new[] { Texts.T(MessageKey ?? "tags.error.other"),
+            AddedTags is { Count: > 0 } kept ? Texts.T("tags.entry.kept", TagEntryParser.Describe(kept)) : Detail }
+            .Where(part => !string.IsNullOrEmpty(part))),
         QuickTagStatusKind.Unavailable => Texts.T("tags.unavailable"),
         QuickTagStatusKind.StampApplied => Texts.T("tags.quick.stamp.applied", Name),
         QuickTagStatusKind.StampEmpty => Texts.T("tags.quick.stamp.emptyStatus"),
@@ -259,7 +256,11 @@ internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "",
         QuickTagStatusKind.StampRemoved => Texts.T("tags.quick.stamp.removed", Name),
         QuickTagStatusKind.StampFull => Texts.T("tags.quick.stamp.full", Files),
         // "Added: piss (from pee), cute (new) · Already there: anal": the names the entry gave and the ones the target carried.
-        QuickTagStatusKind.AddedSeveral => string.Join(" · ", new[] { Name.Length > 0 ? Texts.T("tags.entry.added", Name) : null, Detail }
+        QuickTagStatusKind.AddedSeveral => string.Join(" · ", new[]
+        {
+            AddedTags is { Count: > 0 } added ? Texts.T("tags.entry.added", TagEntryParser.Describe(added)) : null,
+            AlreadyPresent != null ? Texts.T("tags.entry.already", AlreadyPresent) : null
+        }
             .Where(part => !string.IsNullOrEmpty(part))),
         _ => string.Empty
     };
@@ -433,7 +434,7 @@ internal sealed class QuickTagSession : IDisposable
         {
             if (added.Count > 0)
             {
-                _status = _status with { Detail = Texts.T("tags.entry.kept", TagEntryParser.Describe(added)) };
+                _status = _status with { AddedTags = added.ToArray() };
                 Updated?.Invoke();
             }
             return;
@@ -441,8 +442,9 @@ internal sealed class QuickTagSession : IDisposable
         if (!ReferenceEquals(_target, bound) || added.Count == 0 && already.Count == 0) return;
         // A single unmapped tag keeps the ordinary "Added" text of RunAsync.
         if (added is [{ Mapped: false }] && already.Count == 0) return;
-        string? detail = already.Count == 0 ? null : Texts.T("tags.entry.already", string.Join(", ", already.Select(item => item.Name.Display)));
-        _status = new QuickTagStatus(QuickTagStatusKind.AddedSeveral, TagEntryParser.Describe(added), bound.Coverage().Total, Detail: detail);
+        string? alreadyPresent = already.Count == 0 ? null : string.Join(", ", already.Select(item => item.Name.Display));
+        _status = new QuickTagStatus(QuickTagStatusKind.AddedSeveral, Files: bound.Coverage().Total,
+            AddedTags: added.ToArray(), AlreadyPresent: alreadyPresent);
         Updated?.Invoke();
     }
 

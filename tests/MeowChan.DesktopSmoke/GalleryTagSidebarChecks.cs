@@ -94,6 +94,8 @@ internal static class GalleryTagSidebarChecks
             Click(dock.Header);
             Click(Find<Button>(dock, "GalleryMarkAll"));
             Require(viewer.Marks?.Count == 6, "Select all media did not mark all six favorites.");
+            Require(AutomationProperties.GetName(surface.Input) == "Tags for marked media (6)",
+                "The media field did not announce the marked targets.");
             Button apply = Find<Button>(dock, "GalleryStampApply");
             Require(apply.IsEnabled && summary.Text?.Contains("6 marked", StringComparison.Ordinal) == true, "The dock did not show the marked scope.");
             await CaptureAsync($"{theme}-1380x850-marked".ToLowerInvariant());
@@ -102,6 +104,12 @@ internal static class GalleryTagSidebarChecks
             await UntilAsync(() => summary.Text?.Contains("Stamped", StringComparison.Ordinal) == true, "a stamp result in the collapsed dock");
             Require(!dock.IsExpanded && host.GetPrivateTagSnapshot().Snapshot!.TagsOf(Target(0)).Count == 3,
                 "The shortcut did not apply the stamp while the dock was closed.");
+            Texts.SetLanguage("de");
+            string translated = Texts.T("tags.quick.dock.stampResult", Texts.Count("tags.quick.files", 6));
+            await UntilAsync(() => summary.Text == translated && AutomationProperties.GetItemStatus(dock.Header)?.EndsWith(
+                " · " + translated, StringComparison.Ordinal) == true, "the existing stamp result to follow the language change");
+            Require(!dock.IsExpanded, "Changing language opened the dock.");
+            Texts.SetLanguage("en");
             await CaptureAsync($"{theme}-1380x850-collapsed-result".ToLowerInvariant());
             Click(dock.Header);
             Button undo = Find<Button>(dock, "GalleryStampUndo");
@@ -142,6 +150,25 @@ internal static class GalleryTagSidebarChecks
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         await MoveAsync(viewer, entries[1]);
+        Require(surface.Execute(new(QuickTagKeyAction.MarkNext)), "Could not mark one medium.");
+        await UntilAsync(() => viewer.CurrentEntry?.EntryKey == entries[2].EntryKey && viewer.Marks?.Count == 1,
+            "one medium to stay marked after advancing");
+        foreach ((string locale, string singular) in new[] { ("es", "1 marcado"), ("fr", "1 marqué") })
+        {
+            Texts.SetLanguage(locale);
+            await LayoutAsync(window);
+            Require(summary.Text?.EndsWith(" · " + singular, StringComparison.Ordinal) == true,
+                "The dock did not show the singular mark in " + locale + ".");
+            string fieldName = Texts.T("tags.quick.dock.markedMediaField", 1);
+            Require(AutomationProperties.GetName(surface.Input) == fieldName
+                && AutomationProperties.GetName(Find<TextBox>(surface.Input, "PART_TextBox")) == fieldName,
+                "The marked target name did not reach the media editor in " + locale + ".");
+            Require(AutomationProperties.GetName(surface) == Texts.T("tags.quick.name", Texts.Count("tags.quick.files", 1)),
+                "The Tags surface still named the marked target in the previous language.");
+        }
+        Click(surface.MarkedClearButton);
+        Require(AutomationProperties.GetName(surface.Input) == Texts.T("tags.quick.dock.mediaField"),
+            "Clearing the mark did not restore the single-media field name.");
         foreach (string locale in new[] { "de", "es", "ru" })
         {
             Texts.SetLanguage(locale);
@@ -170,6 +197,27 @@ internal static class GalleryTagSidebarChecks
         dock = Find<GalleryThreadDock>(surface, "GalleryThreadDock");
         Require(dock.IsExpanded && !dock.GetVisualDescendants().OfType<MediaStampBar>().Any(), "The queue did not restore the thread-only dock.");
         await CaptureAsync("dark-760x850-queue");
+        TaggingWalk? walk = window.GalleryTagging;
+        QuickTagStamp stamp = surface.Session.Stamp;
+        await ResizeAsync(window, 1380, 850);
+        Click(Find<Button>(viewer, "GalleryModeView"));
+        Require(!viewer.IsTaggingMode && !viewer.IsTagPanelOpen, "View did not park the queue and close its Tags panel.");
+        viewer.Focus();
+        Press(viewer, Key.T, Primary | KeyModifiers.Shift);
+        await UntilAsync(() => viewer.TagSurface is { } viewSurface && viewSurface.GetVisualDescendants().OfType<GalleryThreadDock>()
+            .Any(viewDock => viewDock.IsExpanded && viewDock.GetVisualDescendants().OfType<MediaStampBar>().Any()),
+            "View to reopen the expanded dock with batch actions");
+        surface = viewer.TagSurface!;
+        dock = Find<GalleryThreadDock>(surface, "GalleryThreadDock");
+        Require(ReferenceEquals(stamp, surface.Session.Stamp), "The View fixture did not reuse the queue stamp.");
+        Click(Find<Button>(viewer, "GalleryModeTag"));
+        await LayoutAsync(window);
+        Require(viewer.IsTaggingMode && walk != null && ReferenceEquals(walk, window.GalleryTagging), "Tag did not resume the parked queue.");
+        Require(ReferenceEquals(surface, viewer.TagSurface) && dock.IsExpanded
+            && !dock.GetVisualDescendants().OfType<MediaStampBar>().Any()
+            && AutomationProperties.GetName(dock.Header) == Texts.T("tags.quick.thread.chips"),
+            "Resuming reused the Tags panel but did not restore its thread-only dock.");
+        await CaptureAsync("dark-1380x850-queue-resumed");
         Click(Find<Button>(viewer, "GalleryClose"));
         await window.GalleryCleanupTask.WaitAsync(Deadline);
         Console.WriteLine("Gallery tag sidebar smoke passed.");

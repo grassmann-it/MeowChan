@@ -4757,6 +4757,7 @@
     "tags.quick.dock.media": "メディア {0} 件",
     "tags.quick.dock.marked": "選択済み {0} 件",
     "tags.quick.dock.mediaField": "このメディアファイルのタグ",
+    "tags.quick.dock.markedMediaField": "選択したメディアのタグ（{0} 件）",
     "tags.quick.dock.mediaEmpty": "タグはまだありません。上の欄に入力するか、候補を選んでください。",
     "tags.quick.dock.threadEmpty": "スレッドタグはありません。スレッド全体に付けるタグです。",
     "tags.quick.dock.stamp": "スタンプ: {0}",

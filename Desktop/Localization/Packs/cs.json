@@ -4859,6 +4859,7 @@
     "tags.quick.dock.media.one": "{0} soubor",
     "tags.quick.dock.marked": "{0} označeno",
     "tags.quick.dock.mediaField": "Štítky tohoto mediálního souboru",
+    "tags.quick.dock.markedMediaField": "Tagy pro označená média ({0})",
     "tags.quick.dock.mediaEmpty": "Zatím žádné štítky. Pište výše nebo vyberte návrh.",
     "tags.quick.dock.threadEmpty": "Žádné štítky vlákna. Označují celé vlákno.",
     "tags.quick.dock.stamp": "Razítko: {0}",
