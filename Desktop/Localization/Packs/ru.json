@@ -2501,6 +2501,8 @@
     "about.tab.about": "О программе",
     "about.tab.credits": "Благодарности",
     "about.tab.licenses": "Лицензии",
+    "about.tab.whatsNew": "Что нового в этой версии",
+    "about.whatsNewUnavailable": "Для этой версии нет локальных примечаний.",
     "about.copyVersion": "Копировать версию",
     "about.supportTitle": "Поддержать MeowChan",
     "about.supportDescription": "Если MeowChan вам полезен, вы можете добровольно поддержать его разработку.",

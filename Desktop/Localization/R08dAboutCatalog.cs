@@ -7,6 +7,8 @@ internal static class R08dAboutCatalog
         ("about.tab.about", "About", "Über"),
         ("about.tab.credits", "Credits", "Danksagungen"),
         ("about.tab.licenses", "Licenses", "Lizenzen"),
+        ("about.tab.whatsNew", "What's new", "Neu in dieser Version"),
+        ("about.whatsNewUnavailable", "No local notes are available for this version.", "Für diese Version sind keine lokalen Versionshinweise verfügbar."),
         ("about.copyVersion", "Copy version", "Version kopieren"),
         ("about.supportTitle", "Support MeowChan", "MeowChan unterstützen"),
         ("about.supportDescription", "If MeowChan helps you, you can voluntarily support its development.", "Wenn dir MeowChan hilft, kannst du die Weiterentwicklung freiwillig unterstützen."),

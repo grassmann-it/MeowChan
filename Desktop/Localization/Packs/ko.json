@@ -2293,6 +2293,8 @@
     "about.tab.about": "정보",
     "about.tab.credits": "만든 사람들",
     "about.tab.licenses": "라이선스",
+    "about.tab.whatsNew": "이 버전의 새로운 기능",
+    "about.whatsNewUnavailable": "이 버전의 로컬 릴리스 노트가 없습니다.",
     "about.copyVersion": "버전 복사",
     "about.supportTitle": "MeowChan 후원",
     "about.supportDescription": "MeowChan이 도움이 되었다면 자발적으로 개발을 후원하실 수 있습니다.",

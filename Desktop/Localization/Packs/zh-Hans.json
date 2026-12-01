@@ -2293,6 +2293,8 @@
     "about.tab.about": "关于",
     "about.tab.credits": "致谢",
     "about.tab.licenses": "许可证",
+    "about.tab.whatsNew": "此版本的新功能",
+    "about.whatsNewUnavailable": "没有此版本的本地发行说明。",
     "about.copyVersion": "复制版本",
     "about.supportTitle": "支持 MeowChan",
     "about.supportDescription": "如果 MeowChan 对你有帮助，你可以自愿支持它的开发。",

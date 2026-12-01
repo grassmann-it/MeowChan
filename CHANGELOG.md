@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- Open What's new from the About window to read the installed version's changes offline.
+
 ## 1.1.3 — 2026-11-29 (planned)
 
 - Play selected GIFs in the Reader, Media and Tagging sidebars when interface

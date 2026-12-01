@@ -2488,6 +2488,8 @@
     "about.tab.about": "Acerca de",
     "about.tab.credits": "Créditos",
     "about.tab.licenses": "Licencias",
+    "about.tab.whatsNew": "Novedades de esta versión",
+    "about.whatsNewUnavailable": "No hay notas locales disponibles para esta versión.",
     "about.copyVersion": "Copiar versión",
     "about.supportTitle": "Apoyar a MeowChan",
     "about.supportDescription": "Si MeowChan le resulta útil, puede apoyar su desarrollo voluntariamente.",

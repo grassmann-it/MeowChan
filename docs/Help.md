@@ -55,6 +55,10 @@ a newer version is known, and the tray has the same entry. MeowChan downloads an
 installs nothing: the release notes open in your browser. **Check for updates** in
 the menu asks at any time and also reveals a version you skipped earlier.
 
+Open **⋯ → About → What's new** (German **Über → Neu in dieser Version**)
+to read the changes for the installed version from the bundled changelog offline.
+The changelog text is shown in English.
+
 For testing, `MEOWCHAN_UPDATE_SIMULATE=<version>` makes
 every check answer as if that version were the latest release: nothing is requested
 and nothing is written to `update-state.json`; the next start without the variable

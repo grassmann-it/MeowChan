@@ -2004,6 +2004,8 @@
     "about.tab.about": "O programie",
     "about.tab.credits": "Podziękowania",
     "about.tab.licenses": "Licencje",
+    "about.tab.whatsNew": "Nowości w tej wersji",
+    "about.whatsNewUnavailable": "Brak lokalnych informacji o tej wersji.",
     "about.copyVersion": "Kopiuj wersję",
     "about.supportTitle": "Wesprzyj MeowChan",
     "about.supportDescription": "Jeśli MeowChan Ci pomaga, możesz dobrowolnie wesprzeć jego rozwój.",

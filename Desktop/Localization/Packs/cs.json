@@ -2004,6 +2004,8 @@
     "about.tab.about": "O aplikaci",
     "about.tab.credits": "Poděkování",
     "about.tab.licenses": "Licence",
+    "about.tab.whatsNew": "Co je nového",
+    "about.whatsNewUnavailable": "Pro tuto verzi nejsou k dispozici místní poznámky.",
     "about.copyVersion": "Kopírovat verzi",
     "about.supportTitle": "Podpořte MeowChan",
     "about.supportDescription": "Pokud vám MeowChan pomáhá, můžete jeho vývoj dobrovolně podpořit.",
