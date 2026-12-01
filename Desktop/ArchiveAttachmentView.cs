@@ -431,7 +431,8 @@ public sealed class ArchiveAttachmentView : UserControl
         Avalonia.Automation.AutomationProperties.SetAutomationId(_image, "ReaderAttachmentPreview");
         _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         _provenance[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
-        _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Raised");
+        _status[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Text");
+        _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Card");
         _placeholder.Bind(IsVisibleProperty, _status.GetObservable(IsVisibleProperty));
         // Flat: no raised box around the thumbnail. Semi's hover/pressed tint and the shared focus adorner remain the interaction
         // feedback of the native button; the button is the frame, so both run around the drawn picture and nothing else.
