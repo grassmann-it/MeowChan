@@ -97,7 +97,9 @@ active later under **Plugins → Sources**.
    Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
 2. Select **AIBooru**, enter a tag and choose **Search**. A disabled source in
    the picker is marked **Disabled**. Select it and choose **Enable** in the
-   tab. Any account credentials are managed separately in Settings.
+   tab. Use **Post link or ID → Look up post** for a single post from the
+   selected source. Set up any credentials and permissions under
+   [**Settings → Sources / Accounts**](#booru-accounts).
 
 With **Restore Booru searches on startup**, valid tag queries and post links
 reopen as drafts for the same source and instance. A field you cleared stays
@@ -198,13 +200,16 @@ die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
 
-1. Öffne **Booru** über die Fußleiste oder **Mehr**. Beim ersten Öffnen
+1. Öffne **Booru** über die Fußleiste oder **Mehr** oder mit Strg+Umschalt+B
+   (⌘⇧B auf macOS). Beim ersten Öffnen
    wählst du eine Inhaltsgrenze und speicherst die **Inhaltsregeln**.
    **Allgemein und sensibel (g/s)** ist vorausgewählt. Die Grenze gilt für
    Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
 2. Wähle zum Beispiel **AIBooru**, gib einen Tag ein und wähle **Suchen**. Wähle
-   bei einer deaktivierten Quelle in der Quellenauswahl im Tab **Aktivieren**.
-   Zugangsdaten verwaltest du separat in den Einstellungen.
+   bei einer als **Deaktiviert** gekennzeichneten Quelle im Tab **Aktivieren**.
+   Einen einzelnen Post rufst du mit **Post-Link oder ID → Post abrufen** ab.
+   Zugangsdaten und Freigaben verwaltest du unter
+   [**Einstellungen → Quellen / Konten**](#booru-accounts).
 3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
    ändern. Ausgefilterte Treffer werden gezählt. Bereits gespeicherte
    Originale bleiben auf der Festplatte. Die Vorschläge im Suchfeld stammen
@@ -670,37 +675,72 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 
 #### Booru accounts
 
-Open **Settings → Sources / Accounts** to save a username and API key for
-Danbooru, AIBooru, e621 or e926. Gelbooru.com uses an API key and a numeric user ID.
-Each source has its own destination and approvals.
-AIBooru's account test checks reachability. Search and single-post access and
-watcher access require separate approval for `aibooru.online`.
-Saving stores the account in the system keyring. Before a test, MeowChan
-shows which fields it will send and the exact destination. Use **Allow for
-search and single posts** or **Allow for watchers** to grant ongoing access.
+**English:** Open **Settings → Sources / Accounts**, or select the source under
+**Plugins → Sources** and choose **Manage account** when available. **Save
+account** stores the credentials in the system keyring. **Test** shows the fields
+and destination host before a one-time request. Use **Allow for search and
+single posts** and, where offered, **Allow for watchers** for ongoing use.
 **Remove access** revokes local use immediately. If the keyring is locked,
-unlock it and choose **Remove access** again to finish deletion. The provider
-link opens the page where you can manage or revoke the API key.
+unlock it and choose **Remove access** again to finish deletion. **Manage API
+key at provider** opens the provider page for managing or revoking the key.
 
-Enable Gelbooru.com under **Sources**. A search or single-post lookup needs
-foreground approval, and a watcher needs its own approval. Until approved,
-MeowChan shows an account message and sends no DAPI request. Use **Check now**
-or **Resume** after approving an existing watcher in the error state.
-Safebooru.org is a separate, anonymous source.
-
-Derpibooru uses an optional API key for searches and single images. Guest
-requests use the site's default filter. Account requests use the account's
-filter, and both are subject to MeowChan's content rules. Derpibooru search uses
-numbered pages and supports up to eight tags plus one rating term.
+- **AIBooru** works anonymously. An optional account takes a username and API
+  key, as do the separate accounts for Danbooru, e621 and e926. AIBooru's test
+  checks reachability. Both permissions apply only to `aibooru.online`.
+- **Gelbooru (gelbooru.com)** starts disabled. Enable it under **Plugins → Sources**
+  or in the **Booru** tab, then save an API key and numeric **User ID**. Search and
+  single posts require their own approval before any DAPI request is sent. For
+  saved watches, choose **Allow for watchers** and confirm with **Allow**. The
+  separate dialog names the fields, destination and hourly checks of up to five
+  result pages per watcher. After granting access, use **Check now** or **Resume**
+  for an existing watcher in the error state. Safebooru.org is a separate,
+  anonymous source.
+- **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
+  numbered result pages and accepts up to eight tags plus one rating term.
+  Guest requests use the site's default filter. With an approved optional API
+  key, requests use the account's filter. MeowChan's content rules apply in
+  both cases. This source offers search and single-post approval only.
 
 Profile transfers, backups and upgrade copies exclude account selections.
 New manual and upgrade backups also discard Booru tab inputs containing pasted
 Gelbooru account fields.
-Support for an optional local passphrase vault is follow-up work.
+
+**Deutsch:** Öffne **Einstellungen → Quellen / Konten** oder wähle die Quelle
+unter **Plugins → Quellen** und, sofern angeboten, **Konto verwalten**.
+**Konto speichern** legt die Zugangsdaten im Systemschlüsselbund ab. **Testen**
+zeigt vor einer einmaligen Anfrage die Felder und den Zielhost. Für die laufende
+Nutzung wählst du **Für Suche und Einzelposts freigeben** und, sofern angeboten,
+**Für Watcher freigeben**. **Zugang entfernen** widerruft die lokale Nutzung
+sofort. Ist der Schlüsselbund gesperrt, entsperre ihn und wähle erneut
+**Zugang entfernen**, um die Löschung abzuschließen. **API-Schlüssel beim Anbieter
+verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schlüssels.
+
+- **AIBooru** funktioniert anonym. Ein optionales Konto verwendet **Benutzername**
+  und **API-Schlüssel**, ebenso die getrennten Konten für Danbooru, e621 und e926.
+  Der AIBooru-Test prüft die Erreichbarkeit. Beide Freigaben gelten nur für
+  `aibooru.online`.
+- **Gelbooru (gelbooru.com)** startet deaktiviert. Aktiviere die Quelle unter
+  **Plugins → Quellen** oder im **Booru**-Tab und speichere einen **API-Schlüssel**
+  und die numerische **Benutzer-ID**. Suche und Einzelposts brauchen ihre eigene
+  Freigabe, bevor eine DAPI-Anfrage gesendet wird. Wähle für Suchbeobachtungen
+  **Für Watcher freigeben** und bestätige mit **Freigeben**. Der separate Dialog
+  nennt Felder, Zielhost und die stündliche Prüfung von bis zu fünf Ergebnisseiten
+  je Suchbeobachtung. Nach der Freigabe kannst du bei einer Suchbeobachtung im
+  Fehlerzustand **Jetzt prüfen** oder **Fortsetzen** wählen. Safebooru.org ist eine
+  eigene anonyme Quelle.
+- **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
+  stehen auf nummerierten Seiten. Pro Abfrage sind bis zu acht Tags und ein
+  Einstufungsterm möglich. Ohne Konto gilt der Standardfilter der Website, mit
+  freigegebenem **API-Schlüssel** der Kontofilter. MeowChans Inhaltsregeln gelten
+  in beiden Fällen. Die Quelle bietet nur die Freigabe für Suche und Einzelposts.
+
+Profiltransfers, Sicherungen und Upgrade-Kopien übernehmen keine Kontozuordnungen.
+Neue manuelle Sicherungen und Upgrade-Sicherungen verwerfen auch Booru-Tab-Eingaben
+mit eingefügten Gelbooru-Kontofeldern.
 
 #### Search and one-shot originals
 
-Choose **Tag search**, enter up to two tags and one optional `rating:` term, and
+For Danbooru, choose **Tag search**, enter up to two tags and one optional `rating:` term, and
 press **Search**. Positive and negative (`-tag`) occurrences both count toward the
 two-tag limit. MeowChan normalizes separators to spaces but adds no hidden terms
 or automatic `g,s` filter. A new search defaults to 5 pages of 20 posts. The Booru search page limit in Settings accepts 1 to 1000.
