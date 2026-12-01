@@ -36,7 +36,7 @@ internal static class HoverContrastChecks
         string originalMode = window.SessionHost.Config.WorkspaceMode;
         double originalWidth = window.Width;
         List<string> failures = new();
-        MouseDevice mouse = new();
+        using MouseDevice mouse = new();
         try
         {
             await PresentationChecks.SwitchModeAsync(window, "Advanced");
