@@ -245,11 +245,12 @@ public sealed class MediaStampScopeTests
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void GalleryStampChecksTheFullFrozenScopeBeforeReportingCompletion(bool footer, bool alreadyComplete) => WithProfile(async (window, session, fixture) =>
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    public void GalleryStampChecksTheFullFrozenScopeBeforeReportingCompletion(bool footer, bool alreadyComplete, bool collapsedDock) => WithProfile(async (window, session, fixture) =>
     {
         MediaTagSubject allowed = fixture.Subjects[0];
         MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]);
@@ -299,8 +300,9 @@ public sealed class MediaStampScopeTests
         Assert.Same(target, result.Target);
         Assert.False(result.FinishesMedium(target));
         Assert.Equal(QuickTagStatusKind.Error, surface.Session.Status.Kind);
-        Assert.Equal("menu.unavailable.selection", surface.Session.Status.MessageKey);
-        Assert.Equal(alreadyComplete ? null : Texts.T("tags.entry.added", "dog"), surface.Session.Status.Detail);
+        const string messageKey = "menu.unavailable.selection";
+        Assert.Equal(messageKey, surface.Session.Status.MessageKey);
+        string? added = alreadyComplete ? null : "dog";
         Assert.Equal(TagToggleState.All, target.Coverage().StateOf(dog));
         if (alreadyComplete) Assert.Empty(surface.Session.UndoSteps);
         else
@@ -308,6 +310,30 @@ public sealed class MediaStampScopeTests
             TagDialogChange change = Assert.Single(surface.Session.UndoSteps);
             Assert.Equal(dog, change.Tag);
             Assert.Equal(allowed, MediaTagSubjects.WithoutRegistration(Assert.Single(change.Subjects)));
+        }
+
+        TextBlock count = footer ? Assert.IsType<TextBlock>(surface.MarkedBadge.Child) : surface.Title;
+        string ExpectedCount() => footer ? Texts.T("tags.quick.marked", 2)
+            : Texts.T("tags.quick.title", Texts.Count("tags.quick.files", 2));
+        Assert.True(count.IsEffectivelyVisible);
+        string originalCount = ExpectedCount();
+        Assert.Equal(originalCount, count.Text);
+        TextBlock status = surface.Status;
+        if (collapsedDock)
+        {
+            Assert.IsType<QuickTagPopover>(QuickTagPopover.Current).Close();
+            ToggleButton dock = ById<ToggleButton>(viewer, "GalleryThreadTagsToggle");
+            Click(dock);
+            Assert.False(dock.IsChecked == true);
+            status = Assert.Single(dock.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "GalleryThreadDockSummary");
+        }
+        await AssertStampStatusRelocalizesAsync(status, messageKey, added);
+        if (!collapsedDock)
+        {
+            Assert.Same(target, surface.Session.Target);
+            Assert.Equal(2, target.Coverage().Total);
+            Assert.NotEqual(originalCount, count.Text);
+            Assert.Equal(ExpectedCount(), count.Text);
         }
 
         PrivateTagStoreSnapshot after = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
@@ -321,6 +347,7 @@ public sealed class MediaStampScopeTests
         Assert.Empty(after.TagsOf(fixture.Subjects[1]));
         Assert.Empty(after.TagsOf(fixture.Subjects[3]));
 
+        if (collapsedDock) return;
         SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
         QuickTagStampResult retry = await surface.ApplyStampAsync();
         Assert.True(retry.FinishesMedium(target));
@@ -329,6 +356,47 @@ public sealed class MediaStampScopeTests
         Assert.Equal(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
         Assert.Equal(after.Revision, Snapshot(session).Revision);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat", "dog"]);
+
+    [Fact]
+    public void GalleryStampSingleTargetRelocalizesTheRefusalAndKeepsTheWrittenTag() => WithProfile(async (window, session, fixture) =>
+    {
+        MediaTagSubject subject = fixture.Subjects[2];
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[2], fixture.Entries[0]);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        IQuickTagTarget target = surface.Session.Target;
+        Assert.False(target.IsSelection);
+        Assert.Equal(1, target.Coverage().Total);
+        long revision = Snapshot(session).Revision;
+        surface.Session.Applied += _ => SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+
+        QuickTagStampResult result = await surface.ApplyStampAsync();
+        Assert.Equal(QuickTagStampOutcome.Partial, result.Outcome);
+        Assert.Equal(1, result.Given);
+        Assert.Same(target, result.Target);
+        Assert.Single(surface.Session.UndoSteps);
+        const string messageKey = "menu.unavailable.target";
+        Assert.Equal(messageKey, surface.Session.Status.MessageKey);
+        await AssertStampStatusRelocalizesAsync(surface.Status, messageKey, "dog");
+        Assert.Same(target, surface.Session.Target);
+        Assert.Equal(1, target.Coverage().Total);
+        PrivateTagStoreSnapshot saved = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+        Assert.Equal(revision + 1, saved.Revision);
+        Assert.Equal("dog", Assert.Single(saved.TagsOf(subject)).Name.Display);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog"]);
+
+    private static async Task AssertStampStatusRelocalizesAsync(TextBlock status, string reason, string? added)
+    {
+        string ExpectedStatus() => added == null ? Texts.T(reason)
+            : Texts.T(reason) + " " + Texts.T("tags.entry.added", added);
+        string original = ExpectedStatus();
+        await BooruTestSupport.WaitAsync(() => status.Text == original, "the initial stamp result");
+        Assert.True(status.IsEffectivelyVisible);
+        Texts.SetLanguage("de");
+        string translated = ExpectedStatus();
+        Assert.NotEqual(original, translated);
+        await BooruTestSupport.WaitAsync(() => status.Text == translated, "the current-language stamp result");
+        Assert.True(status.IsEffectivelyVisible);
+    }
 
     [Theory]
     [InlineData(false)]

@@ -643,9 +643,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>The file name or selection the surface tags; shown after "Tags ·" and in the accessible name.</summary>
     internal string TargetLabel
     {
-        get => _targetLabel;
+        get => FormatTargetLabel?.Invoke() ?? _targetLabel;
         set { _targetLabel = value ?? string.Empty; RefreshTexts(); }
     }
+
+    internal Func<string>? FormatTargetLabel { get; init; }
 
     /// <summary>How many media the host has marked ("3 marked" with a clear button under the field); 0 hides the bar.</summary>
     internal int MarkedCount
@@ -1067,7 +1069,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void RefreshTexts()
     {
         if (_disposed) return;
-        string label = _targetLabel.Trim();
+        string label = TargetLabel.Trim();
         TagCoverage coverage = _session.Coverage();
         if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
         else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);

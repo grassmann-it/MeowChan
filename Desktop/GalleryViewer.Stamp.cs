@@ -168,7 +168,7 @@ internal sealed partial class GalleryViewer
         };
         if (command == MediaStampBar.TagAll)
         {
-            OpenGalleryBulkTags(origin, target, options, context, CountLabel(), writeToken);
+            OpenGalleryBulkTags(origin, target, options, context, CountLabel, writeToken);
             return;
         }
         if (options.Stamp?.Resolve(target.Snapshot).Count is not > 0) return;
@@ -178,11 +178,12 @@ internal sealed partial class GalleryViewer
         OpenActions.Start(() => RunGalleryStampAsync(run.ApplyAsync, writeToken), command);
     }
 
-    private void OpenGalleryBulkTags(Control origin, IQuickTagTarget target, QuickTagPopoverOptions options, TagContext context, string count,
+    private void OpenGalleryBulkTags(Control origin, IQuickTagTarget target, QuickTagPopoverOptions options, TagContext context, Func<string> countLabel,
         CancellationToken writeToken)
     {
-        QuickTagPopover popover = QuickTagPopover.Open(origin, options.NewSession(target), count, options with
+        QuickTagPopover popover = QuickTagPopover.Open(origin, options.NewSession(target), string.Empty, options with
         {
+            FormatTargetLabel = countLabel,
             Suggestions = new GalleryTagPanelSuggestions(_tagOwner?.ContextOptions) { Context = context, Recent = _tagOwner?.Recent is { } recent ? recent.Snapshot : null },
             IsCurrent = () => !_terminalRetirement && !_sessionCancellation.IsCancellationRequested && _tagPanelOpen && !writeToken.IsCancellationRequested,
             AdvancedAvailable = false,

@@ -233,7 +233,7 @@ internal sealed record QuickTagStampResult(QuickTagStampOutcome Outcome, int Giv
 /// The status line: the last change (polite), its undo, or a refused write (assertive, kept until the next successful change).
 /// </summary>
 internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "", int Files = 0, string? MessageKey = null, string? Medium = null,
-    string? Detail = null, IReadOnlyList<TagEntryItem>? AddedTags = null, string? AlreadyPresent = null)
+    string? StampAddedNames = null, IReadOnlyList<TagEntryItem>? AddedTags = null, string? AlreadyPresent = null)
 {
     internal static readonly QuickTagStatus None = new(QuickTagStatusKind.None);
     internal bool IsError => Kind is QuickTagStatusKind.Error or QuickTagStatusKind.Unavailable or QuickTagStatusKind.StampFull;
@@ -245,8 +245,7 @@ internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "",
         // An undo that reached a step of another medium (the gallery panel moved on) names that medium.
         QuickTagStatusKind.UndoneAdd => Medium == null ? Texts.T("tags.quick.status.undoneAdd", Name) : Texts.T("tags.quick.status.undoneAddOn", Name, Medium),
         QuickTagStatusKind.UndoneRemove => Medium == null ? Texts.T("tags.quick.status.undoneRemove", Name) : Texts.T("tags.quick.status.undoneRemoveOn", Name, Medium),
-        QuickTagStatusKind.Error => string.Join(" ", new[] { Texts.T(MessageKey ?? "tags.error.other"),
-            AddedTags is { Count: > 0 } kept ? Texts.T("tags.entry.kept", TagEntryParser.Describe(kept)) : Detail }
+        QuickTagStatusKind.Error => string.Join(" ", new[] { Texts.T(MessageKey ?? "tags.error.other"), ErrorDetail() }
             .Where(part => !string.IsNullOrEmpty(part))),
         QuickTagStatusKind.Unavailable => Texts.T("tags.unavailable"),
         QuickTagStatusKind.StampApplied => Texts.T("tags.quick.stamp.applied", Name),
@@ -264,6 +263,12 @@ internal sealed record QuickTagStatus(QuickTagStatusKind Kind, string Name = "",
             .Where(part => !string.IsNullOrEmpty(part))),
         _ => string.Empty
     };
+
+    private string? ErrorDetail()
+    {
+        if (AddedTags is { Count: > 0 } kept) return Texts.T("tags.entry.kept", TagEntryParser.Describe(kept));
+        return StampAddedNames is { } names ? Texts.T("tags.entry.added", names) : null;
+    }
 }
 
 /// <summary>One tag carried by the target: by every file (<see cref="TagToggleState.All"/>) or, in a selection, by some.</summary>
@@ -579,7 +584,7 @@ internal sealed class QuickTagSession : IDisposable
         {
             _status = new QuickTagStatus(QuickTagStatusKind.Error,
                 MessageKey: bound.IsSelection ? "menu.unavailable.selection" : "menu.unavailable.target",
-                Detail: given.Count == 0 ? null : Texts.T("tags.entry.added", string.Join(", ", given)));
+                StampAddedNames: given.Count == 0 ? null : string.Join(", ", given));
             Updated?.Invoke();
         }
         else if (complete && ReferenceEquals(_target, bound))
