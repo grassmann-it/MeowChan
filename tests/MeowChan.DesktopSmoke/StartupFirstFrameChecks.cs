@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
-using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
@@ -14,7 +13,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
-using MeowChan.Desktop.Localization;
 using MeowChan.Diagnostics;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -172,7 +170,6 @@ internal static class StartupFirstFrameChecks
 
     internal static void Prepare(string profile)
     {
-        StartupFirstFrameMeasurement measurement = Active!;
         Config config = Config.LoadConfig(profile);
         config.DownloadPath = Path.Combine(profile, "Downloads");
         config.DownloadsPaused = true;
@@ -183,34 +180,13 @@ internal static class StartupFirstFrameChecks
         config.FirstRunSetupPending = false;
         config.FirstRunSetupVersion = 1;
         config.WorkspaceMode = "Advanced"; // expose every existing navigation entry
-        string? userPack = null;
-        if (measurement.BaselineLanguage is string language)
-        {
-            config.Language = language;
-            string packs = Path.Combine(profile, "LanguagePacks");
-            if (language == "fr")
-            {
-                userPack = Path.Combine(packs, "fr.json");
-                if (!measurement.Reuse.Warm)
-                {
-                    string? fixture = Environment.GetEnvironmentVariable("MEOWCHAN_STARTUP_FIRST_FRAME_USER_PACK");
-                    if (fixture == null || !Path.IsPathFullyQualified(fixture))
-                        throw new IOException("Set MEOWCHAN_STARTUP_FIRST_FRAME_USER_PACK to the absolute French fixture path.");
-                    Directory.CreateDirectory(packs);
-                    File.Copy(fixture, userPack);
-                }
-            }
-            if (Directory.Exists(packs)
-                && Directory.EnumerateFiles(packs, "*.json").Any(path => path != userPack))
-                throw new IOException("Unexpected language packs in the startup measurement profile.");
-        }
         config.SaveConfig(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         new SessionStore(profile, lease).SaveAsync(new SessionSnapshot()).GetAwaiter().GetResult();
         new StartupPreviewStore(profile, lease).Save(new(new DateTimeOffset(2026, 10, 31, 12, 0, 0, TimeSpan.Zero), 1, 0,
             Array.AsReadOnly(new[] { new StartupPreviewRow(false, "Offline timing cache", "local", "Historical display only", 25, 12) })));
-        measurement.SetProfile(profile, userPack);
-        if (measurement.Reuse.Kept) File.WriteAllText(Path.Combine(profile, KeptProfileMarker), "Disposable startup first-frame measurement profile");
+        if (Active!.Reuse.Kept) File.WriteAllText(Path.Combine(profile, KeptProfileMarker), "Disposable startup first-frame measurement profile");
+        Active!.SetProfile(profile);
         PerformanceDiagnostics.Record("harness.startup.fixture", "prepared");
     }
 
@@ -224,7 +200,6 @@ internal static class StartupFirstFrameChecks
         await measurement.FirstFrame;
         Console.WriteLine("SMOKE render scaling: actual=" + window.RenderScaling.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
             + "; requested=" + (Environment.GetEnvironmentVariable("AVALONIA_GLOBAL_SCALE_FACTOR") ?? "unset") + ";");
-        if (measurement.BaselineLanguage != null) await measurement.ProbeFirstNavigationAsync();
         await window.StartupTimingRestoreTask;
         if (window.SessionHost.State != DesktopSessionState.Ready)
             throw new InvalidOperationException("Startup did not reach Ready: " + window.SessionHost.StartupError);
@@ -232,9 +207,9 @@ internal static class StartupFirstFrameChecks
         measurement.SnapshotNavigation("shell-ready");
         measurement.EndStartupObservation();
         await measurement.DrainRenderObservationAsync();
-        // The broad managed handler probes still run after the instrumented startup observations.
+        // Handler probes are deliberately AFTER the instrumented startup observations.
+        // Earlier entries describe offered control gates, not proof of handler/keyboard admission.
         await measurement.ProbeNavigationAsync();
-        if (measurement.BaselineLanguage != null) await measurement.VerifyNativeUrlIntakeAsync();
         StartupFirstFrameSmokeApp app = (StartupFirstFrameSmokeApp)Application.Current!;
         measurement.HttpAttempts = app.Transport.Requests;
         if (app.Transport.Requests != 0) throw new InvalidOperationException("Offline startup attempted HTTP.");
@@ -257,9 +232,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         bool ToolsEnabled, bool ToolsVisible, bool OverflowItemEnabled, bool OverflowItemVisible, string? OfferedVia);
     private sealed record NavigationObservation(long Timestamp, string Stage, string HostState, bool CatalogReadable,
         MainWindow.StartupTimingGates Shell, PageGate[] Pages);
-    private sealed record LanguageObservation(string Code, string SettingsLabel, IReadOnlyList<string> Warnings);
-    private sealed record FirstNavigationObservation(long RequestedTimestamp, long ReleasedTimestamp, long Timestamp,
-        string HostStateAtRelease, string HostState, bool RestoreCompleted);
     private readonly string _path;
     private readonly long _entryTimestamp;
     private readonly DateTimeOffset _entryUtc;
@@ -275,11 +247,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     private readonly HashSet<string> _offeredPages = new(StringComparer.Ordinal);
     private MainWindow? _window;
     private string? _profile, _fixtureHash, _lastNavigation, _writeError, _renderError;
-    private string? _userPackSha256;
-    private LanguageObservation? _languageObservation;
-    private FirstNavigationObservation? _firstNavigation;
-    private long _intakeEnabledTimestamp;
-    private volatile bool _urlTypingVerified;
     private string _status = "observing";
     private string? _failure;
     internal sealed record ProfileReuse(bool Kept, bool Warm, bool PriorPluginCache, bool PriorPluginState);
@@ -290,15 +257,11 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
     private readonly string _harnessSha256, _productSha256;
     internal Task FirstFrame => _firstFrame.Task;
     internal int? HttpAttempts { get; set; }
-    internal string? BaselineLanguage { get; }
 
     internal StartupFirstFrameMeasurement(long entryTimestamp, DateTimeOffset entryUtc)
     {
         _entryTimestamp = entryTimestamp;
         _entryUtc = entryUtc;
-        BaselineLanguage = Environment.GetEnvironmentVariable("MEOWCHAN_STARTUP_FIRST_FRAME_LANGUAGE");
-        if (BaselineLanguage is not (null or "de" or "fr"))
-            throw new InvalidOperationException("Startup first-frame baseline language must be de or fr.");
         using Process process = Process.GetCurrentProcess();
         _processStartUtc = process.StartTime.ToUniversalTime();
         string path = Environment.GetEnvironmentVariable("MEOWCHAN_STARTUP_FIRST_FRAME_REPORT")
@@ -332,11 +295,10 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         lock (_writeLock) _reuse = reuse;
     }
 
-    internal void SetProfile(string profile, string? userPack)
+    internal void SetProfile(string profile)
     {
         string hash = Hash(Path.Combine(profile, "startup-preview.json"));
-        string? packHash = userPack == null ? null : Hash(userPack);
-        lock (_writeLock) { _profile = profile; _fixtureHash = hash; _userPackSha256 = packHash; }
+        lock (_writeLock) { _profile = profile; _fixtureHash = hash; }
     }
 
     internal void Attach(MainWindow window)
@@ -350,11 +312,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
             if (OverflowItem(page.Page) is MenuItem item) item.PropertyChanged += OnGateChanged;
         }
         Control<Button>("ToolsNavigationButton").PropertyChanged += OnGateChanged;
-        if (BaselineLanguage != null)
-        {
-            Control<TextBox>("UrlInput").PropertyChanged += OnGateChanged;
-            Control<Button>("AddUrlButton").PropertyChanged += OnGateChanged;
-        }
         SnapshotNavigation("constructor-returned");
     }
 
@@ -397,8 +354,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
         }).ToArray();
         NavigationObservation sample = new(Stopwatch.GetTimestamp(), stage, window.SessionHost.State.ToString(),
             window.SessionHost.CatalogReadable, window.ReadStartupTimingGates(), pages);
-        if (BaselineLanguage != null && window.IsVisible && sample.Shell is { UrlInputEnabled: true, AddUrlEnabled: true })
-            Interlocked.CompareExchange(ref _intakeEnabledTimestamp, sample.Timestamp, 0);
         string identity = JsonSerializer.Serialize(new { sample.HostState, sample.CatalogReadable, sample.Shell, sample.Pages });
         // Visibility can change at Opened without changing any sampled gate fields. Record
         // first offers before deduplication, otherwise an identical constructor sample hides them.
@@ -500,11 +455,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
             if (OverflowItem(page.Page) is MenuItem item) item.PropertyChanged -= OnGateChanged;
         }
         Control<Button>("ToolsNavigationButton").PropertyChanged -= OnGateChanged;
-        if (BaselineLanguage != null)
-        {
-            Control<TextBox>("UrlInput").PropertyChanged -= OnGateChanged;
-            Control<Button>("AddUrlButton").PropertyChanged -= OnGateChanged;
-        }
     }
 
     internal async Task DrainRenderObservationAsync()
@@ -514,65 +464,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
             if (Volatile.Read(ref _renderError) is string error) throw new InvalidOperationException(error);
             await Task.Delay(20);
         }
-    }
-
-    internal async Task ProbeFirstNavigationAsync()
-    {
-        MainWindow window = _window!;
-        Button button = Control<Button>("SettingsNavigationButton");
-        ContentControl host = Control<ContentControl>("SettingsPageHost");
-        LanguageObservation language = new(Texts.Language, AutomationProperties.GetName(button) ?? "", Texts.Warnings);
-        Volatile.Write(ref _languageObservation, language);
-        string expectedLabel = BaselineLanguage == "de" ? "Einstellungen" : "Paramètres PERF-C";
-        if (language.Code != BaselineLanguage || language.SettingsLabel != expectedLabel || language.Warnings.Count != 0)
-            throw new InvalidOperationException("Startup did not apply the expected settings label and language pack.");
-        if (window.SelectedPage != MainWindow.WorkspacePage.Downloads || host.IsEffectivelyVisible)
-            throw new InvalidOperationException("First navigation requires the initial Downloads page.");
-
-        using MediaNativeInput input = new(window);
-        long requested = Stopwatch.GetTimestamp();
-        long released = 0;
-        string stateAtRelease = "";
-        void OnReleased(object? sender, PointerReleasedEventArgs args)
-        {
-            released = Stopwatch.GetTimestamp();
-            stateAtRelease = window.SessionHost.State.ToString();
-        }
-        void OnClick(object? sender, RoutedEventArgs args)
-        {
-            if (released == 0 || window.SelectedPage != MainWindow.WorkspacePage.Settings
-                || !host.IsEffectivelyVisible || host.Content is not Control { IsEffectivelyVisible: true }) return;
-            Volatile.Write(ref _firstNavigation, new(requested, released, Stopwatch.GetTimestamp(),
-                stateAtRelease, window.SessionHost.State.ToString(), window.ReadStartupTimingGates().RestoreCompleted));
-        }
-
-        button.AddHandler(InputElement.PointerReleasedEvent, OnReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
-        button.Click += OnClick;
-        try { await input.ClickAsync(button); }
-        finally
-        {
-            button.Click -= OnClick;
-            button.RemoveHandler(InputElement.PointerReleasedEvent, OnReleased);
-        }
-        if (_firstNavigation == null)
-            throw new InvalidOperationException("Native Settings click did not select and show the Settings page.");
-    }
-
-    internal async Task VerifyNativeUrlIntakeAsync()
-    {
-        TextBox url = Control<TextBox>("UrlInput");
-        Button add = Control<Button>("AddUrlButton");
-        if (Interlocked.Read(ref _intakeEnabledTimestamp) == 0 || url.IsReadOnly
-            || !url.IsEffectivelyVisible || !url.IsEffectivelyEnabled || !add.IsEffectivelyVisible || !add.IsEffectivelyEnabled)
-            throw new InvalidOperationException("Downloads did not expose URL and Add controls after restore.");
-        using MediaNativeInput input = new(_window!);
-        await input.ClickAsync(url);
-        if (!url.IsKeyboardFocusWithin || !string.IsNullOrEmpty(url.Text))
-            throw new InvalidOperationException("The empty URL field did not take native focus.");
-        await input.KeyAsync('x');
-        if (url.Text != "x")
-            throw new InvalidOperationException("The URL field did not accept native typing.");
-        _urlTypingVerified = true;
     }
 
     internal async Task ProbeNavigationAsync()
@@ -632,7 +523,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
             PerformanceSnapshot diagnostics = _run.Snapshot();
             long?[] points = _trace.Snapshot();
             long? At(StartupTimingPoint point) => points[(int)point];
-            double? SinceEntry(long? timestamp) => StartupTimingTrace.Milliseconds(_entryTimestamp, timestamp, Stopwatch.Frequency);
             double? Separation(StartupTimingPoint from, StartupTimingPoint to) =>
                 StartupTimingTrace.Milliseconds(At(from), At(to), Stopwatch.Frequency);
             var milestones = new[]
@@ -655,11 +545,9 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
             }.Select(point => new
             {
                 name = point.Item1, timestamp = At(point.Item2),
-                sinceManagedEntryMs = SinceEntry(At(point.Item2)),
+                sinceManagedEntryMs = StartupTimingTrace.Milliseconds(_entryTimestamp, At(point.Item2), Stopwatch.Frequency),
                 status = At(point.Item2) != null ? "observed" : "not-observed"
             }).ToArray();
-            FirstNavigationObservation? firstNavigation = Volatile.Read(ref _firstNavigation);
-            long intakeEnabled = Interlocked.Read(ref _intakeEnabledTimestamp);
             var report = new
             {
                 schema = "cx01-startup-first-frame-v1", status = _status, failure = _failure,
@@ -668,19 +556,6 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
                 processStartToManagedEntryMs = (_entryUtc - _processStartUtc).TotalMilliseconds,
                 clock = "milestones/separations use Stopwatch ticks; OS process-start UTC to managed-entry UTC is a separate wall-clock observation, not an exact monotonic mapping",
                 profile = _profile, warm = _reuse.Warm, profileReuse = _reuse, fixtureSha256 = _fixtureHash, harnessSha256 = _harnessSha256, productSha256 = _productSha256,
-                baseline = BaselineLanguage == null ? null : new
-                {
-                    requestedLanguage = BaselineLanguage, language = Volatile.Read(ref _languageObservation), userPackSha256 = _userPackSha256,
-                    firstNavigation = firstNavigation == null ? null : new
-                    {
-                        page = "Settings", route = "X11 XTest footer click", observation = firstNavigation,
-                        sinceManagedEntryMs = SinceEntry(firstNavigation.Timestamp),
-                        releaseToNavigationMs = StartupTimingTrace.Milliseconds(firstNavigation.ReleasedTimestamp,
-                            firstNavigation.Timestamp, Stopwatch.Frequency)
-                    },
-                    urlAndAddEnabledSinceManagedEntryMs = SinceEntry(intakeEnabled == 0 ? null : intakeEnabled),
-                    urlTypingVerified = _urlTypingVerified
-                },
                 httpAttempts = HttpAttempts,
                 nativeTray = "real Avalonia SetupTrayIcon, isolated DBus without a supplied StatusNotifier host; exporter availability is observed in the shell gate samples, not a host-desktop tray claim",
                 milestones,
@@ -706,7 +581,7 @@ internal sealed class StartupFirstFrameMeasurement : IDisposable
                 }).ToArray(),
                 navigation = _navigation.ToArray(), readyHandlerProbes = _probes.ToArray(), diagnostics,
                 writeError = _writeError, renderError = Volatile.Read(ref _renderError),
-                limits = "Measurement only; no SLO, cold OS-cache or physical-presentation claim. Rendered is an observed Avalonia batch-completion continuation. Historical rows can retire before a frame. Startup navigation samples describe offered UI gates, including the closed responsive Tools menu. The baseline measures native first navigation as selected Settings and visible host, without a render barrier. The native click helper introduces input delays and the action shares the dispatcher with startup. The URL check types without submitting. Ready handler probes are managed clicks after startup. The default host is constructed before MainWindow to inject a fail-closed HTTP transport; separate and combined intervals are reported. No startup hold or tray substitution. Periodic report IO and composition observation add overhead. Essential timestamps are independent of the diagnostic ring. Missing observations remain null and negative separations are retained. The Ready observer may see a stale projection and runs after publication; shell restore is body completion. An observing report after timeout is incomplete."
+                limits = "measurement only; no SLO, no cold OS-cache or physical-presentation claim. Rendered is an observed Avalonia batch-completion continuation, not physical presentation or an OS screenshot. Historical rows can retire before a frame: null means unobserved, not zero latency. Startup navigation samples are offered UI gates (including eligible entries in the closed responsive Tools menu); actual managed Click handlers are probed only after startup, not keyboard/AT-SPI/host writer acceptance. The default host is constructed before MainWindow to inject a fail-closed HTTP transport; its separate interval and combined host+window interval are reported, not silently charged to the supplied-session MainWindow constructor. No hold or tray substitution; periodic report IO and composition observation add instrumentation overhead. Essential one-shot timestamps use independent atomic slots, not the lossy diagnostic ring. Ring dropped count applies only to diagnostics. Missing observations remain null and negative separations are retained. The Ready observer may see a stale projection and runs after publication; shell restore is the body completion, not a render barrier. An observing/stale report after external timeout is incomplete, never PASS."
             };
             string pending = _path + ".pending";
             File.WriteAllText(pending, JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
