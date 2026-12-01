@@ -30,6 +30,7 @@
   "media.tile.kind.gif": {"text": "GIF", "reason": "Standard image format name."},
   "nav.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "plugins.changeReview.sourceCapabilities": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "plugins.list.groupCount": {"text": "{0} ({1})", "reason": "The localized group name and count use the same parenthetical format."},
   "postFilter.field.md5": {"text": "MD5", "reason": "Hash algorithm name."},
   "reader.date.sinceOp": {"text": "+{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "reader.quote.opMarker": {"text": "(OP)", "reason": "Imageboard marker for the original poster."},

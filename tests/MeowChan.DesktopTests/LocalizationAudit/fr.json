@@ -54,6 +54,7 @@
   "nav.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "notification.session": {"text": "Session", "reason": "Same-spelling French term “Session” in this context."},
   "plugins.actions": {"text": "Actions", "reason": "Same-spelling French term “Actions” in this context."},
+  "plugins.list.groupCount": {"text": "{0} ({1})", "reason": "The localized group name and count use the same parenthetical format."},
   "plugins.sources": {"text": "Sources", "reason": "Same-spelling French term “Sources” in this context."},
   "plugins.stat.sources": {"text": "Sources", "reason": "Same-spelling French term “Sources” in this context."},
   "plugins.state.active": {"text": "Active", "reason": "Same-spelling French term “Active” in this context."},

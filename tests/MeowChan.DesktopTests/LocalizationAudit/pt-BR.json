@@ -71,6 +71,7 @@
   "plugins.changeReview.plugin": {"text": "Plugin: {0}", "reason": "Established extension term followed by the plugin name."},
   "plugins.changeReview.sourceCapabilities": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "plugins.count": {"text": "Plugins: {0}", "reason": "Established extension term followed by the plugin count."},
+  "plugins.list.groupCount": {"text": "{0} ({1})", "reason": "The localized group name and count use the same parenthetical format."},
   "plugins.state.plugin": {"text": "Plugin: {0}", "reason": "Established extension term followed by the plugin name."},
   "postFilter.field.md5": {"text": "MD5", "reason": "Hash algorithm name."},
   "postFilter.ruleRow": {"text": "{0} {1} “{2}”", "reason": "Formatting template consisting of placeholders and punctuation."},

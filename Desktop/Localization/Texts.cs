@@ -33,12 +33,12 @@ public static class Texts
     // Fixed technical ceilings for any pack, bundled or user-supplied. They are not user settings: they keep a
     // malformed or hostile file from costing unbounded memory and parse time at startup. The byte ceiling is the
     // real memory guard; the key ceiling stops a file of countless tiny entries that stays under the byte ceiling.
-    // The bundled packs hold about 2,900 keys in about 250-340 KiB, so 8,000 keys / 2 MiB leaves room for the
-    // catalog to roughly 2.7x its size. A bundled pack that exceeds a ceiling is rejected with a warning and its
+    // The largest 1.2.0 bundled pack has 6,081 keys. A 9,000-key limit leaves 669 more keys before the
+    // 75 % warning threshold. A bundled pack that exceeds a ceiling is rejected with a warning and its
     // language silently disappears from the choice, so BundledLanguagePackTests fail once a pack passes 75 % of
     // either ceiling, long before the loader would refuse it. Raise a ceiling together with that test's reason.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    internal const int MaximumPackKeys = 8000;
+    internal const int MaximumPackKeys = 9000;
     // Every Desktop/Localization/Packs/<code>.json is embedded under this prefix (MeowChan.csproj); the file name
     // is the language code, so a new pack needs no code change here. The pack's own "code" must match its file name.
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";

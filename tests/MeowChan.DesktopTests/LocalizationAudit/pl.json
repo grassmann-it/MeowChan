@@ -57,6 +57,7 @@
   "nav.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "nav.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "plugins.changeReview.sourceCapabilities": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "plugins.list.groupCount": {"text": "{0} ({1})", "reason": "The localized group name and count use the same parenthetical format."},
   "postFilter.field.md5": {"text": "MD5", "reason": "Hash algorithm name."},
   "quicksettings.reader.section.media": {"text": "Media", "reason": "Existing media term in the locale."},
   "reader.date.sinceOp": {"text": "+{0}", "reason": "Formatting template consisting of placeholders and punctuation."},
