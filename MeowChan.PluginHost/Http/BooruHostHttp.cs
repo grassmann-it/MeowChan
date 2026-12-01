@@ -165,6 +165,7 @@ public sealed partial class BooruHostHttp : IDisposable
         if (use is null) return StaleSource();
         SourceState state = use.State;
         TimeSpan spacing = BooruEndpointPolicy.Spacing(ProfileOf(source.SourceId), MinimumStartSpacing);
+        bool gelbooru = BooruEndpointPolicy.IsGelbooru(source);
         bool derpibooru = BooruEndpointPolicy.IsDerpibooru(source);
         DerpibooruHttpCache? cache = derpibooru && probe is null && account?.CanAttempt != true
             && request.Validators is null && request.Headers is { Count: 1 }
@@ -243,8 +244,9 @@ public sealed partial class BooruHostHttp : IDisposable
                         && request.Url.IdnHost == "danbooru.donmai.us" ? _danbooruUserAgent : _userAgent;
                 HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
                     account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source),
-                    request.Url.AbsolutePath == "/index.php" && (BooruEndpointPolicy.IsGelbooru(source)
+                    request.Url.AbsolutePath == "/index.php" && (gelbooru
                         || source.SourceId == "safebooruorg" && request.Url.IdnHost == "safebooru.org"),
+                    gelbooru && request.Url is { IdnHost: "gelbooru.com", AbsolutePath: "/index.php" },
                     derpibooru, cache, cancellationToken, token).ConfigureAwait(false);
                 return IsCurrent() ? result : StaleSource();
             }
@@ -470,7 +472,7 @@ public sealed partial class BooruHostHttp : IDisposable
     private async Task<HostHttpResult> SendWithRetryAsync(HostHttpRequest request,
         BooruJob job, SourceState state, TimeSpan spacing, string userAgent, BooruAccountBinding.Operation? account,
         Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, bool throttleOn421, bool allowMislabeledJson,
-        bool derpibooru, DerpibooruHttpCache? cache, CancellationToken cancellationToken, CancellationToken abort)
+        bool gelbooruDapi, bool derpibooru, DerpibooruHttpCache? cache, CancellationToken cancellationToken, CancellationToken abort)
     {
         BooruAccountProbe? probe = account?.Probe;
         using HttpClient? probeTransport = probe is not null && _credentialTransport is not null
@@ -562,7 +564,7 @@ public sealed partial class BooruHostHttp : IDisposable
                         probe.State = verified ? BooruAccountTestState.Verified : BooruAccountTestState.Reachable;
                         return new HostHttpResponse(status, request.Url, new Dictionary<string, string>(), []);
                     }
-                    HostHttpResult projected = ProjectResponse(request.Url, attempt, body);
+                    HostHttpResult projected = ProjectResponse(request.Url, attempt, body, gelbooruDapi && status == 200);
                     if (projected is HostHttpResponse usable && derpibooru && status == 200)
                     {
                         if (attempt.IsAuthenticated)
@@ -762,14 +764,14 @@ public sealed partial class BooruHostHttp : IDisposable
                 : BooruCredentialTransport.SendAsync(outgoing, credential, Send, cancellation);
     }
 
-    private HostHttpResult ProjectResponse(Uri url, BooruAccountAttempt attempt, byte[] body)
+    private HostHttpResult ProjectResponse(Uri url, BooruAccountAttempt attempt, byte[] body, bool gelbooruDapi = false)
     {
         HttpResponseMessage response = attempt.Response;
         int status = (int)response.StatusCode;
         IReadOnlyDictionary<string, string> headers = ReadHeaders(response,
             status is 502 or 503 ? GetMaximumCooldown() : null, _clock.GetUtcNow());
         string? etag = response.Headers.ETag?.ToString();
-        if (attempt.IsAuthenticated && (!attempt.IsBodySafe(body) || attempt.ContainsCredential(etag)
+        if (attempt.IsAuthenticated && (!attempt.IsBodySafe(body, gelbooruDapi) || attempt.ContainsCredential(etag)
             || headers.Values.Any(attempt.ContainsCredential)))
             return Failure("http-network", "The authenticated booru metadata response could not be verified.", status);
         return new HostHttpResponse(status, url, headers, body, new SourceValidators(etag, response.Content.Headers.LastModified));

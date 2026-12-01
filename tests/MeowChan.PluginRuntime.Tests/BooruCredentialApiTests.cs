@@ -272,6 +272,17 @@ public sealed partial class BooruCredentialApiTests
         }
         HostHttpResult result = await pending.WaitAsync(Timeout);
         Assert.Equal("http-network", Failure(result));
+        JsonElement reply = await WorkerHttpReplyAsync(result);
+        Assert.Equal("http-network", Failure(WireJson.Read<HostHttpResult>(reply)));
+        string ipc = reply.GetRawText();
+        Assert.DoesNotContain(Canary, ipc, StringComparison.Ordinal);
+        Assert.DoesNotContain(escaped, ipc, StringComparison.Ordinal);
+        Assert.DoesNotContain(base64, ipc, StringComparison.Ordinal);
+        Assert.DoesNotContain(diagnostic.TrimEnd('='), ipc, StringComparison.Ordinal);
+    }
+
+    private static async Task<JsonElement> WorkerHttpReplyAsync(HostHttpResult result)
+    {
         using MemoryStream pipe = new();
         using FrameCodec codec = new(pipe, pipe, leaveOpen: true);
         using CancellationTokenSource deadline = new(Timeout);
@@ -281,12 +292,7 @@ public sealed partial class BooruCredentialApiTests
         pipe.Position = 0;
         WireEnvelope reply = Assert.IsType<WireEnvelope>(await codec.ReadAsync(deadline.Token));
         Assert.Equal("serviceResult", reply.Direction);
-        Assert.Equal("http-network", Failure(WireJson.Read<HostHttpResult>(reply.Payload)));
-        string ipc = reply.Payload.GetRawText();
-        Assert.DoesNotContain(Canary, ipc, StringComparison.Ordinal);
-        Assert.DoesNotContain(escaped, ipc, StringComparison.Ordinal);
-        Assert.DoesNotContain(base64, ipc, StringComparison.Ordinal);
-        Assert.DoesNotContain(diagnostic.TrimEnd('='), ipc, StringComparison.Ordinal);
+        return reply.Payload;
     }
 
     [Theory]
@@ -384,14 +390,14 @@ public sealed partial class BooruCredentialApiTests
             }, "revision", source.SourceId, "default", source.BaseUri,
                 source.SourceId is AIBooruSource.Id or DerpibooruRules.SourceId ? BooruEndpointPolicy.Resolve(source) : null);
 
-        internal async Task SaveAsync(SourceDescription source)
+        internal async Task SaveAsync(SourceDescription source, string userId = UserId, string apiKey = Canary)
         {
             BooruAccountDescriptor descriptor = source.Account!;
             var values = descriptor.Fields.ToDictionary(field => field.Id, field => field.Kind switch
             {
-                BooruAccountFieldKind.UserId => UserId,
+                BooruAccountFieldKind.UserId => userId,
                 BooruAccountFieldKind.LoginName => Login,
-                _ => Canary
+                _ => apiKey
             }, StringComparer.Ordinal);
             Assert.Equal(BooruAccountState.Saved, (await Accounts.SaveAsync(Scope(source), descriptor, values)).State);
         }
@@ -429,6 +435,32 @@ public sealed partial class BooruCredentialApiTests
             Network.Dispose();
             Lease.Dispose();
             Directory.Delete(Root, recursive: true);
+        }
+
+        internal static SourceDescription Gelbooru()
+        {
+            BooruQueryParameter[] dapi =
+            [
+                new("page", BooruParameterKind.Fixed, FixedValue: "dapi"),
+                new("s", BooruParameterKind.Fixed, FixedValue: "post"),
+                new("q", BooruParameterKind.Fixed, FixedValue: "index"),
+                new("json", BooruParameterKind.Fixed, FixedValue: "1")
+            ];
+            SourceDescription source = Source("gelbooru", "gelbooru.com", BooruAccountAccess.Required, BooruAccountScheme.Query);
+            return source with
+            {
+                BooruProfile = source.BooruProfile! with
+                {
+                    Endpoints =
+                    [
+                        new(BooruEndpointKind.Search, "/index.php", [.. dapi,
+                            new("tags", BooruParameterKind.TagQuery), new("limit", BooruParameterKind.Limit),
+                            new("pid", BooruParameterKind.PageIndex, Required: true)]),
+                        new(BooruEndpointKind.Post, "/index.php", [.. dapi,
+                            new("id", BooruParameterKind.PostId), new("limit", BooruParameterKind.Fixed, FixedValue: "1")])
+                    ]
+                }
+            };
         }
 
         private static SourceDescription Source(string id, string host, BooruAccountAccess access, BooruAccountScheme scheme) =>
