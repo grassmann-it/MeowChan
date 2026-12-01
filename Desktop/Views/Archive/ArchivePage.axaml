@@ -34,7 +34,7 @@
                                         commands:CommandPresentation.Id="reader.open-quote" Click="OnQuoteClick" PointerEntered="OnQuoteButtonEntered" PointerExited="OnQuoteButtonExited"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.2}">
-                                        <TextBlock Text="{Binding ReplyCardHeader}" Foreground="{DynamicResource Reader.Muted}" Classes="workspace-meta" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding ReplyCardHeader}" Classes="reader-meta" TextWrapping="Wrap" />
                                         <TextBlock Text="{Binding ReplyExcerpt}" Foreground="{DynamicResource Reader.Text}" IsVisible="{Binding HasReplyExcerpt}" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Button>
@@ -42,12 +42,12 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Text="{Binding RepliesLoadingLabel}" Foreground="{DynamicResource Reader.Muted}" IsVisible="{Binding RepliesLoading}" Classes="muted" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding RepliesLoadingLabel}" IsVisible="{Binding RepliesLoading}" Classes="reader-muted" TextWrapping="Wrap" />
                 <!-- Narrow-window sweep: the button and its range share a line while they fit; in a narrow card the range wraps below. -->
                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}" IsVisible="{Binding HasMoreReplies}">
                     <Button Classes="reader-more-replies" Content="{Binding MoreRepliesLabel}"
                             commands:CommandPresentation.Id="reader.show-replies" Click="OnMoreRepliesClick" />
-                    <TextBlock Text="{Binding RepliesPageLabel}" Foreground="{DynamicResource Reader.Muted}" VerticalAlignment="Center" Classes="muted" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding RepliesPageLabel}" VerticalAlignment="Center" Classes="reader-muted" TextWrapping="Wrap" />
                 </WrapPanel>
             </StackPanel>
         </DataTemplate>
@@ -615,7 +615,7 @@
                                                         <StackPanel Margin="8,8,8,12" Spacing="{StaticResource Workspace.Space.8}" AutomationProperties.HelpText="{Binding DepthLabel}">
                                                             <!-- Placeholder of a post the view hides: number, reason and Show instead of the post. -->
                                                             <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" IsVisible="{Binding IsStub}">
-                                                                <TextBlock Text="{Binding StubText}" Foreground="{DynamicResource Reader.Muted}" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding StubText}" Classes="reader-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                                 <Button Classes="reader-quote reader-view-show" Content="{Binding ShowStubLabel}" AutomationProperties.Name="{Binding ShowStubLabel}"
                                                                         Click="OnReaderStubShowClick" VerticalAlignment="Center" />
                                                             </WrapPanel>
@@ -624,17 +624,17 @@
                                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.12}" IsVisible="{Binding !IsStub}">
                                                                 <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" VerticalAlignment="Center">
                                                                     <TextBlock Text="{Binding Subject}" Foreground="{DynamicResource Reader.Text}" IsVisible="{Binding HasSubject}" Classes="section-title" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                                    <TextBlock Text="{Binding Author}" Foreground="{DynamicResource Reader.Author}" IsVisible="{Binding HasAuthor}" Classes="workspace-meta" VerticalAlignment="Center" />
-                                                                    <TextBlock Text="{Binding Posted}" Foreground="{DynamicResource Reader.Muted}" IsVisible="{Binding HasPosted}" ToolTip.Tip="{Binding PostedFull}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding Author}" IsVisible="{Binding HasAuthor}" Classes="reader-author" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding Posted}" IsVisible="{Binding HasPosted}" ToolTip.Tip="{Binding PostedFull}" Classes="reader-meta" VerticalAlignment="Center" />
                                                                     <Button Classes="link reader-post-number" Content="{Binding NumberLabel}" ToolTip.Tip="{Binding CopyNumberLabel}"
                                                                             AutomationProperties.Name="{Binding CopyNumberLabel}" Click="OnCopyPostNumberClick" VerticalAlignment="Center" />
-                                                                    <TextBlock Text="{Binding RemovedLabel}" Foreground="{DynamicResource Reader.Muted}" IsVisible="{Binding IsDeleted}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding RemovedLabel}" IsVisible="{Binding IsDeleted}" Classes="reader-meta" VerticalAlignment="Center" />
                                                                 </WrapPanel>
                                                                 <Button Grid.Column="1" Classes="link reader-reply-toggle" IsVisible="{Binding HasReplyToggle}"
                                                                         ToolTip.Tip="{Binding ReplyToggleLabel}" AutomationProperties.Name="{Binding ReplyToggleLabel}"
                                                                         Click="OnReplyToggleClick" VerticalAlignment="Center">
                                                                     <StackPanel Orientation="Horizontal" Spacing="{StaticResource Workspace.Space.4}">
-                                                                        <TextBlock Text="{Binding BacklinkCountLabel}" Foreground="{DynamicResource Reader.Muted}" Classes="workspace-meta" VerticalAlignment="Center" />
+                                                                        <TextBlock Text="{Binding BacklinkCountLabel}" Classes="reader-meta" VerticalAlignment="Center" />
                                                                         <Path Classes="reader-reply-chevron" Data="M 0,0 L 3.5,3.5 L 7,0" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
                                                                               IsVisible="{Binding !RepliesExpanded}" VerticalAlignment="Center" />
                                                                         <Path Classes="reader-reply-chevron" Data="M 0,3.5 L 3.5,0 L 7,3.5" Stroke="{DynamicResource Reader.Muted}" StrokeThickness="1.5"
@@ -644,7 +644,7 @@
                                                             </Grid>
                                                             <!-- An explicit jump or Show revealed a post this view hides; it can be hidden again. -->
                                                             <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.2}" IsVisible="{Binding IsRevealed}">
-                                                                <TextBlock Text="{Binding RevealedLabel}" Foreground="{DynamicResource Reader.Muted}" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding RevealedLabel}" Classes="reader-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                                 <Button Classes="reader-quote reader-view-hide-again" Content="{Binding HideAgainLabel}" AutomationProperties.Name="{Binding HideAgainLabel}"
                                                                         Click="OnReaderHideAgainClick" VerticalAlignment="Center" />
                                                             </WrapPanel>
@@ -660,7 +660,7 @@
                                                                 </ItemsControl>
                                                                 <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                                                     <!-- "Hide media": the slot gives way to one short line; the hidden thumbnails never load. -->
-                                                                    <TextBlock Text="{Binding MediaHiddenLabel}" Foreground="{DynamicResource Reader.Muted}" IsVisible="{Binding HasMediaHiddenLine}" Classes="workspace-meta" />
+                                                                    <TextBlock Text="{Binding MediaHiddenLabel}" IsVisible="{Binding HasMediaHiddenLine}" Classes="reader-meta" />
                                                                     <StackPanel>
                                                                         <!-- The Semi text theme sets FontSize locally; explicitly honor the reader preference.
                                                                              Greentext and >>No. are runs over the plain text; a click on >>No. opens it like the buttons. -->
@@ -702,7 +702,7 @@
                                                     </DataTemplate>
                                                 </ListBox.ItemTemplate>
                                             </desktop:ReaderPostList>
-                                            <TextBlock x:Name="ArchiveNoPosts" Tag="archive.noPosts" Classes="muted localized" Foreground="{DynamicResource Reader.Muted}" TextWrapping="Wrap" Margin="16" />
+                                            <TextBlock x:Name="ArchiveNoPosts" Tag="archive.noPosts" Classes="reader-muted localized" TextWrapping="Wrap" Margin="16" />
                                             <!-- One accent wash for the post a jump lands on (fades out once in 400 ms; never per post). -->
                                             <Border x:Name="ReaderJumpFlash" IsVisible="False" IsHitTestVisible="False" Opacity="0" HorizontalAlignment="Left" VerticalAlignment="Top"
                                                     CornerRadius="{StaticResource Workspace.Radius.Control}" Background="{DynamicResource Reader.Link}" />
@@ -831,7 +831,7 @@
                                         BorderThickness="1" CornerRadius="{StaticResource Workspace.Radius.Control}" Padding="12,8" MaxWidth="480" MaxHeight="320">
                                     <StackPanel x:Name="QuotePreviewContent" Spacing="{StaticResource Workspace.Space.4}">
                                         <Panel x:Name="QuotePreviewMediaHost" IsVisible="False" HorizontalAlignment="Left" />
-                                        <TextBlock x:Name="QuotePreviewHeader" Foreground="{DynamicResource Reader.Author}" Classes="workspace-meta" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="QuotePreviewHeader" Classes="reader-author" TextWrapping="Wrap" />
                                         <TextBlock x:Name="QuotePreviewSubject" Foreground="{DynamicResource Reader.Text}" Classes="section-title" TextWrapping="Wrap" />
                                         <TextBlock x:Name="QuotePreviewBody" Foreground="{DynamicResource Reader.Text}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
