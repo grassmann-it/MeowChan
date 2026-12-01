@@ -23,7 +23,7 @@ and **5 image filters**. It includes
 with their source code available in the repository, not the application package.
 See the [packaged inventory](plugins/README.md#packaged-inventory) for the split;
 the entry count is not a count of usable or enabled sources. Open **Plugins**
-from the app menu or footer (under **More** in compact views). Choose **All plugins**
+from the footer or its **More** menu. Choose **All plugins**
 and select a plugin to see its purpose, status and actions. See
 [the shared page](#sources-and-plugins). The [plugin guide](plugins/README.md)
 and [first-session recipe](plugins/using-plugins.md#first-session) explain the
@@ -167,13 +167,13 @@ Run `MeowChan "<folder>"` with the path to an existing directory (use
 it in a temporary session or in a profile. Choose a profile if you want to
 keep using the folder source after this session.
 
-In **Plugins**, open **Local image tagger** to manage local models. Select a
-model manifest and review it before importing the model. The model and its
+With `MEOWCHAN_ENABLE_LOCAL_TAGGER=1`, **Local image tagger** appears on the
+**Plugins** page for managing local models. Select a model manifest and review
+it before importing the model. The model and its
 manifest must fit the configured limits in Settings. A model import installs
 files in the active profile. Changes to the model limits take effect at the
-next profile start. MeowChan 1.2.0 ships model management. Generating tag
-suggestions for real images requires a separately approved model and
-CPU inference adapter.
+next profile start. Generating tag suggestions for real images requires a
+separately approved model and CPU inference adapter.
 
 ## Erste Schritte mit 1.2.0
 
@@ -277,12 +277,12 @@ Windows heißt das Programm `MeowChan.exe`. Im Startfenster entscheidest du,
 ob der Ordner vorübergehend oder in einem Profil geöffnet wird. Wähle ein
 Profil, wenn du den Ordner nach dieser Sitzung als Quelle weiterverwenden willst.
 
-Unter **Plugins → Lokaler Bildtagger** kannst du ein Modellmanifest auswählen,
-prüfen und das Modell in das aktive Profil importieren. Die Grenzwerte für
+Mit `MEOWCHAN_ENABLE_LOCAL_TAGGER=1` erscheint **Lokaler Bildtagger** auf der
+Seite **Plugins**. Dort kannst du ein Modellmanifest auswählen, prüfen und das
+Modell in das aktive Profil importieren. Die Grenzwerte für
 Manifest, Modellgewichte und Eingabetensor stehen in den Einstellungen.
-Geänderte Grenzwerte gelten ab dem nächsten Profilstart. MeowChan 1.2.0
-liefert die Modellverwaltung aus. Für Tag-Vorschläge zu echten Bildern
-braucht es ein separat freigegebenes Modell und einen CPU-Inferenzadapter.
+Geänderte Grenzwerte gelten ab dem nächsten Profilstart. Für Tag-Vorschläge zu
+echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferenzadapter.
 
 ## From a package to an offline picture
 
@@ -920,7 +920,7 @@ uploads, remote voting or tag edits, pools, or HTML scraping. See the
 
 ### Sources and plugins
 
-**English:** **Plugins** is one page for sources, image filters and all plugins. In **Show**, choose **Sources**,
+**English:** Open **Plugins** from the footer or **More**. In **Show**, choose **Sources**,
 **Image filters** or **All plugins**. Sources shows both registered sources and
 source plugins that are not active yet. Select a source for its capabilities,
 observed watches, integrity permission and the plugin behind it. The plugin block
@@ -950,7 +950,9 @@ adding a file is not permission to activate it or bypass a required review or
 restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
-**Deutsch:** **Plugins** ist die Seite für Quellen, Bildfilter und alle Plugins. Wähle unter
+The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
+
+**Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
 **Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter Quellen
 siehst du registrierte Quellen und noch nicht aktive Quellenplugins. Wähle eine
 Quelle für Fähigkeiten, Beobachtungen, Integritätserlaubnis und das zugehörige
@@ -980,6 +982,8 @@ Grenzen** › **Medienordner**. Mit **Plugin hinzufügen…** wählst du weiterh
 eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts und
 ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nach
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
+
+Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
 
 ### Additional sources and image filters
 
