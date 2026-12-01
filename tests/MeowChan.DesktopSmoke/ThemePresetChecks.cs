@@ -48,13 +48,17 @@ internal static class ThemePresetChecks
             var dialog = editor.ThemeColorsWindow!;
             await Dispatcher.UIThread.InvokeAsync(dialog.UpdateLayout, DispatcherPriority.Background);
             TextBlock intro = dialog.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "ThemeColorsIntro");
-            Readable(intro.Foreground, Backdrop(intro), "theme dialog introduction");
+            IBrush savedBackdrop = Backdrop(intro);
+            Color savedDialogColor = Solid(savedBackdrop);
+            Readable(intro.Foreground, savedBackdrop, "theme dialog introduction");
             Program.CaptureWindow(dialog, $"smoke-r1d-{tag}-dialog.png");
             ThemeColorOverrides saved = window.SessionHost.Config.ThemeOverrides;
             Color savedLink = SmokeThemeResources.Color(window, "Reader.Link");
             Color savedLightLink = ThemeRuntime.Current(ThemeVariant.Light)!.Colors["Reader.Link"];
             Color savedDarkLink = ThemeRuntime.Current(ThemeVariant.Dark)!.Colors["Reader.Link"];
-            ThemeTokenTheme initial = dialog.Variant;
+            ThemeTokenTheme initial = ThemeRuntime.Base(variant);
+            if (dialog.Variant != initial)
+                throw new InvalidOperationException($"The {theme} dialog did not open on its {initial} editing variant.");
             ThemeTokenTheme other = initial == ThemeTokenTheme.Light ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
             var preset = ThemeAccentPresets.Find("green")!;
             dialog.Model.ApplyPreset(preset);
@@ -62,7 +66,8 @@ internal static class ThemePresetChecks
             dialog.TryCheckBox.IsChecked = true;
             await WaitForTrialAsync(initial);
             dialog.TryCheckBox.IsChecked = false;
-            await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && SmokeThemeResources.Color(window, "Reader.Link") == savedLink);
+            await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && dialog.ActualThemeVariant == variant
+                && SmokeThemeResources.Color(window, "Reader.Link") == savedLink && Solid(Backdrop(intro)) == savedDialogColor);
             dialog.TryCheckBox.IsChecked = true;
             await WaitForTrialAsync(initial);
             dialog.ShowVariant(other);
@@ -71,10 +76,13 @@ internal static class ThemePresetChecks
             Program.CaptureWindow(dialog, $"smoke-r1d-{tag}-dialog-trial.png");
             WorkViewCaptures.Click(dialog.CancelButton);
             await Program.WaitUntilAsync(() => dialog.IsAsking && dialog.OwnedWindows.Count == 1);
+            if (!dialog.IsVisible || dialog.ActualThemeVariant != ThemeRuntime.Variant(other)
+                || SmokeThemeResources.Color(window, "Reader.Link") != preset.For(other))
+                throw new InvalidOperationException("The trial ended before the discard was confirmed.");
             Button discard = dialog.OwnedWindows.Single().GetVisualDescendants().OfType<Button>()
                 .Single(button => Equals(button.Content, Texts.T("dialog.discardChanges")));
             WorkViewCaptures.Click(discard);
-            await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && editor.ThemeColorsWindow == null
+            await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && !dialog.IsVisible && editor.ThemeColorsWindow == null
                 && SmokeThemeResources.Color(window, "Reader.Link") == savedLink);
             if (!window.SessionHost.Config.ThemeOverrides.Equals(saved)
                 || ThemeRuntime.Current(ThemeVariant.Light)!.Colors["Reader.Link"] != savedLightLink
@@ -95,8 +103,20 @@ internal static class ThemePresetChecks
 
             async Task WaitForTrialAsync(ThemeTokenTheme baseTheme)
             {
-                await Program.WaitUntilAsync(() => window.ActualThemeVariant == ThemeRuntime.Variant(baseTheme)
-                    && SmokeThemeResources.Color(window, "Reader.Link") == preset.For(baseTheme));
+                ThemeVariant trialVariant = ThemeRuntime.Variant(baseTheme);
+                Color trialAccent = preset.For(baseTheme) ?? throw new InvalidOperationException("The trial preset needs an explicit accent.");
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == trialVariant && dialog.IsVisible
+                    && dialog.ActualThemeVariant == trialVariant && dialog.Variant == baseTheme
+                    && intro.IsEffectivelyVisible && dialog.ApplyButton.IsEffectivelyVisible
+                    && SmokeThemeResources.Color(window, "Reader.Link") == trialAccent
+                    && dialog.ApplyButton.Background is ISolidColorBrush { Opacity: 1 } brush && brush.Color == trialAccent,
+                    () => $"{theme} trial for {baseTheme}: window {window.ActualThemeVariant}, dialog {dialog.ActualThemeVariant}, "
+                        + $"editor {dialog.Variant}, Apply background {dialog.ApplyButton.Background}, expected accent {trialAccent}");
+                IBrush backdrop = Backdrop(intro);
+                if (Solid(backdrop) != ThemeRuntime.Current(trialVariant)!.Colors["Workspace.Background"]
+                    || Solid(dialog.Preview.AccentButton.Background) != trialAccent)
+                    throw new InvalidOperationException($"The {theme} dialog did not paint its {baseTheme} trial colors.");
+                Readable(intro.Foreground, backdrop, $"{theme} dialog introduction during {baseTheme} trial");
             }
         }
     }
@@ -121,7 +141,7 @@ internal static class ThemePresetChecks
                 ContentPresenter presenter => presenter.Background,
                 Border border => border.Background,
                 Panel panel => panel.Background,
-                TemplatedControl control => control.Background,
+                TemplatedControl templated => templated.Background,
                 _ => null
             };
             if (brush is ISolidColorBrush { Opacity: 1, Color.A: 255 }) return brush;
