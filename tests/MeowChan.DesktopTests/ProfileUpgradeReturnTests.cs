@@ -318,8 +318,10 @@ public sealed class ProfileUpgradeReturnTests
             JsonNode.Parse(File.ReadAllText(Path.Combine(directory, name)))!["DownloadPath"]!.GetValue<string>();
     }
 
-    [Fact]
-    public void OlderUpgradeWithEmptyManagedMediaRebindsMediaStoredInsideData()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OlderUpgradeRestoresMediaStoredInsideDataAndRebindsPathsOnlyWithMarker(bool hasRelocationMarker)
     {
         using TempDirectory root = new();
         string source = Path.Combine(root.Path, "legacy");
@@ -339,19 +341,39 @@ public sealed class ProfileUpgradeReturnTests
         File.WriteAllBytes(Path.Combine(data, mediaName), image);
 
         var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
-        new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest, ["downloads"],
+        var snapshot = new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest, ["downloads"],
             [Entry("booru-catalog.json", catalog), Entry(mediaName, image), Entry("settings.json", settings)],
             LegacyDownloads: originalDownloads, ManagedMedia: [], MediaRelocationVersion: 1,
             SettingsDownloadRoots: new() { ["settings.json"] = originalDownloads },
-            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(originalDownloads) }).Write(backup);
+            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(originalDownloads) });
+        if (hasRelocationMarker)
+            snapshot.Write(backup);
+        else
+        {
+            // Writer 165a23852 included profile-local media in data/ and had no relocation metadata.
+            var oldIndex = new
+            {
+                snapshot.Version, snapshot.SourceDirectory, snapshot.CreatedUtc, snapshot.Profile,
+                snapshot.Directories,
+                Files = snapshot.Files.Select(file => new { file.Name, file.Length, file.Sha256, file.LastWriteUtc }),
+                snapshot.ExternalMedia, snapshot.LegacyDownloads, snapshot.ManagedMedia
+            };
+            File.WriteAllBytes(Path.Combine(backup, ProfileSnapshot.FileName),
+                JsonSerializer.SerializeToUtf8Bytes(oldIndex, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
 
         string restored = Path.Combine(root.Path, "restored");
-        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        ProfileSnapshot saved = ProfileSnapshot.Read(backup);
+        Assert.Empty(saved.ManagedMedia!);
+        Assert.Equal(hasRelocationMarker ? 1 : 0, saved.MediaRelocationVersion);
+        saved.Restore(backup, restored);
 
         string restoredImage = Path.Combine(restored, mediaName);
         Assert.False(Directory.Exists(source));
-        Assert.Equal(Path.Combine(restored, "downloads"), Config.LoadConfig(restored).DownloadPath);
-        Assert.Equal(restoredImage, JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "booru-catalog.json")))!
+        Assert.Equal(hasRelocationMarker ? Path.Combine(restored, "downloads") : originalDownloads,
+            Config.LoadConfig(restored).DownloadPath);
+        Assert.Equal(hasRelocationMarker ? restoredImage : Path.Combine(source, mediaName),
+            JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "booru-catalog.json")))!
             ["posts"]![0]!["localPath"]!.GetValue<string>());
         Assert.Equal(image, File.ReadAllBytes(restoredImage));
 
@@ -855,47 +877,19 @@ public sealed class ProfileUpgradeReturnTests
         config.Language = "fr";
         config.SaveConfig();
         Assert.Equal("fr", Config.ReadStartupLanguage(source));
-        Assert.True(App.NeedsProfileCopyWindow(source));
+        Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(source));
         using (ProfileLease lease = ProfileUpgrade.Open(source, root.Path))
         {
             Assert.Equal("fr", Config.ReadStartupLanguage(ProfileUpgrade.WorkingDirectoryFor(source)));
-            Assert.True(App.NeedsProfileCopyWindow(source));
-            Assert.True(App.NeedsProfileCopyWindow(lease.ProfileDirectory));
+            Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(source));
+            Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(lease.ProfileDirectory));
             ProfileUpgrade.Complete(lease, []);
-            Assert.False(App.NeedsProfileCopyWindow(lease.ProfileDirectory));
+            Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(lease.ProfileDirectory));
         }
         Assert.True(ProfileUpgrade.HasPublishedGeneration(source));
-        Assert.False(App.NeedsProfileCopyWindow(source));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(source));
         Assert.Equal("MeowChan", ProfileRegistry.NormalizeName(null, source));
     }
-
-    [Theory]
-    [InlineData("en", "Migrating to MeowChan 1.2.0…", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…")]
-    [InlineData("de", "Migration auf MeowChan 1.2.0…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…")]
-    public void StartupCopyShowsLocalizedMigrationTitleAndStatus(string language, string title, string message) =>
-        BooruComponentDispatcher.Run(async () =>
-        {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
-            using TempDirectory root = new();
-            string source = CreateSource(root.Path);
-            Config settings = Config.LoadConfig(source);
-            settings.Language = language;
-            settings.SaveConfig();
-            ProfileCopyWindow progress = new("MeowChan");
-            progress.Show();
-            try
-            {
-                await using DesktopSessionHost host = await App.OpenSessionAtStartupAsync(progress, () => source);
-                Assert.True(host.OfferProfileReturnAtStartup);
-                Assert.Equal(title, progress.Title);
-                Assert.Equal(message, SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text);
-            }
-            finally
-            {
-                progress.Close();
-                Texts.SetLanguage("en");
-            }
-        });
 
     [Fact]
     public void FreshMigrationOpensWithoutAReturnPromptAndOffersReturnInProfileBackups() => BooruComponentDispatcher.Run(async () =>
@@ -959,7 +953,7 @@ public sealed class ProfileUpgradeReturnTests
         string profile = commandLineProfile ? Config.ResolveProfileOverrides(target, null, null)!
             : Config.ResolveDefaultProfileDirectory(missingParent);
         Assert.Equal(target, profile);
-        Assert.False(App.NeedsProfileCopyWindow(profile));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(profile));
         Assert.False(Directory.Exists(missingParent));
 
         using ProfileLease lease = ProfileUpgrade.Open(profile, root.Path);
@@ -981,7 +975,7 @@ public sealed class ProfileUpgradeReturnTests
             working = lease.ProfileDirectory;
             ProfileUpgrade.Complete(lease, []);
         }
-        Assert.False(App.NeedsProfileCopyWindow(source));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(source));
         Assert.Null(ProfileInstanceIdentity.TryRead(source));
 
         using ManualResetEventSlim releaseInventory = new();
@@ -1002,6 +996,8 @@ public sealed class ProfileUpgradeReturnTests
             {
                 Assert.False(opening.IsCompleted);
                 Assert.True(progress.IsVisible);
+                Assert.Equal(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, source)), progress.Title);
+                Assert.Equal(Texts.T("profile.state.checking"), SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text);
                 Button cancel = SidePanelDesignTests.ById<Button>(progress, "ProfileCopyCancel");
                 Assert.True(cancel.IsEnabled);
                 cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

@@ -88,6 +88,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
     {
         _queue = queue; _logger = logger; _config = config ?? throw new ArgumentNullException(nameof(config));
         _httpPolicy = new RequestPolicyState(httpClock);
+        DanbooruUserAgent = new(profileLease, _state);
         _acceptBundledPlugins = acceptBundledPlugins;
         _sourceMediaIntegrityPolicyFactory = sourceMediaIntegrityPolicyFactory;
         string applicationDirectory = ProcessEntry.PayloadDirectory();

@@ -28,25 +28,36 @@ internal sealed class MediaStampRun : IDisposable
 
     internal bool HasUndo => _session.UndoSteps.Count > 0;
     internal bool CanUndo => _session.CanUndo;
-    internal string? DockStatusText => _session.Status.Kind == QuickTagStatusKind.StampApplied
-        ? Texts.T("tags.quick.dock.stampResult", _scope()) : StatusText;
-    internal string? StatusText
+    private Result CurrentResult => new(_session.Status, HasUndo, _names, _scope);
+    internal string? StatusText => CurrentResult.Text(dock: false);
+
+    internal Func<string?> CaptureDockStatus()
     {
-        get
+        Result result = CurrentResult;
+        return () => result.Text(dock: true);
+    }
+
+    private readonly struct Result(QuickTagStatus status, bool hasUndo, string names, Func<string> scope)
+    {
+        private readonly string _names = names;
+        private bool HasUndo => hasUndo;
+
+        internal string? Text(bool dock)
         {
-            QuickTagStatus status = _session.Status;
+            if (dock && status.Kind == QuickTagStatusKind.StampApplied)
+                return Texts.T("tags.quick.dock.stampResult", scope());
             return status.Kind switch
             {
                 QuickTagStatusKind.None => null,
                 QuickTagStatusKind.StampApplied => Summary(_names),
                 QuickTagStatusKind.StampComplete => Summary(_names) + " · " + status.Text,
-                QuickTagStatusKind.Error when HasUndo => Summary(status.Name) + " · " + status.Text,
+                QuickTagStatusKind.Error when HasUndo && status.Name.Length > 0 => Summary(status.Name) + " · " + status.Text,
                 _ => status.Text
             };
         }
-    }
 
-    private string Summary(string names) => Texts.T("tags.quick.archive.stampResult", names, _scope());
+        private string Summary(string tags) => Texts.T("tags.quick.archive.stampResult", tags, scope());
+    }
 
     internal static string ScopeLabel(int files, int total) => files < total
         ? Texts.T("tags.quick.scope.filesOfTotal", files, total)

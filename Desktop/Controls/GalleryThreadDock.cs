@@ -90,7 +90,7 @@ internal sealed class GalleryThreadDock : StackPanel
             - WorkspaceMetrics.InputHeight - RuleHeight);
     }
 
-    internal void ShowSummary(int tags, int media, int marked, string? result)
+    internal void ShowSummary(int tags, int media, int marked, bool offersBatchActions, string? result)
     {
         _title.Text = Texts.T("gallery.thread");
         string summary = result ?? Counts(tags, media, marked);
@@ -98,7 +98,7 @@ internal sealed class GalleryThreadDock : StackPanel
         string shortcut = CommandBindings.Tooltip(QuickTagCommands.ThreadSection, keyContext: "gallery");
         string state = Texts.T(IsExpanded ? "shortcuts.group.expanded" : "shortcuts.group.collapsed");
         AutomationProperties.SetName(_body, _title.Text);
-        AutomationProperties.SetName(Header, Texts.T("tags.quick.dock.name"));
+        AutomationProperties.SetName(Header, Texts.T(offersBatchActions ? "tags.quick.dock.name" : "tags.quick.thread.chips"));
         AutomationProperties.SetItemStatus(Header, state + " · " + summary);
         AutomationProperties.SetHelpText(Header, shortcut + " · " + summary);
         ToolTip.SetTip(Header, shortcut + " · " + summary);
@@ -107,6 +107,6 @@ internal sealed class GalleryThreadDock : StackPanel
     private static string Counts(int tags, int media, int marked)
     {
         string counts = Texts.Count("tags.quick.dock.tags", tags) + " · " + Texts.Count("tags.quick.dock.media", media);
-        return marked > 0 ? counts + " · " + Texts.T("tags.quick.dock.marked", marked) : counts;
+        return marked > 0 ? counts + " · " + Texts.Count("tags.quick.dock.marked", marked) : counts;
     }
 }

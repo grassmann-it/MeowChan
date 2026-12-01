@@ -35,11 +35,11 @@ public partial class PluginsPage
         bool? siteSwitch = sourceId != null && pluginId != null ? _services?.GetSourceSiteEnabled?.Invoke(pluginId, sourceId) : null;
         bool changesPlugin = activation != null && activation.Enabled != enabled && (enabled || siteSwitch == null);
         IEnumerable<SourceDescription> affected = entry?.Description?.Sources ?? [];
-        if (changesPlugin && sourceList && activation != null)
+        if (changesPlugin && activation != null)
         {
             var scheduled = activation.Pending?.Description ?? activation.Pinned?.Description
                 ?? activation.Candidates.FirstOrDefault(candidate => candidate.CandidateId == activation.SelectedCandidateId)?.Description;
-            affected = (scheduled?.Sources ?? []).Concat(activation.Active?.Description.Sources ?? []);
+            affected = (scheduled?.Sources ?? affected).Concat(activation.Active?.Description.Sources ?? []);
         }
         (string Id, string Name)[] sites = changesPlugin
             ? affected.DistinctBy(site => site.SourceId, StringComparer.Ordinal)
@@ -78,11 +78,16 @@ public partial class PluginsPage
         string action = Texts.T(enabled ? "plugins.list.enable" : "plugins.list.disable", runnable.Length);
         string message = Texts.T("plugins.list.scope", runnable.Where(change => change.AlsoChangesPlugin).Select(change => change.PluginId).Distinct().Count(),
             runnable.SelectMany(change => change.Sites).Select(site => site.Id).Distinct(StringComparer.Ordinal).Count());
-        if (confirm && originId != null && runnable.Length == 1)
+        if (confirm)
         {
-            var change = runnable[0];
-            message += "\n\n" + change.PluginName + " · " + change.PluginId + "\n"
-                + string.Join("\n", change.Sites.Select(site => site.Name + " · " + site.Id));
+            var scope = runnable.Where(change => change.Sites.Count != 0).GroupBy(change => change.PluginId, StringComparer.Ordinal)
+                .Select(plugin =>
+                {
+                    var sites = plugin.SelectMany(change => change.Sites).DistinctBy(site => site.Id, StringComparer.Ordinal);
+                    return "\n\n" + plugin.First().PluginName + " · " + plugin.Key + "\n"
+                        + string.Join("\n", sites.Select(site => site.Name + " · " + site.Id));
+                });
+            message += string.Concat(scope);
         }
         if (blocked.Length > 0) message += "\n\n" + Texts.T("plugins.list.blocked", blocked.Length) + "\n" + string.Join("\n", blocked);
         if (runnable.Length == 0)

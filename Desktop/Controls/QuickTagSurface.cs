@@ -469,6 +469,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         TextBox editor = new() { Name = "PART_TextBox", Height = WorkspaceMetrics.InputHeight };
         editor.Bind(TextBox.PlaceholderTextProperty, input.GetObservable(IdentitySuggestionBox.PlaceholderTextProperty));
+        editor.Bind(AutomationProperties.NameProperty, input.GetObservable(AutomationProperties.NameProperty));
         AutomationProperties.SetAutomationId(editor, input.Name + "Editor");
         scope.Register("PART_TextBox", editor);
 
@@ -556,6 +557,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         UseWrappingActions();
         StackPanel actions = new() { Spacing = FooterGap, Children = { _sidebarActions, Footer } };
         _sidebarSections = new MediaPanelSections { Tags = tags, Actions = actions };
+        _more.Focusable = true;
+        _more.GettingFocus += (_, e) =>
+        {
+            // A second pointer click must reach the open list's toggle before focus loss dismisses it.
+            if (e.NavigationMethod == NavigationMethod.Pointer && _input.IsKeyboardFocusWithin) e.TryCancel();
+        };
         _flow.Content = _sidebarSections;
         _sidebarSections.ReserveScrollGutter(_flow);
         ApplyFooterMode();
@@ -636,9 +643,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>The file name or selection the surface tags; shown after "Tags ·" and in the accessible name.</summary>
     internal string TargetLabel
     {
-        get => _targetLabel;
+        get => FormatTargetLabel?.Invoke() ?? _targetLabel;
         set { _targetLabel = value ?? string.Empty; RefreshTexts(); }
     }
+
+    internal Func<string>? FormatTargetLabel { get; init; }
 
     /// <summary>How many media the host has marked ("3 marked" with a clear button under the field); 0 hides the bar.</summary>
     internal int MarkedCount
@@ -810,6 +819,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>Switches to another target (the next medium, a marked set) and its label; the undo stack stays.</summary>
     internal void Retarget(IQuickTagTarget target, string label)
     {
+        if (!ReferenceEquals(_session.Target, target)) _deferredAdd = null;
         _session.Retarget(target);
         _targetLabel = label ?? string.Empty;
         Refresh();
@@ -1060,9 +1070,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void RefreshTexts()
     {
         if (_disposed) return;
-        string label = _targetLabel.Trim();
+        string label = TargetLabel.Trim();
         TagCoverage coverage = _session.Coverage();
-        if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
+        if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
+        else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
         _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         _stripEmpty.IsVisible = _shown.Count == 0;
@@ -1085,6 +1096,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
         if (!noticed) _notice = null;
         _markBar.IsVisible = _markedCount > 0;
+        if (_sidebarSections != null)
+            AutomationProperties.SetName(_input, _markedCount > 0
+                ? Texts.T("tags.quick.dock.markedMediaField", _markedCount)
+                : Texts.T("tags.quick.dock.mediaField"));
         _markedLabel.Text = _markedCount > 0 ? Texts.T("tags.quick.marked", _markedCount.ToString(Texts.Culture)) : string.Empty;
         AutomationProperties.SetName(_markedBadge, _markedLabel.Text);
         _status.Text = noticed ? _notice! : status.Text;
@@ -1111,8 +1126,6 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
-        if (_sidebarSections != null)
-            AutomationProperties.SetName(_input, Texts.T("tags.quick.dock.mediaField"));
         string hint = Texts.T("tags.suggest.hint") + " " + Texts.T("tags.quick.fieldNavigation") + " " + Texts.T("tags.quick.fieldHint");
         if (NavigationEnabled) hint += " " + QuickTagKeys.TextWithKey("tags.quick.fieldHintNavigation", QuickTagKeys.CommitNextGesture(_platform));
         AutomationProperties.SetHelpText(_input, hint);
@@ -1353,11 +1366,18 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private async void OnStamp(object? sender, RoutedEventArgs e) => await OpenActions.RunAsync(() => ApplyStampAsync(), "tags.quick.stamp.click");
 
     /// <summary>Gives the stamp set to the shown medium or selection (Ctrl+Shift+Enter, the footer button).</summary>
-    internal async Task<QuickTagStampResult> ApplyStampAsync()
+    internal async Task<QuickTagStampResult> ApplyStampAsync(bool reportAlreadyComplete = false)
     {
         QuickTagStampResult result = QuickTagStampResult.None;
-        await Guard(async () => result = await _session.ApplyStampWithOutcomeAsync(WriteToken), "tags.quick.stamp");
-        if (!_disposed && result.Attempted) StampApplied?.Invoke(result);
+        await Guard(async () =>
+        {
+            CancellationToken token = WriteToken;
+            result = await _session.ApplyStampWithOutcomeAsync(token);
+            // Report to the walk before Guard can await an Enter typed during the check.
+            if (!_disposed && !token.IsCancellationRequested && ReferenceEquals(result.Target, _session.Target)
+                && (result.Attempted || reportAlreadyComplete && result.Complete))
+                StampApplied?.Invoke(result);
+        }, "tags.quick.stamp");
         return result;
     }
 

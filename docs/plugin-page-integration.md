@@ -29,6 +29,29 @@ python3 scripts/with-private-null-audio.py --report artifacts/plugin-page-integr
 
 `plugin-shortcut-target` prüft den Shell-Shortcut nach nativem Pfeiltastenwechsel, mit Detailfokus sowie auf Gruppenkopf und gefilterten Treffern. `source-family-confirmation` prüft Abbruch und beide bestätigten Schaltrichtungen für dieselbe Familie ohne eigene Site-Schalter. `plugin-discard-snapshot` prüft einen inzwischen gespeicherten Wert bei gleicher Kandidaten-ID, beide Listenprojektionen sowie den Erhalt des Drafts bei Abbruch, Auswahlwechsel und älterer Revision.
 
+## Gezielte Folgeabnahme ab `0dbf99b85`
+
+Für den Desktop-Test im bereits gebauten Integrationsstand dieses Projekt und diesen Filter verwenden.
+
+```sh
+dotnet test tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj --no-build --no-restore \
+  --filter 'FullyQualifiedName=MeowChan.DesktopTests.SettingsUniformLayoutTests.EveryRowIsTheUniformRowWithLabelCellAndAFixedControlColumn|FullyQualifiedName~DesktopFeatureFlagsTests'
+```
+
+Im privaten, stummen Xvfb den obigen Registry-Runner seriell mit `--only source-family-confirmation --only plugin-catalog-watch` und einem frischen Ausgabeordner starten.
+
+- `source-family-confirmation` nutzt eine aktive Familie mit X und Y sowie einem vorgemerkten Build mit X. Unter „Alle Plugins“ nur die Familie markieren und „Deaktivieren“ klicken. Der Dialog nennt ein Plugin sowie X und Y jeweils einmal mit Name und ID. Abbrechen und Escape lassen Markierung, Aktivierung und gespeicherte Profildatei unverändert. Bestätigen schreibt genau einmal über den Plugin-Schalter mit der beim Öffnen erfassten Profilrevision.
+- `plugin-catalog-watch` öffnet „Alle Plugins“ vor Anlage des Pluginverzeichnisses. Die erste Anlage mit vier Dateien verursacht einen Inventarlesevorgang. Eine weitere Datei, das Wegverschieben und die Neuanlage aktualisieren die offene Seite. Nach dem Profilwechsel werden Ereignisse im aktuellen Verzeichnis verarbeitet. Änderungen im alten Profil und nach Dispose lassen den Inventarzähler unverändert.
+
+`startup-plugin-repair` viermal mit `--only startup-plugin-repair`, je einem frischen Ausgabeordner und diesen Prozessvariablen ausführen. In jeder Zelle prüft der Smoke beide Plugin-Schaltflächen, die aktiven Settings-Kontrollen unter Speicherlimits und die beiden lokalisierten Suchtreffer.
+
+| Marketplace | Local Tagger | `MEOWCHAN_ENABLE_MARKETPLACE` und `MEOWCHAN_REPAIR_UX_EXPECT_MARKETPLACE` | `MEOWCHAN_ENABLE_LOCAL_TAGGER` und `MEOWCHAN_REPAIR_UX_EXPECT_LOCAL_TAGGER` |
+|---|---|---|---|
+| aus | aus | 0 | 0 |
+| an | aus | 1 | 0 |
+| aus | an | 0 | 1 |
+| an | an | 1 | 1 |
+
 ## Messung und Vergleich
 
 - Für beide Größen bei 1440 × 920 DIP und Skalierung 1 jeweils Quellen und Alle Plugins messen. Die Skalierungsfixture behält bei 21 und 500 Einträgen dieselben beiden bekannten Plugins. Zusätzliche Plugin- bzw. Site-Zeilen stammen aus der lokalen Fixture. Für den Vorher-Vergleich dieselben Eingaben und Messpunkte im Basisstand verwenden. Der Basisstand hat keine Registry-ID `plugin-page-scale`. Dort den Messadapter an die vorhandene `SelectionList` und ihren ScrollViewer hängen. Die Listenanzahl schließt Gruppenköpfe aus, die Zahl der realisierten Container schließt sie ein.

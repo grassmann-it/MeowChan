@@ -1,13 +1,11 @@
 // This is a complete editable drop-in source: only framework + MeowChan.PluginSdk references.
-// Moebooru is an experimental booru post source FAMILY plugin (SDK 1.1.0): one plugin, one fixed table of
-// vetted instances (MoebooruParser.Instances), one source per instance. Adding a Moebooru site is one new
-// table row (source id, name, exact hosts, canonical post path) plus fixtures; the code below reads only
-// that table. Today: yande.re ("yandere") and konachan.com ("konachan", alias host konachan.net). Never
-// listed, by owner decision: the Rule34 family, allthefallen and Sankaku. The plugin offers typed post
-// search and single-post reads through the public "post.json" API. It makes
-// metadata requests only through IHostHttp, never retries, never downloads media and never invents a
-// media address. Every returned value is a provider claim; the host owns pacing, retries, the
-// User-Agent and the media queue.
+// Moebooru is an experimental booru family plugin for SDK 1.2.0. MoebooruParser.Instances declares
+// one source per vetted instance, with its exact metadata and media hosts and canonical post path.
+// The sources are yande.re ("yandere") and konachan.com ("konachan"). The desktop recognizes
+// konachan.net in pasted links. The Konachan adapter declares konachan.com for metadata and media.
+// The instance table excludes the Rule34 family, allthefallen and Sankaku by owner decision.
+// The plugin uses the public "post.json" API for typed search and single-post reads through IHostHttp.
+// It returns provider claims. The host owns pacing, retries, the User-Agent and the media queue.
 //
 // Request shape (one GET per call): post.json?tags=<query>&page=<n>&limit=<n>&api_version=2&include_tags=1.
 // "api_version=2&include_tags=1" asks Moebooru for the enveloped answer {"posts":[...],"tags":{name:type}}
@@ -16,10 +14,10 @@
 //
 // Order and paging: Moebooru's API lists a search by descending post id unless the query reorders it,
 // and it knows the metatag "id:<N" (posts with an id below N). The sources therefore declare DecimalPostId:
-// a cursor request (BeforePostId) appends " id:<cursor>" to the query on page 1, a numbered request keeps
-// "page=<n>", and NextBeforePostId is the lowest id of a page. The queries "order:*" and "limit:*" (and,
-// with a cursor, "id:*") would break that promise and are refused before any request; a page that is not
-// strictly descending (or not below its cursor) is reported as a failure.
+// a cursor request (BeforePostId) adds "id:<cursor>" to the query on page 1, and a numbered request sends
+// "page=<n>". A full page sets NextBeforePostId to its lowest id. A short page ends the current pass.
+// The adapter rejects "order:*" and "limit:*" before sending, as well as "id:*" on a cursor request.
+// It reports a failure if the ids fail to descend strictly or reach or exceed the cursor.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -105,9 +103,8 @@ public sealed class MoebooruPlugin : IBooruSourcePlugin
             IReadOnlyList<BooruPost> posts = MoebooruParser.ParseSearch(instance, response.Body, request.Limit, cancellationToken);
             if (!MoebooruParser.StrictlyDescending(posts, request.BeforePostId))
                 return new BooruSearchFailure(request.SourceId, new FailureDetail("unexpected-order", "Moebooru did not list the posts by descending id."));
-            // IsEnd is a heuristic: the answer carries no "last page" marker, so a page with fewer posts than
-            // requested is taken as the end. A full page is never the end and continues below its lowest id.
-            // Hosts treat IsEnd as "stop this pass", never as proof that nothing else matches.
+            // The response has no last-page marker. A short page ends this pass, and a full page
+            // continues below its lowest id.
             bool isEnd = posts.Count < request.Limit;
             string? next = isEnd ? null : posts[^1].Id.PostId;
             return new BooruSearchSnapshot(new BooruSearchPage(request.SourceId, request.Query, request.Page, posts, isEnd, next));
@@ -123,7 +120,7 @@ public sealed class MoebooruPlugin : IBooruSourcePlugin
             return new BooruPostFailure(request?.Post ?? new BooruPostId(MoebooruParser.Instances[0].SourceId, string.Empty), new FailureDetail("invalid-request", "The post request is not valid for this source."));
         if (!MoebooruParser.ValidPostId(request!.Post.PostId))
             return new BooruPostFailure(request.Post, new FailureDetail("post-id", "A post id is a positive decimal number without leading zeros."));
-        // Moebooru has no single-post JSON endpoint: the id search term lists exactly that post (also a deleted one).
+        // The single-post read uses "id:<post id>" with limit 1 on post.json and checks the returned id.
         HostHttpResult result = await context.Http.SendAsync(Get(instance, new Uri(
             $"https://{instance.MetadataHost}/post.json?tags={Uri.EscapeDataString("id:" + request.Post.PostId)}&page=1&limit=1{MoebooruParser.EnvelopeQuery}")),
             cancellationToken).ConfigureAwait(false);
@@ -137,8 +134,8 @@ public sealed class MoebooruPlugin : IBooruSourcePlugin
         try
         {
             IReadOnlyList<BooruPost> posts = MoebooruParser.ParseSearch(instance, response.Body, 1, cancellationToken);
-            // An empty list for "id:<N>" is the provider's answer that no such post exists; the endpoint has
-            // no 404 for it, so no HTTP status is reported.
+            // A valid empty list from this id lookup reports absence via BooruPostNotFound.
+            // Its optional HttpStatusCode stays unset because the lookup returned HTTP 200.
             if (posts.Count == 0) return new BooruPostNotFound(request.Post);
             BooruPost post = posts[0];
             return post.Id == request.Post ? new BooruPostSnapshot(post)
@@ -154,9 +151,9 @@ public sealed class MoebooruPlugin : IBooruSourcePlugin
 }
 
 // Passive framework-only mapping of Moebooru's public JSON field names onto SDK booru records.
-// Tag order inside a post is the provider's own order (its flat "tags" string); the first occurrence of
-// a name wins. A malformed post makes the whole response malformed: nothing is dropped, truncated or
-// repaired silently.
+// Tags follow the provider's flat "tags" string, keeping the first occurrence of each name.
+// Without a single string-valued "tags" field the tag claim stays unset. A post the parser rejects
+// makes the whole response fail.
 internal static class MoebooruParser
 {
     private const int MaximumTags = 4096;
@@ -226,7 +223,7 @@ internal static class MoebooruParser
     // Positive decimal without leading zeros, small enough to fit a 64-bit integer.
     internal static bool ValidPostId(string? id) => id is { Length: > 0 and <= 18 } && id[0] != '0' && id.All(char.IsAsciiDigit);
 
-    // "Posts below this id" as a search term. The id: term needs a lower bound, which is the cursor.
+    // The cursor is the exclusive upper bound for the id: search term.
     internal static string WithBeforeCursor(string query, string postId)
         => (query.Trim().Length == 0 ? string.Empty : query.Trim() + " ") + "id:<" + postId;
 

@@ -110,13 +110,18 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").PropertyChanged += (_, args) => { if (args.Property == IsVisibleProperty) FitStatusRow(); };
         FitStatusRow();
         _statusTimer.Tick += OnStatusTick;
+        _catalogRefreshTimer.Tick += OnCatalogRefreshTick;
         Localize();
     }
     internal void Attach(PluginManagementServices services)
     {
-        if (!ReferenceEquals(_services?.ProfileStore, services.ProfileStore)) ResetCatalog();
+        if (_ended) return;
+        bool catalogChanged = !ReferenceEquals(_services?.ProfileStore, services.ProfileStore)
+            || !string.Equals(_services?.PluginDirectory, services.PluginDirectory, StringComparison.Ordinal);
+        if (catalogChanged) ResetCatalog();
         _services = services;
         StartCatalogWatchers();
+        if (catalogChanged) InvalidateCatalog();
         ToolTip.SetTip(C<Button>("PluginsFolder"), services.PluginDirectory);
         C<Button>("PluginsMarketplace").IsVisible = services.Marketplace != null;
         C<Button>("PluginsLocalTagger").IsVisible = services.LocalTaggerModels != null;
@@ -552,17 +557,25 @@ public partial class PluginsPage : UserControl, IDisposable
     }
     private bool Current(long generation) => !_ended && generation == _operationGeneration && _operationKey == _selectedKey && _operation?.IsCancellationRequested == false;
     private void FinishOperation(long generation)
-    { if (generation != _operationGeneration) return; _operation?.Dispose(); _operation = null; _operationKey = null; _busy = false; if (!_ended) { RenderDetails(); BusyChanged?.Invoke(this, EventArgs.Empty); } }
+    {
+        if (generation != _operationGeneration) return;
+        _operation?.Dispose(); _operation = null; _operationKey = null; _busy = false;
+        if (_ended) return;
+        RenderDetails(); BusyChanged?.Invoke(this, EventArgs.Empty);
+        ScheduleCatalogRefresh();
+    }
     private void CancelOperation()
     {
         ++_operationGeneration; _operation?.Cancel(); _operation?.Dispose(); _operation = null; _operationKey = null; _busy = false;
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsLoading = false;
         C<Ursa.Controls.LoadingIcon>("PluginOperationLoading").IsVisible = false;
+        ScheduleCatalogRefresh();
     }
     internal void Deactivate()
     {
+        _statusTimer.Stop(); _catalogRefreshTimer.Stop();
         CloseBundledRepairPreview(); ClosePluginActionMenu(); CancelDiscardConfirmation();
-        _statusTimer.Stop(); CancelOperation();
+        CancelOperation();
         if (!_ended) RenderDetails();
     }
     internal void EndLifetime() => Dispose();
@@ -583,6 +596,8 @@ public partial class PluginsPage : UserControl, IDisposable
         IsEnabled = false;
         _statusTimer.Stop();
         _statusTimer.Tick -= OnStatusTick;
+        _catalogRefreshTimer.Stop();
+        _catalogRefreshTimer.Tick -= OnCatalogRefreshTick;
         StopCatalogWatchers();
         Texts.Changed -= OnLanguageChanged;
         _keyContext.Dispose();

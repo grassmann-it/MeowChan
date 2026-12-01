@@ -134,13 +134,15 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
         }
     }
 
-    public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
+        IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
     {
         lock (_gate)
         {
             StateReads++;
-            return Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
-                posts.ToDictionary(post => post.PostId, post => States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded), StringComparer.Ordinal));
+            return Task.FromResult<IReadOnlyDictionary<string, BooruResultLocalState>>(
+                posts.ToDictionary(post => post.PostId, post => new BooruResultLocalState(
+                    States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded)), StringComparer.Ordinal));
         }
     }
 

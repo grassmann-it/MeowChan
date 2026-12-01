@@ -263,7 +263,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     internal event Action<GalleryEntry>? DetailsRequested;
     /// <summary>
     /// Extra context lines for an entry that is not a chan post (a downloaded provider medium), or null. The owner supplies
-    /// them from local data; the viewer only shows them in place of the "no post" line.
+    /// them from local data. The tag panel invokes this reader on a worker.
     /// </summary>
     internal Func<GalleryEntry, IReadOnlyList<string>?>? ProviderContext { get; set; }
     internal event Action<int>? VideoVolumeChanged;
@@ -1635,6 +1635,22 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 () => { PauseSlideshow(); ReadPostRequested?.Invoke(entry); });
             PanelActionStack.Present(show, CommandCatalog.Get("gallery.show-in-thread").Icon,
                 compactLabel: true, compactSpacing: true, allowIconOnly: true);
+        }
+        else if (_tagPanelOpen && _tagSurface is { } surface && ProviderContext is { } read
+            && BooruMediaIdentity.IsBooruThread(entry.Key.Thread))
+        {
+            StackPanel lines = new() { Spacing = info.Spacing, IsVisible = false };
+            info.Children.Add(lines);
+            int generation = _contextGeneration;
+            OpenActions.Start(async () =>
+            {
+                // The provider reads the profile catalog. File facts and the tag editor are usable in the meantime.
+                IReadOnlyList<string>? provider = await Task.Run(() => read(entry));
+                if (_terminalRetirement || generation != _contextGeneration || !ReferenceEquals(surface, _tagSurface)
+                    || _entry?.EntryKey != entry.EntryKey || AllowsMedia?.Invoke(entry) == false) return;
+                foreach (string line in provider ?? [Texts.T("gallery.noPost")]) AddContext(lines, line, "workspace-post-body");
+                lines.IsVisible = lines.Children.Count > 0;
+            }, "gallery.tags.provider-context");
         }
         else
         {

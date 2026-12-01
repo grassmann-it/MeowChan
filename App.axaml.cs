@@ -116,8 +116,6 @@ public partial class App : Application
         base.OnFrameworkInitializationCompleted();
     }
 
-    internal static bool NeedsProfileCopyWindow(string profile) => ProfileUpgrade.NeedsCopyOrRecovery(profile);
-
     private static void ShowProfileStartup(IClassicDesktopStyleApplicationLifetime desktop)
     {
         Texts.Initialize();
@@ -158,7 +156,11 @@ public partial class App : Application
         bool needsCopy = await CheckProfileCopyAtStartupAsync(progress, profile);
         if (needsCopy)
             return await progress.RunAsync((report, token) => new DesktopSessionHost(profile, admitProfileUpgrade: true,
-                upgradeProgress: report, upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins),
+                upgradeProgress: inspectProgress is null ? report : (path, bytes) =>
+                {
+                    report(path, bytes);
+                    inspectProgress(path, bytes);
+                }, upgradeCancellation: token, acceptBundledPlugins: ProfileStartup.AcceptBundledPlugins),
                 static host => host.DisposeAsync());
 
         var startup = await progress.RunAsync((_, token) =>
@@ -173,14 +175,21 @@ public partial class App : Application
 
     private static async Task<bool> CheckProfileCopyAtStartupAsync(ProfileCopyWindow progress, string profile)
     {
-        bool needsCopy = await progress.RunAsync((_, token) =>
+        ProfileUpgrade.StartupWork work = await progress.RunAsync((_, token) =>
         {
             token.ThrowIfCancellationRequested();
-            return NeedsProfileCopyWindow(profile);
+            return ProfileUpgrade.StartupWorkFor(profile);
         }, static _ => ValueTask.CompletedTask);
-        if (needsCopy)
-            progress.SetMigratingTitle(ProfileUpgradeCatalog.MigratingTitle, ProfileUpgradeCatalog.MigratingStatus);
-        return needsCopy;
+        switch (work)
+        {
+            case ProfileUpgrade.StartupWork.Upgrade:
+                progress.SetCopyTitle(ProfileUpgradeCatalog.MigratingTitle, ProfileUpgradeCatalog.MigratingStatus);
+                break;
+            case ProfileUpgrade.StartupWork.Backup:
+                progress.SetCopyTitle(Texts.T("profile.backup.startupTitle"), Texts.T("profile.backup.startupStatus"));
+                break;
+        }
+        return work != ProfileUpgrade.StartupWork.Open;
     }
 
     private static string? ReadStartupProfileLanguage(string profile)

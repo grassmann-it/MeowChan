@@ -14,12 +14,20 @@ public partial class PluginsPage
     internal bool IsDiscardConfirmationOpen => _discardConfirmation?.IsOpen == true || _sdkTransitionConfirmation?.IsOpen == true;
     internal void CancelDiscardConfirmation()
     { _discardConfirmation?.Close(); _sdkTransitionConfirmation?.Close(); }
+
+    private DraftDiscardConfirmation CreatePluginConfirmation(Button button)
+    {
+        var confirmation = new DraftDiscardConfirmation(button);
+        confirmation.Closed += ScheduleCatalogRefresh;
+        return confirmation;
+    }
+
     internal void RequestDiscardSelectedDraft()
     {
         if (_ended || _busy || _selectedKey is not string key || !_drafts.TryGetValue(key, out PluginConfigurationDraft? draft)) return;
         ClosePluginActionMenu();
         if (!draft.HasDiscardableChanges) { _ = DiscardUnchangedDraftAsync(key, draft); return; }
-        _discardConfirmation ??= new(C<Avalonia.Controls.Button>("PluginDiscard"));
+        _discardConfirmation ??= CreatePluginConfirmation(C<Button>("PluginDiscard"));
         long generation = draft.EditGeneration;
         long? completedOperation = null; bool confirmationStarted = false; long navigationGeneration = _operationGeneration;
         _discardConfirmation.OpenAsync(Selected?.Name ?? key, async () =>

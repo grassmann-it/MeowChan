@@ -23,7 +23,7 @@ and **5 image filters**. It includes
 with their source code available in the repository, not the application package.
 See the [packaged inventory](plugins/README.md#packaged-inventory) for the split;
 the entry count is not a count of usable or enabled sources. Open **Plugins**
-from the app menu or footer (under **More** in compact views). Choose **All plugins**
+from the footer or its **More** menu. Choose **All plugins**
 and select a plugin to see its purpose, status and actions. See
 [the shared page](#sources-and-plugins). The [plugin guide](plugins/README.md)
 and [first-session recipe](plugins/using-plugins.md#first-session) explain the
@@ -55,9 +55,14 @@ a newer version is known, and the tray has the same entry. MeowChan downloads an
 installs nothing: the release notes open in your browser. **Check for updates** in
 the menu asks at any time and also reveals a version you skipped earlier.
 
-Open **⋯ → About → What's new** (German **Über → Neu in dieser Version**)
-to read the changes for the installed version from the bundled changelog offline.
-The changelog text is shown in English.
+In the header menu **⋯**, choose **About MeowChan → What's new** to read the
+installed version's changes offline. The tab shows the matching entry from the
+bundled English changelog. If there is no entry, the tab says so.
+
+Öffne im Kopfmenü **⋯** den Eintrag **Über MeowChan** und wähle den Reiter
+**Neu in dieser Version**. Dort kannst du die Änderungen der installierten
+Version offline auf Englisch lesen. Fehlt im mitgelieferten Änderungsprotokoll
+der passende Eintrag, zeigt der Reiter einen Hinweis.
 
 For testing, `MEOWCHAN_UPDATE_SIMULATE=<version>` makes
 every check answer as if that version were the latest release: nothing is requested
@@ -97,7 +102,9 @@ active later under **Plugins → Sources**.
    Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
 2. Select **AIBooru**, enter a tag and choose **Search**. A disabled source in
    the picker is marked **Disabled**. Select it and choose **Enable** in the
-   tab. Any account credentials are managed separately in Settings.
+   tab. Use **Post link or ID → Look up post** for a single post from the
+   selected source. Set up any credentials and permissions under
+   [**Settings → Sources / Accounts**](#booru-accounts).
 
 With **Restore Booru searches on startup**, valid tag queries and post links
 reopen as drafts for the same source and instance. A field you cleared stays
@@ -140,8 +147,11 @@ to the current content rules.
    the old profile and the 1.2.0 folder. MeowChan creates a fresh folder and shows
    its path. Backups created by the profile-only migration restore profile files
    from the displayed date and preserve the stored media paths. Relative download
-   paths are resolved from the directory you launch MeowChan in. Earlier snapshots
-   that include media restore those files and update the paths to the restored copies.
+   paths are resolved from the directory you launch MeowChan in. Earlier upgrade
+   snapshots restore the media files they contain. A relocation marker or a separate
+   media inventory allows MeowChan to update paths to the restored copies. Very early
+   snapshots with media only in `data/` and neither of these records restore those
+   files but keep the stored paths, which can still point to the old profile.
 2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
@@ -162,13 +172,13 @@ Run `MeowChan "<folder>"` with the path to an existing directory (use
 it in a temporary session or in a profile. Choose a profile if you want to
 keep using the folder source after this session.
 
-In **Plugins**, open **Local image tagger** to manage local models. Select a
-model manifest and review it before importing the model. The model and its
+With `MEOWCHAN_ENABLE_LOCAL_TAGGER=1`, **Local image tagger** appears on the
+**Plugins** page for managing local models. Select a model manifest and review
+it before importing the model. The model and its
 manifest must fit the configured limits in Settings. A model import installs
 files in the active profile. Changes to the model limits take effect at the
-next profile start. MeowChan 1.2.0 ships model management. Generating tag
-suggestions for real images requires a separately approved model and
-CPU inference adapter.
+next profile start. Generating tag suggestions for real images requires a
+separately approved model and CPU inference adapter.
 
 ## Erste Schritte mit 1.2.0
 
@@ -195,13 +205,16 @@ die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
 
-1. Öffne **Booru** über die Fußleiste oder **Mehr**. Beim ersten Öffnen
+1. Öffne **Booru** über die Fußleiste oder **Mehr** oder mit Strg+Umschalt+B
+   (⌘⇧B auf macOS). Beim ersten Öffnen
    wählst du eine Inhaltsgrenze und speicherst die **Inhaltsregeln**.
    **Allgemein und sensibel (g/s)** ist vorausgewählt. Die Grenze gilt für
    Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
 2. Wähle zum Beispiel **AIBooru**, gib einen Tag ein und wähle **Suchen**. Wähle
-   bei einer deaktivierten Quelle in der Quellenauswahl im Tab **Aktivieren**.
-   Zugangsdaten verwaltest du separat in den Einstellungen.
+   bei einer als **Deaktiviert** gekennzeichneten Quelle im Tab **Aktivieren**.
+   Einen einzelnen Post rufst du mit **Post-Link oder ID → Post abrufen** ab.
+   Zugangsdaten und Freigaben verwaltest du unter
+   [**Einstellungen → Quellen / Konten**](#booru-accounts).
 3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
    ändern. Ausgefilterte Treffer werden gezählt. Bereits gespeicherte
    Originale bleiben auf der Festplatte. Die Vorschläge im Suchfeld stammen
@@ -241,8 +254,12 @@ aktuellen Inhaltsregeln.
    neuen Profilpfad. Die neue Migrationssicherung stellt die Profildateien zum
    angezeigten Sicherungszeitpunkt wieder her und behält die gespeicherten
    Medienpfade bei. Relative Downloadpfade werden vom Arbeitsverzeichnis beim
-   Start aus aufgelöst. Ältere Sicherungen mit enthaltenen Medien stellen diese
-   Dateien ebenfalls wieder her und passen die Pfade an die Kopien an.
+   Start aus aufgelöst. Ältere Upgrade-Sicherungen stellen enthaltene Mediendateien
+   wieder her. Ein Relokationsmarker oder ein separates Medieninventar ermöglicht
+   es MeowChan, Pfade auf die wiederhergestellten Kopien umzubinden. Sehr frühe
+   Sicherungen mit Medien nur unter `data/` und ohne diese Angaben stellen die
+   Dateien wieder her, behalten aber die gespeicherten Pfade bei. Diese können
+   weiterhin auf das alte Profil zeigen.
 2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
    `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
    in der 1.2.0-Arbeitskopie.
@@ -265,12 +282,12 @@ Windows heißt das Programm `MeowChan.exe`. Im Startfenster entscheidest du,
 ob der Ordner vorübergehend oder in einem Profil geöffnet wird. Wähle ein
 Profil, wenn du den Ordner nach dieser Sitzung als Quelle weiterverwenden willst.
 
-Unter **Plugins → Lokaler Bildtagger** kannst du ein Modellmanifest auswählen,
-prüfen und das Modell in das aktive Profil importieren. Die Grenzwerte für
+Mit `MEOWCHAN_ENABLE_LOCAL_TAGGER=1` erscheint **Lokaler Bildtagger** auf der
+Seite **Plugins**. Dort kannst du ein Modellmanifest auswählen, prüfen und das
+Modell in das aktive Profil importieren. Die Grenzwerte für
 Manifest, Modellgewichte und Eingabetensor stehen in den Einstellungen.
-Geänderte Grenzwerte gelten ab dem nächsten Profilstart. MeowChan 1.2.0
-liefert die Modellverwaltung aus. Für Tag-Vorschläge zu echten Bildern
-braucht es ein separat freigegebenes Modell und einen CPU-Inferenzadapter.
+Geänderte Grenzwerte gelten ab dem nächsten Profilstart. Für Tag-Vorschläge zu
+echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferenzadapter.
 
 ## From a package to an offline picture
 
@@ -675,37 +692,74 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 
 #### Booru accounts
 
-Open **Settings → Sources / Accounts** to save a username and API key for
-Danbooru, AIBooru, e621 or e926. Gelbooru.com uses an API key and a numeric user ID.
-Each source has its own destination and approvals.
-AIBooru's account test checks reachability. Search and single-post access and
-watcher access require separate approval for `aibooru.online`.
-Saving stores the account in the system keyring. Before a test, MeowChan
-shows which fields it will send and the exact destination. Use **Allow for
-search and single posts** or **Allow for watchers** to grant ongoing access.
+**English:** Open **Settings → Sources / Accounts**, or select the source under
+**Plugins → Sources** and choose **Manage account** when available. **Save
+account** stores the credentials in the system keyring. **Test** shows the fields
+and destination host before a one-time request. Use **Allow for search and
+single posts** and, where offered, **Allow for watchers** for ongoing use.
 **Remove access** revokes local use immediately. If the keyring is locked,
-unlock it and choose **Remove access** again to finish deletion. The provider
-link opens the page where you can manage or revoke the API key.
+unlock it and choose **Remove access** again to finish deletion. **Manage API
+key at provider** opens the provider page for managing or revoking the key.
 
-Enable Gelbooru.com under **Sources**. A search or single-post lookup needs
-foreground approval, and a watcher needs its own approval. Until approved,
-MeowChan shows an account message and sends no DAPI request. Use **Check now**
-or **Resume** after approving an existing watcher in the error state.
-Safebooru.org is a separate, anonymous source.
-
-Derpibooru uses an optional API key for searches and single images. Guest
-requests use the site's default filter. Account requests use the account's
-filter, and both are subject to MeowChan's content rules. Derpibooru search uses
-numbered pages and supports up to eight tags plus one rating term.
+- **AIBooru** works anonymously. An optional account takes a username and API
+  key, as do the separate accounts for Danbooru, e621 and e926. AIBooru's test
+  checks reachability. Both permissions apply only to `aibooru.online`.
+- **Gelbooru (gelbooru.com)** starts disabled. Enable it under **Plugins → Sources**
+  or in the **Booru** tab, then save an API key and numeric **User ID**. MeowChan
+  sends DAPI requests for searches and single posts only after their approval. For
+  saved watches, choose **Allow for watchers** and confirm with **Allow**. The
+  separate dialog names the fields, destination and hourly checks of up to five
+  result pages per watcher. After granting access, use **Check now** to retry a
+  check manually if the watcher shows **Error**. If it shows **Paused**, use
+  **Resume** to re-enable automatic checks. Safebooru.org is a separate, anonymous
+  source.
+- **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
+  numbered result pages. The query limit is eight tags plus one `rating:` term.
+  Guest requests use the site's default filter. With an approved optional API
+  key, requests use the account's filter. MeowChan's content rules apply in
+  both cases. The Booru page hides watcher controls for this source.
 
 Profile transfers, backups and upgrade copies exclude account selections.
 New manual and upgrade backups also discard Booru tab inputs containing pasted
 Gelbooru account fields.
-Support for an optional local passphrase vault is follow-up work.
+
+**Deutsch:** Öffne **Einstellungen → Quellen / Konten** oder wähle die Quelle
+unter **Plugins → Quellen** und, sofern angeboten, **Konto verwalten**.
+**Konto speichern** legt die Zugangsdaten im Systemschlüsselbund ab. **Testen**
+zeigt vor einer einmaligen Anfrage die Felder und den Zielhost. Für die laufende
+Nutzung wählst du **Für Suche und Einzelposts freigeben** und, sofern angeboten,
+**Für Watcher freigeben**. **Zugang entfernen** widerruft die lokale Nutzung
+sofort. Ist der Schlüsselbund gesperrt, entsperre ihn und wähle erneut
+**Zugang entfernen**, um die Löschung abzuschließen. **API-Schlüssel beim Anbieter
+verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schlüssels.
+
+- **AIBooru** funktioniert anonym. Ein optionales Konto verwendet **Benutzername**
+  und **API-Schlüssel**, ebenso die getrennten Konten für Danbooru, e621 und e926.
+  Der AIBooru-Test prüft die Erreichbarkeit. Beide Freigaben gelten nur für
+  `aibooru.online`.
+- **Gelbooru (gelbooru.com)** startet deaktiviert. Aktiviere die Quelle unter
+  **Plugins → Quellen** oder im **Booru**-Tab und speichere einen **API-Schlüssel**
+  und die numerische **Benutzer-ID**. MeowChan sendet DAPI-Anfragen für Suchen
+  und Einzelposts erst nach deren Freigabe. Wähle für Suchbeobachtungen
+  **Für Watcher freigeben** und bestätige mit **Freigeben**. Der separate Dialog
+  nennt Felder, Zielhost und die stündliche Prüfung von bis zu fünf Ergebnisseiten
+  je Suchbeobachtung. Steht die Suchbeobachtung nach der Freigabe auf **Fehler**,
+  starte mit **Jetzt prüfen** eine erneute manuelle Prüfung. Steht sie auf
+  **Pausiert**, aktiviere mit **Fortsetzen** die automatischen Prüfungen wieder.
+  Safebooru.org ist eine eigene anonyme Quelle.
+- **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
+  stehen auf nummerierten Seiten. Pro Abfrage sind bis zu acht Tags und ein
+  `rating:`-Term möglich. Ohne Konto gilt der Standardfilter der Website, mit
+  freigegebenem **API-Schlüssel** der Kontofilter. MeowChans Inhaltsregeln gelten
+  in beiden Fällen. Bei dieser Quelle blendet Booru die Suchbeobachtungen aus.
+
+Profiltransfers, Sicherungen und Upgrade-Kopien übernehmen keine Kontozuordnungen.
+Neue manuelle Sicherungen und Upgrade-Sicherungen verwerfen auch Booru-Tab-Eingaben
+mit eingefügten Gelbooru-Kontofeldern.
 
 #### Search and one-shot originals
 
-Choose **Tag search**, enter up to two tags and one optional `rating:` term, and
+For Danbooru, choose **Tag search**, enter up to two tags and one optional `rating:` term, and
 press **Search**. Positive and negative (`-tag`) occurrences both count toward the
 two-tag limit. MeowChan normalizes separators to spaces but adds no hidden terms
 or automatic `g,s` filter. A new search defaults to 5 pages of 20 posts. The Booru search page limit in Settings accepts 1 to 1000.
@@ -810,7 +864,7 @@ controls. Local-media rating and tagging actions do not apply to these previews.
   requests are refused.
 
 When an automatic check finishes after adding originals to the download queue,
-MeowChan shows one information notification titled **Danbooru watcher**. It names
+MeowChan shows one information notification titled **Booru watcher**. It names
 the watcher and the number of originals added. This follows the information-popup
 setting; it is not a notification for every provider hit.
 
@@ -885,7 +939,7 @@ uploads, remote voting or tag edits, pools, or HTML scraping. See the
 
 ### Sources and plugins
 
-**English:** **Plugins** is one page for sources, image filters and all plugins. In **Show**, choose **Sources**,
+**English:** Open **Plugins** from the footer or **More**. In **Show**, choose **Sources**,
 **Image filters** or **All plugins**. Sources shows both registered sources and
 source plugins that are not active yet. Select a source for its capabilities,
 observed watches, integrity permission and the plugin behind it. The plugin block
@@ -915,7 +969,9 @@ adding a file is not permission to activate it or bypass a required review or
 restart. Image-filter access is still granted per rule scope, not by opening
 this page.
 
-**Deutsch:** **Plugins** ist die Seite für Quellen, Bildfilter und alle Plugins. Wähle unter
+The **Marketplace** button appears on this page with `MEOWCHAN_ENABLE_MARKETPLACE=1`.
+
+**Deutsch:** Öffne **Plugins** über die Fußleiste oder **Mehr**. Wähle unter
 **Anzeigen** zwischen **Quellen**, **Bildfilter** und **Alle Plugins**. Unter Quellen
 siehst du registrierte Quellen und noch nicht aktive Quellenplugins. Wähle eine
 Quelle für Fähigkeiten, Beobachtungen, Integritätserlaubnis und das zugehörige
@@ -945,6 +1001,8 @@ Grenzen** › **Medienordner**. Mit **Plugin hinzufügen…** wählst du weiterh
 eine vertrauenswürdige `.cs`-Quelldatei aus. Das Hinzufügen aktiviert nichts und
 ersetzt weder Prüfung noch nötigen Neustart. Bildfilterzugriff erteilst du nach
 wie vor je Regelbereich, nicht durch Öffnen der Seite.
+
+Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
 
 ### Additional sources and image filters
 
@@ -1308,6 +1366,10 @@ Lowering a collection or catalog write limit does not delete stored data or make
 an otherwise valid existing store unreadable. New entries or growth beyond the
 limit are refused. Corrupt or newer stores can still block changes independently
 of the limit; do not delete their files to get past an error.
+
+Start MeowChan with `MEOWCHAN_ENABLE_LOCAL_TAGGER=1` to show the five local
+image tagger settings below for manifest size, model weights, input tensor,
+minimum confidence and the suggestion store limit.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
@@ -2227,12 +2289,27 @@ does not apply the draft. Applying a saved change keeps your place in the open
 reader: it does not jump to another post, take keyboard focus or switch the
 thread's tab.
 
-**Reader color scheme** offers **App theme**, **Yotsuba**, **Yotsuba B**,
-**Futaba**, **Tomorrow** and **Photon** for the post area and quote previews.
-The **Theme** setting under **Appearance** controls the rest of the app, including
-the gallery. **OLED Black** and **Sepia** are fixed app palettes. The **Customize
-colors** dialog continues to edit the **Light** and **Dark** palettes, which also
-apply when **System** chooses either one.
+Under **Reading & media**, expand **More settings** if needed. In **Display**,
+set **Reader color scheme** to **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
+or **Photon** to change the post area and quote previews, then choose **Save**.
+Choose **App theme** to use the app's colors there again. The rest of the app,
+including the gallery interface, follows **Settings → Interface → Theme**.
+The gallery’s image background defaults to **Black**. Choose **Background → Theme**
+in the gallery to use the app color behind images. **OLED Black**
+and **Sepia** are fixed app palettes. **Customize colors…** edits the **Light**
+and **Dark** palettes, which also apply when **System** chooses either one.
+
+Öffne **Einstellungen → Lesen & Medien** und klappe bei Bedarf **Weitere
+Einstellungen** auf. Wähle unter **Darstellung → Farbschema des Readers**
+**Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** oder **Photon** und dann
+**Speichern**. Die Auswahl färbt die Beitragsfläche und die Zitatvorschau.
+Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
+der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
+Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.
+Wähle in der Galerie **Hintergrund → Design**, um hinter Bildern die App-Farbe
+zu verwenden. **OLED-Schwarz** und **Sepia** sind feste App-Farbschemata. Mit
+**Farben anpassen…** bearbeitest du die Farben für **Hell** und **Dunkel**.
+Sie gelten auch, wenn **System** eines der beiden Farbschemata auswählt.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
@@ -2627,8 +2704,9 @@ or favorite by itself, and a favorite is not a tag.
   the panel changes these on the shown medium or marked media, never thread tags.
 - **Thread tags** mark the thread, not its media files. The **Thread** dock stays at
   the bottom of the gallery's Tags sidebar and shows tag, media and selection counts.
-  Ctrl+T (Command+T) opens it and focuses its own tag field. Click a thread tag to
-  remove it. Press Ctrl+T again to collapse the dock and return to the media tag field.
+  Click **Thread** or press Ctrl+T (Command+T) in the Tags sidebar to open the dock
+  and focus **Add a thread tag** when available. Click a thread tag to remove it.
+  Press Ctrl+T again to collapse the dock and return to the media tag field.
   Escape in the dock clears a draft first, then collapses it. The profile remembers
   whether the dock is expanded. Thread tags do not appear under **On this media file**.
 - **Source tags** come from a source such as Danbooru. They are not your own tags;
@@ -2645,12 +2723,29 @@ stamp for this profile, saved with its settings. Missing stamp tags come first
 in suggestions, within the suggestion-chip limit. **Stamp** or Ctrl+Shift+Enter
 (Command+Shift+Enter) gives all missing stamp tags to the current target. When
 stamping a single medium, each tag is its own undo step.
-The gallery's **Thread** dock shows the stamp and offers **Stamp all media** and
-**Apply stamp**. With media marked, Ctrl+Shift+Enter applies the stamp to that
-selection even while the dock is collapsed. The dock header shows the result until
-you move to another medium. **Undo** in the dock reverses the batch as one step.
-In a tagging queue, the dock contains only thread tags. The stamp never assigns
-tags automatically.
+The gallery's **Thread** dock shows the stamp and offers **Tag all media…**,
+**Stamp all media** and **Select all media** for the gallery's eligible files.
+**Apply stamp** uses the marked files. Ctrl+Shift+Enter (Command+Shift+Enter on
+macOS) applies the stamp to those files even when the dock is collapsed. The dock
+header shows the result until you move to another medium. **Undo** in the dock
+reverses the batch as one step. In a tagging queue, the dock contains only thread
+tags. The stamp never assigns tags automatically.
+
+**Deutsch:** Öffne unten in der Galerie-Seitenleiste **Tags** den Bereich
+**Thread** per Klick oder mit Strg+T (⌘T auf macOS). Der Kopf zeigt die Anzahl
+der Thread-Tags, Medien und gegebenenfalls markierten Medien. **Thread-Tag
+hinzufügen** bearbeitet den Thread. Ein Klick auf einen Thread-Tag entfernt ihn.
+Erneutes Strg+T klappt den Bereich zu und bringt den Fokus ins Medien-Tag-Feld
+zurück. Die Galerie merkt sich, ob der Bereich aufgeklappt war.
+
+In der normalen Galerie bietet **Thread** für die bearbeitbaren Medien **Alle
+Medien taggen…**, **Stempel auf alle Medien** und **Alle Medien auswählen**.
+**Stempel setzen** wirkt auf die markierten Medien. Strg+Umschalt+Enter
+(⌘⇧Enter auf macOS) stempelt diese Auswahl auch bei zugeklapptem Bereich.
+Der Kopf zeigt das Ergebnis bis zum Medienwechsel. **Rückgängig** nimmt den
+Stempelvorgang in einem Schritt zurück. Beim Durchgehen der Tagging-Warteschlange
+enthält der Bereich **Thread** nur Thread-Tags.
+
 The stamp holds nine tags by default; its separate size setting allows 1–18.
 Lowering that size removes names from the end of the stamp, not tags from media.
 

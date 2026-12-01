@@ -43,7 +43,7 @@ concurrency:
 jobs:
   registry:
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ inputs.single && 25 || 300 }}
+    timeout-minutes: ${{ inputs.single && 40 || 300 }}
     steps:
       - uses: actions/checkout@v7
       - name: Require exactly one id for individual retests

@@ -34,6 +34,9 @@ internal static class BooruPostLinks
 
 internal static class BooruSearchLinks
 {
+    private const string DerpibooruSearchPrefix = DerpibooruRules.Origin + "search?q=";
+    private const string DerpibooruPageParameter = "&page=";
+
     internal static bool CanOpen(BooruSearchView search) =>
         BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.Page > 0 && BrowserQuery(search) is not null;
 
@@ -56,10 +59,33 @@ internal static class BooruSearchLinks
             "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
             "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}&pid={(search.Page - 1).ToString(CultureInfo.InvariantCulture)}",
             "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
-            DerpibooruRules.SourceId => $"https://{host}/search?q={tags}&page={page}&sf=id&sd=desc",
+            DerpibooruRules.SourceId => DerpibooruSearchLink(tags, page),
             _ => $"https://{host}/posts?tags={tags}&page={page}"
         };
     }
+
+    // System.Uri can reject a query that mixes escaped Unicode with escaped delimiters.
+    // Recover it only if the provider accepts the query and the generator reproduces the original text.
+    internal static bool IsGeneratedDerpibooruSearch(string url)
+    {
+        if (!url.StartsWith(DerpibooruSearchPrefix, StringComparison.Ordinal)) return false;
+        int pageParameter = url.IndexOf(DerpibooruPageParameter, DerpibooruSearchPrefix.Length, StringComparison.Ordinal);
+        int escapedLength = pageParameter - DerpibooruSearchPrefix.Length;
+        if (escapedLength is <= 0 or > 3 * DerpibooruRules.MaximumWireQueryLength) return false;
+
+        int pageStart = pageParameter + DerpibooruPageParameter.Length;
+        int pageEnd = url.IndexOf('&', pageStart);
+        if (pageEnd < 0 || !int.TryParse(url.AsSpan(pageStart, pageEnd - pageStart), NumberStyles.None,
+            CultureInfo.InvariantCulture, out int page) || page <= 0) return false;
+
+        string wireQuery = Uri.UnescapeDataString(url.Substring(DerpibooruSearchPrefix.Length, escapedLength));
+        return DerpibooruRules.FromWireQuery(wireQuery) is { Length: > 0 } canonical
+            && DerpibooruRules.ToWireQuery(canonical) is { } generated
+            && DerpibooruSearchLink(Uri.EscapeDataString(generated), page.ToString(CultureInfo.InvariantCulture)) == url;
+    }
+
+    private static string DerpibooruSearchLink(string escapedQuery, string page) =>
+        $"{DerpibooruSearchPrefix}{escapedQuery}{DerpibooruPageParameter}{page}&sf=id&sd=desc";
 }
 
 /// <summary>

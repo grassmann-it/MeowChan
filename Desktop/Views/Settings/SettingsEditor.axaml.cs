@@ -996,6 +996,7 @@ namespace MeowChan
                 RaiseTagQueueTextsChanged();
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(BooruAccountsLabel)));
                 _booruAccountsPanel?.RefreshText();
+                _danbooruUserAgentPanel?.RefreshText();
                 RaiseBooruGalleryTextsChanged();
                 UpdateBooruListTexts();
                 RaiseViewerTextsChanged();
