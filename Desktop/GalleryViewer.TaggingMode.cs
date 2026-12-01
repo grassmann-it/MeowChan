@@ -114,7 +114,13 @@ internal sealed partial class GalleryViewer
         ApplyTaggingLabels();
         RefreshTaggingStrip();
         StartCards(); // the saved card setting (PT4)
-        if (_tagPanelOpen && _tagSurface != null && _tagController != null) CoupleTaggingPanel(_tagSurface, _tagController);
+        if (_tagPanelOpen && _tagSurface != null && _tagController != null)
+        {
+            if (_galleryStampBar?.IsKeyboardFocusWithin == true) _threadDock?.Header.Focus();
+            ReleaseGalleryStampBar();
+            CoupleTaggingPanel(_tagSurface, _tagController);
+            RefreshThreadDockSummary();
+        }
         else ShowTagPanel(owner);
         // QW2: the first sentence goes through the one status line (the panel's while it is open, else the strip's); the first
         // decision replaces it. QW3: the slideshow line is not for this mode.
@@ -418,9 +424,7 @@ internal sealed partial class GalleryViewer
         if (_tagSurface is not { } surface) return;
         try
         {
-            QuickTagStampResult result = await surface.ApplyStampAsync();
-            // A run that wrote finished through StampApplied; one that found everything set writes nothing and finishes here.
-            if (!result.Attempted && ReferenceEquals(surface, _tagSurface) && result.FinishesMedium(surface.Session.Target)) TaggingDecide(TagQueueState.Done);
+            await surface.ApplyStampAsync(reportAlreadyComplete: true);
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.tagging")) { /* Logged and shown. */ }
     }
@@ -429,7 +433,9 @@ internal sealed partial class GalleryViewer
     // left meanwhile) decides nothing, so the queue entry stays open.
     private void OnTaggingStampApplied(QuickTagStampResult result)
     {
-        if (_taggingSurface is { } surface && result.FinishesMedium(surface.Session.Target)) TaggingDecide(TagQueueState.Done);
+        if (_taggingSurface is not { } surface || !result.FinishesMedium(surface.Session.Target)) return;
+        if (surface.Session.Target.IsSelection && (_entry == null || _tagController?.IsMarked(_entry) != true)) return;
+        TaggingDecide(TagQueueState.Done);
     }
 
     // Ctrl+Enter in the mode: the typed tag is taken over (when there is one) and the medium is finished; a refused tag keeps the medium open.

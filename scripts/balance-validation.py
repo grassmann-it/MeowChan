@@ -107,6 +107,13 @@ def matrix(event, mode, scenario, platform, offline_lane, portable_shards, macos
         rows.append(dict(os=target, lane=lane, full=mode != 'offline-retest', balanced=False,
                          workers=portable_shards if mode == 'offline-retest' else 1, mac_shard=1 if mac else 0,
                          scenes='', tasks=[], required=','.join(required)))
+    if scenario == 'all':
+        # One macOS vault per workflow. An explicitly Intel-only validation uses its own shard.
+        mac_keyring_platform = 'macos-15-intel' if platform == 'macos-15-intel' else 'macos-15'
+        for row in rows:
+            if ((row['os'], row['lane']) == ('windows-2022', 'lane-c')
+                    or (row['os'] == mac_keyring_platform and row['mac_shard'] == 1)):
+                row['required'] += ',native_booru_keyring'
     return {'include': rows}
 
 

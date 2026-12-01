@@ -449,6 +449,39 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     });
 
     [Fact]
+    public void GallerySuggestionMoreIsReachableByTabAndStillTogglesOnClick() => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        store.Define("draftable");
+        GalleryEntry entry = ImageEntry(temp.Path);
+        await using GalleryViewer viewer = new();
+        Window window = Show(viewer, 1280);
+        try
+        {
+            await viewer.ShowAsync(entry, [entry], 1, CancellationToken.None);
+            viewer.ShowTagPanel(new StoreGalleryTags(entry, store));
+            Layout(window);
+            QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            Button more = surface.MoreButton;
+            surface.FocusField();
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
+
+            for (int step = 0; step < 20 && !more.IsFocused; step++) PressAtFocus(window, Key.Tab);
+            Assert.True(more.IsFocused);
+            PressAtFocus(window, Key.Enter);
+            await BooruTestSupport.WaitAsync(() => surface.Input.IsDropDownOpen, "the gallery More suggestions");
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
+            Click(window, more);
+            Assert.False(surface.Input.HasSuggestionList);
+            Assert.True(surface.Input.IsKeyboardFocusWithin);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void EscapeAndTheSectionShortcutStayWithAComposingThreadTagField() => OnUi(async () =>
     {
         using TempDirectory temp = new();

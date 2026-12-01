@@ -55,6 +55,7 @@ public partial class PluginsPage
         UpdateListInteraction();
         if (!busy && !_busy && _testStatusKey == null) C<TextBlock>("PluginTestStatus").Text = string.Empty;
         FitStatusRow();
+        if (!busy) ScheduleCatalogRefresh();
     }
 
     internal bool TryDismissMergedLayer()

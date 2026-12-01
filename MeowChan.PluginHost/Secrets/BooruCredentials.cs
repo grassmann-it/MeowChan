@@ -15,7 +15,7 @@ internal sealed class BooruCredentials : IDisposable
 {
     private readonly BooruAccountDescriptor? _descriptor;
     private readonly IReadOnlyDictionary<string, string> _values;
-    private readonly List<(byte[] Bytes, bool MatchAnywhere, bool Encoded)> _markers = [];
+    private readonly List<(byte[] Bytes, bool MatchAnywhere, bool Encoded, bool UserId)> _markers = [];
     private readonly string? _basic;
 
     private BooruCredentials(BooruAccountDescriptor? descriptor, IReadOnlyDictionary<string, string> values,
@@ -28,7 +28,8 @@ internal sealed class BooruCredentials : IDisposable
         {
             bool secret = descriptor is null ? id == "key"
                 : descriptor.Fields.Any(field => field.Id == id && field.Kind == BooruAccountFieldKind.ApiKey);
-            AddMarkers(value, secret);
+            bool userId = !secret && descriptor?.Fields.Any(field => field.Id == id && field.Kind == BooruAccountFieldKind.UserId) == true;
+            AddMarkers(value, secret, userId);
         }
         if (basic is not null)
         {
@@ -106,9 +107,9 @@ internal sealed class BooruCredentials : IDisposable
         message.RequestUri = new Uri(AppendQuery(uri.AbsoluteUri, uri.Query.Length != 0));
     }
 
-    internal bool Matches(ReadOnlySpan<byte> bytes)
+    internal bool Matches(ReadOnlySpan<byte> bytes, bool includeUserId = true)
     {
-        if (MatchesMarkers(bytes, decoded: false)) return true;
+        if (MatchesMarkers(bytes, decoded: false, includeUserId)) return true;
         while (!bytes.IsEmpty)
         {
             int start = 0;
@@ -118,7 +119,7 @@ internal sealed class BooruCredentials : IDisposable
             while (end < bytes.Length && IsBase64Byte(bytes[end])) end++;
             int padded = end;
             while (padded < bytes.Length && padded - end < 2 && bytes[padded] == '=') padded++;
-            if (end >= 16 && MatchesEncodedText(bytes[..padded])) return true;
+            if (end >= 16 && MatchesEncodedText(bytes[..padded], includeUserId)) return true;
             bytes = bytes[padded..];
         }
         return false;
@@ -127,7 +128,7 @@ internal sealed class BooruCredentials : IDisposable
     private static bool IsBase64Byte(byte value) => char.IsAsciiLetterOrDigit((char)value)
         || value is (byte)'+' or (byte)'/' or (byte)'-' or (byte)'_';
 
-    private bool MatchesEncodedText(ReadOnlySpan<byte> encoded)
+    private bool MatchesEncodedText(ReadOnlySpan<byte> encoded, bool includeUserId)
     {
         // A complete diagnostic may put the key at any alignment within the encoded text.
         // Convert the alphabet to Base64Url so padded and unpadded variants share a decoder.
@@ -145,7 +146,7 @@ internal sealed class BooruCredentials : IDisposable
                 encoded = normalized.AsSpan(0, encoded.Length);
             }
             return Base64Url.DecodeFromUtf8(encoded, decoded, out _, out int written) == OperationStatus.Done
-                && Utf8.IsValid(decoded.AsSpan(0, written)) && MatchesMarkers(decoded.AsSpan(0, written), decoded: true);
+                && Utf8.IsValid(decoded.AsSpan(0, written)) && MatchesMarkers(decoded.AsSpan(0, written), decoded: true, includeUserId);
         }
         finally
         {
@@ -159,11 +160,11 @@ internal sealed class BooruCredentials : IDisposable
         }
     }
 
-    private bool MatchesMarkers(ReadOnlySpan<byte> bytes, bool decoded)
+    private bool MatchesMarkers(ReadOnlySpan<byte> bytes, bool decoded, bool includeUserId)
     {
-        foreach (var (marker, matchAnywhere, encoded) in _markers)
+        foreach (var (marker, matchAnywhere, encoded, userId) in _markers)
         {
-            if (decoded && encoded) continue;
+            if ((!includeUserId && userId) || (decoded && encoded)) continue;
             if (matchAnywhere ? bytes.IndexOf(marker) >= 0 : ContainsToken(bytes, marker)) return true;
         }
         return false;
@@ -186,7 +187,7 @@ internal sealed class BooruCredentials : IDisposable
     private static bool IsWordByte(byte value) => value >= 128 || char.IsAsciiLetterOrDigit((char)value)
         || value is (byte)'_' or (byte)'-' or (byte)'.';
 
-    private void AddMarkers(string value, bool matchAnywhere)
+    private void AddMarkers(string value, bool matchAnywhere, bool userId = false)
     {
         Add(value);
         Add(Uri.EscapeDataString(value));
@@ -202,7 +203,7 @@ internal sealed class BooruCredentials : IDisposable
 
         void Add(string marker, bool encoded = false)
         {
-            if (marker.Length != 0) _markers.Add((Encoding.UTF8.GetBytes(marker), matchAnywhere || marker.Length >= 8, encoded));
+            if (marker.Length != 0) _markers.Add((Encoding.UTF8.GetBytes(marker), matchAnywhere || marker.Length >= 8, encoded, userId));
         }
     }
 
@@ -235,6 +236,6 @@ internal sealed class BooruCredentials : IDisposable
 
     public void Dispose()
     {
-        foreach (var (marker, _, _) in _markers) CryptographicOperations.ZeroMemory(marker);
+        foreach (var (marker, _, _, _) in _markers) CryptographicOperations.ZeroMemory(marker);
     }
 }

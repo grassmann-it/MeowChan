@@ -1,4 +1,6 @@
 using System.Runtime.CompilerServices;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -15,15 +17,29 @@ public sealed class DownloadsReadReachabilityTests
     [Fact]
     public void PointerContextMenuIsComposedAfterTheDataGridSelectionRoute()
     {
-        string source = Source("Desktop/Shell/MainWindow.Selection.cs");
-        int handler = source.IndexOf("private void SelectDownloadContextRow(", StringComparison.Ordinal);
-        int helper = source.IndexOf("private async Task OpenDownloadContextMenuAsync(", handler, StringComparison.Ordinal);
-        Assert.True(handler >= 0 && helper > handler);
-        string pointerHandler = source[handler..helper];
+        var source = CSharpSource.Parse(Source("Desktop/Shell/MainWindow.Selection.cs"));
+        var pointerHandler = source.Method("SelectDownloadContextRow");
+        var openDeferred = Assert.Single(pointerHandler.Calls("OpenDownloadContextMenuAsync"));
+        var callback = Assert.IsAssignableFrom<AnonymousFunctionExpressionSyntax>(
+            openDeferred.Ancestors().FirstOrDefault(node => node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax));
+        Assert.IsType<AwaitExpressionSyntax>(openDeferred.Parent);
+        var callbackArgument = Assert.IsType<ArgumentSyntax>(callback.Parent);
+        var arguments = Assert.IsType<ArgumentListSyntax>(callbackArgument.Parent);
+        var post = Assert.IsType<InvocationExpressionSyntax>(arguments.Parent);
+        Assert.True(post.Expression.IsEquivalentTo(SyntaxFactory.ParseExpression("Dispatcher.UIThread.Post")));
+        Assert.Collection(arguments.Arguments,
+            argument => Assert.Equal(callbackArgument.Span, argument.Span),
+            argument => Assert.True(argument.Expression.IsEquivalentTo(SyntaxFactory.ParseExpression("DispatcherPriority.Background")),
+                "the menu must wait until DataGrid's pointer selection handling has completed"));
+        Assert.Empty(pointerHandler.Calls("BuildDownloadMenu"));
+        Assert.Empty(pointerHandler.Calls("Open"));
+        Assert.DoesNotContain(pointerHandler.DescendantNodes().OfType<MemberBindingExpressionSyntax>(),
+            member => member.Name.Identifier.ValueText == "Open" && member.Parent is InvocationExpressionSyntax);
 
-        int post = pointerHandler.IndexOf("Dispatcher.UIThread.Post(async () => await OpenDownloadContextMenuAsync(grid, contextItem, gesture)", StringComparison.Ordinal);
-        Assert.True(post >= 0, "the menu must wait until DataGrid's pointer selection handling has completed");
-        Assert.DoesNotContain("BuildDownloadMenu(grid, menu)", pointerHandler, StringComparison.Ordinal);
+        var helper = source.Method("OpenDownloadContextMenuAsync");
+        var build = Assert.Single(helper.Calls("BuildDownloadMenu"));
+        var open = Assert.Single(helper.Calls("Open"));
+        Assert.True(build.SpanStart < open.SpanStart, "the deferred callback must compose the menu before opening it");
     }
 
     [Fact]

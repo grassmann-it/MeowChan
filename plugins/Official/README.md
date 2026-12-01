@@ -27,7 +27,10 @@ They declare no URL routes and use the desktop Booru workbench. The Danbooru
 bundle serves two fixed sources. Danbooru and AIBooru each use their own
 metadata origin, media allowlist and optional Basic account. AIBooru uses
 `aibooru.online` for searches and single-post reads and
-`cdn.aibooru.download` for media claims. It supports the before-ID cursor
+`cdn.aibooru.download` over HTTPS for previews, gallery samples and originals.
+The host shares pacing and HTTP 429 cooldowns across those AIBooru requests,
+with at least one second between request starts. Basic account credentials
+are sent only to `aibooru.online`. The source supports the before-ID cursor
 and distinguishes General (`g`), Sensitive (`s`), Questionable (`q`) and
 Explicit (`e`). With the General-only ceiling, the API search, watcher and
 browser search link use `rating:g`. Cached media and watcher downloads

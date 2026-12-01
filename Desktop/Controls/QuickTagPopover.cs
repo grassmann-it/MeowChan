@@ -87,6 +87,8 @@ internal sealed record QuickTagPopoverOptions
         new(target, (Quick ?? QuickTagOptions.Default).Normalized().UndoDepth, Stamp);
     /// <summary>The Danbooru catalog reader for the source tag group of the field.</summary>
     internal Func<BooruCatalogSnapshot?>? ReadSourceTags { get; init; }
+    /// <summary>Formats a frozen selection's label in the current language.</summary>
+    internal Func<string>? FormatTargetLabel { get; init; }
     /// <summary>True while the target is still what is on screen; false closes the popover (<see cref="QuickTagPopoverCloseReason.Stale"/>).</summary>
     internal Func<bool>? IsCurrent { get; init; }
     /// <summary>False hides "Advanced…" (a host without a full dialog for the target).</summary>
@@ -253,6 +255,7 @@ internal sealed class QuickTagPopover
             QuickTagSurface createdSurface = new(session, options.Quick, options.Name)
             {
                 ShortcutContext = options.TooltipKeyContext ?? "gallery",
+                FormatTargetLabel = options.FormatTargetLabel,
                 TargetLabel = label ?? string.Empty,
                 ReadSourceTags = options.ReadSourceTags,
                 NavigationEnabled = false

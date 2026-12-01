@@ -150,7 +150,7 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
         // footer button and the stamp card all go through TaggingStampAsync; the event covers the panel's own routes).
         Assert.Contains("private void OnTaggingStampApplied(QuickTagStampResult result)", strip);
         Assert.Contains("result.FinishesMedium(surface.Session.Target)", strip);
-        Assert.Contains("!result.Attempted && ReferenceEquals(surface, _tagSurface) && result.FinishesMedium(surface.Session.Target)", strip);
+        Assert.Contains("await surface.ApplyStampAsync(reportAlreadyComplete: true)", strip);
         Assert.DoesNotContain("private void OnTaggingStampApplied() =>", strip);
         Assert.DoesNotContain("QuickTagStatusKind.StampComplete) TaggingDecide", strip); // no stale status decides
         Assert.Contains("case TaggingCardKind.Stamp: await TaggingStampAsync(); break;", Source("Desktop", "GalleryViewer.Cards.cs"));
