@@ -104,8 +104,10 @@ internal enum BooruRowLoad
 internal enum BooruLocalState
 {
     Unknown, NotLoaded, Queued, Loaded, DownloadFailed, LinkFailed, Interrupted, Cancelled,
-    NotAdmitted, RefusalPending, ContentBlocked
+    NotAdmitted, RefusalPending, ContentBlocked, Unavailable
 }
+
+internal enum BooruLoadFilter { All, ToLoad, Saved }
 
 internal enum BooruPreviewState { None, Loading, Ready, Unavailable }
 
@@ -117,6 +119,16 @@ internal sealed record BooruResultRowView(
     BooruPreviewState Preview = BooruPreviewState.None,
     byte[]? PreviewBytes = null)
 {
+    internal BooruLocalState LocalState { get; init; }
+
+    internal bool MatchesLoadFilter(BooruLoadFilter filter) => filter switch
+    {
+        BooruLoadFilter.ToLoad => Load == BooruRowLoad.Idle && LocalState == BooruLocalState.NotLoaded
+            && Post.OriginalAccess == BooruOriginalAccess.Available,
+        BooruLoadFilter.Saved => Load == BooruRowLoad.AlreadyLoaded,
+        _ => true
+    };
+
     internal bool CanLoad => Post.OriginalAccess == BooruOriginalAccess.Available
         && Load is BooruRowLoad.Idle or BooruRowLoad.Offline or BooruRowLoad.Failed;
 

@@ -402,6 +402,95 @@ public sealed class BooruSearchModelTests : IDisposable
     // ---- load original ------------------------------------------------------------------------------------------
 
     [Fact]
+    public async Task OriginalCommandsRequireTheTargetToStillBeVisible()
+    {
+        _h.Serve(perPage: 4);
+        _h.Queue.States["101"] = BooruLocalState.NotLoaded;
+        _h.Queue.States["102"] = BooruLocalState.Queued;
+        _h.Queue.States["103"] = BooruLocalState.DownloadFailed;
+        _h.Queue.States["104"] = BooruLocalState.Loaded;
+        await BooruTestSupport.SearchAsync(_model, "cat");
+        await _model.RefreshLocalStatesAsync();
+        BooruSearchView all = _model.View;
+        BooruResultTarget[] targets = all.Rows.Select(row => BooruResultTarget.From(all, row)).ToArray();
+
+        _model.SetLoadFilter(BooruLoadFilter.Saved);
+        Assert.Equal("104", Assert.Single(_model.View.VisibleRows).Post.PostId);
+        await InvokeCommands();
+        Assert.Empty(_h.Queue.Loads);
+        Assert.Empty(_h.Queue.Cancellations);
+        Assert.Empty(_h.Queue.Retries);
+
+        _model.SetLoadFilter(BooruLoadFilter.ToLoad);
+        await _model.LoadOriginalAsync("101", targets[0]);
+        Assert.Empty(_model.View.VisibleRows);
+        Assert.Equal(BooruRowLoad.Queued, _model.View.Rows[0].Load);
+        _model.SetLoadFilter(BooruLoadFilter.All);
+        await _model.CancelOriginalAsync("102", targets[1]);
+        await _model.RetryOriginalAsync("103", targets[2]);
+        Assert.Equal("101", Assert.Single(_h.Queue.Loads).PostId);
+        Assert.Equal("102", Assert.Single(_h.Queue.Cancellations));
+        Assert.Equal("103", Assert.Single(_h.Queue.Retries));
+
+        async Task InvokeCommands()
+        {
+            await _model.LoadOriginalAsync("101", targets[0]);
+            await _model.CancelOriginalAsync("102", targets[1]);
+            await _model.RetryOriginalAsync("103", targets[2]);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RestoredPageAndIncompleteReadNeverReuseStaleLocalState(bool faulted)
+    {
+        _h.Serve(perPage: 2);
+        _h.Queue.States["101"] = BooruLocalState.NotLoaded;
+        _h.Queue.States["102"] = BooruLocalState.Loaded;
+        await BooruTestSupport.SearchAsync(_model, "cat");
+        await _model.RefreshLocalStatesAsync();
+        _model.SetLoadFilter(BooruLoadFilter.ToLoad);
+        BooruSearchView snapshot = _model.View;
+        Assert.Equal("101", Assert.Single(snapshot.VisibleRows).Post.PostId);
+
+        _h.Queue.OnGetStates = ReadIncomplete;
+        await _model.RefreshLocalStatesAsync();
+        AssertIncomplete();
+
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _h.Queue.OnGetStates = async () => { await release.Task; return await ReadIncomplete(); };
+        try
+        {
+            _model.Restore(snapshot, 1);
+            Assert.Empty(_model.View.VisibleRows);
+            Assert.All(_model.View.Rows, row => Assert.Equal(BooruLocalState.Unknown, row.LocalState));
+        }
+        finally { release.SetResult(); }
+        await _model.RefreshLocalStatesAsync();
+        AssertIncomplete();
+        Assert.Equal(1, _h.Search.Requests);
+
+        _h.Queue.OnGetStates = () => Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
+            new Dictionary<string, BooruLocalState> { ["101"] = BooruLocalState.Queued, ["102"] = BooruLocalState.NotLoaded });
+        await _model.RefreshLocalStatesAsync();
+        Assert.Equal("102", Assert.Single(_model.View.VisibleRows).Post.PostId);
+        Assert.Equal(BooruRowLoad.AlreadyQueued, _model.View.Rows[0].Load);
+
+        Task<IReadOnlyDictionary<string, BooruLocalState>> ReadIncomplete() => faulted
+            ? Task.FromException<IReadOnlyDictionary<string, BooruLocalState>>(new IOException("Local state read failed."))
+            : Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
+                new Dictionary<string, BooruLocalState> { ["102"] = BooruLocalState.Loaded });
+
+        void AssertIncomplete()
+        {
+            Assert.Empty(_model.View.VisibleRows);
+            Assert.Equal(BooruLocalState.Unknown, _model.View.Rows[0].LocalState);
+            Assert.Equal(faulted ? BooruRowLoad.Idle : BooruRowLoad.AlreadyLoaded, _model.View.Rows[1].Load);
+        }
+    }
+
+    [Fact]
     public async Task AnOlderLocalStateReadCannotOverwriteFailureOrSuccess()
     {
         _h.Serve(perPage: 2);

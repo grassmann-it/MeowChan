@@ -155,6 +155,14 @@ public sealed partial class BooruCredentialApiTests
             Assert.Equal(AIBooruSource.MetadataHost, value.Uri.IdnHost);
             Assert.DoesNotContain(Canary, value.Uri.AbsoluteUri, StringComparison.Ordinal);
         });
+
+        await rig.Accounts.RevokeAsync(Rig.Scope(source));
+        rig.Advance();
+        using (IDanbooruWatcherSearchSession check = watcher.OpenCheck())
+            Assert.IsType<DanbooruWatcherSearchSnapshot>(await check.SearchAsync("rating:g", null, default));
+        Assert.Equal(8, rig.Network.Requests.Count);
+        Assert.Equal(AIBooruSource.MetadataHost, rig.Network.Requests[^1].Uri.IdnHost);
+        Assert.Null(rig.Network.Requests[^1].Auth);
     }
 
     [Fact]

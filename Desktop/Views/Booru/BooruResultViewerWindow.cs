@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -31,7 +32,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 {
     private readonly BooruSearchModel _search;
-    private readonly BooruPostKey[] _ids;
+    private BooruResultTarget _target;
     private readonly HashSet<string> _selected;
     private readonly Action _selectionChanged;
     private readonly GalleryViewer _viewer = new();
@@ -41,7 +42,6 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private readonly BooruGalleryTags _tags = new();
     private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _caption = new() { Name = "BooruViewerCaption", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
-    private int _index;
     private byte[]? _shownBytes;
     private GalleryEntry? _shownEntry;
     private BooruPreviewState? _shownPreview;
@@ -49,19 +49,17 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private bool _ended;
 
     internal (Size Size, PixelPoint Position)? NormalBounds { get; private set; }
-    internal BooruPostKey CurrentPost => _ids[_index];
+    internal BooruPostKey CurrentPost => _target.Post.Identity;
     internal string CurrentPostId => CurrentPost.PostId;
     internal Task Cleanup { get; private set; } = Task.CompletedTask;
-    private BooruResultRowView? Row => _search.View.Rows.FirstOrDefault(row => row.Post.Identity == CurrentPost);
+    private BooruResultRowView? Row => _ended ? null : _search.ResultRow(_target);
 
-    internal BooruResultViewerWindow(BooruSearchModel search, string postId, HashSet<string> selected, Action selectionChanged,
-        BooruPreviewDecoder? decoder = null, Action<string>? openPost = null, Func<BooruGallerySampleLimits>? sampleSettings = null)
+    internal BooruResultViewerWindow(BooruSearchModel search, BooruResultTarget target, HashSet<string> selected, Action selectionChanged,
+        BooruPreviewDecoder? decoder = null, Action<string, BooruResultTarget>? openPost = null, Func<BooruGallerySampleLimits>? sampleSettings = null)
     {
         _search = search;
         _sampleSettings = sampleSettings;
-        _ids = search.View.Rows.Select(row => row.Post.Identity).ToArray();
-        _index = Array.FindIndex(_ids, identity => identity.PostId == postId);
-        if (_index < 0) throw new ArgumentException("The post is not in this result page.", nameof(postId));
+        _target = target;
         _selected = selected;
         _selectionChanged = selectionChanged;
         Name = "BooruResultViewer";
@@ -87,16 +85,16 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         _viewer.MoveRequested += Move;
 
         _toolbar.Move = Move;
-        _toolbar.MoveToBoundary = last => MoveTo(last ? _ids.Length - 1 : 0);
+        _toolbar.MoveToBoundary = last => Move(last ? 1 : -1, toBoundary: true);
         _toolbar.ToggleSelection = ToggleSelection;
         _toolbar.Load = () => OpenActions.Start(DownloadAsync, "booru.viewer.download");
         _toolbar.OpenPost = () =>
         {
-            if (Row is { } row && BooruPostLinks.TryCanonical(row.Post, out string url)) openPost?.Invoke(url);
+            if (Row is { } current && BooruPostLinks.TryCanonical(current.Post, out string url)) openPost?.Invoke(url, _target);
         };
         _attribution.OpenSource = url =>
         {
-            if (!_ended && Row is { } row && _search.IsMediaAllowed(row.Post)) openPost?.Invoke(url);
+            if (Row is not null) openPost?.Invoke(url, _target);
         };
         _toolbar.Close = Close;
 
@@ -183,17 +181,28 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
             NormalBounds = (ClientSize, Position);
     }
 
-    private void Move(int delta) => MoveTo(Math.Clamp(_index + delta, 0, _ids.Length - 1));
+    private void Move(int offset) => Move(offset, toBoundary: false);
 
-    private void MoveTo(int index)
+    private void Move(int offset, bool toBoundary)
     {
-        if (_index == index) return;
-        _index = index;
+        BooruSearchView view = _search.View;
+        ImmutableArray<BooruResultRowView> rows = view.VisibleRows;
+        int index = CurrentIndex(view.ResultRevision, rows);
+        if (index < 0 || Row is null) { Close(); return; }
+        int next = toBoundary ? (offset > 0 ? rows.Length - 1 : 0) : Math.Clamp(index + offset, 0, rows.Length - 1);
+        if (index == next) return;
+        BooruResultTarget target = BooruResultTarget.From(view, rows[next]);
+        if (_search.ResultRow(target) is null) return;
+        _target = target;
         Refresh();
     }
 
+    private int CurrentIndex(BooruResultRevision revision, ImmutableArray<BooruResultRowView> rows) =>
+        revision == _target.Revision ? rows.IndexWhere(row => ReferenceEquals(row.Post, _target.Post)) : -1;
+
     private void ToggleSelection()
     {
+        if (Row is null) return;
         if (!_selected.Add(CurrentPostId)) _selected.Remove(CurrentPostId);
         _selectionChanged();
         Refresh();
@@ -204,8 +213,8 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         // Resolve the current row again; never let an old button closure target a previous image.
         if (Row is not { } row) return;
         string id = row.Post.PostId;
-        if (row.CanRetry) await _search.RetryOriginalAsync(id, row.Post.Identity);
-        else if (row.CanLoad) await _search.LoadOriginalAsync(id, row.Post.Identity);
+        if (row.CanRetry) await _search.RetryOriginalAsync(id, _target);
+        else if (row.CanLoad) await _search.LoadOriginalAsync(id, _target);
         if (!_ended) Refresh();
     }
 
@@ -234,10 +243,12 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
 
     private void Refresh()
     {
-        if (!_ids.SequenceEqual(_search.View.Rows.Select(value => value.Post.Identity)) || Row is not { } row || !_search.IsMediaAllowed(row.Post))
-        { Close(); return; }
+        BooruSearchView view = _search.View;
+        ImmutableArray<BooruResultRowView> rows = view.VisibleRows;
+        int index = CurrentIndex(view.ResultRevision, rows);
+        if (index < 0 || Row is not { } row) { Close(); return; }
         Title = Texts.T("booru.ui.post.title", CurrentPostId);
-        _toolbar.Present(row, _index, _ids.Length, _selected.Contains(CurrentPostId));
+        _toolbar.Present(row, index, rows.Length, _selected.Contains(CurrentPostId));
         _tags.Present(row.Post);
         _attribution.Present(row.Post);
         if (!_toolbar.Previous.IsEnabled && _toolbar.Previous.IsFocused || !_toolbar.Next.IsEnabled && _toolbar.Next.IsFocused)

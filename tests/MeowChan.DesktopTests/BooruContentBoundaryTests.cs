@@ -274,6 +274,33 @@ public sealed class BooruContentBoundaryTests
     }
 
     [Fact]
+    public async Task AFollowTagTargetCannotBeReusedAfterTighteningTheContentRules()
+    {
+        BooruUiHarness harness = new();
+        BooruWorkspaceContent content = new(Rules(1, BooruPostClaimRating.Sensitive));
+        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+        { Content = content };
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, Post("101"))));
+        harness.Queue.States["101"] = BooruLocalState.Loaded;
+        using BooruWorkbenchModel model = new(services);
+        await BooruTestSupport.SearchAsync(model.Search, "sky");
+        await model.Search.RefreshLocalStatesAsync();
+        model.Search.SetLoadFilter(BooruLoadFilter.Saved);
+        BooruSearchView result = model.Search.View;
+        BooruResultTarget target = BooruResultTarget.From(result, Assert.Single(result.VisibleRows));
+        Assert.True(model.CanFollowTag("cat", target));
+
+        content.Publish(Rules(2, BooruPostClaimRating.Sensitive, "cat"));
+        Assert.Empty(model.Search.View.VisibleRows);
+        model.Search.SetLoadFilter(BooruLoadFilter.All);
+        Assert.Empty(model.Search.View.VisibleRows);
+        Assert.Equal(1, model.Search.View.HiddenCount);
+        Assert.False(await model.FollowTagAsync("cat", target));
+        Assert.Empty(harness.Watchers.Snapshot);
+    }
+
+    [Fact]
     public async Task ProductionPortsRefuseMediaAlreadyInTheirCachesAfterATightening()
     {
         using PreviewTransport transport = new();

@@ -871,11 +871,17 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         BooruNoticeKind tone = repairShown ? RepairTone() : ToneOf(view.Status);
         AutomationProperties.SetLiveSetting(_statusText, tone == BooruNoticeKind.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
         _statusText.Text = repairShown ? BooruText.RepairStatus(_repair, _model.Search.View.ProviderName) : BooruText.SearchStatus(view, paused);
+        ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        // Marks belong to the content-authorized page, even while the local filter hides their cards.
+        _selectedResults.IntersectWith(view.Rows.Select(row => row.Post.PostId));
         if (view.HiddenCount > 0)
         {
             string hidden = Texts.T("booru.content.hidden", view.HiddenCount);
             _statusText.Text = view.Rows.IsEmpty ? hidden : _statusText.Text + Environment.NewLine + hidden;
         }
+        if (view.LoadFilter != BooruLoadFilter.All && !view.Rows.IsEmpty)
+            _statusText.Text += Environment.NewLine + (shown.IsEmpty ? Texts.T("booru.ui.loadFilter.empty")
+                : Texts.T("booru.ui.loadFilter.count", shown.Length, view.Rows.Length));
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
         _retry.Content = Texts.T("booru.ui.status.retry");
@@ -900,29 +906,28 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         var layout = (Texts.Language, view.Status, view.Page, view.ExecutedPostId, ListLayout, TagsShown(),
             HiddenTagTooltipLimit, decodeEdge, previews.Bytes, previews.MaximumPixels);
         bool rebuild = force || layout != _resultsLayout || _renderedResultRevision != view.ResultRevision
-            || ResultActionsChanged(view.Rows);
+            || ResultActionsChanged(shown);
         if (rebuild)
         {
             if (_renderedResultRevision != view.ResultRevision) _more.ContextMenu?.Close();
             _resultsLayout = layout;
             _renderedListDecodeEdge = decodeEdge;
-            _selectedResults.IntersectWith(view.Rows.Select(row => row.Post.PostId));
             _expandedTagPosts.IntersectWith(view.Rows.Select(row => row.Post.PostId));
             _resultWorkViewButtons.Clear();
             _resultActions.Clear();
             DisposeResultTagMenus();
             _resultPreviews.Clear();
-            RebuildResults(view, preserveFocus: _renderedResultRevision == view.ResultRevision);
+            RebuildResults(view with { Rows = shown }, preserveFocus: _renderedResultRevision == view.ResultRevision);
             _renderedResultRevision = view.ResultRevision;
             PruneBitmaps();
             _renderedRows = default;
         }
-        if (_renderedRows != view.Rows)
+        if (_renderedRows != shown)
         {
-            _renderedRows = view.Rows;
-            foreach (BooruResultRowView row in view.Rows)
+            _renderedRows = shown;
+            foreach (BooruResultRowView row in shown)
                 if (_resultPreviews.TryGetValue(row.Post.Identity, out ResultPreview? preview)) UpdatePreview(row, preview, previews);
-            if (!rebuild && _resultView == BooruResultView.Gallery && !view.Rows.IsEmpty) ShowInGallery(view);
+            if (!rebuild && _resultView == BooruResultView.Gallery && !shown.IsEmpty) ShowInGallery(view);
         }
         RenderTagDraft(view);
         RenderMediaSidebar(view);
@@ -935,7 +940,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         for (int i = 0; i < rows.Length; i++)
         {
             BooruResultRowView previous = _renderedRows[i], current = rows[i];
-            if (!ReferenceEquals(previous.Post, current.Post) || previous.Load != current.Load || previous.LoadCode != current.LoadCode)
+            if (!ReferenceEquals(previous.Post, current.Post) || previous.Load != current.Load || previous.LoadCode != current.LoadCode
+                || previous.LocalState != current.LocalState)
                 return true;
         }
         return false;
@@ -1158,6 +1164,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         string failureKey = "booru.ui.link.openFailed")
     {
         // Canonical URLs are built locally from post ids, tag names or executed searches. Show launcher failures without logging the URL.
+        if (target is not null && _model.Search.ResultRow(target) is null) return;
         if (!TryBeginLinkAction(out long revision)) return;
         ResultLinkScope? scope = CaptureResultLink(target);
         try
@@ -1174,6 +1181,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private async Task CopyLinkAsync(string url, BooruResultTarget? target = null)
     {
+        if (target is not null && _model.Search.ResultRow(target) is null) return;
         if (!TryBeginLinkAction(out long revision)) return;
         ResultLinkScope? scope = CaptureResultLink(target);
         try

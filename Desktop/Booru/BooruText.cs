@@ -165,6 +165,10 @@ internal static class BooruText
         _ => Texts.T(Prefix + "load." + row.Load, ProviderName(row.Post.SourceId))
     };
 
+    internal static string? LocalLoad(BooruResultRowView row) => Load(row)
+        ?? (row.Post.OriginalAccess == BooruOriginalAccess.Available && row.LocalState == BooruLocalState.Unknown
+            ? Texts.T("booru.ui.loadFilter.unknown") : null);
+
     internal static string RetryOriginal(BooruResultRowView row) =>
         Texts.T(row.Load == BooruRowLoad.RefusalPending ? Prefix + "load.saveRefusal" : Prefix + "status.retry");
 

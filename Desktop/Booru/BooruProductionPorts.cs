@@ -192,25 +192,53 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
 
     public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> postIds,
         CancellationToken cancellationToken) =>
+        ReadLocalStatesAsync(postIds, null, cancellationToken);
+
+    public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts,
+        CancellationToken cancellationToken)
+    {
+        Dictionary<string, BooruPostView> byId = posts.ToDictionary(post => post.PostId, StringComparer.Ordinal);
+        return ReadLocalStatesAsync(byId.Keys, byId, cancellationToken);
+    }
+
+    private Task<IReadOnlyDictionary<string, BooruLocalState>> ReadLocalStatesAsync(IEnumerable<string> postIds,
+        IReadOnlyDictionary<string, BooruPostView>? posts, CancellationToken cancellationToken) =>
         Task.Run<IReadOnlyDictionary<string, BooruLocalState>>(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             HashSet<string> wanted = new(postIds, StringComparer.Ordinal);
-            IReadOnlyList<BooruPostRecord> posts = _catalog.Read().Posts;
+            BooruCatalogSnapshot catalog = _catalog.Read();
             IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> outcomes = _originals.Snapshot(wanted);
             Dictionary<string, BooruLocalState> states = new(StringComparer.Ordinal);
-            foreach (BooruPostRecord record in posts)
+            foreach (string postId in wanted)
             {
-                if (record.SourceId != _sourceId || record.Identity.InstanceId != _instanceId || !wanted.Contains(record.PostId)) continue;
-                outcomes.TryGetValue(record.PostId, out BooruOriginalDownloadOutcome? outcome);
-                states[record.PostId] = LocalState(record, outcome);
+                BooruPostRecord? record = catalog.TryGetPost(new BooruPostKey(_sourceId, _instanceId, postId));
+                outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
+                // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
+                BooruLocalState state = LocalState(record, outcome);
+                // Unavailable records a failed plan. A result with a plannable original can be handed over normally.
+                if (state == BooruLocalState.Unavailable && posts?.GetValueOrDefault(postId) is { } post
+                    && CanPlanOriginal(post))
+                    state = BooruLocalState.NotLoaded;
+                states[postId] = state;
             }
             return states;
         }, cancellationToken);
 
-    private static BooruLocalState LocalState(BooruPostRecord record, BooruOriginalDownloadOutcome? outcome)
+    private bool CanPlanOriginal(BooruPostView post)
     {
-        if (record.LocalAssetId != null) return BooruLocalState.Loaded;
+        if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId
+            || post.OriginalAccess != BooruOriginalAccess.Available) return false;
+        try { return _originals.CanPlanOriginal(BooruClaimMapper.Map(post.Post, _sourceId, _instanceId)); }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private static BooruLocalState LocalState(BooruPostRecord? record, BooruOriginalDownloadOutcome? outcome)
+    {
+        if (record?.LocalAssetId != null) return BooruLocalState.Loaded;
         return outcome?.State switch
         {
             BooruOriginalDownloadState.Queued => BooruLocalState.Queued,
@@ -220,12 +248,14 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             BooruOriginalDownloadState.ContentBlocked => BooruLocalState.ContentBlocked,
             BooruOriginalDownloadState.Interrupted => BooruLocalState.Interrupted,
             BooruOriginalDownloadState.Cancelled => BooruLocalState.Cancelled,
+            BooruOriginalDownloadState.Unavailable => BooruLocalState.Unavailable,
             BooruOriginalDownloadState.NotAdmitted => BooruLocalState.NotAdmitted,
             BooruOriginalDownloadState.RefusalPending => BooruLocalState.RefusalPending,
-            _ => record.OriginalIntent switch
+            _ => record?.OriginalIntent switch
             {
                 BooruOriginalIntent.Requested => BooruLocalState.Queued,
                 BooruOriginalIntent.Cancelled => BooruLocalState.Cancelled,
+                BooruOriginalIntent.Unavailable => BooruLocalState.Unavailable,
                 BooruOriginalIntent.NotAdmitted => BooruLocalState.NotAdmitted,
                 _ => BooruLocalState.NotLoaded
             }

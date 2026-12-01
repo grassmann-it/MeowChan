@@ -604,6 +604,17 @@ search and watchers…** in the ⋯ app menu to reach the same page. Its plugin 
 and available under **Plugins → All plugins**. Merely opening the page sends no new search;
 previously saved active watchers still follow their schedule.
 
+Use the local download filter above the results to see **All results**, **To download**
+or **Saved** on the current page. **To download** shows posts with an available
+original and a confirmed absence of a local copy or pending request. Under **All results**, you
+can see pending requests, failures and posts whose local state is still unknown.
+Switching the filter keeps the current search and page. **Download all of this search**
+still applies to the whole search.
+
+Use **Follow tag** in a result tag’s context menu to save a watcher for that single
+tag on the result’s source. The watcher follows the profile’s Booru content rules and
+the source’s watcher permissions. The first check establishes a baseline for future posts.
+
 #### Booru page and display switch
 
 **English:** Booru is a main page after Tagging in the Work group. The footer, F1

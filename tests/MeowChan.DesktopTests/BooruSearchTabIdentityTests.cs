@@ -132,6 +132,55 @@ public sealed class BooruSearchTabIdentityTests
     }
 
     [Fact]
+    public async Task LoadFilterAndFollowTagStayWithTheirOwnPageForEqualIds()
+    {
+        BooruUiHarness first = new();
+        BooruUiHarness second = new();
+        BooruPostView firstPost = BooruUiFixtures.Post("42", preview: false, tags: ["cat"]);
+        FakeBooruSearchPort source = new() { ProviderId = "test-source", InstanceId = "second" };
+        BooruPostView secondPost = BooruPostView.From(firstPost.Post with { Id = new(source.ProviderId, "42") }, source.InstanceId);
+        first.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, firstPost)));
+        source.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, secondPost)));
+        first.Queue.States["42"] = BooruLocalState.Loaded;
+        second.Queue.States["42"] = BooruLocalState.NotLoaded;
+        BooruWorkbenchServices other = new(source, second.Queue, second.Watchers, second.Previews, second.Clock);
+        using BooruWorkbenchModel model = new(first.Services, [first.Services, other]);
+
+        await BooruTestSupport.SearchAsync(model.Search, "sky");
+        await model.Search.RefreshLocalStatesAsync();
+        model.Search.SetLoadFilter(BooruLoadFilter.Saved);
+        BooruSearchView savedPage = model.Search.View;
+        BooruResultTarget stale = BooruResultTarget.From(savedPage, Assert.Single(savedPage.VisibleRows));
+
+        model.Search.Restore(model.Search.NewSourceView(source.ProviderId, source.InstanceId), 2);
+        await BooruTestSupport.SearchAsync(model.Search, "sky");
+        await model.Search.RefreshLocalStatesAsync();
+        model.Search.SetLoadFilter(BooruLoadFilter.Saved);
+        Assert.Empty(model.Search.View.VisibleRows);
+        model.Search.SetLoadFilter(BooruLoadFilter.ToLoad);
+        BooruSearchView pendingPage = model.Search.View;
+        BooruResultTarget current = BooruResultTarget.From(pendingPage, Assert.Single(pendingPage.VisibleRows));
+        Assert.Equal(secondPost.Identity, current.Post.Identity);
+        Assert.False(await model.FollowTagAsync("cat", stale));
+        Assert.False(await model.FollowTagAsync("sky", current));
+        Assert.True(await model.FollowTagAsync("cat", current));
+        Assert.False(await model.FollowTagAsync("cat", current));
+        Assert.Empty(first.Watchers.Snapshot);
+        Assert.Equal("cat", Assert.Single(second.Watchers.Snapshot).Query);
+        Assert.Equal(0, second.Watchers.Checks);
+        Assert.Empty(second.Queue.Loads);
+
+        model.Search.Restore(savedPage, 1);
+        Assert.Equal(BooruLoadFilter.Saved, model.Search.View.LoadFilter);
+        await model.Search.RefreshLocalStatesAsync();
+        Assert.Equal(firstPost.Identity, Assert.Single(model.Search.View.VisibleRows).Post.Identity);
+        Assert.Equal(1, first.Search.Requests);
+        Assert.Equal(1, source.Requests);
+    }
+
+    [Fact]
     public void Scoped120VersionOneMigratesBothExplicitAndImplicitIdentities()
     {
         using TempDirectory directory = new();

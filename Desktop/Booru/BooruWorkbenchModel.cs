@@ -75,23 +75,41 @@ internal sealed class BooruWorkbenchModel : IDisposable
             Search.SetNotice(new BooruNotice(BooruNoticeKind.Warning, "booru.ui.watcher.createNeedsTags"));
             return false;
         }
-        BooruWatcherListModel watchers = WatchersFor(view).List;
+        return await StoreWatcherAsync(query, WatchersFor(view)).ConfigureAwait(false);
+    }
+
+    internal bool CanFollowTag(string tag, BooruResultTarget target) =>
+        Search.FollowTagQuery(tag, target) is not null
+        && _watchers.TryGetValue((target.Post.SourceId, target.Post.Identity.InstanceId), out WatcherBinding? binding)
+        && !binding.List.View.Creating;
+
+    internal Task<bool> FollowTagAsync(string tag, BooruResultTarget target)
+    {
+        var (source, instance) = (target.Post.SourceId, target.Post.Identity.InstanceId);
+        return _watchers.TryGetValue((source, instance), out WatcherBinding? binding) && !binding.List.View.Creating
+            && Search.FollowTagQuery(tag, target) is { } query
+            ? StoreWatcherAsync(query, binding, target) : Task.FromResult(false);
+    }
+
+    private async Task<bool> StoreWatcherAsync(string query, WatcherBinding binding, BooruResultTarget? target = null)
+    {
+        BooruWatcherListModel watchers = binding.List;
         if (watchers.HasWatcherFor(query))
         {
-            Search.SetNotice(new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.duplicate", new object?[] { query }));
+            Search.SetNotice(new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.duplicate", new object?[] { query }), target);
             return false;
         }
         BooruWatcherCommandResult result = await watchers.CreateAsync(query).ConfigureAwait(false);
         BooruSearchView current = Search.View;
-        if (current.ProviderId != view.ProviderId || current.InstanceId != view.InstanceId)
+        if (current.ProviderId != binding.Source.ProviderId || current.InstanceId != binding.Source.InstanceId)
             return result.Status == BooruWatcherCommandStatus.Done;
         if (result.Status == BooruWatcherCommandStatus.Done)
         {
-            Search.SetNotice(new BooruNotice(BooruNoticeKind.Success, "booru.ui.watcher.created", new object?[] { query }));
+            Search.SetNotice(new BooruNotice(BooruNoticeKind.Success, "booru.ui.watcher.created", new object?[] { query }), target);
             return true;
         }
         Search.SetNotice(new BooruNotice(BooruNoticeKind.Error, "booru.ui.watcher.createFailed",
-            new object?[] { result.Code ?? result.Status.ToString() }));
+            new object?[] { result.Code ?? result.Status.ToString() }), target);
         return false;
     }
 

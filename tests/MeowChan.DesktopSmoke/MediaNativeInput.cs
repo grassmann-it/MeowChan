@@ -531,6 +531,15 @@ internal sealed class MediaNativeInput : IDisposable
     private Window? ActiveWindow() => _owner.IsActive ? _owner
         : _owner.OwnedWindows.FirstOrDefault(window => window.IsVisible && window.IsActive);
 
+    internal bool OwnerHasInputFocus()
+    {
+        nint handle = _owner.TryGetPlatformHandle()?.Handle ?? 0;
+        if (!_owner.IsActive || handle == 0) return false;
+        if (_display != 0)
+            return XGetInputFocus(_display, out nint focus, out _) != 0 && focus == handle;
+        return !OperatingSystem.IsWindows() || GetForegroundWindow() == handle;
+    }
+
     private static string? DescribeVisual(object? source) => source is Control { Name: { } name }
         ? name : source?.GetType().Name;
 
@@ -692,6 +701,7 @@ internal sealed class MediaNativeInput : IDisposable
     [DllImport("libX11.so.6")] private static extern int XAutoRepeatOff(nint display);
     [DllImport("libX11.so.6")] private static extern int XAutoRepeatOn(nint display);
     [DllImport("libX11.so.6")] private static extern int XSetInputFocus(nint display, nint window, int revertTo, nuint time);
+    [DllImport("libX11.so.6")] private static extern int XGetInputFocus(nint display, out nint focus, out int revertTo);
     [DllImport("libXtst.so.6")] private static extern int XTestQueryExtension(nint display, out int eventBase, out int errorBase, out int major, out int minor);
     [DllImport("libXtst.so.6")] private static extern int XTestFakeMotionEvent(nint display, int screen, int x, int y, nuint delay);
     [DllImport("libXtst.so.6")] private static extern int XTestFakeButtonEvent(nint display, uint button, int down, nuint delay);

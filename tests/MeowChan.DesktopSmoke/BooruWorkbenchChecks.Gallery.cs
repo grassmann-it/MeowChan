@@ -3,6 +3,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Interfaces;
@@ -17,6 +19,105 @@ namespace MeowChan.DesktopSmoke;
 // scheduler or network). Captures the idle page and one result page, then ends the page's lifetime through the service boundary.
 internal static partial class BooruWorkbenchChecks
 {
+    private static async Task CheckAttributionAfterFilterAndRuleChangesAsync(Window owner, string shots)
+    {
+        const string firstId = "701", secondId = "702";
+        const string firstLink = "https://example.com/art/701", secondLink = "https://example.com/art/702";
+        BooruUiHarness fixture = new();
+        FakeBooruSearchPort search = new() { ProviderId = DerpibooruRules.SourceId, ProviderName = "Derpibooru" };
+        search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, Post(firstId, "pony", firstLink), Post(secondId, "wings", secondLink))));
+        fixture.Queue.States[firstId] = BooruLocalState.Loaded;
+        fixture.Queue.States[secondId] = BooruLocalState.Queued;
+        SourceDescription source = new(DerpibooruRules.SourceId, "Derpibooru", new(DerpibooruRules.Origin),
+            SourceCapabilities.PostSearch | SourceCapabilities.Previews | SourceCapabilities.OriginalMedia, [],
+            [new(DerpibooruRules.Host, HttpHostPurpose.Metadata),
+             new(DerpibooruRules.MediaHost, HttpHostPurpose.PreviewMedia | HttpHostPurpose.OriginalMedia)], new("1", []));
+        BooruWorkspaceContent content = new(Rules(1, ""));
+        BooruWorkbenchServices services = new(search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock, fixture.Links.Actions)
+        { Source = source, Content = content, SupportsWatchers = false };
+        using BooruWorkbenchModel model = new(services);
+        await using BooruWorkbenchView view = new(model, ownsModel: false);
+        Window window = new() { Content = view, Width = 1120, Height = 792, ShowInTaskbar = false };
+        BooruResultViewerWindow? popout = null;
+        try
+        {
+            window.Show(owner);
+            await view.ActivateAsync();
+            view.ShowQuery("pony");
+            await model.Search.SubmitAsync();
+            await Program.WaitUntilAsync(() => model.Search.View.Rows.Count(row => row.Preview == BooruPreviewState.Ready) == 2);
+            Require(view.OpenGallery(firstId), "The first Derpibooru hit did not open in the inline gallery.");
+            model.Search.SetLoadFilter(BooruLoadFilter.Saved);
+            await Program.WaitUntilAsync(() => model.Search.View.VisibleRows.Length == 1 && view.Gallery.CurrentPostId == firstId);
+            using (MediaNativeInput inlineInput = new(window))
+                await OpenSourceAsync(view.Gallery, inlineInput, firstLink, 1);
+            Capture(window, shots, "derpibooru-attribution-inline-saved");
+
+            Require(view.OpenResultViewer(firstId), "The saved Derpibooru hit did not open in the popout.");
+            popout = window.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
+            using (MediaNativeInput popupInput = new(popout))
+            {
+                fixture.Queue.States[secondId] = BooruLocalState.Loaded;
+                fixture.Queue.RaiseLocalStatesChanged();
+                Button next = Find<Button>(popout, "BooruViewerNext");
+                await Program.WaitUntilAsync(() => next.IsEffectivelyEnabled);
+                await popupInput.ClickAsync(next);
+                await Program.WaitUntilAsync(() => popout.CurrentPostId == secondId);
+                await OpenSourceAsync(popout, popupInput, secondLink, 2);
+                Capture(popout, shots, "derpibooru-attribution-popup-after-queue");
+                await popupInput.ClickAsync(Find<Button>(popout, "BooruViewerPrevious"));
+                await Program.WaitUntilAsync(() => popout.CurrentPostId == firstId);
+            }
+
+            content.Publish(Rules(2, "pony"));
+            await Program.WaitUntilAsync(() => !popout.IsVisible && view.Gallery.CurrentPostId == secondId);
+            await popout.Cleanup;
+            Require(!view.OpenResultViewer(firstId), "The blocked Derpibooru hit could still open in the popout.");
+            // Closing the focused popout on Xvfb does not guarantee focus returns to its owner.
+            using (MediaNativeInput inlineInput = new(window))
+                await OpenSourceAsync(view.Gallery, inlineInput, secondLink, 3);
+            Capture(window, shots, "derpibooru-attribution-inline-after-blacklist");
+            Require(fixture.Links.Opened.SequenceEqual(new[] { firstLink, secondLink, secondLink })
+                && search.Requests == 1 && fixture.Queue.Loads.Count == 0,
+                "Derpibooru attribution opened a stale or unrelated URL, or triggered another provider or queue request.");
+            Console.WriteLine("SMOKE BOORU DERPIBOORU ATTRIBUTION PASS: native inline and popup clicks after Saved, queue and blacklist changes.");
+        }
+        finally
+        {
+            popout?.Close();
+            if (popout is not null) await popout.Cleanup;
+            window.Content = null;
+            window.Close();
+        }
+
+        async Task OpenSourceAsync(Control root, MediaNativeInput input, string url, int count)
+        {
+            Button button = Find<Button>(root, "BooruAttributionSource");
+            await Program.WaitUntilAsync(() => button.IsEffectivelyVisible && AutomationProperties.GetHelpText(button) == url);
+            button.BringIntoView();
+            await SettleAsync(TopLevel.GetTopLevel(root) as Window);
+            await Program.WaitUntilAsync(input.OwnerHasInputFocus, () => "The attribution window does not have input focus for " + url);
+            await input.ClickAsync(button);
+            await Program.WaitUntilAsync(() => fixture.Links.Opened.Count == count, () => "The attribution click did not open " + url);
+        }
+
+        static BooruContentProfileSnapshot Rules(long revision, string blacklist)
+        {
+            BooruContentSettings settings = new(BooruPostClaimRating.General, blacklist, []);
+            return new(BooruContentProfileState.Ready, settings, new BooruContentFilter(revision, settings));
+        }
+
+        static BooruPostView Post(string id, string tag, string sourceLink) => BooruPostView.From(new BooruPost(
+            new(DerpibooruRules.SourceId, id), BooruFieldPresence.Rating | BooruFieldPresence.Tags | BooruFieldPresence.Media
+                | BooruFieldPresence.SourceClaim, new(DerpibooruRules.Origin + "images/" + id),
+            Rating: BooruRating.General, RawRating: "safe",
+            Tags: [new("safe", BooruTagCategory.Unknown), new(tag, BooruTagCategory.General), new("artist:fixture_artist", BooruTagCategory.Artist)],
+            Media: [new(BooruMediaRole.Preview, new("https://derpicdn.net/img/2024/1/2/" + id + "/thumb.png"), ".png"),
+                new(BooruMediaRole.Original, new("https://derpicdn.net/img/view/2024/1/2/" + id + ".png"), ".png", 128,
+                    ExpectedMd5: "ASNFZ4mrze8BI0VniavN7w==")], SourceClaim: sourceLink));
+    }
+
     private static async Task CheckPopoutBoundsAfterShutdownAsync(MainWindow owner)
     {
         string profile = TemporaryWorkspacePaths.CreateDirectory("booru-viewer-placement-");
