@@ -99,33 +99,72 @@ class DotnetDesktopWorkflowContractTests(unittest.TestCase):
                 self.assertLess(helper, step.index("sudo apt-get update"))
                 self.assertIn("sudo apt-get install --yes --no-install-recommends vlc libvlc5 libvlccore9 ", step)
 
-    def test_ubuntu_mirror_override_targets_only_the_observed_ec2_list(self):
+    def test_ubuntu_mirror_override_preserves_all_fallbacks_for_each_us_ec2_region(self):
         configure = runpy.run_path(WORKFLOW.parents[2] / "scripts/configure-ubuntu-ci-mirrors.py")["configure_mirror_list"]
-        runner_list = (
-            "http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+        with tempfile.TemporaryDirectory() as root:
+            mirrors = Path(root) / "apt-mirrors.txt"
+            sources = Path(root) / "sources.list.d" / "ubuntu.sources"
+            sources.parent.mkdir()
+            signed_sources = (
+                "Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\n"
+                "Suites: noble noble-updates noble-backports noble-security\n"
+                "Components: main universe restricted multiverse\n"
+                "Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n"
+            )
+            sources.write_text(signed_sources)
+            for region in ("us-east-1", "us-west-2", "us-east-2", "us-west-1"):
+                with self.subTest(region=region):
+                    ec2 = f"{region}.ec2.archive.ubuntu.com/ubuntu/"
+                    mirrors.write_text(
+                        f"http://{ec2}\tpriority:1\n"
+                        "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                        "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+                    )
+                    expected = (
+                        f"https://{ec2}\tpriority:1\n"
+                        "https://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n"
+                        "https://archive.ubuntu.com/ubuntu/\tpriority:3\n"
+                        "https://security.ubuntu.com/ubuntu/\tpriority:4\n"
+                    )
+                    with redirect_stdout(StringIO()) as output:
+                        configure(mirrors)
+                    self.assertEqual(expected, mirrors.read_text())
+                    self.assertIn(expected, output.getvalue())
+                    with redirect_stdout(StringIO()) as output:
+                        configure(mirrors)
+                    self.assertEqual(expected, mirrors.read_text())
+                    self.assertEqual("", output.getvalue())
+                    self.assertEqual(signed_sources, sources.read_text())
+
+    def test_ubuntu_mirror_override_leaves_other_lists_untouched(self):
+        configure = runpy.run_path(WORKFLOW.parents[2] / "scripts/configure-ubuntu-ci-mirrors.py")["configure_mirror_list"]
+        ec2 = "us-west-2.ec2.archive.ubuntu.com"
+        fallbacks = (
             "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
             "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
-        )
-        expected = (
-            "https://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
-            "https://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n"
-            "https://archive.ubuntu.com/ubuntu/\tpriority:3\n"
-            "https://security.ubuntu.com/ubuntu/\tpriority:4\n"
         )
         with tempfile.TemporaryDirectory() as root:
             mirrors = Path(root) / "apt-mirrors.txt"
             configure(mirrors)
             self.assertFalse(mirrors.exists())
-            mirrors.write_text(runner_list)
-            with redirect_stdout(StringIO()) as output:
-                configure(mirrors)
-            self.assertEqual(expected, mirrors.read_text())
-            self.assertIn(expected, output.getvalue())
-            for other in (expected, runner_list.replace("us-east-1.ec2", "azure"),
-                          "http://ports.ubuntu.com/ubuntu-ports/\n"):
-                mirrors.write_text(other)
-                configure(mirrors)
-                self.assertEqual(other, mirrors.read_text())
+            for other in (
+                "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n" + fallbacks,
+                "http://ports.ubuntu.com/ubuntu-ports/\n",
+                "http://eu-west-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n" + fallbacks,
+                "http://us-west-3.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n" + fallbacks,
+                f"http://{ec2}.example.invalid/ubuntu/\tpriority:1\n" + fallbacks,
+                f"http://{ec2}@example.invalid/ubuntu/\tpriority:1\n" + fallbacks,
+                f"http://{ec2}:80/ubuntu/\tpriority:1\n" + fallbacks,
+                f"http://{ec2}/ubuntu/;unexpected\tpriority:1\n" + fallbacks,
+                f"http://{ec2}/ubuntu/\tpriority:1\n" + fallbacks.replace("priority:3", "priority:1"),
+                f"http://{ec2}/ubuntu/\tpriority:1\n" + fallbacks + "https://example.invalid/ubuntu/\n",
+            ):
+                with self.subTest(mirror_list=other):
+                    mirrors.write_text(other)
+                    with redirect_stdout(StringIO()) as output:
+                        configure(mirrors)
+                    self.assertEqual(other, mirrors.read_text())
+                    self.assertEqual("", output.getvalue())
 
     def matrix(self, *, event="workflow_dispatch", platform="all", scenario="all", mode="validate",
                portable_shards=5, macos_shards=9, offline_lane="lane-c"):
