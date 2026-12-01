@@ -97,6 +97,7 @@ internal static partial class PluginManagementChecks
 
             editor = await PluginSettingsFormChecks.OpenManagedScopeAsync(page, SettingScope.Plugin);
             number = (TextBox)editor.FindField("number")!;
+            Require(number.Text == "4", $"The editor reopened with '{number.Text}' after saving 4.");
             Require(number.Focus(), "Could not focus the changed setting before discarding.");
             await EnterNumberAsync("5");
             await TabToDiscardAsync();
@@ -117,10 +118,15 @@ internal static partial class PluginManagementChecks
             await input.KeyAsync(MediaNativeInput.Space);
             await Program.WaitUntilAsync(() => !page.IsBusy && !page.IsDiscardConfirmationOpen && discard.IsFocused);
             PluginProfileSnapshot afterDiscard = await profile.ReadAsync();
-            Require(VisibleFooter() && page.CurrentDraft?.Plugin.Text("number") == "4" && afterDiscard.Revision == saved.Revision
-                && afterDiscard.Plugins.Single().Pending?.Configuration.PluginSettings.Values
-                    .Single(value => value.Key == "number").Integer == 4,
-                "Keyboard Discard did not restore the saved draft and return focus.");
+            string? restored = page.CurrentDraft?.Plugin.Text("number");
+            int? pending = afterDiscard.Plugins.Single().Pending?.Configuration.PluginSettings.Values
+                .Single(value => value.Key == "number").Integer;
+            bool visible = VisibleFooter();
+            Require(visible && restored == "4" && afterDiscard.Revision == saved.Revision && pending == 4,
+                $"Keyboard Discard did not restore the saved draft and return focus. "
+                + $"Restored={restored}; pending={pending}; revision={afterDiscard.Revision}; expected={saved.Revision}; "
+                + $"focus={discard.IsFocused}; footerVisible={visible}; body={InWindow(scroll)}; footer={InWindow(footer)}; "
+                + $"discard={InWindow(discard)}; save={InWindow(save)}; error={error.Text}.");
             Console.WriteLine($"PLUGIN DRAFT DISCARDED: revision={afterDiscard.Revision}; restored number=4; focus={discard.Name}");
 
             await input.KeyAsync(MediaNativeInput.Escape);
