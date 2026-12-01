@@ -1,9 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginProtocol;
 using MeowChan.PluginSdk;
-using MeowChan.Secrets;
 
 namespace MeowChan.PluginRuntime.Tests;
 
