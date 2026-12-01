@@ -12,8 +12,8 @@ namespace MeowChan.Desktop.Booru;
 /// <summary>Profile-local consent for sending a manually supplied identifier in the metadata User-Agent.</summary>
 internal sealed class DanbooruUserAgentPreference
 {
-    private sealed record Consent(int Version, string UserId, string DirectoryFingerprint);
-    private const int CurrentVersion = 1;
+    private sealed record Consent(int Version, string UserId, Guid ProfileId, string DirectoryFingerprint);
+    private const int CurrentVersion = 2;
     private const int MaximumBytes = 256;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
         { AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true };
@@ -35,9 +35,10 @@ internal sealed class DanbooruUserAgentPreference
                 lease.EnsureDirectoryIdentity();
                 string? json = RegularProfileFile.ReadBoundedText(_path, MaximumBytes);
                 if (json is null) return null;
-                // The old JSON string carries no evidence of where consent was given.
+                // Neither the legacy JSON string nor the directory-only v1 record identifies the approving profile.
                 Consent? consent = JsonSerializer.Deserialize<Consent>(json, Json);
                 return consent is { Version: CurrentVersion } && BooruUserAgent.IsValidUserId(consent.UserId)
+                    && consent.ProfileId == ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)?.Id
                     && consent.DirectoryFingerprint == DirectoryFingerprint() ? consent.UserId : null;
             });
         }
@@ -62,7 +63,11 @@ internal sealed class DanbooruUserAgentPreference
             {
                 _lease.EnsureDirectoryIdentity();
                 if (approvedId is null) File.Delete(_path);
-                else ProfileSnapshot.PublishJson(_path, new Consent(CurrentVersion, approvedId, DirectoryFingerprint()), Json);
+                else
+                {
+                    Guid profileId = ProfileInstanceIdentity.ReadOrCreate(_lease).Id;
+                    ProfileSnapshot.PublishJson(_path, new Consent(CurrentVersion, approvedId, profileId, DirectoryFingerprint()), Json);
+                }
                 _userId = approvedId;
                 return true;
             });
