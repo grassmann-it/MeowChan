@@ -326,6 +326,7 @@ jobs:
           python -m unittest discover -s tests -p test_public_api_policy.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_ci_desktop_preparation.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_validation_gate.py -v || fixture_status=$?
+          python -m unittest discover -s tests -p test_native_booru_keyring.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_tray_lifecycle_selector.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_macos_test_watchdog.py -v || fixture_status=$?
           python -m unittest discover -s tests -p test_macos_test_shards.py -v || fixture_status=$?

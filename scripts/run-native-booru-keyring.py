@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import secrets
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -62,12 +63,31 @@ def private_keychain(directory):
     domain = ('-d', 'user')
     search_list = keychain_paths('list-keychains', *domain)
     default = keychain_paths('default-keychain', *domain)
+    # Creating a keychain can itself set the default, and its setter has no clear operation.
+    if not default:
+        raise RuntimeError('No macOS user default keychain to restore')
+    if keychain_paths('default-keychain') != default:
+        raise RuntimeError('The effective macOS default keychain does not match the user default')
+    original_default = default[0]
+    # The setter requires an existing, mutable keychain owned by the runner.
+    try:
+        original_file = Path(original_default).stat()
+    except OSError:
+        raise RuntimeError('The original macOS default keychain file is unavailable') from None
+    owner_rw = stat.S_IRUSR | stat.S_IWUSR
+    immutable = stat.UF_IMMUTABLE | stat.SF_IMMUTABLE
+    if (not stat.S_ISREG(original_file.st_mode) or original_file.st_uid != (os.geteuid() or os.getuid())
+            or original_file.st_mode & owner_rw != owner_rw or getattr(original_file, 'st_flags', 0) & immutable):
+        raise RuntimeError('The original macOS default keychain cannot be restored by this user')
+
     keychain = directory / 'booru-test.keychain-db'
     password = secrets.token_hex(32)
+    restore_default = False
     try:
         change_keychain('create-keychain', '-p', password, str(keychain))
         change_keychain('unlock-keychain', '-p', password, str(keychain))
         change_keychain('list-keychains', *domain, '-s', str(keychain))
+        restore_default = True  # A failed or interrupted setter may already have changed the default.
         change_keychain('default-keychain', *domain, '-s', str(keychain))
         # The store uses SecKeychainCopyDefault, so verify the effective default too.
         if (keychain_paths('default-keychain') != [str(keychain)]
@@ -76,10 +96,11 @@ def private_keychain(directory):
         yield
     finally:
         cleanup = []
+        if restore_default:
+            cleanup.append(('default-keychain', *domain, '-s', original_default))
         if keychain.exists():
             cleanup.append(('delete-keychain', str(keychain)))
-        cleanup.extend([('list-keychains', *domain, '-s', *search_list),
-                        ('default-keychain', *domain, '-s', *default)])
+        cleanup.append(('list-keychains', *domain, '-s', *search_list))
         failures = []
         for command, *args in cleanup:
             try:
@@ -89,7 +110,8 @@ def private_keychain(directory):
         if failures:
             raise RuntimeError('macOS keychain cleanup failed. ' + ' '.join(failures))
         if (keychain.exists() or keychain_paths('list-keychains', *domain) != search_list
-                or keychain_paths('default-keychain', *domain) != default):
+                or keychain_paths('default-keychain', *domain) != default
+                or keychain_paths('default-keychain') != default):
             raise RuntimeError('The temporary macOS keychain was not deleted or the job state was not restored')
 
 

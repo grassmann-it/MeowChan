@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from io import StringIO
 import os
 from pathlib import Path
@@ -86,29 +86,108 @@ class NativeBooruKeyringTests(unittest.TestCase):
                 self.assertNotIn(calls[0], log.getvalue())
             self.assertEqual(list(Path(temporary).iterdir()), [])
 
-    def test_mac_restores_list_and_absent_default_even_when_a_phase_fails(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            keychain = directory / 'booru-test.keychain-db'
-            search_list = ['/test job/original.keychain-db', '/test job/other.keychain-db']
-            paths = [search_list, [], [str(keychain)], [str(keychain)], search_list, []]
+    @unittest.skipUnless(os.name == 'posix', 'macOS restoration fixture uses POSIX paths and permissions')
+    def test_mac_restores_original_default_and_search_list_after_success_or_abort(self):
+        outcomes = {
+            'success': None,
+            'phase': 'phase failed',
+            'unlock': 'unlock-keychain failed',
+            'switch': r'default-keychain could not complete \(TimeoutExpired\)',
+        }
+        for scenario, error in outcomes.items():
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                keychain = directory / 'booru-test.keychain-db'
+                original = directory / 'original default.keychain-db'
+                other = directory / 'other.keychain-db'
+                for existing in (original, other):
+                    existing.touch(mode=0o600)
+                original_list = [str(other), str(original)]
+                search_list = original_list.copy()
+                default = str(original)
+                mutations = []
 
-            def change(command, *args):
-                if command == 'create-keychain':
-                    keychain.touch()
-                if command == 'delete-keychain':
-                    keychain.unlink()
+                def security(argv, **options):
+                    nonlocal default, search_list
+                    self.assertEqual(argv[0], '/usr/bin/security')
+                    self.assertEqual(options['env']['LC_ALL'], 'C')
+                    command, *args = argv[1:]
+                    domain = ['-d', 'user']
+                    if command == 'default-keychain' and args in ([], domain):
+                        return subprocess.CompletedProcess(argv, 0, f'    "{default}"\n', '')
+                    if command == 'list-keychains' and args == domain:
+                        output = ''.join(f'    "{path}"\n' for path in search_list)
+                        return subprocess.CompletedProcess(argv, 0, output, '')
 
-            with (mock.patch.object(runner, 'keychain_paths', side_effect=paths),
-                  mock.patch.object(runner, 'change_keychain', side_effect=change) as change_keychain):
-                with self.assertRaisesRegex(RuntimeError, 'phase failed'):
+                    mutations.append(command)
+                    if command == 'create-keychain':
+                        keychain.touch()
+                        search_list.append(str(keychain))
+                    elif command == 'unlock-keychain' and scenario == 'unlock':
+                        stderr = 'security: SecKeychainUnlock: User interaction is not allowed.\n'
+                        return subprocess.CompletedProcess(argv, 1, '', stderr)
+                    elif command == 'list-keychains':
+                        self.assertEqual(args[:3], [*domain, '-s'])
+                        search_list = args[3:]
+                    elif command == 'default-keychain':
+                        self.assertEqual(args[:3], [*domain, '-s'])
+                        (default,) = args[3:]
+                        if scenario == 'switch' and default == str(keychain):
+                            raise subprocess.TimeoutExpired(argv, options['timeout'])
+                    elif command == 'delete-keychain':
+                        self.assertEqual(args, [str(keychain)])
+                        self.assertEqual(default, str(original))
+                        keychain.unlink()
+                        search_list = [path for path in search_list if path != str(keychain)]
+                    return subprocess.CompletedProcess(argv, 0, '', '')
+
+                entered = False
+                outcome = self.assertRaisesRegex(RuntimeError, error) if error else nullcontext()
+                with mock.patch.object(runner.subprocess, 'run', side_effect=security), outcome:
                     with runner.private_keychain(directory):
-                        raise RuntimeError('phase failed')
-            self.assertEqual(change_keychain.call_args_list[-3:], [
-                mock.call('delete-keychain', str(keychain)),
-                mock.call('list-keychains', '-d', 'user', '-s', *search_list),
-                mock.call('default-keychain', '-d', 'user', '-s'),
-            ])
+                        entered = True
+                        self.assertEqual(default, str(keychain))
+                        self.assertEqual(search_list, [str(keychain)])
+                        if scenario == 'phase':
+                            raise RuntimeError('phase failed')
+                self.assertEqual(entered, scenario in ('success', 'phase'))
+                self.assertEqual(mutations.count('default-keychain'), 0 if scenario == 'unlock' else 2)
+                self.assertEqual(default, str(original))
+                self.assertEqual(search_list, original_list)
+                self.assertFalse(keychain.exists())
+
+    def test_mac_aborts_before_mutation_if_default_is_absent_or_uncertain(self):
+        domain = ('-d', 'user')
+        list_argv = ['/usr/bin/security', 'list-keychains', *domain]
+        user_argv = ['/usr/bin/security', 'default-keychain', *domain]
+        effective_argv = ['/usr/bin/security', 'default-keychain']
+        listing = '    "/test job/other.keychain-db"\n'
+        user_missing = 'security: SecKeychainCopyDomainDefault user: A default keychain could not be found.\n'
+        effective_missing = 'security: SecKeychainCopyDefault: A default keychain could not be found.\n'
+        denied = 'security: SecKeychainCopyDomainDefault user: User interaction is not allowed.\n'
+        cases = (
+            ('missing user default', [(user_argv, 1, '', user_missing)], 'No macOS user default keychain'),
+            ('unreadable user default', [(user_argv, 1, '', denied)], 'state could not be read'),
+            ('missing effective default', [(user_argv, 0, listing, ''), (effective_argv, 1, '', effective_missing)],
+             'effective macOS default keychain does not match'),
+        )
+        for scenario, reads, error in cases:
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                results = {tuple(result[0]): subprocess.CompletedProcess(*result)
+                           for result in [(list_argv, 0, listing, ''), *reads]}
+
+                def security(argv, **_options):
+                    if tuple(argv) not in results:
+                        self.fail(f'Unexpected security {argv[1]} invocation')
+                    return results[tuple(argv)]
+
+                with mock.patch.object(runner.subprocess, 'run', side_effect=security) as run:
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        with runner.private_keychain(directory):
+                            self.fail('Reached the test phases without a restorable default')
+                self.assertEqual([tuple(call.args[0]) for call in run.call_args_list], list(results))
+                self.assertEqual(list(directory.iterdir()), [])
 
     def test_rejects_self_hosted_job_before_opening_a_vault(self):
         env = dict(GITHUB_ACTIONS='true', RUNNER_ENVIRONMENT='self-hosted', RUNNER_OS='macOS')
