@@ -12,6 +12,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -589,7 +590,7 @@ public partial class PluginsPage
         TextBlock text = RepairText(Texts.T(BundledRepairPresentation.StatusKey(status)));
         AutomationProperties.SetAutomationId(text, automationId);
         Border badge = new() { Child = text, HorizontalAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(8, 3), CornerRadius = new CornerRadius(5) };
+            [!Border.PaddingProperty] = new DynamicResourceExtension("Workspace.Inset.Chip"), CornerRadius = new CornerRadius(5) };
         badge.Classes.Add(status switch
         {
             BundledRepairStatus.Blocked or BundledRepairStatus.MissingCandidate => "workspace-status",
