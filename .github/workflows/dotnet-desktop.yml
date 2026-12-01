@@ -236,8 +236,14 @@ jobs:
         id: native_booru_keyring
         continue-on-error: true # Required by the final validation gate in the selected cells.
         if: steps.build_all.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.scenario == 'all') && ((matrix.os == 'windows-2022' && matrix.lane == 'lane-c') || (matrix.mac_shard == 1 && ((matrix.os == 'macos-15' && inputs.platform != 'macos-15-intel') || (matrix.os == 'macos-15-intel' && inputs.platform == 'macos-15-intel'))))
-        timeout-minutes: 8
-        run: python scripts/run-native-booru-keyring.py
+        timeout-minutes: ${{ matrix.os == 'macos-15' && 16 || 8 }}
+        shell: bash
+        run: |
+          python scripts/run-native-booru-keyring.py
+          if [[ "${{ matrix.os }}" == macos-15 ]]; then
+            test "$RUNNER_ARCH" = ARM64
+            python scripts/run-native-booru-keyring.py --mac-cleanup
+          fi
       - name: Build process-test probe in the test configuration
         id: process_probe
         # The probe is a non-solution project referenced without an assembly

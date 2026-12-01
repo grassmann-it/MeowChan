@@ -2,12 +2,16 @@
 """Regression tests for the final validation gate's required-step selection."""
 import importlib.util
 import json
+import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from tests.workflow_shell import workflow_bash
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github/workflows/dotnet-desktop.yml"
@@ -133,6 +137,37 @@ class RequiredSelectionTests(unittest.TestCase):
 
 
 class WorkflowConsistencyTests(unittest.TestCase):
+    def test_native_booru_keyring_commands_and_exit_status(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        step = workflow.split("        id: native_booru_keyring\n", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("        shell: bash\n", step)
+        body = step.split("        run: |\n", 1)[1]
+        runner = "scripts/run-native-booru-keyring.py"
+        both = [runner, runner + " --mac-cleanup"]
+        stub = """python() {
+            echo "$*"
+            if [[ $# == 1 ]]; then return "$NORMAL_EXIT"; fi
+            return "$CLEANUP_EXIT"
+        }
+        """
+        cases = (
+            ("macos-15", "ARM64", 0, 0, both, 0),
+            ("macos-15", "ARM64", 7, 0, [runner], 7),
+            ("macos-15", "ARM64", 0, 9, both, 9),
+            ("macos-15", "X64", 0, 0, [runner], 1),
+            ("macos-15-intel", "X64", 0, 0, [runner], 0),
+            ("windows-2022", "X64", 0, 0, [runner], 0),
+        )
+        for platform, arch, normal, cleanup, expected, status in cases:
+            with self.subTest(platform=platform, arch=arch, normal=normal, cleanup=cleanup):
+                script = stub + body.replace("${{ matrix.os }}", platform)
+                result = subprocess.run([workflow_bash(), "--noprofile", "--norc", "-e", "-o", "pipefail"],
+                                        input=script.encode(), capture_output=True, timeout=10,
+                                        env=dict(os.environ, RUNNER_ARCH=arch, NORMAL_EXIT=str(normal),
+                                                 CLEANUP_EXIT=str(cleanup)))
+                self.assertEqual(result.stdout.decode().splitlines(), expected)
+                self.assertEqual(result.returncode, status, result.stderr)
+
     def test_native_booru_keyring_selector_and_required_outcome(self):
         step = "native_booru_keyring"
         steps = workflow_steps()
