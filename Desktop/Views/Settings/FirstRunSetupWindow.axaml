@@ -69,7 +69,7 @@
                                         <Button x:Name="SetupSourcesSkipButton" AutomationProperties.AutomationId="SetupSourcesSkipButton" Classes="subtle" Click="OnSetupSourcesSkipClick" />
                                     </WrapPanel>
                                 </Grid>
-                                <Border Classes="workspace-status workspace-warning-surface" Padding="10,8">
+                                <Border Classes="workspace-status workspace-warning-surface">
                                     <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                         <TextBlock x:Name="SetupSourcesContentWarning" AutomationProperties.AutomationId="SetupSourcesContentWarning" Classes="workspace-help workspace-status-warning" />
                                         <Button x:Name="SetupSourcesSettingsLink" AutomationProperties.AutomationId="SetupSourcesSettingsLink"

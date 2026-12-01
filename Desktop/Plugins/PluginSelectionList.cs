@@ -268,7 +268,7 @@ public sealed class PluginSelectionList : ListBox
         internal RowView(PluginSelectionList list)
         {
             ColumnDefinitions = new("Auto,*,Auto,Auto");
-            ColumnSpacing = 6;
+            ColumnSpacing = WorkspaceMetrics.Space4;
             Background = Brushes.Transparent;
             _chip.Child = _status;
             SetColumn(_name, 1); SetColumn(_chip, 2); SetColumn(_repair, 2); SetColumn(_toggle, 3);

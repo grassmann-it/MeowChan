@@ -226,7 +226,7 @@
                     <TextBlock x:Name="AdmissionLiveStatus" Classes="visually-hidden" AutomationProperties.LiveSetting="Polite" />
                 </Grid>
                 <Border x:Name="DownloadsDisabledSourceBar" AutomationProperties.AutomationId="DownloadsDisabledSourceBar"
-                        Classes="workspace-status workspace-warning-surface" Padding="10,6" IsVisible="False">
+                        Classes="workspace-status workspace-warning-surface" IsVisible="False">
                     <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto"
                           ColumnSpacing="{StaticResource Workspace.Space.8}" RowSpacing="{StaticResource Workspace.Space.4}">
                         <ContentControl x:Name="DownloadsDisabledSourceIcon" VerticalAlignment="Center" />

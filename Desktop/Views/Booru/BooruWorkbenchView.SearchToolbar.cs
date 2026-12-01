@@ -120,8 +120,7 @@ internal sealed partial class BooruWorkbenchView
         foreach (Button action in new[] { _alternateSubmit, _createWatcher, _downloadAll, _cancel })
         {
             action.Classes.Add("bar-flat");
-            // Keep the existing text action hit areas and overflow thresholds.
-            action.Padding = new Thickness(10, 5);
+            action.Classes.Add("booru-search-action");
         }
         AutomationProperties.SetAutomationId(_alternateSubmit, AlternateSubmitName);
         CommandBindings.EnsureIconBeforeText(_alternateSubmit, "plus");
@@ -400,8 +399,7 @@ internal sealed partial class BooruWorkbenchView
             _source.Measure(Avalonia.Size.Infinity);
             _mode.Measure(Avalonia.Size.Infinity);
             // When the mode and input must split, a tighter Search button leaves more room beside the input.
-            _submit.Padding = availableSize.Width < _mode.MinWidth + Gap + MinimumInputWidth
-                ? new Thickness(6, 5) : new Thickness(10, 5);
+            _submit.Classes.Set("booru-search-compact", availableSize.Width < _mode.MinWidth + Gap + MinimumInputWidth);
             _submit.Measure(Avalonia.Size.Infinity);
             _cancel.Measure(Avalonia.Size.Infinity);
             FitActions(availableSize.Width);
