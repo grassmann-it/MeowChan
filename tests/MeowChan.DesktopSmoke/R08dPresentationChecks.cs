@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -8,6 +9,7 @@ using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Legal;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -51,16 +53,28 @@ internal static class R08dPresentationChecks
         try
         {
             TabControl tabs = about.FindControl<TabControl>("AboutTabs")!;
-            Require(tabs.ItemCount == 3 && about.FindControl<SelectableTextBlock>("VersionText")!.Text?.Contains("Version") == true,
-                "About did not show three tabs and a readable version.");
+            TabItem overview = about.FindControl<TabItem>("AboutTab")!;
+            TabItem credits = about.FindControl<TabItem>("CreditsTab")!;
+            TabItem licenses = about.FindControl<TabItem>("LicensesTab")!;
+            TabItem whatsNew = about.FindControl<TabItem>("WhatsNewTab")!;
+            Require(tabs.Items.SequenceEqual(new[] { overview, credits, licenses, whatsNew }) && tabs.SelectedItem == overview,
+                "About did not open on the overview with About, Credits, Licenses and What's new in order.");
+
+            string version = typeof(AboutWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+                .InformationalVersion.Split('+', 2)[0];
+            SelectableTextBlock versionText = about.FindControl<SelectableTextBlock>("VersionText")!;
+            await Program.WaitUntilAsync(() => versionText.IsEffectivelyVisible && versionText.Bounds.Height > 0);
+            Require(versionText.Text == Texts.T("shell.version", InstallChannelDetector.Current.FormatVersion(version)),
+                "About did not display the installed version identity.");
             Program.CaptureWindow(about, "smoke-r08d-about-overview.png");
-            tabs.SelectedIndex = 1;
+
+            tabs.SelectedItem = credits;
             await Program.WaitUntilAsync(() => about.FindControl<TextBlock>("VideoCreditsText")!.IsEffectivelyVisible);
             Require(about.FindControl<TextBlock>("IconsText")!.Text?.Contains("Cole Bemis") == true,
                 "Credits omitted the named Feather author.");
             Program.CaptureWindow(about, "smoke-r08d-about-credits.png");
 
-            tabs.SelectedIndex = 2;
+            tabs.SelectedItem = licenses;
             TextBox search = about.FindControl<TextBox>("LicenseSearchBox")!;
             await Program.WaitUntilAsync(() => search.IsEffectivelyVisible);
             search.Text = "Cole Bemis";
@@ -72,6 +86,18 @@ internal static class R08dPresentationChecks
                 && about.FindControl<SelectableTextBlock>("LicenseMetadataText")!.Text?.Contains("v4.29.2") == true,
                 "Offline Feather search did not expose its complete local MIT text and revision.");
             Program.CaptureWindow(about, "smoke-r08d-about-licenses.png");
+
+            string? expectedNotes = AboutReleaseNotes.ReadBundled(version);
+            Require(!string.IsNullOrWhiteSpace(expectedNotes), $"No bundled release notes for installed version {version}.");
+            await Program.WaitUntilAsync(() => whatsNew.IsEffectivelyVisible && whatsNew.Bounds.Width > 0);
+            Require(Equals(whatsNew.Header, Texts.T("about.tab.whatsNew")), "About did not label the What's new tab.");
+            tabs.SelectedItem = whatsNew;
+            SelectableTextBlock notes = about.FindControl<SelectableTextBlock>("WhatsNewText")!;
+            await Program.WaitUntilAsync(() => TopLevel.GetTopLevel(notes) == about && notes.IsEffectivelyVisible
+                && notes.Bounds.Width > 0 && notes.Bounds.Height > 0);
+            Require(notes.Text == expectedNotes, $"What's new did not display the bundled release notes for {version}.");
+            Program.CaptureWindow(about, "smoke-r08d-about-whats-new.png");
+            Console.WriteLine($"SMOKE About: four tabs and bundled release notes visible for installed version {version}.");
         }
         finally { about.Close(); }
         await Program.WaitUntilAsync(() => !about.IsVisible);

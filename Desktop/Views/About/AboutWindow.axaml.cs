@@ -37,7 +37,7 @@ public partial class AboutWindow : Window
 
     public AboutWindow() : this(null) { }
 
-    internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null)
+    internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null)
     {
         _updates = updates;
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
@@ -62,7 +62,7 @@ public partial class AboutWindow : Window
         // Modals plan MD2: no lone Close button; × in the title bar and Escape (the dialog policy) close it.
         MeowChan.Desktop.Controls.DialogEscape.Attach(this);
         Assembly assembly = typeof(AboutWindow).Assembly;
-        string? informationalVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        informationalVersion ??= assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         string version = informationalVersion?.Split('+', 2)[0] ?? assembly.GetName().Version?.ToString() ?? Texts.T("about.unknownVersion");
         _version = InstallChannelDetector.Current.FormatVersion(version);
         _releaseNotesVersion = version;
