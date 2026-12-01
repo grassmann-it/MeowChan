@@ -60,7 +60,8 @@ def workflow_steps():
     return {k: v["if"] for k, v in steps.items()}
 
 
-def predicate(expr, event, mode, scenario, full, runner_os, arch, lane=None, shard=None, row=None):
+def predicate(expr, event, mode, scenario, full, runner_os, arch, lane=None, shard=None, row=None,
+              platform="all", build_outcome="success"):
     if expr is None:
         return True
     py = re.sub(r"!(?!=)", " not ", expr).replace("&&", " and ").replace("||", " or ")
@@ -68,10 +69,10 @@ def predicate(expr, event, mode, scenario, full, runner_os, arch, lane=None, sha
     row = row or dict(full=full, lane=lane or ("native" if runner_os == "macOS" else "lane-a"),
                       mac_shard=shard or (1 if runner_os == "macOS" else 0), balanced=False, scenes="", tasks=[])
     env = {
-        "github": Ctx(event_name=event), "inputs": Ctx(mode=mode, scenario=scenario, platform="all"),
+        "github": Ctx(event_name=event), "inputs": Ctx(mode=mode, scenario=scenario, platform=platform),
         "matrix": Ctx(**row), "runner": Ctx(os=runner_os, arch=arch),
         "contains": lambda values, value: value in values,
-        "steps": Ctx(smoke_cache_image=Ctx(outputs=Ctx(version=""))),
+        "steps": Ctx(smoke_cache_image=Ctx(outputs=Ctx(version="")), build_all=Ctx(outcome=build_outcome)),
     }
     return bool(eval(py, {"__builtins__": {}}, env))
 
@@ -132,6 +133,48 @@ class RequiredSelectionTests(unittest.TestCase):
 
 
 class WorkflowConsistencyTests(unittest.TestCase):
+    def test_native_booru_keyring_selector_and_required_outcome(self):
+        step = "native_booru_keyring"
+        steps = workflow_steps()
+        self.assertLess(list(steps).index("build_all"), list(steps).index(step))
+        windows = ("windows-2022", "lane-c")
+        arm_mac = ("macos-15", "native")
+        intel_mac = ("macos-15-intel", "native")
+        cases = (
+            ("push", "validate", "", "all", "lane-c", [windows, arm_mac]),
+            ("pull_request", "validate", "", "all", "lane-c", [windows, arm_mac]),
+            ("workflow_dispatch", "stable-candidate", "all", "all", "lane-c", [windows, arm_mac]),
+            ("workflow_dispatch", "validate", "all", "all", "lane-c", [windows, arm_mac]),
+            ("workflow_dispatch", "validate", "all", "macos-15", "lane-c", [arm_mac]),
+            ("workflow_dispatch", "validate", "all", "macos-15-intel", "lane-c", [intel_mac]),
+            ("workflow_dispatch", "offline-retest", "all", "windows-2022", "lane-c", [windows]),
+            ("workflow_dispatch", "offline-retest", "all", "all", "lane-c", [windows]),
+            ("workflow_dispatch", "offline-retest", "all", "windows-2022", "lane-b", []),
+            ("workflow_dispatch", "validate", "gui-only", "all", "lane-c", []),
+            ("workflow_dispatch", "validate", "selection", "macos-15", "lane-c", []),
+        )
+        for event, mode, scenario, platform, lane, expected in cases:
+            for portable_shards, macos_shards in ((4, 8), (5, 9), (12, 12)):
+                with self.subTest(mode=mode, scenario=scenario, platform=platform, lane=lane,
+                                  portable_shards=portable_shards, macos_shards=macos_shards):
+                    rows = balance.matrix(event, mode, scenario, platform, lane, portable_shards, macos_shards)["include"]
+                    selected = []
+                    for row in rows:
+                        required = row["required"].split(",")
+                        selected_by_workflow = predicate(steps[step], event, mode, scenario, row["full"], "", "",
+                                                         row=row, platform=platform)
+                        self.assertEqual(step in required, selected_by_workflow)
+                        if not selected_by_workflow:
+                            continue
+                        selected.append((row["os"], row["lane"]))
+                        self.assertIn("build_all", required)
+                        self.assertFalse(predicate(steps[step], event, mode, scenario, row["full"], "", "",
+                                                   row=row, platform=platform, build_outcome="failure"))
+                        self.assertFalse(aggregate.step_gate(outcomes(required, skipped={step}), required)["passed"])
+                        self.assertFalse(aggregate.step_gate(outcomes(required, failed={step}), required)["passed"])
+                        self.assertFalse(aggregate.step_gate(outcomes(set(required) - {step}), required)["passed"])
+                    self.assertCountEqual(expected, selected)
+
     def test_required_steps_exist_and_actually_run_per_workflow_predicates(self):
         steps = workflow_steps()
         for scenario in set(SCENARIOS) - {"gui-only"}:

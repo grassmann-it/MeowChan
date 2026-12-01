@@ -98,6 +98,9 @@ class DotnetDesktopWorkflowContractTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Candidates require all"):
                         self.matrix(platform=platform, mode=mode)
                 else:
+                    # The Booru vault proof follows the single selected macOS architecture.
+                    if platform == "macos-15-intel":
+                        native[0] = dict(native[0], required=native[0]["required"] + ",native_booru_keyring")
                     self.assertEqual(native, self.matrix(platform=platform, mode=mode))
 
     def test_explicit_counts_size_the_matrix_without_changing_scope(self):
