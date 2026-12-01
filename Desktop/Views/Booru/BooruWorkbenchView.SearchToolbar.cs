@@ -248,7 +248,8 @@ internal sealed partial class BooruWorkbenchView
 
     private HelpContent BuildSearchHelp(BooruSearchView view)
     {
-        string intro = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.intro.philomena" : "booru.ui.intro";
+        string intro = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.intro.philomena"
+            : _model.Search.SupportsWatchers(view) ? "booru.ui.intro" : "booru.ui.intro.searchOnly";
         List<string> paragraphs = [Texts.T("booru.ui.provider", view.ProviderName), Texts.T(intro)];
         if (ExecutedSearchText(view) is { } executed) paragraphs.Add(executed);
         if (DraftSearchText(view) is { } draft) paragraphs.Add(draft);

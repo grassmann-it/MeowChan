@@ -8,7 +8,7 @@ internal static class SourceOnboardingCatalog
         ("setup.sources.enableAll", "Enable all", "Alle aktivieren"),
         ("setup.sources.skip", "Skip sources", "Quellen überspringen"),
         ("setup.sources.customize", "Choose sources", "Quellen auswählen"),
-        ("setup.sources.explicitWarning", "These sources may contain explicit content. You can change the Booru content limit in Settings.", "Diese Quellen können expliziten Inhalt enthalten. Die Inhaltsgrenze für Booru kannst du in den Einstellungen ändern."),
+        ("setup.sources.explicitWarning", "These sources may contain explicit content. You can change the content limit under Booru → Content rules.", "Diese Quellen können explizite Inhalte enthalten. Die Inhaltsgrenze kannst du unter Booru → Inhaltsregeln ändern."),
         ("setup.sources.openContentSettings", "Open content settings", "Inhaltseinstellungen öffnen"),
         ("setup.sources.chanGroup", "Imageboard sources", "Chan-Quellen"),
         ("setup.sources.booruGroup", "Booru sources", "Booru-Quellen"),
