@@ -196,6 +196,7 @@ public partial class SettingsEditor
             Choice(AnimationsInput, () => SelectedAnimations?.Value, value => SelectedAnimations = AnimationsChoices.FirstOrDefault(item => item.Value == value) ?? SelectedAnimations, config => config.Animations),
             Choice(WorkspaceModeInput, () => SelectedWorkspaceMode?.Value, value => SelectedWorkspaceMode = WorkspaceChoices.FirstOrDefault(item => item.Value == value) ?? SelectedWorkspaceMode, config => config.WorkspaceMode),
             Choice(ReadingFontSizeInput, () => SelectedReadingFontSize?.Value, value => SelectedReadingFontSize = ReadingFontSizeChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReadingFontSize, config => config.ReadingFontSize),
+            Choice(ReaderColorSchemeInput, () => SelectedReaderColorScheme?.Value, value => SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, value), config => config.ReaderColorScheme),
             Choice(ReaderPostWidthInput, () => SelectedReaderPostWidth?.Value, value => SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == value) ?? SelectedReaderPostWidth, config => config.ReaderPostWidth),
             Choice(StatsHeaderGraphInput, () => SelectedStatsHeaderGraph?.Value, value => SelectedStatsHeaderGraph = StatsHeaderGraphChoices.FirstOrDefault(item => item.Value == value) ?? SelectedStatsHeaderGraph, config => config.StatsHeaderGraph),
             Text(DownloadPathInput, () => DownloadPath, value => DownloadPath = value, config => config.DownloadPath),

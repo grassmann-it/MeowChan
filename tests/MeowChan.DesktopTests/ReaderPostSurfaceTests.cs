@@ -51,7 +51,7 @@ public sealed class ReaderPostSurfaceTests
     public void PostsSitOnThePageToneWithoutASeparatorRule()
     {
         XElement posts = Posts();
-        Assert.Equal("{DynamicResource Workspace.Background}", (string?)posts.Attribute("Background"));
+        Assert.Equal("{DynamicResource Reader.Canvas}", (string?)posts.Attribute("Background"));
         Assert.Equal("0,4", (string?)posts.Attribute("Padding"));
         XElement root = PostRoot();
         Assert.Equal(A + "StackPanel", root.Name);
@@ -69,8 +69,8 @@ public sealed class ReaderPostSurfaceTests
     public void InactivePostIsACardWithAnEdge(string selector)
     {
         XElement style = PostStyle(selector);
-        Assert.Equal("{DynamicResource Workspace.Card}", Setting(style, "Background"));
-        Assert.Equal("{DynamicResource Workspace.CardEdge}", Setting(style, "BorderBrush"));
+        Assert.Equal("{DynamicResource Reader.Card}", Setting(style, "Background"));
+        Assert.Equal("{DynamicResource Reader.Edge}", Setting(style, "BorderBrush"));
         Assert.Equal("1", Setting(style, "BorderThickness"));
         Assert.Equal("{StaticResource Workspace.Radius.Control}", Setting(style, "CornerRadius"));
         if (selector == "ListBoxItem")
@@ -81,11 +81,11 @@ public sealed class ReaderPostSurfaceTests
     }
 
     [Theory]
-    [InlineData("ListBoxItem:pointerover /template/ ContentPresenter")]
-    [InlineData("ListBoxItem:pressed /template/ ContentPresenter")]
-    public void SemiHoverAndPressedTintsDoNotRecolourCards(string selector)
+    [InlineData("ListBoxItem:pointerover /template/ ContentPresenter", "Reader.HoverCard")]
+    [InlineData("ListBoxItem:pressed /template/ ContentPresenter", "Reader.Card")]
+    public void HoverAndPressedUseReaderSurfaces(string selector, string token)
     {
-        Assert.Equal("{DynamicResource Workspace.Card}", Setting(PostStyle(selector), "Background"));
+        Assert.Equal("{DynamicResource " + token + "}", Setting(PostStyle(selector), "Background"));
     }
 
     [Theory]
@@ -96,7 +96,7 @@ public sealed class ReaderPostSurfaceTests
     [InlineData("ListBoxItem:selected:focus /template/ ContentPresenter")]
     public void ActivePostCardKeepsItsSurfaceInEveryState(string selector)
     {
-        Assert.Equal("{DynamicResource Workspace.AccentSurface}", Setting(PostStyle(selector), "Background"));
+        Assert.Equal("{DynamicResource Reader.Selected}", Setting(PostStyle(selector), "Background"));
         string[] order = Posts().Element(A + "ListBox.Styles")!.Elements(A + "Style")
             .Select(style => (string?)style.Attribute("Selector") ?? "").ToArray();
         // Later styles win: the active surface must follow the suppressed hover/pressed tints.
@@ -110,13 +110,13 @@ public sealed class ReaderPostSurfaceTests
         foreach (string selector in new[] { "ListBoxItem:selected", "ListBoxItem:selected /template/ ContentPresenter" })
         {
             XElement style = PostStyle(selector);
-            Assert.Equal("{DynamicResource Workspace.Accent}", Setting(style, "BorderBrush"));
+            Assert.Equal("{DynamicResource Reader.Link}", Setting(style, "BorderBrush"));
             Assert.Equal("3,1,1,1", Setting(style, "BorderThickness"));
         }
         // R6: the selected card is the focused one whose media can be drawn larger; one selected style carries both.
         Assert.Equal("True", Setting(PostStyle("ListBoxItem:selected"), "desktop:ReaderPostLayout.Focused"));
         XElement focus = PostStyle("ListBoxItem:focus-visible /template/ ContentPresenter");
-        Assert.Equal("{DynamicResource Workspace.Accent}", Setting(focus, "BorderBrush"));
+        Assert.Equal("{DynamicResource Reader.Link}", Setting(focus, "BorderBrush"));
         Assert.Equal("3,2,2,2", Setting(focus, "BorderThickness"));
         XElement styles = Source("Desktop/WorkspaceStyles.axaml");
         XElement adornerStyle = Assert.Single(styles.Elements(A + "Style").Where(style =>
@@ -134,7 +134,7 @@ public sealed class ReaderPostSurfaceTests
         XElement style = PostStyle("Button.reader-quote");
         Assert.Equal("Transparent", Setting(style, "Background"));
         Assert.Equal("0", Setting(style, "BorderThickness"));
-        Assert.Equal("{DynamicResource Workspace.Accent}", Setting(style, "Foreground"));
+        Assert.Equal("{DynamicResource Reader.Link}", Setting(style, "Foreground"));
         Assert.Equal("{StaticResource Workspace.Size.ControlCompact}", Setting(style, "MinHeight"));
     }
 
@@ -279,7 +279,7 @@ public sealed class ReaderPostSurfaceTests
         XElement line = Assert.Single(host.Elements());
         Assert.Equal(A + "Grid", line.Name);
         Assert.Equal("{Binding UnreadLabel}", (string?)line.Element(A + "TextBlock")!.Attribute("Text"));
-        Assert.All(line.Elements(A + "Rectangle"), rule => Assert.Equal("{DynamicResource Workspace.Accent}", (string?)rule.Attribute("Fill")));
+        Assert.All(line.Elements(A + "Rectangle"), rule => Assert.Equal("{DynamicResource Reader.Link}", (string?)rule.Attribute("Fill")));
         Assert.Equal(2, line.Elements(A + "Rectangle").Count()); // A rule on both sides of the count.
         Assert.Null(line.Attribute("Margin")); // No negative margin: the host places the line, the card keeps its own padding.
         Assert.Equal("8,8,8,12", (string?)PostRoot().Attribute("Margin"));

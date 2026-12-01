@@ -120,6 +120,23 @@ internal static class ThemeTokens
         // Semi progress fills intentionally follow Accent, NOT Workspace.Progress (Light differs).
         var mirrors = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["Reader.Canvas"] = "Workspace.Background",
+            ["Reader.Card"] = "Workspace.Card",
+            ["Reader.Selected"] = "Workspace.AccentSurface",
+            ["Reader.Hover"] = "Workspace.Hover",
+            ["Reader.HoverCard"] = "Workspace.Card",
+            ["Reader.Edge"] = "Workspace.CardEdge",
+            ["Reader.Text"] = "Workspace.Text",
+            ["Reader.Muted"] = "Workspace.Muted",
+            ["Reader.Author"] = "Workspace.Muted",
+            ["Reader.Link"] = "Workspace.Accent",
+            ["Reader.Greentext"] = "Workspace.ReaderGreentext",
+            ["Reader.Code"] = "Workspace.ReaderCodeSurface",
+            ["Reader.Spoiler"] = "Workspace.ReaderSpoiler",
+            ["Reader.Border"] = "Workspace.ControlBorder",
+            ["Reader.OnLink"] = "Workspace.OnAccent",
+            ["Reader.Warning"] = "Workspace.Warning",
+            ["Reader.Error"] = "Workspace.Error",
             ["ButtonDefaultPrimaryForeground"] = "Workspace.Text",
             ["ButtonDefaultPointeroverBackground"] = "Workspace.Hover",
             ["ButtonDefaultPressedBackground"] = "Workspace.AccentSurface",

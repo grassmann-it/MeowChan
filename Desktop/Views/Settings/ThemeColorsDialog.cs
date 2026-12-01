@@ -108,19 +108,31 @@ internal sealed class ThemeColorsDialog : Window
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
 
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
-        _variant.SelectionChanged += (_, _) => { _theme = _variant.SelectedIndex == 0 ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark; RefreshAll(); };
+        _variant.SelectionChanged += (_, _) =>
+        {
+            _theme = _variant.SelectedIndex == 0 ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
+            if (_trial?.IsOn == true) TrialVariantChanged?.Invoke(_theme);
+            RefreshAll();
+        };
         _model.Changed += OnModelChanged;
         _apply.Click += async (_, _) => await ApplyAsync();
         _cancel.Click += (_, _) => Close();
         _resetAll.Click += (_, _) => _model.ResetAll();
-        _try.IsCheckedChanged += (_, _) => _trial?.SetOn(_try.IsChecked == true);
+        _try.IsCheckedChanged += (_, _) =>
+        {
+            bool show = _try.IsChecked == true;
+            _trial?.SetOn(show);
+            TrialVariantChanged?.Invoke(show ? _theme : null);
+        };
         AutomationProperties.SetControlTypeOverride(_presetRow, Avalonia.Automation.Peers.AutomationControlType.Group);
         DialogEscape.Attach(this, TryCancelLocal, () => _busy);
         Texts.Changed += OnLanguageChanged;
         Closed += (_, _) =>
         {
             _closed = true; Texts.Changed -= OnLanguageChanged; _model.Changed -= OnModelChanged;
+            bool wasTrying = _trial?.IsOn == true;
             _trial?.Close(); // TH5: Cancel, Escape, × and the owner closing all end up here: the saved colours go back on the window
+            if (wasTrying) TrialVariantChanged?.Invoke(null);
         };
         Opened += (_, _) => (_variant.SelectedIndex == 0 ? _variant.First : _variant.Second).Focus();
         ApplyTexts();
@@ -139,6 +151,7 @@ internal sealed class ThemeColorsDialog : Window
     internal CheckBox TryCheckBox => _try;
     /// <summary>The "Try in window" state (tests and smokes); null when the owner gave no live-apply callback.</summary>
     internal ThemeTrialSession? Trial => _trial;
+    internal event Action<ThemeTokenTheme?>? TrialVariantChanged;
     internal TextBlock StatusText => _status;
     internal TextBlock ErrorText => _error;
     internal IReadOnlyList<ToggleButton> PresetButtons => _presets.Select(preset => preset.Button).ToArray();

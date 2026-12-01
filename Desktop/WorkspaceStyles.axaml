@@ -317,6 +317,24 @@
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground">#6AA7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#4A525C</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchIndicatorBackground">#121416</SolidColorBrush>
+                    <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
+                    <SolidColorBrush x:Key="Reader.Canvas">#121416</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Card">#20242A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Selected">#25344A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Hover">#30363E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.HoverCard">#20242A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Edge">#5A636E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Text">#EEF1F4</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Muted">#A4ADB8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Author">#A4ADB8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Link">#6AA7FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Greentext">#9CCB6A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#171A1E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Spoiler">#333A42</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Border">#7D8793</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.OnLink">#121416</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Warning">#E8BE72</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Error">#DF857C</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="Workspace.Background">#E3DFD8</SolidColorBrush>
@@ -624,6 +642,24 @@
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground">#662F05</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#948A7D</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchIndicatorBackground">#FFFFFF</SolidColorBrush>
+                    <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
+                    <SolidColorBrush x:Key="Reader.Canvas">#E3DFD8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Card">#FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Selected">#E7D4BE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Hover">#D2CABE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.HoverCard">#FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Edge">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Text">#1A1A1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Muted">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Author">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Link">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Greentext">#386217</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#ECE7DD</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Spoiler">#D3CDC2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Border">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.OnLink">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Warning">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Error">#A52736</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

@@ -249,7 +249,10 @@ internal static class GalleryCaptionChecks
         {
             SetContext(viewer, true);
             GalleryViewerState held = viewer.CaptureState();
-            foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark, ThemeVariant.Light })
+            ThemeVariant[] variants = ThemePresetChecks.ExtraEvidence
+                ? [ThemeVariant.Light, ThemeVariant.Dark, .. ThemePresetChecks.WorkspaceVariants, ThemeVariant.Light]
+                : [ThemeVariant.Light, ThemeVariant.Dark, ThemeVariant.Light];
+            foreach (ThemeVariant variant in variants)
             {
                 Application.Current.RequestedThemeVariant = variant;
                 await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && viewer.ActualThemeVariant == variant);

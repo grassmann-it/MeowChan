@@ -26,22 +26,14 @@ internal static class ThemeLogo
     private static WindowIcon? s_lightIcon, s_darkIcon;
     private static bool s_allWindows;
 
-    internal static string AssetFor(ThemeVariant? variant) => IsDark(variant) ? DarkAsset : LightAsset;
-
-    // A custom variant counts as dark when it inherits from Dark.
-    private static bool IsDark(ThemeVariant? variant)
-    {
-        for (ThemeVariant? current = variant; current != null; current = current.InheritVariant)
-            if (current == ThemeVariant.Dark) return true;
-        return false;
-    }
+    internal static string AssetFor(ThemeVariant? variant) => Theming.ThemePreference.IsDark(variant) ? DarkAsset : LightAsset;
 
     // Decoded once per asset and shared; neither Image nor Window disposes a source it was given.
-    internal static Bitmap BitmapFor(ThemeVariant? variant) => IsDark(variant)
+    internal static Bitmap BitmapFor(ThemeVariant? variant) => Theming.ThemePreference.IsDark(variant)
         ? s_darkBitmap ??= Load(DarkAsset)
         : s_lightBitmap ??= Load(LightAsset);
 
-    internal static WindowIcon IconFor(ThemeVariant? variant) => IsDark(variant)
+    internal static WindowIcon IconFor(ThemeVariant? variant) => Theming.ThemePreference.IsDark(variant)
         ? s_darkIcon ??= new WindowIcon(BitmapFor(variant))
         : s_lightIcon ??= new WindowIcon(BitmapFor(variant));
 

@@ -1024,7 +1024,7 @@ public partial class MainWindow : Window
         if (item.Icon is Bitmap previous && !_trayMenuIcons.Values.Any(cached => ReferenceEquals(cached, previous)))
             previous.Dispose();
         icon ??= CommandCatalog.Get(command).Icon;
-        bool dark = OperatingSystem.IsWindows() ? ActualThemeVariant == ThemeVariant.Dark
+        bool dark = OperatingSystem.IsWindows() ? MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant)
             : _trayPlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark;
         string cacheKey = icon + (dark ? ":light" : ":dark");
         if (!_trayMenuIcons.TryGetValue(cacheKey, out Bitmap? bitmap))
@@ -1269,7 +1269,7 @@ public partial class MainWindow : Window
             if (!_restoreCompleted || WorkspaceCommandBusy) return;
             Config candidate = _config.Clone();
             // Flips what is shown; from System it stores the explicit opposite ("Follow system" in its context menu restores System).
-            candidate.Theme = MeowChan.Desktop.Theming.ThemePreference.Toggled(_config.Theme, ActualThemeVariant == ThemeVariant.Dark);
+            candidate.Theme = MeowChan.Desktop.Theming.ThemePreference.Toggled(_config.Theme, MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant));
             await SaveAppearanceAsync(candidate);
         };
     }

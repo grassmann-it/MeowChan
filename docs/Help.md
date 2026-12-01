@@ -2215,6 +2215,13 @@ does not apply the draft. Applying a saved change keeps your place in the open
 reader: it does not jump to another post, take keyboard focus or switch the
 thread's tab.
 
+**Reader color scheme** offers **App theme**, **Yotsuba**, **Yotsuba B**,
+**Futaba**, **Tomorrow** and **Photon** for the post area and quote previews.
+The **Theme** setting under **Appearance** controls the rest of the app, including
+the gallery. **OLED Black** and **Sepia** are fixed app palettes. The **Customize
+colors** dialog continues to edit the **Light** and **Dark** palettes, which also
+apply when **System** chooses either one.
+
 | Setting | Default | Allowed |
 | --- | --- | --- |
 | Preview image width (px) | 240 | 120 to 480 |

@@ -431,8 +431,9 @@ public partial class SettingsEditor
     public string GalleryFitUpscaleHint => Texts.T("settings.gallery.fitUpscale.hint");
     public bool IsGalleryFitLimited => SelectedGalleryFitUpscale?.Value == "Limited";
 
-    private void RefreshReaderChoices(string date, string spoilers, string upscale)
+    private void RefreshReaderChoices(string date, string spoilers, string upscale, string colorScheme)
     {
+        RefreshReaderColorSchemes(colorScheme);
         ReaderDateStyleChoices = new SettingsChoice[] { new("System", Texts.T("settings.reader.dateStyle.system")), new("Long", Texts.T("settings.reader.dateStyle.long")), new("SinceOp", Texts.T("settings.reader.dateStyle.sinceOp")), new("RelativeToNow", Texts.T("settings.reader.dateStyle.relative")) };
         Raise(new[] { nameof(ReaderDateStyleChoices) });
         SelectedReaderDateStyle = ReaderDateStyleChoices.FirstOrDefault(item => item.Value == date) ?? ReaderDateStyleChoices[0];
@@ -451,7 +452,7 @@ public partial class SettingsEditor
         string date = SelectedReaderDateStyle?.Value ?? _config.ReaderDateStyle;
         string spoilers = SelectedReaderSpoilers?.Value ?? _config.ReaderSpoilers;
         string upscale = SelectedGalleryFitUpscale?.Value ?? (_config.GalleryFitUpscaleLimited ? "Limited" : "Unlimited");
-        RefreshReaderChoices(date, spoilers, upscale);
+        RefreshReaderChoices(date, spoilers, upscale, SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme);
         RefreshMediaSidebarSideChoices(SelectedReaderMediaSidebarSide?.Value ?? _config.ReaderMediaSidebarSide);
         RefreshMediaSidebarScopeChoices(SelectedReaderMediaSidebarScope?.Value ?? _config.ReaderMediaSidebarScope);
         RefreshMediaSidebarInfoChoices(SelectedMediaSidebarInfo?.Value ?? (_config.SidebarFactsVisible ? "Always" : "Off"));
@@ -532,7 +533,7 @@ public partial class SettingsEditor
         ResetNumber(ReaderPreviewPrefetchPostsInput, ReaderPreviewPrefetchPosts.Value);
         ReaderPreviewSizeMemory = config.ReaderPreviewSizeMemory;
         ResetNumber(ReaderPreviewSizeMemoryInput, ReaderPreviewSizeMemory.Value);
-        RefreshReaderChoices(config.ReaderDateStyle, config.ReaderSpoilers, config.GalleryFitUpscaleLimited ? "Limited" : "Unlimited");
+        RefreshReaderChoices(config.ReaderDateStyle, config.ReaderSpoilers, config.GalleryFitUpscaleLimited ? "Limited" : "Unlimited", config.ReaderColorScheme);
         RefreshMediaSidebarSideChoices(config.ReaderMediaSidebarSide);
         RefreshMediaSidebarScopeChoices(config.ReaderMediaSidebarScope);
         RefreshMediaSidebarInfoChoices(config.SidebarFactsVisible ? "Always" : "Off");
@@ -593,6 +594,7 @@ public partial class SettingsEditor
         candidate.ReaderMediaGridTextLimit = GetInteger(ReaderMediaGridTextLimit, ReaderMediaGridTextLimitLabel, Config.ReaderMediaGridTextLimitMinimum, Config.ReaderMediaGridTextLimitMaximum);
         candidate.ReaderPreviewPrefetchPosts = GetInteger(ReaderPreviewPrefetchPosts, ReaderPreviewPrefetchPostsLabel, Config.ReaderPreviewPrefetchPostsMinimum, Config.ReaderPreviewPrefetchPostsMaximum);
         candidate.ReaderPreviewSizeMemory = GetInteger(ReaderPreviewSizeMemory, ReaderPreviewSizeMemoryLabel, Config.ReaderPreviewSizeMemoryMinimum, Config.ReaderPreviewSizeMemoryMaximum);
+        candidate.ReaderColorScheme = SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme;
         candidate.ReaderDateStyle = SelectedReaderDateStyle?.Value ?? _config.ReaderDateStyle;
         candidate.ReaderSpoilers = SelectedReaderSpoilers?.Value ?? _config.ReaderSpoilers;
         candidate.GalleryFitUpscaleLimited = IsGalleryFitLimited;

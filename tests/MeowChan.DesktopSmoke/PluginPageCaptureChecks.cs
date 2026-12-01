@@ -37,7 +37,7 @@ internal static class PluginPageCaptureChecks
             page.ApplyWorkView(WorkView.Simple, viewChanged: true);
             await page.ActivateAsync();
             foreach ((double captureWidth, double captureHeight, string size) in new[] { (1440d, 920d, "1440"), (900d, 760d, "900"), (860d, 760d, "860") })
-            foreach (ThemeVariant variant in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+            foreach (ThemeVariant variant in ThemePresetChecks.ExtraEvidence ? ThemePresetChecks.WorkspaceVariants : new[] { ThemeVariant.Dark, ThemeVariant.Light })
             {
                 string suffix = variant.Key!.ToString()!.ToLowerInvariant();
                 Application.Current.RequestedThemeVariant = variant;
@@ -197,9 +197,17 @@ internal static class PluginPageCaptureChecks
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         if (key != null)
+        {
             Require(page.Selected?.Key == key && page.FindControl<TextBlock>("PluginHeading")!.IsEffectivelyVisible
                 && page.FindControl<Button>("PluginEnabled")!.IsEffectivelyVisible,
                 "The selected plugin's heading or state action was not shown for the capture " + name + ".");
+            if (ThemePresetChecks.ExtraEvidence && page.FindControl<Grid>("PluginListPane")!.IsEffectivelyVisible)
+            {
+                ListBoxItem row = MergedSourcesSmoke.SelectedPluginRow(page);
+                foreach (TextBlock text in row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible && !string.IsNullOrEmpty(text.Text)))
+                    ThemePresetChecks.Readable(text.Foreground, ThemePresetChecks.Backdrop(text), "selected plugin " + text.Text);
+            }
+        }
         // A generated single-line settings field has the workspace input height, as the category box above the list.
         double inputHeight = page.FindControl<ComboBox>("PluginCategory")!.Bounds.Height;
         foreach (TextBox field in page.GetVisualDescendants().OfType<TextBox>()

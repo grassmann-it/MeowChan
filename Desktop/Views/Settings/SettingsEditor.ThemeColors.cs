@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -47,6 +48,15 @@ public partial class SettingsEditor
         ThemeTokenTheme shown = ThemeRuntime.Base(owner.ActualThemeVariant);
         // TH5: "Try in window" puts the draft on the live palette through the same call a saved change makes; closing puts the saved colours back.
         ThemeColorsDialog dialog = new(model, shown, CommitThemeColorsAsync, overrides => ThemeRuntime.ApplyOverrides(overrides));
+        if (owner.ActualThemeVariant == ThemePreference.OledVariant || owner.ActualThemeVariant == ThemePreference.SepiaVariant)
+        {
+            dialog.TrialVariantChanged += trial =>
+            {
+                if (Application.Current is not { } app) return;
+                ThemeVariant variant = trial is { } baseTheme ? ThemeRuntime.Variant(baseTheme) : ThemePreference.Variant(_config.Theme);
+                MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() => app.RequestedThemeVariant = variant);
+            };
+        }
         _themeColorsDialog = dialog;
         try { await dialog.ShowDialog(owner); }
         finally { _themeColorsDialog = null; }

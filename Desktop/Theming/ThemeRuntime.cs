@@ -22,6 +22,7 @@ internal sealed class ThemeRuntimeHost
 {
     private readonly IResourceDictionary _target;
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
+    private readonly Dictionary<ThemeVariant, ThemePalette> _presets;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
@@ -35,6 +36,11 @@ internal sealed class ThemeRuntimeHost
         if (dark.Theme != ThemeTokenTheme.Dark || light.Theme != ThemeTokenTheme.Light)
             throw new ArgumentException("The Dark and Light bases must be the Dark and Light palettes.");
         _bases = new Dictionary<ThemeTokenTheme, ThemePaletteBase> { [ThemeTokenTheme.Dark] = dark, [ThemeTokenTheme.Light] = light }.ToFrozenDictionary();
+        _presets = new()
+        {
+            [ThemePreference.OledVariant] = WorkspaceThemePresets.Build(dark),
+            [ThemePreference.SepiaVariant] = WorkspaceThemePresets.Build(light)
+        };
     }
 
     /// <summary>The merged dictionary that currently carries the generated palettes; null before the first apply.</summary>
@@ -42,6 +48,9 @@ internal sealed class ThemeRuntimeHost
 
     /// <summary>The palette last applied for a base, or null.</summary>
     internal ThemePalette? Current(ThemeTokenTheme theme) => _palettes.GetValueOrDefault(theme);
+
+    internal ThemePalette? Current(ThemeVariant variant) =>
+        _presets.GetValueOrDefault(variant) ?? Current(ThemeRuntime.Base(variant));
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
@@ -102,6 +111,7 @@ internal sealed class ThemeRuntimeHost
         foreach (ThemePalette palette in palettes) _palettes[palette.Theme] = palette;
         var next = new ResourceDictionary();
         foreach (var (key, value) in _palettes) next.ThemeDictionaries[ThemeRuntime.Variant(key)] = ToDictionary(value);
+        foreach (var (variant, palette) in _presets) next.ThemeDictionaries[variant] = ToDictionary(palette);
         // Add the new one before removing the old one: a lookup never falls back to the XAML palette in between.
         _target.MergedDictionaries.Add(next);
         if (_generated != null) _target.MergedDictionaries.Remove(_generated);
@@ -127,8 +137,8 @@ internal sealed class ThemeRuntimeHost
 /// dictionaries sit in <c>Application.Resources</c>, which Avalonia consults before <c>Application.Styles</c>.
 /// <para>
 /// No configuration is read here; the window passes <c>Config.ThemeOverrides</c> to <see cref="ApplyOverrides"/> (TH2). The requested variant and <see cref="ThemeLogo"/>
-/// are untouched (the variants stay the built-in Light and Dark). If the base cannot be read, the XAML palette simply stays in
-/// charge and <see cref="ApplyOverrides"/> reports that nothing was applied.
+/// are untouched by color overrides. OLED and Sepia use their own generated palettes and inherit Dark and Light respectively.
+/// If the base cannot be read, the XAML palette stays in use.
 /// </para>
 /// Resources resolved once in code (a <c>TryFindResource</c> whose result is cached) or through <c>StaticResource</c> do not
 /// follow a later apply; colour resources in XAML use <c>DynamicResource</c>.
@@ -234,8 +244,8 @@ internal static class ThemeRuntime
         if (control.IsAttachedToVisualTree()) Subscribe();
     }
 
-    /// <summary>The palette in use for a base, or null when the runtime palette is not installed.</summary>
-    internal static ThemePalette? Current(ThemeVariant baseVariant) => s_host?.Current(Base(baseVariant));
+    /// <summary>The palette in use for a variant, or null when the runtime palette is not installed.</summary>
+    internal static ThemePalette? Current(ThemeVariant variant) => s_host?.Current(variant);
 
     /// <summary>The built-in base of a variant: Light, Dark, or what a custom variant inherits from. Default has none.</summary>
     internal static ThemeTokenTheme Base(ThemeVariant variant)

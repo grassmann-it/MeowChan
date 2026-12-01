@@ -289,6 +289,7 @@ internal static partial class BooruWorkbenchChecks
             Button queuedAction = ResultAction(page, "101");
             Require(queuedAction.Name == BooruWorkbenchView.CancelLoadPrefix + "101" || !queuedAction.IsEnabled,
                 "The result action did not enter its queued/cancelled state after loading.");
+            await CapturePaletteStateAsync(page, shots, "queued", "Added to the download queue.");
             await CheckResultAnnouncementsAsync(page);
 
             // ---- a non-loadable original is explained and disabled ----------------------------------------------------
@@ -634,6 +635,32 @@ internal static partial class BooruWorkbenchChecks
         await Program.WaitUntilAsync(() => Text(page).Contains(expected), () => "state '" + expected + "' not shown: " + BooruText.SearchStatus(page.Model.Search.View, false));
         Require(Cards(page, "BooruResult:").Count == 0, "Result cards stayed visible in the " + status + " state.");
         Capture(Shell(page), shots, shot);
+        await CapturePaletteStateAsync(page, shots, shot.Replace("-light", "", StringComparison.Ordinal), expected);
+    }
+
+    private static async Task CapturePaletteStateAsync(BooruPage page, string shots, string state, string expected)
+    {
+        if (!ThemePresetChecks.ExtraEvidence) return;
+        Application app = Application.Current!;
+        ThemeVariant? previous = app.RequestedThemeVariant;
+        try
+        {
+            foreach (ThemeVariant variant in ThemePresetChecks.WorkspaceVariants)
+            {
+                app.RequestedThemeVariant = variant;
+                await Program.WaitUntilAsync(() => page.ActualThemeVariant == variant);
+                Window window = Shell(page);
+                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+                TextBlock label = page.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.IsEffectivelyVisible && text.Text?.Contains(expected, StringComparison.Ordinal) == true);
+                ThemePresetChecks.Readable(label.Foreground, ThemePresetChecks.Backdrop(label), state + " " + variant);
+                Capture(window, shots, state + "-" + variant.ToString().ToLowerInvariant());
+            }
+        }
+        finally
+        {
+            app.RequestedThemeVariant = previous;
+        }
     }
 
     // ---- accessibility (1.1.0 audit H1-H3, M2, M3) ---------------------------------------------------------------------------

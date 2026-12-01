@@ -299,6 +299,7 @@ public static class SettingsTransfer
             TagStampSize = source.TagStampSize,
             TaggingCards = (string[])source.TaggingCards.Clone(),
             ReaderDateStyle = source.ReaderDateStyle,
+            ReaderColorScheme = source.ReaderColorScheme,
             ReaderSpoilers = source.ReaderSpoilers,
             MediaSort = source.MediaSort,
             MediaSortDirection = source.MediaSortDirection,

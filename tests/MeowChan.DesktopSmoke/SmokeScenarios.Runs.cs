@@ -133,6 +133,11 @@ internal static partial class SmokeScenarios
             Configure = config => { config.WorkspaceMode = Environment.GetEnvironmentVariable("MEOWCHAN_GALLERY_NARROW_VIEW") ?? "Advanced"; config.DownloadsPaused = true; config.SaveUrlsOnExit = false; }
         },
         ["theme-colors"] = new(SmokeStage.Ready, mainWindow => ThemeColorsChecks.RunAsync(mainWindow)),
+        ["theme-palettes"] = new(SmokeStage.Ready, ThemePresetChecks.RunAsync)
+        {
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.Language = "en"; },
+            AfterClose = ThemePresetChecks.VerifyAfterClose
+        },
         ["tagging-page"] = new(SmokeStage.Ready, mainWindow => TaggingPageChecks.RunAsync(mainWindow))
         {
             Seed = TaggingPageChecks.SeedAsync,
