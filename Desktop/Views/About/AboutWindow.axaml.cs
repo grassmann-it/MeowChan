@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
 using Serilog;
 using System;
+using System.IO;
 using System.Reflection;
 
 namespace MeowChan;
@@ -23,6 +24,9 @@ public partial class AboutWindow : Window
     private readonly Func<string, Task> _openBrowser;
     private bool _updateActionFailed;
     private readonly string _version;
+    private readonly string? _releaseNotesVersion;
+    private bool _releaseNotesLoaded;
+    private bool _releaseNotesAvailable;
     private OfflineLegalCatalog? _legal;
     private bool _loadingLegal;
     private bool _stackLicenses;
@@ -33,7 +37,7 @@ public partial class AboutWindow : Window
 
     public AboutWindow() : this(null) { }
 
-    internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null)
+    internal AboutWindow(UpdateSession? updates, Func<string, Task>? openBrowser = null, string? informationalVersion = null)
     {
         _updates = updates;
         _openBrowser = openBrowser ?? ExternalLauncher.OpenAsync;
@@ -51,15 +55,17 @@ public partial class AboutWindow : Window
             MeowChan.Desktop.Commands.LegacyCommandAdapters.Register(this);
             CopyVersionButton.Focus();
             ArrangeLicenseLayout(Bounds.Width);
+            LoadReleaseNotesIfSelected();
             OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
         };
         SizeChanged += (_, args) => ArrangeLicenseLayout(args.NewSize.Width);
         // Modals plan MD2: no lone Close button; × in the title bar and Escape (the dialog policy) close it.
         MeowChan.Desktop.Controls.DialogEscape.Attach(this);
         Assembly assembly = typeof(AboutWindow).Assembly;
-        string? informationalVersion = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        informationalVersion ??= assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
         string version = informationalVersion?.Split('+', 2)[0] ?? assembly.GetName().Version?.ToString() ?? Texts.T("about.unknownVersion");
         _version = InstallChannelDetector.Current.FormatVersion(version);
+        _releaseNotesVersion = version;
         VersionText.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(VersionText, "about.version");
         AutomationProperties.SetAutomationId(CopyVersionButton, "about.copy-version");
@@ -81,6 +87,8 @@ public partial class AboutWindow : Window
         AboutTab.Header = Texts.T("about.tab.about");
         CreditsTab.Header = Texts.T("about.tab.credits");
         LicensesTab.Header = Texts.T("about.tab.licenses");
+        WhatsNewTab.Header = Texts.T("about.tab.whatsNew");
+        if (_releaseNotesLoaded && !_releaseNotesAvailable) WhatsNewText.Text = Texts.T("about.whatsNewUnavailable");
         AutomationProperties.SetName(CatLogoPair, Texts.T("about.logoDescription"));
         // Each cat is named by tooltip (and a name for tools); the images stay out of the accessibility tree.
         AutomationProperties.SetName(CatLogo, Texts.T("about.logoSimba"));
@@ -159,7 +167,20 @@ public partial class AboutWindow : Window
 
     private void OnAboutTabChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (ReferenceEquals(e.Source, AboutTabs)) OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
+        if (!ReferenceEquals(e.Source, AboutTabs)) return;
+        LoadReleaseNotesIfSelected();
+        OpenActions.Start(LoadLicensesIfSelectedAsync, "about.licenses");
+    }
+
+    private void LoadReleaseNotesIfSelected()
+    {
+        if (_closed || _releaseNotesLoaded || _releaseNotesVersion == null || AboutTabs.SelectedItem != WhatsNewTab) return;
+        _releaseNotesLoaded = true;
+        string? notes = null;
+        try { notes = AboutReleaseNotes.ReadBundled(_releaseNotesVersion); }
+        catch (IOException error) { Log.Warning(error, "Could not read the bundled changelog."); }
+        _releaseNotesAvailable = notes != null;
+        WhatsNewText.Text = notes ?? Texts.T("about.whatsNewUnavailable");
     }
 
     private async Task LoadLicensesIfSelectedAsync()

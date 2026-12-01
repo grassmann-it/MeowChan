@@ -35,7 +35,7 @@ public partial class MainWindow
 
     private ContextMenuBuilder? ComposeHeaderThemeMenu() =>
         _isClosing || !_restoreCompleted || WorkspaceCommandBusy ? null
-            : HeaderThemeMenu.Compose(_config.Theme, ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark, ChooseThemePreference);
+            : HeaderThemeMenu.Compose(_config.Theme, MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant), ChooseThemePreference);
 
     /// <summary>Stores and applies a theme preference from the header menu (same save path as the theme button).</summary>
     private async void ChooseThemePreference(string preference)

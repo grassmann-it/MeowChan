@@ -34,6 +34,18 @@ public sealed class SettingsTransferTests
     }
 
     [Fact]
+    public void ColorPreferencesSurviveCloneSettingsCopyAndPortableJson()
+    {
+        Config source = new() { Theme = " oled ", ReaderColorScheme = "yotsuba b" };
+        Config copy = new();
+        copy.CopySettingsFieldsFrom(source.Clone());
+        Config restored = JsonSerializer.Deserialize(SettingsTransfer.Export(copy, "1.2.0").ToJsonString(), ConfigJsonContext.Default.Config)!;
+        Assert.Equal("Oled", restored.Theme);
+        Assert.Equal("Yotsuba B", restored.ReaderColorScheme);
+        Assert.Equal("AppTheme", new Config { ReaderColorScheme = "unknown" }.ReaderColorScheme);
+    }
+
+    [Fact]
     public void ExportAddsSchemaAndProducerAndExcludesProfileLocalState()
     {
         Config source = new()

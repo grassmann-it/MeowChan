@@ -53,7 +53,8 @@ internal static partial class ReaderIdeaChecks
         await CheckDisplayLimitsAsync(owner);
     }
 
-    private static async Task<Fixture> OpenAsync(MainWindow owner, string thread, Func<int, CapturedPost[]> posts, int initialCount = int.MaxValue)
+    private static async Task<Fixture> OpenAsync(MainWindow owner, string thread, Func<int, CapturedPost[]> posts,
+        int initialCount = int.MaxValue, IReaderPostClassifier? classifier = null)
     {
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot, "meowchan-reader-ideas-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
@@ -64,6 +65,7 @@ internal static partial class ReaderIdeaChecks
         await CaptureAsync(fixture, posts(initialCount));
         ArchivePage page = new(token => ArchiveReader.OpenAsync(profile, token), (_, _) => Task.CompletedTask, _ => { });
         fixture.Page = page;
+        if (classifier != null) page.RegisterPostClassifier(classifier);
         Control pane = page.DetachReader();
         fixture.Window = new Window { Width = 1120, Height = 820, Content = pane, Title = "Private reader ideas" };
         fixture.Window.Show(owner);
@@ -126,7 +128,7 @@ internal static partial class ReaderIdeaChecks
         await Program.WaitUntilAsync(() => !fixture.Page.IsQuotePreviewOpen && !fixture.Page.IsQuotePreviewPending);
     }
 
-    private static Color Token(Window window, string key) => Application.Current!.TryGetResource(key, window.ActualThemeVariant, out object? value)
+    private static Color Token(Control control, string key) => control.TryFindResource(key, control.ActualThemeVariant, out object? value)
         && value is ISolidColorBrush brush ? brush.Color : throw new InvalidOperationException("Missing token " + key);
 
     // I13: dead references struck through with a note, spoilers collapsed until Enter or click, code on a surface,
@@ -153,23 +155,23 @@ internal static partial class ReaderIdeaChecks
         Require(dead.TextDecorations == TextDecorations.Strikethrough && RunWith(notCaptured).TextDecorations == null,
             "The dead reference was not struck through (alone, without its note).");
         Run live = RunWith(">>300");
-        Require(live.TextDecorations == null && (live.Foreground as ISolidColorBrush)?.Color == Token(fixture.Window, "Workspace.Accent"),
+        Require(live.TextDecorations == null && (live.Foreground as ISolidColorBrush)?.Color == Token(body, "Reader.Link"),
             "An internal reference was not colour only.");
         Run site = RunWith("the site");
         // Only an address is a link (it opens its visible text): the label "the site" stays plain even over an anchor.
         Require(site.TextDecorations == null && RunWith("https://example.org/b").TextDecorations == TextDecorations.Underline,
             "External links were not underlined, or a label that is no address was.");
         Run code = RunWith("x = 1;");
-        Require(code.FontFamily.Name == "monospace" && (code.Background as ISolidColorBrush)?.Color == Token(fixture.Window, "Workspace.ReaderCodeSurface"),
+        Require(code.FontFamily.Name == "monospace" && (code.Background as ISolidColorBrush)?.Color == Token(body, "Reader.Code"),
             "Code did not use monospace on its surface.");
-        Color spoiler = Token(fixture.Window, "Workspace.ReaderSpoiler");
+        Color spoiler = Token(body, "Reader.Spoiler");
         Run secret = RunWith("the secret");
         Require((secret.Foreground as ISolidColorBrush)?.Color == spoiler && (secret.Background as ISolidColorBrush)?.Color == spoiler && body.HasHiddenSpoilers,
             "The spoiler was not collapsed to its area.");
         // Light/Dark review item 8: the hidden area (about 1.1:1 on the active card) carries a 1-dip interactive outline inside the
         // body, one box per line no taller than the line; the reveal removes it.
         IReadOnlyList<Rect> outline = body.SpoilerOutlineAreas;
-        Require(outline.Count > 0 && (body.SpoilerOutlineBrush as ISolidColorBrush)?.Color == Token(fixture.Window, "Workspace.ControlBorder")
+        Require(outline.Count > 0 && (body.SpoilerOutlineBrush as ISolidColorBrush)?.Color == Token(body, "Reader.Border")
             && outline.All(area => area.Width > 1 && area.Height > 1 && area.Height <= body.LineHeight && area.Right <= body.Bounds.Width + 1),
             "The hidden spoiler had no interactive outline: " + string.Join("; ", outline));
         Program.CaptureWindow(fixture.Window, "smoke-reader-i13-formatting-hidden.png");
@@ -313,7 +315,7 @@ internal static partial class ReaderIdeaChecks
             "The reference markers were not shown: " + body.PlainText);
         Require(!Body(fixture, "322").PlainText.Contains(op) && !Body(fixture, "322").PlainText.Contains(cross), "An ordinary reference got a marker.");
         Run marker = body.Inlines!.OfType<Run>().First(run => run.Text == " " + op);
-        Require((marker.Foreground as ISolidColorBrush)?.Color == Token(fixture.Window, "Workspace.Muted"), "The marker was not drawn in the muted colour.");
+        Require((marker.Foreground as ISolidColorBrush)?.Color == Token(body, "Reader.Muted"), "The marker was not drawn in the muted colour.");
         Border outline = page.FindControl<Border>("ReaderQuoteHighlight")!;
         Require(!outline.IsVisible && !outline.IsHitTestVisible, "The outline was visible without a hovered reference.");
         Program.CaptureWindow(fixture.Window, "smoke-reader-p3-quote-marks.png");
@@ -534,7 +536,7 @@ internal static partial class ReaderIdeaChecks
 
         // Spoilers: hidden / while the pointer is over the post / always; a click (reveal) keeps them; an invalid value means hidden.
         ReaderBodyTextBlock secretBody = await Realize("361");
-        Color spoiler = Token(fixture.Window, "Workspace.ReaderSpoiler");
+        Color spoiler = Token(secretBody, "Reader.Spoiler");
         Run Secret() => secretBody.Inlines!.OfType<Run>().Single(run => run.Text != null && run.Text.Contains("the secret"));
         bool Painted() => (Secret().Foreground as ISolidColorBrush)?.Color != spoiler; // true = readable
         string Name() => Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(secretBody).GetName();

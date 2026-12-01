@@ -92,12 +92,8 @@ public partial class MainWindow
     internal static Avalonia.Styling.ThemeVariant? ThemeChangeNeeded(Avalonia.Styling.ThemeVariant? current, Avalonia.Styling.ThemeVariant next)
         => Equals(current ?? Avalonia.Styling.ThemeVariant.Default, next) ? null : next;
 
-    internal static Avalonia.Styling.ThemeVariant ThemeForPreference(string theme) => theme switch
-    {
-        "Light" => Avalonia.Styling.ThemeVariant.Light,
-        "System" => Avalonia.Styling.ThemeVariant.Default,
-        _ => Avalonia.Styling.ThemeVariant.Dark
-    };
+    internal static Avalonia.Styling.ThemeVariant ThemeForPreference(string theme) =>
+        MeowChan.Desktop.Theming.ThemePreference.Variant(theme);
 
     private void InitializeShellPresentation()
     {

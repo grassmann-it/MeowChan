@@ -272,6 +272,19 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderColorSchemeFieldLabel" Text="{Binding ReaderColorSchemeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderColorSchemeHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox x:Name="ReaderColorSchemeInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch"
+                                      AutomationProperties.LabeledBy="{Binding ElementName=ReaderColorSchemeFieldLabel}" AutomationProperties.Name="{Binding ReaderColorSchemeLabel}"
+                                      AutomationProperties.HelpText="{Binding ReaderColorSchemeHint}" ItemsSource="{Binding ReaderColorSchemeChoices}" SelectedItem="{Binding SelectedReaderColorScheme, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ReadingFontSizeFieldLabel" Text="{Binding ReadingFontSizeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox x:Name="ReadingFontSizeInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ReadingFontSizeFieldLabel}" AutomationProperties.Name="{Binding ReadingFontSizeLabel}" Grid.Column="1" ItemsSource="{Binding ReadingFontSizeChoices}" SelectedItem="{Binding SelectedReadingFontSize, Mode=TwoWay}" HorizontalAlignment="Stretch">

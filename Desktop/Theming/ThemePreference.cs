@@ -1,19 +1,43 @@
 using System;
+using Avalonia.Styling;
 
 namespace MeowChan.Desktop.Theming;
 
 /// <summary>
-/// The stored theme preference (<c>Config.Theme</c>: System, Light or Dark) and what the header theme button and its context
+/// The stored theme preference (<c>Config.Theme</c>) and what the header theme button and its context
 /// menu make of it. Pure: the window passes the stored preference and whether the effective variant is dark.
 /// </summary>
 internal static class ThemePreference
 {
-    internal const string System = "System", Light = "Light", Dark = "Dark";
+    internal const string System = "System", Light = "Light", Dark = "Dark", Oled = "Oled", Sepia = "Sepia";
 
-    /// <summary>Same reading as <c>Config.Theme</c>: Light, System, anything else Dark.</summary>
-    internal static string Normalize(string? preference) =>
-        string.Equals(preference?.Trim(), Light, StringComparison.OrdinalIgnoreCase) ? Light
-        : string.Equals(preference?.Trim(), System, StringComparison.OrdinalIgnoreCase) ? System : Dark;
+    internal static readonly ThemeVariant OledVariant = new(Oled, ThemeVariant.Dark);
+    internal static readonly ThemeVariant SepiaVariant = new(Sepia, ThemeVariant.Light);
+
+    internal static string Normalize(string? preference) => preference?.Trim().ToUpperInvariant() switch
+    {
+        "LIGHT" => Light,
+        "SYSTEM" => System,
+        "OLED" => Oled,
+        "SEPIA" => Sepia,
+        _ => Dark
+    };
+
+    internal static ThemeVariant Variant(string? preference) => Normalize(preference) switch
+    {
+        Light => ThemeVariant.Light,
+        System => ThemeVariant.Default,
+        Oled => OledVariant,
+        Sepia => SepiaVariant,
+        _ => ThemeVariant.Dark
+    };
+
+    internal static bool IsDark(ThemeVariant? variant)
+    {
+        for (ThemeVariant? current = variant; current != null; current = current.InheritVariant)
+            if (current == ThemeVariant.Dark) return true;
+        return false;
+    }
 
     internal static bool FollowsSystem(string? preference) => Normalize(preference) == System;
 

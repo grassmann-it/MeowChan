@@ -34,6 +34,7 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
     /// file line and of the sidebar's header did nothing (review 15.11.2026); only a routed Click (the old smokes) reached it.
     /// </summary>
     internal const string StarClass = "favorite-star";
+    internal string TintToken { get; init; } = MeowChan.Desktop.Controls.FavoriteStar.Token;
 
     /// <summary>
     /// Styled as a ToggleButton: a style selector names the exact style key, so without this neither "ToggleButton.favorite-star" nor the tiles'
@@ -160,7 +161,7 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
         IsEnabled = !Saving && state.Available;
         IsChecked = marked;
         // A filled heart when marked, an outline otherwise: the same pair as the thread list and the gallery badge.
-        Border star = MeowChan.Desktop.Controls.FavoriteStar.Create(marked, tinted: _error == null);
+        Border star = MeowChan.Desktop.Controls.FavoriteStar.Create(marked, tinted: _error == null, token: TintToken);
         // Dimmed while the saved copy is still being looked up, as the thread star is while its state loads.
         if (hold == FavoriteStarHold.Loading) star.Opacity = 0.5;
         Content = _caption == null ? star : new StackPanel

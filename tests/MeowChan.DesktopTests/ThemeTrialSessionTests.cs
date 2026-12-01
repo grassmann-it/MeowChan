@@ -1,12 +1,13 @@
+using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Styling;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
-// TH5: "Try in window" of the colour dialog. The session decides what reaches the live palette; the dialog only forwards the switch, the
-// model's changes and its closing (source contract below), and the application of the draft is ThemeRuntime.ApplyOverrides, the call a saved
-// change makes. A fake live palette records every call, so the rules are tested without a window.
+// TH5: "Try in window" of the colour dialog. Fake callbacks record draft scheduling without a window.
+// A runtime resource dictionary also verifies both the editable palette and the fixed app preset on restore.
 public sealed class ThemeTrialSessionTests
 {
     private static Color C(string hex) => ThemeCustomization.ParseHex(hex);
@@ -256,23 +257,67 @@ public sealed class ThemeTrialSessionTests
     public void TheDialogCoalescesWithATimerOfTheSessionsIntervalAndTheIntervalIsAFewHundredthsOfASecond()
     {
         string dialog = File.ReadAllText(Root("Desktop/Views/Settings/ThemeColorsDialog.cs"));
-        Assert.Contains("new ThemeTrialSession(model, applyLive, ScheduleTrialApply)", dialog);
         Assert.Contains("DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(ThemeTrialSession.CoalesceMilliseconds) };", dialog);
         Assert.Contains("return timer.Stop;", dialog);
         Assert.InRange(ThemeTrialSession.CoalesceMilliseconds, 100, 150);
     }
 
-    [Fact]
-    public void TheDialogForwardsTheSwitchTheDraftAndEveryWayOfClosingAndTheEditorUsesTheRuntime()
+    [Theory]
+    [InlineData("Oled", true)]
+    [InlineData("Sepia", false)]
+    public void ClosingOrSwitchingOffRestoresThePresetAndTheSavedReaderColors(string preference, bool darkFirst)
     {
-        string dialog = File.ReadAllText(Root("Desktop/Views/Settings/ThemeColorsDialog.cs"));
-        Assert.Contains("_try.IsCheckedChanged += (_, _) => _trial?.SetOn(_try.IsChecked == true);", dialog);
-        Assert.Contains("_trial?.DraftChanged();", dialog);
-        Assert.Contains("_trial?.Close();", dialog); // the Closed event covers Cancel, Escape, the cross and the owner closing
-        Assert.Contains("HelpKey = \"help.themeColors\"", dialog);
-        Assert.Contains("_try.IsVisible = _trial != null;", dialog);
-        string editor = File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.ThemeColors.cs"));
-        Assert.Contains("overrides => ThemeRuntime.ApplyOverrides(overrides)", editor);
+        ThemeTokenTheme initial = darkFirst ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
+        ThemeTokenTheme other = darkFirst ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
+        ThemeColorOverrides saved = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, C("#6DC793"));
+        var resources = new ResourceDictionary();
+        var runtime = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        runtime.ApplyOverrides(saved);
+        ThemeVariant preset = ThemePreference.Variant(preference), shown = preset;
+        ThemeConfiguratorModel model = Model(saved);
+        Clock clock = new();
+        ThemeTrialSession session = new(model, colors => runtime.ApplyOverrides(colors), clock.Schedule,
+            variant => shown = variant is { } theme ? ThemeRuntime.Variant(theme) : preset);
+        Color ReadLink(ThemeVariant variant)
+        {
+            Assert.True(resources.TryGetResource("Reader.Link", variant, out object? brush));
+            return Assert.IsAssignableFrom<ISolidColorBrush>(brush).Color;
+        }
+
+        Color restored = ReadLink(preset);
+        Color savedDark = ReadLink(ThemeVariant.Dark);
+        session.SetVariant(initial);
+        session.SetOn(true);
+        Assert.Equal(ThemeRuntime.Variant(initial), shown);
+        session.SetOn(false); // The fixed palette must return even when there was no dirty draft.
+        Assert.Equal(preset, shown);
+        Assert.Equal(restored, ReadLink(shown));
+
+        Color dark = C("#70C896"), light = C("#1C5C36");
+        model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, dark);
+        model.SetRole(ThemeTokenTheme.Light, ThemeUserColors.Accent, light);
+        session.SetOn(true);
+        Assert.Equal(initial == ThemeTokenTheme.Dark ? dark : light, ReadLink(shown));
+        session.SetVariant(other);
+        clock.Fire();
+        Assert.Equal(ThemeRuntime.Variant(other), shown);
+        Assert.Equal(other == ThemeTokenTheme.Dark ? dark : light, ReadLink(shown));
+
+        model.SetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text, WeakText(model));
+        session.SetVariant(initial);
+        clock.Fire();
+        Assert.Equal(ThemeRuntime.Variant(other), shown); // A rejected draft cannot advance the trial.
+        model.ResetRole(ThemeTokenTheme.Dark, ThemeUserColors.Text);
+        session.DraftChanged();
+        Assert.Equal(ThemeRuntime.Variant(initial), shown);
+        session.SetVariant(other); // Still queued when Cancel closes the dialog.
+        session.Close();
+        Assert.Equal(preset, shown);
+        Assert.Equal(restored, ReadLink(shown));
+        Assert.Equal(savedDark, ReadLink(ThemeVariant.Dark));
+        Assert.False(session.HasPending || clock.IsArmed);
+        clock.Fire();
+        Assert.Equal(preset, shown);
     }
 
     private static string Root(string path, [System.Runtime.CompilerServices.CallerFilePath] string source = "") =>

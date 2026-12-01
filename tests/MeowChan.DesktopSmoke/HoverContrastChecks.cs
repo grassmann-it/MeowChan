@@ -36,11 +36,11 @@ internal static class HoverContrastChecks
         string originalMode = window.SessionHost.Config.WorkspaceMode;
         double originalWidth = window.Width;
         List<string> failures = new();
-        MouseDevice mouse = new();
+        using MouseDevice mouse = new();
         try
         {
             await PresentationChecks.SwitchModeAsync(window, "Advanced");
-            foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            foreach (ThemeVariant theme in ThemePresetChecks.ExtraEvidence ? ThemePresetChecks.WorkspaceVariants : new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
                 string tag = theme.ToString().ToLowerInvariant();
                 Application.Current.RequestedThemeVariant = theme;
@@ -65,7 +65,7 @@ internal static class HoverContrastChecks
         }
         if (failures.Count > 0) throw new InvalidOperationException("Hover contrast: " + string.Join("; ", failures));
         Console.WriteLine("SMOKE hover contrast: footer navigation (hover, selected, selected+hover), work-view selector and drop-down, Tools menu, "
-            + "columns context menu, a settings drop-down and the settings switches (off and on) passed rendered text 4.5:1 and state boundaries 3:1 in Light and Dark.");
+            + "columns context menu, a settings drop-down and the settings switches (off and on) passed rendered text 4.5:1 and state boundaries 3:1 in both tested themes.");
     }
 
     private static async Task FooterAsync(MainWindow window, MouseDevice mouse, string tag, List<string> failures)

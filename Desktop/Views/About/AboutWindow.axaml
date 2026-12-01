@@ -140,6 +140,11 @@
                     </Grid>
                 </Grid>
             </TabItem>
+            <TabItem x:Name="WhatsNewTab" AutomationProperties.AutomationId="about.whats-new">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <SelectableTextBlock x:Name="WhatsNewText" Margin="12" TextWrapping="Wrap" Focusable="True" />
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
         </ScrollViewer>
         </Grid>

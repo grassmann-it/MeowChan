@@ -11,7 +11,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
@@ -499,7 +498,7 @@ internal sealed partial class GalleryViewer
 
     private void ApplyOverlayBackgrounds()
     {
-        bool light = ActualThemeVariant == ThemeVariant.Light;
+        bool light = !Theming.ThemePreference.IsDark(ActualThemeVariant);
         // The overlay tone comes from the theme (Workspace.Overlay: warm in Light, blue-grey in Dark) with the translucency of
         // the former literals; the literal Light value was a cool white that did not match the warm palette.
         Color tone = this.TryFindResource("Workspace.Overlay", ActualThemeVariant, out object? resource) && resource is ISolidColorBrush brush

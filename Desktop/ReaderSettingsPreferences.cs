@@ -18,6 +18,7 @@ internal static class ReaderSettingsPreferences
         // Capture the original reader place before any of the inherited layout preferences are updated.
         reader.ApplyReaderDisplayPreferences(config.ReaderThumbnailWidth, DateStyle(config),
             config.ReaderThreadingDepth, ReaderMediaPreferences.From(config));
+        reader.ApplyReaderColorScheme(config.ReaderColorScheme);
         reader.ReaderFoldLinesPreference = config.ReaderFoldLines;
         reader.ReaderSpoilerModePreference = Spoilers(config);
         reader.QuotePreviewMaxLines = config.ReaderPreviewLines;

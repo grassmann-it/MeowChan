@@ -6,6 +6,167 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceInclude Source="avares://MeowChan/Desktop/MenuItemTemplate.axaml" />
             </ResourceDictionary.MergedDictionaries>
+            <!-- Fixed palette seeds, also available before application styles are installed. -->
+            <ResourceDictionary x:Key="Workspace.PresetColors">
+                <ResourceDictionary x:Key="Yotsuba">
+                    <Color x:Key="Canvas">#FFFFEE</Color>
+                    <Color x:Key="Card">#F0E0D6</Color>
+                    <Color x:Key="Selected">#ECD1C3</Color>
+                    <Color x:Key="Hover">#F4DED4</Color>
+                    <Color x:Key="Edge">#8A695D</Color>
+                    <Color x:Key="Text">#49221C</Color>
+                    <Color x:Key="Muted">#64504A</Color>
+                    <Color x:Key="Author">#205634</Color>
+                    <Color x:Key="Link">#87251D</Color>
+                    <Color x:Key="Greentext">#455619</Color>
+                    <Color x:Key="Code">#F7E5D9</Color>
+                    <Color x:Key="Spoiler">#EED9C9</Color>
+                    <Color x:Key="Border">#806459</Color>
+                    <Color x:Key="OnLink">#FFFFEE</Color>
+                    <Color x:Key="Warning">#6A4400</Color>
+                    <Color x:Key="Error">#8B2439</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Yotsuba B">
+                    <Color x:Key="Canvas">#EEF2FF</Color>
+                    <Color x:Key="Card">#D6DAF0</Color>
+                    <Color x:Key="Selected">#C3CEE9</Color>
+                    <Color x:Key="Hover">#CCD7F0</Color>
+                    <Color x:Key="Edge">#68789B</Color>
+                    <Color x:Key="Text">#182448</Color>
+                    <Color x:Key="Muted">#454C62</Color>
+                    <Color x:Key="Author">#235238</Color>
+                    <Color x:Key="Link">#283E82</Color>
+                    <Color x:Key="Greentext">#3D5319</Color>
+                    <Color x:Key="Code">#E2E6FA</Color>
+                    <Color x:Key="Spoiler">#C3CBE1</Color>
+                    <Color x:Key="Border">#5D6A8A</Color>
+                    <Color x:Key="OnLink">#F7F9FF</Color>
+                    <Color x:Key="Warning">#644200</Color>
+                    <Color x:Key="Error">#8A263B</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Futaba">
+                    <Color x:Key="Canvas">#FFFFEE</Color>
+                    <Color x:Key="Card">#F5DBC8</Color>
+                    <Color x:Key="Selected">#EDD0AD</Color>
+                    <Color x:Key="Hover">#F3D6B8</Color>
+                    <Color x:Key="Edge">#8C6D59</Color>
+                    <Color x:Key="Text">#581A12</Color>
+                    <Color x:Key="Muted">#644B39</Color>
+                    <Color x:Key="Author">#226044</Color>
+                    <Color x:Key="Link">#76251B</Color>
+                    <Color x:Key="Greentext">#465512</Color>
+                    <Color x:Key="Code">#F9E6C9</Color>
+                    <Color x:Key="Spoiler">#E8CCAB</Color>
+                    <Color x:Key="Border">#805E48</Color>
+                    <Color x:Key="OnLink">#FFFFEE</Color>
+                    <Color x:Key="Warning">#694100</Color>
+                    <Color x:Key="Error">#842035</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Tomorrow">
+                    <Color x:Key="Canvas">#1D1F21</Color>
+                    <Color x:Key="Card">#282A2E</Color>
+                    <Color x:Key="Selected">#353E4D</Color>
+                    <Color x:Key="Hover">#33363B</Color>
+                    <Color x:Key="Edge">#727980</Color>
+                    <Color x:Key="Text">#EAEAEA</Color>
+                    <Color x:Key="Muted">#B7BEC5</Color>
+                    <Color x:Key="Author">#99CF9A</Color>
+                    <Color x:Key="Link">#9CC6F1</Color>
+                    <Color x:Key="Greentext">#B5CD83</Color>
+                    <Color x:Key="Code">#212326</Color>
+                    <Color x:Key="Spoiler">#424951</Color>
+                    <Color x:Key="Border">#8E99A1</Color>
+                    <Color x:Key="OnLink">#1D1F21</Color>
+                    <Color x:Key="Warning">#F4CC78</Color>
+                    <Color x:Key="Error">#FFA599</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Photon">
+                    <Color x:Key="Canvas">#EEEEEE</Color>
+                    <Color x:Key="Card">#DDDDDD</Color>
+                    <Color x:Key="Selected">#F1D4BD</Color>
+                    <Color x:Key="Hover">#E7DDD5</Color>
+                    <Color x:Key="Edge">#77706A</Color>
+                    <Color x:Key="Text">#292726</Color>
+                    <Color x:Key="Muted">#4F4A46</Color>
+                    <Color x:Key="Author">#245443</Color>
+                    <Color x:Key="Link">#8A3411</Color>
+                    <Color x:Key="Greentext">#41591B</Color>
+                    <Color x:Key="Code">#E7E5E2</Color>
+                    <Color x:Key="Spoiler">#D7CEC6</Color>
+                    <Color x:Key="Border">#6D665E</Color>
+                    <Color x:Key="OnLink">#FFFAF5</Color>
+                    <Color x:Key="Warning">#674400</Color>
+                    <Color x:Key="Error">#8F2638</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Oled">
+                    <Color x:Key="Background">#000000</Color>
+                    <Color x:Key="Panel">#101014</Color>
+                    <Color x:Key="Raised">#161619</Color>
+                    <Color x:Key="Card">#101013</Color>
+                    <Color x:Key="Overlay">#17171B</Color>
+                    <Color x:Key="Border">#303037</Color>
+                    <Color x:Key="CardEdge">#666676</Color>
+                    <Color x:Key="ControlBorder">#858596</Color>
+                    <Color x:Key="Text">#F2F1F6</Color>
+                    <Color x:Key="Muted">#AAA9B7</Color>
+                    <Color x:Key="Hover">#272730</Color>
+                    <Color x:Key="AccentSurface">#202B41</Color>
+                    <Color x:Key="Accent">#82B3FF</Color>
+                    <Color x:Key="AccentHover">#A2C7FF</Color>
+                    <Color x:Key="AccentHoverText">#A2C7FF</Color>
+                    <Color x:Key="OnAccent">#07070A</Color>
+                    <Color x:Key="Error">#F39B90</Color>
+                    <Color x:Key="ErrorSurface">#32191A</Color>
+                    <Color x:Key="Warning">#F3C77A</Color>
+                    <Color x:Key="WarningSurface">#2B2112</Color>
+                    <Color x:Key="SuccessSurface">#13291F</Color>
+                    <Color x:Key="Progress">#82B3FF</Color>
+                    <Color x:Key="ProgressTrack">#474754</Color>
+                    <Color x:Key="ChipSurface">#161619</Color>
+                    <Color x:Key="ChipBorder">#858596</Color>
+                    <Color x:Key="ChipSourceBorder">#858596</Color>
+                    <Color x:Key="ChipExcludeBorder">#F39B90</Color>
+                    <Color x:Key="ChipSelectedSurface">#202B41</Color>
+                    <Color x:Key="ChipSelectedBorder">#82B3FF</Color>
+                    <Color x:Key="ReaderCodeSurface">#19191F</Color>
+                    <Color x:Key="ReaderSpoiler">#32323E</Color>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Sepia">
+                    <Color x:Key="Background">#EBD8AE</Color>
+                    <Color x:Key="Panel">#F5E5C3</Color>
+                    <Color x:Key="Raised">#E9D4A9</Color>
+                    <Color x:Key="Card">#FFF1D2</Color>
+                    <Color x:Key="Overlay">#F9E8C6</Color>
+                    <Color x:Key="Border">#948268</Color>
+                    <Color x:Key="CardEdge">#746249</Color>
+                    <Color x:Key="ControlBorder">#69553E</Color>
+                    <Color x:Key="Text">#332313</Color>
+                    <Color x:Key="Muted">#564331</Color>
+                    <Color x:Key="Hover">#DFC69A</Color>
+                    <Color x:Key="AccentSurface">#E7CDA0</Color>
+                    <Color x:Key="Accent">#713810</Color>
+                    <Color x:Key="AccentHover">#824415</Color>
+                    <Color x:Key="AccentHoverText">#613009</Color>
+                    <Color x:Key="OnAccent">#FFF6E3</Color>
+                    <Color x:Key="Error">#8D2232</Color>
+                    <Color x:Key="ErrorSurface">#F4D6CF</Color>
+                    <Color x:Key="Warning">#694500</Color>
+                    <Color x:Key="WarningSurface">#F1DDA3</Color>
+                    <Color x:Key="Success">#235934</Color>
+                    <Color x:Key="SuccessSurface">#E5E5BE</Color>
+                    <Color x:Key="Progress">#3B210D</Color>
+                    <Color x:Key="ProgressTrack">#81735D</Color>
+                    <Color x:Key="ChipSurface">#E9D4A9</Color>
+                    <Color x:Key="ChipBorder">#69553E</Color>
+                    <Color x:Key="ChipSourceBorder">#69553E</Color>
+                    <Color x:Key="ChipExcludeBorder">#8D2232</Color>
+                    <Color x:Key="ChipSelectedSurface">#E7CDA0</Color>
+                    <Color x:Key="ChipSelectedBorder">#713810</Color>
+                    <Color x:Key="ReaderGreentext">#335616</Color>
+                    <Color x:Key="ReaderCodeSurface">#EDDCB9</Color>
+                    <Color x:Key="ReaderSpoiler">#E3CC9F</Color>
+                </ResourceDictionary>
+            </ResourceDictionary>
             <SolidColorBrush x:Key="Workspace.MediaScrim">#D2181A1F</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.MediaScrimPressed">#EE262A33</SolidColorBrush>
             <SolidColorBrush x:Key="Workspace.GalleryBackground.White">White</SolidColorBrush>
@@ -317,6 +478,25 @@
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground">#6AA7FF</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#4A525C</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchIndicatorBackground">#121416</SolidColorBrush>
+                    <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
+                    <SolidColorBrush x:Key="Reader.Canvas">#121416</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Card">#20242A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Selected">#25344A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Hover">#30363E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.HoverCard">#20242A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Edge">#5A636E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Text">#EEF1F4</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Muted">#A4ADB8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Author">#A4ADB8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Link">#6AA7FF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Greentext">#9CCB6A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#171A1E</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Spoiler">#333A42</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Border">#7D8793</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.OnLink">#121416</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Warning">#E8BE72</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Error">#DF857C</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Favorite">#FF5C6C</SolidColorBrush>
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="Workspace.Background">#E3DFD8</SolidColorBrush>
@@ -624,6 +804,25 @@
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedPressedBackground">#662F05</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchContainerCheckedDisabledBackground">#948A7D</SolidColorBrush>
                     <SolidColorBrush x:Key="ToggleSwitchIndicatorBackground">#FFFFFF</SolidColorBrush>
+                    <!-- Reader aliases follow the app palette until the post area supplies a classic scheme. -->
+                    <SolidColorBrush x:Key="Reader.Canvas">#E3DFD8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Card">#FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Selected">#E7D4BE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Hover">#D2CABE</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.HoverCard">#FAF7F1</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Edge">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Text">#1A1A1A</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Muted">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Author">#575148</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Link">#803B06</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Greentext">#386217</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#ECE7DD</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Spoiler">#D3CDC2</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Border">#726858</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.OnLink">#FFFFFF</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Warning">#795100</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Error">#A52736</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Favorite">#C62838</SolidColorBrush>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -2472,6 +2671,20 @@
     <Style Selector="ToggleButton.favorite-star:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.favorite-star:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" /><Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <Style Selector="ToggleButton.reader-favorite">
+        <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+    </Style>
+    <Style Selector="ToggleButton.reader-favorite /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.reader-favorite:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+    </Style>
+    <Style Selector="ToggleButton.reader-favorite:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.reader-favorite:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.reader-favorite:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.reader-favorite:checked:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Reader.Hover}" /><Setter Property="BorderBrush" Value="{DynamicResource Reader.Border}" />
+        <Setter Property="Foreground" Value="{DynamicResource Reader.Text}" />
+    </Style>
+    <Style Selector="ToggleButton.reader-favorite:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.reader-favorite:checked:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" /><Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Reader.Muted}" />
     </Style>
 
     <Style Selector="Button.media-header-action, ToggleButton.media-header-action">

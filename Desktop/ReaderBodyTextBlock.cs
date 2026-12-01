@@ -270,7 +270,10 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
         // The theme gives a selectable text its own "Copy" flyout, which answers a context request before the post card sees it: a right click
         // (or the Menu key) on the text would never reach the post menu. The page's post menu takes its place and offers Copy with a selection.
         ContextFlyout = null;
-        this[!SpoilerOutlineBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
+        this[!SpoilerOutlineBrushProperty] = new DynamicResourceExtension("Reader.Border");
+        this[!ForegroundProperty] = new DynamicResourceExtension("Reader.Text");
+        this[!SelectionBrushProperty] = new DynamicResourceExtension("Reader.Link");
+        this[!SelectionForegroundBrushProperty] = new DynamicResourceExtension("Reader.OnLink");
     }
 
     // A long body is clipped to its first lines inside the same measure pass, so the list never sees the full height.
@@ -354,37 +357,37 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
             switch (segment.Kind)
             {
                 case ReaderBodySegmentKind.Greentext:
-                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.ReaderGreentext");
+                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Greentext");
                     break;
                 case ReaderBodySegmentKind.Quote:
-                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Link");
                     break;
                 case ReaderBodySegmentKind.DeadQuote:
-                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
                     run.TextDecorations = Avalonia.Media.TextDecorations.Strikethrough;
                     break;
                 case ReaderBodySegmentKind.QuoteMarker:
-                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
                     break;
                 case ReaderBodySegmentKind.DeadNote:
-                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
+                    run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Muted");
                     run.FontStyle = FontStyle.Italic;
                     break;
             }
             if (segment.Link != null && segment.Kind is ReaderBodySegmentKind.Text or ReaderBodySegmentKind.Greentext)
             {
-                run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.Accent");
+                run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Link");
                 run.TextDecorations = Avalonia.Media.TextDecorations.Underline;
             }
             if ((segment.Style & ArchiveTextStyle.Code) != 0)
             {
                 run.FontFamily = CodeFont;
-                run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Workspace.ReaderCodeSurface");
+                run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Code");
             }
             if (segment.IsSpoiler)
             {
-                run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Workspace.ReaderSpoiler");
-                if (!SpoilersShown) run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Workspace.ReaderSpoiler");
+                run[!TextElement.BackgroundProperty] = new DynamicResourceExtension("Reader.Spoiler");
+                if (!SpoilersShown) run[!TextElement.ForegroundProperty] = new DynamicResourceExtension("Reader.Spoiler");
             }
             inlines.Add(run);
         }
@@ -392,7 +395,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     }
 
     // A hidden spoiler gets a 1-dip outline in the interactive outline colour around the area its run background paints:
-    // the area alone is about 1.1:1 against the active card in both themes, and a run background cannot carry a border.
+    // some palettes put the spoiler fill very close to the card color, and a run background cannot carry a border.
     // Drawn after the text and the selection, so selection and copy are unchanged; a shown spoiler (revealed, hover, always)
     // keeps its plain area without the outline, so the reveal stays a visible change.
     protected override void RenderTextLayout(DrawingContext context, Point origin)

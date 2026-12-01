@@ -53,12 +53,13 @@ internal sealed class ThemeColorsDialog : Window
     private sealed record PresetButton(ThemeAccentPreset Preset, ToggleButton Button, Border Light, Border Dark, TextBlock Caption);
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<ThemeColorOverrides, Task> commit,
-        Action<ThemeColorOverrides>? applyLive = null)
+        Action<ThemeColorOverrides>? applyLive = null, Action<ThemeTokenTheme?>? applyTrialVariant = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
-        if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply);
+        if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant);
         _theme = initialVariant;
+        _trial?.SetVariant(_theme);
         Name = "ThemeColorsDialog";
         DialogWindow.Configure(this, DialogSize.XL, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
@@ -108,7 +109,12 @@ internal sealed class ThemeColorsDialog : Window
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
 
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
-        _variant.SelectionChanged += (_, _) => { _theme = _variant.SelectedIndex == 0 ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark; RefreshAll(); };
+        _variant.SelectionChanged += (_, _) =>
+        {
+            _theme = _variant.SelectedIndex == 0 ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
+            _trial?.SetVariant(_theme);
+            RefreshAll();
+        };
         _model.Changed += OnModelChanged;
         _apply.Click += async (_, _) => await ApplyAsync();
         _cancel.Click += (_, _) => Close();

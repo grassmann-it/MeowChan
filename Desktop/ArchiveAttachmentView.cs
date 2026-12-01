@@ -121,7 +121,13 @@ public sealed class ArchiveAttachmentView : UserControl
     private int _enlargedWidth;
     private CancellationTokenSource? _enlarging;
     private int _enlargeRequest;
-    private readonly ArchiveFavoriteButton _favorite = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ArchiveFavoriteButton _favorite = new()
+    {
+        Classes = { "reader-favorite" },
+        TintToken = "Reader.Favorite",
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center
+    };
 
     /// <summary>Bounded placeholder/loaded-preview height retained for the existing reader geometry contract.</summary>
     internal static double PreviewHeight(double width, double maximumHeight, Avalonia.PixelSize? loadedSize)
@@ -423,6 +429,8 @@ public sealed class ArchiveAttachmentView : UserControl
     public ArchiveAttachmentView()
     {
         Avalonia.Automation.AutomationProperties.SetAutomationId(_image, "ReaderAttachmentPreview");
+        _label[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
+        _provenance[!TextBlock.ForegroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Reader.Muted");
         _placeholder[!Border.BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Raised");
         _placeholder.Bind(IsVisibleProperty, _status.GetObservable(IsVisibleProperty));
         // Flat: no raised box around the thumbnail. Semi's hover/pressed tint and the shared focus adorner remain the interaction

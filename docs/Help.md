@@ -55,6 +55,10 @@ a newer version is known, and the tray has the same entry. MeowChan downloads an
 installs nothing: the release notes open in your browser. **Check for updates** in
 the menu asks at any time and also reveals a version you skipped earlier.
 
+Open **⋯ → About → What's new** (German **Über → Neu in dieser Version**)
+to read the changes for the installed version from the bundled changelog offline.
+The changelog text is shown in English.
+
 For testing, `MEOWCHAN_UPDATE_SIMULATE=<version>` makes
 every check answer as if that version were the latest release: nothing is requested
 and nothing is written to `update-state.json`; the next start without the variable
@@ -2210,6 +2214,13 @@ numeric input prevents saving and identifies the field to correct; a failed save
 does not apply the draft. Applying a saved change keeps your place in the open
 reader: it does not jump to another post, take keyboard focus or switch the
 thread's tab.
+
+**Reader color scheme** offers **App theme**, **Yotsuba**, **Yotsuba B**,
+**Futaba**, **Tomorrow** and **Photon** for the post area and quote previews.
+The **Theme** setting under **Appearance** controls the rest of the app, including
+the gallery. **OLED Black** and **Sepia** are fixed app palettes. The **Customize
+colors** dialog continues to edit the **Light** and **Dark** palettes, which also
+apply when **System** chooses either one.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |

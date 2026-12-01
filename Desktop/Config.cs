@@ -1125,8 +1125,7 @@ namespace MeowChan
         public string Theme
         {
             get => _theme;
-            set => _theme = string.Equals(value?.Trim(), "Light", StringComparison.OrdinalIgnoreCase) ? "Light"
-                : string.Equals(value?.Trim(), "System", StringComparison.OrdinalIgnoreCase) ? "System" : "Dark";
+            set => _theme = Desktop.Theming.ThemePreference.Normalize(value);
         }
 
         /// <summary>
@@ -2443,6 +2442,7 @@ namespace MeowChan
                 QuickTagSourceTagsPerMedium = QuickTagSourceTagsPerMedium,
                 QuickTagMarkedMediaLimit = QuickTagMarkedMediaLimit,
                 ReaderDateStyle = ReaderDateStyle,
+                ReaderColorScheme = ReaderColorScheme,
                 ReaderSpoilers = ReaderSpoilers,
                 MediaSort = MediaSort,
                 MediaSortDirection = MediaSortDirection,
@@ -2770,6 +2770,7 @@ namespace MeowChan
             QuickTagSourceTagsPerMedium = source.QuickTagSourceTagsPerMedium;
             QuickTagMarkedMediaLimit = source.QuickTagMarkedMediaLimit;
             ReaderDateStyle = source.ReaderDateStyle;
+            ReaderColorScheme = source.ReaderColorScheme;
             ReaderSpoilers = source.ReaderSpoilers;
             MediaSort = source.MediaSort;
             MediaSortDirection = source.MediaSortDirection;
@@ -3069,6 +3070,7 @@ namespace MeowChan
             QuickTagSourceTagsPerMedium = source.QuickTagSourceTagsPerMedium;
             QuickTagMarkedMediaLimit = source.QuickTagMarkedMediaLimit;
             ReaderDateStyle = source.ReaderDateStyle;
+            ReaderColorScheme = source.ReaderColorScheme;
             ReaderSpoilers = source.ReaderSpoilers;
             GalleryFitUpscaleLimited = source.GalleryFitUpscaleLimited;
 

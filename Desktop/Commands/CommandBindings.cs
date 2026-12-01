@@ -14,7 +14,6 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Layout;
 using Avalonia.Platform;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
@@ -484,7 +483,7 @@ public static class CommandBindings
     private static Bitmap NativeIcon(string id)
     {
         string maskName = CommandCatalog.Get(id).Icon;
-        bool dark = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
+        bool dark = MeowChan.Desktop.Theming.ThemePreference.IsDark(Application.Current?.ActualThemeVariant);
         lock (NativeIcons)
         {
             if (NativeIcons.TryGetValue((maskName, dark), out Bitmap? cached)) return cached;

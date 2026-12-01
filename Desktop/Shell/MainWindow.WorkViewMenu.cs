@@ -104,7 +104,7 @@ public partial class MainWindow
     internal static WorkView NextWorkView(WorkView view) =>
         WorkViewSetting.All[(WorkViewSetting.All.ToList().IndexOf(view) + 1) % WorkViewSetting.All.Count];
 
-    private (string IconState, string LabelKey) ThemeActionTarget => ActualThemeVariant == ThemeVariant.Dark
+    private (string IconState, string LabelKey) ThemeActionTarget => MeowChan.Desktop.Theming.ThemePreference.IsDark(ActualThemeVariant)
         ? ("choose_light", "shell.switchToLight") : ("choose_dark", "shell.switchToDark");
 
     private string ThemeActionLabel() => Texts.T(ThemeActionTarget.LabelKey);

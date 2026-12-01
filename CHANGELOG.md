@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.0
+
+- Open What's new from the About window to read the installed version's changes offline.
+- Choose which bundled sources to enable during setup. If a bundled plugin needs
+  repair, review it from the startup warning and confirm it for the next start.
+- Search and filter sources and plugins in one place, and open their details
+  from the results.
+- Open the Thread section at the bottom of the gallery's Tags sidebar to add
+  or remove thread tags.
+- Search AIBooru from the Booru source picker. AIBooru has its own source switch.
+- Enable Gelbooru.com in Sources and add an API key and a numeric user ID.
+  Approve access for searches and single posts separately from access for watchers.
+- Search Derpibooru by tags or look up a single post by link or ID. An API key
+  is optional.
+
 ## 1.1.3 — 2026-11-29 (planned)
 
 - Play selected GIFs in the Reader, Media and Tagging sidebars when interface
