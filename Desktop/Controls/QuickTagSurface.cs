@@ -556,6 +556,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         UseWrappingActions();
         StackPanel actions = new() { Spacing = FooterGap, Children = { _sidebarActions, Footer } };
         _sidebarSections = new MediaPanelSections { Tags = tags, Actions = actions };
+        _more.Focusable = true;
+        _more.GettingFocus += (_, e) =>
+        {
+            // A second pointer click must reach the open list's toggle before focus loss dismisses it.
+            if (e.NavigationMethod == NavigationMethod.Pointer && _input.IsKeyboardFocusWithin) e.TryCancel();
+        };
         _flow.Content = _sidebarSections;
         _sidebarSections.ReserveScrollGutter(_flow);
         ApplyFooterMode();
