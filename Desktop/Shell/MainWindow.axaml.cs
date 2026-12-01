@@ -701,8 +701,9 @@ public partial class MainWindow : Window
         }
         catch (Exception exception)
         {
-            _admissionFailure = true;
             Log.Error(exception, "Failed to read URLs from the clipboard.");
+            if (_isClosing) return false;
+            _admissionFailure = true;
             ShowNotification(Texts.T("notification.error"), Texts.T("clipboard.readFailed"), NotificationType.Error, operation: "clipboard.read");
             return false;
         }

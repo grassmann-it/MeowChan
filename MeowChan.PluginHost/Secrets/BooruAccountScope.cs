@@ -40,8 +40,13 @@ internal sealed record BooruAccountScope
             endpointPolicy is null ? null : Convert.ToHexString(SHA256.HashData(SdkJson.Serialize(endpointPolicy))));
     }
 
-    internal string Slot => Convert.ToHexString(SHA256.HashData(
-        Encoding.UTF8.GetBytes(string.Join('\0', PluginId, SourceId, InstanceId))));
+    internal string Slot => ComputeSlot(PluginId, SourceId, InstanceId);
+
+    internal static string LegacyDanbooruSlot { get; } =
+        ComputeSlot("meowchan.official.danbooru", "danbooru", BooruPostKey.DefaultInstance);
+
+    private static string ComputeSlot(string pluginId, string sourceId, string instanceId) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\0', pluginId, sourceId, instanceId))));
 
     internal bool IsLegacyDanbooru => PluginId == "meowchan.official.danbooru"
         && SourceId == "danbooru" && InstanceId == BooruPostKey.DefaultInstance && Origin == "https://danbooru.donmai.us";

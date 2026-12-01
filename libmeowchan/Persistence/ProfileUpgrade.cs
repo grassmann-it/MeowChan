@@ -12,6 +12,8 @@ internal static class ProfileUpgrade
     internal const string WorkingDirectoryName = "profile";
     private const string GenerationSuffix = ".1.2.0";
 
+    internal enum StartupWork { Open, Upgrade, Backup }
+
     internal static ProfileLease Open(string path, string legacyDownloads, bool temporary = false,
         Func<string, long>? availableBytes = null, Action? beforePublish = null, Action<string, long>? progress = null,
         Action<Exception>? backupFailed = null, IProfileCopyAccess? copyAccess = null, CancellationToken token = default) =>
@@ -82,15 +84,24 @@ internal static class ProfileUpgrade
         return HasPublishedGeneration(directory) ? Path.Combine(directory + GenerationSuffix, WorkingDirectoryName) : directory;
     }
 
-    internal static bool NeedsCopyOrRecovery(string source)
+    internal static StartupWork StartupWorkFor(string source)
     {
         string profile = WorkingDirectoryFor(source);
         ProfileSnapshot.CheckProfileEntry(profile);
-        if (!Directory.Exists(profile)) return false;
-        if (ProfileSnapshotRequest.HasPending(profile)) return true;
+        if (!Directory.Exists(profile)) return StartupWork.Open;
+        bool backupPending = ProfileSnapshotRequest.HasPending(profile);
         ProfileSnapshot.CheckProfileEntry(Path.Combine(profile, ProfileManifest.FileName));
-        if (ProfileManifest.Read(profile) is { } manifest) return manifest.State == ProfileManifest.Preparing;
-        return !HasOnlyLeaseMetadata(profile);
+        ProfileManifest? manifest;
+        try { manifest = ProfileManifest.Read(profile); }
+        catch (Exception error) when (backupPending && error is (IOException or UnauthorizedAccessException or InvalidDataException))
+        {
+            // Validate under the lease in Open so that a lock conflict takes precedence.
+            return StartupWork.Open;
+        }
+        if (manifest is null)
+            return HasOnlyLeaseMetadata(profile) ? StartupWork.Open : StartupWork.Upgrade;
+        if (manifest.State == ProfileManifest.Preparing) return StartupWork.Upgrade;
+        return backupPending ? StartupWork.Backup : StartupWork.Open;
     }
 
     internal static void Complete(ProfileLease lease, string[] externalRoots)

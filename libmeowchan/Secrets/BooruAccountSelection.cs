@@ -24,6 +24,16 @@ internal sealed record BooruAccountSelection(Guid? Reference, int Grants, Guid[]
         return ReadFile(PathOf(lease, slot));
     });
 
+    internal static string[] ListSlots(ProfileLease lease) => lease.RunExclusive(() =>
+    {
+        lease.EnsureDirectoryIdentity();
+        return RegularProfileFile.EnumerateEntryPaths(lease.ProfileDirectory)
+            .Select(path => Path.GetFileName(path))
+            .Where(name => BooruSecretReference.IsSelectionFile(name))
+            .Select(name => name[(BooruSecretReference.FileName.Length + 1)..].ToUpperInvariant())
+            .ToArray();
+    });
+
     internal static void Write(ProfileLease lease, string slot, BooruAccountSelection value)
     {
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();

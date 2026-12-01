@@ -1,19 +1,17 @@
 // This is a complete editable drop-in source: only framework + MeowChan.PluginSdk references.
-// e621 and its safe-for-work mirror e926 are booru post sources (SDK 1.2.0): typed post search and
-// single-post reads. One plugin declares two sources, "e621" and "e926" (e926 shows only rating s posts;
-// the provider enforces that, this plugin never relabels a post). The plugin makes metadata requests only
-// through IHostHttp, never retries, never downloads media and never invents a CDN address. The host owns
-// the User-Agent, credentials and pacing (e621 asks for at most 2 requests per second; the host spaces
-// booru requests by one second). Account values are never provided to the plugin. Every returned value is a provider claim.
+// This SDK 1.2.0 plugin declares "e621" and "e926" for typed post search and single-post reads.
+// The e926 parser requires the provider's safe rating ("s"). Both sources declare optional Basic
+// account access for search, single-post reads and watchers. The host keeps account values and handles
+// credential delivery, the User-Agent, shared family pacing, retries and media downloads. The plugin
+// requests metadata through IHostHttp and returns provider claims.
 //
-// Order and paging: e621 lists a search by descending post id unless the query reorders it (the accepted
-// query syntax has no order term) and its "page=b<id>" form returns the posts below <id>, again by
-// descending id. The sources therefore declare DecimalPostId: a cursor request (BeforePostId) is sent as
-// "page=b<id>", a numbered request keeps "page=<n>", and NextBeforePostId is the lowest id of a page. A
-// page that is not strictly descending (or not below its cursor) is reported as a failure.
+// Both sources declare DecimalPostId and require strictly descending ids. The host's query syntax
+// allows literal tags, exclusions and a rating term. The adapter sends "page=b<id>" for BeforePostId
+// and "page=<n>" for numbered pages. A full page sets NextBeforePostId to its lowest id. A short
+// page ends the current pass. A page that violates the order or the exclusive cursor bound fails.
 //
-// SDK 1.1.0 has no species or lore tag category. Those tags are mapped to General (their text stays the
-// provider's own tag); the category is a display hint, never a filter.
+// SDK 1.2.0 has no dedicated species or lore tag category. Both map to General and keep their
+// provider spelling.
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -111,9 +109,8 @@ public sealed class E621Plugin : IBooruSourcePlugin
             IReadOnlyList<BooruPost> posts = E621Parser.ParseSearch(profile, response.Body, request.Limit, cancellationToken);
             if (!E621Parser.StrictlyDescending(posts, request.BeforePostId))
                 return new BooruSearchFailure(request.SourceId, new FailureDetail("unexpected-order", "e621 did not list the posts by descending id."));
-            // IsEnd is a heuristic: the response carries no "last page" marker, so a page with fewer posts
-            // than requested is taken as the end. A full page is never the end and continues below its
-            // lowest id. Hosts treat IsEnd as "stop this pass", never as proof that nothing else matches.
+            // The response has no last-page marker. A short page ends this pass, and a full page
+            // continues below its lowest id.
             bool isEnd = posts.Count < request.Limit;
             string? next = isEnd ? null : posts[^1].Id.PostId;
             return new BooruSearchSnapshot(new BooruSearchPage(request.SourceId, request.Query, request.Page, posts, isEnd, next));
@@ -153,10 +150,10 @@ public sealed class E621Plugin : IBooruSourcePlugin
 }
 
 // Passive framework-only mapping of e621's public JSON field names onto SDK booru records.
-// Search arrays and single post objects may be wrapped in "posts" or "post". Categorized tag order: artist,
-// copyright, character, species, general, meta, lore (then the provider's own order inside each list);
-// the first occurrence of a name wins. A malformed post makes the whole response malformed: nothing is
-// dropped, truncated or repaired silently.
+// A search array can be wrapped in "posts" and a single post in "post". Categorized tags are read
+// in artist, copyright, character, species, general, meta and lore order, preserving the order
+// within each list. The first occurrence of a name wins. A post the parser rejects makes the
+// whole response fail.
 internal static class E621Parser
 {
     internal const string MediaHost = "static1.e621.net";
@@ -212,8 +209,8 @@ internal static class E621Parser
     private static FailureDetail Failed(string code, string message, int? status = null) => new(code, message, status);
     private static ResponseException Malformed() => new(Failed("malformed", "The e621 response is not the expected post data."));
 
-    // Maps the HTTP status and content type. A null Failure/Deferred/NotFound means: parse the JSON body.
-    // 421 and 429 are both e621's throttle answers.
+    // A bounded HTTP 200 application/json response proceeds to JSON parsing. An HTTP 404
+    // reports absence on a single-post read. HTTP 421 and 429 indicate throttling.
     internal static Outcome Classify(HostHttpResponse response, bool notFoundIsAbsence)
     {
         int status = response.StatusCode;
@@ -347,8 +344,7 @@ internal static class E621Parser
             if (text is not null) createdAt = ParseTimestamp(text);
         }
 
-        // e621 ratings: s (safe), q (questionable), e (explicit). "s" is the provider's safe rating, which
-        // is the SDK's General, not Sensitive.
+        // The provider's s (safe), q (questionable) and e (explicit) map to General, Questionable and Explicit.
         BooruRating rating = BooruRating.Unknown;
         string? rawRating = null;
         if (element.TryGetProperty("rating", out JsonElement ratingElement))
@@ -388,7 +384,7 @@ internal static class E621Parser
 
         IReadOnlyList<BooruTag>? tags = ParseTags(element, ref fields);
 
-        // "sources" is a list of free-text claims; the first one is the claim. Inert text, never fetched.
+        // The first nonempty string in "sources" becomes the inert source claim.
         string? sourceClaim = null;
         if (element.TryGetProperty("sources", out JsonElement sourcesElement))
         {

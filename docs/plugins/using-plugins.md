@@ -315,6 +315,16 @@ Missing delivery proof, conflicting source ownership, ambiguous candidates, chan
 source identities or a pinned rollback remain blockers. A stale preview must be
 reloaded; it never silently changes the build or permissions being approved.
 
+If Danbooru was active in your MeowChan 1.1.0 profile, it can still be enabled
+after the upgrade with no build running. The new bundle adds AIBooru, so MeowChan
+blocks the switch and keeps the last good Danbooru selection. If the old build
+file is still intact in the profile cache, open **More → Plugins → All plugins
+→ Danbooru**, then open **…** in the plugin details and choose **Use last good
+saved build next start · 1.0.0**. The label shows the plugin version (1.0.0)
+shipped with app and SDK version 1.1.0. Restart MeowChan to restore only the
+old Danbooru adapter with its saved settings, without enabling AIBooru or
+granting account access.
+
 ### SDK 1.0.0 to 1.1.0 transition
 
 SDK 1.1.0 adds the booru post-search contract and the metadata-only

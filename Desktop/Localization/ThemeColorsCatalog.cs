@@ -10,7 +10,7 @@ internal static class ThemeColorsCatalog
         ("theme.oled", "OLED Black", "OLED-Schwarz"),
         ("theme.sepia", "Sepia", "Sepia"),
         ("settings.reader.palette", "Reader color scheme", "Farbschema des Readers"),
-        ("settings.reader.palette.hint", "Changes the post area and quote previews. The rest of the app uses the theme selected in Appearance.", "Ändert die Beitragsfläche und die Zitatvorschau. Für den Rest der App gilt das unter Erscheinungsbild gewählte Farbschema."),
+        ("settings.reader.palette.hint", "Changes the post area and quote previews. The rest of the app uses the theme selected in Interface.", "Ändert die Beitragsfläche und die Zitatvorschau. Für den Rest der App gilt das unter Oberfläche gewählte Farbschema."),
         ("settings.reader.palette.app", "App theme", "App-Farbschema"),
         ("settings.themeColors.label", "Colors", "Farben"),
         ("settings.themeColors.open", "Customize colors…", "Farben anpassen…"),

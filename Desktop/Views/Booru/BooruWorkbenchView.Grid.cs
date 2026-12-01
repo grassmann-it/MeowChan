@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Diagnostics;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
@@ -292,6 +293,9 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>Builds the hits of <paramref name="view"/> into the results panel: the cards of the list, or the one tile panel.</summary>
     private void RebuildResults(BooruSearchView view, bool preserveFocus)
     {
+        using var measurement = PerformanceDiagnostics.Measure("booru.results.rebuild");
+        PerformanceDiagnostics.Record("booru.results.rebuild", "cards",
+            value: _resultView == BooruResultView.Gallery ? 0 : view.Rows.Length);
         _resultMiddleClick.Cancel();
         if (_resultView == BooruResultView.Gallery && view.Rows.Any())
         {

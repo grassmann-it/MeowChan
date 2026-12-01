@@ -1282,7 +1282,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ShowPreview(preview, null, BooruPreviewState.Loading);
         cached?.Dispose();
         CachedBitmap pending = _bitmaps[key] = new(bytes, limits.MaximumPixels);
-        OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
+        OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher, "booru.preview.tiles",
             () => DecodeThumbnail(bytes, key.DecodeWidth, limits.MaximumPixels),
             bitmap =>
             {

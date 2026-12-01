@@ -215,6 +215,15 @@ internal static partial class SmokeScenarios
             }
         },
         ["booru-composition"] = new(SmokeStage.Ready, mainWindow => BooruCompositionChecks.RunAsync(mainWindow)),
+        ["perf-b-rating"] = new(SmokeStage.Ready, PerfBRatingProbe.RunAsync)
+        {
+            Configure = PerfBRatingProbe.Configure,
+            Seed = PerfBRatingProbe.SeedAsync
+        },
+        ["perf-b-previews"] = new(SmokeStage.Ready, PerfBPreviewProbe.RunAsync)
+        {
+            Configure = config => config.Language = "en"
+        },
         ["booru-busy-fallback"] = new(SmokeStage.Ready, mainWindow => BooruBusyFallbackChecks.RunAsync(mainWindow)),
         ["board-language-refresh"] = new(SmokeStage.Ready, mainWindow => BoardAdmissionLanguageRefreshChecks.RunAsync(mainWindow)),
         ["rating-language-refresh"] = new(SmokeStage.Ready, mainWindow => RatingLanguageRefreshChecks.RunAsync(mainWindow)),
@@ -352,6 +361,7 @@ internal static partial class SmokeScenarios
         ["normal-diagnostics"] = new(SmokeStage.AfterCommandRefresh, mainWindow => DiagnosticsChecks.RunAsync(mainWindow)),
         ["sources-page"] = new(SmokeStage.AfterCommandRefresh, mainWindow => SourcesChecks.RunAsync(mainWindow)),
         ["plugin-page-scale"] = new(SmokeStage.AfterCommandRefresh, PluginPageScaleChecks.RunAsync),
+        ["plugin-catalog-watch"] = new(SmokeStage.AfterCommandRefresh, PluginCatalogWatchChecks.RunAsync),
         ["plugin-shortcut-target"] = new(SmokeStage.AfterCommandRefresh, PluginPageReviewChecks.CheckShortcutTargetAsync),
         ["source-family-confirmation"] = new(SmokeStage.AfterCommandRefresh, PluginPageReviewChecks.CheckFamilyConfirmationAsync),
         ["plugin-discard-snapshot"] = new(SmokeStage.AfterCommandRefresh, PluginManagementChecks.CheckDiscardSnapshotAsync),

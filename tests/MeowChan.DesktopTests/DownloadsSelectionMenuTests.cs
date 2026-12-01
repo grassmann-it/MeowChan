@@ -106,8 +106,11 @@ public sealed class DownloadsSelectionMenuTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public void RightClickOpensTheMenuAfterAnInterveningRowProjection() => RunWithGrid(async fixture =>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RightClickAcrossRowProjectionRespectsFocus(bool moveFocus, bool returnFocus) => RunWithGrid(async fixture =>
     {
         fixture.ShowThreads([Thread(1), Thread(2)]);
         fixture.Select(1, 2);
@@ -115,24 +118,58 @@ public sealed class DownloadsSelectionMenuTests
         DataGrid grid = fixture.Threads;
         DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
             candidate => candidate.IsEffectivelyVisible && candidate.DataContext is ThreadRow { WatchId: 2 });
+        ThreadRow target = Assert.IsType<ThreadRow>(row.DataContext);
 
-        // Inject through the realized row to control dispatch ordering.
-        // The native scene checks hit testing separately.
+        // Route the gesture through the hit cell and hold the row frame between press and release.
         using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
         PointerPointProperties properties = new(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed);
-        Point point = row.TranslatePoint(default, window)!.Value;
-        PointerPressedEventArgs press = new(row, pointer, window, point, 0, properties, KeyModifiers.None);
-        row.RaiseEvent(press);
+        Point point = row.TranslatePoint(new Point(20, row.Bounds.Height / 2), window)!.Value;
+        InputElement hit = Assert.IsAssignableFrom<InputElement>(window.InputHitTest(point));
+        Assert.Same(row, hit.GetSelfAndVisualAncestors().OfType<DataGridRow>().FirstOrDefault());
+        PointerPressedEventArgs press = new(hit, pointer, window, point, 0, properties, KeyModifiers.None);
+        hit.RaiseEvent(press);
         Assert.True(press.Handled);
+        var focus = window.FocusManager!;
+        InputElement origin = Assert.IsAssignableFrom<InputElement>(focus.GetFocusedElement());
+        Assert.True(grid.IsKeyboardFocusWithin);
 
-        // Force a refresh to begin between the routed press and the deferred menu callback.
         BeginRows(fixture, window.SessionHost.Projection);
+        hit.RaiseEvent(new PointerReleasedEventArgs(hit, pointer, window, point, 1,
+            new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.RightButtonReleased), KeyModifiers.None, MouseButton.Right));
+        pointer.Capture(null);
         Dispatcher.UIThread.RunJobs();
         Assert.True(window.SessionRowsApplying);
+        Assert.Same(origin, focus.GetFocusedElement());
         ContextMenu menu = grid.ContextMenu!;
         Assert.False(menu.IsOpen);
-        FinishRows(fixture);
 
+        if (moveFocus)
+        {
+            TextBox input = fixture.Find<TextBox>("UrlInput");
+            Point inputPoint = input.TranslatePoint(new Point(20, input.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(inputPoint, MouseButton.Left);
+            window.MouseUp(inputPoint, MouseButton.Left);
+            Assert.Same(input, focus.GetFocusedElement());
+            Assert.True(window.SessionRowsApplying);
+            // Keep the clicked row in the grid, but exercise the pending menu's late-selection branch.
+            grid.SelectedItems.Remove(target);
+            if (returnFocus)
+            {
+                Assert.True(origin.Focus(NavigationMethod.Tab));
+                Assert.Same(origin, focus.GetFocusedElement());
+            }
+        }
+
+        FinishRows(fixture);
+        if (moveFocus)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.True(grid.IsEffectivelyVisible);
+            Assert.Contains(target, grid.ItemsSource.Cast<ThreadRow>());
+            Assert.False(menu.IsOpen);
+            Assert.Equal(1L, Assert.Single(window.SelectedThreadsForTests()).WatchId);
+            return;
+        }
         await BooruTestSupport.WaitAsync(() => menu.IsOpen, "the selected rows' context menu");
         Assert.Equal(new long[] { 1, 2 }, window.SelectedThreadsForTests().Select(thread => thread.WatchId).Order());
         Assert.False(FindItem(menu, "thread.read").IsEnabled);

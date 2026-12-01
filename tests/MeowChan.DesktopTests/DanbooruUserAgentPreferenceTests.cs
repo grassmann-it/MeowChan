@@ -1,0 +1,181 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MeowChan.Desktop.Booru;
+using MeowChan.Persistence;
+using MeowChan.Secrets;
+
+namespace MeowChan.DesktopTests;
+
+public sealed class DanbooruUserAgentPreferenceTests
+{
+    [Fact]
+    public void ConsentAndRevocationSurviveReopen()
+    {
+        const string id = "42";
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            DanbooruUserAgentPreference preference = new(lease, new object());
+            Assert.Null(preference.UserId);
+            Assert.Throws<ArgumentException>(() => preference.SetUserId("01"));
+            Assert.Null(preference.UserId);
+            preference.SetUserId(id);
+
+            Assert.Equal(id, preference.UserId);
+        }
+
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            DanbooruUserAgentPreference preference = new(lease, new object());
+            Assert.Equal(id, preference.UserId);
+            preference.SetUserId(null);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile);
+        Assert.Null(new DanbooruUserAgentPreference(reopened, new object()).UserId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SnapshotsExcludeConsent(bool upgrade)
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(Path.Combine(root.Path, "profile"));
+        new DanbooruUserAgentPreference(lease, new object()).SetUserId("42");
+
+        Guid profileId = ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)!.Id;
+        var manifest = ProfileManifest.New(profileId, ProfileManifest.Preparing, [], []);
+        string backup = Path.Combine(root.Path, "snapshot");
+        var snapshot = upgrade
+            ? ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, root.Path, _ => long.MaxValue, default)
+            : ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
+        Assert.DoesNotContain(snapshot.Files, file => file.Name == BooruSecretReference.DanbooruUserAgentFileName);
+        Assert.False(File.Exists(Path.Combine(backup, ProfileSnapshot.DataName, BooruSecretReference.DanbooruUserAgentFileName)));
+        Assert.Equal("42", new DanbooruUserAgentPreference(lease, new object()).UserId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManualCopyRequiresItsOwnConsentEvenWithTheOriginalProfileIdentity(bool reuseOriginalPath)
+    {
+        using TempDirectory root = new();
+        string original = Path.Combine(root.Path, "profile");
+        using (ProfileLease lease = ProfileLease.Acquire(original))
+        {
+            ProfileInstanceIdentity.ReadOrCreate(lease);
+            new DanbooruUserAgentPreference(lease, new object()).SetUserId("42");
+        }
+
+        string copy = Directory.CreateDirectory(Path.Combine(root.Path, "copy")).FullName;
+        foreach (string file in Directory.GetFiles(original))
+            File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
+        if (reuseOriginalPath)
+        {
+            Directory.Move(original, Path.Combine(root.Path, "parked"));
+            Directory.Move(copy, original);
+            copy = original;
+        }
+
+        using (ProfileLease lease = ProfileLease.Acquire(copy))
+        {
+            DanbooruUserAgentPreference preference = new(lease, new object());
+            Assert.Null(preference.UserId);
+            preference.SetUserId("73");
+        }
+        using (ProfileLease reopened = ProfileLease.Acquire(copy))
+            Assert.Equal("73", new DanbooruUserAgentPreference(reopened, new object()).UserId);
+
+        if (reuseOriginalPath)
+        {
+            Directory.Move(copy, Path.Combine(root.Path, "copy"));
+            Directory.Move(Path.Combine(root.Path, "parked"), original);
+        }
+        using ProfileLease source = ProfileLease.Acquire(original);
+        Assert.Equal("42", new DanbooruUserAgentPreference(source, new object()).UserId);
+    }
+
+    [Fact]
+    public void CopyingAnotherProfileIntoTheApprovedDirectoryRequiresNewConsent()
+    {
+        using TempDirectory root = new();
+        string target = Path.Combine(root.Path, "profile-a");
+        string source = Path.Combine(root.Path, "profile-b");
+        string downloads = Path.Combine(root.Path, "downloads");
+        using (ProfileLease lease = ProfileUpgrade.Open(target, downloads))
+        {
+            ProfileUpgrade.Complete(lease, []);
+            new DanbooruUserAgentPreference(lease, new object()).SetUserId("42");
+        }
+        using (ProfileLease lease = ProfileUpgrade.Open(source, downloads))
+            ProfileUpgrade.Complete(lease, []);
+
+        Guid incomingId = ProfileInstanceIdentity.TryRead(source)!.Id;
+        Assert.NotEqual(ProfileInstanceIdentity.TryRead(target)!.Id, incomingId);
+        string consent = Path.Combine(target, BooruSecretReference.DanbooruUserAgentFileName);
+        byte[] previousConsent = File.ReadAllBytes(consent);
+        string directoryToken = ProfileDirectoryIdentity.Capture(target).DiscardToken;
+        foreach (string file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
+
+        using (ProfileLease lease = ProfileUpgrade.Open(target, downloads))
+        {
+            Assert.Equal(directoryToken, ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).DiscardToken);
+            Assert.Equal(incomingId, ProfileManifest.Read(lease.ProfileDirectory)!.ProfileId);
+            DanbooruUserAgentPreference preference = new(lease, new object());
+            Assert.Null(preference.UserId);
+            Assert.Equal(previousConsent, File.ReadAllBytes(consent));
+            preference.SetUserId("73");
+        }
+        using ProfileLease reopened = ProfileUpgrade.Open(target, downloads);
+        Assert.Equal("73", new DanbooruUserAgentPreference(reopened, new object()).UserId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    public void OpeningConsentRequiresAReadableProfileIdentity(string? replacement)
+    {
+        using TempDirectory profile = new();
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            new DanbooruUserAgentPreference(lease, new object()).SetUserId("42");
+
+        string identity = Path.Combine(profile.Path, ProfileInstanceIdentity.FileName);
+        if (replacement is null) File.Delete(identity);
+        else File.WriteAllText(identity, replacement);
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        Assert.Null(new DanbooruUserAgentPreference(reopened, new object()).UserId);
+        if (replacement is null) Assert.False(File.Exists(identity));
+        else Assert.Equal(replacement, File.ReadAllText(identity));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OpeningLegacyConsentLeavesItUntouchedUntilANewChoice(bool directoryBound)
+    {
+        using TempDirectory root = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        string path = Path.Combine(root.Path, BooruSecretReference.DanbooruUserAgentFileName);
+        ProfileInstanceIdentity.ReadOrCreate(lease);
+        string legacy = "\"42\"";
+        if (directoryBound)
+        {
+            string pathHash = ProfileInstanceIdentity.PathFingerprint(root.Path);
+            string token = ProfileDirectoryIdentity.Capture(root.Path).DiscardToken;
+            string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(pathHash + ":" + token)));
+            legacy = JsonSerializer.Serialize(new { version = 1, userId = "42", directoryFingerprint = fingerprint });
+        }
+        File.WriteAllText(path, legacy);
+
+        DanbooruUserAgentPreference preference = new(lease, new object());
+        Assert.Null(preference.UserId);
+        Assert.Equal(legacy, File.ReadAllText(path));
+        preference.SetUserId("42");
+        Assert.Equal("42", new DanbooruUserAgentPreference(lease, new object()).UserId);
+    }
+}

@@ -4,6 +4,15 @@ internal static class BooruAccountsCatalog
 {
     internal static readonly (string Key, string English, string German)[] Entries =
     [
+        ("booru.accounts.uaTitle", "Danbooru ID in the User-Agent", "Danbooru-ID im User-Agent"),
+        ("booru.accounts.uaHint", "Optionally share your numeric user ID with {0} for Danbooru searches, single posts and watchers.", "Du kannst deine numerische Benutzer-ID für Danbooru-Suchen, Einzelposts und Suchbeobachtungen an {0} senden."),
+        ("booru.accounts.uaEnable", "Allow User-Agent ID", "Kennung im User-Agent freigeben"),
+        ("booru.accounts.uaDisable", "Turn off User-Agent ID", "Kennung im User-Agent abschalten"),
+        ("booru.accounts.uaConfirm", "May MeowChan send Danbooru user ID {0} to {1} in the User-Agent for searches, single posts and watchers?", "Darf MeowChan die Danbooru-Benutzer-ID {0} für Suchen, Einzelposts und Suchbeobachtungen im User-Agent an {1} senden?"),
+        ("booru.accounts.uaOff", "User-Agent ID is off.", "Die Kennung im User-Agent ist ausgeschaltet."),
+        ("booru.accounts.uaOn", "User-Agent ID is enabled.", "Die Kennung im User-Agent ist freigegeben."),
+        ("booru.accounts.uaInvalid", "Enter 1 to 12 digits without a leading zero.", "Gib 1 bis 12 Ziffern ohne führende Null ein."),
+        ("booru.accounts.uaSaveFailed", "The User-Agent setting could not be saved.", "Die Einstellung für den User-Agent konnte nicht gespeichert werden."),
         ("booru.accounts.title", "Sources / Accounts", "Quellen / Konten"),
         ("booru.accounts.source", "Source", "Quelle"),
         ("booru.accounts.help", "Manage API key at provider", "API-Schlüssel beim Anbieter verwalten"),
@@ -26,6 +35,10 @@ internal static class BooruAccountsCatalog
         ("booru.accounts.unavailable", "The account is unavailable.", "Das Konto ist nicht verfügbar."),
         ("booru.accounts.deletionPending", "Keyring deletion is pending. Unlock the keyring and choose Remove access again. You can also revoke the key at the provider.", "Die Löschung im Schlüsselbund steht aus. Entsperre den Schlüsselbund und wähle erneut „Zugang entfernen“. Du kannst den Schlüssel auch beim Anbieter widerrufen."),
         ("booru.accounts.foregroundOn", "Allowed for search and single posts", "Für Suche und Einzelposts freigegeben"),
+        ("booru.accounts.cleanupPending", "Keyring deletion is pending for {0} account entries. Unlock the system keyring and retry.", "Für {0} Kontoeinträge steht eine Löschung im Schlüsselbund aus. Entsperre den Systemschlüsselbund und versuche es erneut."),
+        ("booru.accounts.cleanupUnavailable", "Some local account files could not be checked for pending deletions.", "Einige lokale Kontodateien konnten nicht auf ausstehende Löschungen geprüft werden."),
+        ("booru.accounts.cleanupComplete", "Pending keyring deletions completed.", "Die ausstehenden Löschungen im Schlüsselbund sind abgeschlossen."),
+        ("booru.accounts.retryCleanup", "Retry keyring deletions", "Löschungen im Schlüsselbund wiederholen"),
         ("booru.accounts.watcherOn", "Allowed for watchers", "Für Watcher freigegeben"),
         ("booru.accounts.bothOn", "Allowed for search, single posts and watchers", "Für Suche, Einzelposts und Watcher freigegeben"),
         ("booru.accounts.confirmTest", "Send {0} to {1} for this one test?", "Für diesen einmaligen Test werden die Kontofelder {0} an {1} gesendet. Fortfahren?"),

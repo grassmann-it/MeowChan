@@ -22,6 +22,9 @@ internal static class DerpibooruRules
     internal const int MaximumPage = 200;
     internal const int MaximumLimit = 50;
     internal const int MaximumTerms = 8;
+    private const int MaximumCanonicalQueryBytes = 1024;
+    // Each tag may add two quotes, and a query with a rating may add up to eight commas.
+    internal const int MaximumWireQueryLength = MaximumCanonicalQueryBytes + 3 * MaximumTerms;
     private const string RatingPrefix = "rating:";
     internal static readonly IReadOnlyList<string> RatingTags =
         Array.AsReadOnly(new[] { "safe", "suggestive", "questionable", "explicit", "semi_grimdark", "grimdark", "grotesque" });
@@ -31,7 +34,8 @@ internal static class DerpibooruRules
 
     internal static string? ToWireQuery(string? canonical)
     {
-        if (string.IsNullOrEmpty(canonical) || canonical.Length > 1024 || Encoding.UTF8.GetByteCount(canonical) > 1024) return null;
+        if (string.IsNullOrEmpty(canonical) || canonical.Length > MaximumCanonicalQueryBytes
+            || Encoding.UTF8.GetByteCount(canonical) > MaximumCanonicalQueryBytes) return null;
         string[] terms = canonical.Split(' ');
         int tags = 0;
         bool hasRating = false;
@@ -70,6 +74,7 @@ internal static class DerpibooruRules
     internal static string? FromWireQuery(string query)
     {
         if (query.Length == 0) return string.Empty;
+        if (query.Length > MaximumWireQueryLength) return null;
         string[] terms = query.Split(',');
         if (terms.Length > MaximumTerms + 1) return null;
         bool needsRating = terms.Length == MaximumTerms + 1;
