@@ -26,7 +26,8 @@ internal static partial class ReaderIdeaChecks
             new("430", 0, PostFieldPresence.All, Author: "Opening author", Html: "Opening post"),
             new("431", 1, PostFieldPresence.All, Author: "Reply author", Html: "Reply post",
                 Attachments: [new CapturedAttachment(0, "palette-image", "original", "https://offline.invalid/palette.png", "palette.png")]),
-            new("432", 2, PostFieldPresence.All, Author: "Reader author", Subject: "Reader palette",
+            new("432", 2, PostFieldPresence.All, PostedAt: new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero),
+                Author: "Reader author", Subject: "Reader palette",
                 Html: "Ordinary text<br>&gt;greentext<br><a href='#p430' class='quotelink'>&gt;&gt;430</a> "
                     + "<a href='#p433' class='quotelink'>&gt;&gt;433</a><br>https://example.test/reader<br>"
                     + "<code>sample code</code> and <s>sample spoiler</s>"),
@@ -78,7 +79,9 @@ internal static partial class ReaderIdeaChecks
         ThemePresetChecks.Readable(presenter.BorderBrush, presenter.Background, $"{capture} focus on selected post", 3);
         ThemePresetChecks.Readable(body.Foreground, presenter.Background, $"{capture} body on selected post");
         TextBlock author = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == "Reader author");
-        ThemePresetChecks.Readable(author.Foreground, presenter.Background, $"{capture} author");
+        CheckText(author, presenter.Background, "Reader.Author", "author");
+        TextBlock posted = card.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Text == row.Posted && text.IsEffectivelyVisible);
+        CheckText(posted, ThemePresetChecks.Backdrop(posted), "Reader.Muted", "post timestamp");
         Run GetRun(string text) => body.Inlines!.OfType<Run>().Single(run => run.Text?.Contains(text, StringComparison.Ordinal) == true);
         foreach (string text in new[] { ">>430", ">>433", ">greentext", "https://example.test/reader" })
             ThemePresetChecks.Readable(GetRun(text).Foreground, presenter.Background, $"{capture} {text}");
@@ -92,6 +95,10 @@ internal static partial class ReaderIdeaChecks
             && ThemePresetChecks.Solid(rail.Fill) == Token(rail, "Reader.Link"), "The visible reply rail lost its 80% accent.");
         IBrush railBackdrop = ThemePresetChecks.Backdrop(rail);
         ThemePresetChecks.Readable(ThemePresetChecks.Composite(rail.Fill, railBackdrop, rail.Opacity), railBackdrop, $"{capture} reply rail", 3);
+        ArchiveQuoteRow reply = row.Replies.Single();
+        TextBlock replyHeader = card.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => text.Text == reply.ReplyCardHeader && text.IsEffectivelyVisible);
+        CheckText(replyHeader, ThemePresetChecks.Backdrop(replyHeader), "Reader.Muted", "reply card header");
 
         Run spoiler = GetRun("sample spoiler");
         Require(body.HasHiddenSpoilers && body.SpoilerOutlineAreas.Count > 0
@@ -128,8 +135,16 @@ internal static partial class ReaderIdeaChecks
         TextBlock textBody = fixture.Page.FindControl<TextBlock>("QuotePreviewBody")!;
         Require(ThemePresetChecks.Solid(preview.Background) == Token(body, "Reader.Card"), "The quote popup ignored the reader scheme.");
         ThemePresetChecks.Readable(textBody.Foreground, preview.Background, $"{capture} quote preview text");
+        TextBlock previewHeader = fixture.Page.FindControl<TextBlock>("QuotePreviewHeader")!;
+        CheckText(previewHeader, preview.Background, "Reader.Author", "quote preview header");
         SavePopup(popup, fixture.Window, capture + "-quote-popup.png");
         fixture.Page.CloseQuotePreview();
+
+        void CheckText(TextBlock text, IBrush? backdrop, string token, string state)
+        {
+            ThemePresetChecks.Readable(text.Foreground, backdrop, $"{capture} {state}");
+            Require(ThemePresetChecks.Solid(text.Foreground) == Token(body, token), $"{state} ignored the reader palette.");
+        }
     }
 
     private static async Task CheckFavoriteAsync(Fixture fixture, MediaNativeInput native, string capture)

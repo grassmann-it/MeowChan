@@ -1349,6 +1349,17 @@
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
+    <!-- A class setter beats a DynamicResource set inside a data template. Keep reader text on reader tokens. -->
+    <Style Selector="TextBlock.reader-author, TextBlock.reader-meta">
+        <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Meta}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.reader-author">
+        <Setter Property="Foreground" Value="{DynamicResource Reader.Author}" />
+    </Style>
+    <Style Selector="TextBlock.reader-meta, TextBlock.reader-muted">
+        <Setter Property="Foreground" Value="{DynamicResource Reader.Muted}" />
+    </Style>
     <Style Selector="TextBlock.workspace-body-text, SelectableTextBlock.workspace-post-body, TextBlock.panel-action-label">
         <Setter Property="FontSize" Value="{StaticResource Workspace.Text.Body}" />
     </Style>
