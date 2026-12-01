@@ -692,9 +692,10 @@ key at provider** opens the provider page for managing or revoking the key.
   sends DAPI requests for searches and single posts only after their approval. For
   saved watches, choose **Allow for watchers** and confirm with **Allow**. The
   separate dialog names the fields, destination and hourly checks of up to five
-  result pages per watcher. After granting access, use **Check now** or **Resume**
-  for an existing watcher in the error state. Safebooru.org is a separate,
-  anonymous source.
+  result pages per watcher. After granting access, use **Check now** to retry a
+  check manually if the watcher shows **Error**. If it shows **Paused**, use
+  **Resume** to re-enable automatic checks. Safebooru.org is a separate, anonymous
+  source.
 - **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
   numbered result pages. The query limit is eight tags plus one `rating:` term.
   Guest requests use the site's default filter. With an approved optional API
@@ -725,9 +726,10 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
   und Einzelposts erst nach deren Freigabe. Wähle für Suchbeobachtungen
   **Für Watcher freigeben** und bestätige mit **Freigeben**. Der separate Dialog
   nennt Felder, Zielhost und die stündliche Prüfung von bis zu fünf Ergebnisseiten
-  je Suchbeobachtung. Nach der Freigabe kannst du bei einer Suchbeobachtung im
-  Fehlerzustand **Jetzt prüfen** oder **Fortsetzen** wählen. Safebooru.org ist eine
-  eigene anonyme Quelle.
+  je Suchbeobachtung. Steht die Suchbeobachtung nach der Freigabe auf **Fehler**,
+  starte mit **Jetzt prüfen** eine erneute manuelle Prüfung. Steht sie auf
+  **Pausiert**, aktiviere mit **Fortsetzen** die automatischen Prüfungen wieder.
+  Safebooru.org ist eine eigene anonyme Quelle.
 - **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
   stehen auf nummerierten Seiten. Pro Abfrage sind bis zu acht Tags und ein
   `rating:`-Term möglich. Ohne Konto gilt der Standardfilter der Website, mit
@@ -1347,6 +1349,10 @@ Lowering a collection or catalog write limit does not delete stored data or make
 an otherwise valid existing store unreadable. New entries or growth beyond the
 limit are refused. Corrupt or newer stores can still block changes independently
 of the limit; do not delete their files to get past an error.
+
+Start MeowChan with `MEOWCHAN_ENABLE_LOCAL_TAGGER=1` to show the five local
+image tagger settings below for manifest size, model weights, input tensor,
+minimum confidence and the suggestion store limit.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
