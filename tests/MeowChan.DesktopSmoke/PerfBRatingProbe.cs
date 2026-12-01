@@ -1,9 +1,12 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
@@ -69,10 +72,14 @@ internal static class PerfBRatingProbe
 
         await PerfBMeasurement.RunAsync("gallery-open", async () =>
         {
-            controller = await OpenMarkedAsync();
-            return new { targets = controller.DecisionTargets().Count };
+            controller = await OpenMarkedAsync(expectCollapsed: true);
+            return new { targets = controller.Marks.Count };
         }, host);
         AssertRatings(0);
+        // Opening the dock queues a debounced profile write. Keep that setup write out of rating-200.
+        await Program.WaitUntilAsync(() => host.Config.GalleryThreadDockExpanded,
+            () => "waiting for the dock preference to reach the profile");
+        await SmokeDispatcher.SettleAsync();
 
         await RateAsync("rating-200", GalleryDecisionStatusKind.RatingSaved, Targets);
         AssertRatings(Targets);
@@ -88,7 +95,7 @@ internal static class PerfBRatingProbe
         await RateAsync("rating-tighten-ceiling-at-100", GalleryDecisionStatusKind.None, Half,
             () => ChangeCeiling(BooruPostClaimRating.General));
         AssertRatings(Half);
-        await Program.WaitUntilAsync(() => galleryHost.Content is GalleryViewer { Filmstrip.Count: Half });
+        await AssertVisibleScopeAsync(entries.Take(Half).ToArray());
         ChangeCeiling(BooruPostClaimRating.Questionable);
         controller = await OpenMarkedAsync();
         await RateAsync("rating-readmitted-100", GalleryDecisionStatusKind.RatingSaved, Half);
@@ -98,28 +105,65 @@ internal static class PerfBRatingProbe
 
         // A distinct value changes all 200 keys, including the already rated prefix.
         await RateAsync("rating-all-to-5", GalleryDecisionStatusKind.RatingSaved, Targets, value: 5);
+        AssertRatings(0, tailStars: 5);
         await UndoAsync("undo-correct-local-rating-at-100", GalleryDecisionStatusKind.None, Half,
             () => catalog.UpsertPost(Claim(Id(Half), BooruPostClaimRating.Explicit), DateTimeOffset.UnixEpoch.AddDays(1)));
         AssertRatings(Half, tailStars: 5);
-        await Program.WaitUntilAsync(() => galleryHost.Content is GalleryViewer { Filmstrip.Count: Targets - 1 });
+        await AssertVisibleScopeAsync(entries.Where((_, index) => index != Half).ToArray());
 
-        async Task<GalleryTagPanelController> OpenMarkedAsync()
+        async Task<GalleryTagPanelController> OpenMarkedAsync(bool expectCollapsed = false)
         {
             IReadOnlyList<GalleryEntry>? opened = await window.OpenMediaGalleryAsync(entries, entries[0].EntryKey,
                 stillRequested: static () => true);
             Require(opened?.Count == Targets, "The open gallery did not admit all 200 fixture entries.");
-            await Program.WaitUntilAsync(() => galleryHost.Content is GalleryViewer { CurrentEntry: not null });
+            await Program.WaitUntilAsync(() => window.IsActive
+                && galleryHost.Content is GalleryViewer { IsEffectivelyVisible: true, CurrentEntry: not null },
+                () => "waiting for the active gallery window and first entry");
             GalleryViewer viewer = (GalleryViewer)galleryHost.Content!;
             Require(viewer.Focus(), "Gallery focus was unavailable.");
-            viewer.RouteKeyForTests(new KeyEventArgs { Key = Key.T, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = viewer });
+            KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            viewer.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.T,
+                KeyModifiers = primary | KeyModifiers.Shift, Source = viewer });
+            GalleryThreadDock? dock = null;
+            await Program.WaitUntilAsync(() => viewer.IsTagPanelOpen && viewer.TagSurface is { IsEffectivelyVisible: true } surface
+                && (dock = surface.GetVisualDescendants().OfType<GalleryThreadDock>().SingleOrDefault()) is { } visibleDock
+                && CanClick(visibleDock.Header), () => "waiting for the visible Tags panel and thread dock header");
             GalleryTagPanelController panel = viewer.TagPanelController
                 ?? throw new InvalidOperationException("Production gallery decisions were not available.");
-            Button markAll = viewer.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryMarkAll");
-            SmokeActionClick.Execute(markAll);
-            Require(panel.DecisionTargets().Select(entry => entry.EntryKey).SequenceEqual(entries.Select(entry => entry.EntryKey)),
+            GalleryThreadDock threadDock = dock!;
+            Require(!expectCollapsed || !threadDock.IsExpanded, "The thread dock must start collapsed in the fresh profile.");
+            if (!threadDock.IsExpanded) SmokeActionClick.Execute(threadDock.Header);
+
+            Button? markAll = null;
+            await Program.WaitUntilAsync(() => threadDock.IsExpanded
+                && (markAll = threadDock.GetVisualDescendants().OfType<Button>()
+                    .SingleOrDefault(button => button.Name == "GalleryMarkAll")) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                && markAll.Bounds.Width > 0 && markAll.Bounds.Height > 0,
+                () => "waiting for the enabled GalleryMarkAll in the expanded thread dock");
+            Button markButton = markAll!;
+            markButton.BringIntoView();
+            await Program.WaitUntilAsync(() => CanClick(markButton), () => "waiting for GalleryMarkAll inside the dock viewport");
+            SmokeActionClick.Execute(markButton);
+            Require(panel.Marks.Count == Targets
+                && panel.DecisionTargets().Select(entry => entry.EntryKey).SequenceEqual(entries.Select(entry => entry.EntryKey)),
                 "The production selection did not preserve the 200 target order.");
             await SmokeDispatcher.SettleAsync();
             return panel;
+        }
+
+        bool CanClick(Button button) => button.IsEffectivelyVisible && button.IsEffectivelyEnabled
+            && button.Bounds.Width > 0 && button.Bounds.Height > 0
+            && button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window) is { } center
+            && window.InputHitTest(center) is Visual hit && (ReferenceEquals(hit, button) || button.IsVisualAncestorOf(hit));
+
+        async Task AssertVisibleScopeAsync(IReadOnlyList<GalleryEntry> expected)
+        {
+            await Program.WaitUntilAsync(() => galleryHost.Content is GalleryViewer viewer && viewer.Filmstrip.Count == expected.Count,
+                () => $"waiting for the content refresh to leave {expected.Count} visible entries");
+            var filmstrip = ((GalleryViewer)galleryHost.Content!).Filmstrip;
+            Require(Enumerable.Range(0, filmstrip.Count).Select(index => filmstrip.EntryAt(index)?.EntryKey)
+                .SequenceEqual(expected.Select(entry => entry.EntryKey)),
+                "The content refresh left a different gallery scope than expected.");
         }
 
         Task RateAsync(string phase, GalleryDecisionStatusKind expected, int written, Action? atHalf = null,
@@ -150,7 +194,7 @@ internal static class PerfBRatingProbe
                 Require(status.Kind == expected && confirmedWrites == written,
                     $"{phase}: observed {status.Kind} and {confirmedWrites} writes, expected {expected} and {written}.");
                 return new { status = status.Kind.ToString(), confirmedWrites, undo = decisions.UndoSteps.Count };
-            }, host);
+            }, host, (events, _) => RequireEventCount(phase, events, "media.rating.store.set", "end", written));
 
         void ChangeCeiling(BooruPostClaimRating ceiling) =>
             host.LocalMediaContent.Publish(SaveCeiling(host.ProfileLeaseForTests, ceiling));

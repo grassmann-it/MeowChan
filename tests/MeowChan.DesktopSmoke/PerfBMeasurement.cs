@@ -10,27 +10,37 @@ internal static class PerfBMeasurement
 {
     internal static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
 
-    internal static async Task RunAsync<T>(string phase, Func<Task<T>> run, DesktopSessionHost? host = null)
+    internal static async Task RunAsync<T>(string phase, Func<Task<T>> run, DesktopSessionHost? host = null,
+        Action<PerformanceEvent[], int>? validate = null)
     {
         Dispatcher.UIThread.VerifyAccess();
         int uiThread = Environment.CurrentManagedThreadId;
-        using var diagnostics = PerformanceDiagnostics.BeginRun(Guid.NewGuid().ToString("N"),
-            Environment.GetEnvironmentVariable("MEOWCHAN_PERF_B_SOURCE") ?? "unbound", "perf-b-v1", capacity: 65536);
+        TaskCompletionSource firstPing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource trailingPing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        long end = long.MaxValue;
         using UiResponsivenessProbe probe = new(action => Dispatcher.UIThread.Post(action, DispatcherPriority.Input),
-            TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(2));
+            TimeSpan.FromMilliseconds(10), TimeSpan.FromSeconds(2), onAnswer: ping =>
+            {
+                if (ping.SentAt >= end) trailingPing.TrySetResult();
+                else if (!firstPing.Task.IsCompleted) firstPing.TrySetResult();
+            });
         probe.Start();
-        await Program.WaitUntilAsync(() => probe.Samples.Count > 0);
+        await firstPing.Task.WaitAsync(Deadline);
 
+        using var diagnostics = PerformanceDiagnostics.BeginRun(Guid.NewGuid().ToString("N"),
+            Environment.GetEnvironmentVariable("MEOWCHAN_PERF_B_SOURCE") ?? "unbound", "perf-b-v2");
         var before = host?.LocalMediaCatalog?.Counters;
         int reads = host?.BooruCatalogReads ?? 0;
         long start = Stopwatch.GetTimestamp();
         T result = await run();
-        long end = Stopwatch.GetTimestamp();
+        end = Stopwatch.GetTimestamp();
         var after = host?.LocalMediaCatalog?.Counters;
         int readDelta = (host?.BooruCatalogReads ?? 0) - reads;
+        diagnostics.Dispose();
 
         // Include the acknowledgement of a ping that was outstanding when the operation ended.
-        await Program.WaitUntilAsync(() => probe.Samples.LastOrDefault().SentAt >= end);
+        await trailingPing.Task.WaitAsync(Deadline);
+        probe.Dispose();
         var samples = probe.Samples;
         var pings = samples.Where(ping => ping.ExecutedAt >= start && ping.SentAt <= end).ToArray();
         var lag = pings.Select(ping => ping.LagMilliseconds).Order().ToArray();
@@ -38,9 +48,13 @@ internal static class PerfBMeasurement
             .Where(pair => pair.First.ExecutedAt <= end && pair.Second.ExecutedAt >= start)
             .Select(pair => Stopwatch.GetElapsedTime(pair.First.ExecutedAt, pair.Second.ExecutedAt).TotalMilliseconds);
         var snapshot = diagnostics.Snapshot();
+        Require(snapshot.Dropped == 0, $"{phase}: dropped {snapshot.Dropped} diagnostic events.");
+        long droppedPings = probe.Summarize().DroppedSamples;
+        Require(droppedPings == 0, $"{phase}: dropped {droppedPings} UI pings.");
         var events = snapshot.Events.Where(item => item.Timestamp >= start && item.Timestamp <= end
                 && (item.Phase.StartsWith("booru.", StringComparison.Ordinal) || item.Phase == "media.rating.store.set"))
             .ToArray();
+        validate?.Invoke(events, uiThread);
         var counters = events.GroupBy(item => new { item.Phase, item.Outcome, OnUi = item.Thread == uiThread })
             .Select(group => new
             {
@@ -60,7 +74,7 @@ internal static class PerfBMeasurement
             } : null,
             ui = new
             {
-                samples = lag.Length, dropped = probe.Summarize().DroppedSamples,
+                samples = lag.Length, dropped = droppedPings,
                 p95Ms = lag.Length > 0 ? lag[(int)Math.Ceiling(lag.Length * .95) - 1] : (double?)null,
                 maxLagMs = lag.Length > 0 ? lag[^1] : (double?)null,
                 maxGapMs = gaps.DefaultIfEmpty().Max(), pings
@@ -69,6 +83,12 @@ internal static class PerfBMeasurement
             publications = events.Where(item => item.Outcome == "published").Select(item => new { item.Phase, item.Timestamp }),
             result
         }));
+    }
+
+    internal static void RequireEventCount(string phase, PerformanceEvent[] events, string metric, string outcome, int expected)
+    {
+        int count = events.Count(item => item.Phase == metric && item.Outcome == outcome);
+        Require(count == expected, $"{phase}: found {count} {metric}/{outcome} events, expected {expected}.");
     }
 
     internal static void Require(bool condition, string message)
