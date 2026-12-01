@@ -191,18 +191,19 @@ public sealed class BooruSecretStoreTests : IDisposable
         using var message = new HttpRequestMessage(HttpMethod.Get, Request.Url);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(10));
 
         Task<BooruAccountAttempt> pending = operation.SendAttemptAsync(Request, HttpHostPurpose.Metadata, message,
-            async (request, _) =>
+            async (request, token) =>
             {
                 entered.TrySetResult();
-                await finish.Task;
+                await finish.Task.WaitAsync(token).ConfigureAwait(false);
                 return new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
-            }, default);
+            }, deadline.Token);
 
         try
         {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await entered.Task.WaitAsync(deadline.Token);
             switch (change)
             {
                 case "revoke": await binding.RevokeAsync(); break;
@@ -213,7 +214,7 @@ public sealed class BooruSecretStoreTests : IDisposable
         }
         finally { finish.TrySetResult(); }
 
-        await Assert.ThrowsAsync<BooruAccountChangedException>(() => pending);
+        await Assert.ThrowsAsync<BooruAccountChangedException>(() => pending.WaitAsync(deadline.Token));
         Assert.Null(message.Headers.Authorization);
         Assert.False(operation.TryPublish(() => throw new InvalidOperationException()));
         using HttpRequestMessage retry = new(HttpMethod.Get, Request.Url);
