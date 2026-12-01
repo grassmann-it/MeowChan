@@ -68,6 +68,7 @@ public partial class PluginsPage
             && actions.IsVisualAncestorOf(focused);
         actions.IsVisible = !compactDetail;
         C<PageHeader>("PluginsPageHeader").StackBelowWidth = compactDetail ? 0 : _headerStackBelowWidth;
+        C<WorkspaceBanner>("PluginErrorBanner").Classes.Set("compact-detail", compactDetail);
         if (compactDetail && hadFocus) FocusPluginHeading();
     }
 
