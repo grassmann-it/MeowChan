@@ -818,20 +818,20 @@ internal static class BooruMediaChecks
         return copied;
     }
 
-    private static async Task TagActionAsync(MediaPage page, MediaLibraryTileRow row, DesktopSessionHost host, string phase)
+    private static async Task TagActionAsync(MainWindow shell, MediaPage page, MediaLibraryTileRow row, DesktopSessionHost host, string phase)
     {
         await SelectAsync(page, row);
         MenuItem tags = await MenuItemAsync(page, "media.rating.edit");
-        // TP3 (plan 1.4): the entry stays enabled and the popover states the reason as text; nothing is tagged.
-        Require(tags.IsEnabled && tags.Command!.CanExecute(null), phase + ": the tag entry of downloaded provider media must stay enabled and explain itself.");
+        Require(row.State?.CanEditMediaTags == true && tags.IsEnabled && tags.Command!.CanExecute(null),
+            phase + ": a saved provider original must offer private tags for its local media.");
         tags.Command!.Execute(null);
         page.MediaMenu!.Close();
-        await UntilAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: null });
-        Require(QuickTagPopover.Current!.BlockedReason == Texts.T("booru.media.tags.unavailable"),
-            phase + ": the popover must say why provider media cannot be tagged: " + QuickTagPopover.Current.BlockedReason);
-        QuickTagPopover.Current.Close();
-        Require(host.GetPrivateTagSnapshot().Snapshot!.Tags.Count == 0, phase + ": a private tag appeared.");
-        await Task.CompletedTask;
+        await UntilAsync(() => shell.MediaPageTagPopover is { IsOpen: true });
+        QuickTagPopover popover = shell.MediaPageTagPopover!;
+        Require(popover is { Surface: { Session.IsSelection: false, AssignedButtons.Count: 0 }, DecisionRow: not null },
+            phase + ": rate and tag must open a single-medium editor with no provider tags assigned as private tags.");
+        popover.Close();
+        Require(host.GetPrivateTagSnapshot().Snapshot!.Tags.Count == 0, phase + ": opening the editor created a private tag.");
     }
 
     private static async Task GalleryAsync(MainWindow shell, MediaPage page, MediaLibraryTileRow group, DesktopSessionHost host, string phase,
@@ -907,7 +907,7 @@ internal static class BooruMediaChecks
             await SourceFilterAsync(page, "first session");
             MediaLibraryTileRow group = Rows(page).Single(row => row.Tile.IsGroup);
             await OccurrencesAsync(page, group, "first session");
-            await TagActionAsync(page, group, host, "first session");
+            await TagActionAsync(shell, page, group, host, "first session");
             // Light and Dark shots of the page itself and of the gallery and details that belong to it.
             foreach ((ThemeVariant theme, string name) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
             {

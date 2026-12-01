@@ -232,8 +232,8 @@ public partial class MainWindow
                     AdmissionStatus.Unsupported => "admission.unsupported",
                     _ => "admission.failed"
                 };
-                return DesktopLog.RedactText(Texts.T(key) + " · " + item.Url
-                    + (item.Error == null ? string.Empty : " · " + item.Error));
+                return Texts.T(key) + " · " + DesktopLog.RedactText(item.Url)
+                    + (item.Error == null ? string.Empty : " · " + DesktopLog.RedactText(item.Error));
             }));
     }
 
@@ -262,8 +262,10 @@ public partial class MainWindow
                 ?? (fallback == null ? null : _session.Projection.AdmissionExamples.FirstOrDefault(url => OnHost(url,
                     host => fallback.SupportedHosts.Prepend(fallback.BaseUri.Host).Contains(host, StringComparer.OrdinalIgnoreCase))));
         }
-        string repair = DesktopLog.RedactText(first.Url + " · " + cause
-            + (example == null ? string.Empty : Environment.NewLine + Texts.T(sessionExample ? "admission.repairExample" : "admission.repairFormat", example)));
+        // A Booru address redacts the rest of its line. Keep the separately sanitized repair guidance.
+        string repair = DesktopLog.RedactText(first.Url) + " · " + DesktopLog.RedactText(cause)
+            + (example == null ? string.Empty : Environment.NewLine
+                + DesktopLog.RedactText(Texts.T(sessionExample ? "admission.repairExample" : "admission.repairFormat", example)));
         _admissionRepair.Text = repair;
         AutomationProperties.SetName(_admissionRepair, repair);
         return sources;

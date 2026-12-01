@@ -404,7 +404,7 @@ internal static partial class BooruWorkbenchChecks
             h.Watchers.RaiseCheckQueued(new BooruWatcherCheckNotice("w-active", "cat blue_eyes", 3));
             await Program.WaitUntilAsync(() => Toasts(owner).Count == 1, () => "no notification for the queued originals");
             FeedbackToastContent toast = Toasts(owner)[0];
-            Require(toast.Title == "Danbooru watcher" && toast.Message == "Watcher “cat blue_eyes” found new posts. Originals added to the download queue: 3.",
+            Require(toast.Title == "Booru watcher" && toast.Message == "Watcher “cat blue_eyes” found new posts. Originals added to the download queue: 3.",
                 "Unexpected notification text: " + toast.Title + " / " + toast.Message);
             Capture(owner, shots, "watcher-notification-light");
             foreach (NotificationCard card in owner.GetVisualDescendants().OfType<NotificationCard>().ToArray()) card.Close();
