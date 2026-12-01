@@ -278,7 +278,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         }
 
         _previewDecode = new CancellationTokenSource();
-        OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher,
+        OpenActions.Start(() => BooruPreviewWork.RunAsync(Dispatcher, "booru.preview.gallery",
             () => DecodeBitmap(bytes, width, limits.MaximumPixels).Bitmap, bitmap =>
             {
                 if (_disposed || _currentPost != row.Post.Identity || !ReferenceEquals(_previewBytes, bytes)
