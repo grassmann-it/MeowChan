@@ -131,40 +131,41 @@ public sealed class PluginEntryPresentationTests
         Assert.Equal("previously-staged", view.Pending!.ExecutionRevision);
     }
 
-    [Fact]
-    public void AutomaticSdkTransitionIsVisibleOnlyForTheExactActiveBuildAndReviewState()
+    [Theory]
+    [InlineData("1.0.0", "1.1.0", false)]
+    [InlineData("1.0.0", "1.1.0", true)]
+    [InlineData("1.0.0", "1.2.0", false)]
+    [InlineData("1.0.0", "1.2.0", true)]
+    [InlineData("1.1.0", "1.2.0", false)]
+    [InlineData("1.1.0", "1.2.0", true)]
+    public void AutomaticSdkTransitionIsVisibleOnlyForTheExactActiveBuildAndReviewState(string fromSdk, string toSdk, bool approved)
     {
-        PluginCatalogEntry entry = Entry(Release("new"), Candidate("new"));
-        entry = entry with
+        PluginDescription target = Description() with { SdkVersion = toSdk };
+        PluginReleaseSnapshot active = Release("new") with { Description = target };
+        PluginCandidateSnapshot candidate = Candidate("new") with { Description = target };
+        PluginEntryPresentation Project(PluginReleaseSnapshot? release)
         {
-            Activation = entry.Activation! with
+            PluginCatalogEntry entry = Entry(release, candidate);
+            return PluginEntryPresentation.Create(entry with
             {
-                AutomaticSdkTransition = new PluginSdkTransitionSnapshot("1.0.0", "1.1.0", "new")
-            }
-        };
+                Activation = entry.Activation! with { AutomaticSdkTransition = new(fromSdk, toSdk, "new", approved) }
+            });
+        }
 
-        PluginEntryPresentation automatic = PluginEntryPresentation.Create(entry);
-        Assert.True(automatic.HasAutomaticSdkTransition);
-        Assert.False(automatic.HasExplicitlyReviewedSdkTransition);
+        PluginEntryPresentation exact = Project(active);
+        Assert.Equal(!approved, exact.HasAutomaticSdkTransition);
+        Assert.Equal(approved, exact.HasExplicitlyReviewedSdkTransition);
 
-        PluginEntryPresentation reviewed = PluginEntryPresentation.Create(entry with
+        foreach (PluginEntryPresentation stale in new[]
         {
-            Activation = entry.Activation! with
-            {
-                AutomaticSdkTransition = new PluginSdkTransitionSnapshot("1.0.0", "1.1.0", "new", true)
-            }
-        });
-        Assert.False(reviewed.HasAutomaticSdkTransition);
-        Assert.True(reviewed.HasExplicitlyReviewedSdkTransition);
-
-        PluginEntryPresentation stale = PluginEntryPresentation.Create(entry with
+            Project(active with { Artifact = Artifact("other") }),
+            Project(active with { Description = target with { SdkVersion = fromSdk } }),
+            Project(null)
+        })
         {
-            Activation = entry.Activation! with
-            {
-                Active = entry.Activation!.Active! with { Artifact = entry.Activation.Active.Artifact with { ExecutionRevision = "other" } }
-            }
-        });
-        Assert.False(stale.HasAutomaticSdkTransition);
+            Assert.False(stale.HasAutomaticSdkTransition);
+            Assert.False(stale.HasExplicitlyReviewedSdkTransition);
+        }
     }
 
     [Fact]
