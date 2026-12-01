@@ -281,14 +281,28 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
     [Fact]
     public void TypeAheadIsWiredOnTheThreeSurfacesWithTheirOwnGuards()
     {
-        Assert.Contains("TypeAheadSearch.AttachDataGrid(grid, DownloadRowLabel,", Read("Desktop/Shell/MainWindow.MouseKeyboard.cs"));
         Assert.Contains("InitializeDownloadTypeAhead();", Read("Desktop/Shell/MainWindow.Selection.cs"));
-        Assert.Contains("TypeAheadSearch.AttachDataGrid(ArchiveThreadTable,", Read("Desktop/Views/Archive/ArchivePage.MouseKeyboard.cs"));
-        string plugins = Read("Desktop/Views/Plugins/PluginsPage.TypeAhead.cs");
-        Assert.Contains("TypeAheadSearch.Attach(list,", plugins);
-        Assert.Contains("!_busy && !IsDiscardConfirmationOpen", plugins);
-        Assert.Contains("AttachTypeAhead();", Read("Desktop/Views/Plugins/PluginsPage.axaml.cs"));
+        Assert.Contains("TypeAheadSearch.AttachDataGrid(grid, DownloadRowLabel, source => IsListCommandSource(source, grid), DownloadListAcceptsQuickInput);",
+            Read("Desktop/Shell/MainWindow.MouseKeyboard.cs"));
         Assert.Null(MainWindow.DownloadRowLabel(new FakeRowMarker()));
+
+        Assert.Contains("AttachMouseKeyboardQuickWins();", Read("Desktop/Views/Archive/ArchivePage.axaml.cs"));
+        string archive = Read("Desktop/Views/Archive/ArchivePage.MouseKeyboard.cs");
+        Assert.Contains("TypeAheadSearch.AttachDataGrid(ArchiveThreadTable, row => (row as ArchiveThreadRow)?.Summary.Title,", archive);
+        Assert.Contains("source => MainWindow.IsListCommandSource(source, ArchiveThreadTable), ArchiveListAcceptsQuickInput);", archive);
+
+        string page = Read("Desktop/Views/Plugins/PluginsPage.axaml.cs");
+        Assert.Contains("InitializeLists();", page);
+        Assert.Contains("AttachTypeAhead();", page);
+        Assert.Contains("AttachTypeAhead() => PluginList.AttachTypeAhead();", Read("Desktop/Views/Plugins/PluginsPage.TypeAhead.cs"));
+        string lists = Read("Desktop/Views/Plugins/PluginsPage.Lists.cs");
+        Assert.Contains("ConfigureList(PluginList);", lists);
+        Assert.Contains("list.CanInteract = CanUseLists;", lists);
+        Assert.Contains("CanUseLists() => !_ended && !_busy && !_sourceOperationBusy && !IsDiscardConfirmationOpen;", lists);
+        string pluginList = Read("Desktop/Plugins/PluginSelectionList.cs");
+        Assert.Contains("TypeAheadSearch.Attach(this,", pluginList);
+        Assert.Contains("source => MainWindow.IsListCommandSource(source, this),", pluginList);
+        Assert.Contains("() => IsEffectivelyVisible && CanInteract?.Invoke() != false);", pluginList);
     }
 
     private sealed class FakeRowMarker { }
