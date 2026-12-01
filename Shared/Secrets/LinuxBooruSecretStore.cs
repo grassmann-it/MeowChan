@@ -72,7 +72,7 @@ internal sealed class LinuxBooruSecretStore : NativeBooruSecretStore
         try
         {
             using CancellationTokenRegistration registration = token.Register(() => g_cancellable_cancel(cancel));
-            IntPtr service = secret_service_open_sync(0, IntPtr.Zero, 0, cancel, out IntPtr error);
+            IntPtr service = secret_service_open_sync(secret_service_get_type(), IntPtr.Zero, 0, cancel, out IntPtr error);
             if (service == IntPtr.Zero) return failure(StatusOf(error, SecretStoreStatus.Unavailable));
             try
             {
@@ -160,6 +160,7 @@ internal sealed class LinuxBooruSecretStore : NativeBooruSecretStore
     [DllImport(Gio)] private static extern void g_cancellable_cancel(IntPtr value);
     [DllImport(Gio)] private static extern IntPtr g_dbus_proxy_get_object_path(IntPtr proxy);
     [DllImport(Secret)] private static extern uint secret_error_get_quark();
+    [DllImport(Secret)] private static extern nuint secret_service_get_type();
     [DllImport(Secret)] private static extern IntPtr secret_service_open_sync(nuint type, IntPtr bus, int flags,
         IntPtr cancel, out IntPtr error);
     [DllImport(Secret)] private static extern IntPtr secret_collection_for_alias_sync(IntPtr service,

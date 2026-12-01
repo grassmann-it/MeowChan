@@ -99,7 +99,10 @@ internal static class BooruMediaChecks
 
     private static async Task SeedAsync(string profile)
     {
-        new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Simple" }.SaveConfig(profile);
+        // Each replacement composition must reserve a fresh in-memory draft. The media restart below retains
+        // the catalog and media, while dedicated Booru tab tests cover restoring searches from the profile.
+        new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false,
+            WorkspaceMode = "Simple", RestoreBooruSearchTabs = false }.SaveConfig(profile);
         // A chan thread with one loose file: the source filter must tell it apart from the provider media.
         string chanDirectory = Path.Combine(profile, "media", "chan");
         await WriteOriginalAsync(chanDirectory, "chan.png", "m-chan", Files["900"]);

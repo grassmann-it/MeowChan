@@ -437,7 +437,12 @@ internal static class BooruCompositionChecks
     private static List<Border> Named(Control root, string prefix) => Controls(root).OfType<Border>()
         .Where(border => border.Name is { } name && name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
 
-    private static int Previews(Control root) => Controls(root).OfType<Image>().Count(image => image.Source is Bitmap);
+    private static int Previews(Control root) => Cards(root).Count(card =>
+    {
+        string postId = card.Name!["BooruResult:".Length..];
+        return card.GetVisualDescendants().OfType<Image>().Count(image =>
+            AutomationProperties.GetAutomationId(image) == "BooruPreview:" + postId && image.Source is Bitmap) == 1;
+    });
 
     private static string Text(Control root) => string.Join('\n', Controls(root).Where(control => control.IsEffectivelyVisible)
         .Select(control => control switch
