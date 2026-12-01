@@ -469,6 +469,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     {
         TextBox editor = new() { Name = "PART_TextBox", Height = WorkspaceMetrics.InputHeight };
         editor.Bind(TextBox.PlaceholderTextProperty, input.GetObservable(IdentitySuggestionBox.PlaceholderTextProperty));
+        editor.Bind(AutomationProperties.NameProperty, input.GetObservable(AutomationProperties.NameProperty));
         AutomationProperties.SetAutomationId(editor, input.Name + "Editor");
         scope.Register("PART_TextBox", editor);
 
@@ -1091,6 +1092,10 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         bool noticed = _notice != null && !status.IsError && ReferenceEquals(_noticeBase, status);
         if (!noticed) _notice = null;
         _markBar.IsVisible = _markedCount > 0;
+        if (_sidebarSections != null)
+            AutomationProperties.SetName(_input, _markedCount > 0
+                ? Texts.T("tags.quick.dock.markedMediaField", _markedCount)
+                : Texts.T("tags.quick.dock.mediaField"));
         _markedLabel.Text = _markedCount > 0 ? Texts.T("tags.quick.marked", _markedCount.ToString(Texts.Culture)) : string.Empty;
         AutomationProperties.SetName(_markedBadge, _markedLabel.Text);
         _status.Text = noticed ? _notice! : status.Text;
@@ -1117,8 +1122,6 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private void Localize()
     {
         TagSuggestionInput.Localize(_input);
-        if (_sidebarSections != null)
-            AutomationProperties.SetName(_input, Texts.T("tags.quick.dock.mediaField"));
         string hint = Texts.T("tags.suggest.hint") + " " + Texts.T("tags.quick.fieldNavigation") + " " + Texts.T("tags.quick.fieldHint");
         if (NavigationEnabled) hint += " " + QuickTagKeys.TextWithKey("tags.quick.fieldHintNavigation", QuickTagKeys.CommitNextGesture(_platform));
         AutomationProperties.SetHelpText(_input, hint);

@@ -107,6 +107,6 @@ internal sealed class GalleryThreadDock : StackPanel
     private static string Counts(int tags, int media, int marked)
     {
         string counts = Texts.Count("tags.quick.dock.tags", tags) + " · " + Texts.Count("tags.quick.dock.media", media);
-        return marked > 0 ? counts + " · " + Texts.T("tags.quick.dock.marked", marked) : counts;
+        return marked > 0 ? counts + " · " + Texts.Count("tags.quick.dock.marked", marked) : counts;
     }
 }

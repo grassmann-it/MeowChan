@@ -4740,6 +4740,7 @@
     "tags.quick.dock.media": "미디어 {0}개",
     "tags.quick.dock.marked": "{0}개 선택됨",
     "tags.quick.dock.mediaField": "이 미디어 파일의 태그",
+    "tags.quick.dock.markedMediaField": "선택한 미디어의 태그({0}개)",
     "tags.quick.dock.mediaEmpty": "아직 태그가 없습니다. 위에 입력하거나 추천 태그를 선택하세요.",
     "tags.quick.dock.threadEmpty": "스레드 태그가 없습니다. 스레드 전체에 붙이는 태그입니다.",
     "tags.quick.dock.stamp": "스탬프: {0}",

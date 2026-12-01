@@ -94,6 +94,8 @@ internal static class GalleryTagSidebarChecks
             Click(dock.Header);
             Click(Find<Button>(dock, "GalleryMarkAll"));
             Require(viewer.Marks?.Count == 6, "Select all media did not mark all six favorites.");
+            Require(AutomationProperties.GetName(surface.Input) == "Tags for marked media (6)",
+                "The media field did not announce the marked targets.");
             Button apply = Find<Button>(dock, "GalleryStampApply");
             Require(apply.IsEnabled && summary.Text?.Contains("6 marked", StringComparison.Ordinal) == true, "The dock did not show the marked scope.");
             await CaptureAsync($"{theme}-1380x850-marked".ToLowerInvariant());
@@ -142,6 +144,23 @@ internal static class GalleryTagSidebarChecks
 
         Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         await MoveAsync(viewer, entries[1]);
+        Require(surface.Execute(new(QuickTagKeyAction.MarkNext)), "Could not mark one medium.");
+        await UntilAsync(() => viewer.CurrentEntry?.EntryKey == entries[2].EntryKey && viewer.Marks?.Count == 1,
+            "one medium to stay marked after advancing");
+        foreach ((string locale, string singular) in new[] { ("es", "1 marcado"), ("fr", "1 marqué") })
+        {
+            Texts.SetLanguage(locale);
+            await LayoutAsync(window);
+            Require(summary.Text?.EndsWith(" · " + singular, StringComparison.Ordinal) == true,
+                "The dock did not show the singular mark in " + locale + ".");
+            string fieldName = Texts.T("tags.quick.dock.markedMediaField", 1);
+            Require(AutomationProperties.GetName(surface.Input) == fieldName
+                && AutomationProperties.GetName(Find<TextBox>(surface.Input, "PART_TextBox")) == fieldName,
+                "The marked target name did not reach the media editor in " + locale + ".");
+        }
+        Click(surface.MarkedClearButton);
+        Require(AutomationProperties.GetName(surface.Input) == Texts.T("tags.quick.dock.mediaField"),
+            "Clearing the mark did not restore the single-media field name.");
         foreach (string locale in new[] { "de", "es", "ru" })
         {
             Texts.SetLanguage(locale);
