@@ -608,6 +608,7 @@ public static class ArchiveHtmlExporter
         .spoiler *{color:inherit}
         .spoiler:hover,.spoiler:focus{color:var(--text)}
         .quote,.omission{display:block;margin:6px 0 0;font-size:.875rem}
+        article>.quote{display:flow-root;width:fit-content}
         .quote{text-decoration:none}
         .quote:hover{text-decoration:underline}
         .omission{color:var(--warning)}
