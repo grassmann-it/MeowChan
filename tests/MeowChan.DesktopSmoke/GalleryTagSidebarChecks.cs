@@ -170,6 +170,27 @@ internal static class GalleryTagSidebarChecks
         dock = Find<GalleryThreadDock>(surface, "GalleryThreadDock");
         Require(dock.IsExpanded && !dock.GetVisualDescendants().OfType<MediaStampBar>().Any(), "The queue did not restore the thread-only dock.");
         await CaptureAsync("dark-760x850-queue");
+        TaggingWalk? walk = window.GalleryTagging;
+        QuickTagStamp stamp = surface.Session.Stamp;
+        await ResizeAsync(window, 1380, 850);
+        Click(Find<Button>(viewer, "GalleryModeView"));
+        Require(!viewer.IsTaggingMode && !viewer.IsTagPanelOpen, "View did not park the queue and close its Tags panel.");
+        viewer.Focus();
+        Press(viewer, Key.T, Primary | KeyModifiers.Shift);
+        await UntilAsync(() => viewer.TagSurface is { } viewSurface && viewSurface.GetVisualDescendants().OfType<GalleryThreadDock>()
+            .Any(viewDock => viewDock.IsExpanded && viewDock.GetVisualDescendants().OfType<MediaStampBar>().Any()),
+            "View to reopen the expanded dock with batch actions");
+        surface = viewer.TagSurface!;
+        dock = Find<GalleryThreadDock>(surface, "GalleryThreadDock");
+        Require(ReferenceEquals(stamp, surface.Session.Stamp), "The View fixture did not reuse the queue stamp.");
+        Click(Find<Button>(viewer, "GalleryModeTag"));
+        await LayoutAsync(window);
+        Require(viewer.IsTaggingMode && walk != null && ReferenceEquals(walk, window.GalleryTagging), "Tag did not resume the parked queue.");
+        Require(ReferenceEquals(surface, viewer.TagSurface) && dock.IsExpanded
+            && !dock.GetVisualDescendants().OfType<MediaStampBar>().Any()
+            && AutomationProperties.GetName(dock.Header) == Texts.T("tags.quick.thread.chips"),
+            "Resuming reused the Tags panel but did not restore its thread-only dock.");
+        await CaptureAsync("dark-1380x850-queue-resumed");
         Click(Find<Button>(viewer, "GalleryClose"));
         await window.GalleryCleanupTask.WaitAsync(Deadline);
         Console.WriteLine("Gallery tag sidebar smoke passed.");

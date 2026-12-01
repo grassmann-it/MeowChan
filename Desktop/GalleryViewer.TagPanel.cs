@@ -117,7 +117,7 @@ internal sealed partial class GalleryViewer
         ShowUnavailableReason(controller.UnavailableReason);
         surface.LoadSourceTags();
         _tagPanelOpen = true;
-        InstallGalleryStampBar(owner, extra);
+        InstallGalleryStampBar(extra);
         _threadDock.RestoreExpanded(ThreadDockExpanded);
         RefreshThreadDock();
         RefreshTagPanelInfo(entry);
@@ -436,7 +436,9 @@ internal sealed partial class GalleryViewer
         if (_threadDock is not { } dock || _tagOwner is not { } owner || _tagController?.Entry is not { } entry) return;
         int tags = _threadSection?.Model is { } model && model.Thread == entry.Key.Thread
             ? model.Assigned.Count : owner.ThreadTagCount(entry.Key.Thread);
-        dock.ShowSummary(tags, GalleryScopeTotal(owner), _marks?.Count ?? 0, _threadDockResult);
+        bool offersBatchActions = _tagging == null;
+        dock.ShowSummary(tags, GalleryScopeTotal(owner), _marks?.Count ?? 0, offersBatchActions,
+            offersBatchActions ? _threadDockResult : null);
     }
 
     private void TrackThreadDockEntry(GalleryEntry entry)

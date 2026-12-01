@@ -25,30 +25,37 @@ internal sealed partial class GalleryViewer
     private Button? _galleryMarkAll;
     private bool _galleryStampBusy;
 
-    private void InstallGalleryStampBar(IGalleryTagPanelOwner owner, StackPanel section)
+    private void InstallGalleryStampBar(StackPanel section)
     {
         if (_tagging != null) return;
-        section.Children.Add(new Border { Classes = { "thread-dock-rule" }, Height = 1, IsHitTestVisible = false });
-        _galleryStampBar = new("GalleryStamp", "gallery", StartGalleryStampCommand, StartGalleryStampUndo, MediaStampBarLayout.List);
-        section.Children.Add(_galleryStampBar);
+        MediaStampBar bar = new("GalleryStamp", "gallery", StartGalleryStampCommand, StartGalleryStampUndo, MediaStampBarLayout.List);
+        _galleryStampBar = bar;
+        section.Children.Add(new StackPanel
+        {
+            Spacing = section.Spacing,
+            Children =
+            {
+                new Border { Classes = { "thread-dock-rule" }, Height = 1, IsHitTestVisible = false },
+                bar
+            }
+        });
         Button markAll = new() { Name = "GalleryMarkAll" };
         Avalonia.Automation.AutomationProperties.SetAutomationId(markAll, "GalleryMarkAll");
         markAll.Click += (_, _) => MarkGalleryScope();
         _galleryMarkAll = markAll;
-        _galleryStampBar.AddPreparingAction(markAll, "media.select-all");
-        if (owner.Stamp is { } stamp) stamp.Changed += UpdateGalleryStampBar;
+        bar.AddPreparingAction(markAll, "media.select-all");
         if (_tagController != null) _tagController.Session.Updated += UpdateGalleryStampBar;
         UpdateGalleryStampBar();
     }
 
     private void ReleaseGalleryStampBar()
     {
-        if (_galleryStampBar == null) return;
-        if (_tagOwner?.Stamp is { } stamp) stamp.Changed -= UpdateGalleryStampBar;
+        if (_galleryStampBar is not { } bar) return;
         if (_tagController != null) _tagController.Session.Updated -= UpdateGalleryStampBar;
-        _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
         _galleryStampBar = null;
         _galleryMarkAll = null;
+        _galleryBulkTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
+        if (bar.Parent is StackPanel batch && batch.Parent is StackPanel dockBody) dockBody.Children.Remove(batch);
     }
 
     private bool GalleryStampBlocked => _terminalRetirement || _viewerInteractionStopped || _sessionCancellation.IsCancellationRequested
