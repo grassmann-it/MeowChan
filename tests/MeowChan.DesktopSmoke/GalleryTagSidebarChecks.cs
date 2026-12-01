@@ -104,6 +104,12 @@ internal static class GalleryTagSidebarChecks
             await UntilAsync(() => summary.Text?.Contains("Stamped", StringComparison.Ordinal) == true, "a stamp result in the collapsed dock");
             Require(!dock.IsExpanded && host.GetPrivateTagSnapshot().Snapshot!.TagsOf(Target(0)).Count == 3,
                 "The shortcut did not apply the stamp while the dock was closed.");
+            Texts.SetLanguage("de");
+            string translated = Texts.T("tags.quick.dock.stampResult", Texts.Count("tags.quick.files", 6));
+            await UntilAsync(() => summary.Text == translated && AutomationProperties.GetItemStatus(dock.Header)?.EndsWith(
+                " · " + translated, StringComparison.Ordinal) == true, "the existing stamp result to follow the language change");
+            Require(!dock.IsExpanded, "Changing language opened the dock.");
+            Texts.SetLanguage("en");
             await CaptureAsync($"{theme}-1380x850-collapsed-result".ToLowerInvariant());
             Click(dock.Header);
             Button undo = Find<Button>(dock, "GalleryStampUndo");
@@ -157,6 +163,8 @@ internal static class GalleryTagSidebarChecks
             Require(AutomationProperties.GetName(surface.Input) == fieldName
                 && AutomationProperties.GetName(Find<TextBox>(surface.Input, "PART_TextBox")) == fieldName,
                 "The marked target name did not reach the media editor in " + locale + ".");
+            Require(AutomationProperties.GetName(surface) == Texts.T("tags.quick.name", Texts.Count("tags.quick.files", 1)),
+                "The Tags surface still named the marked target in the previous language.");
         }
         Click(surface.MarkedClearButton);
         Require(AutomationProperties.GetName(surface.Input) == Texts.T("tags.quick.dock.mediaField"),

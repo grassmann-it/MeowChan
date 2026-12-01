@@ -27,7 +27,7 @@ internal sealed partial class GalleryViewer
     private QuickTagSurface? _tagSurface;
     private GalleryThreadTagSection? _threadSection;
     private GalleryThreadDock? _threadDock;
-    private string? _threadDockResult;
+    private Func<string?>? _threadDockResult;
     private GalleryEntryKey? _threadDockEntry;
     private int _threadDockNavigation;
     private TextBlock? _tagReason;
@@ -438,7 +438,7 @@ internal sealed partial class GalleryViewer
             ? model.Assigned.Count : owner.ThreadTagCount(entry.Key.Thread);
         bool offersBatchActions = _tagging == null;
         dock.ShowSummary(tags, GalleryScopeTotal(owner), _marks?.Count ?? 0, offersBatchActions,
-            offersBatchActions ? _threadDockResult : null);
+            offersBatchActions ? _threadDockResult?.Invoke() : null);
     }
 
     private void TrackThreadDockEntry(GalleryEntry entry)

@@ -1069,7 +1069,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         if (_disposed) return;
         string label = _targetLabel.Trim();
         TagCoverage coverage = _session.Coverage();
-        if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
+        if (_sidebarSections != null && _markedCount > 0) label = Texts.Count("tags.quick.files", _markedCount);
+        else if (_session.IsSelection && coverage.Total > 1 && label.Length == 0) label = Texts.Count("tags.quick.files", coverage.Total);
         _title.Text = _sidebarSections != null || label.Length == 0 ? Texts.T("tags.quick.heading") : Texts.T("tags.quick.title", label);
         ToolTip.SetTip(_title, _title.Text);
         _stripEmpty.IsVisible = _shown.Count == 0;

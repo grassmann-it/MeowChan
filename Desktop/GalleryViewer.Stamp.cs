@@ -203,7 +203,7 @@ internal sealed partial class GalleryViewer
             _galleryBulkTagPopover = null;
             if (_terminalRetirement) return;
             if (navigation == _threadDockNavigation && session?.Status is { Kind: not QuickTagStatusKind.None } status)
-                _threadDockResult = status.Text;
+                _threadDockResult = () => status.Text;
             ReloadTagPanel();
             UpdateGalleryStampBar();
         });
@@ -228,7 +228,7 @@ internal sealed partial class GalleryViewer
             _galleryStampBusy = false;
             if (!_terminalRetirement)
             {
-                if (navigation == _threadDockNavigation) _threadDockResult = _galleryStampRun?.DockStatusText;
+                if (navigation == _threadDockNavigation) _threadDockResult = _galleryStampRun?.CaptureDockStatus();
                 ReloadTagPanel();
                 UpdateGalleryStampBar();
             }
