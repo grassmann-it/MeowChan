@@ -2666,8 +2666,9 @@ or favorite by itself, and a favorite is not a tag.
   the panel changes these on the shown medium or marked media, never thread tags.
 - **Thread tags** mark the thread, not its media files. The **Thread** dock stays at
   the bottom of the gallery's Tags sidebar and shows tag, media and selection counts.
-  Ctrl+T (Command+T) opens it and focuses its own tag field. Click a thread tag to
-  remove it. Press Ctrl+T again to collapse the dock and return to the media tag field.
+  Click **Thread** or press Ctrl+T (Command+T) in the Tags sidebar to open the dock
+  and focus **Add a thread tag** when available. Click a thread tag to remove it.
+  Press Ctrl+T again to collapse the dock and return to the media tag field.
   Escape in the dock clears a draft first, then collapses it. The profile remembers
   whether the dock is expanded. Thread tags do not appear under **On this media file**.
 - **Source tags** come from a source such as Danbooru. They are not your own tags;
@@ -2684,12 +2685,29 @@ stamp for this profile, saved with its settings. Missing stamp tags come first
 in suggestions, within the suggestion-chip limit. **Stamp** or Ctrl+Shift+Enter
 (Command+Shift+Enter) gives all missing stamp tags to the current target. When
 stamping a single medium, each tag is its own undo step.
-The gallery's **Thread** dock shows the stamp and offers **Stamp all media** and
-**Apply stamp**. With media marked, Ctrl+Shift+Enter applies the stamp to that
-selection even while the dock is collapsed. The dock header shows the result until
-you move to another medium. **Undo** in the dock reverses the batch as one step.
-In a tagging queue, the dock contains only thread tags. The stamp never assigns
-tags automatically.
+The gallery's **Thread** dock shows the stamp and offers **Tag all media…**,
+**Stamp all media** and **Select all media** for the gallery's eligible files.
+**Apply stamp** uses the marked files. Ctrl+Shift+Enter (Command+Shift+Enter on
+macOS) applies the stamp to those files even when the dock is collapsed. The dock
+header shows the result until you move to another medium. **Undo** in the dock
+reverses the batch as one step. In a tagging queue, the dock contains only thread
+tags. The stamp never assigns tags automatically.
+
+**Deutsch:** Öffne unten in der Galerie-Seitenleiste **Tags** den Bereich
+**Thread** per Klick oder mit Strg+T (⌘T auf macOS). Der Kopf zeigt die Anzahl
+der Thread-Tags, Medien und gegebenenfalls markierten Medien. **Thread-Tag
+hinzufügen** bearbeitet den Thread. Ein Klick auf einen Thread-Tag entfernt ihn.
+Erneutes Strg+T klappt den Bereich zu und bringt den Fokus ins Medien-Tag-Feld
+zurück. Die Galerie merkt sich, ob der Bereich aufgeklappt war.
+
+In der normalen Galerie bietet **Thread** für die bearbeitbaren Medien **Alle
+Medien taggen…**, **Stempel auf alle Medien** und **Alle Medien auswählen**.
+**Stempel setzen** wirkt auf die markierten Medien. Strg+Umschalt+Enter
+(⌘⇧Enter auf macOS) stempelt diese Auswahl auch bei zugeklapptem Bereich.
+Der Kopf zeigt das Ergebnis bis zum Medienwechsel. **Rückgängig** nimmt den
+Stempelvorgang in einem Schritt zurück. Beim Durchgehen der Tagging-Warteschlange
+enthält der Bereich **Thread** nur Thread-Tags.
+
 The stamp holds nine tags by default; its separate size setting allows 1–18.
 Lowering that size removes names from the end of the stamp, not tags from media.
 
