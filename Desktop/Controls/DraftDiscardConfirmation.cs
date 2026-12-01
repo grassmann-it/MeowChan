@@ -39,12 +39,21 @@ internal sealed class DraftDiscardConfirmation
         _surface.PropertyChanged += (_, e) =>
         {
             if (e.Property != PopConfirm.IsDropdownOpenProperty) return;
-            if (!IsOpen)
+            if (IsOpen)
             {
-                if (_confirm != null) { _confirm = null; ++_generation; ReturnFocus(_trigger, _context, _generation); }
+                Dispatcher.UIThread.Post(PrepareButtons, DispatcherPriority.Loaded);
                 return;
             }
-            Dispatcher.UIThread.Post(PrepareButtons, DispatcherPriority.Loaded);
+            if (_confirm == null) return;
+            // Ursa closes the popup in Button.Click, before Avalonia executes the button's command.
+            // Let that command finish the same input event before treating the close as a dismissal.
+            long generation = _generation;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (generation != _generation || IsOpen || _confirm == null) return;
+                _confirm = null;
+                ReturnFocus(_trigger, _context, ++_generation);
+            }, DispatcherPriority.Loaded);
         };
         _surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
