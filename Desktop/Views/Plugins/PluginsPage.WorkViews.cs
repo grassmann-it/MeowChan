@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
@@ -14,6 +15,8 @@ namespace MeowChan;
 public partial class PluginsPage
 {
     private const double CompactDetailPageHeight = 400;
+
+    private readonly double _headerStackBelowWidth;
 
     // A page without a main window (fixtures, tests) shows everything, as before work views; the window sets its own view.
     private WorkView _workView = WorkView.Advanced;
@@ -64,6 +67,7 @@ public partial class PluginsPage
         bool hadFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focused
             && actions.IsVisualAncestorOf(focused);
         actions.IsVisible = !compactDetail;
+        C<PageHeader>("PluginsPageHeader").StackBelowWidth = compactDetail ? 0 : _headerStackBelowWidth;
         if (compactDetail && hadFocus) FocusPluginHeading();
     }
 

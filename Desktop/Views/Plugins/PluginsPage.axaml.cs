@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Ursa.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Activation;
@@ -88,6 +89,7 @@ public partial class PluginsPage : UserControl, IDisposable
         // yield) stays active here (EffectiveShortcutBindings.EnterKeyContext). Inside the Sources page this host is the nearer one and wins.
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "plugins");
         InitializeComponent();
+        _headerStackBelowWidth = C<PageHeader>("PluginsPageHeader").StackBelowWidth;
         InitializePluginDetails();
         InitializePluginActions();
         C<Grid>("PluginDetailLayout").LayoutUpdated += FitPluginDraftFooter;
