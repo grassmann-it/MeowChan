@@ -34,6 +34,8 @@ namespace MeowChan
         private readonly Func<Config, Task>? _applySettings;
         private readonly Func<Task>? _forgetReadingPosition;
         private readonly bool _closeOnDiscard;
+        private readonly bool _marketplaceEnabled = DesktopFeatureFlags.MarketplaceEnabled;
+        private readonly bool _localTaggerEnabled = DesktopFeatureFlags.LocalTaggerEnabled;
         private bool _rememberReadingPosition;
         private bool _monitorClipboardUrls;
         private bool _submitUrlsOnPaste;
@@ -221,8 +223,8 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
-            MarketplaceSettingsRow.IsVisible = DesktopFeatureFlags.MarketplaceEnabled;
-            SettingsLocalTaggerLimits.IsVisible = DesktopFeatureFlags.LocalTaggerEnabled;
+            MarketplaceSettingsRow.IsVisible = _marketplaceEnabled;
+            SettingsLocalTaggerLimits.IsVisible = _localTaggerEnabled;
             InitializeBooruListFields();
             InitializeResetIcons();
             CommandBindings.EnsureIconBeforeText(ThemeColorsButton, "sliders");

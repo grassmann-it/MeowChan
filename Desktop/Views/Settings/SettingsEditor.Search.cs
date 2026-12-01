@@ -621,7 +621,8 @@ public partial class SettingsEditor
         {
             // The media folder list is a live view of the host (names, paths, counts), not a setting: its heading is the entry.
             if (child.Name is "MediaFoldersHost" or "FooterLayoutHost") continue;
-            if ((child == MarketplaceSettingsRow || child == SettingsLocalTaggerLimits) && !child.IsVisible) continue;
+            if (child == MarketplaceSettingsRow && !_marketplaceEnabled) continue;
+            if (child == SettingsLocalTaggerLimits && !_localTaggerEnabled) continue;
             // SP1: the section heading shares its row with "Reset" (and a help button): the heading is the entry, the row is not.
             if ((child as TextBlock ?? SectionHeadingOf(child)) is { } heading && IsSearchHeading(heading))
             {
