@@ -293,7 +293,7 @@ public sealed partial class BooruHostHttp : IDisposable
         return retryAt != default;
     }
 
-    // Same-origin media and declared Gelbooru, Moebooru and Derpibooru media hosts use the metadata budget.
+    // Same-origin media and the configured cross-origin media providers use the metadata budget.
     internal async Task<HttpResponseMessage> SendMediaAsync(SourceDescription source, Uri uri,
         Func<Task<HttpResponseMessage>> send, bool waitForCooldown, CancellationToken token)
     {
@@ -302,7 +302,16 @@ public sealed partial class BooruHostHttp : IDisposable
         bool derpibooru = BooruEndpointPolicy.IsDerpibooru(source);
         if (gelbooru && (uri.Scheme != Uri.UriSchemeHttps || uri.Query.Length != 0))
             throw new HttpRequestException("Gelbooru media requires a query-free HTTPS address.");
-        if (!gelbooru && !moebooru && !derpibooru && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
+        if (source.SourceId == AIBooruSource.Id)
+        {
+            // The fixed AIBooru API and HTTPS CDN share a request budget, independent of Danbooru.
+            if (ProfileOf(source.SourceId) is null || !uri.IsAbsoluteUri || uri.Scheme != Uri.UriSchemeHttps
+                || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0
+                || !string.Equals(uri.IdnHost, AIBooruSource.MediaHost, StringComparison.OrdinalIgnoreCase))
+                throw new HttpRequestException("AIBooru media requires the declared HTTPS CDN origin.");
+        }
+        else if (!gelbooru && !moebooru && !derpibooru
+            && !string.Equals(source.BaseUri.IdnHost, uri.IdnHost, StringComparison.OrdinalIgnoreCase))
             return await send().ConfigureAwait(false);
 
         using StateUse use = TryUseState(source) ?? throw new ObjectDisposedException(nameof(BooruHostHttp));

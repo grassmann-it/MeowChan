@@ -355,6 +355,7 @@ public sealed partial class BooruCredentialApiTests
         internal readonly BooruAccountBinding Accounts;
         internal readonly BooruHostServices Services;
         internal readonly HttpClient Client;
+        internal readonly RequestPolicyState Policy;
         internal readonly BooruHostHttp Http;
 
         internal SourceDescription Query { get; } = Source("query-test", "primary.test", BooruAccountAccess.Required, BooruAccountScheme.Query);
@@ -371,7 +372,8 @@ public sealed partial class BooruCredentialApiTests
             Client = new(Network, disposeHandler: false);
             List<SourceDescription> sources = [Query, E621, E926, Danbooru, Derpibooru];
             if (extra is not null) sources.Add(extra);
-            Http = new(Client, new RequestPolicyState(Clock), sources);
+            Policy = new(Clock);
+            Http = new(Client, Policy, sources);
             Services = new(new NoInner(), Http, Accounts, Scope);
         }
 
