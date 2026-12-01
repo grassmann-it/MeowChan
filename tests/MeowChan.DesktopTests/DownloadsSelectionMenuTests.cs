@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -116,16 +117,12 @@ public sealed class DownloadsSelectionMenuTests
         fixture.Select(1, 2);
         MainWindow window = fixture.Window;
         DataGrid grid = fixture.Threads;
-        DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
-            candidate => candidate.IsEffectivelyVisible && candidate.DataContext is ThreadRow { WatchId: 2 });
-        ThreadRow target = Assert.IsType<ThreadRow>(row.DataContext);
+        ThreadRow target = Assert.Single(grid.SelectedItems.OfType<ThreadRow>(), item => item.WatchId == 2);
+        (Point point, InputElement hit) = HitThreadCell(fixture, target);
 
         // Route the gesture through the hit cell and hold the row frame between press and release.
         using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
         PointerPointProperties properties = new(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed);
-        Point point = row.TranslatePoint(new Point(20, row.Bounds.Height / 2), window)!.Value;
-        InputElement hit = Assert.IsAssignableFrom<InputElement>(window.InputHitTest(point));
-        Assert.Same(row, hit.GetSelfAndVisualAncestors().OfType<DataGridRow>().FirstOrDefault());
         PointerPressedEventArgs press = new(hit, pointer, window, point, 0, properties, KeyModifiers.None);
         hit.RaiseEvent(press);
         Assert.True(press.Handled);
@@ -435,6 +432,51 @@ public sealed class DownloadsSelectionMenuTests
 
     private static void RunWithGrid(Func<DownloadWindowFixture, Task> exercise) =>
         Run(exercise, () => Application.Current!.Styles.Insert(1, new DataGridSemiTheme()));
+
+    private static (Point Point, InputElement Hit) HitThreadCell(DownloadWindowFixture fixture, ThreadRow target)
+    {
+        MainWindow window = fixture.Window;
+        DataGrid grid = fixture.Threads;
+        grid.ScrollIntoView(target, null);
+        fixture.Layout();
+
+        DataGridRowsPresenter? presenter = grid.GetVisualDescendants().OfType<DataGridRowsPresenter>().FirstOrDefault();
+        Rect viewport = WindowBounds(presenter).Intersect(WindowBounds(grid)).Intersect(new Rect(window.ClientSize));
+        DataGridRow[] rows = grid.GetVisualDescendants().OfType<DataGridRow>()
+            .Where(row => ReferenceEquals(row.DataContext, target) && row.IsEffectivelyVisible).ToArray();
+        Assert.True(rows.Length == 1, $"Watch {target.WatchId} has {rows.Length} visible row containers. "
+            + $"Grid={WindowBounds(grid)}, rows viewport={viewport}, client={window.ClientSize}.");
+        DataGridRow row = rows[0];
+        DataGridCell[] cells = row.GetVisualDescendants().OfType<DataGridCell>().ToArray();
+        DataGridCell? cell = cells.FirstOrDefault(candidate => candidate is
+            { IsEffectivelyVisible: true, IsArrangeValid: true, Bounds.Width: > 10, Bounds.Height: > 0 });
+        Rect cellBounds = WindowBounds(cell);
+        Rect visibleCell = cellBounds.Intersect(viewport);
+        foreach (Visual ancestor in cell?.GetVisualAncestors() ?? [])
+            if (ancestor.ClipToBounds) visibleCell = visibleCell.Intersect(WindowBounds(ancestor));
+
+        string geometry = $"Watch {target.WatchId}, row={WindowBounds(row)}, cell={cellBounds}, visible cell={visibleCell}, "
+            + $"grid={WindowBounds(grid)}, rows viewport={viewport}, client={window.ClientSize}.";
+        Assert.True(visibleCell is { Width: > 0, Height: > 0 },
+            $"No visible arranged cell at gesture entry. {geometry} Realized cells=["
+            + string.Join(" | ", cells.Select(c => $"bounds={c.Bounds}, visible={c.IsEffectivelyVisible}, arranged={c.IsArrangeValid}")) + "].");
+
+        // Choose the point from layout before checking the route, so an overlay fails at gesture entry.
+        Point point = new(visibleCell.X + Math.Min(20, visibleCell.Width / 2), visibleCell.Center.Y);
+        InputElement? hit = window.InputHitTest(point) as InputElement;
+        Visual[] route = hit?.GetSelfAndVisualAncestors().ToArray() ?? [];
+        DataGridRow? hitRow = route.OfType<DataGridRow>().FirstOrDefault();
+        string hitRoute = string.Join(" -> ", route.Select(visual =>
+            visual is Control { Name: { Length: > 0 } name } ? $"{visual.GetType().Name}#{name}" : visual.GetType().Name));
+        Assert.True(hit != null && ReferenceEquals(route.OfType<DataGridCell>().FirstOrDefault(), cell)
+            && ReferenceEquals(hitRow, row),
+            $"Right-click at {point} did not reach the expected cell and row. {geometry} "
+            + $"Hit watch={(hitRow?.DataContext as ThreadRow)?.WatchId}, hit route=[{hitRoute}].");
+        return (point, hit!);
+
+        Rect WindowBounds(Visual? visual) => visual != null && visual.TranslatePoint(default, window) is Point origin
+            ? new Rect(origin, visual.Bounds.Size) : default;
+    }
 
     private static ContextMenu OpenMenu(DownloadWindowFixture fixture, bool keyboard)
     {
