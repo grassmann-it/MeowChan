@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -192,8 +193,9 @@ public partial class MainWindow
     {
         string[] lines = text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return lines.Length > 0 && lines.All(url => !url.Any(char.IsWhiteSpace)
-            && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && uri.IsWellFormedOriginalString()
+            && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && (uri.IsWellFormedOriginalString() || BooruSearchLinks.IsGeneratedDerpibooruSearch(url))
             && AddInput.Split(url).SequenceEqual([url], StringComparer.Ordinal));
     }
 
