@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
@@ -10,6 +12,12 @@ namespace MeowChan.Desktop.Booru;
 /// <summary>Profile-local consent for sending a manually supplied identifier in the metadata User-Agent.</summary>
 internal sealed class DanbooruUserAgentPreference
 {
+    private sealed record Consent(int Version, string UserId, string DirectoryFingerprint);
+    private const int CurrentVersion = 1;
+    private const int MaximumBytes = 256;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+        { AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true };
+
     private readonly ProfileLease _lease;
     private readonly object _gate;
     private readonly string _path;
@@ -25,9 +33,12 @@ internal sealed class DanbooruUserAgentPreference
             _userId = lease.RunExclusive(() =>
             {
                 lease.EnsureDirectoryIdentity();
-                string? json = RegularProfileFile.ReadBoundedText(_path, 64);
-                string? id = json is null ? null : JsonSerializer.Deserialize<string>(json);
-                return BooruUserAgent.IsValidUserId(id) ? id : null;
+                string? json = RegularProfileFile.ReadBoundedText(_path, MaximumBytes);
+                if (json is null) return null;
+                // The old JSON string carries no evidence of where consent was given.
+                Consent? consent = JsonSerializer.Deserialize<Consent>(json, Json);
+                return consent is { Version: CurrentVersion } && BooruUserAgent.IsValidUserId(consent.UserId)
+                    && consent.DirectoryFingerprint == DirectoryFingerprint() ? consent.UserId : null;
             });
         }
         catch (Exception error) when (error is JsonException or IOException or InvalidDataException
@@ -51,10 +62,18 @@ internal sealed class DanbooruUserAgentPreference
             {
                 _lease.EnsureDirectoryIdentity();
                 if (approvedId is null) File.Delete(_path);
-                else ProfileSnapshot.PublishJson(_path, approvedId, JsonSerializerOptions.Default);
+                else ProfileSnapshot.PublishJson(_path, new Consent(CurrentVersion, approvedId, DirectoryFingerprint()), Json);
                 _userId = approvedId;
                 return true;
             });
         }
+    }
+
+    private string DirectoryFingerprint()
+    {
+        string directory = _lease.ProfileDirectory;
+        string path = ProfileInstanceIdentity.PathFingerprint(directory);
+        string identity = ProfileDirectoryIdentity.Capture(directory).DiscardToken;
+        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(path + ":" + identity)));
     }
 }
