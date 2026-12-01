@@ -53,7 +53,12 @@ public sealed class ReviewLimitSettingsTests
             Config loaded = Config.LoadConfig(profile.Path);
             Assert.Equal(maximum, setting.GetValue(loaded));
             Assert.Equal(maximum, setting.GetValue(loaded.Clone()));
-            Assert.Equal(maximum, input.Value);
+            using (SettingsEditor reopened = new(loaded))
+            {
+                SettingsNumberInput reopenedInput = Assert.IsType<SettingsNumberInput>(reopened.FindControl<SettingsNumberInput>(inputName));
+                Assert.Equal(maximum, reopenedInput.Value);
+                Assert.Equal(maximum.ToString(CultureInfo.CurrentCulture), reopenedInput.Text);
+            }
             ContextMenuBuilder? menu = editor.ComposeRowMenu(input);
             Assert.NotNull(menu);
             ContextMenuEntry reset = Assert.Single(menu.ToModel().Entries, entry => entry.CommandId == "settings.reset-default");
