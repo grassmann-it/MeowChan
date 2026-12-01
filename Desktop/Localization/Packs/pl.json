@@ -1348,6 +1348,7 @@
     "export.legacyMarked": "Starszy eksport został oznaczony.",
     "export.legacyHistoryCancelled": "Starszy eksport został oznaczony. Zapisywanie jego wpisu w historii zostało anulowane.",
     "export.hint": "Eksportuj najnowsze lokalne przechwycenie do niezależnego folderu HTML. Nic nie jest pobierane.",
+    "export.webCopy": "Do kopii internetowej użyj index.html, style.css, meowchan-cats.png oraz wygenerowanych stron w threads/ i plików w media/, jeśli istnieją. Plik JSON do aktualizacji zachowaj lokalnie.",
     "export.associatedDate": "Powiązano",
     "export.known": "Ten wątek ma wcześniejsze eksporty. Wybierz cel i sposób eksportu.",
     "export.new": "Utwórz nowy folder",

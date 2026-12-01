@@ -1659,6 +1659,7 @@
     "export.legacyMarked": "已标记旧导出。",
     "export.legacyHistoryCancelled": "已标记旧导出。保存其历史记录的操作已取消。",
     "export.hint": "将最新的本地抓取导出到独立的 HTML 文件夹。不会下载任何内容。",
+    "export.webCopy": "制作网页副本时，请复制 index.html、style.css、meowchan-cats.png，以及生成的 threads/ 页面和 media/ 文件（如有）。用于更新的 JSON 文件请保留在本地。",
     "export.associatedDate": "已关联",
     "export.known": "此串有以前的导出。请选择目标和导出方式。",
     "export.new": "新建文件夹",

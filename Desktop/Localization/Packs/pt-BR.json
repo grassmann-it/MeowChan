@@ -1334,6 +1334,7 @@
     "export.legacyMarked": "A exportação antiga foi marcada.",
     "export.legacyHistoryCancelled": "A exportação antiga foi marcada. O salvamento da entrada no histórico foi cancelado.",
     "export.hint": "Exporta a captura local mais recente para uma pasta HTML independente. Nada é baixado.",
+    "export.webCopy": "Para uma cópia na web, use index.html, style.css, meowchan-cats.png e as páginas geradas em threads/ e os arquivos em media/, se houver. Guarde localmente o JSON de atualização.",
     "export.associatedDate": "Associada em",
     "export.known": "Este tópico tem exportações anteriores. Escolha um destino e como exportar.",
     "export.new": "Criar nova pasta",

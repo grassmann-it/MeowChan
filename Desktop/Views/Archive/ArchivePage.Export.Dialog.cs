@@ -91,6 +91,8 @@ public partial class ArchivePage
         content.Children.Add(ExportName(new Expander { Content = summary, HorizontalAlignment = HorizontalAlignment.Stretch }, "ArchiveExportScopeDetails"));
         TextBlock hint = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportHint");
         hint.Classes.Add("workspace-help"); content.Children.Add(hint);
+        TextBlock webCopy = ExportName(new TextBlock { TextWrapping = TextWrapping.Wrap }, "ArchiveExportWebCopy");
+        webCopy.Classes.Add("workspace-help"); content.Children.Add(webCopy);
         TextBlock targetLabel = ExportName(new TextBlock(), "ArchiveExportTargetLabel");
         targetLabel.Classes.Add("section-title"); content.Children.Add(targetLabel);
         TextBox destination = ExportName(new TextBox { MaxLength = 32768, HorizontalAlignment = HorizontalAlignment.Stretch }, "ArchiveExportDestination");
@@ -224,6 +226,7 @@ public partial class ArchivePage
         Control<TextBlock>("ArchiveExportTitle").Text = Texts.T("export.dialog.title");
         Control<TextBlock>("ArchiveExportHint").Text = Texts.T(_exportFormat == ExportFormat.LinkList ? "export.link.hint"
             : _exportAllResults ? "export.resultsHint" : IsCollectionExport ? "export.collectionHint" : "export.hint");
+        Control<TextBlock>("ArchiveExportWebCopy").Text = Texts.T("export.webCopy");
         Control<TextBlock>("ArchiveExportHistoryLabel").Text = Texts.T(IsCollectionExport ? "export.collectionKnown" : "export.known");
         Control<RadioButton>("ArchiveExportNew").Content = Texts.T("export.new");
         Control<RadioButton>("ArchiveExportUpdate").Content = Texts.T("export.update");

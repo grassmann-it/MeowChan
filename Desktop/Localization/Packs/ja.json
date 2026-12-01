@@ -1659,6 +1659,7 @@
     "export.legacyMarked": "古いエクスポートにマークを付けました。",
     "export.legacyHistoryCancelled": "古いエクスポートにマークを付けました。履歴への保存はキャンセルされました。",
     "export.hint": "最新のローカル取得内容を独立したHTMLフォルダーにエクスポートします。何もダウンロードしません。",
+    "export.webCopy": "ウェブ用には index.html、style.css、meowchan-cats.png と、生成された threads/ のページおよび media/ のファイル（存在する場合）をコピーします。更新用の JSON は手元に保管してください。",
     "export.associatedDate": "関連付け済み",
     "export.known": "このスレッドには以前のエクスポートがあります。保存先とエクスポート方法を選んでください。",
     "export.new": "新しいフォルダーを作成",

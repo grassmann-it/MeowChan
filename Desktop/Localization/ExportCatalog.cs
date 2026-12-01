@@ -46,6 +46,7 @@ internal static class ExportCatalog
         ("export.legacyHistoryCancelled", "The older export was marked. Saving its history entry was cancelled.", "Der ältere Export wurde markiert. Das Speichern seines Historieneintrags wurde abgebrochen."),
         ("command.hint.opens-export-dialog", "Opens the export dialog", "Öffnet den Exportdialog"),
         ("export.hint", "Export the latest local capture to an independent HTML folder. Nothing is downloaded.", "Letzte lokale Erfassung als eigenständigen HTML-Ordner exportieren. Es wird nichts heruntergeladen."),
+        ("export.webCopy", "For a web copy, use index.html, style.css, meowchan-cats.png and the generated pages in threads/ and files in media/, if present. Keep the JSON update receipt locally.", "Für die Webkopie index.html, style.css, meowchan-cats.png sowie vorhandene erzeugte Seiten unter threads/ und Dateien unter media/ kopieren. Der JSON-Aktualisierungsbeleg bleibt lokal."),
         ("export.associatedDate", "Associated", "Zugeordnet"),
         ("export.known", "This thread has previous exports. Choose a target and how to export.", "Dieser Thread wurde bereits exportiert. Ziel und Exportart wählen."),
         ("export.new", "Create new folder", "Neuen Ordner erstellen"),

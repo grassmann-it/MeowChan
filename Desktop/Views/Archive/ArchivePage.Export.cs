@@ -26,6 +26,8 @@ public partial class ArchivePage
     private ResourceId? _exportThread;
     private int _exportRequest;
     private string _exportNewDestination = string.Empty;
+    private bool _exportNewIncludeMedia = true;
+    private (string Destination, Guid ExportId, int Generation, bool IncludeMedia)? _exportMediaSource;
     private string? _exportLegacyMarkerOnlyDestination;
     internal Func<string, Task>? OpenExportFolder { get; set; }
     internal Func<string, ResourceId, CancellationToken, Task<IReadOnlyList<ArchiveLegacyExportCandidate>>>? FindLegacyExportCandidatesAsync { get; set; }
@@ -156,7 +158,34 @@ public partial class ArchivePage
             target.Text = SelectedExportDestination;
         }
         else if (!target.IsEnabled && !_exportRunning) target.Text = _exportNewDestination;
+        UpdateExportMediaSelection();
         UpdateExportActions();
+    }
+    private void UpdateExportMediaSelection()
+    {
+        CheckBox media = Control<CheckBox>("ArchiveExportMedia");
+        if (!UpdatingExport)
+        {
+            if (_exportMediaSource != null)
+            {
+                _exportMediaSource = null;
+                media.IsChecked = _exportNewIncludeMedia;
+            }
+            return;
+        }
+
+        if (SelectedExportDestination is not string destination) return;
+        ArchiveExportMetadata? thread = SelectedExport?.Inspection?.Metadata;
+        ArchiveCollectionExportMetadata? collection = SelectedCollectionExport?.Inspection?.Metadata;
+        if ((thread?.ExportId ?? collection?.ExportId) is not Guid exportId ||
+            (thread?.Generation ?? collection?.Generation) is not int generation) return;
+        bool includeMedia = (thread?.Options ?? collection?.Options)?.IncludeMedia == true;
+        var source = (destination, exportId, generation, includeMedia);
+        // A history refresh for the same export must not undo an explicit checkbox edit.
+        if (_exportMediaSource == source) return;
+        if (_exportMediaSource == null) _exportNewIncludeMedia = media.IsChecked == true;
+        _exportMediaSource = source;
+        media.IsChecked = includeMedia;
     }
     private async void OnExportBrowse(object? sender, RoutedEventArgs e) => await PickExportFolderAsync(false);
     private async void OnExportAssociate(object? sender, RoutedEventArgs e) => await PickExportFolderAsync(true);

@@ -1334,6 +1334,7 @@
     "export.legacyMarked": "La vecchia esportazione è stata contrassegnata.",
     "export.legacyHistoryCancelled": "La vecchia esportazione è stata contrassegnata. Il salvataggio della relativa voce nella cronologia è stato annullato.",
     "export.hint": "Esporta l’ultima acquisizione locale in una cartella HTML indipendente. Non viene scaricato nulla.",
+    "export.webCopy": "Per una copia web usa index.html, style.css, meowchan-cats.png, le pagine generate in threads/ e i file in media/, se presenti. Conserva in locale il file JSON per gli aggiornamenti.",
     "export.associatedDate": "Associata",
     "export.known": "Questo thread ha esportazioni precedenti. Scegli una destinazione e come esportare.",
     "export.new": "Crea nuova cartella",

@@ -1786,6 +1786,7 @@
     "export.legacyMarked": "L’ancien export a été marqué.",
     "export.legacyHistoryCancelled": "L’ancien export a été marqué. L’enregistrement de son entrée dans l’historique a été annulé.",
     "export.hint": "Exportez la dernière capture locale dans un dossier HTML indépendant. Rien n’est téléchargé.",
+    "export.webCopy": "Pour une copie web, utilisez index.html, style.css, meowchan-cats.png, les pages générées dans threads/ et les fichiers dans media/, s’ils existent. Gardez le fichier JSON de mise à jour en local.",
     "export.associatedDate": "Associé",
     "export.known": "Ce fil a des exports précédents. Choisissez une cible et une méthode d’export.",
     "export.new": "Créer un nouveau dossier",

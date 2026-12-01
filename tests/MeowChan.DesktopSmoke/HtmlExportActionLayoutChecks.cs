@@ -4,8 +4,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -100,6 +102,7 @@ internal static class HtmlExportActionLayoutChecks
             host.Show(owner);
             foreach (bool collection in new[] { false, true })
             {
+                await ApplyFixtureLanguageAsync(page, "de");
                 pendingOpen = collection ? page.OpenExportForThreadsAsync([first, second], null)
                     : page.OpenExportForThreadAsync(first, null);
                 await pendingOpen.WaitAsync(Deadline);
@@ -113,6 +116,7 @@ internal static class HtmlExportActionLayoutChecks
                 Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = true;
                 if (!collection) Need<Expander>(page, "ArchiveExportLegacySection").IsExpanded = true;
                 await SettleAsync(host);
+                CheckVisibleHeader(page, collection, "de");
                 CheckScene(page, collection, priorDestination);
                 var labels = sceneActions.ToDictionary(action => action.Name, action =>
                     Need<Button>(page, action.Name).Content as TextBlock
@@ -127,8 +131,7 @@ internal static class HtmlExportActionLayoutChecks
                         $"Native host did not support requested {width} DIP; actual {host.ClientSize.Width}. No layout PASS.");
                     foreach (string code in new[] { "es", "fr", "ru", "es" })
                     {
-                        Texts.SetLanguage(code);
-                        await page.ReaderLocalizationTask.WaitAsync(Deadline);
+                        await ApplyFixtureLanguageAsync(page, code);
                         Require(Texts.Language == code && Texts.Warnings.Count == 0, "Bundled locale unavailable: " + code);
                         await SettleAsync(host);
                         CheckScene(page, collection, priorDestination);
@@ -143,6 +146,8 @@ internal static class HtmlExportActionLayoutChecks
                         }
                     }
                 }
+                if (Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
+                    await CheckSmallWebCopyAsync(page, host, collection);
                 SmokeActionClick.Execute(Need<Button>(page, "ArchiveExportClose"));
                 Require(!Need<Border>(page, "ArchiveExportDialog").IsVisible, "Dialog did not close.");
             }
@@ -174,6 +179,119 @@ internal static class HtmlExportActionLayoutChecks
         }
         if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         Console.WriteLine("SMOKE HTML action layout PASS: single four actions/collection two history actions with legacy hidden, 640/480 DIP, ES/FR/RU; managed actions only.");
+    }
+
+    private static async Task ApplyFixtureLanguageAsync(ArchivePage page, string language)
+    {
+        // This page belongs to the fixture window. Mirror ApplySettingsAsync's readiness
+        // changes around ApplyAppearance; the shell only updates its own ArchivePage.
+        page.IsAvailable = false;
+        try { Texts.SetLanguage(language); }
+        finally { page.IsAvailable = true; }
+        await page.ReaderLocalizationTask.WaitAsync(Deadline);
+    }
+
+    private static void CheckVisibleHeader(ArchivePage page, bool collection, string language)
+    {
+        bool german = language == "de";
+        string format = german ? "HTML-Seite" : "HTML page";
+        string scope = collection ? (german ? "Ausgewählte Threads (2)" : "Selected threads (2)")
+            : (german ? "Dieser Thread" : "This thread");
+        string scene = $"{language}/{(collection ? "collection" : "single")}";
+        void CheckText(string name, string expected)
+        {
+            TextBlock label = Need<TextBlock>(page, name);
+            Require(label.IsEffectivelyVisible && label.Bounds.Width > 0 && label.Bounds.Height > 0 && label.Text == expected,
+                $"{scene}/{name}: expected visible '{expected}', got '{label.Text}'.");
+        }
+
+        CheckText("ArchiveExportFormatLabel", "Format");
+        CheckText("ArchiveExportScopeLabel", german ? "Umfang" : "Scope");
+        CheckText("ArchiveExportScopeFixed", scope);
+        if (collection)
+        {
+            CheckText("ArchiveExportFormatFixed", format);
+            CheckText("ArchiveExportScopeCompact", Texts.Count("export.collectionSelection", 2));
+        }
+        else
+        {
+            ComboBox box = Need<ComboBox>(page, "ArchiveExportFormat");
+            Require(!box.IsDropDownOpen && box.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                label.IsEffectivelyVisible && label.Bounds.Width > 0 && label.Bounds.Height > 0 && label.Text == format),
+                $"{scene}: the closed format selector did not show '{format}'.");
+        }
+        Require(page.CurrentExportFormat == ArchivePage.ExportFormat.Html && page.CurrentExportScope == ArchivePage.ExportScope.Selection,
+            scene + ": the selected export format or scope changed.");
+    }
+
+    private static async Task CheckSmallWebCopyAsync(ArchivePage page, Window host, bool collection)
+    {
+        host.Width = 640;
+        host.Height = 480;
+        await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(host, 640, 480));
+        Need<Expander>(page, "ArchiveExportMoreOptions").IsExpanded = false;
+        TextBlock help = Need<TextBlock>(page, "ArchiveExportWebCopy");
+        CheckBox media = Need<CheckBox>(page, "ArchiveExportMedia");
+        Button close = Need<Button>(page, "ArchiveExportClose");
+        Button start = Need<Button>(page, "ArchiveExportStart");
+        string? destination = Need<TextBox>(page, "ArchiveExportDestination").Text;
+        ComboBox history = Need<ComboBox>(page, "ArchiveExportHistory");
+        object? previousExport = history.SelectedItem;
+        ThemeVariant? previousTheme = host.RequestedThemeVariant;
+        using MediaNativeInput native = new(host);
+        try
+        {
+            foreach (string language in new[] { "de", "en" })
+            {
+                await ApplyFixtureLanguageAsync(page, language);
+                foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+                {
+                    host.RequestedThemeVariant = theme;
+                    help.BringIntoView();
+                    await SettleAsync(host);
+                    CheckVisibleHeader(page, collection, language);
+                    Require(Need<TextBox>(page, "ArchiveExportDestination").Text == destination && media.IsChecked == false
+                        && ReferenceEquals(history.SelectedItem, previousExport),
+                        "Language refresh changed the destination, media option or selected export history.");
+                    Control viewport = help.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+                    Require(help.Text == Texts.T("export.webCopy") && help.TextLayout.TextLines.Count > 1
+                        && help.TextLayout.TextLines.All(line => !line.HasCollapsed) && Fits(help, viewport),
+                        "The complete wrapped copy instructions did not fit the 640 × 480 dialog.");
+                    Require(Fits(close, host) && Fits(start, host) && close.IsEffectivelyEnabled && start.IsEffectivelyEnabled,
+                        "The fixed export actions are not accessible in the smaller window.");
+                    Program.CaptureWindow(host, $"smoke-r1c-html-{(collection ? "collection" : "single")}-640-{language}-{theme.ToString().ToLowerInvariant()}.png");
+                    Require(close.Focus(NavigationMethod.Tab), "The export footer could not take initial keyboard focus.");
+                    bool reachedStart = false;
+                    for (int step = 0; step < 24 && !(media.IsFocused && reachedStart); step++)
+                    {
+                        await native.KeyAsync(MediaNativeInput.Tab);
+                        await SettleAsync(host);
+                        reachedStart |= start.IsFocused;
+                    }
+                    Require(reachedStart && media.IsFocused && Fits(media, viewport),
+                        "Native Tab navigation did not reach both the enabled export action and the media option.");
+                    bool? wasChecked = media.IsChecked;
+                    await native.KeyAsync(MediaNativeInput.Space);
+                    await Program.WaitUntilAsync(() => media.IsChecked != wasChecked);
+                    await native.KeyAsync(MediaNativeInput.Space);
+                    await Program.WaitUntilAsync(() => media.IsChecked == wasChecked);
+                }
+            }
+            Console.WriteLine($"SMOKE HTML export header passed: {(collection ? "collection (2)" : "single")}, 640 × 480, DE/EN, Light/Dark.");
+        }
+        finally
+        {
+            host.RequestedThemeVariant = previousTheme;
+            host.Height = 800;
+            await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(host, 640, 800));
+        }
+
+        static bool Fits(Control control, Control container) =>
+            control.IsEffectivelyVisible && control.Bounds.Width > 0 && control.Bounds.Height > 0
+            && control.TranslatePoint(default, container) is { } origin
+            && origin.X >= -1 && origin.Y >= -1
+            && origin.X + control.Bounds.Width <= container.Bounds.Width + 1
+            && origin.Y + control.Bounds.Height <= container.Bounds.Height + 1;
     }
 
     private static void CheckScene(ArchivePage page, bool collection, string priorDestination)

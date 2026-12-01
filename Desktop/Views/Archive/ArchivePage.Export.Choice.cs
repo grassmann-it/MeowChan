@@ -123,7 +123,7 @@ public partial class ArchivePage
 
     private static readonly string[] HtmlOnlyExportControls =
     {
-        "ArchiveExportTargetLabel", "ArchiveExportDestination", "ArchiveExportBrowse", "ArchiveExportMedia", "ArchiveExportOpen"
+        "ArchiveExportTargetLabel", "ArchiveExportDestination", "ArchiveExportBrowse", "ArchiveExportMedia", "ArchiveExportOpen", "ArchiveExportWebCopy"
     };
     private static readonly string[] ConditionalHtmlExportControls =
     {

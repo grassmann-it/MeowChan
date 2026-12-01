@@ -1659,6 +1659,7 @@
     "export.legacyMarked": "이전 내보내기에 표시를 추가했습니다.",
     "export.legacyHistoryCancelled": "이전 내보내기에 표시를 추가했습니다. 해당 기록 항목의 저장은 취소되었습니다.",
     "export.hint": "최신 로컬 캡처를 독립된 HTML 폴더로 내보냅니다. 아무것도 다운로드하지 않습니다.",
+    "export.webCopy": "웹에 복사할 때는 index.html, style.css, meowchan-cats.png와 생성된 threads/의 페이지 및 media/의 파일(있는 경우)을 사용하세요. 업데이트용 JSON 파일은 로컬에 보관하세요.",
     "export.associatedDate": "연결됨",
     "export.known": "이 스레드에는 이전 내보내기가 있습니다. 대상과 내보내기 방식을 선택하세요.",
     "export.new": "새 폴더 만들기",

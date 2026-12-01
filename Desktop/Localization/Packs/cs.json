@@ -1348,6 +1348,7 @@
     "export.legacyMarked": "Starší export byl označen.",
     "export.legacyHistoryCancelled": "Starší export byl označen. Uložení jeho záznamu do historie bylo zrušeno.",
     "export.hint": "Exportuje poslední místní zachycení do samostatné složky HTML. Nic se nestahuje.",
+    "export.webCopy": "Pro webovou kopii použijte index.html, style.css, meowchan-cats.png a případné vytvořené stránky v threads/ a soubory v media/. Záznam JSON pro aktualizace ponechte místně.",
     "export.associatedDate": "Přiřazeno",
     "export.known": "Toto vlákno už bylo exportováno. Zvolte cíl a způsob exportu.",
     "export.new": "Vytvořit novou složku",
