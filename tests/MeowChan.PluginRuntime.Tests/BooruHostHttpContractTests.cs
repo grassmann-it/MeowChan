@@ -20,6 +20,40 @@ namespace MeowChan.PluginRuntime.Tests;
 /// </summary>
 public sealed class BooruHostHttpContractTests
 {
+    [Fact]
+    public async Task SafebooruDapiEmptyHtml200FailsClosed()
+    {
+        SourceDescription source = new("safebooruorg", "Safebooru", new("https://safebooru.org/"),
+            SourceCapabilities.PostSearch, [], [new("safebooru.org", HttpHostPurpose.Metadata)],
+            new("1", []), PostOrderKind.DecimalPostId) { BooruProfile = BooruMultiSourceHostTests.EngineProfile() };
+        BooruSearchRequest search = new(source.SourceId, "cat", 1, 1);
+        HostHttpRequest request = new(source.SourceId, HostHttpMethod.Get,
+            new("https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&tags=cat&pid=0&limit=1"));
+        List<Uri> sent = [];
+        using Handler handler = new((outgoing, _) =>
+        {
+            sent.Add(outgoing.RequestUri!);
+            HttpResponseMessage response = Response(HttpStatusCode.OK, string.Empty);
+            response.Content.Headers.ContentType = new("text/html");
+            return Task.FromResult(response);
+        });
+        using HttpClient transport = new(handler);
+        using BooruHostHttp host = new(transport, new RequestPolicyState(new ManualClock()), [source]);
+        BooruHostServices services = new(new Inner(), host);
+        BooruJob job = services.OpenJob();
+        try
+        {
+            PluginOperationContext operation = services.BindOperation(job.Operation, search, source, default);
+            HostHttpFailure failure = Assert.IsType<HostHttpFailure>(
+                await services.SendHttpAsync(request, operation, default).WaitAsync(Bound));
+            Assert.Equal("http-challenge", failure.Failure.Code);
+            Assert.Equal(200, failure.Failure.HttpStatusCode);
+            Assert.Equal(request.Url, Assert.Single(sent));
+            Assert.True(services.TryGetCooldown(source.SourceId, out _));
+        }
+        finally { services.CloseJob(job); }
+    }
+
     [Theory]
     [InlineData("text/html")]
     [InlineData("application/json")]
