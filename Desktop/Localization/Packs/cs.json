@@ -4125,6 +4125,8 @@
     "profile.backup.title": "Zálohy profilu",
     "profile.backup.request": "Vytvořit zálohu při příštím spuštění",
     "profile.backup.pending": "Záloha je naplánována na příští spuštění.",
+    "profile.backup.startupTitle": "Vytváření zálohy profilu…",
+    "profile.backup.startupStatus": "Vytváří se naplánovaná záloha profilu. Stažená média zůstávají na původním místě…",
     "profile.backup.retention": "Počet uchovávaných ručních záloh",
     "profile.backup.retentionHint": "Výchozí hodnota {0}, rozsah {1}–{2}. Limit se použije při vytvoření nové ruční zálohy.",
     "profile.backup.empty": "Zatím nejsou žádné zálohy profilu.",
