@@ -445,7 +445,7 @@ internal sealed partial class BooruAccountBinding
                         return send(message, credentials, linked.Token);
                     }
                 }).ConfigureAwait(false);
-                lock (_owner._gate) EnsureCurrent();
+                if (!IsCurrent()) throw new BooruAccountChangedException();
                 linked.Token.ThrowIfCancellationRequested();
                 BooruAccountAttempt attempt = new(response, credentials);
                 response = null;
