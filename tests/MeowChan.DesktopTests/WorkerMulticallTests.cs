@@ -162,7 +162,7 @@ public sealed class WorkerMulticallTests
         Assert.Equal("42", Assert.Single(catalog.Snapshot.Threads).Id.ThreadId);
         var thread = Assert.IsType<MeowChan.PluginSdk.ThreadSnapshot>(await chan.ReadThreadAsync(new(new("4chan", "g", "42")), new("thread", 1)));
         Assert.Equal("42", Assert.Single(thread.Snapshot.Posts).PostId);
-        await using IPluginWorkerClient booru = await manager.StartAsync(launch, Shipped("MeowChan.Plugin.Danbooru"), Configuration("danbooru"), new FixtureServices());
+        await using IPluginWorkerClient booru = await manager.StartAsync(launch, Shipped("MeowChan.Plugin.Danbooru"), Configuration("danbooru", "aibooru"), new FixtureServices());
         var search = Assert.IsType<BooruSearchSnapshot>(await booru.SearchBooruPostsAsync(new("danbooru", "cat", 1, 20), new("search", 1)));
         Assert.Equal("1003", Assert.Single(search.Page.Posts).Id.PostId);
     }
