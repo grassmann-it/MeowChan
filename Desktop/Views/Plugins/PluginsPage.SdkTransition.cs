@@ -18,7 +18,7 @@ public partial class PluginsPage
         if (!presentation.HasAutomaticSdkTransition || presentation.AutomaticSdkTransition is not { } transition ||
             presentation.PluginId is not { } pluginId) return;
 
-        _sdkTransitionConfirmation ??= new DraftDiscardConfirmation(C<Button>("PluginApproveSdkTransition"));
+        _sdkTransitionConfirmation ??= CreatePluginConfirmation(C<Button>("PluginApproveSdkTransition"));
         long capturedRevision = _catalog.Profile.Revision;
         string capturedExecution = transition.ExecutionRevision;
         string capturedPluginId = pluginId;

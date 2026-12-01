@@ -118,10 +118,16 @@ internal static class PluginPageReviewChecks
         profile = await fixture.Store.ApplyStartupAsync([family, fixture.Filter], profile.Revision);
         var original = fixture.Services;
         var writes = new List<(string Owner, string Source, bool Enabled, long Revision)>();
+        var masterWrites = new List<(string Owner, bool Enabled, long Revision)>();
         PluginManagementServices services = new(fixture.Store, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync)
         {
             GetSourceSiteEnabled = (_, _) => null,
+            SetPluginEnabledAsync = (owner, enabled, revision, token) =>
+            {
+                masterWrites.Add((owner, enabled, revision));
+                return fixture.Store.SetEnabledAsync(owner, enabled, revision, token);
+            },
             SetSourceEnabledAsync = async (owner, source, enabled, revision, token) =>
             {
                 writes.Add((owner, source, enabled, revision));
@@ -152,7 +158,56 @@ internal static class PluginPageReviewChecks
                 "The fixture did not keep both running sites while scheduling the one-site build.");
             await page.RefreshAsync();
             await CheckToggleCycleAsync(1, profile.Revision);
+            await CheckBulkDisableAsync();
             Require(fixture.ForbiddenCalls == 0, "The family fixture started plugin code.");
+
+            async Task CheckBulkDisableAsync()
+            {
+                string familyId = "plugin:" + PluginUxFixture.SourcePluginId;
+                MergedSourcesSmoke.Filter(page, SourcesPluginsFilter.AllPlugins);
+                var pluginsList = page.FindControl<PluginSelectionList>("PluginCards")!;
+                await input.ClickButtonAsync(page.FindControl<Button>("PluginListSelect")!);
+                pluginsList.FocusId(familyId);
+                await Program.WaitUntilAsync(() => pluginsList.Realized(familyId)?.GetVisualDescendants().OfType<CheckBox>()
+                    .Any(item => item.IsEffectivelyVisible && AutomationProperties.GetAutomationId(item) == "PluginRowMark") == true);
+                var mark = pluginsList.Realized(familyId)!.GetVisualDescendants().OfType<CheckBox>()
+                    .Single(item => AutomationProperties.GetAutomationId(item) == "PluginRowMark");
+                await input.ClickButtonAsync(mark);
+                Require(pluginsList.Matches.Single(row => row.Marked) is { Enabled: true } target && target.Id == familyId,
+                    "Bulk disable did not mark only the enabled plugin family.");
+
+                int sourceWrites = writes.Count;
+                var before = await fixture.Store.ReadAsync();
+                byte[] profileBytes = await File.ReadAllBytesAsync(fixture.Store.StorePath);
+                Button disable = page.FindControl<Button>("PluginListDisable")!;
+                foreach (bool escape in new[] { false, true })
+                {
+                    await input.ClickButtonAsync(disable);
+                    Window cancelled = await ReadDialogAsync();
+                    if (escape) await input.KeyAsync(MediaNativeInput.Escape);
+                    else await input.ClickButtonAsync(cancelled.GetVisualDescendants().OfType<Button>()
+                        .Single(button => Equals(button.Content, Texts.T("plugins.cancel"))));
+                    await Program.WaitUntilAsync(() => !cancelled.IsVisible && window.IsActive);
+                    Require(masterWrites.Count == 0 && writes.Count == sourceWrites
+                        && profileBytes.SequenceEqual(await File.ReadAllBytesAsync(fixture.Store.StorePath)),
+                        "Cancelling All Plugins → Disable changed the saved profile or called a write service.");
+                    Require(pluginsList.Matches.Single(row => row.Marked) is { Enabled: true } kept && kept.Id == familyId,
+                        "Cancelling All Plugins → Disable changed the marked row or its state.");
+                }
+
+                await input.ClickButtonAsync(disable);
+                Window accepted = await ReadDialogAsync();
+                Require(masterWrites.Count == 0 && writes.Count == sourceWrites, "Bulk disable ran before acceptance.");
+                await input.ClickButtonAsync(accepted.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == dialogId + ".accept"));
+                await Program.WaitUntilAsync(() => !accepted.IsVisible && window.IsActive && !page.IsBusy
+                    && pluginsList.Matches.Single(row => row.Id == familyId).Enabled == false);
+                var after = await fixture.Store.ReadAsync();
+                Require(masterWrites.SequenceEqual([(PluginUxFixture.SourcePluginId, false, before.Revision)])
+                    && writes.Count == sourceWrites && after.Revision == before.Revision + 1
+                    && !Enabled(after, PluginUxFixture.SourcePluginId),
+                    "Bulk disable did not use the plugin master once with the confirmed revision.");
+            }
 
             async Task CheckToggleCycleAsync(int rowCount, long revision)
             {
@@ -196,6 +251,11 @@ internal static class PluginPageReviewChecks
                 await Program.WaitUntilAsync(() => list.Realized(PluginUxFixture.SourceId)?.IsFocused == true && window.IsActive);
                 var toggle = list.Realized(PluginUxFixture.SourceId)!.GetVisualDescendants().OfType<ToggleSwitch>().Single();
                 await input.ClickButtonAsync(toggle);
+                return await ReadDialogAsync();
+            }
+
+            async Task<Window> ReadDialogAsync()
+            {
                 Window? modal = null;
                 await Program.WaitUntilAsync(() => (modal = window.OwnedWindows.SingleOrDefault(item =>
                     item.IsVisible && AutomationProperties.GetAutomationId(item) == dialogId)) is { IsActive: true });
@@ -203,10 +263,10 @@ internal static class PluginPageReviewChecks
                     AutomationProperties.GetAutomationId(text) == dialogId + ".message").Text!;
                 var lines = message.Split('\n');
                 Require(message.Contains(Texts.T("plugins.list.scope", 1, 2), StringComparison.Ordinal)
-                    && message.Contains(description.Name, StringComparison.Ordinal)
+                    && lines.Count(line => line == description.Name + " · " + PluginUxFixture.SourcePluginId) == 1
                     && lines.Count(line => line == firstSite.Name + " · " + firstSite.SourceId) == 1
                     && lines.Count(line => line == siblingName + " · " + siblingId) == 1,
-                    "The confirmation did not list the plugin and each affected site exactly once.");
+                    "The confirmation did not list one plugin and both affected sites exactly once.");
                 return modal!;
             }
         }
