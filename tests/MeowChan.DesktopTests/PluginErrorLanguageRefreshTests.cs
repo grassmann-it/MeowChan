@@ -132,10 +132,11 @@ public sealed class PluginErrorLanguageRefreshTests : IDisposable
     public void HostCallSitesKeepKeysAndActionReasonsResolveKeysBeforeTranslation()
     {
         string main = ReadSource("PluginsPage.axaml.cs");
+        string catalog = ReadSource("PluginsPage.Catalog.cs");
         string testing = ReadSource("PluginsPage.Testing.cs");
         string migration = ReadSource("PluginsPage.Migration.cs");
         string actions = ReadSource("PluginsPage.Actions.cs");
-        Assert.Contains("ErrorLocalized(\"plugins.unavailable\")", main);
+        Assert.Contains("ErrorLocalized(\"plugins.unavailable\")", catalog);
         Assert.Contains("ErrorLocalized(\"plugins.noArtifact\")", testing);
         Assert.Contains("ErrorLocalized(\"plugins.invalidUrl\")", testing);
         Assert.Contains("ErrorLocalized(\"plugins.buildFailed\", result.Status)", testing);
@@ -147,15 +148,15 @@ public sealed class PluginErrorLanguageRefreshTests : IDisposable
         Assert.DoesNotContain("Error(reason)", execution);
         string keys = Between(actions, "private string? PluginActionUnavailableReasonKey(", "private static bool HasPluginSettings(");
         Assert.DoesNotContain("Texts.T(", keys);
-        foreach (string source in new[] { main, testing, migration, actions })
+        foreach (string source in new[] { main, catalog, testing, migration, actions })
             Assert.DoesNotContain("Error(Texts.T(", source);
         // Exceptions and validation results show a localized sentence; their original text is only the detail.
-        Assert.Contains("ErrorFailure(\"plugins.error.refresh\", exception)", main);
+        Assert.Contains("ErrorFailure(\"plugins.error.refresh\", exception)", catalog);
         Assert.Contains("ErrorFailure(\"plugins.error.fields\", string.Join(Environment.NewLine, errors.Select(error => error.Error.Message)))", testing);
         Assert.Contains("ErrorFailure(\"plugins.error.repair\", exception)", migration);
         // Only the plugin's own probe output for the user's URL stays verbatim.
         Assert.Contains("if (result is ThreadFailure or CatalogFailure) Error(formatted);", testing);
-        foreach (string source in new[] { main, testing, migration, actions, ReadSource("PluginsPage.Discard.cs") })
+        foreach (string source in new[] { main, catalog, testing, migration, actions, ReadSource("PluginsPage.Discard.cs") })
         {
             Assert.DoesNotContain("Error(exception.Message)", source);
             Assert.DoesNotContain("Error(error.Message)", source);
