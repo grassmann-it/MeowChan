@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify four existing Booru cases against a disposable hosted job's native vault."""
+"""Exercise a disposable hosted job's native vault. Pass --mac-cleanup for the A/B retry proof."""
 
 from contextlib import contextmanager, nullcontext
 import ctypes
@@ -20,7 +20,10 @@ PROJECT = Path('tests/MeowChan.PluginRuntime.Tests/MeowChan.PluginRuntime.Tests.
 ASSEMBLY = PROJECT.parent / 'bin' / 'Release' / 'net10.0' / f'{PROJECT.stem}.dll'
 TEST_CLASS = 'MeowChan.PluginRuntime.Tests.BooruSecretStoreTests'
 PHASES = ('Native01Write', 'Native02ReopenAndReplace', 'Native03ReopenAndDelete', 'Native04ConfirmDeletion')
+MAC_CLEANUP_PHASES = ('MacCleanup01SaveInA', 'MacCleanup02RevokeInLockedA', 'MacCleanup03RetryInB',
+                      'MacCleanup04RetryInOriginalA')
 RUN_ID_ENV = 'MEOWCHAN_TEST_NATIVE_BOORU_STORE_ID'
+MAC_CLEANUP_ROOT = 'MEOWCHAN_TEST_MAC_CLEANUP_ROOT'
 TARGET_PREFIX = 'MeowChan.Booru.ApiKey.Test.'
 
 
@@ -59,7 +62,7 @@ def keychain_paths(command, *args):
 
 
 @contextmanager
-def private_keychain(directory):
+def private_keychain(directory, name='booru-test.keychain-db'):
     domain = ('-d', 'user')
     search_list = keychain_paths('list-keychains', *domain)
     default = keychain_paths('default-keychain', *domain)
@@ -80,7 +83,7 @@ def private_keychain(directory):
             or original_file.st_mode & owner_rw != owner_rw or getattr(original_file, 'st_flags', 0) & immutable):
         raise RuntimeError('The original macOS default keychain cannot be restored by this user')
 
-    keychain = directory / 'booru-test.keychain-db'
+    keychain = directory / name
     password = secrets.token_hex(32)
     restore_default = False
     try:
@@ -93,7 +96,7 @@ def private_keychain(directory):
         if (keychain_paths('default-keychain') != [str(keychain)]
                 or keychain_paths('list-keychains', *domain) != [str(keychain)]):
             raise RuntimeError('The temporary macOS keychain is not isolated')
-        yield
+        yield keychain, password
     finally:
         cleanup = []
         if restore_default:
@@ -159,7 +162,10 @@ def run_phase(directory, phase, run_id):
                '-m:1', '--filter', f'FullyQualifiedName={TEST_CLASS}.{phase}',
                '--results-directory', str(results), '--logger', 'trx;LogFileName=phase.trx']
     print(f'{phase} running', flush=True)
-    with subprocess.Popen(command, env={**os.environ, RUN_ID_ENV: run_id}, stdin=subprocess.DEVNULL,
+    env = {**os.environ, RUN_ID_ENV: run_id}
+    if phase in MAC_CLEANUP_PHASES:
+        env[MAC_CLEANUP_ROOT] = str(directory)
+    with subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                           **shards.process_creation_kwargs()) as process:
         try:
@@ -177,11 +183,25 @@ def interrupt(_signum, _frame):
     raise KeyboardInterrupt
 
 
-def main():
+def run_mac_cleanup(directory, run_id, keychain, password):
+    save, revoke, retry_other, retry_original = MAC_CLEANUP_PHASES
+    run_phase(directory, save, run_id)
+    change_keychain('lock-keychain', str(keychain))
+    run_phase(directory, revoke, run_id)
+    change_keychain('unlock-keychain', '-p', password, str(keychain))
+    with private_keychain(directory, 'booru-alternate.keychain-db'):
+        run_phase(directory, retry_other, run_id)
+    # Leaving the nested fixture verifies that A is again the only keychain and effective default.
+    run_phase(directory, retry_original, run_id)
+
+
+def main(*, mac_cleanup=False):
     runner_os = {'win32': 'Windows', 'darwin': 'macOS'}.get(sys.platform)
     if (os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('RUNNER_ENVIRONMENT') != 'github-hosted'
             or runner_os is None or os.environ.get('RUNNER_OS') != runner_os):
         raise RuntimeError('Native Booru evidence requires a GitHub-hosted Windows or macOS job')
+    if mac_cleanup and runner_os != 'macOS':
+        raise RuntimeError('The two-keychain cleanup proof requires macOS')
     if not ASSEMBLY.is_file():
         raise RuntimeError('The Release PluginRuntime test assembly is missing')
     signal.signal(signal.SIGTERM, interrupt)
@@ -190,9 +210,12 @@ def main():
         directory = Path(temporary).resolve()
         vault = private_keychain(directory) if runner_os == 'macOS' else nullcontext()
         try:
-            with vault:
-                for phase in PHASES:
-                    run_phase(directory, phase, run_id)
+            with vault as keychain:
+                if mac_cleanup:
+                    run_mac_cleanup(directory, run_id, *keychain)
+                else:
+                    for phase in PHASES:
+                        run_phase(directory, phase, run_id)
         finally:
             if runner_os == 'Windows':
                 delete_windows_target(run_id)
@@ -201,7 +224,9 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        if sys.argv[1:] not in ([], ['--mac-cleanup']):
+            sys.exit('Usage: run-native-booru-keyring.py [--mac-cleanup]')
+        main(mac_cleanup=bool(sys.argv[1:]))
     except RuntimeError as error:
         sys.exit(str(error))
     except (OSError, KeyboardInterrupt, KeyError) as error:

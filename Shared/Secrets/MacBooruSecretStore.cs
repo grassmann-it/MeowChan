@@ -5,12 +5,14 @@ using MeowChan.Secrets;
 
 namespace MeowChan.PluginHost.Secrets;
 
-internal sealed class MacBooruSecretStore : NativeBooruSecretStore
+internal sealed class MacBooruSecretStore(Func<string, SecretStoreStatus> deleteFromDefaultKeychain) : NativeBooruSecretStore
 {
     private const string Security = "/System/Library/Frameworks/Security.framework/Security";
     private const string CoreFoundation = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
     private const uint Utf8 = 0x08000100;
     private const int DuplicateItem = -25299;
+
+    internal MacBooruSecretStore() : this(DeleteFromDefaultKeychain) { }
 
     protected override SecretStoreRead ReadNative(string target, CancellationToken token)
     {
@@ -52,6 +54,14 @@ internal sealed class MacBooruSecretStore : NativeBooruSecretStore
     }
 
     protected override SecretStoreStatus DeleteNative(string target, CancellationToken token)
+    {
+        SecretStoreStatus status = deleteFromDefaultKeychain(target);
+        // A pending reference can predate a default-keychain switch. Absence in today's
+        // one-keychain search list cannot acknowledge deletion of that reference.
+        return status == SecretStoreStatus.Missing ? SecretStoreStatus.Unavailable : status;
+    }
+
+    private static SecretStoreStatus DeleteFromDefaultKeychain(string target)
     {
         using Query query = new(target);
         return query.Status == SecretStoreStatus.Available ? StatusOf(SecItemDelete(query.Value)) : query.Status;

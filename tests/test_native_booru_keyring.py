@@ -31,6 +31,10 @@ class NativeBooruKeyringTests(unittest.TestCase):
         self.assertEqual(list(runner.PHASES), re.findall(r'\[NativeStoreFact\]\s+public void (\w+)\(', source))
         self.assertIn(f'NativeRun = "{runner.RUN_ID_ENV}"', source)
         self.assertIn(f'"{runner.TARGET_PREFIX}" + Guid.ParseExact', source)
+        cleanup_source = (ROOT / 'tests/MeowChan.PluginRuntime.Tests/BooruSecretStoreTests.MacCleanup.cs').read_text(encoding='utf-8')
+        self.assertEqual(list(runner.MAC_CLEANUP_PHASES),
+                         re.findall(r'\[MacCleanupFact\]\s+public async Task (\w+)\(', cleanup_source))
+        self.assertIn(f'MacCleanupRoot = "{runner.MAC_CLEANUP_ROOT}"', cleanup_source)
 
     def test_trx_rejects_missing_skipped_empty_duplicate_and_wrong_results(self):
         phase = runner.PHASES[0]
@@ -93,11 +97,14 @@ class NativeBooruKeyringTests(unittest.TestCase):
             'phase': 'phase failed',
             'unlock': 'unlock-keychain failed',
             'switch': r'default-keychain could not complete \(TimeoutExpired\)',
+            'two keychains': None,
+            'abort in B': 'retry interrupted',
         }
         for scenario, error in outcomes.items():
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
                 directory = Path(temporary)
                 keychain = directory / 'booru-test.keychain-db'
+                alternate = directory / 'booru-alternate.keychain-db'
                 original = directory / 'original default.keychain-db'
                 other = directory / 'other.keychain-db'
                 for existing in (original, other):
@@ -106,6 +113,7 @@ class NativeBooruKeyringTests(unittest.TestCase):
                 search_list = original_list.copy()
                 default = str(original)
                 mutations = []
+                locked = set()
 
                 def security(argv, **options):
                     nonlocal default, search_list
@@ -121,11 +129,15 @@ class NativeBooruKeyringTests(unittest.TestCase):
 
                     mutations.append(command)
                     if command == 'create-keychain':
-                        keychain.touch()
-                        search_list.append(str(keychain))
-                    elif command == 'unlock-keychain' and scenario == 'unlock':
-                        stderr = 'security: SecKeychainUnlock: User interaction is not allowed.\n'
-                        return subprocess.CompletedProcess(argv, 1, '', stderr)
+                        Path(args[-1]).touch(mode=0o600)
+                        search_list.append(args[-1])
+                    elif command == 'lock-keychain':
+                        locked.add(args[-1])
+                    elif command == 'unlock-keychain':
+                        if scenario == 'unlock':
+                            stderr = 'security: SecKeychainUnlock: User interaction is not allowed.\n'
+                            return subprocess.CompletedProcess(argv, 1, '', stderr)
+                        locked.discard(args[-1])
                     elif command == 'list-keychains':
                         self.assertEqual(args[:3], [*domain, '-s'])
                         search_list = args[3:]
@@ -135,23 +147,42 @@ class NativeBooruKeyringTests(unittest.TestCase):
                         if scenario == 'switch' and default == str(keychain):
                             raise subprocess.TimeoutExpired(argv, options['timeout'])
                     elif command == 'delete-keychain':
-                        self.assertEqual(args, [str(keychain)])
-                        self.assertEqual(default, str(original))
-                        keychain.unlink()
-                        search_list = [path for path in search_list if path != str(keychain)]
+                        victim = Path(args[0])
+                        self.assertIn(victim, (keychain, alternate))
+                        self.assertEqual(Path(default), keychain if victim == alternate else original)
+                        victim.unlink()
+                        search_list = [path for path in search_list if path != str(victim)]
                     return subprocess.CompletedProcess(argv, 0, '', '')
 
                 entered = False
+                two_keychains = scenario in ('two keychains', 'abort in B')
+                phases = []
+
+                def phase(_directory, name, _run_id):
+                    self.assertEqual(search_list, [default])
+                    phases.append((name, Path(default), default in locked))
+                    if scenario == 'abort in B' and name == runner.MAC_CLEANUP_PHASES[2]:
+                        raise RuntimeError('retry interrupted')
+
                 outcome = self.assertRaisesRegex(RuntimeError, error) if error else nullcontext()
                 with mock.patch.object(runner.subprocess, 'run', side_effect=security), outcome:
-                    with runner.private_keychain(directory):
+                    with runner.private_keychain(directory) as vault:
                         entered = True
                         self.assertEqual(default, str(keychain))
                         self.assertEqual(search_list, [str(keychain)])
                         if scenario == 'phase':
                             raise RuntimeError('phase failed')
-                self.assertEqual(entered, scenario in ('success', 'phase'))
-                self.assertEqual(mutations.count('default-keychain'), 0 if scenario == 'unlock' else 2)
+                        if two_keychains:
+                            with mock.patch.object(runner, 'run_phase', side_effect=phase):
+                                runner.run_mac_cleanup(directory, 'fixture', *vault)
+                self.assertEqual(entered, two_keychains or scenario in ('success', 'phase'))
+                if two_keychains:
+                    expected = list(zip(runner.MAC_CLEANUP_PHASES, (keychain, keychain, alternate, keychain),
+                                        (False, True, False, False)))
+                    self.assertEqual(phases, expected[:3] if error else expected)
+                    self.assertFalse(alternate.exists())
+                expected_switches = 4 if two_keychains else 2
+                self.assertEqual(mutations.count('default-keychain'), 0 if scenario == 'unlock' else expected_switches)
                 self.assertEqual(default, str(original))
                 self.assertEqual(search_list, original_list)
                 self.assertFalse(keychain.exists())

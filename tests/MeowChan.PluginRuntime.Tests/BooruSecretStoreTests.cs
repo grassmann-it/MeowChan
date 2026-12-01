@@ -10,12 +10,17 @@ using MeowChan.Secrets;
 
 namespace MeowChan.PluginRuntime.Tests;
 
-public sealed class BooruSecretStoreTests : IDisposable
+public sealed partial class BooruSecretStoreTests : IDisposable
 {
     private const string Marker = "MEOWCHAN-BOORU-TEST-KEY";
     private const string Replacement = "MEOWCHAN-BOORU-REPLACEMENT-KEY";
     private const string Account = "local-tester";
     private const string NativeRun = "MEOWCHAN_TEST_NATIVE_BOORU_STORE_ID";
+
+    private static readonly BooruAccountDescriptor CleanupDescriptor = new(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+        [new("login", BooruAccountFieldKind.LoginName, "Username", true),
+            new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+        BooruAccountOperations.Search | BooruAccountOperations.Watcher, null);
 
     private static readonly SourceDescription Source = new("danbooru", "Danbooru", new("https://metadata.test/"),
         SourceCapabilities.PostSearch, [], [new("metadata.test", HttpHostPurpose.Metadata)], new("1", []));
@@ -55,25 +60,26 @@ public sealed class BooruSecretStoreTests : IDisposable
         await AssertAttemptAsync(Capture(new(reopened, _store)), expectedKey: null);
     }
 
-    [Fact]
-    public async Task PendingDeletionCanBeRetriedAfterRestartWithoutAPluginOrChangingOtherGrants()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PendingDeletionCanBeRetriedAfterRestartWithoutAPluginOrChangingOtherGrants(bool alreadyDeleted)
     {
-        var descriptor = new BooruAccountDescriptor(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
-            [new("login", BooruAccountFieldKind.LoginName, "Username", true),
-                new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
-            BooruAccountOperations.Search | BooruAccountOperations.Watcher, null);
         var values = new Dictionary<string, string> { ["login"] = Account, ["api-key"] = Marker };
         BooruAccountScope removed = Scope(plugin: "removed-fixture");
         BooruAccountScope kept = Scope(plugin: "kept-fixture");
         Guid keptReference;
+        string removedAddress;
         using (ProfileLease lease = ProfileLease.Acquire(_root))
         {
             BooruAccountBinding binding = new(lease, _store);
-            Assert.Equal(BooruAccountState.Saved, (await binding.SaveAsync(removed, descriptor, values)).State);
-            Assert.Equal(BooruAccountState.Saved, (await binding.SaveAsync(kept, descriptor, values)).State);
+            Assert.Equal(BooruAccountState.Saved, (await binding.SaveAsync(removed, CleanupDescriptor, values)).State);
+            Assert.Equal(BooruAccountState.Saved, (await binding.SaveAsync(kept, CleanupDescriptor, values)).State);
             Assert.Equal(BooruAccountGrant.Watcher,
-                (await binding.GrantAsync(kept, descriptor, BooruAccountGrant.Watcher)).Grants);
+                (await binding.GrantAsync(kept, CleanupDescriptor, BooruAccountGrant.Watcher)).Grants);
             keptReference = Assert.IsType<Guid>(BooruAccountSelection.Read(lease, kept.Slot).Reference);
+            removedAddress = BooruSecretReference.Address(lease,
+                Assert.IsType<Guid>(BooruAccountSelection.Read(lease, removed.Slot).Reference));
             _store.Status = SecretStoreStatus.Locked;
             Assert.Equal(SecretStoreStatus.Locked, (await binding.RevokeAsync(removed)).Cleanup);
         }
@@ -84,17 +90,21 @@ public sealed class BooruSecretStoreTests : IDisposable
         int reads = _store.ReadCount;
         Assert.Equal(new BooruAccountCleanupStatus(1, false), await current.GetCleanupStatusAsync(default));
         Assert.Equal(new BooruAccountCleanupStatus(1, false), await current.RetryCleanupAsync(default));
+        _store.Status = SecretStoreStatus.Unavailable;
+        Assert.Equal(new BooruAccountCleanupStatus(1, false), await current.RetryCleanupAsync(default));
         Assert.Equal(2, _store.Entries.Count);
         Assert.Equal(reads, _store.ReadCount);
 
         _store.Status = SecretStoreStatus.Available;
+        // A store with an authoritative Missing result can acknowledge an idempotent retry.
+        if (alreadyDeleted) Assert.True(_store.Entries.TryRemove(removedAddress, out _));
         Assert.Equal(new BooruAccountCleanupStatus(0, false), await current.RetryCleanupAsync(default));
         Assert.Equal(new BooruAccountCleanupStatus(0, false), await current.GetCleanupStatusAsync(default));
         Assert.Equal(reads, _store.ReadCount);
         Assert.False(File.Exists(Path.Combine(_root, BooruSecretReference.FileName + "-" + removed.Slot)));
         Assert.Equal(BooruSecretReference.Address(reopened, keptReference), Assert.Single(_store.Entries).Key);
         Assert.Equal(new BooruAccountStatus(BooruAccountState.Ready, BooruAccountGrant.Watcher, false),
-            await current.GetStatusAsync(kept, descriptor));
+            await current.GetStatusAsync(kept, CleanupDescriptor));
     }
 
     [Theory]
