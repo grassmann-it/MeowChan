@@ -45,8 +45,10 @@ public sealed partial class BooruHostHttp : IDisposable
     private readonly HttpClient? _credentialTransport;
     private readonly bool _disposeTransport;
     private readonly TimeProvider _clock;
+    private readonly string _productVersion;
     private readonly string _userAgent;
     private readonly string? _danbooruUserAgent;
+    private readonly Func<string?>? _danbooruUserIdProvider;
     private readonly string _familyUserAgent;
     private readonly IReadOnlyDictionary<string, SourceDescription> _sources;
     private readonly Dictionary<string, BooruSourceProfile> _profiles;
@@ -71,7 +73,7 @@ public sealed partial class BooruHostHttp : IDisposable
     internal BooruHostHttp(HttpClient transport, RequestPolicyState policy, IReadOnlyList<SourceDescription> sources,
         Func<TimeSpan>? maximumCooldownProvider, string? danbooruUserId = null,
         string? productVersion = null, bool disposeTransport = false, SourceAdmission? sourceAdmission = null,
-        bool protectCredentialTransport = false)
+        bool protectCredentialTransport = false, Func<string?>? danbooruUserIdProvider = null)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
         ArgumentNullException.ThrowIfNull(policy);
@@ -87,10 +89,11 @@ public sealed partial class BooruHostHttp : IDisposable
         foreach (SourceDescription source in _sources.Values)
             if (BooruEndpointPolicy.Resolve(source) is BooruSourceProfile profile) profiles[source.SourceId] = profile;
         _profiles = profiles;
-        string version = productVersion ?? BooruUserAgent.ProductVersion();
-        _userAgent = BooruUserAgent.Build(version);
-        _danbooruUserAgent = danbooruUserId is null ? null : BooruUserAgent.Build(version, danbooruUserId);
-        _familyUserAgent = BooruUserAgent.BuildForE621Family(version);
+        _productVersion = productVersion ?? BooruUserAgent.ProductVersion();
+        _userAgent = BooruUserAgent.Build(_productVersion);
+        _danbooruUserAgent = danbooruUserId is null ? null : BooruUserAgent.Build(_productVersion, danbooruUserId);
+        _danbooruUserIdProvider = danbooruUserIdProvider;
+        _familyUserAgent = BooruUserAgent.BuildForE621Family(_productVersion);
         if (_sources.Values.Any(BooruEndpointPolicy.IsE621Family))
         {
             lock (E621Family)
@@ -238,10 +241,8 @@ public sealed partial class BooruHostHttp : IDisposable
                 }
 
                 if (ReserveSend(null) is { } stop) return stop;
-                string userAgent = BooruEndpointPolicy.IsE621Family(source) ? _familyUserAgent
-                    : _danbooruUserAgent is not null && BooruEndpointPolicy.IsDanbooru(source.SourceId)
-                        && request.Url.IdnHost == "danbooru.donmai.us" ? _danbooruUserAgent : _userAgent;
-                HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing, userAgent,
+                HostHttpResult result = await SendWithRetryAsync(request, job, state, spacing,
+                    () => SelectUserAgent(source, request.Url, probe is not null),
                     account, IsCurrent, ReserveSend, BooruEndpointPolicy.IsMoebooru(source),
                     request.Url.AbsolutePath == "/index.php" && (BooruEndpointPolicy.IsGelbooru(source)
                         || source.SourceId == "safebooruorg" && request.Url.IdnHost == "safebooru.org"),
@@ -468,7 +469,7 @@ public sealed partial class BooruHostHttp : IDisposable
     }
 
     private async Task<HostHttpResult> SendWithRetryAsync(HostHttpRequest request,
-        BooruJob job, SourceState state, TimeSpan spacing, string userAgent, BooruAccountBinding.Operation? account,
+        BooruJob job, SourceState state, TimeSpan spacing, Func<string> selectUserAgent, BooruAccountBinding.Operation? account,
         Func<bool> isCurrent, Func<int?, HostHttpFailure?> reserveSend, bool throttleOn421, bool allowMislabeledJson,
         bool derpibooru, DerpibooruHttpCache? cache, CancellationToken cancellationToken, CancellationToken abort)
     {
@@ -487,7 +488,7 @@ public sealed partial class BooruHostHttp : IDisposable
             try
             {
                 if (!isCurrent()) return StaleSource();
-                attempt = await SendAttemptAsync(request, userAgent, account, probeTransport ?? _credentialTransport,
+                attempt = await SendAttemptAsync(request, selectUserAgent, account, probeTransport ?? _credentialTransport,
                     StartCurrent, window.Token).ConfigureAwait(false);
                 response = attempt.Response;
                 // A late transport completion must observe the response deadline as well as
@@ -733,7 +734,22 @@ public sealed partial class BooruHostHttp : IDisposable
         return offset >= 0 && body[offset] is (byte)'[' or (byte)'{';
     }
 
-    private async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, string userAgent,
+    private string SelectUserAgent(SourceDescription source, Uri target, bool accountProbe)
+    {
+        if (BooruEndpointPolicy.IsE621Family(source)) return _familyUserAgent;
+        if (!accountProbe && BooruEndpointPolicy.IsDanbooru(source.SourceId)
+            && target.Scheme == Uri.UriSchemeHttps
+            && target is { IsDefaultPort: true, IdnHost: BooruUserAgent.DanbooruMetadataHost })
+        {
+            if (_danbooruUserIdProvider is null) return _danbooruUserAgent ?? _userAgent;
+            if (BooruEndpointPolicy.MetadataOrigin(source)?.IdnHost != BooruUserAgent.DanbooruMetadataHost) return _userAgent;
+            string? id = _danbooruUserIdProvider();
+            if (BooruUserAgent.IsValidUserId(id)) return BooruUserAgent.Build(_productVersion, id);
+        }
+        return _userAgent;
+    }
+
+    private async Task<BooruAccountAttempt> SendAttemptAsync(HostHttpRequest request, Func<string> selectUserAgent,
         BooruAccountBinding.Operation? account, HttpClient? credentialTransport,
         Func<Func<Task<HttpResponseMessage>>, Task<HttpResponseMessage>> startCurrent,
         CancellationToken token)
@@ -742,16 +758,22 @@ public sealed partial class BooruHostHttp : IDisposable
         // already cancelled this token, so the transport is never entered afterwards.
         token.ThrowIfCancellationRequested();
         using HttpRequestMessage message = new(HttpMethod.Get, request.Url);
-        message.Headers.UserAgent.Clear();
-        message.Headers.UserAgent.ParseAdd(userAgent);
         message.Headers.AcceptEncoding.Clear();
         message.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("identity"));
         message.Options.Set(MeteringHandler.SourceKey, request.SourceId);
         PluginRequestHeaders.Apply(message, request);
         if (account is not null)
-            return await account.SendAttemptAsync(request, HttpHostPurpose.Metadata, message, SendAccount, startCurrent, token)
+            return await account.SendAttemptAsync(request, HttpHostPurpose.Metadata, message, SendAccount, StartWithUserAgent, token)
                 .ConfigureAwait(false);
-        return new BooruAccountAttempt(await startCurrent(() => Send(message, token)).ConfigureAwait(false), null);
+        return new BooruAccountAttempt(await StartWithUserAgent(() => Send(message, token)).ConfigureAwait(false), null);
+
+        // Consent is read under the same admission gate as each transport start, including retries.
+        Task<HttpResponseMessage> StartWithUserAgent(Func<Task<HttpResponseMessage>> start) => startCurrent(() =>
+        {
+            message.Headers.UserAgent.Clear();
+            message.Headers.UserAgent.ParseAdd(selectUserAgent());
+            return start();
+        });
 
         Task<HttpResponseMessage> Send(HttpRequestMessage outgoing, CancellationToken cancellation) =>
             _transport.SendAsync(outgoing, HttpCompletionOption.ResponseHeadersRead, cancellation);

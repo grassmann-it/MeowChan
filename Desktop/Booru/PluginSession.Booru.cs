@@ -32,6 +32,9 @@ internal sealed partial class PluginSession
     private BooruAccountBinding? _booruAccounts;
     private readonly Dictionary<string, BooruAccountManagement> _booruAccountEntries = new(StringComparer.Ordinal);
 
+    internal BooruAccountBinding? LocalBooruAccounts => _booruAccounts;
+    internal DanbooruUserAgentPreference DanbooruUserAgent { get; }
+
     internal void ConfigureBooruAccounts(ProfileLease lease, Func<IBooruSecretStore>? secretStoreFactory = null)
     {
         _booruAccounts = new BooruAccountBinding(lease, secretStoreFactory?.Invoke() ?? NativeBooruSecretStore.Create());
@@ -72,7 +75,8 @@ internal sealed partial class PluginSession
             BooruHostHttp? booruHttp = new(_transport, _httpPolicy, description.Sources,
                 maximumCooldownProvider: () => TimeSpan.FromHours(_config.BooruRetryAfterCooldownHours),
                 sourceAdmission: new(_state, sourceId => EnabledBooruSourceGeneration(pluginId, sourceId), _lifetime.Token),
-                protectCredentialTransport: !_usesTestTransport);
+                protectCredentialTransport: !_usesTestTransport,
+                danbooruUserIdProvider: pluginId == DanbooruPluginId ? () => DanbooruUserAgent.UserId : null);
             try
             {
                 string? executionRevision = activation.Active?.ExecutionRevision;

@@ -8,11 +8,12 @@ namespace MeowChan.PluginHost.Secrets;
 
 internal sealed partial class BooruAccountBinding
 {
-    private BooruAccountBinding ForScope(BooruAccountScope scope)
+    private BooruAccountBinding ForScope(BooruAccountScope scope) => ForSlot(scope.Slot);
+
+    private BooruAccountBinding ForSlot(string slot)
     {
         lock (_gate)
         {
-            string slot = scope.Slot;
             if (!_scoped.TryGetValue(slot, out BooruAccountBinding? binding))
             {
                 binding = new(_lease, _store, _enabled) { _slot = slot, _active = _active };
@@ -235,9 +236,10 @@ internal sealed partial class BooruAccountBinding
         try
         {
             if (scope.IsLegacyDanbooru && TryReadLegacyReference(out Guid? legacy) && legacy is Guid id
-                && !selection.PendingDeletion.Contains(id) && selection.PendingDeletion.Length < BooruAccountSelection.MaximumPending)
+                && (selection.PendingDeletion.Contains(id) || selection.PendingDeletion.Length < BooruAccountSelection.MaximumPending))
             {
-                selection = selection with { PendingDeletion = [.. selection.PendingDeletion, id] };
+                if (!selection.PendingDeletion.Contains(id))
+                    selection = selection with { PendingDeletion = [.. selection.PendingDeletion, id] };
                 BooruAccountSelection.Write(_lease, _slot!, selection);
                 BooruSecretReference.Change(_lease, legacy, null);
             }

@@ -10,6 +10,7 @@ namespace MeowChan.Secrets;
 internal static class BooruSecretReference
 {
     internal const string FileName = "booru-account-ref";
+    internal const string DanbooruUserAgentFileName = "booru-danbooru-user-agent.json";
     private const string Namespace = "MeowChan.Booru.ApiKey.v1";
 
     internal static bool IsLocalProfileFile(string relativeName)
@@ -29,6 +30,14 @@ internal static class BooruSecretReference
             name = name[..pending];
         }
         if (name.Equals(FileName, comparison)) return true;
+        if (name.Equals(DanbooruUserAgentFileName, comparison)) return true;
+        return IsSelectionFile(name);
+    }
+
+    internal static bool IsSelectionFile(ReadOnlySpan<char> name)
+    {
+        bool ignoreCase = OperatingSystem.IsWindows();
+        StringComparison comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!name.StartsWith(FileName + "-", comparison)) return false;
         ReadOnlySpan<char> slot = name[(FileName.Length + 1)..];
         if (slot.Length != 64) return false;

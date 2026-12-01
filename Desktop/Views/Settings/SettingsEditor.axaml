@@ -2590,6 +2590,7 @@
                     <TextBlock x:Name="SettingsBooruAccountsHeading" Text="{Binding BooruAccountsLabel}"
                                Classes="section-title" TextWrapping="Wrap" />
                     <ContentControl x:Name="BooruAccountsHost" />
+                    <ContentControl x:Name="DanbooruUserAgentHost" />
                 </StackPanel>
 
                 <StackPanel x:Name="SettingsUpdatesPage" Spacing="0" IsEnabled="{Binding IsEditable}" IsVisible="False">
