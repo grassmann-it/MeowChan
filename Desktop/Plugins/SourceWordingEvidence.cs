@@ -7,7 +7,7 @@ namespace MeowChan.Desktop.Plugins;
 
 /// <summary>
 /// Host-owned presentation evidence for the five bundled 1.0.3 Chan adapters.
-/// The exact complete-description hashes (SDK 1.1.0 descriptions) prevent a changed local candidate from inheriting the tier.
+/// The exact complete-description hashes (SDK 1.2.0 descriptions) prevent a changed local candidate from inheriting the tier.
 /// This wording confers neither operator approval nor execution authority.
 /// </summary>
 internal static class SourceWordingEvidence
@@ -25,15 +25,15 @@ internal static class SourceWordingEvidence
         new Dictionary<string, BundledChanSource>(StringComparer.Ordinal)
         {
             ["meowchan.source.sevenchan"] = new("sevenchan",
-                "7bb3e64621ef69fc0944fb87705c352210b8e9c76d5fe0d9d9db82cb83949f81"),
+                "9a721ffa615f1bbb96699adf00fcd006891292bfe22f6012e59b267b0dc9f7bd"),
             ["meowchan.source.bbwchan"] = new("bbwchan",
-                "26fed55f213b5d771d3582c41cd4864ce155e56c5fbae7a1585f507094dc7865"),
+                "f8313d9836d76ef7913355680ed03f38cd921c9db13595132c3bc99b51a143db"),
             ["meowchan.source.eightchanmoe"] = new("eightchanmoe",
-                "a4b2eb1161cd504850fffd8b3fe62f6a4162b6273091aaac970b7fa2203bd46f"),
+                "136f5f6add2f8fb907771b79e7f1b92e5b7ebf7f4a4df417351037e17f08a077"),
             ["meowchan.source.fchan"] = new("fchan",
-                "c4b1462cfe191bee12f8fa82934eef0c6b13b373be73c2df43cc7f02242bb628"),
+                "10b8d150acb04e8b5b8651227eb0aab15dc9183fde8b7b6e311d1ee1edab0d6c"),
             ["meowchan.source.capybarachan"] = new("capybarachan",
-                "a03355430416a3f85e68a93417bfac61c70c9f0a01114794b5bc64268052d819")
+                "1c0b6c6ec7c148c8504707946a27426365249ab6b1523a038d4f8db1c8afede7")
         };
 
     internal static IReadOnlyList<SourceWordingMaintenanceEvidence> Maintenance(
