@@ -151,11 +151,28 @@ public partial class MainWindow
                 return null;
             }
             unavailableReason = null;
-            Func<IReadOnlyList<MediaTagSubject>, bool> allowsWrite = window._session.AllowsLocalMediaSubjects;
-            MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite);
+            MediaSelectionTagServices services = window._session.SelectionTagServices(window._session.AllowsLocalMediaSubjects);
+            int galleryRequest = window._galleryRequest;
             return QuickTagTarget.For(new MediaTagSession(subject, services.Load,
                 (name, target, token) => services.DefineAndSetMany(name, [target], null, token),
-                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token)), allowsWrite);
+                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token)), AllowsCompletionAsync);
+
+            async ValueTask<bool?> AllowsCompletionAsync(CancellationToken token)
+            {
+                bool Current() => !token.IsCancellationRequested && !window._isClosing && !window._gallerySuspended
+                    && galleryRequest == window._galleryRequest
+                    && window._galleryEntries.ElementAtOrDefault(window._galleryIndex)?.EntryKey == entry.EntryKey;
+                if (!Current()) return null;
+                // Both bound and local subjects resolve to this entry's thread. Only Booru threads have a rating ceiling.
+                if (!BooruMediaIdentity.IsBooruThread(entry.Key.Thread)) return true;
+                try
+                {
+                    GalleryContentSnapshot? content = await window.LoadGalleryContentAsync(Current);
+                    return content != null && Current() && content.Generation == window.GalleryContentGeneration()
+                        ? content.Allows(entry) : null;
+                }
+                catch (ObjectDisposedException) when (!Current()) { return null; }
+            }
         }
 
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason)

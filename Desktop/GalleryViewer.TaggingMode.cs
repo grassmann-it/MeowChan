@@ -424,9 +424,7 @@ internal sealed partial class GalleryViewer
         if (_tagSurface is not { } surface) return;
         try
         {
-            QuickTagStampResult result = await surface.ApplyStampAsync();
-            // A run that wrote finished through StampApplied; one that found everything set writes nothing and finishes here.
-            if (!result.Attempted && ReferenceEquals(surface, _tagSurface) && result.FinishesMedium(surface.Session.Target)) TaggingDecide(TagQueueState.Done);
+            await surface.ApplyStampAsync(reportAlreadyComplete: true);
         }
         catch (Exception error) when (UnhandledErrors.TryRecover(error, "gallery.tagging")) { /* Logged and shown. */ }
     }

@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -356,6 +357,114 @@ public sealed class MediaStampScopeTests
         Assert.Equal(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
         Assert.Equal(after.Revision, Snapshot(session).Revision);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat", "dog"]);
+
+    [Fact]
+    public void CoveredGalleryStampServesDispatcherInputAndReadsTheCeilingBeforeReporting() => WithProfile(async (window, session, fixture) =>
+    {
+        MediaTagSubject subject = fixture.Subjects[2];
+        TagId cat = Snapshot(session).Resolve("cat", out _)!.Id;
+        await session.SetMediaSubjectTagAsync(cat, subject, true);
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[2], fixture.Entries[0]);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        IQuickTagTarget target = surface.Session.Target;
+        Assert.False(target.IsSelection);
+        Assert.Equal(TagToggleState.All, target.Coverage().StateOf(cat));
+        Assert.True(surface.StampButton.IsEffectivelyVisible && surface.StampButton.IsEnabled);
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        TaskCompletionSource<QuickTagStampResult> finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        surface.StampApplied += result => finished.TrySetResult(result);
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        await WithProfileLockAsync(session.ProfileLeaseForTests, async _ =>
+        {
+            Click(surface.StampButton);
+            TaskCompletionSource input = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Dispatcher.UIThread.Post(() => input.SetResult(), DispatcherPriority.Input);
+            await input.Task.WaitAsync(deadline);
+            Assert.True(surface.Session.Busy);
+            Assert.False(finished.Task.IsCompleted);
+            Assert.NotEqual(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
+        }, beforeUnlock: () => SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General));
+
+        QuickTagStampResult refused = await finished.Task.WaitAsync(deadline);
+        Assert.Equal(QuickTagStampOutcome.Refused, refused.Outcome);
+        Assert.Same(target, refused.Target);
+        Assert.Equal(0, refused.Given);
+        Assert.Equal("menu.unavailable.target", surface.Session.Status.MessageKey);
+        await BooruTestSupport.WaitAsync(() => surface.Status.Text == Texts.T("menu.unavailable.target"), "the footer refusal");
+        SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
+        List<QuickTagStampResult> completions = [];
+        surface.StampApplied += completions.Add;
+        QuickTagStampResult retry = await surface.ApplyStampAsync(reportAlreadyComplete: true);
+        Assert.True(retry.FinishesMedium(target));
+        Assert.Same(retry, Assert.Single(completions));
+        Assert.Equal(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
+        Assert.Empty(surface.Session.UndoSteps);
+        PrivateTagStoreSnapshot after = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+        Assert.Equal(before.Revision, after.Revision);
+        Assert.Equal(before.Fingerprint, after.Fingerprint);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat"]);
+
+    [Theory]
+    [InlineData("post")]
+    [InlineData("close")]
+    [InlineData("next")]
+    public void CoveredGalleryStampDropsItsResultWhenLeavingTheTarget(string command) => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[0], fixture.Entries[1]);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        IQuickTagTarget target = surface.Session.Target;
+        Assert.Equal(TagToggleState.All, target.Coverage().StateOf(Snapshot(session).Resolve("cat", out _)!.Id));
+        int reports = 0;
+        surface.StampApplied += _ => reports++;
+        Task<QuickTagStampResult>? stamp = null;
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        await WithProfileLockAsync(session.ProfileLeaseForTests, release =>
+        {
+            stamp = surface.ApplyStampAsync(reportAlreadyComplete: true);
+            Assert.False(stamp.IsCompleted);
+            // Let unrelated navigation work take the lease, but change the target in this dispatcher turn.
+            release();
+            if (command == "next")
+                Click(Assert.Single(viewer.GetVisualDescendants().OfType<Button>(), b => b.Name == "GalleryNext"));
+            else
+            {
+                Click(command == "post" ? viewer.SidePanel.PostButton : viewer.SidePanel.CloseButton);
+                Assert.False(viewer.IsTagPanelOpen);
+                Assert.True(surface.WriteToken.IsCancellationRequested);
+            }
+            return Task.CompletedTask;
+        });
+        Assert.False((await stamp!).FinishesMedium(target));
+        if (command == "next")
+        {
+            await BooruTestSupport.WaitAsync(() => viewer.CurrentEntry?.EntryKey == fixture.Entries[1].EntryKey
+                && !ReferenceEquals(surface.Session.Target, target), "the new gallery target");
+            Assert.False(surface.WriteToken.IsCancellationRequested);
+        }
+        Assert.Equal(0, reports);
+        Assert.Equal(QuickTagStatusKind.None, surface.Session.Status.Kind);
+        Assert.Empty(surface.Session.UndoSteps);
+        Assert.Equal(before.Fingerprint, session.GetPrivateTagSnapshot().Snapshot?.Fingerprint);
+    }, stamp: ["cat"]);
+
+    private static async Task WithProfileLockAsync(ProfileLease lease, Func<Action, Task> onDispatcher, Action? beforeUnlock = null)
+    {
+        TaskCompletionSource locked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim release = new();
+        Task writer = Task.Run(() => lease.RunExclusive(() =>
+        {
+            locked.SetResult();
+            Assert.True(release.Wait(TimeSpan.FromSeconds(10)), "The stamp click held the dispatcher behind the profile lease.");
+            beforeUnlock?.Invoke();
+            return true;
+        }));
+        try
+        {
+            await locked.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            await onDispatcher(release.Set);
+        }
+        finally { release.Set(); await writer; }
+    }
 
     [Fact]
     public void GalleryStampSingleTargetRelocalizesTheRefusalAndKeepsTheWrittenTag() => WithProfile(async (window, session, fixture) =>

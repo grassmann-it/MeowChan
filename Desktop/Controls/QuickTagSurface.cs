@@ -819,6 +819,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     /// <summary>Switches to another target (the next medium, a marked set) and its label; the undo stack stays.</summary>
     internal void Retarget(IQuickTagTarget target, string label)
     {
+        if (!ReferenceEquals(_session.Target, target)) _deferredAdd = null;
         _session.Retarget(target);
         _targetLabel = label ?? string.Empty;
         Refresh();
@@ -1365,11 +1366,18 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private async void OnStamp(object? sender, RoutedEventArgs e) => await OpenActions.RunAsync(() => ApplyStampAsync(), "tags.quick.stamp.click");
 
     /// <summary>Gives the stamp set to the shown medium or selection (Ctrl+Shift+Enter, the footer button).</summary>
-    internal async Task<QuickTagStampResult> ApplyStampAsync()
+    internal async Task<QuickTagStampResult> ApplyStampAsync(bool reportAlreadyComplete = false)
     {
         QuickTagStampResult result = QuickTagStampResult.None;
-        await Guard(async () => result = await _session.ApplyStampWithOutcomeAsync(WriteToken), "tags.quick.stamp");
-        if (!_disposed && result.Attempted) StampApplied?.Invoke(result);
+        await Guard(async () =>
+        {
+            CancellationToken token = WriteToken;
+            result = await _session.ApplyStampWithOutcomeAsync(token);
+            // Report to the walk before Guard can await an Enter typed during the check.
+            if (!_disposed && !token.IsCancellationRequested && ReferenceEquals(result.Target, _session.Target)
+                && (result.Attempted || reportAlreadyComplete && result.Complete))
+                StampApplied?.Invoke(result);
+        }, "tags.quick.stamp");
         return result;
     }
 
