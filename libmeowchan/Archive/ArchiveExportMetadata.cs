@@ -98,9 +98,14 @@ public static class ArchiveExportMetadataFile
         if (metadata == null || metadata.Version != 1 || metadata.ExportId == Guid.Empty || metadata.Generation < 1 ||
             metadata.Thread == null || string.IsNullOrWhiteSpace(metadata.Thread.Source) ||
             string.IsNullOrWhiteSpace(metadata.Thread.Board) || string.IsNullOrWhiteSpace(metadata.Thread.Thread) ||
-            string.IsNullOrWhiteSpace(metadata.SourceUrl) || metadata.Options == null || metadata.Files == null ||
+            string.IsNullOrWhiteSpace(metadata.SourceUrl) || metadata.Files == null ||
             metadata.Files.Count > MaxFiles || (expectedThread != null && metadata.Thread != expectedThread))
             throw new InvalidDataException("Export marker identity or version is invalid.");
+        if (metadata.Options == null)
+            metadata = metadata with { Options = new(false) };
+        else if (metadata.AdoptedLegacy)
+            // Older associations recorded true as a placeholder without a user choice.
+            metadata = metadata with { Options = metadata.Options with { IncludeMedia = false } };
         HashSet<string> paths = new(StringComparer.Ordinal);
         foreach (ArchiveExportFile file in metadata.Files)
         {

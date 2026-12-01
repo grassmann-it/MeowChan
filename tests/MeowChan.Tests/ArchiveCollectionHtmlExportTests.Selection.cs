@@ -1,0 +1,359 @@
+using System.Security.Cryptography;
+using MeowChan.Archive;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using MeowChan.Tests.Tags;
+
+namespace MeowChan.Tests;
+
+public sealed partial class ArchiveCollectionHtmlExportTests
+{
+    [Theory]
+    [InlineData("same")]
+    [InlineData("leaf")]
+    [InlineData("ancestor")]
+    [InlineData("case")]
+    public async Task SharedFolderPublishesOnlySelectedLegacyOriginalsAndRechecksOnUpdate(string aliasKind)
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string shared = Path.Combine(dir.Path, "physical", "shared");
+        string exclusive = Path.Combine(dir.Path, "exclusive");
+        byte[] foreign = [2, 4, 6, 8], weakOnly = [6, 7, 8], urlMatch = [3, 5, 7, 9], digestMatch = [4, 6, 8, 10];
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(shared,
+            ("foreign.png", "reused-id", foreign), ("weak.png", "weak", weakOnly),
+            ("url.png", "reused-id", urlMatch), ("digest.png", "digest", digestMatch));
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(exclusive, ("exclusive.png", "exclusive", Bytes));
+
+        string selectedRoot = shared;
+        if (aliasKind == "case")
+        {
+            selectedRoot = Path.Combine(Path.GetDirectoryName(shared)!, "SHARED");
+            if (!Directory.Exists(selectedRoot)) return; // A case-sensitive volume has no such alias.
+        }
+        else if (aliasKind != "same")
+        {
+            string alias = Path.Combine(dir.Path, "existing-alias");
+            try { Directory.CreateSymbolicLink(alias, aliasKind == "leaf" ? shared : Path.GetDirectoryName(shared)!); }
+            catch (Exception error) when (OperatingSystem.IsWindows()
+                && error is UnauthorizedAccessException or PlatformNotSupportedException or IOException)
+            { return; }
+            selectedRoot = aliasKind == "leaf" ? alias : Path.Combine(alias, "shared");
+            Assert.NotEqual(shared, selectedRoot);
+        }
+
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, exclusive).Url, "Media only", exclusive, false));
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, selectedRoot).Url, "Media only", selectedRoot, false));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        // While both roots belong to First, its media-only gallery can read every manifest original.
+        string singlePath = Path.Combine(dir.Path, "single");
+        string collectionPath = Path.Combine(dir.Path, "collection");
+        var single = await ArchiveHtmlExporter.ExportAsync(reader, First, singlePath);
+        var collection = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First], collectionPath);
+        AssertExportedBytes(singlePath, Bytes, foreign, weakOnly, urlMatch, digestMatch);
+        AssertExportedBytes(collectionPath, Bytes, foreign, weakOnly, urlMatch, digestMatch);
+
+        CapturedThreadSnapshot captured = Snapshot(Second, shared);
+        await catalog.CapturePreservingRevisionsAsync(captured with
+        {
+            Posts = [captured.Posts[0] with { Attachments = [
+                new(0, "weak", Url: "https://different.invalid/weak.png", ExpectedSize: weakOnly.Length),
+                new(1, "reused-id", Url: "https://offline.invalid/url.png", ExpectedSize: urlMatch.Length),
+                new(2, "digest", Url: "https://different.invalid/digest.png") { ExpectedSha256 = Digest(digestMatch) },
+                new(3, "reused-id", Url: "https://offline.invalid/foreign.png") { ExpectedSha256 = Digest(Bytes) },
+            ] }],
+        });
+        var singleBefore = await ArchiveHtmlExporter.InspectAsync(singlePath, First);
+        var collectionBefore = await ArchiveCollectionHtmlExporter.InspectAsync(collectionPath, [First]);
+        // Narrowing the gallery removes four published media files and requires confirmation.
+        await Assert.ThrowsAsync<IOException>(() => ArchiveHtmlExporter.UpdateAsync(reader, First, singlePath,
+            singleBefore.Metadata.ExportId, 1, expectedObservedFingerprint: singleBefore.ObservedFingerprint));
+        await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(reader, [First], collectionPath,
+            collectionBefore.Metadata.ExportId, 1, collectionBefore.ObservedFingerprint));
+        AssertExportedBytes(singlePath, Bytes, foreign, weakOnly, urlMatch, digestMatch);
+        AssertExportedBytes(collectionPath, Bytes, foreign, weakOnly, urlMatch, digestMatch);
+
+        var singleUpdate = await ArchiveHtmlExporter.UpdateAsync(reader, First, singlePath, singleBefore.Metadata.ExportId, 1,
+            confirmPreserveBackup: true, expectedObservedFingerprint: singleBefore.ObservedFingerprint);
+        var collectionUpdate = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, [First], collectionPath,
+            collectionBefore.Metadata.ExportId, 1, collectionBefore.ObservedFingerprint, confirmPreserveBackup: true);
+        AssertExportedBytes(Assert.IsType<string>(singleUpdate.BackupDirectory), Bytes, foreign, weakOnly, urlMatch, digestMatch);
+        AssertExportedBytes(Assert.IsType<string>(collectionUpdate.BackupDirectory), Bytes, foreign, weakOnly, urlMatch, digestMatch);
+        Assert.Equal(2, singleUpdate.Metadata!.Generation);
+        Assert.Equal(2, collectionUpdate.Metadata!.Generation);
+        Assert.Equal(single.Metadata!.ExportId, singleUpdate.Metadata.ExportId);
+        Assert.Equal(collection.Metadata!.ExportId, collectionUpdate.Metadata.ExportId);
+        AssertExportedBytes(singleUpdate.Directory, Bytes);
+        AssertExportedBytes(collectionUpdate.Directory, Bytes);
+
+        var mediaOnly = await ArchiveHtmlExporter.ExportAsync(reader, First, Path.Combine(dir.Path, "fresh-gallery"));
+        AssertExportedBytes(mediaOnly.Directory, Bytes);
+        Assert.DoesNotContain(Digest(foreign), await File.ReadAllTextAsync(mediaOnly.IndexPath));
+        var legacyPosts = await ArchiveHtmlExporter.ExportAsync(reader, Second, Path.Combine(dir.Path, "fresh-posts"));
+        AssertExportedBytes(legacyPosts.Directory, urlMatch, digestMatch);
+        Assert.Equal(2, legacyPosts.Omissions.Count);
+        Assert.All(legacyPosts.Omissions, omission => Assert.Equal(ArchiveExportOmissionReason.DifferentVersion, omission.Reason));
+
+        var mixed = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First, Second], Path.Combine(dir.Path, "fresh-mixed"));
+        AssertExportedBytes(mixed.Directory, Bytes, urlMatch, digestMatch);
+        string gallery = await File.ReadAllTextAsync(Path.Combine(mixed.Directory, mixed.Metadata!.Members[0].PagePath));
+        string posts = await File.ReadAllTextAsync(Path.Combine(mixed.Directory, mixed.Metadata.Members[1].PagePath));
+        Assert.Contains("../media/" + Digest(Bytes) + ".png", gallery);
+        Assert.DoesNotContain(Digest(urlMatch), gallery);
+        Assert.DoesNotContain(Digest(digestMatch), gallery);
+        Assert.Contains("../media/" + Digest(urlMatch) + ".png", posts);
+        Assert.Contains("../media/" + Digest(digestMatch) + ".png", posts);
+        Assert.DoesNotContain(Digest(foreign), posts);
+        Assert.Equal(2, mixed.Omissions.Count);
+        Assert.All(mixed.Omissions, omission => Assert.Equal(Second, omission.Thread));
+    }
+
+    [Fact]
+    public async Task LegacyPostExportsSharedBytesWithMatchingSha256AndOnlyAnotherThreadsBinding()
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string media = Path.Combine(dir.Path, "media");
+        string digest = Digest(Bytes);
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, ("shared.png", "shared", Bytes));
+
+        CapturedAttachment attachment = new(0, "shared", Url: "https://offline.invalid/shared.png") { ExpectedSha256 = digest };
+        CapturedThreadSnapshot first = Snapshot(First, media);
+        CapturedThreadSnapshot second = Snapshot(Second, media);
+        CapturedPost legacyPost = first.Posts[0] with { Attachments = [attachment] };
+        CapturedPost urlOnlyPost = new("124", 1, PostFieldPresence.All,
+            Attachments: [attachment with { ExpectedSha256 = null }]);
+        CapturedPost wrongDigestPost = new("125", 2, PostFieldPresence.All,
+            Attachments: [attachment with { ExpectedSha256 = Digest([0, 0, 0, 0]) }]);
+        second = second with { Posts = [second.Posts[0] with { Attachments = [attachment] }] };
+        var manifest = await CommittedMediaTestFixture.BindAsync(media, Second, second.Posts);
+        Assert.Equal(Second, Assert.Single(manifest.AttachmentBindings.Values).Reference.Resource);
+
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.CapturePreservingRevisionsAsync(first with { Posts = [legacyPost, urlOnlyPost, wrongDigestPost] });
+        await catalog.CaptureAsync(second);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        string singlePath = Path.Combine(dir.Path, "single");
+        var single = await ArchiveHtmlExporter.ExportAsync(reader, First, singlePath);
+        await AssertSingleExportAsync(single);
+        var singleBefore = await ArchiveHtmlExporter.InspectAsync(singlePath, First);
+        var singleUpdate = await ArchiveHtmlExporter.UpdateAsync(reader, First, singlePath, single.Metadata!.ExportId, 1,
+            expectedObservedFingerprint: singleBefore.ObservedFingerprint);
+        Assert.Equal(single.Metadata.ExportId, singleUpdate.Metadata!.ExportId);
+        Assert.Equal(2, singleUpdate.Metadata.Generation);
+        await AssertSingleExportAsync(singleUpdate);
+
+        string collectionPath = Path.Combine(dir.Path, "collection");
+        var collection = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First, Second], collectionPath);
+        await AssertCollectionExportAsync(collection);
+        var collectionBefore = await ArchiveCollectionHtmlExporter.InspectAsync(collectionPath, [First, Second]);
+        var collectionUpdate = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, [First, Second], collectionPath,
+            collection.Metadata!.ExportId, 1, collectionBefore.ObservedFingerprint);
+        Assert.Equal(collection.Metadata.ExportId, collectionUpdate.Metadata!.ExportId);
+        Assert.Equal(2, collectionUpdate.Metadata.Generation);
+        await AssertCollectionExportAsync(collectionUpdate);
+
+        async Task AssertSingleExportAsync(ArchiveHtmlExportResult result)
+        {
+            AssertExportedBytes(result.Directory, Bytes);
+            Assert.Equal(1, result.FileCount);
+            Assert.Equal(new[] { urlOnlyPost.PostId, wrongDigestPost.PostId }, result.Omissions.Select(item => item.PostId));
+            Assert.All(result.Omissions, item => Assert.Equal(ArchiveExportOmissionReason.DifferentVersion, item.Reason));
+            Assert.Contains("href=\"media/" + digest + ".png\"", await File.ReadAllTextAsync(result.IndexPath));
+        }
+
+        async Task AssertCollectionExportAsync(ArchiveCollectionHtmlExportResult result)
+        {
+            AssertExportedBytes(result.Directory, Bytes);
+            Assert.Equal(1, result.FileCount);
+            Assert.Equal(new[] { urlOnlyPost.PostId, wrongDigestPost.PostId }, result.Omissions.Select(item => item.PostId));
+            Assert.All(result.Omissions, item =>
+            {
+                Assert.Equal(First, item.Thread);
+                Assert.Equal(ArchiveExportOmissionReason.DifferentVersion, item.Reason);
+            });
+            foreach (var member in result.Metadata!.Members)
+                Assert.Contains("href=\"../media/" + digest + ".png\"",
+                    await File.ReadAllTextAsync(Path.Combine(result.Directory, member.PagePath)));
+        }
+    }
+
+    [Fact]
+    public async Task SharedMediaOnlyGalleryKeepsOriginalBoundToItsThreadWithoutCapturedPosts()
+    {
+        using TempDirectory dir = new();
+        string media = Path.Combine(dir.Path, "media");
+        byte[] foreign = [7, 6, 5, 4], unbound = [9, 8, 7, 6];
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media,
+            ("first.png", "first", Bytes), ("second.png", "second", foreign), ("unbound.png", "unbound", unbound));
+        foreach (var (thread, name) in new[] { (First, "first"), (Second, "second") })
+            await CommittedMediaTestFixture.BindAsync(media, thread,
+                [new(thread.Thread!, 0, PostFieldPresence.All,
+                    Attachments: [new(0, name, Url: "https://offline.invalid/" + name + ".png")])]);
+        using ProfileLease lease = ProfileLease.Acquire(dir.Path);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(dir.Path, lease);
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, media).Url, "First", media, false));
+        await catalog.RegisterThreadAsync(new(Second, Snapshot(Second, media).Url, "Second", media, false));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(dir.Path);
+
+        var single = await ArchiveHtmlExporter.ExportAsync(reader, First, Path.Combine(dir.Path, "single"));
+        var collection = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First], Path.Combine(dir.Path, "collection"));
+        Assert.Equal(0, single.PostCount);
+        Assert.Equal(0, collection.PostCount);
+        AssertExportedBytes(single.Directory, Bytes);
+        AssertExportedBytes(collection.Directory, Bytes);
+    }
+
+    [Fact]
+    public async Task MediaOnlyWebExportUsesSelectedBindingNamesOnCreateAndUpdate()
+    {
+        const string foreignName = "foreign-display-only-c1e238d.png";
+        const string ownedName = "selected-original.png";
+        const string omittedName = "selected-unreadable.png";
+        const string ownershipWarning = "Media with no verifiable link to this thread were left out.";
+        const string savedMediaAnchor = "#saved-media";
+        const string postAnchor = "#p-343030";
+        using TempDirectory dir = new();
+        using StubImageBoard board = new();
+        string media = Path.Combine(dir.Path, "media");
+        string profile = Path.Combine(dir.Path, "profile");
+        ResourceId gallery = First with { Source = board.Name };
+        ResourceId foreign = gallery with { Thread = "999" };
+        ResourceId[] members = [gallery, Second];
+        MediaStore store = new();
+        byte[] unreadableBytes = [2, 4, 6, 8];
+        MediaCommitResult owned = await CommitAsync(gallery, "shared", ownedName, Bytes);
+        MediaCommitResult omitted = await CommitAsync(gallery, "unreadable", omittedName, unreadableBytes);
+        Assert.Equal(owned.AssetId, (await CommitAsync(foreign, "shared", foreignName, Bytes)).AssetId);
+        Assert.Equal(omitted.AssetId, (await CommitAsync(foreign, "unreadable", foreignName, unreadableBytes)).AssetId);
+        await CommitAsync(foreign, "foreign-only", "foreign-only.png", [7, 6, 5, 4]);
+
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(media);
+        Assert.Equal(foreignName, manifest.FindById(owned.AssetId!)!.OriginalFileName);
+        Assert.Equal(foreignName, manifest.FindById(omitted.AssetId!)!.OriginalFileName);
+        Assert.Equal(ownedName, Assert.Single(manifest.AttachmentBindings.Values, binding =>
+            binding.AssetId == owned.AssetId && binding.Reference.Resource == gallery).Provider.OriginalFileName);
+        await File.WriteAllBytesAsync(omitted.Path, [0]);
+
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.RegisterThreadAsync(new(gallery, ThreadUrl(gallery).AbsoluteUri, "Gallery", media, false));
+        await catalog.RegisterThreadAsync(new(foreign, ThreadUrl(foreign).AbsoluteUri, "Other thread", media, false));
+        CapturedThreadSnapshot post = Snapshot(Second, media);
+        await catalog.CaptureAsync(post with { Posts = [post.Posts[0] with { Attachments = [] }] });
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        string singlePath = Path.Combine(dir.Path, "single");
+        var single = await ArchiveHtmlExporter.ExportAsync(reader, gallery, singlePath);
+        AssertSingleExport(single);
+        var singleBefore = await ArchiveHtmlExporter.InspectAsync(singlePath, gallery);
+        var singleUpdate = await ArchiveHtmlExporter.UpdateAsync(reader, gallery, singlePath, singleBefore.Metadata.ExportId, 1,
+            expectedObservedFingerprint: singleBefore.ObservedFingerprint);
+        Assert.Equal(singleBefore.Metadata.ExportId, singleUpdate.Metadata!.ExportId);
+        Assert.Equal(2, singleUpdate.Metadata.Generation);
+        AssertSingleExport(singleUpdate);
+
+        string collectionPath = Path.Combine(dir.Path, "collection");
+        var collection = await ArchiveCollectionHtmlExporter.ExportAsync(reader, members, collectionPath);
+        AssertCollectionExport(collection);
+        var collectionBefore = await ArchiveCollectionHtmlExporter.InspectAsync(collectionPath, members);
+        var collectionUpdate = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, collectionPath,
+            collectionBefore.Metadata.ExportId, 1, collectionBefore.ObservedFingerprint);
+        Assert.Equal(collectionBefore.Metadata.ExportId, collectionUpdate.Metadata!.ExportId);
+        Assert.Equal(2, collectionUpdate.Metadata.Generation);
+        Assert.Equal(collectionBefore.Metadata.Members.Select(member => member.PagePath),
+            collectionUpdate.Metadata.Members.Select(member => member.PagePath));
+        AssertCollectionExport(collectionUpdate);
+
+        Uri ThreadUrl(ResourceId thread) => new(board.BaseUri, $"/{thread.Board}/thread/{thread.Thread}");
+
+        async Task<MediaCommitResult> CommitAsync(ResourceId thread, string slot, string displayName, byte[] bytes)
+        {
+            Uri url = new(board.BaseUri, slot + ".png");
+            MediaProviderMetadata provider = new(slot, "original", url.AbsoluteUri, displayName, bytes.Length, null, null);
+            string key = MediaRevisionKeys.CreateAttachmentKey(thread, thread.Thread!, 0, provider);
+            DownloadItem item = new(url, Path.Combine(media, slot + ".png"), board, board.GetThread(ThreadUrl(thread)),
+                slot, bytes.Length, originalFileName: displayName)
+            { AttachmentReferences = [new(thread, thread.Thread!, 0, key)] };
+            using MemoryStream input = new(bytes, writable: false);
+            return await store.CommitAsync(item, input, CancellationToken.None);
+        }
+
+        void AssertSingleExport(ArchiveHtmlExportResult result)
+        {
+            Assert.Equal(0, result.PostCount);
+            Assert.Equal(1, result.FileCount);
+            Assert.Equal(new ArchiveExportOmission(null, "unreadable", ArchiveExportOmissionReason.VerificationFailed),
+                Assert.Single(result.Omissions));
+            var pages = ReadPublishedPages(result.Directory, ArchiveExportMetadataFile.Name, result.Metadata!.Files, "index.html");
+            AssertGallery(pages["index.html"], "media/");
+            Assert.Contains("href=\"" + savedMediaAnchor + "\">Saved media</a>", pages["index.html"]);
+        }
+
+        void AssertCollectionExport(ArchiveCollectionHtmlExportResult result)
+        {
+            Assert.Equal(1, result.PostCount);
+            Assert.Equal(1, result.FileCount);
+            Assert.Equal(new ArchiveCollectionExportOmission(gallery, null, "unreadable", ArchiveExportOmissionReason.VerificationFailed),
+                Assert.Single(result.Omissions));
+            ArchiveCollectionExportMetadata metadata = result.Metadata!;
+            Assert.Equal(members, metadata.Members.Select(member => member.Thread));
+            string galleryPage = metadata.Members[0].PagePath;
+            string postPage = metadata.Members[1].PagePath;
+            var pages = ReadPublishedPages(result.Directory, ArchiveCollectionExportMetadataFile.Name, metadata.Files,
+                "index.html", galleryPage, postPage);
+            AssertGallery(pages[galleryPage], "../media/");
+            Assert.Contains("href=\"" + galleryPage + savedMediaAnchor + "\"", pages["index.html"]);
+            Assert.Contains("href=\"" + savedMediaAnchor + "\">Saved media</a>", pages[galleryPage]);
+            Assert.Contains("href=\"" + postPage + postAnchor + "\"", pages["index.html"]);
+            Assert.Contains("id=\"" + postAnchor[1..] + "\"", pages[postPage]);
+            Assert.Contains("href=\"../index.html\"", pages[galleryPage]);
+        }
+
+        static void AssertGallery(string html, string mediaPrefix)
+        {
+            string link = mediaPrefix + Digest(Bytes) + ".png";
+            Assert.Contains("id=\"saved-media\"", html);
+            Assert.Contains("<span class=\"name\">" + ownedName + "</span>", html);
+            Assert.Contains("href=\"" + link + "\"", html);
+            Assert.Contains("src=\"" + link + "\" alt=\"" + ownedName + "\"", html);
+            Assert.Contains("<p class=\"omission\">" + omittedName + " — Saved media failed verification or could not be read</p>", html);
+            Assert.Contains("<p class=\"omission\">" + ownershipWarning + "</p>", html);
+        }
+
+        static Dictionary<string, string> ReadPublishedPages(string directory, string receipt, IReadOnlyList<ArchiveExportFile> inventory,
+            params string[] htmlPaths)
+        {
+            string[] publicPaths = htmlPaths.Concat(["style.css", "meowchan-cats.png", "media/" + Digest(Bytes) + ".png"])
+                .Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(publicPaths, inventory.Select(file => file.Path));
+            Assert.Equal(publicPaths.Append(receipt).Order(StringComparer.Ordinal), Directory.GetFiles(directory, "*", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(directory, path).Replace('\\', '/')).Order(StringComparer.Ordinal));
+            AssertExportedBytes(directory, Bytes);
+            var pages = htmlPaths.ToDictionary(path => path, path => File.ReadAllText(Path.Combine(directory, path)), StringComparer.Ordinal);
+            Assert.All(pages.Values, html =>
+            {
+                Assert.DoesNotContain(foreignName, html);
+                Assert.DoesNotContain("foreign-only", html);
+            });
+            return pages;
+        }
+    }
+
+    private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    private static void AssertExportedBytes(string directory, params byte[][] expected)
+    {
+        string[] actual = Directory.GetFiles(Path.Combine(directory, "media"));
+        Assert.Equal(expected.Select(bytes => Digest(bytes) + ".png").Order(StringComparer.Ordinal),
+            actual.Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal));
+        foreach (byte[] bytes in expected)
+            Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(directory, "media", Digest(bytes) + ".png")));
+    }
+}

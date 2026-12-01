@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Persistence;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
@@ -126,15 +127,95 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         return ReadAsync((connection, transaction) => ArchiveSql.ReadThreadSnapshot(connection, transaction, id, cancellationToken), cancellationToken);
     }
 
-    internal Task<ArchiveExportSnapshot?> ReadExportAsync(ResourceId id, CancellationToken cancellationToken)
+    internal Task<ArchiveExportSnapshot?> ReadExportAsync(ResourceId id, CancellationToken cancellationToken, bool includeMedia = true)
     {
         ArchiveValidation.ValidateId(id);
         return ReadAsync((connection, transaction) =>
         {
-            ArchivedThreadView? view = ArchiveSql.ReadThread(connection, transaction, id);
-            return view == null ? null : new ArchiveExportSnapshot(view,
-                ArchiveCatalog.ReadDecisions(connection, transaction, id));
+            Lazy<ExportDirectoryOwners> owners = new(() => ReadExportDirectoryOwners(connection, transaction, cancellationToken));
+            return ReadExportSnapshot(connection, transaction, id, includeMedia, owners, cancellationToken);
         }, cancellationToken);
+    }
+
+    internal Task<ArchiveExportSnapshot[]> ReadCollectionExportAsync(IReadOnlyList<ResourceId> members, bool includeMedia,
+        CancellationToken token) => ReadAsync((connection, transaction) =>
+    {
+        Lazy<ExportDirectoryOwners> owners = new(() => ReadExportDirectoryOwners(connection, transaction, token));
+        return members.Select(id => ReadExportSnapshot(connection, transaction, id, includeMedia, owners, token)
+            ?? throw new KeyNotFoundException("A selected thread is not in the local archive.")).ToArray();
+    }, token);
+
+    private static ArchiveExportSnapshot? ReadExportSnapshot(SqliteConnection connection, SqliteTransaction transaction,
+        ResourceId id, bool includeMedia, Lazy<ExportDirectoryOwners> owners, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        ArchivedThreadView? view = ArchiveSql.ReadThreadSnapshot(connection, transaction, id, token);
+        if (view == null) return null;
+        bool needsOwnership = includeMedia && (view.PostCount == 0 || view.Posts.Any(post =>
+            post.Attachments?.Any(attachment => attachment.MediaId != null && attachment.AttachmentRevisionKey == null) == true));
+        var exclusive = new HashSet<string>(StringComparer.Ordinal);
+        if (needsOwnership)
+            foreach (string directory in view.MediaDirectories)
+                if (owners.Value.IsExclusive(directory, id)) exclusive.Add(directory);
+        return new ArchiveExportSnapshot(view, ArchiveCatalog.ReadDecisions(connection, transaction, id),
+            exclusive);
+    }
+
+    private static ExportDirectoryOwners ReadExportDirectoryOwners(SqliteConnection connection,
+        SqliteTransaction transaction, CancellationToken token)
+    {
+        var identities = new Dictionary<string, (ProfileDirectoryIdentity? Identity, bool Unknown)>(StringComparer.Ordinal);
+        var owners = new Dictionary<(ulong Device, ulong Inode), ResourceId?>();
+        var unknownOwners = new HashSet<ResourceId>();
+        using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
+            SELECT source,board,thread,directory FROM archive_media_directories
+            UNION ALL SELECT source,board,thread,media_directory FROM archive_threads
+            """);
+        using SqliteDataReader rows = command.ExecuteReader();
+        while (rows.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            string directory = rows.GetString(3);
+            if (!identities.TryGetValue(directory, out var resolution))
+                identities.Add(directory, resolution = ResolveExportDirectory(directory));
+            var owner = new ResourceId(rows.GetString(0), rows.GetString(1), rows.GetString(2));
+            if (resolution.Identity is { } identity)
+            {
+                if (!owners.TryAdd(identity.Key, owner) && owners[identity.Key] != owner)
+                    owners[identity.Key] = null;
+            }
+            else if (resolution.Unknown) unknownOwners.Add(owner);
+        }
+        return new(identities, owners, unknownOwners);
+    }
+
+    private static (ProfileDirectoryIdentity? Identity, bool Unknown) ResolveExportDirectory(string directory)
+    {
+        try
+        {
+            // Use the same path normalization as MediaAssetReader, then compare the filesystem's directory IDs.
+            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+            if (ProfileDirectoryIdentity.TryCapture(path) is { } identity) return (identity, false);
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0)
+                return (null, false);
+            return (ProfileDirectoryIdentity.ResolvePhysicalDirectory(path).Identity, false);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        { return (null, false); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException or DllNotFoundException or EntryPointNotFoundException)
+        { return (null, true); }
+    }
+
+    private sealed record ExportDirectoryOwners(
+        Dictionary<string, (ProfileDirectoryIdentity? Identity, bool Unknown)> Identities,
+        Dictionary<(ulong Device, ulong Inode), ResourceId?> Owners,
+        HashSet<ResourceId> UnknownOwners)
+    {
+        // An unresolved registration from another thread may be an alias, so it cannot prove exclusivity.
+        internal bool IsExclusive(string directory, ResourceId thread) =>
+            (UnknownOwners.Count == 0 || UnknownOwners.Count == 1 && UnknownOwners.Contains(thread))
+            && Identities[directory].Identity is { } identity && Owners[identity.Key] == thread;
     }
 
     public Task<IReadOnlyList<string>> GetMediaDirectoriesAsync(ResourceId id, CancellationToken cancellationToken = default)

@@ -8,7 +8,7 @@ using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
-public sealed class ArchiveCollectionHtmlExportTests
+public sealed partial class ArchiveCollectionHtmlExportTests
 {
     private static readonly ResourceId First = new("4chan", "g", "123");
     private static readonly ResourceId Second = new("4chan", "a", "400");
@@ -157,8 +157,9 @@ public sealed class ArchiveCollectionHtmlExportTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchiveCollectionHtmlExporter.InspectAsync(destination, [Second, First]));
         await catalog.CaptureAsync(Snapshot(First, profile) with { Posts = [new CapturedPost("124", 1, PostFieldPresence.All, Html: "later")] });
         ArchiveCollectionHtmlExportResult updated = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, [First, Second], destination,
-            selected.Metadata.ExportId, 1, selected.ObservedFingerprint, new(false));
+            selected.Metadata.ExportId, 1, selected.ObservedFingerprint);
         Assert.Equal(2, updated.Metadata!.Generation);
+        Assert.False(updated.Metadata.Options.IncludeMedia);
         Assert.Null(updated.BackupDirectory);
         Assert.Equal(first.Metadata!.ExportId, updated.Metadata.ExportId);
         Assert.True((await history.RecordPublishedAsync(updated)).HistoryRecorded);

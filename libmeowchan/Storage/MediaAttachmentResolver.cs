@@ -114,7 +114,7 @@ public static class MediaAttachmentResolver
     private static MediaProviderMetadata Provider(CapturedAttachment attachment) => new(attachment.MediaId!, attachment.Variant,
         attachment.Url!, attachment.OriginalFileName, attachment.ExpectedSize, attachment.ExpectedMd5, attachment.ExpectedSha256) { ExpectedSha1 = attachment.ExpectedSha1, ProviderSizeHint = attachment.ProviderSizeHint };
 
-    private static bool LegacyMatches(CapturedAttachment attachment, MediaAssetReference asset)
+    internal static bool LegacyMatches(CapturedAttachment attachment, MediaAssetReference asset)
         => LegacyMatches(attachment, asset.MediaIdentifier, asset.Variant, asset.SourceUrl,
             asset.Length, asset.Md5, asset.Sha256, asset.Sha1);
 

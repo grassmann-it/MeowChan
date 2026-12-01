@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Rules;
@@ -15,6 +16,10 @@ namespace MeowChan.Archive;
 
 public sealed record ArchiveHtmlExportOptions(bool IncludeMedia = true)
 {
+    // Older manifests may omit the media choice. New exports still default to including media.
+    [JsonConstructor]
+    private ArchiveHtmlExportOptions() : this(false) { }
+
     /// <summary>Language of generated document text (en, de, es, fr or ru, including regional tags).
     /// Unsupported or missing languages use English. Does not translate captured source content.</summary>
     public string Language { get; init; } = "en";
@@ -30,7 +35,8 @@ public sealed record ArchiveHtmlExportResult(string Directory, string IndexPath,
     public ArchiveExportMetadata? Metadata { get; init; }
     public string? BackupDirectory { get; init; }
 }
-internal sealed record ArchiveExportSnapshot(ArchivedThreadView View, IReadOnlyList<CandidateDecision> Decisions);
+internal sealed record ArchiveExportSnapshot(ArchivedThreadView View, IReadOnlyList<CandidateDecision> Decisions,
+    IReadOnlySet<string> ExclusiveMediaDirectories);
 
 /// <summary>Exports a consistent local catalog read to a new independent offline thread folder.
 /// Never fetches, repairs media, reevaluates rules, or overwrites an existing export.</summary>
@@ -48,13 +54,14 @@ public static class ArchiveHtmlExporter
         using ArchiveExportTargetLease targetLease = ArchiveExportTargetLease.Acquire(destination);
         ArchiveExportReplacement.Recover(destination);
         if (Directory.Exists(destination) || File.Exists(destination)) throw new IOException("The export destination already exists; choose a new folder.");
-        ArchiveExportSnapshot snapshot = await reader.ReadExportAsync(thread, cancellationToken).ConfigureAwait(false)
+        ArchiveExportSnapshot snapshot = await reader.ReadExportAsync(thread, cancellationToken, options?.IncludeMedia != false).ConfigureAwait(false)
             ?? throw new KeyNotFoundException("The thread is not in the local archive.");
         return await Task.Run(() => WriteAsync(snapshot, destination, options ?? new ArchiveHtmlExportOptions(), progress, cancellationToken, null),
             cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Explicitly replaces a previously inspected export. Expected identity must match at commit.</summary>
+    /// <summary>Explicitly replaces a previously inspected export. Expected identity must match at commit.
+    /// Omitting options retains the existing export's media choice.</summary>
     public static async Task<ArchiveHtmlExportResult> UpdateAsync(ArchiveReader reader, ResourceId thread,
         string destinationDirectory, Guid expectedExportId, int expectedGeneration,
         ArchiveHtmlExportOptions? options = null, bool confirmPreserveBackup = false,
@@ -71,7 +78,8 @@ public static class ArchiveHtmlExporter
             throw new IOException("The selected export changed; inspect it again before updating.");
         if (expectedObservedFingerprint != null && existing.ObservedFingerprint != expectedObservedFingerprint)
             throw new IOException("The selected export contents changed; inspect them again before updating.");
-        ArchiveExportSnapshot snapshot = await reader.ReadExportAsync(thread, cancellationToken).ConfigureAwait(false)
+        options ??= new ArchiveHtmlExportOptions(existing.Metadata.Options.IncludeMedia);
+        ArchiveExportSnapshot snapshot = await reader.ReadExportAsync(thread, cancellationToken, options.IncludeMedia).ConfigureAwait(false)
             ?? throw new KeyNotFoundException("The thread is not in the local archive.");
         string profile = Path.GetDirectoryName(reader.DatabasePath)!;
         if (IsSameOrAncestor(destination, profile) || IsSameOrAncestor(profile, destination) || snapshot.View.MediaDirectories.Where(media =>
@@ -79,8 +87,8 @@ public static class ArchiveHtmlExporter
                 StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)).Any(media =>
             IsSameOrAncestor(destination, media) || IsSameOrAncestor(media, destination)))
             throw new InvalidDataException("An export cannot replace its profile or source media directory.");
-        return await WriteAsync(snapshot, destination, options ?? new ArchiveHtmlExportOptions(), progress,
-            cancellationToken, new ArchiveExportUpdate(existing, confirmPreserveBackup)).ConfigureAwait(false);
+        return await WriteAsync(snapshot, destination, options, progress, cancellationToken,
+            new ArchiveExportUpdate(existing, confirmPreserveBackup)).ConfigureAwait(false);
     }
 
     internal static bool IsSameOrAncestor(string possibleAncestor, string protectedPath)
@@ -104,7 +112,7 @@ public static class ArchiveHtmlExporter
         try
         {
             ArchiveHtmlExportResult rendered = await RenderAsync(snapshot, stage, "index.html", "", "media/",
-                new Dictionary<string, string>(StringComparer.Ordinal), null, false, options, progress, token).ConfigureAwait(false);
+                new HashSet<string>(StringComparer.Ordinal), null, options, progress, token).ConfigureAwait(false);
             ArchivedThreadView view = snapshot.View;
             List<string> warnings = rendered.Warnings.ToList();
             await File.WriteAllTextAsync(Path.Combine(stage, "style.css"), Css, new UTF8Encoding(false), token).ConfigureAwait(false);
@@ -131,8 +139,8 @@ public static class ArchiveHtmlExporter
         finally { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); }
     }
     internal static async Task<ArchiveHtmlExportResult> RenderAsync(ArchiveExportSnapshot snapshot, string stage,
-        string pagePath, string rootPrefix, string mediaPrefix, Dictionary<string, string> copied,
-        Func<ArchiveQuote, string?>? quoteResolver, bool verifyEachOrigin, ArchiveHtmlExportOptions options,
+        string pagePath, string rootPrefix, string mediaPrefix, HashSet<string> copied,
+        Func<ArchiveQuote, string?>? quoteResolver, ArchiveHtmlExportOptions options,
         IProgress<ArchiveHtmlExportProgress>? progress, CancellationToken token)
     {
         ArchivedThreadView view = snapshot.View;
@@ -140,6 +148,8 @@ public static class ArchiveHtmlExporter
         Dictionary<(string, string), CandidateDecision> decisions = snapshot.Decisions.ToDictionary(
             decision => (decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant));
         List<(MediaAssetSnapshot Manifest, MediaAssetReference Asset)> assets = new();
+        var assetOwners = new Dictionary<MediaAssetSnapshot, ILookup<string, MediaAttachmentBinding>>();
+        var exclusive = new HashSet<MediaAssetSnapshot>();
         List<string> warnings = new();
         if (options.IncludeMedia)
         {
@@ -152,6 +162,9 @@ public static class ArchiveHtmlExporter
                     MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
                     if (manifest.Warning != null) warnings.Add(manifest.Warning);
                     if (manifest.Status == MediaManifestStatus.Missing) warnings.Add("A saved media manifest is unavailable.");
+                    if (manifest.Count == 0) continue;
+                    assetOwners.Add(manifest, manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal));
+                    if (snapshot.ExclusiveMediaDirectories.Contains(directory)) exclusive.Add(manifest);
                     for (int offset = 0; offset < manifest.Count; offset += 500)
                         assets.AddRange(manifest.GetPage(offset, 500).Select(asset => (manifest, asset)));
                 }
@@ -159,7 +172,9 @@ public static class ArchiveHtmlExporter
                 { warnings.Add("A saved media directory could not be read."); }
             }
         }
+        var assetsByKey = assets.ToLookup(pair => (pair.Asset.MediaIdentifier, pair.Asset.Variant));
         List<ArchiveExportOmission> omissions = new();
+        var verified = new HashSet<(MediaAssetSnapshot Manifest, string AssetId)>();
         HashSet<string> capturedIds = view.Posts.Select(post => post.PostId).ToHashSet(StringComparer.Ordinal);
         int files = 0;
         int posts = 0;
@@ -217,18 +232,33 @@ public static class ArchiveHtmlExporter
         // Old/media-only threads remain useful as a local gallery, without inventing posts.
         if (view.PostCount == 0)
         {
-            await html.WriteLineAsync("<article><h2>" + text.Html(HtmlExportText.SavedMedia) + "</h2><p>" + text.Html(HtmlExportText.GalleryDescription) + "</p>");
+            await html.WriteLineAsync("<article id=\"saved-media\"><h2>" + text.Html(HtmlExportText.SavedMedia) + "</h2><p>" + text.Html(HtmlExportText.GalleryDescription) + "</p>");
             if (!options.IncludeMedia) await html.WriteLineAsync("<p class=\"omission\">" + text.Html(HtmlExportText.GalleryOmitted) + "</p>");
             await html.WriteLineAsync("<div class=\"files multi\">");
-            foreach ((MediaAssetSnapshot manifest, MediaAssetReference asset) in assets.Where(pair => pair.Asset.IsCurrent && pair.Asset.Variant == "original"))
+            bool skippedUnrelatedMedia = false;
+            foreach (var (manifest, asset) in assets)
             {
                 token.ThrowIfCancellationRequested();
+                if (!asset.IsCurrent || asset.Variant != "original") continue;
+                IEnumerable<MediaAttachmentBinding> bindings = assetOwners[manifest][asset.AssetId];
+                MediaAttachmentBinding? selectedBinding = bindings.Where(binding => binding.Reference.Resource == view.Summary.Id)
+                    .OrderBy(binding => string.IsNullOrWhiteSpace(binding.Provider.OriginalFileName))
+                    .ThenBy(binding => binding.Reference.RevisionKey, StringComparer.Ordinal).FirstOrDefault();
+                if (selectedBinding == null && (bindings.Any() || !exclusive.Contains(manifest)))
+                {
+                    skippedUnrelatedMedia = true;
+                    continue;
+                }
+                // A later commit from another thread can replace the display name on a shared asset.
+                string? originalFileName = selectedBinding == null ? asset.OriginalFileName : selectedBinding.Provider.OriginalFileName;
                 await AttachmentAsync(null, new CapturedAttachment(0, asset.MediaIdentifier, asset.Variant,
-                    OriginalFileName: asset.OriginalFileName, ExpectedSize: asset.Length, ExpectedMd5: asset.Md5), (manifest, asset)).ConfigureAwait(false);
+                    OriginalFileName: string.IsNullOrWhiteSpace(originalFileName) ? null : originalFileName), (manifest, asset)).ConfigureAwait(false);
             }
+            if (skippedUnrelatedMedia) warnings.Add("Media with no verifiable link to this thread were left out.");
             await html.WriteLineAsync("</div></article>");
         }
         await html.WriteLineAsync("</main><footer><h2>" + text.Html(HtmlExportText.ExportResult) + "</h2><p>" + text.Html(HtmlExportText.ResultCounts, posts, files, omissions.Count) + "</p>");
+        await WriteOmissionsAsync(html, text, omissions.Select(item => (item.Reason, "", (string?)null, item.PostId)), token).ConfigureAwait(false);
         foreach (string warning in warnings.Distinct()) await html.WriteLineAsync("<p class=\"omission\">" + text.WarningHtml(warning) + "</p>");
         await html.WriteLineAsync("<p>" + text.Html(HtmlExportText.VerifiedOffline) + "</p></footer>");
         // About: only what the exporter already knows, every value encoded like post content.
@@ -263,28 +293,35 @@ public static class ArchiveHtmlExporter
             else if (attachment.MediaId == null) reason = ArchiveExportOmissionReason.NoMediaIdentity;
             else
             {
-                ResolvedMediaAttachment? resolved = postId == null ? null : MediaAttachmentResolver.Resolve(
-                    assets.Select(pair => pair.Manifest).Distinct(), view.Summary.Id, postId, attachment);
-                if (decisions.TryGetValue((attachment.MediaId, attachment.Variant), out CandidateDecision? decision)
+                var mediaKey = (attachment.MediaId, attachment.Variant);
+                if (decisions.TryGetValue(mediaKey, out CandidateDecision? decision)
                     && decision.Selection.Outcome == MediaSelectionOutcome.Excluded) reason = ArchiveExportOmissionReason.ExcludedByRule;
-                else if (resolved != null) chosen = (resolved.Snapshot, resolved.Asset);
-                else if (postId == null && view.PostCount == 0) chosen = mediaOnly;
-                if (chosen == null && reason == null) reason = assets.Any(pair => pair.Asset.MediaIdentifier == attachment.MediaId
-                    && pair.Asset.Variant == attachment.Variant) ? ArchiveExportOmissionReason.DifferentVersion : ArchiveExportOmissionReason.Unavailable;
-                provenance = resolved?.Binding;
+                else if (postId == null) chosen = mediaOnly;
+                else if (attachment.AttachmentRevisionKey == null)
+                    chosen = ResolveLegacy(assetsByKey[mediaKey], postId, attachment);
+                else if (MediaAttachmentResolver.Resolve(assetOwners.Keys, view.Summary.Id, postId, attachment) is { } resolved)
+                {
+                    chosen = (resolved.Snapshot, resolved.Asset);
+                    provenance = resolved.Binding;
+                }
+                if (chosen == null && reason == null) reason = assetsByKey.Contains(mediaKey)
+                    ? ArchiveExportOmissionReason.DifferentVersion : ArchiveExportOmissionReason.Unavailable;
             }
             string? relative = null;
             if (chosen is (MediaAssetSnapshot manifest, MediaAssetReference asset))
             {
                 string extension = SafeExtension(asset.Path);
                 string name = asset.Sha256.ToLowerInvariant() + extension;
-                if (!copied.TryGetValue(name, out relative) || verifyEachOrigin)
+                if (!verified.Contains((manifest, asset.AssetId)))
                 {
                     Stream? source = null;
                     try { source = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false); }
+                    catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+                    { reason = ArchiveExportOmissionReason.Unavailable; }
                     catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
-                    { reason = ArchiveExportOmissionReason.VerificationFailed; }
-                    if (source != null)
+                    { /* The attachment is reported as unverified below. */ }
+                    if (source == null) reason ??= ArchiveExportOmissionReason.VerificationFailed;
+                    else
                     {
                         string copyPath = Path.Combine(stage, "media", name + ".pending-" + Guid.NewGuid().ToString("N"));
                         bool matches;
@@ -305,18 +342,18 @@ public static class ArchiveHtmlExporter
                         else
                         {
                             relative = mediaPrefix + name;
-                            if (!copied.ContainsKey(name))
+                            verified.Add((manifest, asset.AssetId));
+                            if (copied.Add(name))
                             {
                                 File.Move(copyPath, Path.Combine(stage, "media", name));
-                                copied.Add(name, name);
                                 files++;
                             }
                             else File.Delete(copyPath);
                         }
                     }
                 }
+                else relative = mediaPrefix + name;
             }
-            if (relative != null && reason == null) relative = mediaPrefix + Path.GetFileName(relative);
             string label = Encode(attachment.OriginalFileName ?? attachment.MediaId ?? text.Get(HtmlExportText.DeletedAttachment));
             if (reason != null)
             {
@@ -356,6 +393,68 @@ public static class ArchiveHtmlExporter
                 await html.WriteLineAsync("</figure>");
             }
         }
+
+        (MediaAssetSnapshot Manifest, MediaAssetReference Asset)? ResolveLegacy(
+            IEnumerable<(MediaAssetSnapshot Manifest, MediaAssetReference Asset)> candidates, string postId, CapturedAttachment attachment)
+        {
+            (MediaAssetSnapshot Manifest, MediaAssetReference Asset)? match = null;
+            foreach (var (manifest, asset) in candidates)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!MediaAttachmentResolver.LegacyMatches(attachment, asset)) continue;
+                // A captured SHA-256 identifies the bytes even if only another thread bound the asset.
+                if (attachment.ExpectedSha256 == null && !BelongsToSelection(manifest, asset, postId, attachment)) continue;
+                if (match is { } previous && (previous.Asset.AssetId != asset.AssetId
+                    || previous.Asset.Length != asset.Length || previous.Asset.Sha256 != asset.Sha256)) return null;
+                match ??= (manifest, asset);
+            }
+            return match;
+        }
+
+        bool BelongsToSelection(MediaAssetSnapshot manifest, MediaAssetReference asset,
+            string postId, CapturedAttachment attachment)
+        {
+            IEnumerable<MediaAttachmentBinding> bindings = assetOwners[manifest][asset.AssetId];
+            bool boundHere = false;
+            foreach (MediaAttachmentBinding binding in bindings)
+            {
+                if (binding.Reference.Resource != view.Summary.Id) continue;
+                boundHere = true;
+                if (binding.Reference.PostId == postId && binding.Reference.Position == attachment.Position
+                    && (attachment.Url == null || attachment.Url == binding.Provider.Url)) return true;
+            }
+            bool unbound = !bindings.Any();
+            if (unbound && exclusive.Contains(manifest)) return true;
+            // A legacy post slot can identify the bytes in a shared directory by a matching digest or source URL.
+            return (unbound || boundHere) && (attachment.ExpectedMd5 != null
+                || attachment.ExpectedSha1 != null
+                || attachment.Url != null && attachment.Url == asset.SourceUrl);
+        }
+    }
+
+    internal static async Task WriteOmissionsAsync(StreamWriter html, HtmlExportLocalization text,
+        IEnumerable<(ArchiveExportOmissionReason Reason, string Page, string? ThreadLabel, string? PostId)> omissions,
+        CancellationToken token)
+    {
+        var groups = omissions.GroupBy(item => item.Reason).OrderBy(group => group.Key).ToArray();
+        if (groups.Length == 0) return;
+        await html.WriteLineAsync("<details class=\"attachment-omissions\"><summary>" + text.Html(HtmlExportText.AttachmentOmissions) + "</summary><ul>");
+        foreach (var group in groups)
+        {
+            token.ThrowIfCancellationRequested();
+            await html.WriteLineAsync("<li>" + text.Html(text.Omission(group.Key)) + " (" + group.Count().ToString(CultureInfo.InvariantCulture) + ")");
+            await html.WriteLineAsync("<ul>");
+            foreach (var target in group.Distinct())
+            {
+                token.ThrowIfCancellationRequested();
+                string label = target.PostId is { } post ? text.Html(HtmlExportText.PostNumber, post) : text.Html(HtmlExportText.SavedMedia);
+                if (target.ThreadLabel is { } thread) label = Encode(thread) + " · " + label;
+                string href = target.Page + (target.PostId is { } id ? "#" + PostAnchor(id) : "#saved-media");
+                await html.WriteLineAsync("<li><a href=\"" + Encode(href) + "\">" + label + "</a></li>");
+            }
+            await html.WriteLineAsync("</ul></li>");
+        }
+        await html.WriteLineAsync("</ul></details>");
     }
     // One encoded header part followed by a space, or nothing when the post has no such field.
     private static string Part(string name, string? value) => string.IsNullOrWhiteSpace(value) ? ""
@@ -527,6 +626,8 @@ public static class ArchiveHtmlExporter
         footer{margin-top:24px;font-size:.875rem;color:var(--muted)}
         footer h2{font-size:.9375rem;font-weight:600;color:var(--text);margin:0 0 4px}
         footer p{margin:4px 0 0}
+        .attachment-omissions{margin:8px 0;overflow-wrap:anywhere}
+        .attachment-omissions summary{cursor:pointer;color:var(--accent)}
         @media (max-width:560px){.page{padding:12px 12px 32px}header.top,footer{padding:12px 14px}.files{float:none;margin-right:0}article{max-width:100%}}
         @media print{
         /* Print is always the light palette on white paper, whatever the screen theme. */

@@ -57,7 +57,7 @@ public static class ArchiveExportLegacy
         if (view.MediaDirectories.Any(media => ArchiveHtmlExporter.IsSameOrAncestor(destination, media) ||
             ArchiveHtmlExporter.IsSameOrAncestor(media, destination)))
             throw new InvalidDataException("A legacy export cannot be associated over source media.");
-        await ArchiveExportMetadataFile.CreateAsync(destination, view, new ArchiveHtmlExportOptions(true),
+        await ArchiveExportMetadataFile.CreateAsync(destination, view, new ArchiveHtmlExportOptions(false),
             Guid.NewGuid(), 1, token, adoptedLegacy: true).ConfigureAwait(false);
     }
 

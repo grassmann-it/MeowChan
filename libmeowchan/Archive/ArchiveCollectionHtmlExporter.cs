@@ -47,6 +47,7 @@ public static class ArchiveCollectionHtmlExporter
         IProgress<ArchiveCollectionHtmlExportProgress>? progress = null, CancellationToken cancellationToken = default) =>
         RunAsync(reader, FreezeMembers(members), destinationDirectory, options ?? new(), progress, cancellationToken, null);
 
+    /// <summary>Updates an inspected collection. Omitting options retains its media choice.</summary>
     public static async Task<ArchiveCollectionHtmlExportResult> UpdateAsync(ArchiveReader reader,
         IReadOnlyList<ResourceId> members, string destinationDirectory, Guid expectedExportId, int expectedGeneration,
         string expectedObservedFingerprint, ArchiveHtmlExportOptions? options = null, bool confirmPreserveBackup = false,
@@ -65,7 +66,8 @@ public static class ArchiveCollectionHtmlExporter
                 existing.ObservedFingerprint != expectedObservedFingerprint)
                 throw new IOException("The selected collection changed; inspect it again before updating.");
         }
-        return await RunAsync(reader, frozen, destinationDirectory, options ?? new(), progress, cancellationToken,
+        options ??= new ArchiveHtmlExportOptions(existing.Metadata.Options.IncludeMedia);
+        return await RunAsync(reader, frozen, destinationDirectory, options, progress, cancellationToken,
             new ArchiveCollectionExportUpdate(existing, confirmPreserveBackup)).ConfigureAwait(false);
     }
 
@@ -89,13 +91,8 @@ public static class ArchiveCollectionHtmlExporter
                 current.ObservedFingerprint != update.Existing.ObservedFingerprint)
                 throw new IOException("The selected collection changed; inspect it again before updating.");
         }
-        List<ArchiveExportSnapshot> snapshots = new();
-        foreach (ResourceId member in members)
-        {
-            token.ThrowIfCancellationRequested();
-            snapshots.Add(await reader.ReadExportAsync(member, token).ConfigureAwait(false)
-                ?? throw new KeyNotFoundException("A selected thread is not in the local archive."));
-        }
+        ArchiveExportSnapshot[] snapshots = await reader.ReadCollectionExportAsync(members, options.IncludeMedia, token)
+            .ConfigureAwait(false);
         if (update != null)
         {
             string profile = Path.GetDirectoryName(reader.DatabasePath)!;
@@ -119,7 +116,7 @@ public static class ArchiveCollectionHtmlExporter
             System.IO.Directory.CreateDirectory(Path.Combine(stage, "threads"));
             Dictionary<ResourceId, HashSet<string>> captured = snapshots.ToDictionary(snapshot => snapshot.View.Summary.Id,
                 snapshot => snapshot.View.Posts.Select(post => post.PostId).ToHashSet(StringComparer.Ordinal));
-            Dictionary<string, string> copied = new(StringComparer.Ordinal);
+            HashSet<string> copied = new(StringComparer.Ordinal);
             List<ArchiveCollectionExportOmission> omissions = new();
             List<string> warnings = new();
             List<ArchiveCollectionMember> members = new();
@@ -133,7 +130,7 @@ public static class ArchiveCollectionHtmlExporter
                     && ids.Contains(quote.Target.PostId) ? (quote.Target.Thread == view.Summary.Id ? "" : Path.GetFileName(PagePath(quote.Target.Thread)))
                         + "#" + ArchiveHtmlExporter.PostAnchor(quote.Target.PostId) : null;
                 ArchiveHtmlExportResult rendered = await ArchiveHtmlExporter.RenderAsync(snapshot, stage, page, "../", "../media/",
-                    copied, Resolve, true, options, new ForwardProgress(value => progress?.Report(new(completed, snapshots.Count,
+                    copied, Resolve, options, new ForwardProgress(value => progress?.Report(new(completed, snapshots.Count,
                         posts + value.PostsWritten, copied.Count))), token).ConfigureAwait(false);
                 posts += rendered.PostCount;
                 completed++;
@@ -160,8 +157,12 @@ public static class ArchiveCollectionHtmlExporter
                         await index.WriteLineAsync("<a href=\"" + page + "#" + ArchiveHtmlExporter.PostAnchor(post.PostId) + "\">#" + ArchiveHtmlExporter.Encode(post.PostId) + "</a> ");
                     await index.WriteLineAsync("</p></article>");
                 }
-                await index.WriteLineAsync("</main><footer><p>" + text.Html(HtmlExportText.CollectionCounts, snapshots.Count, posts, copied.Count, omissions.Count)
-                    + "</p><p>" + text.Html(HtmlExportText.Offline) + "</p></footer>"
+                await index.WriteLineAsync("</main><footer><p>" + text.Html(HtmlExportText.CollectionCounts, snapshots.Count, posts, copied.Count, omissions.Count) + "</p>");
+                var pages = members.ToDictionary(member => member.Thread, member => member.PagePath);
+                await ArchiveHtmlExporter.WriteOmissionsAsync(index, text, omissions.Select(item =>
+                    (item.Reason, pages[item.Thread], item.Thread.Source + " /" + item.Thread.Board + "/ " + item.Thread.Thread, item.PostId)),
+                    token).ConfigureAwait(false);
+                await index.WriteLineAsync("<p>" + text.Html(HtmlExportText.Offline) + "</p></footer>"
                     + HtmlExportChrome.About(text, "", new (HtmlExportText, string?)[]
                     {
                         (HtmlExportText.AboutThreads, snapshots.Count.ToString(CultureInfo.InvariantCulture)),

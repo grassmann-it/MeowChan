@@ -200,7 +200,8 @@ public sealed class ArchiveHtmlExportTests
         string profile = Path.Combine(directory.Path, "profile");
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-        await catalog.CaptureAsync(Snapshot(profile));
+        string media = await SaveAsync(profile);
+        await catalog.CaptureAsync(Snapshot(media));
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
         string destination = Path.Combine(directory.Path, "meowchan-test");
         ArchiveHtmlExportResult first = await ArchiveHtmlExporter.ExportAsync(reader, Id, destination, new(false));
@@ -210,11 +211,13 @@ public sealed class ArchiveHtmlExportTests
         Assert.True((await history.RecordPublishedAsync(first)).HistoryRecorded);
         ExportHistoryStore reopened = new(profile, lease);
         Assert.Single(await reopened.ListVerifiedAsync(Id));
-        await catalog.CaptureAsync(Snapshot(profile) with { Posts = new[] { new CapturedPost("125", 2, PostFieldPresence.All, Html: "later") } });
+        await catalog.CaptureAsync(Snapshot(media) with { Posts = new[] { new CapturedPost("125", 2, PostFieldPresence.All, Html: "later") } });
         ArchiveHtmlExportResult next = await ArchiveHtmlExporter.UpdateAsync(reader, Id, destination,
-            first.Metadata.ExportId, first.Metadata.Generation, new(false));
+            first.Metadata.ExportId, first.Metadata.Generation);
         Assert.Equal(2, next.Metadata!.Generation);
         Assert.Equal(first.Metadata.ExportId, next.Metadata.ExportId);
+        Assert.False(next.Metadata.Options.IncludeMedia);
+        Assert.Equal(0, next.FileCount);
         Assert.Contains("later", await File.ReadAllTextAsync(next.IndexPath));
         Assert.Null(next.BackupDirectory);
         await Assert.ThrowsAsync<IOException>(() => ArchiveHtmlExporter.UpdateAsync(reader, Id, destination,
@@ -354,13 +357,18 @@ public sealed class ArchiveHtmlExportTests
         await Assert.ThrowsAsync<InvalidDataException>(() => ArchiveHtmlExporter.InspectAsync(legacy, Id));
         ArchiveExportInspection adopted = await ArchiveExportLegacy.AssociateAsync(reader, Id, legacy);
         Assert.True(adopted.Metadata.AdoptedLegacy);
+        Assert.False(adopted.Metadata.Options.IncludeMedia);
         Assert.Null(adopted.Metadata.LastCapturedAt);
         Assert.Null(adopted.Metadata.CaptureRevision);
         Assert.Null(adopted.Metadata.PostCount);
         await Assert.ThrowsAsync<IOException>(() => ArchiveHtmlExporter.UpdateAsync(reader, Id, legacy,
             adopted.Metadata.ExportId, 1, new(false)));
+        // Previously adopted markers wrote true without a historical media selection.
+        await File.WriteAllTextAsync(Path.Combine(legacy, ArchiveExportMetadataFile.Name),
+            System.Text.Json.JsonSerializer.Serialize(adopted.Metadata with { Options = new(true) }));
         ArchiveHtmlExportResult updated = await ArchiveHtmlExporter.UpdateAsync(reader, Id, legacy,
-            adopted.Metadata.ExportId, 1, new(false), confirmPreserveBackup: true);
+            adopted.Metadata.ExportId, 1, confirmPreserveBackup: true);
+        Assert.False(updated.Metadata!.Options.IncludeMedia);
         Assert.Contains("old text", await File.ReadAllTextAsync(Path.Combine(updated.BackupDirectory!, "index.html")));
     }
 

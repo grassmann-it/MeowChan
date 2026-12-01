@@ -93,9 +93,11 @@ public static class ArchiveCollectionExportMetadataFile
         }
         catch (JsonException ex) { throw new InvalidDataException("Export marker JSON is invalid.", ex); }
         if (metadata == null || metadata.Version != 1 || metadata.ExportId == Guid.Empty || metadata.Generation < 1 ||
-            metadata.Options == null || metadata.Files == null || metadata.Files.Count > MaxFiles ||
+            metadata.Files == null || metadata.Files.Count > MaxFiles ||
             metadata.Members == null || metadata.Members.Count == 0)
             throw new InvalidDataException("Collection export marker identity or version is invalid.");
+        if (metadata.Options == null)
+            metadata = metadata with { Options = new(false) };
         HashSet<ResourceId> identities = new();
         foreach (ArchiveCollectionMember member in metadata.Members)
         {
