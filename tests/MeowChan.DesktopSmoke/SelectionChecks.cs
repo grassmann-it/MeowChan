@@ -14,6 +14,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using Pointer = Avalonia.Input.Pointer;
 
 namespace MeowChan.DesktopSmoke;
 
