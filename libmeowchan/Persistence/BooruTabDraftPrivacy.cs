@@ -8,6 +8,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Web;
 using MeowChan.Booru;
 
 namespace MeowChan.Persistence;
@@ -26,17 +27,55 @@ internal static class BooruTabDraftPrivacy
     private static readonly Regex AccountAssignment = new(@"(?:^|[^a-z0-9_])(?:api_key|user_id)\s*=",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    // Restrict Philomena's "key" parameter to a query field on the official host.
-    // A pasted absolute URL can start immediately after a tag. Bare hosts still need a delimiter.
-    // Match escaped letters without decoding query values into new fields.
-    private static readonly Regex DerpibooruKeyAssignment = new(
-        $@"(?:https?://|(?:^|[\s""'(<])(?://)?){Regex.Escape(DerpibooruRules.Host)}\.?(?::[0-9]+)?"
-        + @"(?:/[^?#\s""'<>]*)?\?(?:[^&#\s""'<>]*&)*(?:k|%[46]b)(?:e|%[46]5)(?:y|%[57]9)=",
+    // Locate pasted address tokens in text. The first scheme in a token owns its query values.
+    // Absolute addresses may start right after a tag. Bare and scheme-relative addresses need a delimiter.
+    private static readonly Regex AddressToken = new(
+        $@"(?:https?:[/\\]|(?:^|[\s""'(<])(?://|{Regex.Escape(DerpibooruRules.Host)}))\S*",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     internal static bool HasAccountFields(string? input) => input is not null && (AccountAssignment.IsMatch(input)
-        || DerpibooruKeyAssignment.IsMatch(input)
+        || HasDerpibooruAccountLink(input)
         || input.Contains('%') && AccountAssignment.IsMatch(Uri.UnescapeDataString(input)));
+
+    private static bool HasDerpibooruAccountLink(string input)
+    {
+        int queryStart = -1;
+        int tokenEnd = 0;
+        foreach (ValueMatch token in AddressToken.EnumerateMatches(input))
+        {
+            if (HasSpacedQueryAssignment(input, queryStart, tokenEnd, token.Index)) return true;
+            queryStart = -1;
+            tokenEnd = token.Index + token.Length;
+            ReadOnlySpan<char> address = input.AsSpan(token.Index, token.Length).TrimStart();
+            if (address[0] is '"' or '\'' or '(' or '<') address = address[1..];
+            if (ReadDerpibooruAddress(address) is not { } uri) continue;
+            if (HasKeyAssignment(uri.Query)) return true;
+            // A literal space can belong to a query value. Reparse this URI up to the next address.
+            if (uri.Query.Length != 0) queryStart = tokenEnd - address.Length;
+        }
+        return HasSpacedQueryAssignment(input, queryStart, tokenEnd, input.Length);
+    }
+
+    private static bool HasSpacedQueryAssignment(string input, int start, int tokenEnd, int end)
+    {
+        if (start < 0 || tokenEnd == end) return false;
+        ReadOnlySpan<char> address = input.AsSpan(start, end - start).TrimEnd();
+        return address.Length > tokenEnd - start
+            && ReadDerpibooruAddress(address) is { } uri && HasKeyAssignment(uri.Query);
+    }
+
+    private static Uri? ReadDerpibooruAddress(ReadOnlySpan<char> address)
+    {
+        string prefix = address.StartsWith("//", StringComparison.Ordinal) ? "https:"
+            : address.StartsWith(DerpibooruRules.Host, StringComparison.OrdinalIgnoreCase) ? "https://" : "";
+        return Uri.TryCreate(prefix + address.ToString(), UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+            && uri.Host.TrimEnd('.').Equals(DerpibooruRules.Host, StringComparison.OrdinalIgnoreCase)
+            ? uri : null;
+    }
+
+    private static bool HasKeyAssignment(string query) =>
+        query.Length > 1 && HttpUtility.ParseQueryString(query)[DerpibooruRules.AccountQueryParameter] is not null;
 
     // Interrupted writes and quarantined tab files are local recovery material.
     internal static bool IsLocalResidue(string name)

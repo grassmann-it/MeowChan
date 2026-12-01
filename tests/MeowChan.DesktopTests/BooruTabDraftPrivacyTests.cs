@@ -21,6 +21,8 @@ public sealed class BooruTabDraftPrivacyTests
     private const string DraftTag = "sky_blue";
     private const string DraftSuffix = " cat";
     private const string EmbeddedDerpibooruLink = DraftTag + DerpibooruLink + DraftSuffix;
+    private const string DerpibooruLinkWithApostrophe = "https://derpibooru.org/images/42?q=artist:artist's_name&key=" + DerpibooruMarker;
+    private const string EmbeddedDerpibooruLinkWithApostrophe = DraftTag + DerpibooruLinkWithApostrophe + DraftSuffix;
     private const string PublicPostLink = "https://gelbooru.com/index.php?page=post&s=view&id=42";
     private const string RegularDraft = "  user_id sky_blue  ";
     private const string AlternateInstance = "fixture-alternate";
@@ -33,6 +35,9 @@ public sealed class BooruTabDraftPrivacyTests
     [InlineData(true, DerpibooruLink, false)]
     [InlineData(false, EmbeddedDerpibooruLink, false)]
     [InlineData(false, EmbeddedDerpibooruLink, true)]
+    [InlineData(false, DerpibooruLinkWithApostrophe, false)]
+    [InlineData(false, EmbeddedDerpibooruLinkWithApostrophe, false)]
+    [InlineData(false, EmbeddedDerpibooruLinkWithApostrophe, true)]
     public void UnsentAccountPasteIsDiscardedByWorkbenchSave(bool postMode, string? paste, bool startDraft) => BooruComponentDispatcher.Run(() =>
     {
         using TempDirectory profile = new();
@@ -44,7 +49,8 @@ public sealed class BooruTabDraftPrivacyTests
         FakeBooruSearchPort alternate = new() { InstanceId = AlternateInstance };
         BooruWorkbenchServices gelbooruServices = new(gelbooru, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
         BooruWorkbenchServices alternateServices = new(alternate, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
-        bool foreignSource = paste is DerpibooruLink or EmbeddedDerpibooruLink;
+        bool embedded = paste is EmbeddedDerpibooruLink or EmbeddedDerpibooruLinkWithApostrophe;
+        bool foreignSource = embedded || paste is DerpibooruLink or DerpibooruLinkWithApostrophe;
         string expectedProvider = foreignSource ? "danbooru" : "gelbooru";
         using (BooruPage page = new(gelbooruServices, [gelbooruServices, alternateServices]))
         {
@@ -64,7 +70,7 @@ public sealed class BooruTabDraftPrivacyTests
             }
             if (foreignSource) tabs.SelectSource(expectedProvider, AlternateInstance);
             search.SetMode(postMode ? BooruInputMode.Post : BooruInputMode.Tags);
-            if (paste == EmbeddedDerpibooruLink) search.SetInput(DraftTag + DraftSuffix);
+            if (embedded) search.SetInput(DraftTag + DraftSuffix);
             string input = paste ?? Dapi + "&tags=" + KeyMarker
                 + new string('x', BooruSearchTabTarget.MaximumDraftLength) + "&api_key=" + KeyMarker;
             search.SetInput(input);
@@ -104,9 +110,11 @@ public sealed class BooruTabDraftPrivacyTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ProfileBackupCleansOlderV2BeforeAnyWorkbenchRestore(bool upgrade)
+    [InlineData(false, EmbeddedDerpibooruLink)]
+    [InlineData(true, EmbeddedDerpibooruLink)]
+    [InlineData(false, EmbeddedDerpibooruLinkWithApostrophe)]
+    [InlineData(true, EmbeddedDerpibooruLinkWithApostrophe)]
+    public async Task ProfileBackupCleansOlderV2BeforeAnyWorkbenchRestore(bool upgrade, string foreignInput)
     {
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
@@ -125,7 +133,7 @@ public sealed class BooruTabDraftPrivacyTests
         string side = Path.Combine(profile, BooruSearchTabStore.TitlesFileName);
         string clean = File.ReadAllText(path);
         string older = clean.Replace("OLD_DRAFT", SensitiveLink, StringComparison.Ordinal)
-            .Replace("OLD_FOREIGN_DRAFT", EmbeddedDerpibooruLink, StringComparison.Ordinal);
+            .Replace("OLD_FOREIGN_DRAFT", foreignInput, StringComparison.Ordinal);
         File.WriteAllText(path, older);
         File.WriteAllText(side, File.ReadAllText(side).Replace(Digest(clean), Digest(older), StringComparison.Ordinal));
         File.WriteAllText(path + ".bad", older);
@@ -170,18 +178,33 @@ public sealed class BooruTabDraftPrivacyTests
     [InlineData(Dapi + "&%61pi%5Fkey=" + KeyMarker + "&USER%5FID=" + UserMarker)]
     [InlineData("https://derpibooru.org/api/v1/json/images/42?filter_id=1&%6Bey=" + DerpibooruMarker)]
     [InlineData(DraftTag + "https://derpibooru.org/api/v1/json/images/42?filter_id=1&%6Bey=" + DerpibooruMarker + DraftSuffix)]
-    public async Task RestoreRemovesEncodedAccountFieldsFromLegacyStartDraft(string encoded)
+    [InlineData(EmbeddedDerpibooruLinkWithApostrophe)]
+    public async Task BackupAndRestoreRemoveAccountFieldsFromLegacyStartDraft(string input)
     {
         using TempDirectory profile = new();
+        using TempDirectory backup = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         lease.Admission.CompleteStartup();
         string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
-        File.WriteAllText(path, $$"""
+        string legacy = $$"""
             {"version":1,"providerId":"danbooru","activeIndex":0,"tabs":[null],"allTabsClosable":true,"draft":{
-              "mode":1,"input":"{{encoded}}","query":null,"postId":null,"page":1,"isEnd":true,"empty":false,"rows":[]
+              "mode":1,"input":"{{input}}","query":null,"postId":null,"page":1,"isEnd":true,"empty":false,"rows":[]
               }
             }
-            """);
+            """;
+        File.WriteAllText(path, legacy);
+
+        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+        ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, backup.Path, manifest,
+            Path.Combine(backup.Path, "downloads"), _ => long.MaxValue, default);
+        snapshot.VerifyData(backup.Path);
+        Assert.Equal(legacy, File.ReadAllText(path));
+        string copied = File.ReadAllText(Path.Combine(backup.Path, ProfileSnapshot.DataName, BooruSearchTabStore.FileName));
+        AssertClean(copied);
+        using JsonDocument legacyDocument = JsonDocument.Parse(copied);
+        using JsonDocument expected = JsonDocument.Parse(
+            legacy.Replace($"\"input\":\"{input}\"", "\"input\":null", StringComparison.Ordinal));
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, legacyDocument.RootElement));
 
         BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(await new BooruSearchTabStore(lease).RestoreAsync());
         Assert.Null(Assert.Single(state.Tabs));
@@ -195,11 +218,32 @@ public sealed class BooruTabDraftPrivacyTests
     }
 
     [Theory]
+    [InlineData(DerpibooruLinkWithApostrophe)]
+    [InlineData("https://derpibooru.org/images/42?q=artist's name&key=" + DerpibooruMarker)]
+    public void AcceptedPostAddressWithAccountAssignmentIsSensitive(string link)
+    {
+        Assert.Equal("42", BooruInput.Parse(BooruInputMode.Post, link, DerpibooruRules.SourceId).PostId);
+        Assert.True(BooruTabDraftPrivacy.HasAccountFields(link));
+    }
+
+    [Theory]
+    [InlineData("https://DERPIBOORU.ORG:443/images/42?%6Bey=" + DerpibooruMarker)]
+    [InlineData("look (//derpibooru.org/images/42?KEY=" + DerpibooruMarker + ")")]
+    [InlineData("derpibooru.org./images/42?key=" + DerpibooruMarker)]
+    [InlineData("http://derpibooru.org/images/42?key=" + DerpibooruMarker)]
+    public void RecognizesSupportedAccountPasteForms(string input) => Assert.True(BooruTabDraftPrivacy.HasAccountFields(input));
+
+    [Theory]
     [InlineData("key=literal sky_blue")]
     [InlineData("https://example.test/images/42?key=literal")]
     [InlineData("https://derpibooru.org.example.test/images/42?key=literal")]
+    [InlineData("https://derpibooru.org@example.test/images/42?key=literal")]
     [InlineData("https://derpibooru.org/search?q=cat%26key%3Dliteral")]
     [InlineData("https://derpibooru.org/search?q=key=literal")]
+    [InlineData("https://derpibooru.org/search?q=artist's_name%26key%3Dliteral")]
+    [InlineData("https://derpibooru.org/search?q=https://derpibooru.org/images/42?key=literal")]
+    [InlineData("https://example.test/search?q=https://derpibooru.org/images/42?key=literal")]
+    [InlineData("https://derpibooru.org/images/42#?key=literal")]
     [InlineData(DraftTag + "derpibooru.org/images/42?key=literal" + DraftSuffix)]
     [InlineData(DraftTag + "https://derpibooru.org/images/42" + DraftSuffix)]
     [InlineData(DraftTag + "https://derpibooru.org.example.test/images/42?key=literal" + DraftSuffix)]

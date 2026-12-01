@@ -17,6 +17,7 @@ internal static class DerpibooruRules
     internal const string SearchEndpoint = "/api/v1/json/search/images";
     internal const string PostEndpoint = "/api/v1/json/images/";
     internal const string AccountEndpoint = "/api/v1/json/filters/user";
+    internal const string AccountQueryParameter = "key";
     internal const string ImagePath = "/images/";
     internal const int MaximumPage = 200;
     internal const int MaximumLimit = 50;

@@ -30,7 +30,7 @@ public sealed class PhilomenaPlugin : IBooruSourcePlugin
             [BooruRating.General, BooruRating.Sensitive, BooruRating.Questionable, BooruRating.Explicit],
             DerpibooruRules.MaximumPage, DerpibooruRules.MaximumLimit),
         Account = new(BooruAccountAccess.Optional, BooruAccountScheme.Query,
-            [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, "key", new Dictionary<string, string>
+            [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, DerpibooruRules.AccountQueryParameter, new Dictionary<string, string>
             {
                 ["de"] = "API-Schlüssel", ["cs"] = "Klíč API", ["es"] = "Clave de API", ["fr"] = "Clé API",
                 ["it"] = "Chiave API", ["ja"] = "API キー", ["ko"] = "API 키", ["pl"] = "Klucz API",
