@@ -2281,7 +2281,9 @@ Under **Reading & media**, expand **More settings** if needed. In **Display**,
 set **Reader color scheme** to **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
 or **Photon** to change the post area and quote previews, then choose **Save**.
 Choose **App theme** to use the app's colors there again. The rest of the app,
-including the gallery, follows **Settings → Interface → Theme**. **OLED Black**
+including the gallery interface, follows **Settings → Interface → Theme**.
+The gallery’s image background defaults to **Black**. Choose **Background → Theme**
+in the gallery to use the app color behind images. **OLED Black**
 and **Sepia** are fixed app palettes. **Customize colors…** edits the **Light**
 and **Dark** palettes, which also apply when **System** chooses either one.
 
@@ -2290,8 +2292,10 @@ Einstellungen** auf. Wähle unter **Darstellung → Farbschema des Readers**
 **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** oder **Photon** und dann
 **Speichern**. Die Auswahl färbt die Beitragsfläche und die Zitatvorschau.
 Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
-der App einschließlich der Galerie gilt **Einstellungen → Oberfläche →
-Farbschema**. **OLED-Schwarz** und **Sepia** sind feste App-Farbschemata. Mit
+der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
+Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.
+Wähle in der Galerie **Hintergrund → Design**, um hinter Bildern die App-Farbe
+zu verwenden. **OLED-Schwarz** und **Sepia** sind feste App-Farbschemata. Mit
 **Farben anpassen…** bearbeitest du die Farben für **Hell** und **Dunkel**.
 Sie gelten auch, wenn **System** eines der beiden Farbschemata auswählt.
 
