@@ -341,7 +341,7 @@ internal sealed class BooruMediaSidebar : Grid, IDisposable
     private void DecodePreviewAsync(BooruResultTarget target, BooruPostView post, byte[] bytes, int maximumPixels)
     {
         _previewDecode = new CancellationTokenSource();
-        PreviewReady = OpenActions.StartObserved(() => BooruPreviewWork.RunAsync(Dispatcher, "booru.preview.sidebar",
+        PreviewReady = OpenActions.StartObserved(() => BooruPreviewWork.RunAsync(Dispatcher,
             () =>
             {
                 Bitmap? bitmap = DecodePreview(bytes, maximumPixels, out bool animated);

@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using MeowChan.Diagnostics;
 using MeowChan.Favorites;
 using MeowChan.Ratings;
 
@@ -92,8 +91,7 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
-                using (PerformanceDiagnostics.Measure("media.rating.store.set"))
-                    commit = _ratingsStore!.Set(key, value, token);
+                commit = _ratingsStore!.Set(key, value, token);
                 if (commit.Changed)
                 {
                     var entries = _ratingEntries!.Where(entry => entry.Key != key);

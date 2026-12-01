@@ -152,9 +152,6 @@ internal sealed class GalleryDecisionSession : IDisposable
     /// <summary>Raised after every change of the stack or the busy state, on the thread that caused it.</summary>
     internal event Action? Updated;
 
-    // The native probe changes profile rules or cancels after a confirmed write, between two targets.
-    internal Action<int>? AfterWriteForTests { get; set; }
-
     internal void RetainUndoEntries(IReadOnlySet<GalleryEntryKey> entries)
     {
         _undoEntries = entries;
@@ -239,11 +236,7 @@ internal sealed class GalleryDecisionSession : IDisposable
                     catch (OperationCanceledException) { break; }
                     catch (Exception error) when (error is not OutOfMemoryException) { /* the owner reports it; the read below decides */ }
                     GalleryDecisionState? after = Read(entry);
-                    if (after == wanted)
-                    {
-                        changes.Add(new GalleryDecisionChange(entry, before, wanted));
-                        AfterWriteForTests?.Invoke(changes.Count);
-                    }
+                    if (after == wanted) changes.Add(new GalleryDecisionChange(entry, before, wanted));
                     else failed++;
                 }
                 if (changes.Count > 0) Push(new GalleryDecisionStep(kind, changes, NextStamp()));
@@ -295,12 +288,7 @@ internal sealed class GalleryDecisionSession : IDisposable
                     }
                     catch (OperationCanceledException) { break; }
                     catch (Exception error) when (error is not OutOfMemoryException) { }
-                    if (Read(change.Entry) == back)
-                    {
-                        restored++;
-                        AfterWriteForTests?.Invoke(restored);
-                    }
-                    else failed++;
+                    if (Read(change.Entry) == back) restored++; else failed++;
                 }
                 if (linked.IsCancellationRequested) return GalleryDecisionStatus.None;
                 if (restored > 0 || failed == 0) _undo.Remove(step);

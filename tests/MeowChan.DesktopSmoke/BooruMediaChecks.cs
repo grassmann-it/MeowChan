@@ -144,7 +144,7 @@ internal static class BooruMediaChecks
         store.UpsertWatcher(new("w2", "danbooru", "blue_sky", "Active", Observed));
     }
 
-    internal static async Task WriteOriginalAsync(string directory, string name, string mediaId, byte[] bytes)
+    private static async Task WriteOriginalAsync(string directory, string name, string mediaId, byte[] bytes)
     {
         Directory.CreateDirectory(directory);
         await File.WriteAllBytesAsync(Path.Combine(directory, name), bytes);
