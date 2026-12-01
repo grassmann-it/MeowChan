@@ -1,6 +1,10 @@
 import re
+import runpy
 import shlex
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 
@@ -79,6 +83,49 @@ class DotnetDesktopWorkflowContractTests(unittest.TestCase):
     def test_mac_step_is_outside_shard_step_and_non_macos_guard_remains(self):
         self.assertIn("if: runner.os != 'macOS'", self.step)
         self.assertNotIn("macos-test-watchdog.py", self.step)
+
+    def test_both_linux_smoke_installs_configure_the_x64_mirror_before_apt(self):
+        for path, step_name in (
+            (WORKFLOW, "Install Linux media runtime and virtual display"),
+            (WORKFLOW.with_name("desktop-smoke-registry.yml"),
+             "Install Linux virtual display, private session bus and null audio"),
+        ):
+            with self.subTest(workflow=path.name):
+                workflow = path.read_text(encoding="utf-8")
+                step = workflow.split(f"      - name: {step_name}\n", 1)[1].split("\n      - ", 1)[0]
+                guard = step.index('if [[ "$RUNNER_ARCH" == X64 ]]; then')
+                helper = step.index("sudo python3 -I scripts/configure-ubuntu-ci-mirrors.py", guard)
+                self.assertLess(helper, step.index("\n          fi", guard))
+                self.assertLess(helper, step.index("sudo apt-get update"))
+                self.assertIn("sudo apt-get install --yes --no-install-recommends vlc libvlc5 libvlccore9 ", step)
+
+    def test_ubuntu_mirror_override_targets_only_the_observed_ec2_list(self):
+        configure = runpy.run_path(WORKFLOW.parents[2] / "scripts/configure-ubuntu-ci-mirrors.py")["configure_mirror_list"]
+        runner_list = (
+            "http://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+            "https://archive.ubuntu.com/ubuntu/\tpriority:2\n"
+            "https://security.ubuntu.com/ubuntu/\tpriority:3\n"
+        )
+        expected = (
+            "https://us-east-1.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\n"
+            "https://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n"
+            "https://archive.ubuntu.com/ubuntu/\tpriority:3\n"
+            "https://security.ubuntu.com/ubuntu/\tpriority:4\n"
+        )
+        with tempfile.TemporaryDirectory() as root:
+            mirrors = Path(root) / "apt-mirrors.txt"
+            configure(mirrors)
+            self.assertFalse(mirrors.exists())
+            mirrors.write_text(runner_list)
+            with redirect_stdout(StringIO()) as output:
+                configure(mirrors)
+            self.assertEqual(expected, mirrors.read_text())
+            self.assertIn(expected, output.getvalue())
+            for other in (expected, runner_list.replace("us-east-1.ec2", "azure"),
+                          "http://ports.ubuntu.com/ubuntu-ports/\n"):
+                mirrors.write_text(other)
+                configure(mirrors)
+                self.assertEqual(other, mirrors.read_text())
 
     def matrix(self, *, event="workflow_dispatch", platform="all", scenario="all", mode="validate",
                portable_shards=5, macos_shards=9, offline_lane="lane-c"):
