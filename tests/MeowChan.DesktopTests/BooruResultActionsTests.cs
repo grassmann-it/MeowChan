@@ -528,8 +528,10 @@ public sealed class BooruResultActionsTests
             => Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
                 States.Where(pair => postIds.Contains(pair.Key)).ToDictionary());
 
-        public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
-            => Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
-                posts.ToDictionary(post => post.PostId, post => States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded)));
+        public Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
+            IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyDictionary<string, BooruResultLocalState>>(
+                posts.ToDictionary(post => post.PostId, post => new BooruResultLocalState(
+                    States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded))));
     }
 }

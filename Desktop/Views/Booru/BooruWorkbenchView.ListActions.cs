@@ -65,7 +65,7 @@ internal sealed partial class BooruWorkbenchView
     {
         string text = row.Load switch
         {
-            BooruRowLoad.AlreadyLoaded when row.Post.Original?.ExpectedSize is { } bytes =>
+            BooruRowLoad.AlreadyLoaded when row.Local.SavedLength is { } bytes =>
                 Texts.T("booru.ui.tile.local") + " · " + Size(bytes),
             BooruRowLoad.AlreadyLoaded => Texts.T("booru.ui.tile.local"),
             BooruRowLoad.Idle when row.Post.IsDeleted || row.Post.IsBanned || row.Post.OriginalAccess != BooruOriginalAccess.Available =>

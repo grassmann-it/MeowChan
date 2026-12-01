@@ -941,7 +941,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             BooruResultRowView previous = _renderedRows[i], current = rows[i];
             if (!ReferenceEquals(previous.Post, current.Post) || previous.Load != current.Load || previous.LoadCode != current.LoadCode
-                || previous.LocalState != current.LocalState)
+                || previous.Local != current.Local)
                 return true;
         }
         return false;

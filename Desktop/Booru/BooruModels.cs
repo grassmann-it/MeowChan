@@ -107,6 +107,8 @@ internal enum BooruLocalState
     NotAdmitted, RefusalPending, ContentBlocked, Unavailable
 }
 
+internal readonly record struct BooruResultLocalState(BooruLocalState State, long? SavedLength = null);
+
 internal enum BooruLoadFilter { All, ToLoad, Saved }
 
 internal enum BooruPreviewState { None, Loading, Ready, Unavailable }
@@ -119,7 +121,8 @@ internal sealed record BooruResultRowView(
     BooruPreviewState Preview = BooruPreviewState.None,
     byte[]? PreviewBytes = null)
 {
-    internal BooruLocalState LocalState { get; init; }
+    internal BooruResultLocalState Local { get; init; }
+    internal BooruLocalState LocalState => Local.State;
 
     internal bool MatchesLoadFilter(BooruLoadFilter filter) => filter switch
     {

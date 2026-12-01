@@ -364,6 +364,50 @@ public sealed class BooruListLayoutTests
     });
 
     [Fact]
+    public void FrenchLoadFilterRendersOneTwoAndZeroMatchingResults() => Run(() =>
+    {
+        Texts.SetLanguage("fr");
+        BooruUiHarness harness = new();
+        BooruPostView[] posts = new[] { "101", "102", "103" }.Select(id => BooruUiFixtures.Post(id, preview: false)).ToArray();
+        harness.Queue.States["101"] = BooruLocalState.Loaded;
+        harness.Search.OnSearch = (q, p, _) => Task.FromResult(
+            BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(q, p, true, q == "cat" ? posts : posts[1..])));
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1800, Height = 820 };
+        try
+        {
+            window.Show();
+            page.View.SetResultView(BooruResultView.List, save: false);
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "cat"));
+            BooruComponentDispatcher.Wait(page.Model.Search.RefreshLocalStatesAsync());
+            Dispatcher.UIThread.RunJobs();
+            ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
+
+            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            AssertStatus(["101"], "Résultats affichés sur cette page : 1 sur 3.");
+            Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
+            filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
+            AssertStatus(["102", "103"], "Résultats affichés sur cette page : 2 sur 3.");
+
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
+            filter.SelectedIndex = (int)BooruLoadFilter.Saved;
+            AssertStatus([], "Aucun résultat de cette page ne correspond au filtre de téléchargement.");
+        }
+        finally { window.Close(); }
+
+        void AssertStatus(string[] visibleIds, string expected)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(visibleIds, page.Model.Search.View.VisibleRows.Select(row => row.Post.PostId));
+            Border resultLine = Find<Border>(page, "BooruResultsLine");
+            Assert.True(resultLine.IsEffectivelyVisible);
+            TextBlock status = Assert.IsType<TextBlock>(resultLine.Child);
+            Assert.Equal(expected, status.Text!.Split(Environment.NewLine)[^1]);
+            Assert.Equal(status.Text, AutomationProperties.GetName(status));
+        }
+    });
+
+    [Fact]
     public void LocalRetryAndWarningFitTheirZonesAndTheGridRoutesTheSamePost() => Run(() =>
     {
         using Fixture fixture = new(states: true);
@@ -701,6 +745,7 @@ public sealed class BooruListLayoutTests
             if (states)
             {
                 Harness.Queue.States["101"] = BooruLocalState.Loaded;
+                Harness.Queue.SavedLengths["101"] = 472064;
                 Harness.Queue.States["102"] = BooruLocalState.DownloadFailed;
             }
             if (refusalPending) Harness.Queue.States["102"] = BooruLocalState.RefusalPending;
