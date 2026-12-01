@@ -1,6 +1,6 @@
 # R1d · UI-Abnahme für Readerfarben, OLED und Sepia
 
-Die App-Themen stehen unter **Einstellungen → Erscheinungsbild → Farbschema**.
+Die App-Themen stehen unter **Einstellungen → Oberfläche → Farbschema**.
 Die fünf klassischen Schemata stehen unter **Lesen & Medien → Darstellung → Farbschema des Readers**.
 Für die Abnahme denselben Fensteraufbau und dieselben Offline-Daten in beiden App-Themen verwenden.
 Die Smokes laufen seriell im privaten, stummen Xvfb mit isoliertem Profil.
@@ -28,8 +28,8 @@ Native Popups liegen außerhalb der Fensteraufnahme.
 
 1. Ein privates, gespeichertes Testprofil mit einem kurzen Thread und Medien verwenden. In Downloads eine Zeile auswählen, eine zweite überfahren und per Tastatur fokussieren. Den Bereich in OLED und Sepia bei derselben Auflösung erfassen. Den ausgewählten, überfahrenen und fokussierten Zustand anhand von Füllung, Rand und Text unterscheiden. Diesen Durchgang bei erhöhter Benutzer- oder Anzeige-Skalierung wiederholen.
 2. Einen Offline-Thread öffnen. Im Reader **App-Farbschema** und alle fünf klassischen Schemata im selben Thread wählen. Eröffnungspost, unselektierte und ausgewählte Antwort, Hover und Tab-Fokus, Warnkante, beide Herzzustände, interne Zitate und externe Links, Spoilerrahmen und Antwortbalken sowie Zitatvorschau ansehen. Im eingebetteten und im vergrößerten Reader bestätigen, dass Position, Auswahl und Leseschrift beim Speichern erhalten bleiben. Downloads, Galerie, Medienleiste und Link-Bestätigung sollen weiterhin das App-Farbschema zeigen.
-3. Sepia und Tomorrow speichern und den Prozess regulär beenden. Im selben isolierten Profil neu starten und das gespeicherte Farbschema im Einstellungseditor, die Sepia-Hülle und das Tomorrow-Postschema am wieder geöffneten Thread prüfen. Danach **System** und **App-Farbschema** wählen. Sowohl Hell als auch Dunkel über die Systemwahl auslösen und einen zuvor gespeicherten eigenen Akzent sowie die Leseschrift prüfen.
-4. Für den manuellen Vergleich `artifacts/r1d/manual/{oled,sepia}-{downloads,plugins,booru,reader}.png` verwenden. Eine sichtbare native Zitatvorschau als `artifacts/r1d/manual/{oled,sepia}-reader-quote-popup.png` und den Neustart als `artifacts/r1d/manual/sepia-reader-restart.png` erfassen.
+3. Nach der Neustartprüfung unten **System** und **App-Farbschema** wählen. Sowohl Hell als auch Dunkel über die Systemwahl auslösen und einen zuvor gespeicherten eigenen Akzent sowie die Leseschrift prüfen.
+4. Für den manuellen Vergleich `artifacts/r1d/manual/{oled,sepia}-{downloads,plugins,booru,reader}.png` verwenden. Eine sichtbare native Zitatvorschau als `artifacts/r1d/manual/{oled,sepia}-reader-quote-popup.png` erfassen.
 
 Maßstab sind **4,5:1** für Text auf der sichtbaren Fläche und **3:1** für Fokus, Auswahlrand, Warnkante, Spoilerrahmen und Herz.
 Den 80-%-Antwortbalken mit dem Hintergrund verrechnen, der direkt unter ihm liegt.
@@ -43,6 +43,31 @@ Für die Nachprüfung gezielt `ReaderSpoilerOutlineTests`, `PaletteContrastTests
 `ThemeTrialSessionTests` und `ThemeConfiguratorTests` einbeziehen.
 
 Die Aufnahmen und Laufzeitnachweise stehen für dieses Paket noch aus.
+
+## Prozessneustart mit Sepia und Tomorrow
+
+`theme-palettes` öffnet und schließt sein eigenes Testprofil. Der After-Close-Check lädt mit neu erworbener Profilsperre die gespeicherte Konfiguration, danach entfernt der Smoke das Profil. Als Farbvergleich dienen `smoke-r1d-sepia-downloads.png` und `smoke-r1d-sepia-reader-classic.png`. Für die Neustartabnahme die reguläre App zweimal starten.
+
+1. Im privaten, stummen Xvfb mit isolierter Sitzung arbeiten. Ein separates, beschreibbares Testprofil mit einem bereits erfassten Offline-Thread (Eröffnungspost und Antwort) vorbereiten. Im folgenden Aufruf `r1d_app` und `r1d_profile` auf die absoluten Pfade der vorhandenen MeowChan-Programmdatei und dieses Testprofils setzen. In einem Terminal der privaten Sitzung aus dem Worker-Worktree starten.
+
+   ```sh
+   mkdir -p artifacts/r1d/manual
+   r1d_start() {
+       env -u MEOWCHAN_PROFILE -u OCHAN_PROFILE MEOWCHAN_DISABLE_UPDATE_CHECK=1 \
+           "$r1d_app" --profile "$r1d_profile" &
+       r1d_pid=$!
+       ps -p "$r1d_pid" -o pid=,lstart= >> artifacts/r1d/manual/sepia-restart-processes.txt
+       r1d_exit=0
+       wait "$r1d_pid" || r1d_exit=$?
+       printf 'PID %s exit %s\n' "$r1d_pid" "$r1d_exit" | tee -a artifacts/r1d/manual/sepia-restart-processes.txt
+       return "$r1d_exit"
+   }
+   r1d_start
+   ```
+
+2. Unter **Einstellungen → Oberfläche → Farbschema** **Sepia** und unter **Lesen & Medien → Darstellung → Farbschema des Readers** **Tomorrow** wählen. **Speichern** klicken und die Übernahme abwarten. Unter **Archiv** den erfassten Thread per Doppelklick öffnen. Eine helle Sepia-Fläche und eine unselektierte dunkle Beitragskarte gemeinsam als `sepia-reader-before-restart.png` aufnehmen.
+3. Im App-Menü **Beenden** wählen und auf Exitcode `0` im Terminal warten. Im selben Terminal `r1d_start` erneut aufrufen. Das Protokoll muss einen zweiten Prozessstart nach dem Ende des ersten Prozesses zeigen. Nach der Profilwiederherstellung die beiden Einstellungen ablesen, ohne erneut zu speichern. Die sichtbaren Auswahlen als `sepia-theme-restart.png` und `tomorrow-reader-setting-restart.png` erfassen.
+4. Denselben Thread erneut über **Archiv** öffnen und mit gleichem Fensterausschnitt als `sepia-reader-restart.png` aufnehmen. Den Zeiger bei beiden Aufnahmen außerhalb der Beitragsfläche halten. Auf freien Flächen den Sepia-Arbeitsbereich (`#EBD8AE`) und die Tomorrow-Beitragsfläche (`#1D1F21` im Reader-Hintergrund, `#282A2E` auf der unselektierten Antwort) mit dem Bild vor dem Beenden vergleichen. Die vier PNGs zusammen mit `sepia-restart-processes.txt` unter `artifacts/r1d/manual/` ablegen.
 
 ## Übertrag auf R1bc
 
