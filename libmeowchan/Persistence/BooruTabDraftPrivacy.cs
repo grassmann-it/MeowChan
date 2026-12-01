@@ -27,9 +27,10 @@ internal static class BooruTabDraftPrivacy
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     // Restrict Philomena's "key" parameter to a query field on the official host.
+    // A pasted absolute URL can start immediately after a tag. Bare hosts still need a delimiter.
     // Match escaped letters without decoding query values into new fields.
     private static readonly Regex DerpibooruKeyAssignment = new(
-        $@"(?:^|[\s""'(<])(?:(?:https?:)?//)?{Regex.Escape(DerpibooruRules.Host)}\.?(?::[0-9]+)?"
+        $@"(?:https?://|(?:^|[\s""'(<])(?://)?){Regex.Escape(DerpibooruRules.Host)}\.?(?::[0-9]+)?"
         + @"(?:/[^?#\s""'<>]*)?\?(?:[^&#\s""'<>]*&)*(?:k|%[46]b)(?:e|%[46]5)(?:y|%[57]9)=",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
