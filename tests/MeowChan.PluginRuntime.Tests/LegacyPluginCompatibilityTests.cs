@@ -326,7 +326,8 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
         PluginWorkerLaunch launch = CurrentWorker(workspace.RootPath);
         PluginDescription description = await manager.DescribeAsync(launch, result.Artifact!);
         Assert.Equal(SdkContract.Version, description.SdkVersion);
-        Assert.NotNull(Assert.Single(description.Sources).Account);
+        Assert.Equal(["aibooru", "danbooru"], description.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal));
+        Assert.All(description.Sources, source => Assert.NotNull(source.Account));
         var delivery = await ObserveDeliveryAsync(slot, result.Artifact!, description);
         PluginProfileStore store = new(Path.Combine(workspace.RootPath, "profile"));
         PluginProfileSnapshot state = await store.ApplyBundledStartupAsync([delivery.Candidate], [delivery.Provenance], [], 0);
