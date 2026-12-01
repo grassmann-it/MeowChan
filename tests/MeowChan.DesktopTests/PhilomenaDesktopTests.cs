@@ -1,8 +1,10 @@
 using System.Net;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Persistence;
@@ -50,6 +52,77 @@ public sealed class PhilomenaDesktopTests
 
         Assert.True(BooruSourceAddress.TryParse(url, known, out var parsed));
         Assert.Equal(query, parsed!.PrefilledQuery(out _));
+    }
+
+    [Theory]
+    [InlineData(false, 1041, 1121)]
+    [InlineData(true, 542, 3115)]
+    public async Task ExecutedSearchLinkCanBePastedAndResubmittedAtTheUtf8Limit(bool unicode, int decodedLength, int escapedLength)
+    {
+        string query = LongSearchQuery(unicode);
+        Assert.Equal(1024, Encoding.UTF8.GetByteCount(query));
+        FakeBooruSearchPort api = new() { ProviderId = Source.SourceId, ProviderName = Source.Name };
+        using BooruSearchModel search = Model(api);
+        BooruSearchTabs tabs = new(search);
+
+        await BooruTestSupport.SearchAsync(search, query);
+        Assert.Equal((query, 1), Assert.Single(api.Searches));
+        Assert.Equal(query, search.View.ExecutedQuery);
+        string url = Assert.IsType<string>(BooruSearchLinks.ForSearch(search.View));
+        string escaped = new Uri(url).Query.Split('&')[0]["?q=".Length..];
+        Assert.Equal(escapedLength, escaped.Length);
+        Assert.Equal(decodedLength, Uri.UnescapeDataString(escaped).Length);
+
+        (SourceDescription, string?)[] known = [(Source, "meowchan.official.philomena")];
+        Assert.True(MainWindow.ArePastedUrls(url));
+        Assert.True(BooruSourceAddress.TryParse(Assert.Single(AddInput.Split(url)), known, out var pasted));
+        Assert.Equal(DanbooruAddressKind.Search, pasted!.Kind);
+        Assert.Equal(Source.SourceId, pasted.SourceId);
+        Assert.True(tabs.Add(copyCurrent: false) > 0);
+        search.SetInput(pasted.PrefilledQuery(out bool addedSafeRating));
+        Assert.False(addedSafeRating);
+        Assert.Equal(query, search.View.Input);
+        Assert.Equal(query, search.View.Parsed.Canonical);
+        Assert.Single(api.Searches);
+
+        await search.SubmitAsync();
+        Assert.Equal(new[] { (query, 1), (query, 1) }, api.Searches);
+    }
+
+    [Fact]
+    public async Task CanonicalQueryOneByteOverLimitIsRejectedInTheFieldAndInASearchLink()
+    {
+        string valid = LongSearchQuery(unicode: true);
+        string query = "a" + valid;
+        Assert.Equal(1025, Encoding.UTF8.GetByteCount(query));
+        FakeBooruSearchPort api = new() { ProviderId = Source.SourceId, ProviderName = Source.Name };
+        using BooruSearchModel search = Model(api);
+
+        await BooruTestSupport.SearchAsync(search, query);
+        Assert.Equal(BooruSearchStatus.InvalidInput, search.View.Status);
+        Assert.Equal(BooruInputIssue.TooLong, search.View.Parsed.Issue);
+        Assert.Empty(api.Searches);
+        Assert.Null(BooruSearchLinks.ForSearch(search.View));
+
+        string wireQuery = Assert.IsType<string>(DerpibooruRules.ToWireQuery(valid)).Insert(1, "a");
+        Assert.Null(DerpibooruRules.FromWireQuery(wireQuery));
+        string url = "https://derpibooru.org/search?q=" + Uri.EscapeDataString(wireQuery);
+        (SourceDescription, string?)[] known = [(Source, "meowchan.official.philomena")];
+        Assert.False(BooruSourceAddress.TryParse(url, known, out _));
+    }
+
+    [Fact]
+    public void SearchLinkImportBoundsDecodedQueryEscapedQueryAndWholeUrl()
+    {
+        const string prefix = "https://derpibooru.org/search?q=";
+        string decodedTooLong = prefix + "pony," + new string('+', 1050) + "safe";
+        string escapedTooLong = prefix + Uri.EscapeDataString("pony," + new string('\u3000', 350) + "safe");
+        string urlTooLong = prefix + "pony&ignored=" + new string('a', 4096);
+        (SourceDescription, string?)[] known = [(Source, "meowchan.official.philomena")];
+
+        Assert.False(BooruSourceAddress.TryParse(decodedTooLong, known, out _));
+        Assert.False(BooruSourceAddress.TryParse(escapedTooLong, known, out _));
+        Assert.False(BooruSourceAddress.TryParse(urlTooLong, known, out _));
     }
 
     [Theory]
@@ -148,6 +221,17 @@ public sealed class PhilomenaDesktopTests
         finally { Texts.SetLanguage(previous); }
         await Task.CompletedTask;
     });
+
+    private static string LongSearchQuery(bool unicode)
+    {
+        string[] tags = Enumerable.Range(0, 8).Select(index =>
+        {
+            string half = new((char)((unicode ? 'é' : 'a') + index), unicode ? 31 : 62);
+            return half + "_" + half;
+        }).ToArray();
+        tags[0] += unicode ? "猫é" : "abcde";
+        return string.Join(' ', tags) + " rating:safe";
+    }
 
     private static BooruSearchModel Model(FakeBooruSearchPort? api = null, BooruWorkspaceContent? content = null,
         FakeBooruQueuePort? queue = null) =>

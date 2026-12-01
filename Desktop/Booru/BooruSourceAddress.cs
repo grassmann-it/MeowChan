@@ -152,7 +152,7 @@ internal sealed record BooruSourceAddress(
         {
             if (path == "/") return true;
             if (path is not ("/search" or DerpibooruRules.SearchEndpoint)
-                || !TryReadQueryParam(uri.Query, "q", out string query)
+                || !TryReadQueryParam(uri.Query, "q", out string query, DerpibooruRules.MaximumWireQueryLength)
                 || DerpibooruRules.FromWireQuery(query) is not { } normalized) return false;
             tags = normalized;
             kind = tags.Length == 0 ? DanbooruAddressKind.Site : DanbooruAddressKind.Search;
@@ -198,7 +198,7 @@ internal sealed record BooruSourceAddress(
         return false;
     }
 
-    private static bool TryReadQueryParam(string query, string key, out string value)
+    private static bool TryReadQueryParam(string query, string key, out string value, int maximumValueLength = MaximumTagTextLength)
     {
         value = string.Empty;
         if (query.Length <= 1) return true;
@@ -208,10 +208,10 @@ internal sealed record BooruSourceAddress(
             string name = equals < 0 ? part : part[..equals];
             if (!name.Equals(key, StringComparison.Ordinal)) continue;
             string raw = equals < 0 ? string.Empty : part[(equals + 1)..];
-            if (raw.Length > 3 * MaximumTagTextLength) return false;
+            if (raw.Length > 3 * maximumValueLength) return false;
             try { value = Uri.UnescapeDataString(raw.Replace('+', ' ')).Trim(); }
             catch (UriFormatException) { return false; }
-            if (value.Length > MaximumTagTextLength || value.Any(char.IsControl)) return false;
+            if (value.Length > maximumValueLength || value.Any(char.IsControl)) return false;
             return true;
         }
         return true;
