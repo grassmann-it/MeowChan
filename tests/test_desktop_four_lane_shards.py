@@ -1,7 +1,9 @@
 """Desktop-only portable LPT / actual-TRX gate contracts; no builds or native hosts."""
 import copy
 import importlib.util
+import io
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
 import sys
 import tempfile
@@ -253,6 +255,45 @@ class DesktopFourLaneTests(unittest.TestCase):
             result = cells.run_cell(fake, 'lane-a', 'windows-2022', SOURCE, self.root/'out', repo, 'dotnet', 1800, 30)
         self.assertEqual('failed', result.status)
         fake.run_project.assert_called_once()
+
+    def test_failed_desktop_run_reports_last_observed_and_keeps_coverage_failed(self):
+        assembly = self.root / 'tests/MeowChan.DesktopTests/bin/Release/net10.0/MeowChan.DesktopTests.dll'
+        assembly.parent.mkdir(parents=True)
+        assembly.touch()
+        def project(path, **kwargs):
+            discovery = '--ListTests' in kwargs['command_override']
+            directory = kwargs['shard_directory'] / Path(path).stem
+            if not discovery:
+                attachment = directory / 'blame-attachment'
+                attachment.mkdir(parents=True)
+                (attachment / 'Sequence_attempt.xml').write_text(
+                    '<TestSequence><Test Name="Example.Earlier" Completed="True"/>'
+                    '<Test Name="Example.UiTests.Last" DisplayName="private(34.56)" '
+                    'Source="private-path" Completed="False"/></TestSequence>')
+            return runner.ProjectResult(path, Path(path).stem, 'passed' if discovery else 'timed_out',
+                0 if discovery else 124, 1, kwargs['timeout_seconds'], str(directory), '', kwargs['command_override'])
+        fake = mock.Mock(wraps=runner, run_project=project)
+        results = self.root / 'results'
+        with mock.patch.object(cells, 'architecture', return_value='x64'), \
+             mock.patch.object(cells.platform, 'system', return_value='Linux'), \
+             mock.patch.object(cells.subprocess, 'check_output', return_value=SOURCE), \
+             mock.patch.object(cells.planner, 'discovery_inventory', return_value=CASES), \
+             mock.patch.object(runner.time, 'time_ns', return_value=1), \
+             redirect_stdout(io.StringIO()) as output:
+            code = runner.run_all(lane='lane-b', repo_root=ROOT, results_root=results, dotnet='dotnet',
+                shard_timeout_seconds=1800, light_shard_timeout_seconds=900, project_timeout_seconds=1800,
+                light_project_timeout_seconds=900, cleanup_grace_seconds=30,
+                desktop_task=lambda budget: cells.run_cell(fake, 'lane-b', 'ubuntu-24.04', SOURCE,
+                    results / 'desktop-cells', self.root, 'dotnet', budget, 30),
+                shard_runner=lambda name, projects, **kw: runner.ShardResult(name, 'passed', 0, 0, 900))
+        self.assertEqual(1, code)
+        self.assertIn('desktop-cell MeowChan.DesktopTests: timed_out exit=124 last observed: '
+                      'Example.UiTests.Last (hang cause unknown)', output.getvalue())
+        self.assertNotIn('private', output.getvalue())
+        manifest = json.loads((results / 'desktop-cells/lane-b/desktop-manifest.json').read_text())
+        self.assertFalse(manifest['passed'])
+        self.assertNotIn('coverage', manifest)
+        self.assertEqual(124, manifest['run']['exit_code'])
 
     def test_workflow_full_gate_and_focused_subset_artifacts(self):
         text = (ROOT / '.github/workflows/dotnet-desktop.yml').read_text()

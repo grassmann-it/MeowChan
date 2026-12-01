@@ -13,10 +13,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
+import stat
 import subprocess
 import sys
 import time
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -67,6 +70,10 @@ DEFAULT_LIGHT_SHARD_TIMEOUT_SECONDS = 900.0
 DEFAULT_PROJECT_TIMEOUT_SECONDS = 1800.0
 DEFAULT_LIGHT_PROJECT_TIMEOUT_SECONDS = 900.0
 DEFAULT_CLEANUP_GRACE_SECONDS = 30.0
+MAX_DIAGNOSTIC_BYTES = 16 * 1024 * 1024
+MAX_FAILURE_NAMES = 10
+IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
+QUALIFIED_METHOD = re.compile(rf"{IDENTIFIER}(?:[.+]{IDENTIFIER})*\.{IDENTIFIER}")
 
 
 @dataclass
@@ -547,6 +554,122 @@ def _failed_shard_result(
     return result
 
 
+class _DiagnosticTree(ET.TreeBuilder):
+    def doctype(self, name, pubid, system):
+        raise ValueError("Unexpected diagnostic XML doctype")
+
+
+def _local_stat(path):
+    info = path.lstat()
+    if getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Unexpected reparse point")
+    return info
+
+
+def _current_diagnostic_file(path, started_ns):
+    try:
+        info = _local_stat(path)
+        return (stat.S_ISREG(info.st_mode) and info.st_mtime_ns >= started_ns
+                and 0 < info.st_size <= MAX_DIAGNOSTIC_BYTES)
+    except (OSError, ValueError):
+        return False
+
+
+def _diagnostic_xml(path, started_ns):
+    try:
+        if _current_diagnostic_file(path, started_ns):
+            return ET.parse(path, parser=ET.XMLParser(target=_DiagnosticTree())).getroot()
+    except (OSError, ValueError, LookupError, ET.ParseError):
+        pass
+    return None
+
+
+def _failed_methods(root):
+    if root is None or root.tag.rsplit("}", 1)[-1] != "TestRun":
+        return []
+    failed_ids = {row.get("testId") for row in root.iterfind("./{*}Results/{*}UnitTestResult")
+                  if row.get("outcome") in {"Failed", "Error", "Timeout", "Aborted", "NotRunnable", "Disconnected"}}
+    definitions = {}
+    for unit in root.iterfind("./{*}TestDefinitions/{*}UnitTest"):
+        identity = unit.get("id")
+        if not identity or identity not in failed_ids:
+            continue
+        methods = unit.findall("./{*}TestMethod")
+        name = None
+        if identity not in definitions and len(methods) == 1:
+            method = methods[0]
+            member = method.get("name", "").partition("(")[0]
+            candidate = method.get("className", "") + "." + member
+            if len(candidate) <= 256 and re.fullmatch(IDENTIFIER, member) and QUALIFIED_METHOD.fullmatch(candidate):
+                name = candidate
+        definitions[identity] = name
+    return sorted({name for name in definitions.values() if name})
+
+
+def _last_observed(directory, started_ns):
+    # VSTest places Sequence_*.xml in the results directory or one attachment directory below it.
+    directories = [directory]
+    sequence = None
+    remaining = 128
+    for parent in directories:
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                remaining -= 1
+                if remaining < 0:
+                    return None
+                path = Path(entry.path)
+                if entry.name.startswith("Sequence_") and entry.name.endswith(".xml"):
+                    if not _current_diagnostic_file(path, started_ns):
+                        continue
+                    if sequence is not None:
+                        return None
+                    sequence = path
+                elif parent == directory and entry.is_dir(follow_symlinks=False) and stat.S_ISDIR(_local_stat(path).st_mode):
+                    directories.append(path)
+    if sequence is None:
+        return None
+    root = _diagnostic_xml(sequence, started_ns)
+    if root is not None and root.tag == "TestSequence" and len(root) and root[-1].tag == "Test":
+        name = root[-1].get("Name", "").partition("(")[0]
+        if len(name) <= 256 and QUALIFIED_METHOD.fullmatch(name):
+            return name
+    return None
+
+
+def _failure_detail(project, name, started_ns):
+    if project["status"] not in ("failed", "timed_out") or not project.get("results_directory"):
+        return ""
+    directory = Path(project["results_directory"])
+    if not stat.S_ISDIR(_local_stat(directory).st_mode):
+        return ""
+    names = _failed_methods(_diagnostic_xml(directory / (name + ".trx"), started_ns))
+    if names:
+        shown = names[:MAX_FAILURE_NAMES]
+        if len(names) > len(shown):
+            shown.append("...")
+        return " failed tests: " + ", ".join(shown)
+    last = _last_observed(directory, started_ns)
+    return f" last observed: {last} (hang cause unknown)" if last else ""
+
+
+def _print_project_failures(shards, started_ns):
+    for shard in shards:
+        for project in shard["projects"]:
+            status = project["status"]
+            if status == "passed":
+                continue
+            name = Path(project["project"]).stem
+            line = f"{shard['shard']} {name}: {status}"
+            if project.get("exit_code") is not None:
+                line += f" exit={project['exit_code']}"
+            try:
+                line += _failure_detail(project, name, started_ns)
+            except Exception:
+                # Optional evidence must never supersede the process result.
+                pass
+            print(line)
+
+
 def run_all(
     *,
     results_root: Path,
@@ -585,6 +708,7 @@ def run_all(
 
     results_root.mkdir(parents=True, exist_ok=True)
     started_at = utc_now()
+    started_ns = time.time_ns()
     started = time.monotonic()
     shard_results: dict[str, ShardResult] = {}
     # A queued task must not acquire a fresh 30 minutes after another task's
@@ -668,7 +792,14 @@ def run_all(
                 f"{item['shard']}\t{item['status']}\t{item['exit_code']}\t"
                 f"{item['duration_seconds']}\n"
             )
-    print(json.dumps(aggregate, indent=2, sort_keys=True))
+    if aggregate_status == "failed":
+        try:
+            _print_project_failures(ordered_results, started_ns)
+            print(f"aggregate_status=failed exit_code={aggregate['exit_code']}")
+        except Exception:  # Even a diagnostic output failure must preserve the recorded exit.
+            pass
+    else:
+        print(json.dumps(aggregate, indent=2, sort_keys=True))
     return int(aggregate["exit_code"])
 
 

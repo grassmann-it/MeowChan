@@ -96,9 +96,15 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
     if receipt.exists():
         raise ValueError('Refusing to overwrite prior Desktop receipt')
     write_json(receipt, manifest)
+    project = dict(project=PROJECT, status='passed' if manifest['passed'] else 'failed')
+    process = manifest.get('run', manifest.get('discovery'))
+    if process and not manifest['passed']:
+        project.update(exit_code=process['exit_code'], results_directory=process['results_directory'])
+        if process['status'] != 'passed':
+            project['status'] = process['status']
     return runner.ShardResult('desktop-cell', 'passed' if manifest['passed'] else 'failed',
         0 if manifest['passed'] else 1, round(time.monotonic() - started, 3), budget,
-        projects=[dict(project=PROJECT, status='passed' if manifest['passed'] else 'failed')],
+        projects=[project],
         error=manifest.get('error'))
 
 
