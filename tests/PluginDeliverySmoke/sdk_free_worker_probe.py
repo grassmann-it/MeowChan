@@ -126,6 +126,9 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if not shutil.which('bwrap'):
         raise SystemExit('bubblewrap is required for an SDK-inaccessible worker proof')
+    apphost = bundle / 'MeowChan'
+    if not apphost.is_file() or (bundle / 'plugin-worker').exists():
+        raise SystemExit('Expected a packaged Linux apphost with the integrated worker')
     results = []
     expected_ids = {'MeowChan.Plugin.FourChan': 'meowchan.official.4chan', 'MeowChan.Plugin.EightKun': 'meowchan.official.8kun',
                     'MeowChan.Plugin.Danbooru': 'meowchan.official.danbooru', 'MeowChan.Plugin.VichanFamily': 'meowchan.source.vichan', 'MeowChan.Plugin.Kohlchan': 'meowchan.source.kohlchan',
@@ -164,7 +167,7 @@ def main():
                 '--tmpfs', '/usr/share/dotnet', '--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp',
                 '--ro-bind', str(bundle), '/application', '--bind', str(work), '/work', '--chdir', '/work',
                 '--setenv', 'PATH', '/no-sdk', '--setenv', 'HOME', '/no-home', '--setenv', 'DOTNET_ROOT', '/no-sdk',
-                '/application/plugin-worker/MeowChan.PluginWorker']
+                '/application/MeowChan', '--meowchan-plugin-worker']
         with (work / 'stderr.txt').open('wb') as stderr:
             process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, start_new_session=True)
             try:
@@ -202,8 +205,12 @@ def main():
                     process.kill(); process.wait(timeout=5)
                 if not process.stdin.closed: process.stdin.close()
                 process.stdout.close()
+    with apphost.open('rb') as stream:
+        apphost_sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
     report = {'sdkAccessible': False, 'networkAvailable': False, 'installationReadOnly': True,
-              'foreignWorkingDirectory': True, 'nativePlatform': 'linux-x64', 'results': results}
+              'foreignWorkingDirectory': True, 'nativePlatform': 'linux-x64',
+              'apphostSha256': apphost_sha256,
+              'workerSwitch': '--meowchan-plugin-worker', 'results': results}
     (output / 'RESULT.json').write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps({'passed': len(results), 'report': str(output / 'RESULT.json')}))
 

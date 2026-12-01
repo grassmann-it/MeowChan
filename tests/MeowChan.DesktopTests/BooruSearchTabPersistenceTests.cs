@@ -310,8 +310,8 @@ public sealed class BooruSearchTabPersistenceTests
     });
 
     [Theory]
-    [InlineData(false, new[] { "draft_1", "edited", "draft_3" })]
-    [InlineData(true, new[] { "draft_1", "edited" })]
+    [InlineData(false, new[] { "73", "edited", "draft_3" })]
+    [InlineData(true, new[] { "73", "edited" })]
     public void SavingUnderAReducedOpenLimitKeepsUnopenedTabsUpToTheSaveLimit(bool reduceSaveLimit, string[] expected) =>
         BooruComponentDispatcher.Run(() =>
         {
@@ -332,7 +332,7 @@ public sealed class BooruSearchTabPersistenceTests
                 search.SetMode(BooruInputMode.Post);
                 search.SetInput("42");
                 BooruComponentDispatcher.Wait(search.SubmitAsync());
-                search.SetInput("draft_1");
+                search.SetInput("73");
                 Assert.True(tabs.Select(tabs.Ids[2]));
             }
             BooruComponentDispatcher.Wait(store.PendingSave);

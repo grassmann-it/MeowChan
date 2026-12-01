@@ -1,4 +1,5 @@
 using MeowChan.Desktop.Booru;
+using MeowChan.Persistence;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -24,6 +25,18 @@ internal static class BooruTestSupport
         model.SetMode(mode);
         model.SetInput(input);
         await model.SubmitAsync();
+    }
+
+    internal static ProfileSnapshot CaptureProfileBackup(ProfileLease lease, string backup, string root, bool upgrade)
+    {
+        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+        string downloads = Path.Combine(root, "downloads");
+        ProfileSnapshot snapshot = upgrade
+            ? ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, downloads, _ => long.MaxValue, default)
+            : ProfileSnapshot.CaptureManual(lease, backup, manifest, downloads, _ => long.MaxValue, default);
+        snapshot.Write(backup);
+        snapshot.VerifyData(backup);
+        return snapshot;
     }
 }
 

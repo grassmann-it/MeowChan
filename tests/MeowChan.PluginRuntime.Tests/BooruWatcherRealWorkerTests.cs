@@ -230,7 +230,7 @@ public sealed class BooruWatcherRealWorkerTests
         public async ValueTask DisposeAsync()
         {
             _lifetime.Cancel();
-            _listener.Stop();
+            _listener.Dispose();
             try { await _loop; } catch (OperationCanceledException) { }
             _lifetime.Dispose();
         }

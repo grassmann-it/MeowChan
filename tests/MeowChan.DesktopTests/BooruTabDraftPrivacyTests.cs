@@ -22,6 +22,7 @@ public sealed class BooruTabDraftPrivacyTests
     private const string GelbooruUser = "987654321012";
     private const string PhilomenaKey = "SYNTHETIC_PHILOMENA_DRAFT_MARKER";
     private const string DanbooruPost = "https://danbooru.donmai.us/posts/42";
+    private const string AIBooruPost = "https://aibooru.online/posts/42";
     private const string GelbooruPost = "https://gelbooru.com/index.php?page=post&s=view&id=42";
     private const string Dapi = "https://gelbooru.com/index.php?page=dapi&s=post&q=index";
     private const string GelbooruPaste = Dapi + "&%61pi%5Fkey=" + GelbooruKey + "&USER%5FID=" + GelbooruUser;
@@ -38,7 +39,12 @@ public sealed class BooruTabDraftPrivacyTests
     [InlineData("danbooru", false, "51", "42", "42", true)]
     [InlineData("gelbooru", false, "51", "73", "73", true)]
     [InlineData("aibooru", false, "51", null, "51", true)]
+    [InlineData("aibooru", true, "51", AIBooruPost, "42", true)]
+    [InlineData("aibooru", false, "51", AIBooruPost, "42", true)]
     [InlineData("gelbooru", true, "51", GelbooruPost, "42", true)]
+    [InlineData("gelbooru", false, "51", GelbooruPost, "42", true)]
+    [InlineData("derpibooru", true, "51", PhilomenaPaste, "42", true)]
+    [InlineData("derpibooru", false, "51", "73", "73", true)]
     [InlineData("derpibooru", false, "51", PhilomenaPaste, "42", true)]
     [InlineData("danbooru", true, "51", "", "", false)]
     [InlineData("danbooru", false, "51", "", "", false)]
@@ -48,7 +54,7 @@ public sealed class BooruTabDraftPrivacyTests
     {
         using TempDirectory root = new();
         string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
-        string instance = source == "gelbooru" ? AlternateInstance : BooruPostKey.DefaultInstance;
+        const string instance = BooruPostKey.DefaultInstance;
         BooruPostKey previous = new(source, instance, previousId);
         BooruPost post = new(new(source, previousId), BooruFieldPresence.Rating, Rating: BooruRating.General);
         byte[] preview = [1, 2, 3];
@@ -80,7 +86,7 @@ public sealed class BooruTabDraftPrivacyTests
             foreach (bool upgrade in new[] { false, true })
             {
                 string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", upgrade ? "upgrade" : "manual")).FullName;
-                ProfileSnapshot snapshot = Capture(lease, backup, root.Path, upgrade);
+                ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, upgrade);
                 AssertCurrentPayload(backup);
                 string restored = Path.Combine(root.Path, upgrade ? "from-upgrade" : "from-manual");
                 snapshot.Restore(backup, restored, default);
@@ -183,10 +189,12 @@ public sealed class BooruTabDraftPrivacyTests
 
                 SearchBox field = SearchField(page);
                 field.Text = DanbooruPost;
-                page.FlushSearchTabs();
-                Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
-                Assert.Equal<BooruTabDraftKind?>(start ? BooruTabDraftKind.Post : null,
-                    store.Read()!.StartDraft?.Draft?.Kind);
+                BooruComponentDispatcher.Wait(BooruTestSupport.WaitAsync(() =>
+                {
+                    BooruSearchTabState? saved = store.Read();
+                    BooruTabDraft? draft = start ? saved?.StartDraft?.Draft : saved?.Tabs.ElementAtOrDefault(2)?.Draft;
+                    return draft is { Kind: BooruTabDraftKind.Post, PostId: "42" };
+                }, "debounced valid post draft"));
 
                 field.Text = append ? field.Text + paste : paste;
                 Assert.Equal(append ? JoinedLinks : paste, search.View.Input);
@@ -203,7 +211,7 @@ public sealed class BooruTabDraftPrivacyTests
                 foreach (bool upgrade in new[] { false, true })
                 {
                     string backup = Directory.CreateDirectory(Path.Combine(backups.Path, upgrade ? "upgrade" : "manual")).FullName;
-                    ProfileSnapshot snapshot = Capture(lease, backup, backups.Path, upgrade);
+                    ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, backups.Path, upgrade);
                     var entry = Assert.Single(snapshot.Files, file => file.Name == BooruSearchTabStore.FileName);
                     Assert.Null(entry.SourceLength);
                     AssertCurrentPayload(backup);
@@ -295,7 +303,7 @@ public sealed class BooruTabDraftPrivacyTests
         string stage = $".{BooruSearchTabStore.FileName}.{Guid.NewGuid():N}.tmp";
         File.WriteAllText(Path.Combine(profile, stage), older);
 
-        ProfileSnapshot snapshot = Capture(lease, backup, root.Path, upgrade);
+        ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, upgrade);
         Assert.True(snapshot.LegacyInventoryMatches(profile, default));
         Assert.Equal(older, File.ReadAllText(path));
         Assert.Equal(metadata, File.ReadAllText(side));
@@ -392,7 +400,7 @@ public sealed class BooruTabDraftPrivacyTests
             """;
         File.WriteAllText(path, older);
 
-        ProfileSnapshot snapshot = Capture(lease, backup, root.Path, upgrade);
+        ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, upgrade);
         Assert.True(snapshot.LegacyInventoryMatches(profile, default));
         Assert.Equal(older, File.ReadAllText(path));
         AssertCurrentPayload(backup);
@@ -512,18 +520,6 @@ public sealed class BooruTabDraftPrivacyTests
         Control content = Assert.IsAssignableFrom<Control>(Assert.IsType<TabItem>(strip.SelectedItem).Content);
         return Assert.Single(content.GetLogicalDescendants().OfType<SearchBox>(),
             box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
-    }
-
-    private static ProfileSnapshot Capture(ProfileLease lease, string backup, string root, bool upgrade)
-    {
-        ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
-        string downloads = Path.Combine(root, "downloads");
-        ProfileSnapshot snapshot = upgrade
-            ? ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, downloads, _ => long.MaxValue, default)
-            : ProfileSnapshot.CaptureManual(lease, backup, manifest, downloads, _ => long.MaxValue, default);
-        snapshot.Write(backup);
-        snapshot.VerifyData(backup);
-        return snapshot;
     }
 
     private static void AssertCurrentPayload(string backup)

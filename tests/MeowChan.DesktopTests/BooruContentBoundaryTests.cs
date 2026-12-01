@@ -169,12 +169,13 @@ public sealed class BooruContentBoundaryTests
     [InlineData(false, "cat")]
     public async Task AIBooruBrowserSearchRetainsTheExecutedRestrictionAfterRestart(bool generalOnly, string escaped)
     {
-        using TempDirectory profile = new();
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
         BooruUiHarness harness = new();
         FakeBooruSearchPort port = new() { ProviderId = AIBooruSource.Id };
         BooruWorkspaceContent content = new(Rules(1, generalOnly ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit));
         string expected = $"https://aibooru.online/posts?tags={escaped}&page=1";
-        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
             lease.Admission.CompleteStartup();
             using BooruSearchModel search = Open(port, content);
@@ -185,20 +186,33 @@ public sealed class BooruContentBoundaryTests
             search.SetInput("unsent_draft");
             Assert.Equal(expected, BooruSearchLinks.ForSearch(search.View));
             Assert.True(await new BooruSearchTabStore(lease).Save(tabs.CaptureTargets()));
-        }
 
-        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
-        reopened.Admission.CompleteStartup();
-        FakeBooruSearchPort offline = new() { ProviderId = AIBooruSource.Id };
-        using BooruSearchModel restored = Open(offline, new(Rules(2, BooruPostClaimRating.Explicit)));
-        BooruSearchTabs restoredTabs = new(restored);
-        BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(await new BooruSearchTabStore(reopened).RestoreAsync());
-        restoredTabs.RestoreTargets(saved);
-        Assert.Equal(generalOnly, restored.View.AIBooruGeneralOnly);
-        Assert.Equal("unsent_draft", restored.View.Input);
-        Assert.Equal("cat", restored.View.ExecutedQuery);
-        Assert.Equal(expected, BooruSearchLinks.ForSearch(restored.View));
-        Assert.Equal(0, offline.Requests);
+            foreach (bool upgrade in new[] { false, true })
+            {
+                string backup = Directory.CreateDirectory(Path.Combine(root.Path, upgrade ? "upgrade" : "manual")).FullName;
+                ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, upgrade);
+                string restored = Path.Combine(root.Path, upgrade ? "restored-upgrade" : "restored-manual");
+                snapshot.Restore(backup, restored, default);
+                await AssertReopened(restored);
+            }
+        }
+        await AssertReopened(profile);
+
+        async Task AssertReopened(string directory)
+        {
+            using ProfileLease reopened = ProfileLease.Acquire(directory);
+            reopened.Admission.CompleteStartup();
+            FakeBooruSearchPort offline = new() { ProviderId = AIBooruSource.Id };
+            using BooruSearchModel restored = Open(offline, new(Rules(2, BooruPostClaimRating.Explicit)));
+            BooruSearchTabs restoredTabs = new(restored);
+            BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(await new BooruSearchTabStore(reopened).RestoreAsync());
+            restoredTabs.RestoreTargets(saved);
+            Assert.Equal(generalOnly, restored.View.AIBooruGeneralOnly);
+            Assert.Equal("unsent_draft", restored.View.Input);
+            Assert.Equal("cat", restored.View.ExecutedQuery);
+            Assert.Equal(expected, BooruSearchLinks.ForSearch(restored.View));
+            Assert.Equal(0, offline.Requests);
+        }
 
         BooruSearchModel Open(FakeBooruSearchPort search, BooruWorkspaceContent rules) =>
             new([new(search, harness.Queue, harness.Previews, Content: rules)], harness.Clock);

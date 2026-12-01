@@ -283,7 +283,7 @@ public sealed class BooruSourceActivationTests
     private static async Task ToggleAsync(SourcesPage page, string sourceId, bool enable)
     {
         page.SelectSource(sourceId);
-        Button button = FindButton(page, "SourcePluginEnabled");
+        Button button = Assert.IsType<Button>(page.FindControl<Button>("SourcePluginEnabled"));
         Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
         Assert.Equal(Texts.T(enable ? "sources.site.enable" : "sources.site.disable"), AutomationName(button));
         // The family plugin is on, the site is not: the master button's "already enabled" reason must not leak onto the site switch.
@@ -291,8 +291,7 @@ public sealed class BooruSourceActivationTests
         Click(button);
         await BooruTestSupport.WaitAsync(() => button.IsEffectivelyEnabled &&
             AutomationName(button) == Texts.T(enable ? "sources.site.disable" : "sources.site.enable"), "the saved site switch");
-        TextBlock summary = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
-            text => ControlAutomationPeer.CreatePeerForElement(text).GetAutomationId() == "SourceWatchSummary");
+        TextBlock summary = Assert.IsType<TextBlock>(page.FindControl<TextBlock>("SourceWatchSummary"));
         Assert.Equal(Texts.T(enable ? "sources.booruWatchHint" : "sources.inactiveHint"), summary.Text);
     }
 
