@@ -864,7 +864,7 @@ controls. Local-media rating and tagging actions do not apply to these previews.
   requests are refused.
 
 When an automatic check finishes after adding originals to the download queue,
-MeowChan shows one information notification titled **Danbooru watcher**. It names
+MeowChan shows one information notification titled **Booru watcher**. It names
 the watcher and the number of originals added. This follows the information-popup
 setting; it is not a notification for every provider hit.
 
