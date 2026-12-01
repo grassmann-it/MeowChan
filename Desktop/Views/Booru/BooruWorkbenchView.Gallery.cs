@@ -49,24 +49,35 @@ internal sealed partial class BooruWorkbenchView
         _gallery.IsSelected = postId => _selectedResults.Contains(postId);
         _gallery.SelectionToggled = postId =>
         {
+            if (CurrentGalleryTarget(postId) is null) return;
             if (!_selectedResults.Add(postId)) _selectedResults.Remove(postId);
             Render(force: true);
         };
-        _gallery.Moved = postId => { SetCursor(postId); ShowInGallery(_model.Search.View, requestSample: true); };
-        _gallery.DownloadRequested = postId => OpenActions.Start(() => DownloadOriginalAsync(postId), "booru.gallery.download");
+        _gallery.Moved = postId =>
+        {
+            if (CurrentGalleryTarget(postId) is null) return;
+            SetCursor(postId);
+            ShowInGallery(_model.Search.View, requestSample: true);
+        };
+        _gallery.DownloadRequested = postId =>
+        {
+            if (CurrentGalleryTarget(postId) is { } target)
+                OpenActions.Start(() => DownloadOriginalAsync(target), "booru.gallery.download");
+        };
         _gallery.OpenPostRequested = () =>
         {
-            if (_model.Search.View.Rows.FirstOrDefault(row => row.Post.Identity == _gallery.CurrentPost) is { } row
-                && _model.Search.IsMediaAllowed(row.Post)
-                && BooruPostLinks.TryCanonical(row.Post, out string url))
-                OpenActions.Start(() => OpenLinkAsync(url), "booru.gallery.openPost");
+            if (_gallery.CurrentPostId is { } postId && CurrentGalleryTarget(postId) is { } target
+                && BooruPostLinks.TryCanonical(target.Post, out string url))
+                OpenActions.Start(() => OpenLinkAsync(url, target), "booru.gallery.openPost");
         };
-        _gallery.OpenWindowRequested = postId => OpenResultViewer(postId);
+        _gallery.OpenWindowRequested = postId =>
+        {
+            if (CurrentGalleryTarget(postId) is { } target) OpenResultViewer(target);
+        };
         _gallery.OpenOriginalSource = url =>
         {
-            if (!_closed && _model.Search.View.Rows.FirstOrDefault(row => row.Post.Identity == _gallery.CurrentPost) is { } row
-                && _model.Search.IsMediaAllowed(row.Post))
-                OpenActions.Start(() => OpenLinkAsync(url), "booru.attribution");
+            if (_gallery.CurrentPostId is { } postId && CurrentGalleryTarget(postId) is { } target)
+                OpenActions.Start(() => OpenLinkAsync(url, target), "booru.attribution");
         };
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
@@ -80,12 +91,15 @@ internal sealed partial class BooruWorkbenchView
         GallerySampleMiB?.Invoke(), GalleryCacheMiB?.Invoke(), GalleryMaximumPixels?.Invoke(), GalleryMaximumWidth?.Invoke(),
         GalleryTimeoutSeconds?.Invoke());
 
-    private async Task DownloadOriginalAsync(string postId)
+    private BooruResultTarget? CurrentGalleryTarget(string postId) =>
+        !_closed && IsSearchItem(_tabs.SelectedItem) && _gallery.TargetFor(postId) is { } target
+            && _model.Search.ResultRow(target) is not null ? target : null;
+
+    private async Task DownloadOriginalAsync(BooruResultTarget target)
     {
-        // Resolve the row again: a click must never act on a post the gallery has already left.
-        if (_closed || _model.Search.View.Rows.FirstOrDefault(row => row.Post.PostId == postId) is not { } row) return;
-        if (row.CanRetry) await _model.Search.RetryOriginalAsync(postId, row.Post.Identity);
-        else if (row.CanLoad) await _model.Search.LoadOriginalAsync(postId, row.Post.Identity);
+        if (_closed || _model.Search.ResultRow(target) is not { } row) return;
+        if (row.CanRetry) await _model.Search.RetryOriginalAsync(row.Post.PostId, target);
+        else if (row.CanLoad) await _model.Search.LoadOriginalAsync(row.Post.PostId, target);
     }
 
     /// <summary>Use the measured room after the gallery controls and pager, including any wrapped translations.</summary>
@@ -153,7 +167,7 @@ internal sealed partial class BooruWorkbenchView
     /// </summary>
     internal bool OpenGallery(string postId)
     {
-        if (_closed || !_model.Search.View.Rows.Any(row => row.Post.PostId == postId)) return false;
+        if (_closed || !_model.Search.View.VisibleRows.Any(row => row.Post.PostId == postId)) return false;
         _cursorPostId = postId;
         SetResultView(BooruResultView.Gallery, save: false);
         ShowInGallery(_model.Search.View, requestSample: true);
@@ -176,8 +190,11 @@ internal sealed partial class BooruWorkbenchView
         return _cursorPostId;
     }
 
-    private void ShowInGallery(BooruSearchView view, bool requestSample = false) =>
+    private void ShowInGallery(BooruSearchView view, bool requestSample = false)
+    {
+        view = view with { Rows = view.VisibleRows };
         _gallery.Show(view, ResolveGalleryPost(view), requestSample);
+    }
 
     /// <summary>Builds the gallery view of <paramref name="view"/>: the one persistent panel, put under the results host once and then only updated.</summary>
     private void RebuildGallery(BooruSearchView view)
@@ -215,7 +232,7 @@ internal sealed partial class BooruWorkbenchView
         BooruSearchView after = search.View;
         if (_closed || focusMoved || SearchTabs.ActiveId != tab || after.Page != page
             || after.ProviderId != before.ProviderId || after.InstanceId != before.InstanceId || after.ExecutedQuery != before.ExecutedQuery
-            || _resultView != BooruResultView.Gallery || after.Rows.IsEmpty) return;
+            || _resultView != BooruResultView.Gallery || after.VisibleRows.IsEmpty) return;
         // Clicking a non-focusable pager can leave focus on the window. Restore the stage
         // after that click, or after paging from the stage itself, unless the user moved on.
         if (!fromPagerButton && !fromStage || topLevel is Window { IsActive: false }) return;

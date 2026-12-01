@@ -55,6 +55,7 @@ internal static class BooruGalleryStatus
             case BooruGallerySampleState.TimedOut: parts.Add(Texts.T("booru.gallery.sample.timeout", timeoutSeconds)); break;
         }
         parts.Add(BooruText.Load(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId));
+        if (row.Load == BooruRowLoad.Idle && BooruText.LocalLoad(row) is { } local) parts.Add(local);
         return string.Join(" · ", parts);
     }
 }
@@ -89,6 +90,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private readonly ContentControl _left = new() { Name = "BooruGalleryDockLeft", IsVisible = false };
     private readonly ContentControl _right = new() { Name = "BooruGalleryDockRight", IsVisible = false };
     private readonly ContentControl _bottom = new() { Name = "BooruGalleryDockBottom", IsVisible = false };
+    private BooruSearchView? _resultView;
     private ImmutableArray<BooruResultRowView> _rows = ImmutableArray<BooruResultRowView>.Empty;
     private BooruPostKey? _currentPost;
     private string? _currentId => _currentPost?.PostId;
@@ -156,6 +158,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Button NextButton => _toolbar.Next;
     internal CheckBox SelectBox => _toolbar.Select;
 
+    internal BooruResultTarget? TargetFor(string postId) =>
+        _resultView is { } view && _rows.FirstOrDefault(row => row.Post.PostId == postId) is { } row
+            ? BooruResultTarget.From(view, row) : null;
+
     /// <summary>How long a post must stay open before its sample is requested, so flipping through posts sends nothing (a pause, not a limit of the user's data; tests shorten it).</summary>
     internal TimeSpan SampleDelay { get; set; } = BooruGallerySampleLoader.DefaultDelay;
 
@@ -208,6 +214,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void Show(BooruSearchView view, string? postId, bool requestSample = false)
     {
         if (_disposed) return;
+        _resultView = view;
         _rows = view.Rows;
         BooruResultRowView? row = _rows.FirstOrDefault(candidate => candidate.Post.PostId == postId);
         if (row is null)
@@ -232,6 +239,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void Release()
     {
         if (_disposed) return;
+        _resultView = null;
         _rows = ImmutableArray<BooruResultRowView>.Empty;
         ResetPost(null);
     }

@@ -84,7 +84,7 @@ public sealed class BooruGalleryInlineTests
     {
         BooruResultRowView row = new(BooruUiFixtures.Post("55", sample: true, rating: BooruRating.Questionable), Preview: BooruPreviewState.Ready);
         string loading = BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.Loading, 8);
-        Assert.Equal("Post #55 · Danbooru rating: Questionable · Shown: preview · Larger version loading… · Original available", loading);
+        Assert.Equal("Post #55 · Danbooru rating: Questionable · Shown: preview · Larger version loading… · Original available · Local state unknown", loading);
         Assert.Contains("Shown: reduced-size version (sample)", BooruGalleryStatus.Line(row, BooruGalleryPicture.Sample, BooruGallerySampleState.Shown, 8));
         Assert.Contains("larger than 8 MiB", BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.Failed, 8));
         Assert.Contains("offers no reduced-size version", BooruGalleryStatus.Line(row, BooruGalleryPicture.Preview, BooruGallerySampleState.NotOffered, 8));

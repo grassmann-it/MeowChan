@@ -678,6 +678,9 @@ internal sealed class BooruOriginalQueue
                 BooruOriginalIntent.NotAdmitted, callerCancelled: callerCancelled);
     }
 
+    /// <summary>Checks original metadata against the same selection and host policy as admission.</summary>
+    internal bool CanPlanOriginal(BooruPostClaim post) => TryPlan(post, out _, out _);
+
     private bool TryPlan(BooruPostClaim post, out BooruOriginalDownloadPlan? plan, out BooruOriginalSelectionError error)
     {
         if (!BooruOriginalDownloadSelector.TrySelect(post, out plan, out error)) return false;

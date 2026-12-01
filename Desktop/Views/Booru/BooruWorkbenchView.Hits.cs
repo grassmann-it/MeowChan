@@ -107,8 +107,9 @@ internal sealed partial class BooruWorkbenchView
         string providerFacts = BooruText.ProviderRatingAndScore(row.Post);
         AutomationProperties.SetName(card, Texts.T("booru.ui.post.title", postId) + " · " + providerFacts);
         AutomationProperties.SetAutomationId(card, card.Name);
-        AutomationProperties.SetHelpText(card, Texts.T("booru.ui.result.hitName", postId, BooruText.Rating(row.Post.Rating),
-            Texts.T(result.IsAvailable(ResultAction.ShowInMedia, row) ? "booru.ui.result.localYes" : "booru.ui.result.localNo")));
+        string local = result.IsAvailable(ResultAction.ShowInMedia, row) ? Texts.T("booru.ui.result.localYes")
+            : BooruText.LocalLoad(row) ?? Texts.T("booru.ui.result.localNo");
+        AutomationProperties.SetHelpText(card, Texts.T("booru.ui.result.hitName", postId, BooruText.Rating(row.Post.Rating), local));
         card.AddHandler(ContextRequestedEvent, (sender, e) =>
         {
             if (e.TryGetPosition(card, out _) && result.IsCurrent()) card.Focus(NavigationMethod.Pointer);

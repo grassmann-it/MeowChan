@@ -55,6 +55,10 @@ internal sealed record BooruSearchView(
     internal bool HasContentRules { get; init; }
     internal bool AIBooruGeneralOnly { get; init; }
     internal bool HasInputEdit { get; init; }
+    internal BooruLoadFilter LoadFilter { get; init; }
+    /// <summary>The portion of the current content-authorized page shown by the local filter.</summary>
+    internal ImmutableArray<BooruResultRowView> VisibleRows => LoadFilter == BooruLoadFilter.All ? Rows
+        : Rows.Where(row => row.MatchesLoadFilter(LoadFilter)).ToImmutableArray();
     internal BooruPostKey? ExecutedPostIdentity => ExecutedPostId is { } postId ? new(ProviderId, InstanceId, postId) : null;
     internal bool IsPostResult => ExecutedPostIdentity is not null;
     internal bool IsBusy => Status == BooruSearchStatus.Searching;
@@ -99,8 +103,7 @@ internal sealed partial class BooruSearchModel : IDisposable
     private readonly Dictionary<string, long> _originalActionVersions = new(StringComparer.Ordinal);
     private long _nextOriginalAction;
     private long _requestId;
-    private long _nextLocalStateRead;
-    private long _appliedLocalStateRead;
+    private long _localStateReadVersion;
     private BooruSearchView _view;
     private bool _disposed;
 
@@ -152,6 +155,16 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     internal bool SupportsWatchers(BooruSearchView view) => BindingFor(view)?.SupportsWatchers == true;
 
+    internal string? FollowTagQuery(string tag, BooruResultTarget target)
+    {
+        lock (_gate)
+        {
+            if (BindingFor(_view) is not { SupportsWatchers: true } binding || _content?.HasChoice == false
+                || VisibleResultRow(target) is not { } row || !row.Post.Tags.Any(candidate => candidate.Name == tag)) return null;
+            return BooruSourceTagSearch.Plan([tag], _view.ProviderId, binding.Source?.BooruProfile).Query;
+        }
+    }
+
     // ---- input (never requests) ----------------------------------------------------------
 
     internal void SetMode(BooruInputMode mode)
@@ -182,6 +195,16 @@ internal sealed partial class BooruSearchModel : IDisposable
         RaiseChanged();
     }
 
+    internal void SetLoadFilter(BooruLoadFilter filter)
+    {
+        lock (_gate)
+        {
+            if (_disposed || _view.LoadFilter == filter) return;
+            _view = _view with { LoadFilter = filter };
+        }
+        RaiseChanged();
+    }
+
     /// <summary>A cooldown that has run out only re-enables the commands; it starts nothing.</summary>
     internal void Tick() => RaiseChanged();
 
@@ -195,9 +218,13 @@ internal sealed partial class BooruSearchModel : IDisposable
         RaiseChanged();
     }
 
-    internal void SetNotice(BooruNotice notice)
+    internal void SetNotice(BooruNotice notice, BooruResultTarget? target = null)
     {
-        lock (_gate) _view = _view with { Notice = notice };
+        lock (_gate)
+        {
+            if (_disposed || target is not null && VisibleResultRow(target) is null) return;
+            _view = _view with { Notice = notice };
+        }
         RaiseChanged();
     }
 
@@ -429,14 +456,14 @@ internal sealed partial class BooruSearchModel : IDisposable
             rows = _view.Rows;
             request.Acquire();
         }
+        OpenActions.Start(() => RefreshLocalStatesAsync(id), "booru.search.local-states");
         _ = Task.Run(async () =>
         {
             using (request)
             {
                 CancellationToken token = request.Token;
                 await Task.WhenAll(rows.Where(row => row.Preview == BooruPreviewState.Loading)
-                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token))
-                    .Append(RefreshLocalStatesAsync(id, token))).ConfigureAwait(false);
+                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token))).ConfigureAwait(false);
             }
         });
     }
@@ -466,50 +493,38 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     private void OnLocalStatesChanged() => OpenActions.Start(() => RefreshLocalStatesAsync(), "booru.search.local-states");
 
-    internal Task RefreshLocalStatesAsync(long? generation = null)
+    internal async Task RefreshLocalStatesAsync(long? generation = null)
     {
-        long id;
+        long id, version;
         RequestLifetime request;
-        lock (_gate)
-        {
-            if (_disposed || _request is null || _view.Rows.IsEmpty || (generation.HasValue && generation != _requestId))
-                return Task.CompletedTask;
-            id = _requestId;
-            request = _request.Acquire();
-        }
-        return Task.Run(async () =>
-        {
-            using (request) await RefreshLocalStatesAsync(id, request.Token).ConfigureAwait(false);
-        });
-    }
-
-    private async Task RefreshLocalStatesAsync(long id, CancellationToken token)
-    {
-        string[] ids;
-        long version;
+        BooruPostView[] posts;
         IBooruQueuePort queue;
         lock (_gate)
         {
-            if (id != _requestId || BindingFor(_view) is not { } binding) return;
+            if (_disposed || _request is null || _view.Rows.IsEmpty || (generation.HasValue && generation != _requestId)
+                || BindingFor(_view) is not { } binding) return;
+            id = _requestId;
             queue = binding.Queue;
-            ids = _view.Rows.Select(row => row.Post.PostId).ToArray();
-            version = ++_nextLocalStateRead;
+            posts = _view.Rows.Select(row => row.Post).ToArray();
+            version = ++_localStateReadVersion;
+            request = _request.Acquire();
         }
-        if (ids.Length == 0) return;
-        IReadOnlyDictionary<string, BooruLocalState> states;
-        try { states = await queue.GetLocalStatesAsync(ids, token).ConfigureAwait(false); }
-        catch (OperationCanceledException) { return; }
-        catch (Exception exception) when (exception is not OutOfMemoryException) { return; }
+        using RequestLifetime read = request;
+        CancellationToken token = read.Token;
+        IReadOnlyDictionary<string, BooruLocalState>? states;
+        try { states = await queue.GetResultLocalStatesAsync(posts, token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception exception) when (exception is not OutOfMemoryException) { states = null; }
         bool changed = false;
         lock (_gate)
         {
-            if (id != _requestId || _disposed || version <= _appliedLocalStateRead) return;
-            _appliedLocalStateRead = version;
+            if (id != _requestId || _disposed || version != _localStateReadVersion) return;
             ImmutableArray<BooruResultRowView>.Builder rows = _view.Rows.ToBuilder();
             for (int index = 0; index < rows.Count; index++)
             {
                 BooruResultRowView row = rows[index];
-                if (row.Load == BooruRowLoad.Handing || !states.TryGetValue(row.Post.PostId, out BooruLocalState state)) continue;
+                if (row.Load == BooruRowLoad.Handing) continue;
+                BooruLocalState state = states?.GetValueOrDefault(row.Post.PostId) ?? BooruLocalState.Unknown;
                 (BooruRowLoad load, string? code) = state switch
                 {
                     BooruLocalState.Loaded => (BooruRowLoad.AlreadyLoaded, null),
@@ -521,12 +536,15 @@ internal sealed partial class BooruSearchModel : IDisposable
                     BooruLocalState.RefusalPending => (BooruRowLoad.RefusalPending, null),
                     BooruLocalState.Cancelled => (BooruRowLoad.Failed, BooruCodes.Cancelled),
                     BooruLocalState.NotAdmitted => (BooruRowLoad.Failed, BooruCodes.NotAdmitted),
+                    BooruLocalState.Unavailable => (UnavailableLoad(row.Post), row.LoadCode),
+                    // A missing projection invalidates a previous read. Explicit action feedback has its own lifetime.
+                    BooruLocalState.Unknown when row.LocalState != BooruLocalState.Unknown => (BooruRowLoad.Idle, null),
                     BooruLocalState.NotLoaded when row.Load is BooruRowLoad.AlreadyLoaded or BooruRowLoad.AlreadyQueued
                         => (BooruRowLoad.Idle, null),
                     _ => (row.Load, row.LoadCode)
                 };
-                if (load == row.Load && code == row.LoadCode) continue;
-                rows[index] = row with { Load = load, LoadCode = code };
+                if (load == row.Load && code == row.LoadCode && state == row.LocalState) continue;
+                rows[index] = row with { Load = load, LoadCode = code, LocalState = state };
                 changed = true;
             }
             if (changed) _view = _view with { Rows = rows.ToImmutable() };
@@ -538,11 +556,16 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     internal BooruResultRowView? ResultRow(BooruResultTarget target)
     {
-        lock (_gate)
-        {
-            int index = OriginalRowIndex(target.Post.PostId, target);
-            return index < 0 ? null : _view.Rows[index];
-        }
+        lock (_gate) return VisibleResultRow(target);
+    }
+
+    // Called under _gate. Completion of original operations continues to use the unfiltered page.
+    private BooruResultRowView? VisibleResultRow(BooruResultTarget target)
+    {
+        int index = OriginalRowIndex(target.Post.PostId, target);
+        if (index < 0) return null;
+        BooruResultRowView row = _view.Rows[index];
+        return row.MatchesLoadFilter(_view.LoadFilter) && IsMediaAllowed(row.Post) ? row : null;
     }
 
     // Call under _gate so an action cannot be admitted against a different revision.
@@ -591,15 +614,15 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (index < 0) return;
             queue = binding.Queue;
             BooruResultRowView row = _view.Rows[index];
-            if (!IsMediaAllowed(row.Post) || target != null && (!row.CanLoad || row.CanRetry)) return;
+            if (!row.MatchesLoadFilter(_view.LoadFilter) || !IsMediaAllowed(row.Post)
+                || target != null && (!row.CanLoad || row.CanRetry)) return;
             target ??= BooruResultTarget.From(_view, row);
             post = row.Post;
             origin = target.Origin;
             query = target.Query;
             if (row.Post.OriginalAccess != BooruOriginalAccess.Available)
             {
-                BooruRowLoad reason = row.Post.OriginalAccess == BooruOriginalAccess.Restricted ? BooruRowLoad.Restricted : BooruRowLoad.NoOriginal;
-                SetRow(index, row with { Load = reason });
+                SetRow(index, row with { Load = UnavailableLoad(row.Post) });
                 blocked = true;
             }
             else if (!row.CanLoad) return;
@@ -637,7 +660,8 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (index < 0) return;
             queue = binding.Queue;
             BooruResultRowView row = _view.Rows[index];
-            if (!row.CanCancel || !_originalActions.Add(postId)) return;
+            if (!row.MatchesLoadFilter(_view.LoadFilter) || !IsMediaAllowed(row.Post)
+                || !row.CanCancel || !_originalActions.Add(postId)) return;
             target ??= BooruResultTarget.From(_view, row);
             actionVersion = BeginOriginalAction(postId);
             SetRow(index, row with { Load = BooruRowLoad.Handing, LoadCode = null });
@@ -676,7 +700,8 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (index < 0) return;
             queue = binding.Queue;
             BooruResultRowView row = _view.Rows[index];
-            if (!IsMediaAllowed(row.Post) || !row.CanRetry || !_originalActions.Add(postId)) return;
+            if (!row.MatchesLoadFilter(_view.LoadFilter) || !IsMediaAllowed(row.Post)
+                || !row.CanRetry || !_originalActions.Add(postId)) return;
             target ??= BooruResultTarget.From(_view, row);
             actionVersion = BeginOriginalAction(postId);
             post = row.Post;
@@ -709,8 +734,8 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (index < 0 || !IsCurrentOriginalAction(postId, version)) return;
             _originalActions.Remove(postId);
             // Reads started during the action may predate its result.
-            _appliedLocalStateRead = _nextLocalStateRead;
-            SetRow(index, _view.Rows[index] with { Load = load, LoadCode = code });
+            _localStateReadVersion++;
+            SetRow(index, _view.Rows[index] with { Load = load, LoadCode = code, LocalState = BooruLocalState.Unknown });
         }
         RaiseChanged();
         OpenActions.Start(() => RefreshLocalStatesAsync(target.Revision.Generation), "booru.search.local-states");
@@ -725,6 +750,9 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     private bool IsCurrentOriginalAction(string postId, long version) =>
         _originalActionVersions.TryGetValue(postId, out long current) && current == version;
+
+    private static BooruRowLoad UnavailableLoad(BooruPostView post) =>
+        post.OriginalAccess == BooruOriginalAccess.NotOffered ? BooruRowLoad.NoOriginal : BooruRowLoad.Restricted;
 
     private static BooruRowLoad MapLoad(BooruLoadResult result) => result.Status switch
     {

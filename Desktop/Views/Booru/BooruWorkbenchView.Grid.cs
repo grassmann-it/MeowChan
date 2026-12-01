@@ -151,7 +151,8 @@ internal sealed partial class BooruWorkbenchView
     private readonly ToggleButton _sizeMedium = new() { Name = "BooruTileMedium", Classes = { "segment" } };
     private readonly ToggleButton _sizeLarge = new() { Name = "BooruTileLarge", Classes = { "segment", "segment-last" } };
     private readonly StackPanel _sizeGroup = new() { Name = "BooruTileSize", Orientation = Orientation.Horizontal };
-    private readonly StackPanel _viewBar = new() { Name = "BooruViewBar", Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
+    private readonly WrapPanel _viewBar = new() { Name = "BooruViewBar", ItemSpacing = 8, LineSpacing = WorkspaceMetrics.Space4, HorizontalAlignment = HorizontalAlignment.Right, IsVisible = false };
+    private readonly ComboBox _loadFilter = new() { Name = "BooruLoadFilter", VerticalAlignment = VerticalAlignment.Center };
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
     private BooruTilePanel? _tiles;
@@ -218,7 +219,7 @@ internal sealed partial class BooruWorkbenchView
         return true;
     }
 
-    private StackPanel BuildResultViewBar()
+    private WrapPanel BuildResultViewBar()
     {
         _sizeGroup.Children.Add(_sizeSmall);
         _sizeGroup.Children.Add(_sizeMedium);
@@ -230,6 +231,13 @@ internal sealed partial class BooruWorkbenchView
         {
             if (!_syncingView) SetResultView(_viewToggle.SelectedIndex switch { 1 => BooruResultView.Grid, 2 => BooruResultView.Gallery, _ => BooruResultView.List }, save: true);
         };
+        AutomationProperties.SetAutomationId(_loadFilter, _loadFilter.Name);
+        _loadFilter.SelectionChanged += (_, _) =>
+        {
+            if (!_applying && _loadFilter.SelectedIndex >= 0)
+                _model.Search.SetLoadFilter((BooruLoadFilter)_loadFilter.SelectedIndex);
+        };
+        _viewBar.Children.Add(_loadFilter);
         _viewBar.Children.Add(_sizeGroup);
         _viewBar.Children.Add(_viewToggle);
         _viewBar.Children.Add(_mediaToggle);
@@ -239,6 +247,15 @@ internal sealed partial class BooruWorkbenchView
     private void RenderResultViewBar(BooruSearchView view)
     {
         _viewBar.IsVisible = view.Rows.Any() || _pager.IsVisible;
+        _loadFilter.IsVisible = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty;
+        string filterName = Texts.T("booru.ui.loadFilter.name");
+        AutomationProperties.SetName(_loadFilter, filterName);
+        ToolTip.SetTip(_loadFilter, filterName);
+        string all = Texts.T("booru.ui.loadFilter.all");
+        if (_loadFilter.ItemsSource is not string[] items || items[0] != all
+            || items[1] != Texts.T("booru.ui.loadFilter.toLoad") || items[2] != Texts.T("booru.ui.loadFilter.saved"))
+            _loadFilter.ItemsSource = new[] { all, Texts.T("booru.ui.loadFilter.toLoad"), Texts.T("booru.ui.loadFilter.saved") };
+        if (_loadFilter.SelectedIndex != (int)view.LoadFilter) _loadFilter.SelectedIndex = (int)view.LoadFilter;
         _viewToggle.SetIconItem(0, "list", Texts.T("tagging.page.view.list"), Texts.T("booru.ui.view.listHint"));
         _viewToggle.SetIconItem(1, "grid", Texts.T("tagging.page.view.grid"), Texts.T("booru.ui.view.gridHint"));
         _viewToggle.SetIconItem(2, "image", Texts.T("booru.gallery.name"), Texts.T("booru.gallery.hint"));
@@ -359,7 +376,8 @@ internal sealed partial class BooruWorkbenchView
         Border tile = new() { Name = "BooruResult:" + postId, Child = content, Padding = new Thickness(BooruTileMetrics.Padding) };
         tile.Classes.Add("booru-tile");
         tile.Classes.Set("booru-tile-selected", selected);
-        ViewportToolTip.SetText(tile, BooruText.ProviderRatingAndScore(post));
+        string providerFacts = BooruText.ProviderRatingAndScore(post);
+        ViewportToolTip.SetText(tile, BooruText.LocalLoad(row) is { } load ? providerFacts + " · " + load : providerFacts);
         ConfigureHitCard(tile, row, result,
             menu => menu.Section().Command("gallery.open", () => { if (result.IsCurrent()) OpenGallery(postId); }, showShortcut: false));
         return tile;

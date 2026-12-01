@@ -121,7 +121,7 @@ internal sealed class BooruGalleryToolbar : Border
         else Download.Content = _downloadLabel;
         Download.IsEnabled = row.CanLoad || row.CanRetry;
         string action = row.CanRetry ? _downloadLabel + ": " + title : Texts.T("booru.ui.loadFor", row.Post.PostId);
-        string? reason = BooruText.Load(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId);
+        string? reason = BooruText.LocalLoad(row) ?? BooruText.Original(row.Post.OriginalAccess, row.Post.IsDeleted || row.Post.IsBanned, row.Post.SourceId);
         string? shortcut = CommandCatalog.ShortcutTooltipDisplay("media.export-original", "gallery");
         string tip = (shortcut is null ? action : action + " · " + shortcut) + Environment.NewLine + reason;
         ToolTip.SetTip(Download, tip);
