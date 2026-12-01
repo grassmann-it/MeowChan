@@ -324,7 +324,7 @@ internal sealed class InProcessDanbooruWorker(IBooruSourcePlugin plugin, IPlugin
     private static readonly Lazy<IBooruSourcePlugin> Shared = new(LoadPlugin, LazyThreadSafetyMode.ExecutionAndPublication);
     private static readonly SettingsSnapshot Empty = new("1", []);
     private static readonly PluginConfiguration Configuration = new("b9", Empty,
-        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty });
+        new Dictionary<string, SettingsSnapshot> { ["danbooru"] = Empty, ["aibooru"] = Empty });
 
     internal static IBooruSourcePlugin Plugin => Shared.Value;
 

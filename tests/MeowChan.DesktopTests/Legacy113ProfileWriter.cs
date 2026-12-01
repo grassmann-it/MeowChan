@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json.Nodes;
+using MeowChan.Desktop.Booru;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -106,7 +108,33 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         Assert.True(File.Exists(file));
     }
 
-    internal void CheckAndEdit(string profile, string downloads, string originalName, bool edit, string? previous = null)
+    internal static void CheckMigratedBooruTabs(string profile)
+    {
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(lease).Read());
+        Assert.Equal(BooruTabDocument.MaximumTabs, state.Tabs.Length);
+        BooruSearchTabTarget active = Assert.IsType<BooruSearchTabTarget>(state.Tabs[state.ActiveIndex]);
+        Assert.Equal(2, active.Page);
+        Assert.Equal(5, active.LastResultPage);
+        Assert.Equal("draft_17", active.Query);
+    }
+
+    internal void CheckLegacyBooruTabs(string profile)
+    {
+        using var lease = (IDisposable)Call(_lease, null, "Acquire", profile)!;
+        object admission = Get(lease, "Admission")!;
+        Call(admission.GetType(), admission, "CompleteStartup");
+        Type tabStore = _desktop.GetType("MeowChan.Desktop.Booru.BooruSearchTabStore", true)!;
+        object snapshot = LoadTabs(tabStore, New(tabStore, lease));
+        var tabs = Assert.IsAssignableFrom<Array>(Get(snapshot, "Tabs"));
+        Assert.Equal(33, tabs.Length);
+        object active = tabs.GetValue((int)Get(snapshot, "ActiveIndex")!)!;
+        Assert.Equal(2, Get(active, "Page"));
+        Assert.Equal(5, Get(active, "LastResultPage"));
+    }
+
+    internal void CheckAndEditNonTabData(string profile, string downloads, string originalName, bool edit, string? previous = null)
     {
         using var lease = (IDisposable)Call(_lease, null, "Acquire", profile)!;
         object settings = Call(_config, null, "LoadConfig", profile, lease)!;
@@ -127,13 +155,6 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         }
         object admission = Get(lease, "Admission")!;
         Call(admission.GetType(), admission, "CompleteStartup");
-        Type tabStore = _desktop.GetType("MeowChan.Desktop.Booru.BooruSearchTabStore", true)!;
-        object snapshot = LoadTabs(tabStore, New(tabStore, lease));
-        var tabs = Assert.IsAssignableFrom<Array>(Get(snapshot, "Tabs"));
-        Assert.Equal(33, tabs.Length);
-        object active = tabs.GetValue((int)Get(snapshot, "ActiveIndex")!)!;
-        Assert.Equal(2, Get(active, "Page"));
-        Assert.Equal(5, Get(active, "LastResultPage"));
         Type catalogType = _library.GetType("MeowChan.Archive.BooruCatalogStore", true)!;
         object catalog = New(catalogType, profile, lease);
         object? post = Call(catalogType, catalog, "TryGetPost", "danbooru", "123");

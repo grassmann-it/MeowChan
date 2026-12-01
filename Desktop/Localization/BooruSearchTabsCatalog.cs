@@ -54,7 +54,7 @@ internal static class BooruSearchTabsCatalog
         ("settings.limits.booruSearchTabs.hint", "Maximum number of search tabs you can open in Booru.", "Höchstzahl der Such-Tabs, die du in Booru öffnen kannst."),
         ("booru.tabs.restore.load", "Search to load", "Suchen zum Laden"),
         ("settings.booru.restoreSearchTabs", "Restore Booru searches on startup", "Booru-Suchen beim Start wiederherstellen"),
-        ("settings.booru.restoreSearchTabs.hint", "Save search tabs and results in this profile and reopen them on startup. Turning this off keeps the last saved copy.", "Speichert Such-Tabs und Ergebnisse in diesem Profil und öffnet sie beim Start wieder. Beim Ausschalten bleibt die letzte gespeicherte Kopie erhalten."),
+        ("settings.booru.restoreSearchTabs.hint", "Reopen search tabs, results and valid drafts at startup. Incomplete links and text mixed with links stay in this session. Turning this off keeps the last saved copy.", "Öffnet Such-Tabs, Ergebnisse und gültige Entwürfe beim Start wieder. Unvollständige Links und Text mit eingefügten Links bleiben in dieser Sitzung. Beim Ausschalten bleibt die letzte gespeicherte Kopie erhalten."),
         ("settings.booru.tabTitleFormat", "Booru tab title format", "Titelformat für Booru-Tabs"),
         ("settings.booru.tabTitleFormat.hint", "Use {0} for the source prefix, {1} for the query and {2} for the visible result count on the page. Character limit: {3}.", "Verwende {0} für das Quellenkürzel, {1} für die Suche und {2} für die Anzahl sichtbarer Ergebnisse auf der Seite. Bis zu {3} Zeichen."),
         ("settings.booru.tabTitlePreview", "Preview: {0}", "Vorschau: {0}"),

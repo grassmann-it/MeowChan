@@ -4,7 +4,9 @@ using System.Text;
 using System.Text.Json;
 using MeowChan.Admission;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -527,13 +529,13 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.True(File.Exists(Path.Combine(app, "plugin-worker", "MeowChan.PluginWorker" + suffix)));
         Assert.True(File.Exists(Path.Combine(app, "plugin-compiler", "MeowChan.PluginCompiler" + suffix)));
         string[] manifests = Directory.GetFiles(Path.Combine(app, "plugins"), "*.plugin.json");
-        // Danbooru, the e621/e926 family, Gelbooru 0.2 and Moebooru are official post-search bundles.
+        // Danbooru, the e621/e926 family, Gelbooru 0.2, Moebooru and Philomena are official post-search bundles.
         // The vichan and jschan family bundles replace the six single-site bundles of 1.0.x.
-        Assert.Equal(21, manifests.Length);
+        Assert.Equal(22, manifests.Length);
         foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Zzzchan", "AnonImageboards", "GuroCx" })
             Assert.DoesNotContain(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         foreach (string name in new[] { "SevenChan", "BbwChan", "EightchanMoe", "Fchan", "CapybaraChan", "Danbooru", "E621",
-            "Gelbooru02", "Moebooru", "VichanFamily", "JschanFamily" })
+            "Gelbooru02", "Moebooru", "Philomena", "VichanFamily", "JschanFamily" })
             Assert.Contains(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         string cache = Path.Combine(host.ProfileDirectory, "plugin-cache", "artifacts");
         int priorArtifacts = Directory.Exists(cache) ? Directory.GetDirectories(cache).Length : 0;
@@ -555,8 +557,23 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.Equal(0, fixture.Unexpected);
         PluginProfileSnapshot profile = await host.Plugins.ProfileStore.ReadAsync();
         Assert.Equal(manifests.Length, profile.Plugins.Count);
-        Assert.Equal(new[] { "danbooru", "e621", "e926", "konachan", "safebooruorg", "yandere" },
+        Assert.Equal(new[] { "aibooru", "danbooru", "derpibooru", "e621", "e926", "gelbooru", "konachan", "safebooruorg", "yandere" },
             host.Plugins.BooruSources.Keys.Order(StringComparer.Ordinal));
+        var sameIdRoutes = new (string SourceId, string Url)[]
+        {
+            ("danbooru", "https://danbooru.donmai.us/posts/42"),
+            ("aibooru", "https://aibooru.online/posts/42"),
+            ("gelbooru", "https://gelbooru.com/index.php?page=post&s=view&id=42"),
+            ("safebooruorg", "https://safebooru.org/index.php?page=post&s=view&id=42"),
+            ("derpibooru", "https://derpibooru.org/images/42")
+        };
+        var mediaKeys = sameIdRoutes.Select(route =>
+        {
+            var address = Assert.IsType<BooruSourceAddress>(host.Plugins.TryParseInstalledBooruAddress(route.Url));
+            Assert.Equal((route.SourceId, "42", route.Url), (address.SourceId, address.PostId, address.CanonicalText));
+            return BooruMediaKey.Original(BooruPostKey.FromLegacy(address.SourceId, address.PostId!)).StorageId;
+        });
+        Assert.Equal(sameIdRoutes.Length, mediaKeys.Distinct(StringComparer.Ordinal).Count());
         foreach (PluginActivationSnapshot plugin in profile.Plugins)
         {
             bool expectedEnabled = ExperimentalSourceActivationPolicy.InitiallyEnabled(plugin.PluginId)

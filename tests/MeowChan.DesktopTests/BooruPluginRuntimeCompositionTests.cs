@@ -171,6 +171,186 @@ public sealed class BooruPluginRuntimeCompositionTests
         finally { await queue.StopAllAsync(); }
     }
 
+    [Fact]
+    public async Task BundledGelbooruUsesIndependentGrantsAndSharesItsMediaBudgetThroughRevocation()
+    {
+        const string apiKey = "fixture-gelbooru+/%=";
+        const string userId = "987654321012";
+        const string sourceId = "gelbooru";
+        TimeSpan bound = TimeSpan.FromSeconds(15);
+        TimeSpan spacing = TimeSpan.FromSeconds(1);
+        TimeSpan retry = TimeSpan.FromSeconds(30);
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GelbooruClock clock = new();
+        using GelbooruTransport network = new(clock);
+        Config config = new();
+        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        try
+        {
+            await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
+                transportFactory: network.Client, httpClock: clock);
+            session.ConfigureBooruAccounts(lease, () => new AccountStore());
+            await session.StartAsync(CancellationToken.None).WaitAsync(Deadline);
+            BooruProviderBinding binding = session.BooruSources[sourceId];
+            Assert.False(binding.IsSourceEnabled);
+            Assert.True(binding.SupportsWatchers);
+            Assert.Null(session.BooruSources["safebooruorg"].Source.Account);
+            BooruAccountManagement account = Assert.Single(session.GetBooruAccounts(), entry => entry.Source.SourceId == sourceId);
+            Assert.Equal("https://gelbooru.com", account.Scope.Origin);
+            Assert.Null(PluginSession.CreateBooruAccountScope("fixture", "revision", binding.Source));
+            const string otherHost = "mirror.invalid";
+            Assert.Null(PluginSession.CreateBooruAccountScope("meowchan.official.gelbooru02", "revision", binding.Source with
+            {
+                BaseUri = new("https://" + otherHost),
+                HttpHosts = [new(otherHost, HttpHostPurpose.Metadata)]
+            }));
+            Assert.True(session.SetBooruSiteEnabled(sourceId, true));
+
+            string longestQuery = string.Join(' ', new string('a', 256), new string('b', 256), new string('c', 256), new string('d', 253));
+            var boundedCursor = new BooruSearchRequest(sourceId, longestQuery, 1, 1, "123456789012345678");
+            Assert.NotNull(BooruEndpointPolicy.CreateCanonicalUri(binding.Source, boundedCursor));
+            Assert.Null(BooruEndpointPolicy.CreateCanonicalUri(binding.Source, boundedCursor with { Query = longestQuery + "d" }));
+
+            Dictionary<string, string> Fields(string id) => new() { ["api_key"] = apiKey, ["user_id"] = id };
+            await Assert.ThrowsAsync<ArgumentException>(() => account.SaveAsync(Fields("123x"), default));
+            Assert.Equal(BooruAccountState.Saved, (await account.SaveAsync(Fields(userId), default)).State);
+            IPluginWorkerClient worker = Assert.IsAssignableFrom<IPluginWorkerClient>(await binding.GetWorkerAsync(default).WaitAsync(Deadline));
+            BooruSearchService search = new(binding.Services);
+            BooruWatcherSearchPort watcherPort = new(search, binding.Services, binding.GetWorkerAsync, sourceId, clock);
+            using IDanbooruWatcherSearchSession watcher = ((IDanbooruWatcherSearchPort)watcherPort).OpenCheck();
+            BooruPostId id = new(sourceId, "103");
+            Assert.Equal("account_required", Assert.IsType<BooruSearchFailure>(
+                await search.SearchAsync(worker, sourceId, "scenery", 2)).Failure.Code);
+            Assert.Equal("account_required", Assert.IsType<BooruPostFailure>(await search.ReadPostAsync(worker, id)).Failure.Code);
+            Assert.Equal("account_required", Assert.IsType<DanbooruWatcherSearchFailed>(await watcher.SearchAsync("scenery", null, default)).Code);
+            Assert.Empty(network.Requests);
+
+            Assert.Equal(BooruAccountTestState.Reachable, (await account.TestAsync(default).WaitAsync(bound)).State);
+            Assert.Equal(BooruAccountGrant.None, (await account.StatusAsync(default)).Grants);
+            Assert.Equal(BooruAccountGrant.Foreground, (await account.GrantAsync(BooruAccountGrant.Foreground, default)).Grants);
+            Assert.Equal("account_required", Assert.IsType<DanbooruWatcherSearchFailed>(await watcher.SearchAsync("scenery", null, default)).Code);
+            Assert.Single(network.Requests);
+
+            BooruJob deniedJob = binding.Services.OpenJob();
+            try
+            {
+                var operation = new BooruSearchRequest(sourceId, "scenery", 1, 1);
+                var context = binding.Services.BindOperation(deniedJob.Operation, operation, binding.Source, default);
+                foreach (string url in new[]
+                {
+                    "https://img3.gelbooru.com/index.php?page=dapi&s=post&q=index&json=1&tags=scenery&limit=1&pid=0",
+                    "https://gelbooru.com/index.php?page=dapi&s=tag&q=index&json=1&tags=scenery&limit=1&pid=0",
+                    "https://gelbooru.com/index.php?page=dapi&s=post&q=index&json=1&tags=scenery&limit=1&pid=0&api_key=worker-fixture",
+                    "https://gelbooru.com/index.php?page=dapi&s=post&q=index&json=1&tags=scenery&limit=1&pid=1"
+                })
+                {
+                    var rejected = await binding.Services.SendHttpAsync(new(sourceId, HostHttpMethod.Get, new(url)), context, default);
+                    Assert.Equal("http-request", Assert.IsType<HostHttpFailure>(rejected).Failure.Code);
+                }
+                Assert.Single(network.Requests);
+            }
+            finally { binding.Services.CloseJob(deniedJob); }
+
+            clock.Advance(spacing);
+            var numbered = Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, sourceId, "scenery", 2).WaitAsync(bound));
+            Assert.Equal("1", GelbooruTransport.Field(network.Requests.Last().Url, "pid"));
+            BooruPostView sensitive = BooruPostView.From(Assert.Single(numbered.Page.Posts));
+            Assert.Equal(BooruRating.Sensitive, sensitive.Rating);
+            using BooruPreviewHttp preview = binding.CreatePreviewHttp(clock);
+            BooruContentSettings safeSettings = new(BooruPostClaimRating.General, "", []);
+            BooruWorkspaceContent safeOnly = new(new(BooruContentProfileState.Ready, safeSettings, new(1, safeSettings)));
+            BooruHostPreviewPort previews = new(preview, sourceId, content: safeOnly);
+            Assert.NotNull(sensitive.PreviewUrl);
+            Assert.Null(await previews.LoadPreviewAsync(sensitive, default).WaitAsync(bound));
+            Assert.Equal(2, network.Requests.Count);
+            Assert.Null(await preview.LoadAsync(new("https://img3.gelbooru.com/thumbnails/fixture.jpg?api_key=synthetic")).WaitAsync(bound));
+            Assert.Equal(2, network.Requests.Count);
+
+            clock.Advance(spacing);
+            BooruPostView general = BooruPostView.From(Assert.IsType<BooruPostSnapshot>(await search.ReadPostAsync(worker, id).WaitAsync(bound)).Post);
+            Assert.Equal("103", GelbooruTransport.Field(network.Requests.Last().Url, "id"));
+            Assert.Equal(BooruRating.General, general.Rating);
+            Assert.Null(general.Original!.ExpectedSize);
+            Task waitForSpacing = clock.ObserveDelay(spacing);
+            Task<byte[]?> pendingPreview = previews.LoadPreviewAsync(general, default);
+            await waitForSpacing.WaitAsync(bound);
+            Assert.Equal(3, network.Requests.Count);
+            clock.Advance(spacing);
+            Assert.NotNull(await pendingPreview.WaitAsync(bound));
+            Assert.Equal("img3.gelbooru.com", network.Requests.Last().Url.Host);
+
+            clock.Advance(spacing);
+            using HttpClient originals = binding.CreateOriginalMediaClient(binding.Transport);
+            using (HttpResponseMessage original = await originals.GetAsync(general.Original.Url).WaitAsync(bound))
+                Assert.Equal(HttpStatusCode.OK, original.StatusCode);
+            Assert.Equal("img4.gelbooru.com", network.Requests.Last().Url.Host);
+
+            clock.Advance(spacing);
+            network.NextStatus = (HttpStatusCode)429;
+            Assert.Null(await preview.LoadAsync(new("https://img3.gelbooru.com/thumbnails/throttle.jpg")).WaitAsync(bound));
+            Assert.True(binding.Services.TryGetCooldown(sourceId, out DateTimeOffset retryAt));
+            Assert.Equal(clock.GetUtcNow() + BooruHostHttp.MinimumCooldown, retryAt);
+            Assert.False(binding.Services.TryGetCooldown("safebooruorg", out _));
+            Assert.IsType<BooruSearchDeferred>(await search.SearchAsync(worker, sourceId, "scenery", 1));
+            Assert.Equal(6, network.Requests.Count);
+
+            clock.Advance(BooruHostHttp.MinimumCooldown);
+            Assert.Equal(BooruAccountGrant.Foreground | BooruAccountGrant.Watcher,
+                (await account.GrantAsync(BooruAccountGrant.Watcher, default)).Grants);
+            network.NextStatus = HttpStatusCode.ServiceUnavailable;
+            Task retryWaiting = clock.ObserveDelay(retry);
+            Task<DanbooruWatcherSearchOutcome> checking = watcher.SearchAsync("scenery", "103", default);
+            await retryWaiting.WaitAsync(bound);
+            var cursor = network.Requests.Last();
+            Assert.Equal("scenery id:<103", GelbooruTransport.Field(cursor.Url, "tags"));
+            Assert.Equal("0", GelbooruTransport.Field(cursor.Url, "pid"));
+            Assert.Equal(BooruAccountState.Anonymous, (await account.RevokeAsync().WaitAsync(bound)).State);
+            Assert.Equal("source_unavailable", Assert.IsType<DanbooruWatcherSearchUnavailable>(await checking.WaitAsync(bound)).Code);
+            clock.Advance(retry);
+            Assert.Equal(7, network.Requests.Count);
+
+            Assert.Equal(BooruAccountState.Saved, (await account.SaveAsync(Fields(userId), default)).State);
+            Assert.Equal(BooruAccountGrant.Watcher, (await account.GrantAsync(BooruAccountGrant.Watcher, default)).Grants);
+            Assert.Equal("account_required", Assert.IsType<BooruPostFailure>(await search.ReadPostAsync(worker, id)).Failure.Code);
+            using IDanbooruWatcherSearchSession approved = ((IDanbooruWatcherSearchPort)watcherPort).OpenCheck();
+            var result = Assert.IsType<DanbooruWatcherSearchSnapshot>(await approved.SearchAsync("scenery", "103", default).WaitAsync(bound));
+            Assert.Equal("102", Assert.Single(result.Posts).PostId);
+            Assert.True(result.IsEnd);
+
+            var sent = network.Requests.ToArray();
+            Assert.Equal(8, sent.Length);
+            Assert.All(sent, request =>
+            {
+                Assert.StartsWith("MeowChan/", request.UserAgent);
+                Assert.Contains("github.com/grassmann-it/MeowChan", request.UserAgent);
+                Assert.False(request.HasCredentialsInHeaders);
+                Assert.Equal(Uri.UriSchemeHttps, request.Url.Scheme);
+                if (request.Url.Host == "gelbooru.com")
+                {
+                    Assert.Equal("/index.php", request.Url.AbsolutePath);
+                    Assert.Equal("dapi", GelbooruTransport.Field(request.Url, "page"));
+                    Assert.Equal("post", GelbooruTransport.Field(request.Url, "s"));
+                    Assert.Equal("index", GelbooruTransport.Field(request.Url, "q"));
+                    Assert.Equal(apiKey, GelbooruTransport.Field(request.Url, "api_key"));
+                    Assert.Equal(userId, GelbooruTransport.Field(request.Url, "user_id"));
+                }
+                else Assert.Empty(request.Url.Query);
+            });
+            for (int index = 1; index < sent.Length; index++)
+                Assert.True(sent[index].At - sent[index - 1].At >= spacing);
+
+            Assert.True(session.SetBooruSiteEnabled("safebooruorg", true));
+            Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, "safebooruorg", "scenery", 1).WaitAsync(bound));
+            var sibling = network.Requests.Last();
+            Assert.Equal("safebooru.org", sibling.Url.Host);
+            Assert.DoesNotContain("api_key", sibling.Url.Query);
+            Assert.DoesNotContain("user_id", sibling.Url.Query);
+            Assert.False(sibling.HasCredentialsInHeaders);
+        }
+        finally { await queue.StopAllAsync(); }
+    }
+
     [Theory]
     [InlineData(PluginId, "danbooru.donmai.us", true)]
     [InlineData(PluginId, "other.invalid", false)]
@@ -550,6 +730,68 @@ public sealed class BooruPluginRuntimeCompositionTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]", null, "application/json") };
+        }
+    }
+
+    private sealed class GelbooruClock : TimeProvider
+    {
+        private readonly FakeTimeProvider _clock = new();
+        private DelayObservation? _observation;
+
+        private sealed record DelayObservation(TimeSpan Delay, TaskCompletionSource Seen);
+
+        internal Task ObserveDelay(TimeSpan delay)
+        {
+            var observation = new DelayObservation(delay, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            Volatile.Write(ref _observation, observation);
+            return observation.Seen.Task;
+        }
+
+        internal void Advance(TimeSpan by) => _clock.Advance(by);
+        public override DateTimeOffset GetUtcNow() => _clock.GetUtcNow();
+        public override long GetTimestamp() => _clock.GetTimestamp();
+        public override long TimestampFrequency => _clock.TimestampFrequency;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = _clock.CreateTimer(callback, state, dueTime, period);
+            if (Volatile.Read(ref _observation) is { } observation && dueTime == observation.Delay)
+                observation.Seen.TrySetResult();
+            return timer;
+        }
+    }
+
+    private sealed class GelbooruTransport(TimeProvider clock) : HttpMessageHandler
+    {
+        private int _nextStatus;
+        internal HttpStatusCode NextStatus { set => Volatile.Write(ref _nextStatus, (int)value); }
+
+        internal System.Collections.Concurrent.ConcurrentQueue<(Uri Url, string UserAgent, bool HasCredentialsInHeaders, DateTimeOffset At)> Requests { get; } = new();
+        internal HttpClient Client() => new(this, disposeHandler: false);
+
+        internal static string? Field(Uri uri, string name) =>
+            uri.Query.TrimStart('?').Split('&').Where(pair => pair.StartsWith(name + "=", StringComparison.Ordinal))
+                .Select(pair => Uri.UnescapeDataString(pair[(name.Length + 1)..])).SingleOrDefault();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Uri uri = request.RequestUri!;
+            Requests.Enqueue((uri, request.Headers.UserAgent.ToString(), request.Headers.Contains("Authorization")
+                || request.Headers.Contains("Proxy-Authorization") || request.Headers.Contains("Cookie"), clock.GetUtcNow()));
+            int status = Interlocked.Exchange(ref _nextStatus, 0);
+            if (status != 0)
+                return Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)
+                    { Headers = { RetryAfter = new(TimeSpan.FromSeconds(30)) } });
+            if (uri.Host is "img3.gelbooru.com" or "img4.gelbooru.com")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("GIF89a"u8.ToArray()) });
+
+            string body = Field(uri, "id") == "103" ? """
+                {"post":[{"id":103,"rating":"general","tags":"scenery","preview_url":"https://img3.gelbooru.com/thumbnails/fixture.jpg","file_url":"https://img4.gelbooru.com/images/fixture.png"}]}
+                """ : Field(uri, "tags") is "scenery" or "scenery id:<103" ? """
+                [{"id":102,"rating":"s","tags":"scenery","preview_url":"https://img3.gelbooru.com/thumbnails/sensitive.jpg"}]
+                """ : "[]";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, null, "application/json") });
         }
     }
 

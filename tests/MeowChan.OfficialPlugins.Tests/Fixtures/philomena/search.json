@@ -1,0 +1,26 @@
+{
+  "images": [
+    {
+      "id": 42,
+      "created_at": "2024-01-02T03:04:05Z",
+      "tags": ["safe", "pony", "artist:sample artist"],
+      "thumbnails_generated": true,
+      "hidden_from_users": false,
+      "representations": {
+        "thumb": "https://derpicdn.net/img/2024/1/2/42/thumb.png"
+      }
+    },
+    {
+      "id": 43,
+      "created_at": "2024-01-03T03:04:05Z",
+      "tags": ["safe", "pony", "landscape"],
+      "thumbnails_generated": true,
+      "hidden_from_users": false,
+      "representations": {
+        "thumb": "https://derpicdn.net/img/2024/1/3/43/thumb.png"
+      }
+    }
+  ],
+  "total": 3,
+  "interactions": []
+}

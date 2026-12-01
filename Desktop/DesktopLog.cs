@@ -44,7 +44,8 @@ internal static class DesktopLog
                 continue;
             }
 
-            if (!IsDanbooruUrl(text, start, tokenEnd))
+            string? replacement = AddressRedaction(text, start, tokenEnd);
+            if (replacement is null)
             {
                 searchFrom = tokenEnd;
                 continue;
@@ -53,7 +54,7 @@ internal static class DesktopLog
             int lineEnd = FindLineEnd(text, start);
             redacted ??= new StringBuilder(text.Length);
             redacted.Append(text, copyFrom, start - copyFrom);
-            redacted.Append(DanbooruAddress.RedactForLog(text.Substring(start, tokenEnd - start)));
+            redacted.Append(replacement);
             copyFrom = lineEnd;
             searchFrom = lineEnd;
         }
@@ -93,14 +94,14 @@ internal static class DesktopLog
         return end;
     }
 
-    private static bool IsDanbooruUrl(string text, int start, int tokenEnd)
+    private static string? AddressRedaction(string text, int start, int tokenEnd)
     {
         int schemeLength = text.AsSpan(start).StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? 8 : 7;
         int authorityStart = start + schemeLength;
         int authorityEnd = authorityStart;
         while (authorityEnd < tokenEnd && text[authorityEnd] is not ('/' or '?' or '#')) authorityEnd++;
         while (authorityEnd > authorityStart && IsAuthorityPunctuation(text[authorityEnd - 1])) authorityEnd--;
-        if (authorityEnd <= authorityStart) return false;
+        if (authorityEnd <= authorityStart) return null;
 
         // Strip userinfo and an optional port without parsing the query/path. This keeps a very
         // long pasted credential bounded to one linear pass and does not mistake a host mention
@@ -126,8 +127,10 @@ internal static class DesktopLog
         }
         if (port > hostStart) hostEnd = port;
         ReadOnlySpan<char> host = text.AsSpan(hostStart, hostEnd - hostStart);
-        return host.Equals(DanbooruPostReference.MetadataHost, StringComparison.OrdinalIgnoreCase)
-            || host.Equals(DanbooruPostReference.SafebooruHost, StringComparison.OrdinalIgnoreCase);
+        if (host.Equals(DanbooruPostReference.MetadataHost, StringComparison.OrdinalIgnoreCase)
+            || host.Equals(DanbooruPostReference.SafebooruHost, StringComparison.OrdinalIgnoreCase))
+            return "[Danbooru address]";
+        return host.Equals("gelbooru.com", StringComparison.OrdinalIgnoreCase) ? "[Gelbooru address]" : null;
     }
 
     private static bool IsAuthorityPunctuation(char value) => value is '.' or ',' or ';' or '!' or ')' or ']' or '}';

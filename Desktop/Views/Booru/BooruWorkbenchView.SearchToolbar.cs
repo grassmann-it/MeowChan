@@ -205,20 +205,30 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetHelpText(_openSearch, openTip);
 
         bool danbooru = view.ProviderId == DanbooruPostReference.ProviderId;
-        var familyRating = danbooru ? null : BooruRatingDraft.FamilySelection(view.Input);
+        bool sensitive = UsesSensitiveRating(view);
+        var familyRating = danbooru ? null : BooruRatingDraft.FamilySelection(view.Input, sensitive);
         string selected = danbooru ? BooruRatingDraft.Selected(view.Input) : string.Empty;
         _ratingButtons.IsVisible = _ratings.Any(rating => SupportsRating(view, rating.Code));
         foreach (RatingSwitch rating in _ratings)
             rating.Render(danbooru ? selected.Contains(rating.Code) : familyRating == rating.Code,
-                SupportsRating(view, rating.Code), CanRate(view), family: !danbooru);
+                SupportsRating(view, rating.Code), CanRate(view), safeRating: !danbooru && !sensitive);
     }
+
+    private static bool UsesSensitiveRating(BooruSearchView view) => view.ProviderId is AIBooruSource.Id or "gelbooru";
 
     private bool SupportsRating(BooruSearchView view, char code) =>
         view.ProviderId == DanbooruPostReference.ProviderId || FamilyRatingTerm(view, code) is not null;
 
     private string? FamilyRatingTerm(BooruSearchView view, char code)
     {
-        string word = code switch { 's' => "safe", 'q' => "questionable", 'e' => "explicit", _ => "general" };
+        string word = code switch
+        {
+            's' when UsesSensitiveRating(view) => "sensitive",
+            's' => "safe",
+            'q' => "questionable",
+            'e' => "explicit",
+            _ => "general"
+        };
         var values = _model.Search.ProfileFor(view)?.Query.RatingValues;
         return values?.FirstOrDefault(value => value == code.ToString() || value == word);
     }
@@ -230,7 +240,8 @@ internal sealed partial class BooruWorkbenchView
         BooruSearchView view = _model.Search.View;
         if (_closed || !CanRate(view) || !SupportsRating(view, rating)) return;
         _input.Text = view.ProviderId == DanbooruPostReference.ProviderId
-            ? BooruRatingDraft.Toggle(view.Input, rating) : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating));
+            ? BooruRatingDraft.Toggle(view.Input, rating)
+            : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating), sensitive: UsesSensitiveRating(view));
     }
 
     private static string AddSearchShortcut(string label, string command) =>
@@ -238,7 +249,8 @@ internal sealed partial class BooruWorkbenchView
 
     private HelpContent BuildSearchHelp(BooruSearchView view)
     {
-        List<string> paragraphs = [Texts.T("booru.ui.provider", view.ProviderName), Texts.T("booru.ui.intro")];
+        string intro = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.intro.philomena" : "booru.ui.intro";
+        List<string> paragraphs = [Texts.T("booru.ui.provider", view.ProviderName), Texts.T(intro)];
         if (ExecutedSearchText(view) is { } executed) paragraphs.Add(executed);
         if (DraftSearchText(view) is { } draft) paragraphs.Add(draft);
         if (view.Mode == BooruInputMode.Tags) paragraphs.Add(QueryHint(view));
@@ -246,8 +258,13 @@ internal sealed partial class BooruWorkbenchView
         return new HelpContent(view.ProviderName, paragraphs, []);
     }
 
-    private string QueryHint(BooruSearchView view) => Texts.T("booru.ui.query.hint",
-        BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, _model.Search.ProfileFor(view)));
+    private string QueryHint(BooruSearchView view)
+    {
+        string key = view.ProviderId == DerpibooruRules.SourceId ? "booru.ui.query.hint.philomena" : "booru.ui.query.hint";
+        string hint = Texts.T(key, BooruSourceTagSearch.MaximumTagsFor(view.ProviderId, _model.Search.ProfileFor(view)));
+        return _model.Search.IsAIBooruGeneralOnly(view)
+            ? hint + " " + Texts.T("booru.ui.query.aibooruGeneralOnly", Texts.T("booru.content.general")) : hint;
+    }
 
     private static string? ExecutedSearchText(BooruSearchView view) =>
         view.ExecutedQuery is { } query ? Texts.T("booru.ui.query.sent", query)
@@ -255,6 +272,7 @@ internal sealed partial class BooruWorkbenchView
 
     private static string? DraftSearchText(BooruSearchView view)
     {
+        if (!view.HasInputEdit) return null;
         string? draft = view.Parsed.Kind switch
         {
             BooruInputKind.Tags when !string.Equals(view.Parsed.Canonical, view.ExecutedQuery, StringComparison.OrdinalIgnoreCase)
@@ -286,9 +304,9 @@ internal sealed partial class BooruWorkbenchView
         internal ToggleButton Button { get; }
         internal MenuItem Item { get; }
 
-        internal void Render(bool selected, bool visible, bool enabled, bool family)
+        internal void Render(bool selected, bool visible, bool enabled, bool safeRating)
         {
-            string label = Texts.T(family && Code == 's' ? "booru.tabs.rating.safe" : _labelKey);
+            string label = Texts.T(safeRating && Code == 's' ? "booru.tabs.rating.safe" : _labelKey);
             Button.IsVisible = visible;
             Button.IsChecked = Item.IsChecked = selected;
             Button.IsEnabled = enabled;

@@ -1,7 +1,6 @@
 # Official source plugins
 
-Each plugin is maintained as one complete editable `.cs` file **in this
-repository** and consumes only .NET framework references plus
+Each plugin is maintained **in this repository** and consumes only .NET framework references plus
 `MeowChan.PluginSdk`. The application package delivers prebuilt official bundles,
 not their editable source files:
 
@@ -9,10 +8,11 @@ not their editable source files:
 | --- | --- | --- | --- | --- |
 | `4chan` | `meowchan.official.4chan` | `FourChan/FourChan.cs` | `MeowChan.Plugin.FourChan.dll` | No |
 | `8kun` | `meowchan.official.8kun` | `EightKun/EightKun.cs` | `MeowChan.Plugin.EightKun.dll` | No |
-| `danbooru` | `meowchan.official.danbooru` | `Danbooru/Danbooru.cs` | `MeowChan.Plugin.Danbooru.dll` | No |
+| `danbooru`, `aibooru` | `meowchan.official.danbooru` | `Danbooru/Danbooru.cs` | `MeowChan.Plugin.Danbooru.dll` | No |
 | `e621`, `e926` | `meowchan.official.e621` | `E621/E621.cs` | `MeowChan.Plugin.E621.dll` | No |
-| `safebooruorg` | `meowchan.official.gelbooru02` | `Gelbooru02/Gelbooru02.cs` | `MeowChan.Plugin.Gelbooru02.dll` | No |
+| `safebooruorg`, `gelbooru` | `meowchan.official.gelbooru02` | `Gelbooru02/Gelbooru02.cs` | `MeowChan.Plugin.Gelbooru02.dll` | No |
 | `konachan`, `yandere` | `meowchan.official.moebooru` | `Moebooru/Moebooru.cs` | `MeowChan.Plugin.Moebooru.dll` | No |
+| `derpibooru` | `meowchan.official.philomena` | `Philomena/Philomena.cs` | `MeowChan.Plugin.Philomena.dll` | No |
 
 [`PluginDelivery.targets`](../../packaging/PluginDelivery.targets) allowlists
 these projects for prebuilt delivery: each has a `.plugin.json` manifest under
@@ -23,7 +23,17 @@ is checked against [`package-plugins.py`](../../scripts/package-plugins.py).
 
 4chan and 8kun are board/thread sources. The other official sources implement
 `IBooruSourcePlugin` with the `PostSearch` capability.
-They declare no URL routes and use the desktop Booru workbench. e621 and e926
+They declare no URL routes and use the desktop Booru workbench. The Danbooru
+bundle serves two fixed sources. Danbooru and AIBooru each use their own
+metadata origin, media allowlist and optional Basic account. AIBooru uses
+`aibooru.online` for searches and single-post reads and
+`cdn.aibooru.download` for media claims. It supports the before-ID cursor
+and distinguishes General (`g`), Sensitive (`s`), Questionable (`q`) and
+Explicit (`e`). With the General-only ceiling, the API search, watcher and
+browser search link use `rating:g`. Cached media and watcher downloads
+also require a matching `g` claim.
+
+e621 and e926
 each declare their own public metadata endpoint profile and share an original
 media host. The host manages request pacing and original downloads; each Booru
 original requires matching provider length and MD5.
@@ -35,8 +45,49 @@ before-ID continuation for watchers. The host treats a Moebooru HTTP 421 like
 HTTP 429 and observes the provider cooldown. Under Safe Only, Safebooru.org
 requires `safe`, `general` or `g`, and Moebooru requires `s`.
 
-Gelbooru.com requires the host credential flow for both `api_key` and
-`user_id`. Its `s` rating means Sensitive.
+Gelbooru.com starts disabled. Enable it under Sources and enter the API key and
+numeric user ID in Settings → Sources / Accounts. Saving the account makes no
+request. With neither grant, searches, single-post lookups and watcher checks
+return an account approval message and send zero requests. The one-time account
+test reports reachability. Foreground use and watcher use each need their own
+approval. Remove access invalidates both immediately, including pending retries.
+
+The host sends the two query fields only to the HTTPS Gelbooru.com post DAPI,
+for an approved operation. Media requests use the product User-Agent and the
+same provider pacing and cooldown as metadata. Safe Only accepts `g/general`.
+`s/sensitive` is Sensitive. The DAPI omits file size, so originals lack the
+integrity information required for queue admission.
+
+Gelbooru watchers check saved searches while the app runs. The first page
+establishes a baseline. Later checks use the default hourly schedule and read
+up to five result pages per check, following descending IDs below the last ID
+with `id:<N` and `pid=0`. After five pages an automatic catch-up resumes on
+the next regular check. The watcher records new matches locally within the
+content policy. The provider documents DAPI credentials and throttling. Its
+terms specify personal use, restrict automated retrieval and indexing, and
+prohibit ads and paywalls when using its API data or serving its media directly.
+The terms do not explicitly address this bounded scheduled watcher mode.
+[DAPI documentation](https://gelbooru.com/index.php?page=wiki&s=view&id=18780)
+· [Terms of Service](https://gelbooru.com/tos.php)
+
+Derpibooru ships enabled in new setups. Guest requests honor the site's default
+filter. Approving an optional API key under Sources / Accounts enables the account
+filter for searches and single images. MeowChan applies its own rating and tag
+rules to either result. Safe Only requires an unambiguous `safe` tag.
+
+Enter simple space-separated search terms such as `rainbow_dash -comic rating:safe`.
+Underscores let MeowChan keep multiword tags together in its search and blacklist.
+Derpibooru uses numbered pages, with at most 50 results per API page and a local
+cap of 200 pages. The result views show artist credits and the provided original
+source link alongside previews. The API reports file size and SHA-512. MeowChan
+requires a provider MD5 as well as file size to queue an original.
+
+The host paces requests one second apart across metadata and media, honors
+freshness headers, and respects HTTP 429 and Retry-After. Saved Derpibooru tabs
+keep their source and search input. Refresh a restored tab to fetch its results.
+A 501 HTML challenge
+pauses requests for at least five seconds. The documented empty 500 response
+pauses them for at least fifteen minutes. [Philomena OpenAPI](https://raw.githubusercontent.com/derpibooru/philomena/master/openapi.yaml)
 
 The 4chan/8kun board routes declare ASCII word identifiers and their thread
 routes declare decimal identifiers, matching the legacy URL grammar without worker IPC.
@@ -51,13 +102,15 @@ not fetch media, choose paths, write captures or change watch generations.
 
 ## Authoring and local builds
 
-For a source-file candidate, obtain the desired entry file from a matching
+For a single-file source candidate, obtain the desired entry file from a matching
 repository checkout; it is not shipped beside the official assembly. Copy that
 complete `.cs` file directly to the active profile's plugin directory (opened
 with **Open plugin folder**), edit the copy and use **Build and test** under
 **Developer details**. The delivered compiler needs no installed developer SDK,
 `#load`, NuGet restore, project evaluation, generated sources or auxiliary files.
 See [install, test and select a source candidate](../../docs/plugins/using-plugins.md#install-a-source-file).
+
+Philomena uses its project to compile the adapter, image parser and shared Derpibooru rules together.
 
 For a project/assembly build, use the SDK pinned by the repository's
 `global.json`. From the repository root, for example, with `NUGET_PACKAGES`

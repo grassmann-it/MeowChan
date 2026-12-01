@@ -510,7 +510,11 @@ internal static class BooruProfileQuery
     internal static bool TryNormalizeStored(string sourceId, string? input, out string canonical)
     {
         if (sourceId != DanbooruWatcher.ProviderId)
-            return Parse(input, MaximumTagTerms, true, null, null, out canonical) == DanbooruTagQueryError.None;
+        {
+            bool derpibooru = sourceId == DerpibooruRules.SourceId;
+            return Parse(input, MaximumTagTerms, true, derpibooru ? DerpibooruRules.RatingTags : null, null, out canonical) == DanbooruTagQueryError.None
+                && (!derpibooru || DerpibooruRules.ToWireQuery(canonical) is not null);
+        }
 
         bool accepted = DanbooruTagQuery.TryParse(input, out DanbooruTagQuery? parsed, out _);
         canonical = parsed?.ProviderQuery ?? string.Empty;
@@ -522,7 +526,9 @@ internal static class BooruProfileQuery
     {
         canonical = string.Empty;
         if (input is null) return DanbooruTagQueryError.NullInput;
-        if (input.Length > DanbooruTagQuery.MaximumInputUtf16CodeUnits) return DanbooruTagQueryError.InputTooLong;
+        // The metadata endpoint can receive one host-added ASCII cursor after the user query.
+        int cursorAllowance = cursorPrefix is null ? 0 : 1 + cursorPrefix.Length + DanbooruPostReference.MaximumPostIdLength;
+        if (input.Length > DanbooruTagQuery.MaximumInputUtf16CodeUnits + cursorAllowance) return DanbooruTagQueryError.InputTooLong;
         int bytes = 0;
         for (int offset = 0; offset < input.Length;)
         {
@@ -534,20 +540,21 @@ internal static class BooruProfileQuery
             bytes += rune.Utf8SequenceLength;
             offset += consumed;
         }
-        if (bytes > DanbooruTagQuery.MaximumQueryUtf8Bytes) return DanbooruTagQueryError.InputTooLong;
+        if (bytes > DanbooruTagQuery.MaximumQueryUtf8Bytes + cursorAllowance) return DanbooruTagQueryError.InputTooLong;
 
         string[] terms = input.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         if (terms.Length == 0) return DanbooruTagQueryError.Empty;
         int tags = 0;
-        bool rating = false, cursor = false;
+        bool rating = false;
+        int cursorBytes = 0;
         foreach (string term in terms)
         {
             if (Encoding.UTF8.GetByteCount(term) > DanbooruTagQuery.MaximumTermUtf8Bytes) return DanbooruTagQueryError.TermTooLong;
             if (cursorPrefix is not null && term.StartsWith(cursorPrefix, StringComparison.Ordinal))
             {
-                if (cursor || !DanbooruPostReference.IsValidPostId(term[cursorPrefix.Length..]))
+                if (cursorBytes != 0 || !DanbooruPostReference.IsValidPostId(term[cursorPrefix.Length..]))
                     return DanbooruTagQueryError.UnsupportedMetaTag;
-                cursor = true;
+                cursorBytes = term.Length + 1;
                 continue;
             }
 
@@ -571,6 +578,7 @@ internal static class BooruProfileQuery
                 if (++tags > Math.Min(maximumTagTerms, MaximumTagTerms)) return DanbooruTagQueryError.TooManyTagTerms;
             }
         }
+        if (bytes - cursorBytes > DanbooruTagQuery.MaximumQueryUtf8Bytes) return DanbooruTagQueryError.InputTooLong;
         canonical = string.Join(' ', terms);
         return DanbooruTagQueryError.None;
     }

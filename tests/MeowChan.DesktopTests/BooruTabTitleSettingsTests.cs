@@ -15,6 +15,7 @@ public sealed class BooruTabTitleSettingsTests
     [Theory]
     [InlineData("danbooru", "Danbooru", "Danb")]
     [InlineData(BooruTabTitles.SafeSource, "Safebooru (donmai)", "Safe")]
+    [InlineData("gelbooru", "Gelbooru (gelbooru.com)", "GB")]
     [InlineData("e621", "e621", "e621")]
     [InlineData("e926", "e926", "e926")]
     [InlineData("safebooruorg", "Safebooru (safebooru.org)", "SB")]

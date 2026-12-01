@@ -64,7 +64,8 @@ internal sealed record BooruPostView
         bool withdrawn = post.IsDeleted || post.IsBanned;
         BooruOriginalAccess access = withdrawn ? BooruOriginalAccess.Restricted
             : original is null ? BooruOriginalAccess.NotOffered
-            : original.Url is null ? BooruOriginalAccess.Restricted
+            : original.Url is null || post.Id.SourceId == DerpibooruRules.SourceId
+                && (original.ExpectedSize is not > 0 || original.ExpectedMd5 is null) ? BooruOriginalAccess.Restricted
             : BooruOriginalAccess.Available;
         return new BooruPostView(post, instanceId)
         {

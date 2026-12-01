@@ -11,9 +11,8 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal static class BooruPostLinks
 {
-    internal const string MoebooruPostPath = "/post/show/";
-    internal const string SafebooruPostPath = "/index.php";
-    internal const string SafebooruPostQuery = "?page=post&s=view&id=";
+    internal const string MoebooruPostPath = BooruPostInput.MoebooruPostPath;
+    internal const string SafebooruPostPath = BooruPostInput.DapiPostPath;
 
     // Only the built-in public instances have canonical browser routes.
     internal static bool TryCanonical(BooruPostView? post, out string url) =>
@@ -21,27 +20,13 @@ internal static class BooruPostLinks
 
     internal static bool TryCanonical(BooruPostKey post, out string url)
     {
-        url = Host(post.SourceId, post.InstanceId) is { } host
-            && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}" + (post.SourceId switch
-            {
-                "safebooruorg" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
-                "konachan" or "yandere" => MoebooruPostPath + post.PostId,
-                _ => "/posts/" + post.PostId
-            }) : string.Empty;
+        url = post.InstanceId == BooruPostKey.DefaultInstance
+            ? BooruPostInput.CanonicalUrl(post.SourceId, post.PostId) ?? string.Empty : string.Empty;
         return url.Length > 0;
     }
 
     internal static string? Host(string sourceId, string instanceId = BooruPostKey.DefaultInstance) =>
-        instanceId != BooruPostKey.DefaultInstance ? null : sourceId switch
-        {
-            DanbooruPostReference.ProviderId => DanbooruPostReference.MetadataHost,
-            "e621" => "e621.net",
-            "e926" => "e926.net",
-            "safebooruorg" => "safebooru.org",
-            "konachan" => "konachan.com",
-            "yandere" => "yande.re",
-            _ => null
-        };
+        instanceId == BooruPostKey.DefaultInstance ? BooruPostInput.Host(sourceId) : null;
 
     internal static bool TryCanonical(string? postId, out string url) =>
         TryCanonical(BooruPostKey.FromLegacy(DanbooruPostReference.ProviderId, postId ?? string.Empty), out url);
@@ -50,18 +35,28 @@ internal static class BooruPostLinks
 internal static class BooruSearchLinks
 {
     internal static bool CanOpen(BooruSearchView search) =>
-        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
+        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.Page > 0 && BrowserQuery(search) is not null;
+
+    private static string? BrowserQuery(BooruSearchView search) =>
+        search.ExecutedQuery is not { Length: > 0 } query ? null : search.ProviderId switch
+        {
+            AIBooruSource.Id when search.AIBooruGeneralOnly => AIBooruSource.RestrictToGeneral(query),
+            DerpibooruRules.SourceId => DerpibooruRules.ToWireQuery(query),
+            _ => query
+        };
 
     internal static string? ForSearch(BooruSearchView search)
     {
-        if (!CanOpen(search)) return null;
-        string host = BooruPostLinks.Host(search.ProviderId, search.InstanceId)!;
-        string tags = Uri.EscapeDataString(search.ExecutedQuery!);
+        if (search.Page <= 0 || BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not { } host
+            || BrowserQuery(search) is not { } query) return null;
+        string tags = Uri.EscapeDataString(query);
         string page = search.Page.ToString(CultureInfo.InvariantCulture);
         return search.ProviderId switch
         {
             "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
+            "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}&pid={(search.Page - 1).ToString(CultureInfo.InvariantCulture)}",
             "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
+            DerpibooruRules.SourceId => $"https://{host}/search?q={tags}&page={page}&sf=id&sd=desc",
             _ => $"https://{host}/posts?tags={tags}&page={page}"
         };
     }

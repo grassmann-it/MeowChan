@@ -35,24 +35,26 @@ internal static partial class BooruRatingDraft
         return draft + separator + replacement;
     }
 
-    internal static char? FamilySelection(string draft)
+    internal static char? FamilySelection(string draft, bool sensitive = false)
     {
         Match term = RatingTerm().Match(draft);
         if (!term.Success || term.Value[0] == '-') return null;
         return term.Value["rating:".Length..] switch
         {
             "g" or "general" => 'g',
-            "s" or "safe" => 's',
+            "s" => 's',
+            "safe" when !sensitive => 's',
+            "sensitive" when sensitive => 's',
             "q" or "questionable" => 'q',
             "e" or "explicit" => 'e',
             _ => null
         };
     }
 
-    internal static string ToggleFamily(string draft, char rating, string? value = null)
+    internal static string ToggleFamily(string draft, char rating, string? value = null, bool sensitive = false)
     {
         Match term = RatingTerm().Match(draft);
-        if (FamilySelection(draft) == rating) return RemoveTerm(draft, term);
+        if (FamilySelection(draft, sensitive) == rating) return RemoveTerm(draft, term);
         return ReplaceTerm(draft, term, "rating:" + (value ?? rating.ToString()));
     }
 

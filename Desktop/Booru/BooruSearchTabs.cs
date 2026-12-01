@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using MeowChan.Booru;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
 
@@ -187,22 +188,39 @@ internal sealed class BooruSearchTabs
     {
         if (ViewOf(slot.Id) is not { } view) return null;
         BooruSearchTabTarget target = slot.SavedTarget is { } unbound
-            ? unbound with { Mode = view.Mode, Input = BoundedInput(view), Rows = unbound.Rows?.Take(resultLimit).ToArray() }
+            ? unbound with
+            {
+                Mode = view.Mode, Draft = CaptureDraft(view), Rows = unbound.Rows?.Take(resultLimit).ToArray(),
+                AIBooruGeneralOnly = view.AIBooruGeneralOnly
+            }
             : CaptureView(view, resultLimit);
         return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
 
-    private static string BoundedInput(BooruSearchView view) => view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength
-        ? view.Input : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
+    private static BooruTabDraft? CaptureDraft(BooruSearchView view)
+    {
+        if (!view.HasInputEdit || view.Parsed.Kind == BooruInputKind.Invalid) return null;
+        BooruTabDraft? draft = BooruTabDraft.FromInput(view.ProviderId, view.InstanceId, view.Mode == BooruInputMode.Post, view.Input);
+        return (draft?.Kind, view.Parsed.Kind) switch
+        {
+            (BooruTabDraftKind.Empty, BooruInputKind.Empty) => draft,
+            (BooruTabDraftKind.Tags, BooruInputKind.Tags) when draft!.Query == view.Parsed.Canonical => draft,
+            (BooruTabDraftKind.Post, BooruInputKind.Post) when draft!.PostId == view.Parsed.PostId => draft,
+            _ => null
+        };
+    }
 
     private static BooruSearchTabTarget CaptureView(BooruSearchView view, int resultLimit)
     {
-        BooruSearchTabRow[] rows = view.Rows.Take(resultLimit).Select(row => new BooruSearchTabRow(row.Post.Post,
+        // HTTP freshness governs Philomena results. Save the user's tab and query without serializing the response.
+        bool persistResults = view.ProviderId != DerpibooruRules.SourceId;
+        BooruSearchTabRow[]? rows = persistResults ? view.Rows.Take(resultLimit).Select(row => new BooruSearchTabRow(row.Post.Post,
             row.Preview == BooruPreviewState.Ready && row.PreviewBytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } bytes
-                ? bytes : null)).ToArray();
+                ? bytes : null)).ToArray() : null;
         return new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
-            view.Mode, BoundedInput(view), view.IsEnd, view.Status == BooruSearchStatus.Empty, rows,
-            view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, view.LastResultPage);
+            view.Mode, CaptureDraft(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
+            view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null,
+            AIBooruGeneralOnly: view.AIBooruGeneralOnly);
     }
 
     internal void RestoreTargets(BooruSearchTabState state, int tabLimit = Config.BooruSavedTabsMaximum,
@@ -225,7 +243,8 @@ internal sealed class BooruSearchTabs
             Slot slot = new(_nextId++)
             {
                 IsDeferred = !visible.Contains(index),
-                SavedTarget = state.Tabs[index],
+                SavedTarget = state.Tabs[index] is { Source: DerpibooruRules.SourceId } philomena
+                    ? philomena with { Rows = null, Empty = false, LastResultPage = null } : state.Tabs[index],
                 CustomTitle = state.Tabs[index]?.CustomTitle,
                 IsSafebooru = state.Tabs[index]?.IsSafebooru ?? false
             };

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
@@ -12,26 +13,33 @@ namespace MeowChan.Desktop;
 internal static class ApphostAcceptanceAssertions
 {
     // Exact current delivery contract, not an enabled-plugin count: 12 chan plugins serving 16 chan sources
-    // (two engine families with several sites each), one post-search booru provider, five filters and
-    // two route-less blocked scaffolds.
+    // (two engine families with several sites each), five post-search bundles serving nine Booru sites, and five filters.
     internal static readonly string[] ApphostBundledPluginIds =
     {
         "meowchan.official.4chan", "meowchan.official.8kun", "meowchan.official.danbooru",
+        "meowchan.official.e621", "meowchan.official.gelbooru02", "meowchan.official.moebooru", "meowchan.official.philomena",
         "meowchan.source.vichan", "meowchan.source.kohlchan",
         "meowchan.source.endchan", "meowchan.example.image-dimensions", "meowchan.filter.file-rules",
         "meowchan.filter.hash-blocklist", "meowchan.filter.animation-format", "meowchan.filter.png-metadata",
         "meowchan.source.2ch", "meowchan.source.jschan", "meowchan.source.sevenchan",
-        "meowchan.source.bbwchan", "meowchan.source.anonimageboards", "meowchan.source.capybarachan",
-        "meowchan.source.eightchanmoe", "meowchan.source.fchan", "meowchan.source.gurocx",
+        "meowchan.source.bbwchan", "meowchan.source.capybarachan", "meowchan.source.eightchanmoe", "meowchan.source.fchan",
     };
     // Family plugins are on by default; their experimental sites start off behind their own site switch.
     internal static readonly string[] ApphostDefaultOffPluginIds =
     {
         "meowchan.source.kohlchan", "meowchan.source.endchan", "meowchan.source.2ch", "meowchan.source.sevenchan",
-        "meowchan.source.bbwchan", "meowchan.source.anonimageboards", "meowchan.source.eightchanmoe",
-        "meowchan.source.gurocx", "meowchan.source.fchan", "meowchan.source.capybarachan",
+        "meowchan.source.bbwchan", "meowchan.source.eightchanmoe", "meowchan.source.fchan", "meowchan.source.capybarachan",
     };
     internal static readonly string[] ApphostChanSourceIds = { "2ch", "4chan", "8kun", "bbwchan", "capybarachan", "eightchanmoe", "endchan", "fchan", "kohlchan", "lainchan", "leftypol", "sevenchan", "sushichan", "uboachan", "wizchan", "zzzchan" };
+
+    private static readonly IReadOnlyDictionary<string, string[]> ApphostBooruSources = new Dictionary<string, string[]>
+    {
+        ["meowchan.official.danbooru"] = ["danbooru", "aibooru"],
+        ["meowchan.official.e621"] = ["e621", "e926"],
+        ["meowchan.official.gelbooru02"] = ["safebooruorg", "gelbooru"],
+        ["meowchan.official.moebooru"] = ["konachan", "yandere"],
+        ["meowchan.official.philomena"] = ["derpibooru"]
+    };
 
     internal static bool ApphostFixturePluginEnabled(string id) =>
         !ApphostDefaultOffPluginIds.Contains(id, StringComparer.Ordinal)
@@ -41,27 +49,36 @@ internal static class ApphostAcceptanceAssertions
     internal static string ApphostSourceOwner(string sourceId) => ChanSourceFamilies.Replaced
         .FirstOrDefault(pair => pair.Value.SourceId == sourceId).Value.Family ?? "meowchan.source." + sourceId;
 
-    internal static void RequireApphostBundledInventory(PluginSession plugins, PluginProfileSnapshot installed)
+    internal static void RequireApphostBundledInventory(PluginSession plugins, PluginProfileSnapshot installed,
+        string? deliveredPluginDirectory = null)
     {
         RequireWorkflow(installed.Plugins.Select(plugin => plugin.PluginId).Order().SequenceEqual(ApphostBundledPluginIds.Order()),
             "Delivered plugin identity inventory differs.");
+        if (deliveredPluginDirectory is not null)
+        {
+            var manifests = Directory.EnumerateFiles(deliveredPluginDirectory)
+                .Where(path => path.EndsWith(".plugin.json", StringComparison.OrdinalIgnoreCase));
+            var candidatePaths = installed.Plugins.SelectMany(plugin => plugin.Candidates).Select(candidate => candidate.CandidatePath);
+            RequireWorkflow(candidatePaths.Order(StringComparer.Ordinal).SequenceEqual(manifests.Order(StringComparer.Ordinal), StringComparer.Ordinal),
+                "Delivered manifest inventory differs from the installed candidate paths.");
+        }
         RequireWorkflow(plugins.Sources.Select(source => source.Name).Order().SequenceEqual(ApphostChanSourceIds),
             "Delivered chan source inventory differs.");
-        RequireWorkflow(plugins.Booru != null, "Delivered Danbooru binding missing.");
+        RequireWorkflow(plugins.BooruSources.Keys.Order().SequenceEqual(ApphostBooruSources.Values.SelectMany(ids => ids).Order()),
+            "Delivered Booru source inventory differs.");
         foreach (var plugin in installed.Plugins)
         {
+            if (deliveredPluginDirectory is not null)
+                RequireWorkflow(plugin.Candidates is [{ IsPresent: true, Problem: null } candidate]
+                    && candidate.CandidateId == plugin.Active?.CandidateId, "Delivered candidate differs: " + plugin.PluginId);
             var description = plugin.Active?.Description;
             RequireWorkflow(description != null, "Delivered declaration unavailable: " + plugin.PluginId);
-            bool blocked = plugin.PluginId is "meowchan.source.anonimageboards" or "meowchan.source.gurocx";
-            RequireWorkflow((description!.DeclarationStatus == PluginDeclarationStatus.Blocked) == blocked,
-                "Delivered declaration status differs: " + plugin.PluginId);
-            if (blocked)
-                RequireWorkflow(description.Sources.Count == 0 && description.Filters.Count == 0,
-                    "Blocked scaffold registered capabilities: " + plugin.PluginId);
-            else if (plugin.PluginId == "meowchan.official.danbooru")
-                RequireWorkflow(description.Sources.Count == 1 && description.Sources[0].SourceId == "danbooru"
-                    && description.Sources[0].Capabilities.HasFlag(SourceCapabilities.PostSearch) && description.Filters.Count == 0,
-                    "Delivered booru declaration differs.");
+            RequireWorkflow(description!.DeclarationStatus != PluginDeclarationStatus.Blocked,
+                "Delivered declaration is blocked: " + plugin.PluginId);
+            if (ApphostBooruSources.TryGetValue(plugin.PluginId, out string[]? ids))
+                RequireWorkflow(description.Sources.Select(source => source.SourceId).Order().SequenceEqual(ids.Order())
+                    && description.Sources.All(source => source.Capabilities.HasFlag(SourceCapabilities.PostSearch))
+                    && description.Filters.Count == 0, "Delivered Booru declaration differs: " + plugin.PluginId);
             else if (plugin.PluginId.StartsWith("meowchan.filter.", StringComparison.Ordinal) || plugin.PluginId == "meowchan.example.image-dimensions")
                 RequireWorkflow(description.Sources.Count == 0 && description.Filters.Count == 1, "Delivered filter declaration differs.");
             else

@@ -43,7 +43,8 @@ internal sealed partial class BooruSearchModel
         BooruSearchView view = BlankView(binding);
         return draft is null ? view : view with
         {
-            Mode = draft.Mode, Input = draft.Input, Parsed = ParseInput(draft.Mode, draft.Input, sourceId, binding.Source)
+            Mode = draft.Mode, Input = draft.Input, HasInputEdit = draft.HasInputEdit || draft.Input.Length != 0,
+            Parsed = ParseInput(draft.Mode, draft.Input, sourceId, binding.Source)
         };
     }
 
@@ -56,7 +57,7 @@ internal sealed partial class BooruSearchModel
             ParseInput(mode, input, source.SourceId, source), BooruSearchStatus.Unavailable,
             null, null, 1, true, ImmutableArray<BooruResultRowView>.Empty,
             null, BooruCodes.SourceUnavailable, null, InstanceId: BooruPostKey.DefaultInstance)
-        { HasContentRules = _content is not null };
+        { HasContentRules = _content is not null, HasInputEdit = draft?.HasInputEdit == true || input.Length != 0 };
     }
 
     private static BooruParsedInput ParseInput(BooruInputMode mode, string input, string sourceId, SourceDescription? source) =>
@@ -67,6 +68,8 @@ internal sealed partial class BooruSearchModel
 
     internal BooruSearchView ViewFromTarget(BooruSearchTabTarget target, int resultLimit, SourceDescription? source)
     {
+        if (target.Source == DerpibooruRules.SourceId)
+            target = target with { Rows = null, Empty = false, LastResultPage = null };
         Binding? binding = BindingFor(target.Source, target.Instance);
         bool bound = binding is not null;
         source = binding?.Source ?? (source?.SourceId == target.Source ? source : null);
@@ -77,8 +80,11 @@ internal sealed partial class BooruSearchModel
             if (target.Page > limits.Pages || target.Rows?.Length > limits.PostsPerPage)
                 target = target with { Page = 1, Rows = null, IsEnd = true, Empty = false, LastResultPage = null };
         }
-        BooruInputMode mode = target.Mode ?? (target.PostId is null ? BooruInputMode.Tags : BooruInputMode.Post);
-        string input = target.Input ?? target.PostId ?? target.Query ?? string.Empty;
+        BooruInputMode mode = target.Mode ?? target.DefaultMode;
+        string? executedPost = target.PostId;
+        if (executedPost is not null && mode == BooruInputMode.Tags)
+            executedPost = BooruPostInput.CanonicalUrl(target.Source, executedPost) ?? executedPost;
+        string input = target.Draft?.ToInput(target.Source, mode == BooruInputMode.Post) ?? executedPost ?? target.Query ?? string.Empty;
         int hidden = 0;
         ImmutableArray<BooruResultRowView> rows = bound && target.Rows is { } cached
             ? cached.Take(resultLimit).Where(row => IsValidCachedPost(row.Post, target, source)).SelectMany(row =>
@@ -101,7 +107,11 @@ internal sealed partial class BooruSearchModel
             null, bound ? null : BooruCodes.SourceUnavailable, null, InstanceId: target.Instance,
             NeedsLoad: status == BooruSearchStatus.Idle
                 && (!string.IsNullOrWhiteSpace(input) || target.Query is not null || target.PostId is not null))
-        { PagerLimits = limits, LastResultPage = target.KnownLastResultPage(limits.Pages), HiddenCount = hidden, HasContentRules = _content is not null };
+        {
+            PagerLimits = limits, LastResultPage = target.KnownLastResultPage(limits.Pages), HiddenCount = hidden,
+            HasContentRules = _content is not null, HasInputEdit = target.Draft is not null,
+            AIBooruGeneralOnly = target.AIBooruGeneralOnly
+        };
     }
 
     internal BooruSearchTabTarget RemoveInvalidCachedRows(BooruSearchTabTarget target, SourceDescription? source)

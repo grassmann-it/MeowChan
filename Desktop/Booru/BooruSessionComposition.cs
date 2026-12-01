@@ -148,6 +148,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         ILogger log = binding.Logger;
         Search = new BooruSearchService(binding.Services)
         {
+            AIBooruGeneralOnly = content is null ? null : () => content.HasGeneralOnlyCeiling,
             WorkerFailureObserved = (sourceId, failure) =>
             {
                 log.Warning("The {Source} plugin worker call failed ({Code}): {Reason}", sourceId, failure.Code, failure.Message);

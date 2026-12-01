@@ -17,7 +17,7 @@ is not the same as [importing your own files](#importing-your-own-files).
 Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
 Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
 
-The supplied payload contains **19 plugins**, including **14 source-plugin entries**
+The supplied payload contains **22 plugins**, including **17 source-plugin entries**
 and **5 image filters**. It includes
 **15 editable example/filter source files**. Official plugins are prebuilt,
 with their source code available in the repository, not the application package.
@@ -79,9 +79,9 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 ### Set up Booru
 
-In a new profile, the **Bundled sources** section in first-run setup starts with
-the bundled imageboard and Booru sources enabled. You can turn individual sources
-off, open the content settings, or choose **Skip sources** to keep the defaults.
+In a new profile, **Bundled sources** starts with Gelbooru.com off and the other
+bundled sources on. You can change individual choices, open the content settings,
+or choose **Skip sources** to keep the defaults.
 Bundled sources may contain explicit content. You can change which sources are
 active later under **Plugins → Sources**.
 
@@ -91,9 +91,25 @@ active later under **Plugins → Sources**.
    preselected. The ceiling applies across Booru sources, including to watcher
    downloads and to the display of saved Booru media in Media and the gallery.
    Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
-2. Select **e926**, enter a tag and choose **Search**. A disabled source in
+2. Select **AIBooru**, enter a tag and choose **Search**. A disabled source in
    the picker is marked **Disabled**. Select it and choose **Enable** in the
    tab. Any account credentials are managed separately in Settings.
+
+With **Restore Booru searches on startup**, valid tag queries and post links
+reopen as drafts for the same source and instance. A field you cleared stays
+empty. Incomplete links and text mixed with links stay in the current session.
+The last executed search is saved separately.
+
+Older Derpibooru tabs saved in format V2 can contain a pasted image link
+reduced to its number. On import, a bare number follows the stored mode:
+Tags searches for that number and Post opens the image with that ID.
+
+AIBooru has its own source switch. Existing profiles without bundled setup
+defaults can enable it under **Plugins → Sources**.
+With **General only (g)**, MeowChan limits AIBooru tag searches and watcher
+queries to `rating:g` and checks each returned post before displaying it
+or fetching media. **Open search in browser** keeps that restriction for a
+saved search after restart, even if you have since relaxed the setting.
 
 The blacklist hides matching results and shows a count. Watchers skip filtered
 posts, and changing the rules preserves originals already on disk. As you type
@@ -125,6 +141,10 @@ to the current content rules.
 2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
+
+Restored Booru tabs use the 1.2.0 tab format so pasted search-field text stays
+out of backups. To reopen your original Booru tabs in 1.1.3, use the original
+profile or a separate backup made with 1.1.3.
 
 **Command line.** Start MeowChan with `--accept-bundled-plugins` to accept
 eligible repairs and replacements for verified bundled plugins and activate them
@@ -165,8 +185,8 @@ CPU inference adapter.
 
 ### Booru einrichten
 
-Im neuen Profil sind unter **Quellen** in der Ersteinrichtung alle mitgelieferten
-Chan- und Booru-Quellen vorausgewählt. Du kannst einzelne Quellen ausschalten,
+Im neuen Profil startet Gelbooru.com unter **Quellen** ausgeschaltet. Die übrigen
+mitgelieferten Quellen sind vorausgewählt. Du kannst einzelne Quellen umschalten,
 die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
@@ -175,7 +195,7 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    wählst du eine Inhaltsgrenze und speicherst die **Inhaltsregeln**.
    **Allgemein und sensibel (g/s)** ist vorausgewählt. Die Grenze gilt für
    Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
-2. Wähle zum Beispiel **e926**, gib einen Tag ein und wähle **Suchen**. Wähle
+2. Wähle zum Beispiel **AIBooru**, gib einen Tag ein und wähle **Suchen**. Wähle
    bei einer deaktivierten Quelle in der Quellenauswahl im Tab **Aktivieren**.
    Zugangsdaten verwaltest du separat in den Einstellungen.
 3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
@@ -185,6 +205,20 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    lässt sich in einem neuen Tab für eine andere Quelle wiederverwenden. Ist
    die Zielquelle deaktiviert, zeigt der Tab **Aktivieren** an. Das gilt auch
    für **In Booru öffnen** bei Links im Reader.
+
+Mit **Booru-Suchen beim Start wiederherstellen** öffnen sich gültige
+Tag-Abfragen und Postlinks als Entwürfe für dieselbe Quelle und Instanz.
+Ein bewusst geleertes Feld bleibt leer. Unvollständige Links und Text mit
+eingefügten Links bleiben in der laufenden Sitzung. Die zuletzt ausgeführte
+Suche wird separat gespeichert.
+
+AIBooru ist im Setup standardmäßig aktiviert und hat einen eigenen
+Quellenschalter. Bei **Nur allgemein (g)** beschränkt MeowChan Tag-Suchen
+und Suchbeobachtungen auf AIBooru auf `rating:g` und prüft jeden Treffer
+vor der Anzeige oder dem Medienabruf. Ein optionales Konto für AIBooru
+kannst du unter **Einstellungen → Quellen / Konten** hinterlegen. Die
+Freigaben für Suche und Einzelposts sowie für Suchbeobachtungen gelten
+getrennt und nur für `aibooru.online`.
 
 Über das Menü einer gespeicherten Datei kannst du deren MD5-Prüfsumme bei
 einer aktiven Quelle mit MD5-Unterstützung suchen. Die Danbooru-Stapelprüfung
@@ -208,6 +242,11 @@ aktuellen Inhaltsregeln.
 2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
    `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
    in der 1.2.0-Arbeitskopie.
+
+Wiederhergestellte Booru-Tabs verwenden das Tabformat von 1.2.0. Es hält
+eingefügten Rohtext aus dem Suchfeld aus Sicherungen heraus. Für die
+ursprünglichen Booru-Tabs in 1.1.3 verwende das bisherige Profil oder
+eine separate Sicherung aus 1.1.3.
 
 **Kommandozeile.** Starte MeowChan mit `--accept-bundled-plugins`, um verfügbare
 Reparaturen und Ersatzversionen für verifizierte mitgelieferte Plugins zu
@@ -621,7 +660,10 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 #### Booru accounts
 
 Open **Settings → Sources / Accounts** to save a username and API key for
-Danbooru, e621 or e926. Each source has its own destination and approvals.
+Danbooru, AIBooru, e621 or e926. Gelbooru.com uses an API key and a numeric user ID.
+Each source has its own destination and approvals.
+AIBooru's account test checks reachability. Search and single-post access and
+watcher access require separate approval for `aibooru.online`.
 Saving stores the account in the system keyring. Before a test, MeowChan
 shows which fields it will send and the exact destination. Use **Allow for
 search and single posts** or **Allow for watchers** to grant ongoing access.
@@ -629,7 +671,20 @@ search and single posts** or **Allow for watchers** to grant ongoing access.
 unlock it and choose **Remove access** again to finish deletion. The provider
 link opens the page where you can manage or revoke the API key.
 
+Enable Gelbooru.com under **Sources**. A search or single-post lookup needs
+foreground approval, and a watcher needs its own approval. Until approved,
+MeowChan shows an account message and sends no DAPI request. Use **Check now**
+or **Resume** after approving an existing watcher in the error state.
+Safebooru.org is a separate, anonymous source.
+
+Derpibooru uses an optional API key for searches and single images. Guest
+requests use the site's default filter. Account requests use the account's
+filter, and both are subject to MeowChan's content rules. Derpibooru search uses
+numbered pages and supports up to eight tags plus one rating term.
+
 Profile transfers, backups and upgrade copies exclude account selections.
+New manual and upgrade backups also discard Booru tab inputs containing pasted
+Gelbooru account fields.
 Support for an optional local passphrase vault is follow-up work.
 
 #### Search and one-shot originals

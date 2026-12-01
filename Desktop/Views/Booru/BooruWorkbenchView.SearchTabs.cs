@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -546,7 +547,8 @@ internal sealed partial class BooruWorkbenchView
     private static void RenderTabHeader(TabItem item, TabHeader header, string title, BooruSearchView? search = null)
     {
         header.Title.Text = title;
-        string accessibleTitle = search is { ProviderId: "safebooruorg" or "konachan" or "yandere" }
+        string accessibleTitle = search is { ProviderId: AIBooruSource.Id or "safebooruorg" or "gelbooru"
+            or "konachan" or "yandere" or DerpibooruRules.SourceId }
             ? $"{title} · {BooruText.ProviderName(search.ProviderId)}" : title;
         string? draft = search != null ? DraftSearchText(search) : null;
         string? executed = search != null ? ExecutedSearchText(search) : null;

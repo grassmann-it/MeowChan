@@ -59,9 +59,11 @@ public partial class MainWindow
     {
         BooruWorkbenchServices? services = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(candidate =>
             candidate.Search.ProviderId == address.SourceId) : null;
+        string unavailable = address.SourceId == DanbooruPostReference.ProviderId
+            ? Texts.T("booru.ui.add.disabled") : Texts.T("sources.inline.unavailable");
         if (services is null)
         {
-            _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, AdmissionStatus.Unsupported, Texts.T("booru.ui.add.disabled")));
+            _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, AdmissionStatus.Unsupported, unavailable));
             return false;
         }
         if (address.Kind == DanbooruAddressKind.Post)
@@ -77,7 +79,7 @@ public partial class MainWindow
         (bool opened, int? limit) = await OpenBooruSearchDraftAsync(query, services, address.IsSafebooru);
         if (!opened)
         {
-            string reason = limit is { } count ? Texts.T("booru.tabs.limit", count) : Texts.T("booru.ui.add.disabled");
+            string reason = limit is { } count ? Texts.T("booru.tabs.limit", count) : unavailable;
             _admissionResults.Add(new AdmissionFeedback(address.CanonicalText, AdmissionStatus.Unsupported, reason));
             return false;
         }

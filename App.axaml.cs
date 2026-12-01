@@ -340,8 +340,9 @@ public partial class App : Application
             string savedAt = snapshot.CreatedUtc.ToLocalTime().ToString("g", Texts.Culture);
             string title = ProfileUpgradeCatalog.Title;
             string close = Texts.T("profile.switch.close");
+            bool hasBooruTabs = snapshot.Files.Any(file => file.Name.Equals(BooruTabDocument.FileName, StringComparison.OrdinalIgnoreCase));
             if (!await DialogPrompt.ConfirmAsync(main, title,
-                ProfileUpgradeCatalog.Return(savedAt, directory), ProfileUpgradeCatalog.Restore, close,
+                ProfileUpgradeCatalog.Return(savedAt, directory, hasBooruTabs), ProfileUpgradeCatalog.Restore, close,
                 danger: false, automationId: "ProfileUpgradeReturn")) return;
 
             while (main.IsVisible)

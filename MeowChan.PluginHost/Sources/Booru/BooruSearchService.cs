@@ -29,6 +29,7 @@ public sealed class BooruSearchService
 
     private readonly BooruHostServices _services;
     private readonly IReadOnlyDictionary<string, SourceDescription> _sources;
+    internal Func<bool>? AIBooruGeneralOnly { get; init; }
 
     /// <summary>
     /// Host diagnostics: sees every worker failure (its code and the worker's bounded message, which names the
@@ -125,7 +126,10 @@ public sealed class BooruSearchService
         if (!BooruEndpointPolicy.TryNormalizeQuery(sourceId, profile!, userQuery, out string providerQuery))
             return new BooruSearchFailure(sourceId, new FailureDetail(InvalidQueryCode, InvalidQueryMessage));
 
-        BooruSearchRequest request = new(sourceId, providerQuery, page, Math.Min(limit, PageSize(profile!)), beforePostId);
+        string? restrictedQuery = sourceId == AIBooruSource.Id && scope.UseGeneralOnly(AIBooruGeneralOnly)
+            ? AIBooruSource.RestrictToGeneral(providerQuery) : providerQuery;
+        BooruSearchRequest request = new(sourceId, restrictedQuery ?? providerQuery, page,
+            Math.Min(limit, PageSize(profile!)), beforePostId);
         IReadOnlyList<ValidationIssue> requestIssues = SdkValidation.ValidateBooruSearchRequest(request, source!);
         if (requestIssues.Count > 0)
             return new BooruSearchFailure(sourceId, PublicFailure(requestIssues[0]));
@@ -136,13 +140,18 @@ public sealed class BooruSearchService
         BooruJob job = scope.Job; // throws if the scope was disposed
         cancellationToken.ThrowIfCancellationRequested();
         if (JobFailure(job) is FailureDetail ended) return new BooruSearchFailure(sourceId, ended);
-        if (!scope.TryBegin(request))
+        if (!scope.TryBegin(request, providerQuery))
             return new BooruSearchFailure(sourceId, new FailureDetail(InvalidCursorCode, InvalidCursorMessage));
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, job.Token);
         BooruSearchPage? acceptedPage = null;
         try
         {
             lifetime.Token.ThrowIfCancellationRequested();
+            if (restrictedQuery is null)
+            {
+                acceptedPage = new BooruSearchPage(sourceId, providerQuery, page, [], IsEnd: true);
+                return new BooruSearchSnapshot(acceptedPage);
+            }
             PluginOperationContext operation = _services.BindOperation(job.Operation, request, source!, lifetime.Token, scope.IsWatcher);
             Task<BooruSearchResult> workerCall = worker.SearchBooruPostsAsync(request, operation, lifetime.Token);
             TrackWorkerCall(workerCall);
@@ -155,7 +164,9 @@ public sealed class BooruSearchService
             if (operation.BooruCall!.Account?.IsCurrent() == false) throw new BooruAccountChangedException();
             if (resultIssues.Count != 0) return new BooruSearchFailure(sourceId, PublicFailure(resultIssues[0]));
             acceptedPage = (result as BooruSearchSnapshot)?.Page;
-            return result;
+            // Keep the user's canonical query in tab and watcher state. The wire query was checked above.
+            return acceptedPage is not null && request.Query != providerQuery
+                ? new BooruSearchSnapshot(acceptedPage with { Query = providerQuery }) : result;
         }
         catch (BooruAccountRequiredException)
         {
@@ -391,6 +402,7 @@ public sealed class BooruSearchScope : IDisposable
     private string? _nextCursor;
     private bool _inFlight;
     private bool _hasPage;
+    private bool _generalOnly;
 
     internal bool IsWatcher { get; init; }
 
@@ -402,11 +414,21 @@ public sealed class BooruSearchScope : IDisposable
 
     internal BooruJob Job => _job ?? throw new ObjectDisposedException(nameof(BooruSearchScope));
 
-    internal bool TryBegin(BooruSearchRequest request)
+    // Keep an applied ceiling through the check. A new ceiling can narrow a cursor page below the same post ID.
+    internal bool UseGeneralOnly(Func<bool>? current)
     {
         lock (_gate)
         {
-            var search = (request.SourceId, request.Query);
+            _generalOnly |= current?.Invoke() == true;
+            return _generalOnly;
+        }
+    }
+
+    internal bool TryBegin(BooruSearchRequest request, string query)
+    {
+        lock (_gate)
+        {
+            var search = (request.SourceId, query);
             // The first cursor can be restored by the host from persisted watcher state.
             if (_inFlight || _search is not null && _search != search
                 || _hasPage && request.BeforePostId is not null && request.BeforePostId != _nextCursor)

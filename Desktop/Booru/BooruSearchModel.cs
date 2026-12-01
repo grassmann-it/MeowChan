@@ -53,6 +53,8 @@ internal sealed record BooruSearchView(
     internal int? LastResultPage { get; init; }
     internal int HiddenCount { get; init; }
     internal bool HasContentRules { get; init; }
+    internal bool AIBooruGeneralOnly { get; init; }
+    internal bool HasInputEdit { get; init; }
     internal BooruPostKey? ExecutedPostIdentity => ExecutedPostId is { } postId ? new(ProviderId, InstanceId, postId) : null;
     internal bool IsPostResult => ExecutedPostIdentity is not null;
     internal bool IsBusy => Status == BooruSearchStatus.Searching;
@@ -157,7 +159,11 @@ internal sealed partial class BooruSearchModel : IDisposable
         lock (_gate)
         {
             if (_disposed || _view.Mode == mode) return;
-            _view = _view with { Mode = mode, Parsed = ParseInput(mode, _view.Input, _view.ProviderId, BindingFor(_view)?.Source) };
+            // The same text can name a different operation in the new mode.
+            _view = _view with
+            {
+                Mode = mode, HasInputEdit = true, Parsed = ParseInput(mode, _view.Input, _view.ProviderId, BindingFor(_view)?.Source)
+            };
         }
         RaiseChanged();
     }
@@ -168,7 +174,10 @@ internal sealed partial class BooruSearchModel : IDisposable
         {
             string value = text ?? string.Empty;
             if (_disposed || _view.Input == value) return;
-            _view = _view with { Input = value, Parsed = ParseInput(_view.Mode, value, _view.ProviderId, BindingFor(_view)?.Source) };
+            _view = _view with
+            {
+                Input = value, HasInputEdit = true, Parsed = ParseInput(_view.Mode, value, _view.ProviderId, BindingFor(_view)?.Source)
+            };
         }
         RaiseChanged();
     }
@@ -380,6 +389,7 @@ internal sealed partial class BooruSearchModel : IDisposable
                 Status = status, ExecutedQuery = query, ExecutedPostId = postId, Page = page,
                 Rows = ImmutableArray<BooruResultRowView>.Empty, Code = null, RetryAt = null, IsEnd = false, Notice = null,
                 HiddenCount = 0,
+                AIBooruGeneralOnly = query is not null && IsAIBooruGeneralOnly(_view),
                 LastResultPage = newSearch || postId != null ? null : _view.LastResultPage,
                 Restored = false, NeedsLoad = false, PagerLimits = pagerLimits, ResultId = _requestId
             };

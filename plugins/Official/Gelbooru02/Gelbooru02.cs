@@ -1,18 +1,12 @@
-// Gelbooru 0.2 family: one plugin for the booru software "Gelbooru 0.2.x" and its anonymous "dapi" JSON
-// interface (index.php?page=dapi&s=post&q=index&json=1). The plugin carries a FIXED, vetted instance table
-// (below); every row becomes one source with exact hosts and a canonical post address. A site that is not in
-// the table is never reachable: there is no user-entered instance, no wildcard host and no credential.
-//
-// It makes metadata requests only through IHostHttp, never retries, never downloads media and never uses
-// an account, API key or cookie. Every returned value is a provider claim; the host owns pacing, retries and
-// the media queue.
+// Fixed Gelbooru 0.2 DAPI instances with separate identities, origins and media hosts. Safebooru.org is
+// anonymous. Gelbooru.com uses a host-managed account; the plugin only constructs credential-free requests.
+// The host owns pacing, retries and media access.
 //
 // What this software family does NOT offer (so these sources are marked experimental):
 //  - no file size: the original has an unknown size (ExpectedSize null) and is verified by MD5 only where
 //    the provider supplies a usable hash. A missing or malformed hash is a missing claim, never an error;
 //  - no tag categories: every tag is General;
-//  - no cursor: paging is "pid" (0-based page number) only, so the source keeps PostOrderKind.StableOrdinal:
-//    a host never sends BeforePostId and no NextBeforePostId is ever returned.
+//  - numbered paging uses zero-based pid. Gelbooru.com also supports an exclusive id:<N cursor.
 //  - two response generations: old sites answer with a bare JSON array (and an empty body when nothing
 //    matches), newer ones with {"@attributes":{limit,offset,count},"post":[...]}. Both are read.
 //  - older sites list directory/image/hash and no file_url: the original and preview address are then built
@@ -43,7 +37,7 @@ namespace MeowChan.OfficialSources.Gelbooru02;
 /// <param name="ContentNote">Plain statement about the content scope, shown with the source.</param>
 internal sealed record Gelbooru02Instance(string SourceId, string DisplayName, string MetadataHost,
     IReadOnlyList<string> MediaHosts, IReadOnlyList<string> AliasHosts, string PostUrlTemplate, bool Experimental,
-    bool DefaultEnabled, string ContentNote)
+    bool DefaultEnabled, string ContentNote, bool UsesGelbooruAccount = false)
 {
     internal Uri BaseUri => new($"https://{MetadataHost}/");
     internal Uri PostUrl(string postId) => new($"https://{MetadataHost}/" + PostUrlTemplate.Replace("{post}", postId, StringComparison.Ordinal));
@@ -54,12 +48,16 @@ internal static class Gelbooru02Instances
 {
     internal const string PostTemplate = "index.php?page=post&s=view&id={post}";
 
-    // Gelbooru.com needs host-managed credentials. This release declares only the anonymous Safebooru.org instance.
     internal static readonly IReadOnlyList<Gelbooru02Instance> All = new Gelbooru02Instance[]
     {
         new("safebooruorg", "Safebooru (safebooru.org)", "safebooru.org", new[] { "safebooru.org" }, Array.Empty<string>(),
             PostTemplate, Experimental: true, DefaultEnabled: false,
-            ContentNote: "MeowChan checks the provider's rating before showing posts or requesting media.")
+            ContentNote: "MeowChan checks the provider's rating before showing posts or requesting media."),
+        new("gelbooru", "Gelbooru (gelbooru.com)", "gelbooru.com",
+            ["img3.gelbooru.com", "img4.gelbooru.com", "simg3.gelbooru.com", "video-cdn1.gelbooru.com"], [],
+            PostTemplate, Experimental: true, DefaultEnabled: false,
+            ContentNote: "Gelbooru has mixed ratings. Use Settings → Sources / Accounts to approve account use for search and single posts or separately for watchers.",
+            UsesGelbooruAccount: true)
     };
 
     internal static Gelbooru02Instance? Find(string? sourceId)
@@ -68,6 +66,7 @@ internal static class Gelbooru02Instances
 
 public sealed class Gelbooru02Plugin : IBooruSourcePlugin
 {
+    private const string BeforeIdPrefix = "id:<";
     private static readonly SettingsSchema EmptySettings = new("1", Array.Empty<SettingDefinition>());
     private static readonly BooruQueryParameter[] DapiParameters =
     [
@@ -85,6 +84,15 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
             new("id", BooruParameterKind.PostId), new("limit", BooruParameterKind.Fixed, FixedValue: "1")])
     ], new(8, ["safe", "questionable", "explicit"]), [BooruTagCategory.General],
         [BooruRating.General, BooruRating.Sensitive, BooruRating.Questionable, BooruRating.Explicit], 1000, 100);
+    private static readonly BooruSourceProfile GelbooruProfile = SafebooruProfile with
+    {
+        Query = new(8, ["general", "g", "sensitive", "s", "questionable", "q", "explicit", "e"], BeforeCursorPrefix: BeforeIdPrefix)
+    };
+    private static readonly BooruAccountDescriptor GelbooruAccount = new(BooruAccountAccess.Required, BooruAccountScheme.Query,
+        [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, "api_key"),
+            new("user_id", BooruAccountFieldKind.UserId, "User ID", true, "user_id")],
+        BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
+        new Uri("https://gelbooru.com/index.php?page=account&s=options"));
     private static readonly PluginDescription Description = BuildDescription();
 
     private static PluginDescription BuildDescription()
@@ -93,12 +101,12 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
         List<InformationEntry> information = new()
         {
             new("access", "Access and tags", InformationKind.Text,
-                "Public read-only access: no account or API key is used. Tags are the site's provider tags (source tags), never private tags, " +
-                "and carry no category. Ratings and scores are provider claims."),
+                "Safebooru.org uses anonymous access. Gelbooru.com requires an approved account. " +
+                "Provider tags carry no category. Ratings and scores are provider claims."),
             new("limits", "Known limits of this software family", InformationKind.List, Items: new[]
             {
                 "The DAPI omits file size. MeowChan requires size and MD5 before queuing an original.",
-                "This source supports numbered pages and single posts.",
+                "Both sources support numbered pages and single posts. Gelbooru.com also supports an exclusive post-ID cursor.",
                 "A site may refuse deep pages or answer slowly; an overloaded answer is reported as a wait, not as an empty page."
             })
         };
@@ -111,15 +119,19 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
             sources.Add(new SourceDescription(instance.SourceId, instance.DisplayName, instance.BaseUri,
                 SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews,
                 Array.Empty<UrlRoute>(), hosts.Select(pair => new HttpHostDeclaration(pair.Key, pair.Value)).ToArray(), EmptySettings,
-                PostOrderKind.StableOrdinal)
-            { Maturity = instance.Experimental ? SourceMaturity.Experimental : SourceMaturity.Unspecified, BooruProfile = SafebooruProfile });
+                instance.UsesGelbooruAccount ? PostOrderKind.DecimalPostId : PostOrderKind.StableOrdinal)
+            {
+                Maturity = instance.Experimental ? SourceMaturity.Experimental : SourceMaturity.Unspecified,
+                BooruProfile = instance.UsesGelbooruAccount ? GelbooruProfile : SafebooruProfile,
+                Account = instance.UsesGelbooruAccount ? GelbooruAccount : null
+            });
             information.Add(new($"{instance.SourceId}.scope", instance.DisplayName + ": content and defaults", InformationKind.Text,
                 instance.ContentNote + (instance.DefaultEnabled ? string.Empty : " A new source of this plugin starts disabled until you enable it."),
                 SourceId: instance.SourceId));
         }
-        return new PluginDescription("meowchan.official.gelbooru02", "Gelbooru 0.2 family", "1.0.0", SdkContract.Version,
-            "Official source for sites running the Gelbooru 0.2 booru software: typed post search and single-post metadata over the public dapi " +
-            "interface, with original, sample and preview media claims. Experimental: no file size, no tag categories and no cursor.",
+        return new PluginDescription("meowchan.official.gelbooru02", "Gelbooru 0.2 family", "1.1.0", SdkContract.Version,
+            "Official sources for Safebooru.org and Gelbooru.com, with DAPI post search, single posts and media claims. " +
+            "Experimental: the DAPI omits file size and tag categories.",
             sources, Array.Empty<FilterDescription>(), EmptySettings, information,
             Author: "MeowChan", DocumentationUrl: new Uri("https://github.com/grassmann-it/MeowChan"));
     }
@@ -134,10 +146,11 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
         Gelbooru02Instance? instance = Gelbooru02Instances.Find(request?.SourceId);
         if (request is null || instance is null || SdkValidation.ValidateBooruSearchRequest(request, SourceOf(instance)).Count != 0)
             return new BooruSearchFailure(request?.SourceId ?? string.Empty, new FailureDetail("invalid-request", "The search request is not valid for this source."));
-        // dapi pages are 0-based "pid" values; the SDK page is 1-based. There is no cursor (StableOrdinal).
+        // The DAPI uses zero-based pid. A cursor selects a new first page below its exclusive bound.
         string pid = (request.Page - 1).ToString(CultureInfo.InvariantCulture);
+        string tags = request.BeforePostId is string before ? request.Query + " " + BeforeIdPrefix + before : request.Query;
         HostHttpResult result = await context.Http.SendAsync(Get(instance, new Uri(
-            $"https://{instance.MetadataHost}/index.php?page=dapi&s=post&q=index&json=1&tags={Uri.EscapeDataString(request.Query)}&limit={request.Limit.ToString(CultureInfo.InvariantCulture)}&pid={pid}")),
+            $"https://{instance.MetadataHost}/index.php?page=dapi&s=post&q=index&json=1&tags={Uri.EscapeDataString(tags)}&limit={request.Limit.ToString(CultureInfo.InvariantCulture)}&pid={pid}")),
             cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         if (result is HostHttpDeferred deferred) return new BooruSearchDeferred(request.SourceId, deferred.RetryAt, deferred.ReasonCode, deferred.HttpStatusCode);
@@ -149,9 +162,19 @@ public sealed class Gelbooru02Plugin : IBooruSourcePlugin
         try
         {
             Gelbooru02Parser.Parsed parsed = Gelbooru02Parser.ParsePosts(instance, response.Body, request.Limit, cancellationToken);
-            // IsEnd is the provider's report where it gave one: a total "count" that the pages so far reach, or a
-            // short page. A full page is never the end. Hosts treat IsEnd as "stop this pass", never as proof that
-            // nothing else matches. An empty body (old sites for "no match") is an empty final page.
+            if (instance.UsesGelbooruAccount)
+            {
+                if (parsed.EmptyBody)
+                    return new BooruSearchFailure(request.SourceId, new FailureDetail("empty-response", "The provider answered with an empty body.", 200));
+                if (!Gelbooru02Parser.StrictlyDescending(parsed.Posts, request.BeforePostId))
+                    return new BooruSearchFailure(request.SourceId, new FailureDetail("unexpected-order", "Gelbooru did not list posts in descending order below the requested bound."));
+
+                // A wrapper count can describe a different window. Continue a full page below its lowest ID.
+                bool end = parsed.Posts.Count < request.Limit;
+                return new BooruSearchSnapshot(new BooruSearchPage(request.SourceId, request.Query, request.Page,
+                    parsed.Posts, end, end ? null : parsed.Posts[^1].Id.PostId));
+            }
+
             long consumed = (long)(request.Page - 1) * request.Limit + parsed.Posts.Count;
             bool isEnd = parsed.Posts.Count < request.Limit || (parsed.Count is long total && consumed >= total);
             return new BooruSearchSnapshot(new BooruSearchPage(request.SourceId, request.Query, request.Page, parsed.Posts, isEnd));
@@ -234,6 +257,18 @@ internal static class Gelbooru02Parser
     // Positive decimal without leading zeros, small enough to fit a 64-bit integer.
     internal static bool ValidPostId(string? id) => id is { Length: > 0 and <= 18 } && id[0] != '0' && id.All(char.IsAsciiDigit);
 
+    internal static bool StrictlyDescending(IReadOnlyList<BooruPost> posts, string? before)
+    {
+        long previous = before is null ? long.MaxValue : long.Parse(before, NumberStyles.None, CultureInfo.InvariantCulture);
+        foreach (BooruPost post in posts)
+        {
+            long id = long.Parse(post.Id.PostId, NumberStyles.None, CultureInfo.InvariantCulture);
+            if (id >= previous) return false;
+            previous = id;
+        }
+        return true;
+    }
+
     private static DateTimeOffset Now() => TimeProvider.System.GetUtcNow();
     internal static DateTimeOffset UnavailableRetry() => Now().AddSeconds(DefaultUnavailableSeconds);
 
@@ -260,7 +295,7 @@ internal static class Gelbooru02Parser
             {
                 // An XML error page from a site that wants authentication is an access problem, any other page is not JSON.
                 if (Encoding.UTF8.GetString(body[..Math.Min(body.Length, 4096)]).Contains("missing authentication", StringComparison.OrdinalIgnoreCase))
-                    return new Outcome(null, Failed("access-denied", "The site asks for authentication, which this source never uses.", status), false);
+                    return new Outcome(null, Failed("access-denied", "The provider requires authentication.", status), false);
                 return new Outcome(null, Failed("not-json", "The response is not JSON.", status), false);
             }
             return new Outcome(null, null, false);
@@ -279,7 +314,7 @@ internal static class Gelbooru02Parser
                 return new Outcome(new HostHttpDeferred(RetryAt(response.Headers, DefaultUnavailableSeconds), "provider-unavailable", status), null, false);
             case 401:
             case 403:
-                return new Outcome(null, Failed("access-denied", "The provider denied access to this public request.", status), false);
+                return new Outcome(null, Failed("access-denied", "The provider denied access to this request.", status), false);
             case >= 300 and < 400:
                 return new Outcome(null, Failed("redirect", "The provider answered with a redirect, which is not followed.", status), false);
             default:
@@ -354,7 +389,11 @@ internal static class Gelbooru02Parser
                 bool hasPost = root.TryGetProperty("post", out JsonElement post);
                 if (!hasAttributes && !hasPost) throw Malformed();
                 if (hasAttributes) count = Count(attributes);
-                if (!hasPost || post.ValueKind == JsonValueKind.Null) return new Parsed(Array.Empty<BooruPost>(), count, false);
+                if (!hasPost || post.ValueKind == JsonValueKind.Null)
+                {
+                    if (instance.UsesGelbooruAccount && count != 0) throw Malformed();
+                    return new Parsed(Array.Empty<BooruPost>(), count, false);
+                }
                 list = post;
                 // A page of exactly one post is a single object on some generations.
                 single = post.ValueKind == JsonValueKind.Object;
@@ -392,7 +431,7 @@ internal static class Gelbooru02Parser
         if (!failed) return;
         string message = root.TryGetProperty("message", out JsonElement text) && text.ValueKind == JsonValueKind.String ? text.GetString() ?? string.Empty : string.Empty;
         if (message.Contains("authentication", StringComparison.OrdinalIgnoreCase))
-            throw new ResponseException(Failed("access-denied", "The site asks for authentication, which this source never uses.", 200));
+            throw new ResponseException(Failed("access-denied", "The provider requires authentication.", 200));
         if (message.Contains("too deep", StringComparison.OrdinalIgnoreCase) || message.Contains("this deep", StringComparison.OrdinalIgnoreCase))
             throw new ResponseException(Failed("page-limit", "The provider does not serve this page.", 200));
         throw new ResponseException(Failed("provider-unavailable", "The provider reported that search is unavailable."), unavailable: true);
@@ -434,10 +473,11 @@ internal static class Gelbooru02Parser
                 ? StringOrNull(ratingElement)?.Trim() : null;
             if (!string.IsNullOrEmpty(text))
             {
-                // Safebooru.org returns the full word "safe" in JSON. The bare "s" is ambiguous across DAPI sites.
                 rating = text.ToLowerInvariant() switch
                 {
-                    "safe" or "general" or "g" => BooruRating.General,
+                    "general" or "g" => BooruRating.General,
+                    "safe" when !instance.UsesGelbooruAccount => BooruRating.General,
+                    "s" when instance.UsesGelbooruAccount => BooruRating.Sensitive,
                     "sensitive" => BooruRating.Sensitive,
                     "questionable" or "q" => BooruRating.Questionable,
                     "explicit" or "e" => BooruRating.Explicit,
@@ -505,7 +545,7 @@ internal static class Gelbooru02Parser
         int? height = Positive(element, "height");
 
         Uri? original = MediaUri(instance, fileUrl);
-        if (original is null && directory is not null && image is not null)
+        if (!instance.UsesGelbooruAccount && original is null && directory is not null && image is not null)
             original = MediaUri(instance, $"https://{instance.MediaHosts[0]}/images/{directory}/{image}");
         string? extension = Extension(image) ?? (original is null ? null : Extension(Path.GetFileName(original.AbsolutePath)));
         if (original is not null || extension is not null || width is not null || height is not null || md5 is not null)
@@ -517,7 +557,7 @@ internal static class Gelbooru02Parser
             variants.Add(new BooruMediaVariant(BooruMediaRole.Sample, sample));
 
         Uri? preview = MediaUri(instance, previewUrl);
-        if (preview is null && directory is not null && md5 is not null)
+        if (!instance.UsesGelbooruAccount && preview is null && directory is not null && md5 is not null)
         {
             // Thumbnails are named after the hash, which is only trusted here when it is a well-formed MD5.
             string hex = Convert.ToHexString(Convert.FromBase64String(md5)).ToLowerInvariant();
@@ -528,13 +568,14 @@ internal static class Gelbooru02Parser
     }
 
     // Only an absolute default-port https address on a declared media host is used; anything else is dropped.
-    // A protocol-relative address is read as https. Query text (a cache-buster) is allowed, a fragment is not.
+    // A protocol-relative address is read as HTTPS. Gelbooru serves media by path.
     private static Uri? MediaUri(Gelbooru02Instance instance, string? text)
     {
         if (string.IsNullOrEmpty(text) || text.Length > 2048) return null;
         if (text.StartsWith("//", StringComparison.Ordinal)) text = "https:" + text;
         if (!Uri.TryCreate(text, UriKind.Absolute, out Uri? uri)) return null;
         return uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0 && uri.IsDefaultPort && uri.Fragment.Length == 0
+            && (!instance.UsesGelbooruAccount || uri.Query.Length == 0)
             && instance.IsMediaHost(uri.IdnHost) ? uri : null;
     }
 

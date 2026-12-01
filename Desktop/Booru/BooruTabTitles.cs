@@ -27,11 +27,14 @@ internal static partial class BooruTabTitles
         {
             DanbooruPostReference.ProviderId => "Danb",
             SafeSource => "Safe",
+            AIBooruSource.Id => "AIB",
             "safebooruorg" => "SB",
+            "gelbooru" => "GB",
             "konachan" => "KO",
             "yandere" => "YR",
             "e621" => "e621",
             "e926" => "e926",
+            DerpibooruRules.SourceId => "DP",
             _ => FirstFour(string.IsNullOrWhiteSpace(name) ? sourceId : name)
         };
     }

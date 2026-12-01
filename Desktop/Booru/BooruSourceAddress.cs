@@ -8,7 +8,7 @@ namespace MeowChan.Desktop.Booru;
 
 /// <summary>
 /// A parsed user-pasted URL targeting any known installed Booru workbench source (Danbooru, Safebooru, e621, e926,
-/// Safebooru.org, Konachan, yande.re, and future bundled Booru sources via their declared metadata host).
+/// AIBooru, Safebooru.org, Gelbooru, Konachan, yande.re, Derpibooru, and future sources via their declared metadata host).
 /// Pure text/URI reading: never contacts the network or starts a worker.
 /// </summary>
 internal sealed record BooruSourceAddress(
@@ -78,8 +78,9 @@ internal sealed record BooruSourceAddress(
             {
                 string canonical = source.SourceId switch
                 {
-                    "safebooruorg" => $"https://{uri.Host}/index.php?page=post&s=list",
+                    "safebooruorg" or "gelbooru" => $"https://{uri.Host}/index.php?page=post&s=list",
                     "konachan" or "yandere" => $"https://{uri.Host}/post",
+                    DerpibooruRules.SourceId => $"https://{uri.Host}/search",
                     _ => $"https://{uri.Host}/posts"
                 };
                 address = new BooruSourceAddress(source.SourceId, source.Name, pluginId,
@@ -92,6 +93,8 @@ internal sealed record BooruSourceAddress(
 
     private static bool MatchesSourceHost(string host, SourceDescription source)
     {
+        if (source.SourceId == AIBooruSource.Id)
+            return string.Equals(host, AIBooruSource.MetadataHost, StringComparison.OrdinalIgnoreCase);
         if (string.Equals(host, source.BaseUri.Host, StringComparison.OrdinalIgnoreCase)) return true;
         if (BooruPostLinks.Host(source.SourceId) is { } known && string.Equals(host, known, StringComparison.OrdinalIgnoreCase))
             return true;
@@ -104,7 +107,12 @@ internal sealed record BooruSourceAddress(
     private static bool TryParsePostId(Uri uri, string path, string sourceId, out string postId)
     {
         postId = string.Empty;
-        if (sourceId == "safebooruorg")
+        if (sourceId == DerpibooruRules.SourceId)
+        {
+            postId = BooruPostInput.ReadDerpibooruPath(path) ?? string.Empty;
+            return postId.Length != 0;
+        }
+        if (sourceId is "safebooruorg" or "gelbooru")
         {
             if (path == BooruPostLinks.SafebooruPostPath
                 && TryReadQueryParam(uri.Query, "page", out string page) && page == "post"
@@ -140,6 +148,16 @@ internal sealed record BooruSourceAddress(
     {
         kind = DanbooruAddressKind.Site;
         tags = string.Empty;
+        if (sourceId == DerpibooruRules.SourceId)
+        {
+            if (path == "/") return true;
+            if (path is not ("/search" or DerpibooruRules.SearchEndpoint)
+                || !TryReadQueryParam(uri.Query, "q", out string query)
+                || DerpibooruRules.FromWireQuery(query) is not { } normalized) return false;
+            tags = normalized;
+            kind = tags.Length == 0 ? DanbooruAddressKind.Site : DanbooruAddressKind.Search;
+            return true;
+        }
         if (path == "/")
         {
             if (TryReadQueryParam(uri.Query, "tags", out string rootTags) && rootTags.Length > 0)
@@ -149,7 +167,7 @@ internal sealed record BooruSourceAddress(
             }
             return true;
         }
-        if (sourceId == "safebooruorg")
+        if (sourceId is "safebooruorg" or "gelbooru")
         {
             if (path == BooruPostLinks.SafebooruPostPath
                 && TryReadQueryParam(uri.Query, "page", out string page) && page is "" or "post"

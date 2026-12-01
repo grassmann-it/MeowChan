@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using MeowChan.Booru;
 using MeowChan.Http;
+using MeowChan.OfficialSources.Philomena;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
@@ -14,7 +16,7 @@ using MeowChan.Secrets;
 
 namespace MeowChan.PluginRuntime.Tests;
 
-public sealed class BooruCredentialApiTests
+public sealed partial class BooruCredentialApiTests
 {
     private const string Canary = "MC-Account-Credential+/%=";
     private const string Login = "MC-Credential-Login";
@@ -99,6 +101,98 @@ public sealed class BooruCredentialApiTests
             request => { Assert.Equal("e621.net", request.Uri.Host); Assert.Null(request.Auth); },
             request => { Assert.Equal("e926.net", request.Uri.Host); Assert.Null(request.Auth); },
             request => { Assert.Equal("e926.net", request.Uri.Host); Assert.Equal(expected, request.Auth); });
+    }
+
+    [Fact]
+    public async Task AIBooruOptionalBasicUsesIndependentForegroundAndWatcherConsent()
+    {
+        IBooruSourcePlugin plugin = InProcessDanbooruWorker.Plugin;
+        SourceDescription source = plugin.Describe().Sources.Single(value => value.SourceId == AIBooruSource.Id);
+        using Rig rig = new(source);
+        await using InProcessDanbooruWorker worker = new(plugin, rig.Services);
+        BooruSearchService search = new(rig.Services);
+        IDanbooruWatcherSearchPort watcher = new BooruWatcherSearchPort(search, rig.Services,
+            _ => Task.FromResult<IPluginWorkerClient?>(worker), source.SourceId, rig.Clock);
+
+        await rig.SaveAsync(source);
+        Assert.Empty(rig.Network.Requests);
+        Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, source.SourceId, "rating:g", 1));
+        Assert.Null(Assert.Single(rig.Network.Requests).Auth);
+        rig.Advance();
+
+        Assert.Equal(BooruAccountTestState.Reachable, (await rig.Services.TestAccountAsync(source, default)).State);
+        Assert.Equal(BooruAccountGrant.None, (await rig.Accounts.GetStatusAsync(Rig.Scope(source), source.Account!)).Grants);
+        await rig.GrantAsync(source, BooruAccountGrant.Foreground);
+        rig.Advance();
+
+        using (IDanbooruWatcherSearchSession check = watcher.OpenCheck())
+            Assert.IsType<DanbooruWatcherSearchSnapshot>(await check.SearchAsync("rating:g", null, default));
+        Assert.Null(rig.Network.Requests[^1].Auth);
+        rig.Advance();
+
+        Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, source.SourceId, "rating:g", 1));
+        rig.Advance();
+        rig.Network.Reply = () => Json("""{"id":42,"rating":"g"}""");
+        Assert.IsType<BooruPostSnapshot>(await search.ReadPostAsync(worker, new(source.SourceId, "42")));
+        rig.Advance();
+        rig.Network.Reply = () => Json("[]");
+
+        Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, rig.Danbooru.SourceId, "rating:g", 1));
+        Assert.Null(rig.Network.Requests[^1].Auth);
+        foreach (string host in new[] { "aibooru.ovh", "danbooru.donmai.us", AIBooruSource.MediaHost })
+            Assert.Equal("http-request", Failure(await rig.SendAsync(source,
+                new Uri($"https://{host}/posts.json?tags=cat&page=1&limit=1"))));
+        Assert.Equal(6, rig.Network.Requests.Count);
+
+        await rig.GrantAsync(source, BooruAccountGrant.Watcher);
+        using (IDanbooruWatcherSearchSession check = watcher.OpenCheck())
+            Assert.IsType<DanbooruWatcherSearchSnapshot>(await check.SearchAsync("rating:g", null, default));
+        string basic = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(Login + ":" + Canary));
+        Assert.Equal(new string?[] { null, basic, null, basic, basic, null, basic }, rig.Network.Requests.Select(value => value.Auth));
+        Assert.Equal("/posts/42.json", rig.Network.Requests[4].Uri.AbsolutePath);
+        Assert.All(rig.Network.Requests.Where(value => value.Auth is not null), value =>
+        {
+            Assert.Equal(AIBooruSource.MetadataHost, value.Uri.IdnHost);
+            Assert.DoesNotContain(Canary, value.Uri.AbsoluteUri, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task AIBooruSafeOnlyNarrowsWireQueryAndKeepsCursorBoundToTheUserQuery()
+    {
+        IBooruSourcePlugin plugin = InProcessDanbooruWorker.Plugin;
+        SourceDescription source = plugin.Describe().Sources.Single(value => value.SourceId == AIBooruSource.Id);
+        using Rig rig = new(source);
+        await using InProcessDanbooruWorker worker = new(plugin, rig.Services);
+        bool generalOnly = true;
+        BooruSearchService search = new(rig.Services) { AIBooruGeneralOnly = () => generalOnly };
+        using BooruSearchScope scope = search.OpenWatcherScope();
+        const string query = "cat -rating:q";
+        string fullPage = "[" + string.Join(",", Enumerable.Range(42, BooruSearchService.SearchLimit).Reverse().Select(
+            id => $$"""{"id":{{id}},"rating":"g"}""")) + "]";
+        rig.Network.Reply = () => Json(fullPage);
+        var first = Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, source.SourceId, query, 1, scope));
+        Assert.Equal(query, first.Page.Query);
+        Assert.Equal("42", first.Page.NextBeforePostId);
+        rig.Advance();
+
+        generalOnly = false;
+        rig.Network.Reply = () => Json("""[{"id":41,"rating":"g"}]""");
+        var next = Assert.IsType<BooruSearchSnapshot>(await search.SearchBeforeAsync(worker, source.SourceId, query, "42", scope));
+        Assert.Equal(query, next.Page.Query);
+        Assert.Equal("41", Assert.Single(next.Page.Posts).Id.PostId);
+        Assert.Equal(new[] { "?tags=cat%20rating%3Ag&page=1&limit=20", "?tags=cat%20rating%3Ag&page=b42&limit=20" },
+            rig.Network.Requests.Select(value => value.Uri.Query));
+
+        generalOnly = true;
+        foreach (string excluded in new[] { "cat rating:s", "rating:e", "cat -rating:g" })
+        {
+            var empty = Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, source.SourceId, excluded, 1));
+            Assert.Equal(excluded, empty.Page.Query);
+            Assert.Empty(empty.Page.Posts);
+        }
+        Assert.Equal(2, worker.SearchCalls);
+        Assert.Equal(2, rig.Network.Requests.Count);
     }
 
     [Fact]
@@ -260,54 +354,67 @@ public sealed class BooruCredentialApiTests
         internal readonly ProfileLease Lease;
         internal readonly BooruAccountBinding Accounts;
         internal readonly BooruHostServices Services;
-        private readonly HttpClient _client;
-        private readonly BooruHostHttp _http;
+        internal readonly HttpClient Client;
+        internal readonly BooruHostHttp Http;
 
         internal SourceDescription Query { get; } = Source("query-test", "primary.test", BooruAccountAccess.Required, BooruAccountScheme.Query);
         internal SourceDescription E621 { get; } = Source("e621", "e621.net", BooruAccountAccess.Optional, BooruAccountScheme.Basic);
         internal SourceDescription E926 { get; } = Source("e926", "e926.net", BooruAccountAccess.Optional, BooruAccountScheme.Basic);
         internal SourceDescription Danbooru { get; } = Source("danbooru", "danbooru.donmai.us", BooruAccountAccess.Optional, BooruAccountScheme.Basic);
+        internal SourceDescription Derpibooru { get; } = new PhilomenaPlugin().Describe().Sources.Single();
 
-        internal Rig()
+        internal Rig(SourceDescription? extra = null)
         {
             string profile = Directory.CreateDirectory(Path.Combine(Root, "profile")).FullName;
             Lease = ProfileLease.Acquire(profile);
             Accounts = new(Lease, Store);
-            _client = new(Network, disposeHandler: false);
-            _http = new(_client, new RequestPolicyState(Clock), [Query, E621, E926, Danbooru]);
-            Services = new(new NoInner(), _http, Accounts, Scope);
+            Client = new(Network, disposeHandler: false);
+            List<SourceDescription> sources = [Query, E621, E926, Danbooru, Derpibooru];
+            if (extra is not null) sources.Add(extra);
+            Http = new(Client, new RequestPolicyState(Clock), sources);
+            Services = new(new NoInner(), Http, Accounts, Scope);
         }
 
         internal static BooruAccountScope Scope(SourceDescription source) =>
-            BooruAccountScope.Create(source.SourceId == "danbooru" ? "meowchan.official.danbooru" : "fixture",
-                "revision", source.SourceId, "default", source.BaseUri);
+            BooruAccountScope.Create(source.SourceId switch
+            {
+                "danbooru" or AIBooruSource.Id => "meowchan.official.danbooru",
+                DerpibooruRules.SourceId => DerpibooruRules.PluginId,
+                _ => "fixture"
+            }, "revision", source.SourceId, "default", source.BaseUri,
+                source.SourceId is AIBooruSource.Id or DerpibooruRules.SourceId ? BooruEndpointPolicy.Resolve(source) : null);
 
         internal async Task SaveAsync(SourceDescription source)
         {
-            var values = new Dictionary<string, string>
+            BooruAccountDescriptor descriptor = source.Account!;
+            var values = descriptor.Fields.ToDictionary(field => field.Id, field => field.Kind switch
             {
-                ["key"] = Canary,
-                [source.Account!.Scheme == BooruAccountScheme.Query ? "uid" : "login"] =
-                    source.Account.Scheme == BooruAccountScheme.Query ? UserId : Login
-            };
-            Assert.Equal(BooruAccountState.Saved, (await Accounts.SaveAsync(Scope(source), source.Account, values)).State);
+                BooruAccountFieldKind.UserId => UserId,
+                BooruAccountFieldKind.LoginName => Login,
+                _ => Canary
+            }, StringComparer.Ordinal);
+            Assert.Equal(BooruAccountState.Saved, (await Accounts.SaveAsync(Scope(source), descriptor, values)).State);
         }
 
         internal async Task GrantAsync(SourceDescription source, BooruAccountGrant grant) =>
             Assert.Equal(BooruAccountState.Ready, (await Accounts.GrantAsync(Scope(source), source.Account!, grant)).State);
 
         internal async Task<HostHttpResult> SendAsync(SourceDescription source, Uri? uri = null, bool watcher = false,
-            HostHttpMethod method = HostHttpMethod.Get, string? postId = null)
+            HostHttpMethod method = HostHttpMethod.Get, string? postId = null, string query = "cat",
+            string? before = null)
         {
             BooruJob job = Services.OpenJob();
             try
             {
-                object operation = postId is null ? new BooruSearchRequest(source.SourceId, "cat", 1, 1)
+                object operation = postId is null ? new BooruSearchRequest(source.SourceId, query, 1, 1, before)
                     : new BooruPostRequest(new(source.SourceId, postId));
                 PluginOperationContext context;
                 try { context = Services.BindOperation(job.Operation, operation, source, default, watcher); }
                 catch (BooruAccountRequiredException) { return BooruHostHttp.AccountRequired(); }
-                HostHttpRequest request = new(source.SourceId, method, uri ?? BooruEndpointPolicy.CreateCanonicalUri(source, operation)!);
+                Uri? address = uri ?? BooruEndpointPolicy.CreateCanonicalUri(source, operation);
+                if (address is null) return BooruEndpointPolicy.OperationDenied();
+                HostHttpRequest request = new(source.SourceId, method, address,
+                    source == Derpibooru ? new Dictionary<string, string> { ["Accept"] = "application/json" } : null);
                 return await Services.SendHttpAsync(request, context, default);
             }
             finally { Services.CloseJob(job); }
@@ -317,8 +424,8 @@ public sealed class BooruCredentialApiTests
 
         public void Dispose()
         {
-            _http.Dispose();
-            _client.Dispose();
+            Http.Dispose();
+            Client.Dispose();
             Network.Dispose();
             Lease.Dispose();
             Directory.Delete(Root, recursive: true);
@@ -346,12 +453,12 @@ public sealed class BooruCredentialApiTests
 
     private sealed class FakeTransport : HttpMessageHandler
     {
-        internal readonly List<(Uri Uri, string? Auth)> Requests = [];
+        internal readonly List<(Uri Uri, string? Auth, string UserAgent)> Requests = [];
         internal Func<HttpResponseMessage> Reply { get; set; } = () => Json("[]");
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Add((request.RequestUri!, request.Headers.Authorization?.ToString()));
+            Requests.Add((request.RequestUri!, request.Headers.Authorization?.ToString(), request.Headers.UserAgent.ToString()));
             HttpResponseMessage result = Reply();
             result.RequestMessage = request;
             return Task.FromResult(result);

@@ -10,9 +10,11 @@ namespace MeowChan.OfficialPlugins.Tests;
 public sealed class Gelbooru02SourceTests
 {
     private static readonly Gelbooru02Plugin Plugin = new();
-    private static readonly SourceDescription Source = Plugin.Describe().Sources.Single();
+    private static readonly SourceDescription Source = Plugin.Describe().Sources.Single(source => source.SourceId == "safebooruorg");
+    private static readonly SourceDescription Gelbooru = Plugin.Describe().Sources.Single(source => source.SourceId == "gelbooru");
     private static readonly BooruPostId Post5003 = new("safebooruorg", "5003");
     private const string Metadata = "https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1";
+    private const string GelbooruMetadata = "https://gelbooru.com/index.php?page=dapi&s=post&q=index&json=1";
     private const string Md5A = "ABEiM0RVZneImaq7zN3u/w=="; // 00112233445566778899aabbccddeeff
     private const string Md5B = "/+7dzLuqmYh3ZlVEMyIRAA=="; // ffeeddccbbaa99887766554433221100
     private const string HexA = "00112233445566778899aabbccddeeff";
@@ -30,7 +32,7 @@ public sealed class Gelbooru02SourceTests
         Assert.Equal("MeowChan", description.Author);
         Assert.Empty(description.Filters);
         Assert.Empty(description.Settings.Fields);
-        Assert.Contains(description.Information, entry => entry.Key == "access" && entry.Value!.Contains("no account or API key"));
+        Assert.Contains(description.Information, entry => entry.Key == "access" && entry.Value!.Contains("Safebooru.org uses anonymous access"));
         InformationEntry limits = Assert.Single(description.Information, entry => entry.Key == "limits");
         Assert.Contains(limits.Items!, item => item.Contains("requires size and MD5"));
         Assert.Contains(limits.Items!, item => item.Contains("numbered pages"));
@@ -41,6 +43,7 @@ public sealed class Gelbooru02SourceTests
         // Weak data: experimental, no cursor, opaque ids.
         Assert.Equal(SourceMaturity.Experimental, Source.Maturity);
         Assert.Equal(PostOrderKind.StableOrdinal, Source.PostOrder);
+        Assert.Null(Source.Account);
         Assert.Empty(Source.Routes);
         Assert.Empty(Source.Settings.Fields);
         // One declaration for the one host, with the merged purposes.
@@ -51,27 +54,122 @@ public sealed class Gelbooru02SourceTests
     }
 
     [Fact]
-    public void TheVettedInstanceTableIsExactlySafebooruAndNeverListsExcludedOrKeyedSites()
+    public void TheVettedInstanceTableContainsExactlySafebooruAndGelbooru()
     {
         PluginDescription description = Plugin.Describe();
-        Assert.Equal(new[] { "safebooruorg" }, description.Sources.Select(source => source.SourceId));
+        Assert.Equal(new[] { "safebooruorg", "gelbooru" }, description.Sources.Select(source => source.SourceId));
         string everything = JsonSerializer.Serialize(description).ToLowerInvariant();
-        foreach (string forbidden in new[] { "rule34", "allthefallen", "gelbooru.com", "realbooru", "xbooru", "tbib", "hypnohub", "api_key", "user_id" })
+        foreach (string forbidden in new[] { "rule34", "allthefallen", "realbooru", "xbooru", "tbib", "hypnohub" })
             Assert.DoesNotContain(forbidden, everything);
         foreach (SourceDescription source in description.Sources)
         {
             // Every declared host is exact and lower-case; no wildcard, scheme, port or path.
             Assert.All(source.HttpHosts, host => Assert.Matches("^[a-z0-9.-]+$", host.Host));
             Assert.Equal(SourceMaturity.Experimental, source.Maturity);
-            Assert.Equal(PostOrderKind.StableOrdinal, source.PostOrder);
         }
-        Assert.Equal(new Uri("https://safebooru.org/index.php?page=post&s=view&id=123"), Gelbooru02Instances.All.Single().PostUrl("123"));
-        Assert.Equal("index.php?page=post&s=view&id={post}", Gelbooru02Instances.All.Single().PostUrlTemplate);
+        Assert.Equal(new Uri("https://safebooru.org/index.php?page=post&s=view&id=123"), Gelbooru02Instances.Find(Source.SourceId)!.PostUrl("123"));
+        Assert.Equal(new Uri("https://gelbooru.com/index.php?page=post&s=view&id=123"), Gelbooru02Instances.Find(Gelbooru.SourceId)!.PostUrl("123"));
+        Assert.All(Gelbooru02Instances.All, instance => Assert.Equal("index.php?page=post&s=view&id={post}", instance.PostUrlTemplate));
         Assert.All(Gelbooru02Instances.All, instance => Assert.False(instance.DefaultEnabled));
         Assert.All(Gelbooru02Instances.All, instance => Assert.True(instance.Experimental));
         Assert.Equal(Gelbooru02Instances.All.Count, Gelbooru02Instances.All.Select(instance => instance.SourceId).Distinct().Count());
         Assert.Null(Gelbooru02Instances.Find("rule34"));
         Assert.Null(Gelbooru02Instances.Find("SafebooruOrg"));
+    }
+
+    [Fact]
+    public void GelbooruDeclaresOnlyTheDapiOriginAndHostOwnedAccountFields()
+    {
+        Assert.Equal(new Uri("https://gelbooru.com/"), Gelbooru.BaseUri);
+        Assert.Equal(PostOrderKind.DecimalPostId, Gelbooru.PostOrder);
+        Assert.Equal("id:<", Gelbooru.BooruProfile!.Query.BeforeCursorPrefix);
+        Assert.Equal(1000, Gelbooru.BooruProfile.MinimumRequestSpacingMilliseconds);
+        Assert.Collection(Gelbooru.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.Metadata)),
+            host => Assert.Equal(new HttpHostDeclaration("gelbooru.com", HttpHostPurpose.Metadata), host));
+        Assert.DoesNotContain(Gelbooru.HttpHosts, host => host.Host == "safebooru.org");
+        BooruAccountDescriptor account = Assert.IsType<BooruAccountDescriptor>(Gelbooru.Account);
+        Assert.Equal(BooruAccountAccess.Required, account.Access);
+        Assert.Equal(BooruAccountScheme.Query, account.Scheme);
+        Assert.Equal(BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher, account.Operations);
+        Assert.Equal(new Uri("https://gelbooru.com/index.php?page=account&s=options"), account.HelpUri);
+        Assert.Collection(account.Fields,
+            field => Assert.Equal(("api_key", BooruAccountFieldKind.ApiKey, true, "api_key"),
+                (field.Id, field.Kind, field.Required, field.QueryParameter)),
+            field => Assert.Equal(("user_id", BooruAccountFieldKind.UserId, true, "user_id"),
+                (field.Id, field.Kind, field.Required, field.QueryParameter)));
+        Assert.Empty(Gelbooru.Settings.Fields);
+        Assert.All(Gelbooru.BooruProfile.Endpoints, endpoint =>
+            Assert.DoesNotContain(endpoint.Parameters, parameter => parameter.Name is "api_key" or "user_id"));
+    }
+
+    [Fact]
+    public async Task GelbooruUsesNumberedPagesAndAnExclusiveCursorWithStrictDescendingIds()
+    {
+        RecordingHttp http = new(request => Json(Fixture(request.Url.Query.Contains("id%3A%3C101", StringComparison.Ordinal)
+            ? "gelbooru-cursor-next.json" : "gelbooru-cursor-first.json")));
+        BooruSearchRequest numbered = new("gelbooru", "scenery rating:general", 2, 2);
+        BooruSearchRequest continuation = numbered with { Page = 1, BeforePostId = "101" };
+        var first = Assert.IsType<BooruSearchSnapshot>(await Plugin.SearchPostsAsync(numbered, Context(http)));
+        var next = Assert.IsType<BooruSearchSnapshot>(await Plugin.SearchPostsAsync(continuation, Context(http)));
+        Assert.Empty(SdkValidation.ValidateBooruSearchResult(numbered, first, Gelbooru));
+        Assert.Empty(SdkValidation.ValidateBooruSearchResult(continuation, next, Gelbooru));
+        Assert.Equal(new[] { "103", "101" }, first.Page.Posts.Select(post => post.Id.PostId));
+        Assert.Equal("101", first.Page.NextBeforePostId);
+        Assert.False(first.Page.IsEnd);
+        Assert.Equal("99", Assert.Single(next.Page.Posts).Id.PostId);
+        Assert.True(next.Page.IsEnd);
+        Assert.Null(next.Page.NextBeforePostId);
+        Assert.Equal(numbered.Query, next.Page.Query);
+        Assert.Collection(http.Requests,
+            request => Assert.Equal(GelbooruMetadata + "&tags=scenery%20rating%3Ageneral&limit=2&pid=1", request.Url.AbsoluteUri),
+            request => Assert.Equal(GelbooruMetadata + "&tags=scenery%20rating%3Ageneral%20id%3A%3C101&limit=2&pid=0", request.Url.AbsoluteUri));
+        Assert.All(http.Requests, request =>
+        {
+            Assert.Empty(SdkValidation.ValidateHttpRequest(request, Gelbooru));
+            Assert.Equal("Accept", Assert.Single(request.Headers!).Key);
+        });
+    }
+
+    [Theory]
+    [InlineData("[{\"id\":101}]", "unexpected-order")]
+    [InlineData("[{\"id\":102}]", "unexpected-order")]
+    [InlineData("[{\"id\":98},{\"id\":99}]", "unexpected-order")]
+    [InlineData("[{\"id\":99},{\"id\":99}]", "malformed")]
+    [InlineData("{\"@attributes\":{\"count\":8}}", "malformed")]
+    [InlineData("", "empty-response")]
+    public async Task GelbooruRefusesUnusableCursorPagesWithoutReportingEnd(string body, string code)
+    {
+        var response = await Plugin.SearchPostsAsync(new("gelbooru", "scenery", 1, 2, "101"), Context(Returning(Json(body))));
+        Assert.Equal(code, Assert.IsType<BooruSearchFailure>(response).Failure.Code);
+    }
+
+    [Theory]
+    [InlineData("g", BooruRating.General)]
+    [InlineData("general", BooruRating.General)]
+    [InlineData("s", BooruRating.Sensitive)]
+    [InlineData("sensitive", BooruRating.Sensitive)]
+    [InlineData("safe", BooruRating.Unknown)]
+    public async Task GelbooruPostLookupBindsIdAndParsesItsOwnRatings(string raw, BooruRating rating)
+    {
+        RecordingHttp http = Returning(Json("{\"post\":{\"id\":103,\"rating\":\"" + raw + "\","
+            + "\"file_url\":\"https://img3.gelbooru.com/images/fixture.png\","
+            + "\"preview_url\":\"https://img4.gelbooru.com/thumbnails/fixture.jpg\","
+            + "\"sample_url\":\"https://simg3.gelbooru.com/samples/fixture.jpg?api_key=synthetic\"}}"));
+        BooruPostRequest lookup = new(new("gelbooru", "103"));
+        var found = Assert.IsType<BooruPostSnapshot>(await Plugin.ReadPostAsync(lookup, Context(http)));
+        Assert.Empty(SdkValidation.ValidateBooruPostResult(lookup, found, Gelbooru));
+        Assert.Equal(rating, found.Post.Rating);
+        Assert.Equal(raw, found.Post.RawRating);
+        Assert.Equal(GelbooruMetadata + "&id=103&limit=1", Assert.Single(http.Requests).Url.AbsoluteUri);
+        Assert.Collection(found.Post.Media!,
+            media =>
+            {
+                Assert.Equal(BooruMediaRole.Original, media.Role);
+                Assert.Null(media.ExpectedSize);
+            },
+            media => Assert.Equal(BooruMediaRole.Preview, media.Role));
+        Assert.Equal("wrong-post", Assert.IsType<BooruPostFailure>(
+            await Plugin.ReadPostAsync(lookup, Context(Returning(Json("[{\"id\":104}]"))))).Failure.Code);
     }
 
     [Fact]

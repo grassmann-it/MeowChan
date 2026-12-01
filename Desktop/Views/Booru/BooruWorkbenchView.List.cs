@@ -93,6 +93,7 @@ internal sealed partial class BooruWorkbenchView
 
         StackPanel notices = new() { Spacing = 4 };
         AutomationProperties.SetAutomationId(notices, "BooruResultNotices:" + postId);
+        if (CreateAttribution(post, result) is { } attribution) notices.Children.Add(attribution);
         bool withdrawn = post.IsDeleted || post.IsBanned;
         if (withdrawn || post.OriginalAccess != BooruOriginalAccess.Available)
             notices.Children.Add(new TextBlock

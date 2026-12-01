@@ -39,6 +39,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
     private readonly Func<BooruGallerySampleLimits>? _sampleSettings;
     private readonly BooruGalleryToolbar _toolbar = new("BooruViewer", popout: true);
     private readonly BooruGalleryTags _tags = new();
+    private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _caption = new() { Name = "BooruViewerCaption", Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     private int _index;
     private byte[]? _shownBytes;
@@ -93,18 +94,23 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         {
             if (Row is { } row && BooruPostLinks.TryCanonical(row.Post, out string url)) openPost?.Invoke(url);
         };
+        _attribution.OpenSource = url =>
+        {
+            if (!_ended && Row is { } row && _search.IsMediaAllowed(row.Post)) openPost?.Invoke(url);
+        };
         _toolbar.Close = Close;
 
         Grid stage = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { _viewer, _tags } };
         Grid.SetColumn(_tags, 1);
         _tags.StackWhenNarrow(stage, _tags, 1, inline: false);
+        StackPanel caption = new() { Spacing = 4, Children = { _attribution, _caption } };
         Grid root = new()
         {
             RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12),
-            Children = { _toolbar, stage, _caption }
+            Children = { _toolbar, stage, caption }
         };
         Grid.SetRow(stage, 1);
-        Grid.SetRow(_caption, 2);
+        Grid.SetRow(caption, 2);
         DialogWindow.Frame(this, root, modal: false);
         AutomationProperties.SetLiveSetting(_caption, AutomationLiveSetting.Polite);
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
@@ -233,6 +239,7 @@ internal sealed class BooruResultViewerWindow : Window, IAsyncDisposable
         Title = Texts.T("booru.ui.post.title", CurrentPostId);
         _toolbar.Present(row, _index, _ids.Length, _selected.Contains(CurrentPostId));
         _tags.Present(row.Post);
+        _attribution.Present(row.Post);
         if (!_toolbar.Previous.IsEnabled && _toolbar.Previous.IsFocused || !_toolbar.Next.IsEnabled && _toolbar.Next.IsFocused)
             _viewer.Focus();
 

@@ -43,14 +43,26 @@ internal static class BooruEndpointPolicy
     internal static bool IsMoebooru(SourceDescription source) => (source.SourceId, source.BaseUri.IdnHost) is
         ("konachan", "konachan.com") or ("yandere", "yande.re");
 
+    internal static bool IsGelbooru(SourceDescription source) =>
+        (source.SourceId, source.BaseUri.IdnHost) is ("gelbooru", "gelbooru.com");
+
+    internal static bool IsDerpibooru(SourceDescription source) =>
+        source.SourceId == DerpibooruRules.SourceId && source.BaseUri.IdnHost == DerpibooruRules.Host;
+
     /// <summary>The profile the host enforces for this source, or null when it has none (fail closed).</summary>
     internal static BooruSourceProfile? Resolve(SourceDescription source)
     {
         if (source is null || !source.Capabilities.HasFlag(SourceCapabilities.PostSearch)) return null;
         if (IsDanbooru(source.SourceId)) return Danbooru;
+        if (source.SourceId == AIBooruSource.Id && !IsFixedAIBooru(source)) return null;
         if (source.BooruProfile is null || source.BooruProfile.Authentication != BooruAuthentication.None) return null;
         return SdkValidation.ValidateBooruProfile(source).Count == 0 ? source.BooruProfile : null;
     }
+
+    private static bool IsFixedAIBooru(SourceDescription source) =>
+        source.BaseUri is { IsAbsoluteUri: true, AbsoluteUri: AIBooruSource.Origin } && source.HttpHosts.Count == 2
+        && source.HttpHosts.Contains(new HttpHostDeclaration(AIBooruSource.MetadataHost, HttpHostPurpose.Metadata))
+        && source.HttpHosts.Contains(new HttpHostDeclaration(AIBooruSource.MediaHost, HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia));
 
     internal static int MaximumPage(BooruSourceProfile profile) => Math.Min(profile.MaximumPage, HostMaximumPage);
     internal static int MaximumLimit(BooruSourceProfile profile) => Math.Min(profile.MaximumLimit, HostMaximumLimit);
@@ -82,8 +94,14 @@ internal static class BooruEndpointPolicy
             return error;
         }
         BooruQueryRules? rules = profile?.Query;
-        return BooruProfileQuery.Parse(input, rules?.MaximumTagTerms ?? BooruProfileQuery.MaximumTagTerms,
+        DanbooruTagQueryError profileError = BooruProfileQuery.Parse(input, rules?.MaximumTagTerms ?? BooruProfileQuery.MaximumTagTerms,
             rules?.AllowsExclusion ?? true, rules?.RatingValues, null, out canonical);
+        if (profileError == DanbooruTagQueryError.None && sourceId == DerpibooruRules.SourceId && DerpibooruRules.ToWireQuery(canonical) is null)
+        {
+            canonical = string.Empty;
+            return DanbooruTagQueryError.UnsupportedExpression;
+        }
+        return profileError;
     }
 
     internal static string? SourceOf(object? operation) => operation switch
@@ -139,6 +157,7 @@ internal static class BooruEndpointPolicy
             string value = parameter.Kind switch
             {
                 BooruParameterKind.Fixed => parameter.FixedValue!,
+                BooruParameterKind.TagQuery when IsDerpibooru(source) => DerpibooruRules.ToWireQuery(search!.Query)!,
                 BooruParameterKind.TagQuery => before is not null && profile.Query.BeforeCursorPrefix is string prefix
                     ? search!.Query + " " + prefix + before : search!.Query,
                 BooruParameterKind.PageNumber => search!.Page.ToString(CultureInfo.InvariantCulture),
@@ -242,6 +261,8 @@ internal static class BooruEndpointPolicy
             case BooruParameterKind.Fixed:
                 return string.Equals(raw, parameter.FixedValue, StringComparison.Ordinal);
             case BooruParameterKind.TagQuery:
+                if (sourceId == DerpibooruRules.SourceId)
+                    return DerpibooruRules.FromWireQuery(value) is { } canonical && DerpibooruRules.ToWireQuery(canonical) == value;
                 return IsDanbooru(sourceId)
                     ? DanbooruTagQuery.TryParse(value, out _, out _)
                     : BooruProfileQuery.Parse(value, profile.Query.MaximumTagTerms, profile.Query.AllowsExclusion,

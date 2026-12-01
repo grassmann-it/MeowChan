@@ -151,7 +151,7 @@ public sealed class BooruSearchTabIdentityTests
         Assert.Equal(new BooruPostKey("danbooru", "other", "42"), state.Tabs[1]!.PostIdentity);
         Assert.Equal(new BooruPostKey("test-source", "other", "42"), state.Tabs[2]!.PostIdentity);
         using JsonDocument migrated = JsonDocument.Parse(File.ReadAllText(path));
-        Assert.Equal(2, migrated.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(BooruTabDocument.Version, migrated.RootElement.GetProperty("version").GetInt32());
         BooruSearchTabState reopened = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(lease).Read());
         Assert.Equal(state.ActiveIndex, reopened.ActiveIndex);
         Assert.Equal(state.Tabs.Select(tab => tab!.PostIdentity), reopened.Tabs.Select(tab => tab!.PostIdentity));

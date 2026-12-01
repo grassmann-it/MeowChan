@@ -1,6 +1,10 @@
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Persistence;
+using MeowChan.PluginHost.Secrets;
+using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.PluginHost.Http;
 using MeowChan.Tests.Shared;
@@ -89,6 +93,149 @@ public sealed class BooruContentBoundaryTests
     }
 
     [Fact]
+    public async Task AIBooruRestoresItsOwnTabAndFiltersAmbiguousCachedAndFreshPostsBeforeMedia()
+    {
+        SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single(value => value.SourceId == AIBooruSource.Id);
+        BooruPostKey aibooru = new(AIBooruSource.Id, BooruPostKey.DefaultInstance, "42");
+        BooruPostKey danbooru = BooruPostKey.FromLegacy("danbooru", "42");
+        Assert.NotEqual(BooruMediaKey.Original(danbooru).StorageId, BooruMediaKey.Original(aibooru).StorageId);
+
+        BooruPost general = new(new(AIBooruSource.Id, "42"), BooruFieldPresence.Rating, new("https://aibooru.online/posts/42"),
+            Rating: BooruRating.General, RawRating: "g");
+        BooruPost conflicting = general with
+        {
+            Id = new(AIBooruSource.Id, "43"), RawRating = "e", PostUrl = new("https://aibooru.online/posts/43"),
+            Fields = BooruFieldPresence.Rating | BooruFieldPresence.Media,
+            Media =
+            [
+                new(BooruMediaRole.Preview, new Uri("https://cdn.aibooru.download/43-preview.jpg")),
+                new(BooruMediaRole.Original, new Uri("https://cdn.aibooru.download/43.png"), ".png", 4,
+                    ExpectedMd5: Convert.ToBase64String(new byte[16]))
+            ]
+        };
+        BooruPost missing = general with { Id = new(AIBooruSource.Id, "44"), Rating = BooruRating.Unknown, RawRating = null,
+            Fields = BooruFieldPresence.None, PostUrl = new("https://aibooru.online/posts/44") };
+        BooruPost sensitive = general with { Id = new(AIBooruSource.Id, "45"), Rating = BooruRating.Sensitive, RawRating = "s",
+            PostUrl = new("https://aibooru.online/posts/45") };
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabStore store = new(lease);
+        store.Write(new(1,
+        [
+            new(null, null, "42", null, Rows: [new(new BooruPost(new("danbooru", "42"), BooruFieldPresence.Rating, Rating: BooruRating.General), null)]),
+            new(aibooru.SourceId, aibooru.InstanceId, null, "cat",
+                Rows: [new(general, null), new(conflicting, [1, 2, 3]), new(missing, [1, 2, 3]), new(sensitive, [1, 2, 3])])
+        ]));
+
+        BooruUiHarness legacy = new();
+        BooruUiHarness other = new();
+        FakeBooruSearchPort search = new() { ProviderId = source.SourceId, ProviderName = source.Name };
+        search.OnPost = (_, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(BooruPostView.From(conflicting)));
+        BooruWorkspaceContent content = new(Rules(1, BooruPostClaimRating.General));
+        using BooruSearchModel model = new(
+            [new(legacy.Search, legacy.Queue, legacy.Previews, Content: content), new(search, other.Queue, other.Previews, source, content)],
+            legacy.Clock);
+        BooruSearchTabs tabs = new(model);
+        tabs.RestoreTargets(Assert.IsType<BooruSearchTabState>(store.Read()));
+        Assert.Equal((aibooru.SourceId, aibooru.InstanceId, "cat"), (model.View.ProviderId, model.View.InstanceId, model.View.ExecutedQuery));
+        Assert.Equal(aibooru, Assert.Single(model.View.Rows).Post.Identity);
+        Assert.Equal(3, model.View.HiddenCount);
+        const string safeBrowserUrl = "https://aibooru.online/posts?tags=cat%20rating%3Ag&page=1";
+        Assert.Equal(safeBrowserUrl, BooruSearchLinks.ForSearch(model.View));
+        content.Publish(Rules(2, BooruPostClaimRating.Explicit));
+        Assert.Equal(safeBrowserUrl, BooruSearchLinks.ForSearch(model.View));
+        content.Publish(Rules(3, BooruPostClaimRating.General));
+        Assert.Equal("AIB", BooruTabTitles.Prefix(aibooru.SourceId, aibooru.InstanceId, source.Name, null));
+        Assert.True(BooruPostLinks.TryCanonical(aibooru, out string url));
+        Assert.Equal("https://aibooru.online/posts/42", url);
+        Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
+        Assert.Equal(danbooru, Assert.Single(model.View.Rows).Post.Identity);
+
+        Assert.Equal(0, search.Requests);
+        Assert.Equal(0, legacy.Search.Requests);
+        Assert.True(tabs.Select(1));
+        await BooruTestSupport.SearchAsync(model, "43", BooruInputMode.Post);
+        await model.LoadOriginalAsync("43");
+        Assert.Equal(1, model.View.HiddenCount);
+        Assert.Empty(model.View.Rows);
+        Assert.Equal(0, other.Previews.Requests);
+        Assert.Empty(other.Previews.SampleRequests);
+        Assert.Empty(other.Queue.Loads);
+    }
+
+    [Theory]
+    [InlineData(true, "cat%20rating%3Ag")]
+    [InlineData(false, "cat")]
+    public async Task AIBooruBrowserSearchRetainsTheExecutedRestrictionAfterRestart(bool generalOnly, string escaped)
+    {
+        using TempDirectory profile = new();
+        BooruUiHarness harness = new();
+        FakeBooruSearchPort port = new() { ProviderId = AIBooruSource.Id };
+        BooruWorkspaceContent content = new(Rules(1, generalOnly ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit));
+        string expected = $"https://aibooru.online/posts?tags={escaped}&page=1";
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            using BooruSearchModel search = Open(port, content);
+            BooruSearchTabs tabs = new(search);
+            await BooruTestSupport.SearchAsync(search, "cat");
+            Assert.Equal(("cat", 1), Assert.Single(port.Searches));
+            content.Publish(Rules(2, BooruPostClaimRating.Explicit));
+            search.SetInput("unsent_draft");
+            Assert.Equal(expected, BooruSearchLinks.ForSearch(search.View));
+            Assert.True(await new BooruSearchTabStore(lease).Save(tabs.CaptureTargets()));
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        reopened.Admission.CompleteStartup();
+        FakeBooruSearchPort offline = new() { ProviderId = AIBooruSource.Id };
+        using BooruSearchModel restored = Open(offline, new(Rules(2, BooruPostClaimRating.Explicit)));
+        BooruSearchTabs restoredTabs = new(restored);
+        BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(await new BooruSearchTabStore(reopened).RestoreAsync());
+        restoredTabs.RestoreTargets(saved);
+        Assert.Equal(generalOnly, restored.View.AIBooruGeneralOnly);
+        Assert.Equal("unsent_draft", restored.View.Input);
+        Assert.Equal("cat", restored.View.ExecutedQuery);
+        Assert.Equal(expected, BooruSearchLinks.ForSearch(restored.View));
+        Assert.Equal(0, offline.Requests);
+
+        BooruSearchModel Open(FakeBooruSearchPort search, BooruWorkspaceContent rules) =>
+            new([new(search, harness.Queue, harness.Previews, Content: rules)], harness.Clock);
+    }
+
+    [Theory]
+    [InlineData("cat rating:g", "cat%20rating%3Ag")]
+    [InlineData("cat -rating:e", "cat%20rating%3Ag")]
+    [InlineData("cat rating:s", null)]
+    [InlineData("cat -rating:g", null)]
+    public void AIBooruBrowserSearchUsesTheSameGeneralIntersectionAsTheApi(string query, string? escaped)
+    {
+        var view = new BooruSearchView(AIBooruSource.Id, AIBooruSource.Name, BooruInputMode.Tags, query,
+            BooruInput.Parse(BooruInputMode.Tags, query, AIBooruSource.Id), BooruSearchStatus.Results,
+            query, null, 2, true, [], null, null, null) { AIBooruGeneralOnly = true };
+        Assert.Equal(escaped is not null, BooruSearchLinks.CanOpen(view));
+        Assert.Equal(escaped is null ? null : $"https://aibooru.online/posts?tags={escaped}&page=2", BooruSearchLinks.ForSearch(view));
+    }
+
+    [Fact]
+    public void AIBooruAccountScopeRejectsOtherOwnersAliasesAndAdditionalMetadataHosts()
+    {
+        var plugin = DanbooruTestPlugin.Plugin.Describe();
+        SourceDescription source = plugin.Sources.Single(value => value.SourceId == AIBooruSource.Id);
+        var scope = Assert.IsType<BooruAccountScope>(PluginSession.CreateBooruAccountScope(plugin.PluginId, "revision", source));
+        var sibling = Assert.IsType<BooruAccountScope>(PluginSession.CreateBooruAccountScope(plugin.PluginId, "revision",
+            plugin.Sources.Single(value => value.SourceId == "danbooru")));
+        Assert.Equal((AIBooruSource.Id, BooruPostKey.DefaultInstance, "https://aibooru.online"), (scope.SourceId, scope.InstanceId, scope.Origin));
+        Assert.NotEqual(scope.Slot, sibling.Slot);
+        Assert.Null(PluginSession.CreateBooruAccountScope("example.local", "revision", source));
+        Assert.Null(PluginSession.CreateBooruAccountScope(plugin.PluginId, "revision", source with { BaseUri = new("https://aibooru.ovh/") }));
+        var mirror = source with { HttpHosts = [..source.HttpHosts, new("aibooru.ovh", HttpHostPurpose.Metadata)] };
+        Assert.Null(BooruEndpointPolicy.Resolve(mirror));
+        Assert.Null(PluginSession.CreateBooruAccountScope(plugin.PluginId, "revision", mirror));
+    }
+
+    [Fact]
     public async Task TighteningRulesDropsAnInFlightPreviewAndBlocksTheStaleRowActions()
     {
         BooruUiHarness harness = new();
@@ -117,7 +264,7 @@ public sealed class BooruContentBoundaryTests
     {
         using PreviewTransport transport = new();
         using HttpClient client = new(transport, disposeHandler: false);
-        SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single();
+        SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single(source => source.SourceId == "danbooru");
         using BooruPreviewHttp http = new(client, source);
         BooruWorkspaceContent content = new(Rules(1, BooruPostClaimRating.Explicit));
         BooruHostPreviewPort port = new(http, source.SourceId, content: content);

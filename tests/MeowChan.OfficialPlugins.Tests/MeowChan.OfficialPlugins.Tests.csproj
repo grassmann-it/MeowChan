@@ -17,7 +17,9 @@
     <ProjectReference Include="../../plugins/Official/Gelbooru02/MeowChan.Plugin.Gelbooru02.csproj" />
     <ProjectReference Include="../../plugins/Official/Moebooru/MeowChan.Plugin.Moebooru.csproj" />
     <ProjectReference Include="../../plugins/Official/E621/MeowChan.Plugin.E621.csproj" />
+    <ProjectReference Include="../../plugins/Official/Philomena/MeowChan.Plugin.Philomena.csproj" />
     <ProjectReference Include="../../libmeowchan/libmeowchan.csproj" />
+    <None Include="Fixtures/philomena/*.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
     <None Include="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/danbooru/*.json;Fixtures/danbooru/*.html" CopyToOutputDirectory="PreserveNewest" />

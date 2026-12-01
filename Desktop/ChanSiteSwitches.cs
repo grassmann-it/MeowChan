@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using MeowChan.Booru;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
 using Serilog;
@@ -74,18 +75,20 @@ internal sealed class ChanSiteSwitches
     }
 
     internal static bool HasBooruSwitch(string sourceId) =>
-        sourceId is "e621" or "e926" or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere";
+        sourceId is DanbooruPostReference.ProviderId or AIBooruSource.Id or "e621" or "e926"
+            or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere"
+            or DerpibooruRules.SourceId;
 
     internal bool IsBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId)
         || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
 
     /// <summary>
-    /// All bundled Booru sources default to enabled unless the user explicitly turns a site off (or the switch file is
-    /// unreadable, which fails closed in <see cref="IsEnabled(string, bool)"/>). Future bundled Booru sources (such as
-    /// AIBooru in Phase 3) inherit this default automatically.
+    /// Fresh profiles use bundled defaults. Older profiles keep their original defaults.
+    /// Gelbooru.com is an explicit opt-in in either case.
     /// </summary>
     internal static bool DefaultBooruEnabled(string sourceId, bool bundledDefaults = true) =>
-        bundledDefaults || !HasBooruSwitch(sourceId) || sourceId is "e926" or "safebooru";
+        sourceId != "gelbooru"
+        && (bundledDefaults || !HasBooruSwitch(sourceId) || sourceId is DanbooruPostReference.ProviderId or "e926" or "safebooru");
 
     private bool IsEnabled(string sourceId, bool defaultEnabled)
     {

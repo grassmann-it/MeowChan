@@ -179,8 +179,9 @@ public sealed class MediaLibraryPackedCacheReturnTests(ITestOutputHelper output)
         await legacyLoad;
         Assert.Null(Property(legacyLoad, "Result"));
 
-        historical.CheckAndEdit(restored, downloads, name, edit: true);
-        historical.CheckAndEdit(restored, downloads, name, edit: false);
+        Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
+        historical.CheckAndEditNonTabData(restored, downloads, name, edit: true);
+        historical.CheckAndEditNonTabData(restored, downloads, name, edit: false);
         CheckSearch(library, restored, searchId, edit: true);
         CheckSearch(library, restored, searchId, edit: false);
         Assert.Equal(SHA256.HashData(bytes), SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(downloads, name))));
