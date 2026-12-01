@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginHost.Configuration;
 using MeowChan.PluginSdk;
 using Ursa.Controls;
@@ -19,6 +20,8 @@ internal static partial class PluginManagementChecks
         AtBarebonesMinimumAsync(window, async () =>
         {
             using MediaNativeInput input = new(window);
+            // The fixture occupies the shell host without becoming its registered PluginsPage.
+            page.ApplyWorkView(WorkViewSetting.Parse(window.SessionHost.Config.WorkspaceMode), viewChanged: true);
             WrapPanel headerActions = page.FindControl<WrapPanel>("PluginsHeaderActions")!;
             Require(headerActions.IsEffectivelyVisible, "The compact plugin list lost its header actions.");
             page.Select(candidateId);
