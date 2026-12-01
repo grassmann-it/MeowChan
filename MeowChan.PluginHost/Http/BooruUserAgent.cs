@@ -5,6 +5,7 @@ namespace MeowChan.PluginHost.Http;
 /// <summary>Builds the product-owned User-Agent for booru requests.</summary>
 public static class BooruUserAgent
 {
+    internal const string DanbooruMetadataHost = "danbooru.donmai.us";
     internal const string InvalidDanbooruUserIdMessage = "The Danbooru user id must be a positive decimal number of at most 12 digits without leading zeros.";
     private const string ProductPrefix = "MeowChan/";
     private const string ProductSuffix = " (+https://github.com/grassmann-it/MeowChan)";
@@ -51,7 +52,7 @@ public static class BooruUserAgent
     private static bool IsSafeProductVersion(string value) => value.Length is > 0 and <= 64
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_');
 
-    private static bool IsValidUserId(string value) => value.Length is > 0 and <= 12
+    internal static bool IsValidUserId(string? value) => value is { Length: > 0 and <= 12 }
         && value[0] is >= '1' and <= '9'
         && value[1..].All(char.IsAsciiDigit);
 }

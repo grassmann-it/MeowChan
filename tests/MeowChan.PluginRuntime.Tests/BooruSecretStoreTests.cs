@@ -55,6 +55,48 @@ public sealed class BooruSecretStoreTests : IDisposable
         await AssertAttemptAsync(Capture(new(reopened, _store)), expectedKey: null);
     }
 
+    [Fact]
+    public async Task PendingDeletionCanBeRetriedAfterRestartWithoutAPluginOrChangingOtherGrants()
+    {
+        var descriptor = new BooruAccountDescriptor(BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+            [new("login", BooruAccountFieldKind.LoginName, "Username", true),
+                new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+            BooruAccountOperations.Search | BooruAccountOperations.Watcher, null);
+        var values = new Dictionary<string, string> { ["login"] = Account, ["api-key"] = Marker };
+        BooruAccountScope removed = Scope(plugin: "removed-fixture");
+        BooruAccountScope kept = Scope(plugin: "kept-fixture");
+        Guid keptReference;
+        using (ProfileLease lease = ProfileLease.Acquire(_root))
+        {
+            BooruAccountBinding binding = new(lease, _store);
+            Assert.Equal(BooruAccountState.Saved, (await binding.SaveAsync(removed, descriptor, values)).State);
+            Assert.Equal(BooruAccountState.Saved, (await binding.SaveAsync(kept, descriptor, values)).State);
+            Assert.Equal(BooruAccountGrant.Watcher,
+                (await binding.GrantAsync(kept, descriptor, BooruAccountGrant.Watcher)).Grants);
+            keptReference = Assert.IsType<Guid>(BooruAccountSelection.Read(lease, kept.Slot).Reference);
+            _store.Status = SecretStoreStatus.Locked;
+            Assert.Equal(SecretStoreStatus.Locked, (await binding.RevokeAsync(removed)).Cleanup);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(_root);
+        // The new binding has no source or descriptor for the deleted plugin.
+        BooruAccountBinding current = new(reopened, _store);
+        int reads = _store.ReadCount;
+        Assert.Equal(new BooruAccountCleanupStatus(1, false), await current.GetCleanupStatusAsync(default));
+        Assert.Equal(new BooruAccountCleanupStatus(1, false), await current.RetryCleanupAsync(default));
+        Assert.Equal(2, _store.Entries.Count);
+        Assert.Equal(reads, _store.ReadCount);
+
+        _store.Status = SecretStoreStatus.Available;
+        Assert.Equal(new BooruAccountCleanupStatus(0, false), await current.RetryCleanupAsync(default));
+        Assert.Equal(new BooruAccountCleanupStatus(0, false), await current.GetCleanupStatusAsync(default));
+        Assert.Equal(reads, _store.ReadCount);
+        Assert.False(File.Exists(Path.Combine(_root, BooruSecretReference.FileName + "-" + removed.Slot)));
+        Assert.Equal(BooruSecretReference.Address(reopened, keptReference), Assert.Single(_store.Entries).Key);
+        Assert.Equal(new BooruAccountStatus(BooruAccountState.Ready, BooruAccountGrant.Watcher, false),
+            await current.GetStatusAsync(kept, descriptor));
+    }
+
     [Theory]
     [InlineData("owner")]
     [InlineData("revision")]

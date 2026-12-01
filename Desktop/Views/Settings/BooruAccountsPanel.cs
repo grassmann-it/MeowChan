@@ -18,7 +18,7 @@ using MeowChan.Secrets;
 
 namespace MeowChan;
 
-internal sealed class BooruAccountsPanel : StackPanel, IDisposable
+internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
 {
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ComboBox _sources = new();
@@ -44,8 +44,9 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
     private bool _testing;
     private bool _closed;
 
-    internal BooruAccountsPanel()
+    internal BooruAccountsPanel(BooruAccountBinding? accounts = null)
     {
+        _localAccounts = accounts;
         Spacing = 12;
         AddAction(_save, "Save");
         AddAction(_test, "Test");
@@ -54,6 +55,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         AddAction(_revoke, "Revoke");
         AddAction(_help, "Help");
         Children.AddRange([_sources, _origin, _status, _fields, _actions, _result, _feedback]);
+        AddCleanupControls();
         AutomationProperties.SetAutomationId(_sources, "BooruAccountSource");
         AutomationProperties.SetAutomationId(_status, "BooruAccountStatus");
         AutomationProperties.SetAutomationId(_result, "BooruAccountTestResult");
@@ -89,6 +91,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
     internal void ShowSources(IReadOnlyList<BooruAccountManagement> entries)
     {
         if (_closed) return;
+        OpenActions.Start(RefreshCleanupAsync, "booru.accounts.cleanup-status");
         SourceChoice[] current = _sources.Items.OfType<SourceChoice>().ToArray();
         if (current.Select(choice => choice.Entry).SequenceEqual(entries))
         {
@@ -127,6 +130,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
             AutomationProperties.SetName(controls.Input, label);
         }
         UpdateReadout();
+        UpdateCleanup();
     }
 
     private void SelectSource(BooruAccountManagement? entry)
@@ -255,6 +259,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
             if (!_closed)
             {
                 await RefreshStatusAsync();
+                await RefreshCleanupAsync();
                 if (!_closed) UpdateActions();
             }
         }
@@ -308,6 +313,7 @@ internal sealed class BooruAccountsPanel : StackPanel, IDisposable
         _watcher.IsEnabled = saved && idle && !grants.HasFlag(BooruAccountGrant.Watcher);
         _revoke.IsEnabled = !_busy && _current is { } status
             && (status.DeletionPending || status.State is not BooruAccountState.Anonymous);
+        UpdateCleanup();
     }
 
     private void UpdateReadout()

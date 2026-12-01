@@ -172,6 +172,48 @@ public sealed class BooruPluginRuntimeCompositionTests
     }
 
     [Fact]
+    public async Task DanbooruSessionUsesTheLocalUserAgentPreferenceIndependentlyOfAccountAccess()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        using AccountTransport network = new();
+        FakeTimeProvider clock = new();
+        StageDanbooru(profile.Path);
+        Config config = new();
+        DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
+        try
+        {
+            await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
+                transportFactory: network.Client, httpClock: clock);
+            AccountStore store = new();
+            session.ConfigureBooruAccounts(lease, () => store);
+            await session.StartAsync(CancellationToken.None).WaitAsync(Deadline);
+
+            BooruProviderBinding binding = Assert.IsType<BooruProviderBinding>(session.Booru);
+            BooruAccountManagement account = Assert.Single(session.GetBooruAccounts(), entry => entry.Source.SourceId == binding.Source.SourceId);
+            IPluginWorkerClient worker = Assert.IsAssignableFrom<IPluginWorkerClient>(await binding.GetWorkerAsync(default).WaitAsync(Deadline));
+            BooruSearchService search = new(binding.Services);
+            string generic = BooruUserAgent.Build(BooruUserAgent.ProductVersion());
+            Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, binding.Source.SourceId, "cat", 1).WaitAsync(Deadline));
+            Assert.Equal(generic, Assert.Single(network.Requests).UserAgent);
+
+            session.DanbooruUserAgent.SetUserId("42");
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, binding.Source.SourceId, "dog", 1).WaitAsync(Deadline));
+            Assert.Equal(generic + " (user #42)", network.Requests.Last().UserAgent);
+
+            session.DanbooruUserAgent.SetUserId(null);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, binding.Source.SourceId, "fox", 1).WaitAsync(Deadline));
+            Assert.Equal(generic, network.Requests.Last().UserAgent);
+            Assert.All(network.Requests, request => Assert.Null(request.Authorization));
+            Assert.Equal(new BooruAccountStatus(BooruAccountState.Anonymous, BooruAccountGrant.None, false), await account.StatusAsync(default));
+            Assert.Equal(0, store.Reads);
+        }
+        finally { await queue.StopAllAsync(); }
+    }
+
+    [Fact]
     public async Task BundledGelbooruUsesIndependentGrantsAndSharesItsMediaBudgetThroughRevocation()
     {
         const string apiKey = "fixture-gelbooru+/%=";
@@ -714,13 +756,13 @@ public sealed class BooruPluginRuntimeCompositionTests
     {
         private TaskCompletionSource? _holdNextResponse;
         private int _retry = retryFirst ? 1 : 0;
-        internal System.Collections.Concurrent.ConcurrentQueue<(Uri Url, AuthenticationHeaderValue? Authorization)> Requests { get; } = new();
+        internal System.Collections.Concurrent.ConcurrentQueue<(Uri Url, AuthenticationHeaderValue? Authorization, string UserAgent)> Requests { get; } = new();
         internal HttpClient Client() => new(this, disposeHandler: false);
         internal Task HoldNextResponse() => (_holdNextResponse = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Requests.Enqueue((request.RequestUri!, request.Headers.Authorization));
+            Requests.Enqueue((request.RequestUri!, request.Headers.Authorization, request.Headers.UserAgent.ToString()));
             if (Interlocked.Exchange(ref _retry, 0) == 1)
                 return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                     { Headers = { RetryAfter = new(TimeSpan.FromSeconds(30)) } };

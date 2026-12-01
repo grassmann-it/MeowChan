@@ -259,7 +259,9 @@ public partial class MainWindow
                 _settingsEditor.GetMarketplace = () => DesktopFeatureFlags.MarketplaceEnabled ? _session.Plugins?.Marketplace : null;
                 _settingsEditor.Updates = _session.Updates;
                 _settingsEditor.FolderSources = CreateFolderSourceServices();
-                if (_session.Plugins is { } plugins) _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts);
+                _settingsEditor.DanbooruUserAgent = _session.Plugins?.DanbooruUserAgent;
+                if (_session.Plugins is { } plugins)
+                    _settingsEditor.SetBooruAccountsSource(plugins.GetBooruAccounts, plugins.LocalBooruAccounts);
                 _settingsEditor.BusyChanged += OnSettingsBusyChanged;
                 // The page is built after the first frame: it starts in the window's view and follows every later change (WV8).
                 _settingsEditor.ApplyWorkView(_workViews.Current, viewChanged: true);
