@@ -308,7 +308,7 @@ Beobachtungen aus dem gespeicherten Katalog neu. Sobald das Beenden beginnt,
 stoppen die Beobachtungen zuerst und neue Danbooru-Anfragen werden abgelehnt.
 
 Nach einem automatischen Check, der neue Originale in die Downloadwarteschlange
-legt, zeigt MeowChan eine Info-Meldung mit dem Titel **Danbooru-Suchbeobachtung**.
+legt, zeigt MeowChan eine Info-Meldung mit dem Titel **Booru-Suchbeobachtung**.
 Sie nennt die Beobachtung und die Zahl der hinzugefügten Originale; bei manuellen
 Treffern erscheint diese Meldung nicht automatisch.
 

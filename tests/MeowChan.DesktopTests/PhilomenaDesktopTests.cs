@@ -106,10 +106,20 @@ public sealed class PhilomenaDesktopTests
 
         string wireQuery = Assert.IsType<string>(DerpibooruRules.ToWireQuery(valid)).Insert(1, "a");
         Assert.Null(DerpibooruRules.FromWireQuery(wireQuery));
-        string url = "https://derpibooru.org/search?q=" + Uri.EscapeDataString(wireQuery);
+        string url = "https://derpibooru.org/search?q=" + Uri.EscapeDataString(wireQuery) + "&page=1&sf=id&sd=desc";
+        Assert.Equal(new Uri(url).IsWellFormedOriginalString(), MainWindow.ArePastedUrls(url));
         (SourceDescription, string?)[] known = [(Source, "meowchan.official.philomena")];
         Assert.False(BooruSourceAddress.TryParse(url, known, out _));
     }
+
+    [Theory]
+    [InlineData("https://derpibooru.org.evil.example/search?q=%22%C3%A9%20%C3%A9%22&page=1&sf=id&sd=desc")]
+    [InlineData("http://derpibooru.org/search?q=%22%C3%A9%20%C3%A9%22&page=1&sf=id&sd=desc")]
+    [InlineData("https://derpibooru.org/api/v1/json/search/images?q=%22%C3%A9%20%C3%A9%22&page=1&sf=id&sd=desc")]
+    [InlineData("https://derpibooru.org/search?q=%22%C3%A9%20%C3%A9%22&page=01&sf=id&sd=desc")]
+    [InlineData("https://derpibooru.org/search?q=%22%C3%A9%zz%C3%A9%22&page=1&sf=id&sd=desc")]
+    public void PasteKeepsTheOriginalUriCheckOutsideTheGeneratedSearchFormat(string url) =>
+        Assert.Equal(new Uri(url).IsWellFormedOriginalString(), MainWindow.ArePastedUrls(url));
 
     [Fact]
     public void SearchLinkImportBoundsDecodedQueryEscapedQueryAndWholeUrl()
