@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Theming;
 using MeowChan.Interfaces;
 
@@ -120,7 +121,7 @@ internal static partial class ReaderIdeaChecks
         body.SelectionStart = body.SelectionEnd = 0;
         body.SpoilersRevealed = false;
 
-        await CheckFavoriteAsync(fixture, native, capture);
+        await CheckAttachmentAsync(fixture, native, capture);
         fixture.Page.RequestQuotePreview(quote, body, default, immediate: true, pointer: false);
         Popup popup = fixture.Page.FindControl<Popup>("QuotePreviewPopup")!;
         Border preview = fixture.Page.FindControl<Border>("QuotePreviewCard")!;
@@ -132,11 +133,21 @@ internal static partial class ReaderIdeaChecks
         fixture.Page.CloseQuotePreview();
     }
 
-    private static async Task CheckFavoriteAsync(Fixture fixture, MediaNativeInput native, string capture)
+    private static async Task CheckAttachmentAsync(Fixture fixture, MediaNativeInput native, string capture)
     {
         ListBoxItem card = Container(fixture, "431");
         ContentPresenter presenter = Presenter(card);
         ArchiveAttachmentView attachment = card.GetVisualDescendants().OfType<ArchiveAttachmentView>().Single();
+        string missing = Texts.T("archive.notSaved");
+        await Program.WaitUntilAsync(() => attachment.PreviewStatus == missing);
+        TextBlock status = attachment.GetVisualDescendants().OfType<TextBlock>().Single(text => text.IsEffectivelyVisible && text.Text == missing);
+        // The placeholder is behind the status in the preview button, outside the text's ancestor chain.
+        Border placeholder = ((LetterboxPanel)attachment.PreviewButton.Content!).Children.OfType<Border>().Single();
+        Require(placeholder.IsEffectivelyVisible && placeholder.Bounds is { Width: > 0, Height: > 0 }, "The missing attachment has no visible placeholder.");
+        ThemePresetChecks.Readable(status.Foreground, placeholder.Background, $"{capture} missing attachment");
+        Require(ThemePresetChecks.Solid(status.Foreground) == Token(card, "Reader.Text")
+            && ThemePresetChecks.Solid(placeholder.Background) == Token(card, "Reader.Card"), "The missing attachment ignored the reader palette.");
+
         ArchiveFavoriteButton button = attachment.GetVisualDescendants().OfType<ArchiveFavoriteButton>().Single();
         ArchiveAttachmentRow media = (ArchiveAttachmentRow)attachment.DataContext!;
         bool marked = false;
