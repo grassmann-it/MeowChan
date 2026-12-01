@@ -688,18 +688,18 @@ key at provider** opens the provider page for managing or revoking the key.
   key, as do the separate accounts for Danbooru, e621 and e926. AIBooru's test
   checks reachability. Both permissions apply only to `aibooru.online`.
 - **Gelbooru (gelbooru.com)** starts disabled. Enable it under **Plugins → Sources**
-  or in the **Booru** tab, then save an API key and numeric **User ID**. Search and
-  single posts require their own approval before any DAPI request is sent. For
+  or in the **Booru** tab, then save an API key and numeric **User ID**. MeowChan
+  sends DAPI requests for searches and single posts only after their approval. For
   saved watches, choose **Allow for watchers** and confirm with **Allow**. The
   separate dialog names the fields, destination and hourly checks of up to five
   result pages per watcher. After granting access, use **Check now** or **Resume**
   for an existing watcher in the error state. Safebooru.org is a separate,
   anonymous source.
 - **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
-  numbered result pages and accepts up to eight tags plus one rating term.
+  numbered result pages. The query limit is eight tags plus one `rating:` term.
   Guest requests use the site's default filter. With an approved optional API
   key, requests use the account's filter. MeowChan's content rules apply in
-  both cases. This source offers search and single-post approval only.
+  both cases. The Booru page hides watcher controls for this source.
 
 Profile transfers, backups and upgrade copies exclude account selections.
 New manual and upgrade backups also discard Booru tab inputs containing pasted
@@ -721,8 +721,8 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
   `aibooru.online`.
 - **Gelbooru (gelbooru.com)** startet deaktiviert. Aktiviere die Quelle unter
   **Plugins → Quellen** oder im **Booru**-Tab und speichere einen **API-Schlüssel**
-  und die numerische **Benutzer-ID**. Suche und Einzelposts brauchen ihre eigene
-  Freigabe, bevor eine DAPI-Anfrage gesendet wird. Wähle für Suchbeobachtungen
+  und die numerische **Benutzer-ID**. MeowChan sendet DAPI-Anfragen für Suchen
+  und Einzelposts erst nach deren Freigabe. Wähle für Suchbeobachtungen
   **Für Watcher freigeben** und bestätige mit **Freigeben**. Der separate Dialog
   nennt Felder, Zielhost und die stündliche Prüfung von bis zu fünf Ergebnisseiten
   je Suchbeobachtung. Nach der Freigabe kannst du bei einer Suchbeobachtung im
@@ -730,9 +730,9 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
   eigene anonyme Quelle.
 - **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
   stehen auf nummerierten Seiten. Pro Abfrage sind bis zu acht Tags und ein
-  Einstufungsterm möglich. Ohne Konto gilt der Standardfilter der Website, mit
+  `rating:`-Term möglich. Ohne Konto gilt der Standardfilter der Website, mit
   freigegebenem **API-Schlüssel** der Kontofilter. MeowChans Inhaltsregeln gelten
-  in beiden Fällen. Die Quelle bietet nur die Freigabe für Suche und Einzelposts.
+  in beiden Fällen. Bei dieser Quelle blendet Booru die Suchbeobachtungen aus.
 
 Profiltransfers, Sicherungen und Upgrade-Kopien übernehmen keine Kontozuordnungen.
 Neue manuelle Sicherungen und Upgrade-Sicherungen verwerfen auch Booru-Tab-Eingaben
