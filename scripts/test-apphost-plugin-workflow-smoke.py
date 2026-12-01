@@ -14,6 +14,7 @@ import shutil
 import json
 import unittest
 from unittest.mock import Mock, patch
+import xml.etree.ElementTree as ET
 
 spec = importlib.util.spec_from_file_location('plugin_workflow', Path(__file__).with_name('apphost-plugin-workflow-smoke.py'))
 runner = importlib.util.module_from_spec(spec)
@@ -67,6 +68,14 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
                         if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'expected_ids' for target in node.targets))
         self.assertEqual(22, len(expected))
         self.assertEqual(set(expected.values()), runner.PLUGIN_IDS)
+        # The probe and apphost can agree while the packaging graph delivers a different set.
+        delivery = ET.parse(repository / 'packaging/PluginDelivery.targets')
+        assemblies = delivery.findtext('./PropertyGroup/_ShippedPluginAssemblies').split(';')
+        projects = delivery.find('./ItemGroup/_ShippedPluginProject').attrib['Include'].split(';')
+        project_assemblies = [ET.parse(repository / project.removeprefix('$(_PluginRepositoryRoot)'))
+                              .findtext('./PropertyGroup/AssemblyName') for project in projects]
+        self.assertCountEqual(expected.keys(), assemblies)
+        self.assertCountEqual(expected.keys(), project_assemblies)
         smoke = (repository / 'tests/Shared/Apphost/ApphostAcceptanceAssertions.cs').read_text()
         def cs_array(name):
             body = smoke.split(name + ' =', 1)[1].split('{', 1)[1].split('}', 1)[0]
@@ -108,6 +117,18 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         self.assertEqual(sources, cs_array('ApphostChanSourceIds'))
         self.assertEqual(16, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
         self.assertTrue(booru.keys() <= runner.FIXTURE_ENABLED_PLUGIN_IDS)
+
+    def test_packed_apphost_binds_all_delivered_manifests_via_shared_inventory(self):
+        repository = Path(__file__).resolve().parents[1]
+        apphost = (repository / 'Desktop/Shell/MainWindow.ApphostPluginWorkflowSmoke.cs').read_text()
+        startup = apphost.split('string app =', 1)[1].split('await EnableApphostFixtureSourcesAsync', 1)[0]
+        self.assertIn('RequireApphostBundledInventory(plugins, installed, pluginDirectory);', startup)
+        self.assertNotRegex(startup, r'\b(?:GetFiles|EnumerateFiles)\s*\(')
+        self.assertNotRegex(startup, r'\b(?:Length|Count)\s*(?:\(\))?\s*==\s*\d+')
+        shared = (repository / 'tests/Shared/Apphost/ApphostAcceptanceAssertions.cs').read_text()
+        self.assertIn('Directory.EnumerateFiles(deliveredPluginDirectory)', shared)
+        self.assertIn('SelectMany(plugin => plugin.Candidates)', shared)
+        self.assertIn('SequenceEqual(manifests.Order(StringComparer.Ordinal), StringComparer.Ordinal)', shared)
 
     def test_each_delivered_identity_is_required_without_foreign_or_extra_ids(self):
         for plugin_id in runner.PLUGIN_IDS:

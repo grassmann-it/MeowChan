@@ -14,17 +14,21 @@ public sealed class BooruTabDraftPrivacyTests
 {
     private const string KeyMarker = "SYNTHETIC_GELBOORU_DRAFT_MARKER";
     private const string UserMarker = "987654321012";
+    private const string DerpibooruMarker = "SYNTHETIC_DERPIBOORU_DRAFT_MARKER";
     private const string Dapi = "https://gelbooru.com/index.php?page=dapi&s=post&q=index";
     private const string SensitiveLink = Dapi + "&api_key=" + KeyMarker + "&user_id=" + UserMarker;
+    private const string DerpibooruLink = "https://derpibooru.org/images/42?key=" + DerpibooruMarker;
     private const string PublicPostLink = "https://gelbooru.com/index.php?page=post&s=view&id=42";
     private const string RegularDraft = "  user_id sky_blue  ";
     private const string AlternateInstance = "fixture-alternate";
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void UnsentAccountPasteIsDiscardedByWorkbenchSave(bool postMode, bool exceedsDraftBound) => BooruComponentDispatcher.Run(() =>
+    [InlineData(false, SensitiveLink)]
+    [InlineData(true, SensitiveLink)]
+    [InlineData(false, null)]
+    [InlineData(false, DerpibooruLink)]
+    [InlineData(true, DerpibooruLink)]
+    public void UnsentAccountPasteIsDiscardedByWorkbenchSave(bool postMode, string? paste) => BooruComponentDispatcher.Run(() =>
     {
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
@@ -35,6 +39,8 @@ public sealed class BooruTabDraftPrivacyTests
         FakeBooruSearchPort alternate = new() { InstanceId = AlternateInstance };
         BooruWorkbenchServices gelbooruServices = new(gelbooru, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
         BooruWorkbenchServices alternateServices = new(alternate, harness.Queue, harness.Watchers, harness.Previews, harness.Clock);
+        bool foreignSource = paste == DerpibooruLink;
+        string expectedProvider = foreignSource ? "danbooru" : "gelbooru";
         using (BooruPage page = new(gelbooruServices, [gelbooruServices, alternateServices]))
         {
             BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
@@ -48,12 +54,13 @@ public sealed class BooruTabDraftPrivacyTests
             search.SetMode(BooruInputMode.Post);
             search.SetInput(PublicPostLink);
             tabs.Add(copyCurrent: false);
+            if (foreignSource) tabs.SelectSource(expectedProvider, AlternateInstance);
             search.SetMode(postMode ? BooruInputMode.Post : BooruInputMode.Tags);
-            string input = exceedsDraftBound
-                ? Dapi + "&tags=" + KeyMarker + new string('x', BooruSearchTabTarget.MaximumDraftLength) + "&api_key=" + KeyMarker
-                : SensitiveLink;
+            string input = paste ?? Dapi + "&tags=" + KeyMarker
+                + new string('x', BooruSearchTabTarget.MaximumDraftLength) + "&api_key=" + KeyMarker;
             search.SetInput(input);
             Assert.Equal(input, search.View.Input);
+            Assert.Equal(expectedProvider, search.View.ProviderId);
         }
         Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
 
@@ -66,6 +73,7 @@ public sealed class BooruTabDraftPrivacyTests
         BooruSearchTabs restored = reopened.View.SearchTabs;
         Assert.Equal(3, restored.Ids.Count);
         Assert.Equal(restored.Ids[2], restored.ActiveId);
+        Assert.Equal(expectedProvider, reopened.Model.Search.View.ProviderId);
         Assert.Equal(postMode ? BooruInputMode.Post : BooruInputMode.Tags, reopened.Model.Search.View.Mode);
         Assert.Empty(reopened.Model.Search.View.Input);
         Assert.True(restored.Select(restored.Ids[1]));
@@ -91,13 +99,15 @@ public sealed class BooruTabDraftPrivacyTests
         BooruSearchTabStore store = new(lease);
         BooruSearchTabTarget navigable = new("gelbooru", BooruPostKey.DefaultInstance, null, "cat", Page: 2,
             Input: "OLD_DRAFT", IsEnd: false, LastResultPage: 3, CustomTitle: "Cats");
+        BooruSearchTabTarget foreign = new("danbooru", BooruPostKey.DefaultInstance, null, null, Input: "OLD_FOREIGN_DRAFT");
         BooruSearchTabTarget other = new("danbooru", AlternateInstance, null, null, Input: RegularDraft);
-        store.Write(new(0, [navigable, other]));
+        store.Write(new(0, [navigable, foreign, other]));
 
         string path = Path.Combine(profile, BooruSearchTabStore.FileName);
         string side = Path.Combine(profile, BooruSearchTabStore.TitlesFileName);
         string clean = File.ReadAllText(path);
-        string older = clean.Replace("OLD_DRAFT", SensitiveLink, StringComparison.Ordinal);
+        string older = clean.Replace("OLD_DRAFT", SensitiveLink, StringComparison.Ordinal)
+            .Replace("OLD_FOREIGN_DRAFT", DerpibooruLink, StringComparison.Ordinal);
         File.WriteAllText(path, older);
         File.WriteAllText(side, File.ReadAllText(side).Replace(Digest(clean), Digest(older), StringComparison.Ordinal));
         File.WriteAllText(path + ".bad", older);
@@ -133,18 +143,20 @@ public sealed class BooruTabDraftPrivacyTests
             Assert.Equal(0, state.ActiveIndex);
             Assert.Collection(state.Tabs,
                 tab => Assert.Equal(navigable with { Input = null }, tab),
+                tab => Assert.Equal(foreign with { Input = null }, tab),
                 tab => Assert.Equal(other, tab));
         }
     }
 
-    [Fact]
-    public async Task RestoreRemovesEncodedAccountFieldsFromLegacyStartDraft()
+    [Theory]
+    [InlineData(Dapi + "&%61pi%5Fkey=" + KeyMarker + "&USER%5FID=" + UserMarker)]
+    [InlineData("https://derpibooru.org/api/v1/json/images/42?filter_id=1&%6Bey=" + DerpibooruMarker)]
+    public async Task RestoreRemovesEncodedAccountFieldsFromLegacyStartDraft(string encoded)
     {
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         lease.Admission.CompleteStartup();
         string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
-        string encoded = Dapi + "&%61pi%5Fkey=" + KeyMarker + "&USER%5FID=" + UserMarker;
         File.WriteAllText(path, $$"""
             {"version":1,"providerId":"danbooru","activeIndex":0,"tabs":[null],"allTabsClosable":true,"draft":{
               "mode":1,"input":"{{encoded}}","query":null,"postId":null,"page":1,"isEnd":true,"empty":false,"rows":[]
@@ -163,10 +175,19 @@ public sealed class BooruTabDraftPrivacyTests
         Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
     }
 
+    [Theory]
+    [InlineData("key=literal sky_blue")]
+    [InlineData("https://example.test/images/42?key=literal")]
+    [InlineData("https://derpibooru.org.example.test/images/42?key=literal")]
+    [InlineData("https://derpibooru.org/search?q=cat%26key%3Dliteral")]
+    [InlineData("https://derpibooru.org/search?q=key=literal")]
+    public void KeepsHarmlessUsesOfKey(string input) => Assert.False(BooruTabDraftPrivacy.HasAccountFields(input));
+
     private static void AssertClean(string text)
     {
         Assert.DoesNotContain(KeyMarker, text, StringComparison.Ordinal);
         Assert.DoesNotContain(UserMarker, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(DerpibooruMarker, text, StringComparison.Ordinal);
     }
 
     private static string Digest(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

@@ -8,6 +8,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using MeowChan.Booru;
 
 namespace MeowChan.Persistence;
 
@@ -25,7 +26,15 @@ internal static class BooruTabDraftPrivacy
     private static readonly Regex AccountAssignment = new(@"(?:^|[^a-z0-9_])(?:api_key|user_id)\s*=",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
+    // Restrict Philomena's "key" parameter to a query field on the official host.
+    // Match escaped letters without decoding query values into new fields.
+    private static readonly Regex DerpibooruKeyAssignment = new(
+        $@"(?:^|[\s""'(<])(?:(?:https?:)?//)?{Regex.Escape(DerpibooruRules.Host)}\.?(?::[0-9]+)?"
+        + @"(?:/[^?#\s""'<>]*)?\?(?:[^&#\s""'<>]*&)*(?:k|%[46]b)(?:e|%[46]5)(?:y|%[57]9)=",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     internal static bool HasAccountFields(string? input) => input is not null && (AccountAssignment.IsMatch(input)
+        || DerpibooruKeyAssignment.IsMatch(input)
         || input.Contains('%') && AccountAssignment.IsMatch(Uri.UnescapeDataString(input)));
 
     // Interrupted writes and quarantined tab files are local recovery material.

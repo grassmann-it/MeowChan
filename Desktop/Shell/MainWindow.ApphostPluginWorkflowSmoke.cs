@@ -52,10 +52,9 @@ public partial class MainWindow
             string app = ProcessEntry.PayloadDirectory();
             RequireWorkflow(!Directory.Exists(Path.Combine(app, "plugin-worker")), "Published workers must use the main apphost.");
             RequireWorkflow(File.Exists(Path.Combine(app, "plugin-compiler", "toolchain.json")), "Delivered compiler toolchain missing.");
-            string[] manifests = Directory.GetFiles(Path.Combine(app, "plugins"), "*.plugin.json");
+            string pluginDirectory = Path.Combine(app, "plugins");
             PluginProfileSnapshot installed = await plugins.ProfileStore.ReadAsync();
-            RequireWorkflow(manifests.Length == 24, "Delivered manifest inventory differs.");
-            RequireApphostBundledInventory(plugins, installed);
+            RequireApphostBundledInventory(plugins, installed, pluginDirectory);
             // This worker/download fixture explicitly enables its delivered sources through
             // the Host lifecycle. It does not grant a provider-integrity exception.
             installed = await EnableApphostFixtureSourcesAsync(plugins, installed);
@@ -63,9 +62,8 @@ public partial class MainWindow
             {
                 RequireWorkflow(plugin.Enabled == ApphostFixturePluginEnabled(plugin.PluginId) && plugin.Active != null && plugin.Problem == null && plugin.Candidates.Count == 1, "Plugin activation failed: " + plugin.PluginId);
                 var candidate = plugin.Candidates.Single();
-                RequireWorkflow(manifests.Contains(candidate.CandidatePath), "Activation did not use delivered manifest.");
                 var manifest = JsonSerializer.Deserialize<PluginBundleManifest>(await File.ReadAllTextAsync(candidate.CandidatePath!))!;
-                string hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(app, "plugins", manifest.AssemblyRelativePath))));
+                string hash = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(Path.Combine(pluginDirectory, manifest.AssemblyRelativePath))));
                 RequireWorkflow(hash.Equals(plugin.Active!.Artifact.AssemblySha256, StringComparison.OrdinalIgnoreCase)
                     && hash == Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(plugin.Active.Artifact.AssemblyPath))), "Cached plugin differs from delivered bytes.");
                 revisions.Add(plugin.PluginId, plugin.Active.ExecutionRevision);

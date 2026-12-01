@@ -195,10 +195,10 @@ internal sealed class BooruSearchTabs
 
     private static string? BoundedInput(BooruSearchView view)
     {
-        if (BooruTabDraftPrivacy.HasAccountFields(view.Input)) return null;
-        // A pasted Philomena API URL can carry a query key. The tab only needs the parsed image id.
+        // The parsed image ID is sufficient to restore a Philomena post tab.
         if (view.ProviderId == DerpibooruRules.SourceId && view.Input.Contains("://", StringComparison.Ordinal))
             return view.Parsed.PostId ?? string.Empty;
+        if (BooruTabDraftPrivacy.HasAccountFields(view.Input)) return null;
         return view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength
             ? view.Input : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
     }

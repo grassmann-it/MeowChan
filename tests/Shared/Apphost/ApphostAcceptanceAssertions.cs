@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
@@ -48,16 +49,28 @@ internal static class ApphostAcceptanceAssertions
     internal static string ApphostSourceOwner(string sourceId) => ChanSourceFamilies.Replaced
         .FirstOrDefault(pair => pair.Value.SourceId == sourceId).Value.Family ?? "meowchan.source." + sourceId;
 
-    internal static void RequireApphostBundledInventory(PluginSession plugins, PluginProfileSnapshot installed)
+    internal static void RequireApphostBundledInventory(PluginSession plugins, PluginProfileSnapshot installed,
+        string? deliveredPluginDirectory = null)
     {
         RequireWorkflow(installed.Plugins.Select(plugin => plugin.PluginId).Order().SequenceEqual(ApphostBundledPluginIds.Order()),
             "Delivered plugin identity inventory differs.");
+        if (deliveredPluginDirectory is not null)
+        {
+            var manifests = Directory.EnumerateFiles(deliveredPluginDirectory)
+                .Where(path => path.EndsWith(".plugin.json", StringComparison.OrdinalIgnoreCase));
+            var candidatePaths = installed.Plugins.SelectMany(plugin => plugin.Candidates).Select(candidate => candidate.CandidatePath);
+            RequireWorkflow(candidatePaths.Order(StringComparer.Ordinal).SequenceEqual(manifests.Order(StringComparer.Ordinal), StringComparer.Ordinal),
+                "Delivered manifest inventory differs from the installed candidate paths.");
+        }
         RequireWorkflow(plugins.Sources.Select(source => source.Name).Order().SequenceEqual(ApphostChanSourceIds),
             "Delivered chan source inventory differs.");
         RequireWorkflow(plugins.BooruSources.Keys.Order().SequenceEqual(ApphostBooruSources.Values.SelectMany(ids => ids).Order()),
             "Delivered Booru source inventory differs.");
         foreach (var plugin in installed.Plugins)
         {
+            if (deliveredPluginDirectory is not null)
+                RequireWorkflow(plugin.Candidates is [{ IsPresent: true, Problem: null } candidate]
+                    && candidate.CandidateId == plugin.Active?.CandidateId, "Delivered candidate differs: " + plugin.PluginId);
             var description = plugin.Active?.Description;
             RequireWorkflow(description != null, "Delivered declaration unavailable: " + plugin.PluginId);
             RequireWorkflow(description!.DeclarationStatus != PluginDeclarationStatus.Blocked,
