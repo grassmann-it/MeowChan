@@ -40,7 +40,7 @@ internal sealed class MediaStampRun : IDisposable
                 QuickTagStatusKind.None => null,
                 QuickTagStatusKind.StampApplied => Summary(_names),
                 QuickTagStatusKind.StampComplete => Summary(_names) + " · " + status.Text,
-                QuickTagStatusKind.Error when HasUndo => Summary(status.Name) + " · " + status.Text,
+                QuickTagStatusKind.Error when HasUndo && status.Name.Length > 0 => Summary(status.Name) + " · " + status.Text,
                 _ => status.Text
             };
         }
