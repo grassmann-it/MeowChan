@@ -55,9 +55,14 @@ a newer version is known, and the tray has the same entry. MeowChan downloads an
 installs nothing: the release notes open in your browser. **Check for updates** in
 the menu asks at any time and also reveals a version you skipped earlier.
 
-Open **⋯ → About → What's new** (German **Über → Neu in dieser Version**)
-to read the changes for the installed version from the bundled changelog offline.
-The changelog text is shown in English.
+In the header menu **⋯**, choose **About MeowChan → What's new** to read the
+installed version's changes offline. The tab shows the matching entry from the
+bundled English changelog. If there is no entry, the tab says so.
+
+Öffne im Kopfmenü **⋯** den Eintrag **Über MeowChan** und wähle den Reiter
+**Neu in dieser Version**. Dort kannst du die Änderungen der installierten
+Version offline auf Englisch lesen. Fehlt im mitgelieferten Änderungsprotokoll
+der passende Eintrag, zeigt der Reiter einen Hinweis.
 
 For testing, `MEOWCHAN_UPDATE_SIMULATE=<version>` makes
 every check answer as if that version were the latest release: nothing is requested
@@ -2272,12 +2277,23 @@ does not apply the draft. Applying a saved change keeps your place in the open
 reader: it does not jump to another post, take keyboard focus or switch the
 thread's tab.
 
-**Reader color scheme** offers **App theme**, **Yotsuba**, **Yotsuba B**,
-**Futaba**, **Tomorrow** and **Photon** for the post area and quote previews.
-The **Theme** setting under **Appearance** controls the rest of the app, including
-the gallery. **OLED Black** and **Sepia** are fixed app palettes. The **Customize
-colors** dialog continues to edit the **Light** and **Dark** palettes, which also
-apply when **System** chooses either one.
+Under **Reading & media**, expand **More settings** if needed. In **Display**,
+set **Reader color scheme** to **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
+or **Photon** to change the post area and quote previews, then choose **Save**.
+Choose **App theme** to use the app's colors there again. The rest of the app,
+including the gallery, follows **Settings → Interface → Theme**. **OLED Black**
+and **Sepia** are fixed app palettes. **Customize colors…** edits the **Light**
+and **Dark** palettes, which also apply when **System** chooses either one.
+
+Öffne **Einstellungen → Lesen & Medien** und klappe bei Bedarf **Weitere
+Einstellungen** auf. Wähle unter **Darstellung → Farbschema des Readers**
+**Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** oder **Photon** und dann
+**Speichern**. Die Auswahl färbt die Beitragsfläche und die Zitatvorschau.
+Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
+der App einschließlich der Galerie gilt **Einstellungen → Oberfläche →
+Farbschema**. **OLED-Schwarz** und **Sepia** sind feste App-Farbschemata. Mit
+**Farben anpassen…** bearbeitest du die Farben für **Hell** und **Dunkel**.
+Sie gelten auch, wenn **System** eines der beiden Farbschemata auswählt.
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
