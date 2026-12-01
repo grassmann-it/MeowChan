@@ -92,10 +92,13 @@ internal interface IBooruQueuePort
     Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(
         IReadOnlyList<string> postIds, CancellationToken cancellationToken);
 
-    /// <summary>Local states for the original claims in a displayed result page.</summary>
-    Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(
-        IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken) =>
-        GetLocalStatesAsync(posts.Select(post => post.PostId).ToArray(), cancellationToken);
+    /// <summary>Local states and any verified saved lengths for a displayed result page.</summary>
+    async Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
+        IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
+    {
+        var states = await GetLocalStatesAsync(posts.Select(post => post.PostId).ToArray(), cancellationToken).ConfigureAwait(false);
+        return states.ToDictionary(pair => pair.Key, pair => new BooruResultLocalState(pair.Value), StringComparer.Ordinal);
+    }
 
     /// <summary>Raised when queued work finishes or local states change; may come from any thread.</summary>
     event Action? LocalStatesChanged;

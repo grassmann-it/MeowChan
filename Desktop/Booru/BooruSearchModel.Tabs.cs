@@ -153,7 +153,7 @@ internal sealed partial class BooruSearchModel
                 .Where(row => MatchesView(row.Post, next))
                 .Select(row => row with
                 {
-                    Load = BooruRowLoad.Idle, LoadCode = null, LocalState = BooruLocalState.Unknown,
+                    Load = BooruRowLoad.Idle, LoadCode = null, Local = default,
                     Preview = row.Preview == BooruPreviewState.Loading ? BooruPreviewState.Unavailable : row.Preview
                 })
                 .ToImmutableArray();

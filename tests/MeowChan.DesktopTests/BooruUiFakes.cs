@@ -120,6 +120,7 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
     internal List<string> Cancellations { get; } = new();
     internal List<string> Retries { get; } = new();
     internal Dictionary<string, BooruLocalState> States { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, long> SavedLengths { get; } = new(StringComparer.Ordinal);
     internal List<(string PostId, BooruLoadOrigin Origin)> Loads { get; } = new();
     /// <summary>The query each load carried as provenance (null for a one-shot), parallel to <see cref="Loads"/>.</summary>
     internal List<string?> LoadQueries { get; } = new();
@@ -159,14 +160,21 @@ internal sealed class FakeBooruQueuePort : IBooruQueuePort
         }
     }
 
-    public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
+        IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken)
     {
+        Task<IReadOnlyDictionary<string, BooruLocalState>>? pending;
         lock (_gate)
         {
             StateReads++;
-            return OnGetStates?.Invoke() ?? Task.FromResult<IReadOnlyDictionary<string, BooruLocalState>>(
-                posts.ToDictionary(post => post.PostId, post => States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded), StringComparer.Ordinal));
+            pending = OnGetStates?.Invoke();
+            if (pending is null)
+                return posts.ToDictionary(post => post.PostId, post => new BooruResultLocalState(
+                    States.GetValueOrDefault(post.PostId, BooruLocalState.NotLoaded),
+                    SavedLengths.TryGetValue(post.PostId, out long length) ? length : null), StringComparer.Ordinal);
         }
+        var states = await pending.ConfigureAwait(false);
+        return states.ToDictionary(pair => pair.Key, pair => new BooruResultLocalState(pair.Value), StringComparer.Ordinal);
     }
 
     internal void RaiseLocalStatesChanged() => LocalStatesChanged?.Invoke();

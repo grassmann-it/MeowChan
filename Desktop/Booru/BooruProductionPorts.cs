@@ -190,26 +190,29 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         _ => new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.NotAdmitted)
     };
 
-    public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> postIds,
-        CancellationToken cancellationToken) =>
-        ReadLocalStatesAsync(postIds, null, cancellationToken);
+    public async Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> postIds,
+        CancellationToken cancellationToken)
+    {
+        var states = await ReadLocalStatesAsync(postIds, null, cancellationToken).ConfigureAwait(false);
+        return states.ToDictionary(pair => pair.Key, pair => pair.Value.State, StringComparer.Ordinal);
+    }
 
-    public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts,
+    public Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(IReadOnlyList<BooruPostView> posts,
         CancellationToken cancellationToken)
     {
         Dictionary<string, BooruPostView> byId = posts.ToDictionary(post => post.PostId, StringComparer.Ordinal);
         return ReadLocalStatesAsync(byId.Keys, byId, cancellationToken);
     }
 
-    private Task<IReadOnlyDictionary<string, BooruLocalState>> ReadLocalStatesAsync(IEnumerable<string> postIds,
+    private Task<IReadOnlyDictionary<string, BooruResultLocalState>> ReadLocalStatesAsync(IEnumerable<string> postIds,
         IReadOnlyDictionary<string, BooruPostView>? posts, CancellationToken cancellationToken) =>
-        Task.Run<IReadOnlyDictionary<string, BooruLocalState>>(() =>
+        Task.Run<IReadOnlyDictionary<string, BooruResultLocalState>>(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             HashSet<string> wanted = new(postIds, StringComparer.Ordinal);
             BooruCatalogSnapshot catalog = _catalog.Read();
             IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> outcomes = _originals.Snapshot(wanted);
-            Dictionary<string, BooruLocalState> states = new(StringComparer.Ordinal);
+            Dictionary<string, BooruResultLocalState> states = new(StringComparer.Ordinal);
             foreach (string postId in wanted)
             {
                 BooruPostRecord? record = catalog.TryGetPost(new BooruPostKey(_sourceId, _instanceId, postId));
@@ -221,7 +224,12 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 if (state == BooruLocalState.Unavailable && posts?.GetValueOrDefault(postId) is { } post
                     && CanPlanOriginal(post))
                     state = BooruLocalState.NotLoaded;
-                states[postId] = state;
+                // Only a verified commit for the catalog's linked asset can supply the saved size.
+                long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
+                    && outcome is { State: BooruOriginalDownloadState.Linked, Length: > 0 }
+                    && outcome.AssetId == assetId && outcome.LocalPath == path
+                    ? outcome.Length : null;
+                states[postId] = new(state, savedLength);
             }
             return states;
         }, cancellationToken);

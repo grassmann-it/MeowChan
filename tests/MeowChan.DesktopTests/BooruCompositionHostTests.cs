@@ -1,9 +1,14 @@
 using System.Net.Http;
 using System.Reflection;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
@@ -328,7 +333,7 @@ public sealed class BooruCompositionHostTests
         Assert.Equal(0, stub.OriginalRequests + stub.SampleRequests);
 
         Assert.Empty(await services.Queue.GetLocalStatesAsync(["4003"], CancellationToken.None));
-        Assert.Equal(BooruLocalState.NotLoaded,
+        Assert.Equal(new BooruResultLocalState(BooruLocalState.NotLoaded),
             (await services.Queue.GetResultLocalStatesAsync(page.Posts, CancellationToken.None))["4003"]);
         Assert.Empty(ReadCatalog(host).Posts);
         BooruLoadResult queued = await services.Queue.LoadOriginalAsync(page.Posts[0], BooruLoadOrigin.Search, CancellationToken.None).WaitAsync(Deadline);
@@ -353,6 +358,8 @@ public sealed class BooruCompositionHostTests
             (await services.Queue.LoadOriginalAsync(page.Posts[0], BooruLoadOrigin.OneShot, CancellationToken.None)).Status);
         Assert.Equal(1, stub.OriginalRequests);
         Assert.Empty(host.BooruComposition.Originals.GetPendingOriginals());
+        await WaitAsync(async () => (await services.Queue.GetResultLocalStatesAsync(page.Posts, CancellationToken.None))["4003"]
+            == new BooruResultLocalState(BooruLocalState.Loaded, first.Original.Length), "the verified size of a directly loaded original");
         BooruPostRecord record = Assert.Single(ReadCatalog(host).Posts, post => post.PostId == "4003");
         Assert.NotNull(record.LocalAssetId);
         Assert.Contains(record.Findings, finding => finding.Kind == BooruFindingKind.Search);
@@ -504,7 +511,7 @@ public sealed class BooruCompositionHostTests
         Assert.Equal(0, stub.SampleRequests);
 
         Assert.True(tabs.Add(copyCurrent: false) > 0);
-        TaskCompletionSource<IReadOnlyDictionary<string, BooruLocalState>> read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<IReadOnlyDictionary<string, BooruResultLocalState>> read = new(TaskCreationOptions.RunContinuationsAsynchronously);
         queue.ReadOverride = read.Task;
         Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
         Task pending = search.RefreshLocalStatesAsync();
@@ -556,9 +563,91 @@ public sealed class BooruCompositionHostTests
         }
     }
 
+    [Fact]
+    public async Task ListReportsTheStoredOriginalLengthAfterRetryWithRevisedSearchMetadata()
+    {
+        using TempDirectory profile = new();
+        using DanbooruStub stub = new() { RefuseOriginals = true };
+        DanbooruStubPost original = stub.Add(new(4012));
+        stub.Publish("cat_ears", original.Id);
+        using DanbooruTestBinding binding = new(stub);
+        await using DesktopSessionHost host = await StartAsync(profile.Path, stub, () => binding.Binding);
+        BooruOriginalQueue queue = host.BooruComposition!.Originals;
+
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using BooruPage page = new(host.BooruServices!);
+            BooruSearchModel search = page.Model.Search;
+            Window window = new() { Content = page, Width = 1800, Height = 820 };
+            try
+            {
+                window.Show();
+                window.Activate();
+                page.View.SetResultView(BooruResultView.List, save: false);
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(search, "cat_ears"));
+                BooruComponentDispatcher.WaitUntil(() => search.View.Rows.Single().CanLoad, "the initial original");
+                BooruResultRowView first = Assert.Single(search.View.Rows);
+                Assert.Equal(original.OriginalUrl, first.Post.Original?.Url?.AbsoluteUri);
+                Assert.Equal(393L, first.Post.Original?.ExpectedSize);
+                Dispatcher.UIThread.RunJobs();
+                BooruResultActionsTests.Click(Find<Button>(BooruWorkbenchView.LoadPrefix));
+                BooruComponentDispatcher.Wait(WaitAsync(
+                    () => queue.Snapshot().GetValueOrDefault("4012")?.State == BooruOriginalDownloadState.DownloadFailed,
+                    "the HTTP refusal for the first original"));
+
+                DanbooruStubPost revised = stub.Add(new(4012, Color: 0xFFD94A4A));
+                Assert.NotEqual(original.OriginalUrl, revised.OriginalUrl);
+                BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(search, "cat_ears"));
+                BooruComponentDispatcher.Wait(search.RefreshLocalStatesAsync());
+                BooruResultRowView failed = Assert.Single(search.View.Rows);
+                Assert.Equal(first.Post.Identity, failed.Post.Identity);
+                Assert.Equal(revised.OriginalUrl, failed.Post.Original?.Url?.AbsoluteUri);
+                Assert.Equal(388L, failed.Post.Original?.ExpectedSize);
+                Assert.Equal(BooruRowLoad.DownloadFailed, failed.Load);
+                Dispatcher.UIThread.RunJobs();
+                Button retry = Find<Button>(BooruWorkbenchView.RetryLoadPrefix);
+                Assert.True(retry.IsEffectivelyEnabled);
+                stub.RefuseOriginals = false;
+                BooruResultActionsTests.Click(retry);
+
+                BooruComponentDispatcher.Wait(WaitAsync(
+                    () => queue.Snapshot().GetValueOrDefault("4012")?.State == BooruOriginalDownloadState.Linked
+                        && search.View.Rows.Single().LocalState == BooruLocalState.Loaded,
+                    "a linked original and confirmed local state in the result row"));
+                BooruComponentDispatcher.Wait(search.RefreshLocalStatesAsync());
+                Assert.Equal(revised.OriginalUrl, search.View.Rows.Single().Post.Original?.Url?.AbsoluteUri);
+
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                TextBlock status = Find<TextBlock>("BooruListStatus:");
+                Assert.True(status.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("booru.ui.tile.local") + " · 393 B", status.Text);
+                Assert.Equal(status.Text, AutomationProperties.GetName(status));
+                Assert.Equal(status.Text, ToolTip.GetTip(status));
+                Assert.Contains("388 B", Find<TextBlock>(BooruWorkbenchView.DetailsPrefix).Text);
+            }
+            finally { window.Close(); }
+
+            T Find<T>(string prefix) where T : Control => Assert.Single(
+                page.GetVisualDescendants().OfType<T>(), control => control.Name == prefix + "4012");
+        }, timeout: Deadline);
+
+        BooruOriginalDownloadOutcome linked = queue.Snapshot()["4012"];
+        BooruPostRecord record = Assert.Single(ReadCatalog(host).Posts);
+        Assert.Equal(linked.AssetId, record.LocalAssetId);
+        Assert.Equal(linked.LocalPath, record.LocalPath);
+        Assert.Equal(393L, linked.Length);
+        Assert.Equal(original.Original, File.ReadAllBytes(record.LocalPath!));
+        Assert.Equal(new[] { original.OriginalUrl, original.OriginalUrl }, stub.Requests
+            .Where(url => url.StartsWith("https://cdn.donmai.us/original/", StringComparison.Ordinal)));
+        Assert.Equal(0, stub.SampleRequests);
+        Assert.Empty(stub.Violations);
+    }
+
     private sealed class ControlledQueueRead(IBooruQueuePort queue) : IBooruQueuePort
     {
-        internal Task<IReadOnlyDictionary<string, BooruLocalState>>? ReadOverride { get; set; }
+        internal Task<IReadOnlyDictionary<string, BooruResultLocalState>>? ReadOverride { get; set; }
         internal int LoadCalls { get; private set; }
         internal int RetryCalls { get; private set; }
         public event Action? LocalStatesChanged
@@ -567,7 +656,7 @@ public sealed class BooruCompositionHostTests
             remove => queue.LocalStatesChanged -= value;
         }
 
-        public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(
+        public Task<IReadOnlyDictionary<string, BooruResultLocalState>> GetResultLocalStatesAsync(
             IReadOnlyList<BooruPostView> posts, CancellationToken token) => ReadOverride ?? queue.GetResultLocalStatesAsync(posts, token);
 
         public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> ids, CancellationToken token) =>
