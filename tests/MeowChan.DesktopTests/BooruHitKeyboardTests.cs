@@ -111,6 +111,7 @@ public sealed class BooruHitKeyboardTests
         {
             harness.Queue.States["101"] = BooruLocalState.Loaded;
             harness.Queue.States["102"] = BooruLocalState.NotLoaded;
+            harness.Queue.States["103"] = BooruLocalState.Unknown;
             view.ShowInMedia = (_, _) => Task.FromResult(true);
             List<Border> cards = await SearchAsync(harness, model, view);
             Assert.Equal(3, cards.Count);
@@ -128,6 +129,10 @@ public sealed class BooruHitKeyboardTests
             Assert.Equal("Post #101, rating General, local copy: yes", AutomationProperties.GetHelpText(cards[0]));
             Assert.Equal("Post #102, rating General, local copy: no", AutomationProperties.GetHelpText(cards[1]));
             Assert.Contains("Local state unknown", AutomationProperties.GetHelpText(cards[2]));
+            Assert.True(Button(cards[1], BooruWorkbenchView.LoadPrefix + "102").IsEnabled);
+            Button unknown = Button(cards[2], BooruWorkbenchView.LoadPrefix + "103");
+            Assert.False(unknown.IsEnabled);
+            Assert.Equal(Texts.T("booru.ui.loadFilter.unknown"), AutomationProperties.GetHelpText(unknown));
             Texts.SetLanguage("de");
             try
             {

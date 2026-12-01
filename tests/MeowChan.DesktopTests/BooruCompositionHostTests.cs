@@ -327,8 +327,9 @@ public sealed class BooruCompositionHostTests
         Assert.Equal(1, stub.PreviewRequests);
         Assert.Equal(0, stub.OriginalRequests + stub.SampleRequests);
 
+        Assert.Empty(await services.Queue.GetLocalStatesAsync(["4003"], CancellationToken.None));
         Assert.Equal(BooruLocalState.NotLoaded,
-            (await services.Queue.GetLocalStatesAsync(new[] { "4003" }, CancellationToken.None))["4003"]);
+            (await services.Queue.GetResultLocalStatesAsync(page.Posts, CancellationToken.None))["4003"]);
         Assert.Empty(ReadCatalog(host).Posts);
         BooruLoadResult queued = await services.Queue.LoadOriginalAsync(page.Posts[0], BooruLoadOrigin.Search, CancellationToken.None).WaitAsync(Deadline);
         Assert.Equal(BooruLoadStatus.Queued, queued.Status);
@@ -338,7 +339,7 @@ public sealed class BooruCompositionHostTests
         Assert.Equal(BooruLoadStatus.Restricted, withheld.Status);
         IReadOnlyDictionary<string, BooruLocalState> states = await services.Queue.GetLocalStatesAsync(new[] { "4003", "4002" }, CancellationToken.None);
         Assert.Equal(BooruLocalState.Queued, states["4003"]);
-        Assert.Equal(BooruLocalState.NotLoaded, states["4002"]);
+        Assert.False(states.ContainsKey("4002"));
         Assert.True(Volatile.Read(ref changes) > 0);
         Assert.Equal(1, host.BooruComposition!.Originals.ActiveCount);
         Assert.Equal(0, stub.OriginalRequests); // the queue is paused
@@ -463,14 +464,19 @@ public sealed class BooruCompositionHostTests
         await using DesktopSessionHost host = await StartAsync(profile.Path, stub, () => binding.Binding);
         BooruWorkbenchServices services = host.BooruServices!;
         BooruOriginalQueue originals = host.BooruComposition!.Originals;
-        using BooruSearchModel search = new(services.Search, services.Queue, services.Previews, services.Clock);
+        ControlledQueueRead queue = new(services.Queue);
+        using BooruSearchModel search = new(services.Search, queue, services.Previews, services.Clock);
+        BooruSearchTabs tabs = new(search);
         await BooruTestSupport.SearchAsync(search, "cat_ears");
+        await WaitAsync(() => search.View.Rows.Length == 3 && search.View.Rows.All(row => row.CanLoad), "the three initial originals");
         foreach (BooruResultRowView row in search.View.Rows)
             await search.LoadOriginalAsync(row.Post.PostId, BooruResultTarget.From(search.View, row));
         await WaitAsync(() => originals.Snapshot().GetValueOrDefault("4012")?.State == BooruOriginalDownloadState.DownloadFailed,
             "the refused HTTP transfer");
         Assert.Equal(BooruOriginalDownloadState.Unavailable, originals.Snapshot()["4011"].State);
 
+        DanbooruStubPost fresh = stub.Add(new(4014));
+        stub.Publish("cat_ears", fresh.Id);
         stub.Add(new(4011));
         DanbooruStubPost revised = stub.Add(new(4012, Color: 0xFFD94A4A));
         stub.Add(new(4013, MissingSize: true));
@@ -479,9 +485,8 @@ public sealed class BooruCompositionHostTests
         await search.RefreshLocalStatesAsync();
         Assert.Equal(BooruSearchStatus.Results, search.View.Status);
         search.SetLoadFilter(BooruLoadFilter.ToLoad);
-        BooruResultRowView eligible = Assert.Single(search.View.VisibleRows);
-        Assert.Equal("4011", eligible.Post.PostId);
-        Assert.True(eligible.CanLoad);
+        Assert.Equal(new[] { "4014", "4011" }, search.View.VisibleRows.Select(row => row.Post.PostId));
+        Assert.All(search.View.VisibleRows, row => Assert.True(row.CanLoad));
         search.SetLoadFilter(BooruLoadFilter.All);
         BooruResultRowView incomplete = search.View.VisibleRows.Single(row => row.Post.PostId == "4013");
         Assert.Equal(BooruOriginalAccess.Available, incomplete.Post.OriginalAccess);
@@ -498,13 +503,90 @@ public sealed class BooruCompositionHostTests
             url => url.StartsWith("https://cdn.donmai.us/original/", StringComparison.Ordinal)));
         Assert.Equal(0, stub.SampleRequests);
 
+        Assert.True(tabs.Add(copyCurrent: false) > 0);
+        TaskCompletionSource<IReadOnlyDictionary<string, BooruLocalState>> read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        queue.ReadOverride = read.Task;
+        Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
+        Task pending = search.RefreshLocalStatesAsync();
+        try
+        {
+            await AssertCommandsBlocked();
+        }
+        finally { read.TrySetException(new IOException("Cannot read the local queue.")); }
+        await pending.WaitAsync(Deadline);
+        await AssertCommandsBlocked();
+
+        queue.ReadOverride = null;
+        await search.RefreshLocalStatesAsync();
+        failed = search.View.Rows.Single(row => row.Post.PostId == "4012");
+        Assert.Equal(BooruLocalState.DownloadFailed, failed.LocalState);
+        Assert.True(failed.CanRetry);
+        Assert.False(failed.CanLoad);
+
         stub.RefuseOriginals = false;
         await search.RetryOriginalAsync(failed.Post.PostId, BooruResultTarget.From(search.View, failed));
         await WaitAsync(() => originals.Snapshot().GetValueOrDefault("4012")?.State == BooruOriginalDownloadState.Linked,
             "the stored original to be linked after an explicit retry");
         Assert.Equal(new[] { refused.OriginalUrl, refused.OriginalUrl }, stub.Requests
             .Where(url => url.StartsWith("https://cdn.donmai.us/original/", StringComparison.Ordinal)));
+        BooruResultRowView newHit = search.View.Rows.Single(row => row.Post.PostId == fresh.PostId);
+        Assert.Equal((BooruRowLoad.Idle, BooruLocalState.NotLoaded), (newHit.Load, newHit.LocalState));
+        Assert.True(newHit.CanLoad);
+        await search.LoadOriginalAsync(newHit.Post.PostId, BooruResultTarget.From(search.View, newHit));
+        await WaitAsync(() => originals.Snapshot().GetValueOrDefault(fresh.PostId)?.State == BooruOriginalDownloadState.Linked,
+            "the newly discovered original to be linked");
+        Assert.Equal(new[] { refused.OriginalUrl, refused.OriginalUrl, fresh.OriginalUrl }, stub.Requests
+            .Where(url => url.StartsWith("https://cdn.donmai.us/original/", StringComparison.Ordinal)));
         Assert.Equal(0, stub.SampleRequests);
+
+        async Task AssertCommandsBlocked()
+        {
+            BooruSearchView view = search.View;
+            Assert.Equal(BooruLoadFilter.All, view.LoadFilter);
+            BooruResultRowView row = view.VisibleRows.Single(hit => hit.Post.PostId == "4012");
+            Assert.Equal(revised.OriginalUrl, row.Post.Original?.Url?.AbsoluteUri);
+            Assert.Equal(BooruLocalState.Unknown, row.LocalState);
+            Assert.False(row.CanLoad || row.CanRetry || row.CanCancel);
+            BooruResultTarget target = BooruResultTarget.From(view, row);
+            await search.LoadOriginalAsync(row.Post.PostId, target);
+            await search.RetryOriginalAsync(row.Post.PostId, target);
+            Assert.Equal(3, queue.LoadCalls);
+            Assert.Equal(0, queue.RetryCalls);
+            Assert.Equal(1, stub.OriginalRequests);
+        }
+    }
+
+    private sealed class ControlledQueueRead(IBooruQueuePort queue) : IBooruQueuePort
+    {
+        internal Task<IReadOnlyDictionary<string, BooruLocalState>>? ReadOverride { get; set; }
+        internal int LoadCalls { get; private set; }
+        internal int RetryCalls { get; private set; }
+        public event Action? LocalStatesChanged
+        {
+            add => queue.LocalStatesChanged += value;
+            remove => queue.LocalStatesChanged -= value;
+        }
+
+        public Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(
+            IReadOnlyList<BooruPostView> posts, CancellationToken token) => ReadOverride ?? queue.GetResultLocalStatesAsync(posts, token);
+
+        public Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(IReadOnlyList<string> ids, CancellationToken token) =>
+            queue.GetLocalStatesAsync(ids, token);
+
+        public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken token) =>
+            LoadOriginalAsync(post, origin, null, token);
+
+        public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query, CancellationToken token)
+        {
+            LoadCalls++;
+            return queue.LoadOriginalAsync(post, origin, query, token);
+        }
+
+        public Task<BooruLoadResult> RetryOriginalAsync(string postId, CancellationToken token)
+        {
+            RetryCalls++;
+            return queue.RetryOriginalAsync(postId, token);
+        }
     }
 
     [Fact]

@@ -103,8 +103,7 @@ internal sealed partial class BooruSearchModel : IDisposable
     private readonly Dictionary<string, long> _originalActionVersions = new(StringComparer.Ordinal);
     private long _nextOriginalAction;
     private long _requestId;
-    private long _nextLocalStateRead;
-    private long _appliedLocalStateRead;
+    private long _localStateReadVersion;
     private BooruSearchView _view;
     private bool _disposed;
 
@@ -457,14 +456,14 @@ internal sealed partial class BooruSearchModel : IDisposable
             rows = _view.Rows;
             request.Acquire();
         }
+        OpenActions.Start(() => RefreshLocalStatesAsync(id), "booru.search.local-states");
         _ = Task.Run(async () =>
         {
             using (request)
             {
                 CancellationToken token = request.Token;
                 await Task.WhenAll(rows.Where(row => row.Preview == BooruPreviewState.Loading)
-                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token))
-                    .Append(RefreshLocalStatesAsync(id, token))).ConfigureAwait(false);
+                    .Select(row => LoadPreviewAsync(id, binding.Previews, row.Post, token))).ConfigureAwait(false);
             }
         });
     }
@@ -494,36 +493,24 @@ internal sealed partial class BooruSearchModel : IDisposable
 
     private void OnLocalStatesChanged() => OpenActions.Start(() => RefreshLocalStatesAsync(), "booru.search.local-states");
 
-    internal Task RefreshLocalStatesAsync(long? generation = null)
+    internal async Task RefreshLocalStatesAsync(long? generation = null)
     {
-        long id;
+        long id, version;
         RequestLifetime request;
-        lock (_gate)
-        {
-            if (_disposed || _request is null || _view.Rows.IsEmpty || (generation.HasValue && generation != _requestId))
-                return Task.CompletedTask;
-            id = _requestId;
-            request = _request.Acquire();
-        }
-        return Task.Run(async () =>
-        {
-            using (request) await RefreshLocalStatesAsync(id, request.Token).ConfigureAwait(false);
-        });
-    }
-
-    private async Task RefreshLocalStatesAsync(long id, CancellationToken token)
-    {
         BooruPostView[] posts;
-        long version;
         IBooruQueuePort queue;
         lock (_gate)
         {
-            if (id != _requestId || BindingFor(_view) is not { } binding) return;
+            if (_disposed || _request is null || _view.Rows.IsEmpty || (generation.HasValue && generation != _requestId)
+                || BindingFor(_view) is not { } binding) return;
+            id = _requestId;
             queue = binding.Queue;
             posts = _view.Rows.Select(row => row.Post).ToArray();
-            version = ++_nextLocalStateRead;
+            version = ++_localStateReadVersion;
+            request = _request.Acquire();
         }
-        if (posts.Length == 0) return;
+        using RequestLifetime read = request;
+        CancellationToken token = read.Token;
         IReadOnlyDictionary<string, BooruLocalState>? states;
         try { states = await queue.GetResultLocalStatesAsync(posts, token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
@@ -531,8 +518,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         bool changed = false;
         lock (_gate)
         {
-            if (id != _requestId || _disposed || version <= _appliedLocalStateRead) return;
-            _appliedLocalStateRead = version;
+            if (id != _requestId || _disposed || version != _localStateReadVersion) return;
             ImmutableArray<BooruResultRowView>.Builder rows = _view.Rows.ToBuilder();
             for (int index = 0; index < rows.Count; index++)
             {
@@ -748,7 +734,7 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (index < 0 || !IsCurrentOriginalAction(postId, version)) return;
             _originalActions.Remove(postId);
             // Reads started during the action may predate its result.
-            _appliedLocalStateRead = _nextLocalStateRead;
+            _localStateReadVersion++;
             SetRow(index, _view.Rows[index] with { Load = load, LoadCode = code, LocalState = BooruLocalState.Unknown });
         }
         RaiseChanged();

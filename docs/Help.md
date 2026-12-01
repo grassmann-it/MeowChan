@@ -613,7 +613,8 @@ still applies to the whole search.
 
 Use **Follow tag** in a result tag’s context menu to save a watcher for that single
 tag on the result’s source. The watcher follows the profile’s Booru content rules and
-the source’s watcher permissions. The first check establishes a baseline for future posts.
+the source’s watcher permissions. The first scheduled check can run immediately. It
+establishes a baseline for future posts without downloading existing originals.
 
 #### Booru page and display switch
 

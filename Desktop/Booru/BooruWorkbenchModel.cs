@@ -63,9 +63,8 @@ internal sealed class BooruWorkbenchModel : IDisposable
     internal Task InitializeAsync() => Task.WhenAll(_watchers.Values.Select(binding => binding.List.RefreshAsync()));
 
     /// <summary>
-    /// Stores a watcher for the exact query shown in the field. The watcher starts from now (the first
-    /// check only sets the starting point), so creating it neither downloads existing posts nor starts a
-    /// check. A one-shot post can never become a watcher, and the same search is not watched twice.
+    /// Stores a watcher for the exact query shown in the field. Its first scheduled check establishes the
+    /// baseline and can be due immediately. A one-shot post cannot become a watcher.
     /// </summary>
     internal async Task<bool> CreateWatcherAsync()
     {

@@ -213,6 +213,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             foreach (string postId in wanted)
             {
                 BooruPostRecord? record = catalog.TryGetPost(new BooruPostKey(_sourceId, _instanceId, postId));
+                if (posts is null && record is null) continue;
                 outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
                 // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
                 BooruLocalState state = LocalState(record, outcome);

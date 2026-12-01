@@ -1059,6 +1059,7 @@ internal static partial class BooruWorkbenchChecks
         BooruUiHarness fixture = new();
         fixture.Queue.States["101"] = BooruLocalState.NotLoaded;
         fixture.Queue.States["102"] = BooruLocalState.Loaded;
+        fixture.Queue.States["103"] = BooruLocalState.Unknown;
         fixture.Queue.States["104"] = BooruLocalState.Queued;
         fixture.Queue.States["105"] = BooruLocalState.DownloadFailed;
         fixture.Queue.States["106"] = BooruLocalState.NotLoaded;

@@ -105,7 +105,7 @@ internal sealed partial class BooruWorkbenchView
             string cancelName = $"{cancel}: {postTitle}";
             bool withdrawn = row.Post.IsDeleted || row.Post.IsBanned;
             string original = BooruText.Original(row.Post.OriginalAccess, withdrawn, row.Post.SourceId);
-            string? reason = row.Post.OriginalAccess != BooruOriginalAccess.Available ? original : BooruText.Load(row);
+            string? reason = row.Post.OriginalAccess != BooruOriginalAccess.Available ? original : BooruText.LocalLoad(row);
             string loadName = Texts.T("booru.ui.loadFor", PostId);
             string retry = BooruText.RetryOriginal(row);
 

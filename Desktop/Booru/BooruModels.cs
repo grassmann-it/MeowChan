@@ -123,13 +123,13 @@ internal sealed record BooruResultRowView(
 
     internal bool MatchesLoadFilter(BooruLoadFilter filter) => filter switch
     {
-        BooruLoadFilter.ToLoad => Load == BooruRowLoad.Idle && LocalState == BooruLocalState.NotLoaded
-            && Post.OriginalAccess == BooruOriginalAccess.Available,
+        BooruLoadFilter.ToLoad => Load == BooruRowLoad.Idle && CanLoad,
         BooruLoadFilter.Saved => Load == BooruRowLoad.AlreadyLoaded,
         _ => true
     };
 
     internal bool CanLoad => Post.OriginalAccess == BooruOriginalAccess.Available
+        && LocalState == BooruLocalState.NotLoaded
         && Load is BooruRowLoad.Idle or BooruRowLoad.Offline or BooruRowLoad.Failed;
 
     /// <summary>True while the queue owns a cancellable admission or download request.</summary>

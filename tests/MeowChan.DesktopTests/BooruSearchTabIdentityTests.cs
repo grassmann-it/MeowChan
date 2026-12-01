@@ -131,13 +131,15 @@ public sealed class BooruSearchTabIdentityTests
         });
     }
 
-    [Fact]
-    public async Task LoadFilterAndFollowTagStayWithTheirOwnPageForEqualIds()
+    [Theory]
+    [InlineData("test-source")]
+    [InlineData(BooruUiFixtures.Source)]
+    public async Task LoadFilterAndFollowTagStayWithTheirOwnPageForEqualIds(string secondSource)
     {
         BooruUiHarness first = new();
         BooruUiHarness second = new();
         BooruPostView firstPost = BooruUiFixtures.Post("42", preview: false, tags: ["cat"]);
-        FakeBooruSearchPort source = new() { ProviderId = "test-source", InstanceId = "second" };
+        FakeBooruSearchPort source = new() { ProviderId = secondSource, InstanceId = "second" };
         BooruPostView secondPost = BooruPostView.From(firstPost.Post with { Id = new(source.ProviderId, "42") }, source.InstanceId);
         first.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, firstPost)));
