@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Booru;
@@ -90,6 +91,11 @@ internal interface IBooruQueuePort
     /// <summary>Local queue/library state by provider post id; unknown ids may be omitted.</summary>
     Task<IReadOnlyDictionary<string, BooruLocalState>> GetLocalStatesAsync(
         IReadOnlyList<string> postIds, CancellationToken cancellationToken);
+
+    /// <summary>Local states for the original claims in a displayed result page.</summary>
+    Task<IReadOnlyDictionary<string, BooruLocalState>> GetResultLocalStatesAsync(
+        IReadOnlyList<BooruPostView> posts, CancellationToken cancellationToken) =>
+        GetLocalStatesAsync(posts.Select(post => post.PostId).ToArray(), cancellationToken);
 
     /// <summary>Raised when queued work finishes or local states change; may come from any thread.</summary>
     event Action? LocalStatesChanged;

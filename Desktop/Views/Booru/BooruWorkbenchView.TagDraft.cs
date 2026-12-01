@@ -17,6 +17,7 @@ internal sealed partial class BooruWorkbenchView
 {
     internal static readonly string MenuTagRemove = "booru.menu.tag-remove";
     internal static readonly string MenuTagOpenWiki = "booru.menu.tag-open-wiki";
+    internal const string MenuTagFollow = "booru.menu.tag-follow";
     private static readonly string DraftIncluded = "booru-draft-included";
     private static readonly string DraftExcluded = "booru-draft-excluded";
     private readonly List<ContextMenuHost> _resultTagMenus = new();
@@ -34,6 +35,15 @@ internal sealed partial class BooruWorkbenchView
         ContextMenuBuilder menu = new ContextMenuBuilder().Named(tag)
             .Item(MenuTagAdd, Texts.T("booru.ui.tags.menuAdd"), () => Edit(BooruTagDraftAction.Include), availableWhen: Available, icon: "plus")
             .Item(MenuTagExclude, Texts.T("booru.ui.tags.menuExclude"), () => Edit(BooruTagDraftAction.Exclude), availableWhen: Available, icon: "minus");
+        if (target is not null && _model.Search.SupportsWatchers(_model.Search.View))
+        {
+            bool CanFollow() => Available() && _model.CanFollowTag(tag, target);
+            menu.Item(MenuTagFollow, Texts.T("booru.ui.tags.follow"), () =>
+            {
+                if (CanFollow()) OpenActions.Start(() => _model.FollowTagAsync(tag, target), MenuTagFollow);
+            }, availableWhen: CanFollow, icon: "eye",
+                tooltip: Texts.T("booru.ui.watchers.intro", _model.Search.View.ProviderName));
+        }
         if ((target?.Post.SourceId ?? _model.Search.View.ProviderId) == DanbooruPostReference.ProviderId && !string.IsNullOrWhiteSpace(tag))
         {
             string url = $"https://{DanbooruPostReference.MetadataHost}/wiki_pages?title={Uri.EscapeDataString(tag)}";

@@ -82,6 +82,8 @@ internal static partial class BooruWorkbenchChecks
             string? viewerChecks = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_VIEWER_CHECKS");
             if (viewerChecks != "skip") await BooruResultViewerChecks.RunAsync(owner);
             if (viewerChecks == "only") return;
+            await CheckLocalLoadFilterAndFollowTagAsync(owner, shots);
+            await CheckAttributionAfterFilterAndRuleChangesAsync(owner, shots);
             MenuItem menu = owner.FindControl<MenuItem>("WorkspaceMenuItem")!;
             await CheckMenuHiddenWithoutPortsAsync(owner, menu);
 
@@ -1063,7 +1065,7 @@ internal static partial class BooruWorkbenchChecks
         Controls(root).OfType<T>().SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == id)
         ?? throw new InvalidOperationException("Automation control not found: " + id);
 
-    private static async Task InvokeResultMenuAsync(Border hit, string actionId, Key key, KeyModifiers modifiers)
+    private static async Task InvokeResultMenuAsync(Control hit, string actionId, Key key, KeyModifiers modifiers)
     {
         Require(hit.Focus(NavigationMethod.Tab), "The result card did not take keyboard focus.");
         hit.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
@@ -1077,6 +1079,138 @@ internal static partial class BooruWorkbenchChecks
             item.Command!.Execute(null);
         }
         finally { menu.Close(); }
+    }
+
+    private static async Task CheckLocalLoadFilterAndFollowTagAsync(Window owner, string shots)
+    {
+        BooruUiHarness fixture = new();
+        fixture.Queue.States["101"] = BooruLocalState.NotLoaded;
+        fixture.Queue.States["102"] = BooruLocalState.Loaded;
+        fixture.Queue.States["103"] = BooruLocalState.Unknown;
+        fixture.Queue.States["104"] = BooruLocalState.Queued;
+        fixture.Queue.States["105"] = BooruLocalState.DownloadFailed;
+        fixture.Queue.States["106"] = BooruLocalState.NotLoaded;
+        fixture.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(page == 1
+            ? BooruUiFixtures.Page(query, page, false, BooruUiFixtures.Post("101"), BooruUiFixtures.Post("102"),
+                BooruUiFixtures.Post("103"), BooruUiFixtures.Post("104"), BooruUiFixtures.Post("105"),
+                BooruUiFixtures.Post("106", original: BooruOriginalAccess.Restricted))
+            : BooruUiFixtures.Page(query, page, true)));
+        using BooruPage page = new(fixture.Services);
+        Window window = new() { Content = page, Width = 1040, Height = 720 };
+        try
+        {
+            window.Show(owner);
+            page.ApplyWorkView(WorkView.Advanced, viewChanged: true);
+            page.ShowQuery("cat blue_eyes");
+            await page.View.SubmitSearchAsync();
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 6
+                && page.Model.Search.View.Rows.Any(row => row.Load == BooruRowLoad.DownloadFailed));
+            Require(Text(page).Contains(Texts.T("booru.ui.loadFilter.unknown")), "The result without local data lost its unknown state.");
+            CaptureState("load-all");
+
+            ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
+            await MarkAsync("101");
+            await MarkAsync("102");
+            await SelectFilterAsync(BooruLoadFilter.Saved, "102");
+            Require(Selected("102"), "Saved lost the selection of its visible hit.");
+            CaptureState("load-saved");
+            filter.SelectedIndex = (int)BooruLoadFilter.All;
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 6);
+            Require(Selected("101") && Selected("102"), "All did not recover both marked hits.");
+            await SelectFilterAsync(BooruLoadFilter.Saved, "102");
+
+            Require(page.View.OpenResultViewer("102"), "The saved result did not open in its own window.");
+            BooruResultViewerWindow viewer = window.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
+            await Program.WaitUntilAsync(() => viewer.IsVisible && !Find<Button>(viewer, "BooruViewerNext").IsEnabled);
+            fixture.Queue.States["104"] = BooruLocalState.Loaded;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 2);
+            await Program.WaitUntilAsync(() => viewer.IsVisible && Find<Button>(viewer, "BooruViewerNext").IsEnabled,
+                () => "The saved viewer closed or did not add its newly visible neighbor.");
+            Require(viewer.CurrentPostId == "102", "A different download changed the viewer's current post.");
+            Click(Find<Button>(viewer, "BooruViewerNext"));
+            Require(viewer.CurrentPostId == "104", "Next did not reach the newly visible result.");
+            Click(Find<Button>(viewer, "BooruViewerPrevious"));
+            Require(viewer.CurrentPostId == "102", "Previous did not return to the still-visible result.");
+
+            await SelectFilterAsync(BooruLoadFilter.ToLoad, "101");
+            await Program.WaitUntilAsync(() => !viewer.IsVisible);
+            await viewer.Cleanup;
+            Require(Selected("101"), "To load lost the selection of its visible hit.");
+            CaptureState("load-to-download");
+            page.View.SetResultView(BooruResultView.Grid, save: false);
+            await SettleAsync(window);
+            Require(Cards(page, "BooruResult:").Single().Name == "BooruResult:101", "The grid lost the filter.");
+            CaptureState("load-grid");
+            page.View.SetResultView(BooruResultView.Gallery, save: false);
+            await SettleAsync(window);
+            Require(page.View.Gallery.CurrentPostId == "101", "The gallery lost the filter.");
+            CaptureState("load-gallery");
+            page.View.SetResultView(BooruResultView.List, save: false);
+            await SettleAsync(window);
+            Require(fixture.Search.Requests == 1 && fixture.Queue.Loads.Count == 0,
+                "A local filter change searched the source or queued an original.");
+
+            Button chip = FindById<Button>(page, BooruWorkbenchView.ResultTagPrefix + "101:cat");
+            await InvokeResultMenuAsync(chip, BooruWorkbenchView.MenuTagFollow, Key.F10, KeyModifiers.Shift);
+            await Program.WaitUntilAsync(() => page.Model.Watchers.HasWatcherFor("cat"));
+            Require(fixture.Watchers.Snapshot.Single().Query == "cat" && fixture.Watchers.Checks == 0
+                && fixture.Queue.Loads.Count == 0 && fixture.Search.Requests == 1 && page.Model.Search.View.Input == "cat blue_eyes",
+                "Following the tag changed the draft, ran a check, or used a query other than the tag.");
+            page.View.ShowWatchers();
+            await SettleAsync(window);
+            CaptureState("follow-watcher");
+            page.View.CloseWatchers();
+
+            fixture.Queue.States["101"] = BooruLocalState.Queued;
+            fixture.Queue.RaiseLocalStatesChanged();
+            await Program.WaitUntilAsync(() => filter.IsEffectivelyVisible && Cards(page, "BooruResult:").Count == 0
+                && Text(page).Contains(Texts.T("booru.ui.loadFilter.empty")));
+            Require(page.Model.Search.View.HasNextPage && fixture.Search.Requests == 1,
+                "A local state transition affected the source paging.");
+            CaptureState("load-empty-filter");
+
+            filter.SelectedIndex = (int)BooruLoadFilter.All;
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 6);
+            Require(Selected("101") && Selected("102"), "A queue event cleared a mark hidden by the active filter.");
+            filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0);
+            TextBox jump = FindById<TextBox>(page, "BooruPageNumber");
+            Require(jump.Focus(), "The empty local filter lost keyboard access to the page number.");
+            jump.Text = "2";
+            Press(jump, Key.Enter);
+            await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Count == 0 && filter.IsEffectivelyVisible
+                && !Text(page).Contains(Texts.T("booru.ui.loadFilter.empty")));
+            Require(page.Model.Search.View.Status == BooruSearchStatus.Empty && filter.SelectedIndex == (int)BooruLoadFilter.ToLoad,
+                "The actual empty page lost the filter or the source's empty result.");
+            CaptureState("load-empty-page");
+
+            bool Selected(string id) => Find<CheckBox>(page, "BooruSelect:" + id).IsChecked == true;
+
+            async Task MarkAsync(string id)
+            {
+                Control hit = Find<Border>(page, "BooruResult:" + id);
+                Require(hit.Focus(), "The result did not take focus for selection.");
+                Press(hit, Key.Space);
+                await SettleAsync(window);
+                Require(Selected(id), "Space did not mark " + id);
+            }
+
+            static void Press(Control source, Key key) =>
+                source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Source = source, Key = key });
+
+            async Task SelectFilterAsync(BooruLoadFilter choice, string postId)
+            {
+                await SettleAsync(window);
+                filter.SelectedIndex = (int)choice;
+                await Program.WaitUntilAsync(() => Cards(page, "BooruResult:").Select(card => card.Name)
+                    .SequenceEqual(new[] { "BooruResult:" + postId }));
+                Require(page.Model.Search.View.HasNextPage, "A local filter removed the next source page.");
+            }
+        }
+        finally { window.Close(); }
+
+        void CaptureState(string state) => Program.CaptureWindow(window, $"smoke-booru-r1b-{state}-light-en.png", shots);
     }
 
     private static bool Exists(Control root, string name) => Controls(root).Any(control => control.Name == name);

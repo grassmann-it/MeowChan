@@ -139,8 +139,7 @@ internal sealed partial class BooruSearchModel
 
     /// <summary>
     /// Shows <paramref name="snapshot"/> (null: a blank search) as the current state. A request that is still running is cancelled
-    /// (the tab left behind shows "search again"), a "handing over" row becomes idle again (its answer would land in the wrong tab) and
-    /// the local state of the restored rows is read again, which asks the queue only, never the provider.
+    /// (the tab left behind shows "search again"). Restored rows start with unknown local state until the queue is read again.
     /// </summary>
     internal void Restore(BooruSearchView? snapshot, int? tabId)
     {
@@ -152,11 +151,10 @@ internal sealed partial class BooruSearchModel
             bool bound = IsBound(next);
             ImmutableArray<BooruResultRowView> rows = (bound ? next.Rows : ImmutableArray<BooruResultRowView>.Empty)
                 .Where(row => MatchesView(row.Post, next))
-                .Select(row =>
+                .Select(row => row with
                 {
-                    if (row.Load == BooruRowLoad.Handing) row = row with { Load = BooruRowLoad.Idle, LoadCode = null };
-                    if (row.Preview == BooruPreviewState.Loading) row = row with { Preview = BooruPreviewState.Unavailable };
-                    return row;
+                    Load = BooruRowLoad.Idle, LoadCode = null, LocalState = BooruLocalState.Unknown,
+                    Preview = row.Preview == BooruPreviewState.Loading ? BooruPreviewState.Unavailable : row.Preview
                 })
                 .ToImmutableArray();
             // A search that was still running when the tab was left has no rows; it is offered again, never resumed.

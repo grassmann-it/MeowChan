@@ -31,12 +31,18 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
 
     internal bool OpenResultViewer(string postId)
     {
-        if (_closed || TopLevel.GetTopLevel(this) is not Window owner
-            || !_model.Search.View.Rows.Any(row => row.Post.PostId == postId)) return false;
+        BooruSearchView view = _model.Search.View;
+        return view.VisibleRows.FirstOrDefault(row => row.Post.PostId == postId) is { } row
+            && OpenResultViewer(BooruResultTarget.From(view, row));
+    }
+
+    private bool OpenResultViewer(BooruResultTarget target)
+    {
+        if (_closed || TopLevel.GetTopLevel(this) is not Window owner || _model.Search.ResultRow(target) is null) return false;
         int? tab = SearchTabs.ActiveId;
         _resultViewer?.Close();
-        BooruResultViewerWindow viewer = new(_model.Search, postId, _selectedResults, () => Render(force: true),
-            openPost: url => OpenActions.Start(() => OpenLinkAsync(url), "booru.viewer.openPost"),
+        BooruResultViewerWindow viewer = new(_model.Search, target, _selectedResults, () => Render(force: true),
+            openPost: (url, shown) => OpenActions.Start(() => OpenLinkAsync(url, shown), "booru.viewer.openPost"),
             sampleSettings: ReadGallerySampleSettings);
         if ((_viewerBounds ??= RestoreViewerBounds?.Invoke()) is { } bounds) viewer.RestoreNormalBounds(owner, bounds);
         _resultViewer = viewer;
@@ -53,7 +59,8 @@ internal sealed partial class BooruWorkbenchView : IAsyncDisposable
             if (_closed) return;
             // The cursor follows the post the popup ended on; the inline gallery (when shown) moves there too.
             BooruSearchView current = _model.Search.View;
-            if (SearchTabs.ActiveId != tab || !current.Rows.Any(row => row.Post.Identity == viewer.CurrentPost))
+            if (SearchTabs.ActiveId != tab || current.ResultRevision != target.Revision
+                || !current.VisibleRows.Any(row => row.Post.Identity == viewer.CurrentPost))
             {
                 _gallery.SuspendSamples(false);
                 return;

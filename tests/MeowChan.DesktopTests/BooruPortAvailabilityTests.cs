@@ -558,6 +558,7 @@ public sealed class BooruPortAvailabilityTests
         try
         {
             await BooruTestSupport.SearchAsync(model, "cat");
+            await WaitAsync(() => model.View.Rows.Single().CanLoad);
             return model;
         }
         catch

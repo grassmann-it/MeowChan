@@ -21,7 +21,7 @@ namespace MeowChan.Tests.Shared;
 
 /// <summary>One invented Danbooru post with a real PNG original and a real PNG preview.</summary>
 internal sealed record DanbooruStubPost(long Id, string Rating = "g", string General = "cat_ears solo", bool Restricted = false,
-    uint Color = 0xFF4A90D9)
+    uint Color = 0xFF4A90D9, bool MissingSize = false, bool MissingMd5 = false)
 {
     internal string PostId => Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
     internal byte[] Original { get; } = DanbooruStub.Png(64, 48, Color, Id);
@@ -39,12 +39,13 @@ internal sealed record DanbooruStubPost(long Id, string Rating = "g", string Gen
             ["source"] = $"https://example.invalid/art/{Id}", ["rating"] = Rating, ["image_width"] = 64, ["image_height"] = 48,
             ["file_ext"] = "png", ["is_deleted"] = false, ["is_banned"] = false,
             ["tag_string_general"] = General, ["tag_string_character"] = "", ["tag_string_copyright"] = "original",
-            ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = "", ["file_size"] = Original.Length,
+            ["tag_string_artist"] = "artist_stub", ["tag_string_meta"] = "",
             ["preview_file_url"] = PreviewUrl
         };
+        if (!MissingSize) post["file_size"] = Original.Length;
         if (!Restricted)
         {
-            post["md5"] = Md5Hex;
+            if (!MissingMd5) post["md5"] = Md5Hex;
             post["file_url"] = OriginalUrl;
             post["large_file_url"] = SampleUrl;
         }
@@ -65,6 +66,7 @@ internal sealed class DanbooruStub : HttpMessageHandler
     internal ConcurrentQueue<string> Requests { get; } = new();
     internal ConcurrentQueue<string> Violations { get; } = new();
     internal bool Offline { get; set; }
+    internal bool RefuseOriginals { get; set; }
 
     internal int MetadataRequests => Requests.Count(url => url.StartsWith("https://danbooru.donmai.us/", StringComparison.Ordinal));
     internal int OriginalRequests => Requests.Count(url => url.StartsWith("https://cdn.donmai.us/original/", StringComparison.Ordinal));
@@ -140,11 +142,14 @@ internal sealed class DanbooruStub : HttpMessageHandler
         await Task.Yield();
         if (url.Host == "cdn.donmai.us")
         {
+            bool original = url.AbsolutePath.StartsWith("/original/", StringComparison.Ordinal);
+            if (original && RefuseOriginals)
+                return new HttpResponseMessage(HttpStatusCode.Forbidden) { RequestMessage = request };
             TaskCompletionSource? hold;
             byte[]? body;
             lock (_gate)
             {
-                hold = url.AbsolutePath.StartsWith("/original/", StringComparison.Ordinal) ? _originalHold : null;
+                hold = original ? _originalHold : null;
                 _cdn.TryGetValue(url.AbsoluteUri, out body);
             }
             if (hold != null) await hold.Task.WaitAsync(cancellationToken);

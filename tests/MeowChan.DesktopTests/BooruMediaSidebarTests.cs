@@ -366,7 +366,11 @@ public sealed class BooruMediaSidebarTests
         Click(ById<Button>(sidebar, "BooruPanelBooruCopyLink:102"));
         Assert.Equal("https://danbooru.donmai.us/posts/102", Assert.Single(harness.Links.Opened));
         Assert.Equal("https://danbooru.donmai.us/posts/102", Assert.Single(harness.Links.Copied));
-        harness.Queue.OnLoad = (_, _) => Task.FromResult(new BooruLoadResult(BooruLoadStatus.AlreadyLoaded));
+        harness.Queue.OnLoad = (post, _) =>
+        {
+            harness.Queue.States[post.PostId] = BooruLocalState.Loaded;
+            return Task.FromResult(new BooruLoadResult(BooruLoadStatus.AlreadyLoaded));
+        };
         string? ratingBeforeSave = ById<SelectableTextBlock>(sidebar, "BooruMediaRating").Text;
         string? scoreBeforeSave = ById<SelectableTextBlock>(sidebar, "BooruMediaScore").Text;
         string? tagsBeforeSave = ById<TextBlock>(sidebar, "BooruMediaStatTagCount").Text;

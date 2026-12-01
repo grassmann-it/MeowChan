@@ -199,6 +199,7 @@ internal sealed partial class BooruWorkbenchView
 
     private void RenderMediaSidebar(BooruSearchView view, bool requestSample = false)
     {
+        view = view with { Rows = view.VisibleRows };
         bool supported = !_closed && _resultView != BooruResultView.Gallery && IsSearchItem(_tabs.SelectedItem) && !view.Rows.IsEmpty;
         _mediaToggle.IsVisible = supported;
         _mediaToggle.IsChecked = _mediaSidebarOpen;
