@@ -1,6 +1,7 @@
 using System.Net;
 using MeowChan.Booru;
 using MeowChan.PluginHost.Http;
+using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
 
 namespace MeowChan.PluginRuntime.Tests;
