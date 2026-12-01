@@ -119,7 +119,7 @@ internal static partial class PluginManagementChecks
             await Program.WaitUntilAsync(() => !page.IsBusy && !page.IsDiscardConfirmationOpen && discard.IsFocused);
             PluginProfileSnapshot afterDiscard = await profile.ReadAsync();
             string? restored = page.CurrentDraft?.Plugin.Text("number");
-            int? pending = afterDiscard.Plugins.Single().Pending?.Configuration.PluginSettings.Values
+            long? pending = afterDiscard.Plugins.Single().Pending?.Configuration.PluginSettings.Values
                 .Single(value => value.Key == "number").Integer;
             bool visible = VisibleFooter();
             Require(visible && restored == "4" && afterDiscard.Revision == saved.Revision && pending == 4,
