@@ -140,8 +140,11 @@ to the current content rules.
    the old profile and the 1.2.0 folder. MeowChan creates a fresh folder and shows
    its path. Backups created by the profile-only migration restore profile files
    from the displayed date and preserve the stored media paths. Relative download
-   paths are resolved from the directory you launch MeowChan in. Earlier snapshots
-   that include media restore those files and update the paths to the restored copies.
+   paths are resolved from the directory you launch MeowChan in. Earlier upgrade
+   snapshots restore the media files they contain. A relocation marker or a separate
+   media inventory allows MeowChan to update paths to the restored copies. Very early
+   snapshots with media only in `data/` and neither of these records restore those
+   files but keep the stored paths, which can still point to the old profile.
 2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
@@ -241,8 +244,12 @@ aktuellen Inhaltsregeln.
    neuen Profilpfad. Die neue Migrationssicherung stellt die Profildateien zum
    angezeigten Sicherungszeitpunkt wieder her und behält die gespeicherten
    Medienpfade bei. Relative Downloadpfade werden vom Arbeitsverzeichnis beim
-   Start aus aufgelöst. Ältere Sicherungen mit enthaltenen Medien stellen diese
-   Dateien ebenfalls wieder her und passen die Pfade an die Kopien an.
+   Start aus aufgelöst. Ältere Upgrade-Sicherungen stellen enthaltene Mediendateien
+   wieder her. Ein Relokationsmarker oder ein separates Medieninventar ermöglicht
+   es MeowChan, Pfade auf die wiederhergestellten Kopien umzubinden. Sehr frühe
+   Sicherungen mit Medien nur unter `data/` und ohne diese Angaben stellen die
+   Dateien wieder her, behalten aber die gespeicherten Pfade bei. Diese können
+   weiterhin auf das alte Profil zeigen.
 2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
    `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
    in der 1.2.0-Arbeitskopie.

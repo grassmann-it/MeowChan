@@ -318,8 +318,10 @@ public sealed class ProfileUpgradeReturnTests
             JsonNode.Parse(File.ReadAllText(Path.Combine(directory, name)))!["DownloadPath"]!.GetValue<string>();
     }
 
-    [Fact]
-    public void OlderUpgradeWithEmptyManagedMediaRebindsMediaStoredInsideData()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OlderUpgradeRestoresMediaStoredInsideDataAndRebindsPathsOnlyWithMarker(bool hasRelocationMarker)
     {
         using TempDirectory root = new();
         string source = Path.Combine(root.Path, "legacy");
@@ -339,19 +341,39 @@ public sealed class ProfileUpgradeReturnTests
         File.WriteAllBytes(Path.Combine(data, mediaName), image);
 
         var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
-        new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest, ["downloads"],
+        var snapshot = new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest, ["downloads"],
             [Entry("booru-catalog.json", catalog), Entry(mediaName, image), Entry("settings.json", settings)],
             LegacyDownloads: originalDownloads, ManagedMedia: [], MediaRelocationVersion: 1,
             SettingsDownloadRoots: new() { ["settings.json"] = originalDownloads },
-            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(originalDownloads) }).Write(backup);
+            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(originalDownloads) });
+        if (hasRelocationMarker)
+            snapshot.Write(backup);
+        else
+        {
+            // Writer 165a23852 included profile-local media in data/ and had no relocation metadata.
+            var oldIndex = new
+            {
+                snapshot.Version, snapshot.SourceDirectory, snapshot.CreatedUtc, snapshot.Profile,
+                snapshot.Directories,
+                Files = snapshot.Files.Select(file => new { file.Name, file.Length, file.Sha256, file.LastWriteUtc }),
+                snapshot.ExternalMedia, snapshot.LegacyDownloads, snapshot.ManagedMedia
+            };
+            File.WriteAllBytes(Path.Combine(backup, ProfileSnapshot.FileName),
+                JsonSerializer.SerializeToUtf8Bytes(oldIndex, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
 
         string restored = Path.Combine(root.Path, "restored");
-        ProfileSnapshot.Read(backup).Restore(backup, restored);
+        ProfileSnapshot saved = ProfileSnapshot.Read(backup);
+        Assert.Empty(saved.ManagedMedia!);
+        Assert.Equal(hasRelocationMarker ? 1 : 0, saved.MediaRelocationVersion);
+        saved.Restore(backup, restored);
 
         string restoredImage = Path.Combine(restored, mediaName);
         Assert.False(Directory.Exists(source));
-        Assert.Equal(Path.Combine(restored, "downloads"), Config.LoadConfig(restored).DownloadPath);
-        Assert.Equal(restoredImage, JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "booru-catalog.json")))!
+        Assert.Equal(hasRelocationMarker ? Path.Combine(restored, "downloads") : originalDownloads,
+            Config.LoadConfig(restored).DownloadPath);
+        Assert.Equal(hasRelocationMarker ? restoredImage : Path.Combine(source, mediaName),
+            JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "booru-catalog.json")))!
             ["posts"]![0]!["localPath"]!.GetValue<string>());
         Assert.Equal(image, File.ReadAllBytes(restoredImage));
 
