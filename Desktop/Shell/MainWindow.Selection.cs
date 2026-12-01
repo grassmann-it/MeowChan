@@ -96,8 +96,6 @@ public partial class MainWindow
 
     private void InitializeSelectionCommands()
     {
-        AddHandler(LostFocusEvent, (_, _) => ++_downloadContextFocusRevision, RoutingStrategies.Bubble, handledEventsToo: true);
-        Deactivated += (_, _) => ++_downloadContextFocusRevision;
         foreach (string name in new[] { "ThreadsDataGrid", "BoardsDataGrid" })
         {
             DataGrid grid = this.FindControl<DataGrid>(name)!;
@@ -179,7 +177,6 @@ public partial class MainWindow
         && !visual.GetSelfAndVisualAncestors().OfType<DataGridRow>().Any();
 
     private long _downloadPointerGesture;
-    private long _downloadContextFocusRevision;
 
     private void SelectDownloadContextRow(object? sender, PointerPressedEventArgs e)
     {
@@ -225,22 +222,21 @@ public partial class MainWindow
             // search reconciliation are authoritative. Background is deliberate:
             // DataGrid commits selection at Input and the row projection follows
             // it on the next UI turn.
-            long focusRevision = _downloadContextFocusRevision;
-            Dispatcher.UIThread.Post(async () => await OpenDownloadContextMenuAsync(grid, item, gesture, focusRevision),
+            object contextItem = item;
+            Dispatcher.UIThread.Post(async () => await OpenDownloadContextMenuAsync(grid, contextItem, gesture),
                 DispatcherPriority.Background);
         }
         e.Handled = true;
         RefreshWorkspace();
     }
 
-    private async Task OpenDownloadContextMenuAsync(DataGrid grid, object contextItem, long gesture, long focusRevision)
+    private async Task OpenDownloadContextMenuAsync(DataGrid grid, object contextItem, long gesture)
     {
         // A projection may start after the press but before its deferred menu.
-        // A later focus change supersedes the request even if focus returns to the grid.
-        bool IsCurrent() => !_isClosing && gesture == _downloadPointerGesture && focusRevision == _downloadContextFocusRevision;
-        while (_sessionRowsApplying && IsCurrent())
+        // Wait for complete rows and discard the request if a newer press took over.
+        while (_sessionRowsApplying && gesture == _downloadPointerGesture && !_isClosing)
             await AwaitSessionRowsAsync();
-        if (!IsCurrent() || !grid.IsKeyboardFocusWithin || !grid.IsEffectivelyVisible || !grid.IsEffectivelyEnabled
+        if (gesture != _downloadPointerGesture || _isClosing || !grid.IsEffectivelyVisible || !grid.IsEffectivelyEnabled
             || grid.ItemsSource is not System.Collections.IEnumerable items || !items.Cast<object>().Contains(contextItem)) return;
         if (!grid.SelectedItems.Contains(contextItem))
         {
