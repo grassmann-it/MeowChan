@@ -188,8 +188,9 @@ internal static class PluginPageReviewChecks
                     else await input.ClickButtonAsync(cancelled.GetVisualDescendants().OfType<Button>()
                         .Single(button => Equals(button.Content, Texts.T("plugins.cancel"))));
                     await Program.WaitUntilAsync(() => !cancelled.IsVisible && window.IsActive);
+                    byte[] currentProfileBytes = await File.ReadAllBytesAsync(fixture.Store.StorePath);
                     Require(masterWrites.Count == 0 && writes.Count == sourceWrites
-                        && profileBytes.SequenceEqual(await File.ReadAllBytesAsync(fixture.Store.StorePath)),
+                        && profileBytes.SequenceEqual(currentProfileBytes),
                         "Cancelling All Plugins → Disable changed the saved profile or called a write service.");
                     Require(pluginsList.Matches.Single(row => row.Marked) is { Enabled: true } kept && kept.Id == familyId,
                         "Cancelling All Plugins → Disable changed the marked row or its state.");
