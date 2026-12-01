@@ -109,6 +109,9 @@ internal sealed record QuickTagOptions
     };
 }
 
+// Captured before any tag writes and invoked immediately before reporting completion.
+internal delegate ValueTask<bool?> StampCompletionCheck(CancellationToken token);
+
 /// <summary>
 /// What the quick tag surface writes to: one exact media file (<see cref="MediaTagSession"/>) or the chosen occurrences of a
 /// selection (<see cref="MediaSelectionTagSession"/>). Both sessions keep their frozen subjects, one-write semantics and errors;
@@ -129,8 +132,8 @@ internal interface IQuickTagTarget
     /// <summary>True for a selection: chips are tri-state and texts count files.</summary>
     bool IsSelection { get; }
     TagCoverage Coverage();
-    /// <summary>Checks live admission even for subjects already carrying the stamp. Null retires a stale request silently.</summary>
-    ValueTask<bool?> AllowsStampCompletionAsync(CancellationToken token) => new(true);
+    /// <summary>Freezes the UI context for the live admission check. A stale check returns null.</summary>
+    StampCompletionCheck? CaptureStampCompletion() => null;
     Task AddAsync(string name, CancellationToken token);
     Task AddExistingAsync(TagId tag, CancellationToken token);
     Task RemoveAsync(TagId tag, CancellationToken token);
@@ -142,12 +145,12 @@ internal interface IQuickTagTarget
 
 internal static class QuickTagTarget
 {
-    internal static IQuickTagTarget For(MediaTagSession session, Func<CancellationToken, ValueTask<bool?>>? allowsCompletion = null) =>
-        new Single(session ?? throw new ArgumentNullException(nameof(session)), allowsCompletion);
-    internal static IQuickTagTarget For(MediaSelectionTagSession session, Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
-        new Selection(session ?? throw new ArgumentNullException(nameof(session)), allowsWrite);
+    internal static IQuickTagTarget For(MediaTagSession session, Func<StampCompletionCheck>? captureCompletion = null) =>
+        new Single(session ?? throw new ArgumentNullException(nameof(session)), captureCompletion);
+    internal static IQuickTagTarget For(MediaSelectionTagSession session, Func<StampCompletionCheck>? captureCompletion = null) =>
+        new Selection(session ?? throw new ArgumentNullException(nameof(session)), captureCompletion);
 
-    private sealed class Single(MediaTagSession session, Func<CancellationToken, ValueTask<bool?>>? allowsCompletion) : IQuickTagTarget
+    private sealed class Single(MediaTagSession session, Func<StampCompletionCheck>? captureCompletion) : IQuickTagTarget
     {
         public PrivateTagStoreSnapshot? Snapshot => session.Snapshot;
         public bool Busy => session.Busy;
@@ -156,7 +159,7 @@ internal static class QuickTagTarget
         public bool Undone => session.Undone;
         public bool IsSelection => false;
         public TagCoverage Coverage() => session.Coverage();
-        public ValueTask<bool?> AllowsStampCompletionAsync(CancellationToken token) => allowsCompletion?.Invoke(token) ?? new(true);
+        public StampCompletionCheck? CaptureStampCompletion() => captureCompletion?.Invoke();
         public Task AddAsync(string name, CancellationToken token) => session.AddAsync(name, token);
         public Task AddExistingAsync(TagId tag, CancellationToken token) => session.AddExistingAsync(tag, token);
         public Task RemoveAsync(TagId tag, CancellationToken token) => session.RemoveAsync(tag, token);
@@ -165,7 +168,7 @@ internal static class QuickTagTarget
         public event Action? Updated { add => session.Updated += value; remove => session.Updated -= value; }
     }
 
-    private sealed class Selection(MediaSelectionTagSession session, Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite) : IQuickTagTarget
+    private sealed class Selection(MediaSelectionTagSession session, Func<StampCompletionCheck>? captureCompletion) : IQuickTagTarget
     {
         public PrivateTagStoreSnapshot? Snapshot => session.Snapshot;
         public bool Busy => session.Busy;
@@ -174,7 +177,7 @@ internal static class QuickTagTarget
         public bool Undone => session.Undone;
         public bool IsSelection => true;
         public TagCoverage Coverage() => session.Coverage();
-        public ValueTask<bool?> AllowsStampCompletionAsync(CancellationToken token) => new(allowsWrite?.Invoke(session.Subjects()) != false);
+        public StampCompletionCheck? CaptureStampCompletion() => captureCompletion?.Invoke();
         public Task AddAsync(string name, CancellationToken token) => session.AddAsync(name, token);
         public Task AddExistingAsync(TagId tag, CancellationToken token) => session.AddExistingAsync(tag, token);
         public Task RemoveAsync(TagId tag, CancellationToken token) => session.RemoveAsync(tag, token);
@@ -565,6 +568,7 @@ internal sealed class QuickTagSession : IDisposable
             Updated?.Invoke();
             return QuickTagStampResult.None;
         }
+        StampCompletionCheck? completion = bound.CaptureStampCompletion();
         List<string> given = new();
         bool failed = false;
         foreach (PrivateTagDefinition tag in pending)
@@ -585,13 +589,14 @@ internal sealed class QuickTagSession : IDisposable
             return new QuickTagStampResult(unfinished, given.Count, true, bound);
         }
 
-        ValueTask<bool?> check = bound.AllowsStampCompletionAsync(token);
+        ValueTask<bool?> check = completion?.Invoke(token) ?? new(true);
         bool waiting = !check.IsCompleted;
         try
         {
             if (waiting)
             {
                 _running = true;
+                if (_status.Kind is QuickTagStatusKind.StampComplete or QuickTagStatusKind.StampApplied) _status = QuickTagStatus.None;
                 Updated?.Invoke();
             }
             bool? admitted = await check;

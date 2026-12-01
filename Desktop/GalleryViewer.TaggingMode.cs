@@ -433,7 +433,9 @@ internal sealed partial class GalleryViewer
     // left meanwhile) decides nothing, so the queue entry stays open.
     private void OnTaggingStampApplied(QuickTagStampResult result)
     {
-        if (_taggingSurface is { } surface && result.FinishesMedium(surface.Session.Target)) TaggingDecide(TagQueueState.Done);
+        if (_taggingSurface is not { } surface || !result.FinishesMedium(surface.Session.Target)) return;
+        if (surface.Session.Target.IsSelection && (_entry == null || _tagController?.IsMarked(_entry) != true)) return;
+        TaggingDecide(TagQueueState.Done);
     }
 
     // Ctrl+Enter in the mode: the typed tag is taken over (when there is one) and the medium is finished; a refused tag keeps the medium open.

@@ -377,9 +377,7 @@ public sealed class MediaStampScopeTests
         await WithProfileLockAsync(session.ProfileLeaseForTests, async _ =>
         {
             Click(surface.StampButton);
-            TaskCompletionSource input = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            Dispatcher.UIThread.Post(() => input.SetResult(), DispatcherPriority.Input);
-            await input.Task.WaitAsync(deadline);
+            await ProcessDispatcherInputAsync();
             Assert.True(surface.Session.Busy);
             Assert.False(finished.Task.IsCompleted);
             Assert.NotEqual(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
@@ -403,6 +401,189 @@ public sealed class MediaStampScopeTests
         Assert.Equal(before.Revision, after.Revision);
         Assert.Equal(before.Fingerprint, after.Fingerprint);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat"]);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void StampAndNextOpensThePanelAndWaitsForAdmissionBeforeDeciding(bool card, bool revoke) => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryEntry[] entries = [fixture.Entries[2], fixture.Entries[1]];
+        TagId cat = Snapshot(session).Resolve("cat", out _)!.Id;
+        await session.SetMediaSubjectTagAsync(cat, fixture.Subjects[2], true);
+        GalleryViewer viewer = await OpenStampWalkAsync(window, session, entries);
+        TaggingWalk walk = Assert.IsType<TaggingWalk>(viewer.Tagging);
+        viewer.SetCardMode(card, persist: false);
+        viewer.CloseTagPanel();
+        window.UpdateLayout();
+        Assert.Null(viewer.TagSurface);
+        Button stamp = card ? Assert.Single(viewer.TaggingCards.Zip(viewer.TaggingCardButtons), pair => pair.First.Kind == TaggingCardKind.Stamp).Second
+            : viewer.TaggingStampButton;
+        Assert.True(stamp.IsEffectivelyVisible && stamp.IsEnabled);
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        if (!revoke) SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+        await WithProfileLockAsync(session.ProfileLeaseForTests, async _ =>
+        {
+            Click(stamp);
+            await ProcessDispatcherInputAsync();
+            QuickTagSurface reopened = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+            Assert.True(reopened.Session.Busy);
+            Assert.Equal(TagToggleState.All, reopened.Session.Target.Coverage().StateOf(cat));
+            Assert.NotEqual(QuickTagStatusKind.StampComplete, reopened.Session.Status.Kind);
+            Assert.Equal(entries[0].EntryKey, viewer.CurrentEntry?.EntryKey);
+            Assert.Equal(TagQueueState.Open, walk.StateOf(0));
+            Assert.Equal(0, walk.Steps);
+        }, beforeUnlock: () => SetCeiling(session.ProfileLeaseForTests,
+            revoke ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit));
+
+        if (revoke)
+        {
+            await BooruTestSupport.WaitAsync(() => viewer.TagSurface?.Session.Status.MessageKey == "menu.unavailable.target", "the stamp refusal");
+            Assert.Equal(entries[0].EntryKey, viewer.CurrentEntry?.EntryKey);
+            Assert.Equal(0, walk.Steps);
+        }
+        else
+        {
+            await BooruTestSupport.WaitAsync(() => walk.StateOf(0) == TagQueueState.Done && !walk.Busy
+                && viewer.CurrentEntry?.EntryKey == entries[1].EntryKey, "the admitted decision and next medium");
+            Assert.Equal(1, walk.Steps);
+            string rating = Texts.T("booru.rating.badge", BooruMessages.Rating(BooruPostClaimRating.General));
+            await BooruTestSupport.WaitAsync(() => viewer.TagSurface!.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Any(line => line.Text == rating), "the next medium's catalog rating in the tag panel");
+        }
+        TagQueueSnapshot saved = await session.LoadTagQueueAsync();
+        Assert.Equal(revoke ? TagQueueState.Open : TagQueueState.Done, saved.Items[saved.IndexOf(walk.Items[0].Key)].State);
+        Assert.Equal(TagQueueState.Open, saved.Items[saved.IndexOf(walk.Items[1].Key)].State);
+        Assert.Equal(before.Fingerprint, session.GetPrivateTagSnapshot().Snapshot?.Fingerprint);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat"]);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void CoveredGallerySelectionWaitsForItsOwnScopeOnTheFooterAndDock(bool dock, bool revoke) => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryEntry marked = fixture.Entries[2], other = fixture.Entries[1];
+        TagId cat = Snapshot(session).Resolve("cat", out _)!.Id;
+        await session.SetMediaSubjectTagAsync(cat, fixture.Subjects[2], true);
+        GalleryEntry[] entries = dock ? [marked] : [marked, other];
+        await window.ArchivePage.OpenFavoritesGallery!(entries, marked.EntryKey, () => { });
+        GalleryViewer viewer = Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
+        window.UpdateLayout();
+        OpenGalleryTags(window, viewer);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        if (!dock)
+        {
+            Assert.True(surface.Execute(new(QuickTagKeyAction.MarkNext)));
+            await BooruTestSupport.WaitAsync(() => viewer.TagPanelController?.Entry.EntryKey == other.EntryKey, "paging past the single mark");
+            Assert.Equal(1, viewer.Marks?.Count);
+            Assert.True(surface.Session.Target.IsSelection);
+            Assert.Equal(1, surface.Session.Target.Coverage().Total);
+            Assert.Equal(TagToggleState.All, surface.Session.Target.Coverage().StateOf(cat));
+        }
+        Button stamp = dock ? ById<Button>(viewer, "GalleryStampStampAll") : surface.StampButton;
+        TextBlock status = dock ? ById<TextBlock>(viewer, "GalleryStampStatus") : surface.Status;
+        Assert.True(stamp.IsEffectivelyVisible && stamp.IsEnabled);
+        if (dock) Assert.True(string.IsNullOrEmpty(status.Text));
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        if (!revoke) SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+        await WithProfileLockAsync(session.ProfileLeaseForTests, async _ =>
+        {
+            Click(stamp);
+            await ProcessDispatcherInputAsync();
+            if (dock)
+            {
+                Assert.False(stamp.IsEnabled);
+                Assert.True(string.IsNullOrEmpty(status.Text));
+            }
+            else
+            {
+                Assert.True(surface.Session.Busy);
+                Assert.NotEqual(QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
+                Assert.Equal(other.EntryKey, viewer.CurrentEntry?.EntryKey);
+            }
+        }, beforeUnlock: () => SetCeiling(session.ProfileLeaseForTests,
+            revoke ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit));
+
+        string expected = Texts.T(revoke ? "menu.unavailable.selection" : "tags.quick.stamp.complete");
+        await BooruTestSupport.WaitAsync(() => stamp.IsEnabled && status.Text?.EndsWith(expected, StringComparison.Ordinal) == true,
+            "the result for the frozen selection");
+        if (dock) Assert.False(ById<Button>(viewer, "GalleryStampUndo").IsVisible);
+        else
+        {
+            Assert.Empty(surface.Session.UndoSteps);
+            Assert.Equal(other.EntryKey, viewer.CurrentEntry?.EntryKey);
+            if (!revoke)
+            {
+                await WithProfileLockAsync(session.ProfileLeaseForTests, async _ =>
+                {
+                    Click(stamp);
+                    await ProcessDispatcherInputAsync();
+                    Assert.True(surface.Session.Busy);
+                    Assert.NotEqual(expected, status.Text);
+                }, beforeUnlock: () => SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General));
+                await BooruTestSupport.WaitAsync(() => status.Text == Texts.T("menu.unavailable.selection"), "the renewed check's refusal");
+            }
+        }
+        Assert.Equal(before.Fingerprint, session.GetPrivateTagSnapshot().Snapshot?.Fingerprint);
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat"]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStampForOneMarkCannotDecideAnotherQueueItemOrFollowNavigation(bool moveBack) => WithProfile(async (window, session, fixture) =>
+    {
+        GalleryEntry[] entries = [fixture.Entries[0], fixture.Entries[1]];
+        GalleryViewer viewer = await OpenStampWalkAsync(window, session, entries);
+        viewer.SetCardMode(true, persist: false);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
+        Assert.True(surface.Execute(new(QuickTagKeyAction.MarkNext)));
+        await BooruTestSupport.WaitAsync(() => viewer.TagPanelController?.Entry.EntryKey == entries[1].EntryKey
+            && viewer.TaggingStampButton.IsEnabled, "the unmarked queue item");
+        IQuickTagTarget target = surface.Session.Target;
+        Assert.True(target.IsSelection);
+        Assert.Equal(1, target.Coverage().Total);
+        Assert.Equal(TagToggleState.All, target.Coverage().StateOf(Snapshot(session).Resolve("cat", out _)!.Id));
+        Task? stamping = null;
+        await WithProfileLockAsync(session.ProfileLeaseForTests, async release =>
+        {
+            stamping = viewer.ApplyCardAsync(TaggingCardActions.Find("stamp")!);
+            await ProcessDispatcherInputAsync();
+            Assert.True(surface.Session.Busy);
+            Assert.False(stamping.IsCompleted);
+            if (moveBack)
+            {
+                release();
+                Assert.True(surface.Execute(new(QuickTagKeyAction.Previous)));
+            }
+        });
+        await stamping!.WaitAsync(BooruComponentDispatcher.Cancellation);
+        Assert.Same(target, surface.Session.Target);
+        Assert.Equal(entries[moveBack ? 0 : 1].EntryKey, viewer.CurrentEntry?.EntryKey);
+        Assert.Equal(moveBack ? QuickTagStatusKind.None : QuickTagStatusKind.StampComplete, surface.Session.Status.Kind);
+        Assert.Equal(0, viewer.Tagging!.Steps);
+        Assert.All((await session.LoadTagQueueAsync()).Items, item => Assert.Equal(TagQueueState.Open, item.State));
+        AssertInitialTags(session, fixture);
+    }, stamp: ["cat"]);
+
+    private static async Task<GalleryViewer> OpenStampWalkAsync(MainWindow window, DesktopSessionHost session, GalleryEntry[] entries)
+    {
+        TagQueueItem[] items = entries.Select(entry => Assert.IsType<TagQueueItem>(TagQueueItem.From(entry, DateTimeOffset.UnixEpoch))).ToArray();
+        TagQueueAddResult added = await session.EnqueueTagQueueAsync(items);
+        Assert.Equal(items.Length, added.Added);
+        await window.OpenTaggingWalkAsync(added.Snapshot, items, entries, entries[0].EntryKey);
+        window.UpdateLayout();
+        return Assert.IsType<GalleryViewer>(ById<ContentControl>(window, "GalleryHost").Content);
+    }
+
+    private static Task ProcessDispatcherInputAsync()
+    {
+        TaskCompletionSource input = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dispatcher.UIThread.Post(() => input.SetResult(), DispatcherPriority.Input);
+        return input.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+    }
 
     [Theory]
     [InlineData("post")]

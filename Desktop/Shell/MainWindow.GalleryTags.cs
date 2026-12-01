@@ -153,26 +153,13 @@ public partial class MainWindow
             unavailableReason = null;
             MediaSelectionTagServices services = window._session.SelectionTagServices(window._session.AllowsLocalMediaSubjects);
             int galleryRequest = window._galleryRequest;
+            // Non-Booru threads have no rating ceiling. The gallery identity still has to match at completion.
+            Func<bool>? allows = BooruMediaIdentity.IsBooruThread(entry.Key.Thread)
+                ? () => window._session.AllowsLocalMediaSubjects([subject]) : null;
             return QuickTagTarget.For(new MediaTagSession(subject, services.Load,
                 (name, target, token) => services.DefineAndSetMany(name, [target], null, token),
-                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token)), AllowsCompletionAsync);
-
-            async ValueTask<bool?> AllowsCompletionAsync(CancellationToken token)
-            {
-                bool Current() => !token.IsCancellationRequested && !window._isClosing && !window._gallerySuspended
-                    && galleryRequest == window._galleryRequest
-                    && window._galleryEntries.ElementAtOrDefault(window._galleryIndex)?.EntryKey == entry.EntryKey;
-                if (!Current()) return null;
-                // Both bound and local subjects resolve to this entry's thread. Only Booru threads have a rating ceiling.
-                if (!BooruMediaIdentity.IsBooruThread(entry.Key.Thread)) return true;
-                try
-                {
-                    GalleryContentSnapshot? content = await window.LoadGalleryContentAsync(Current);
-                    return content != null && Current() && content.Generation == window.GalleryContentGeneration()
-                        ? content.Allows(entry) : null;
-                }
-                catch (ObjectDisposedException) when (!Current()) { return null; }
-            }
+                (tag, target, assigned, token) => services.SetMany(tag, [target], assigned, null, token)),
+                () => CaptureCompletion(galleryRequest, entry.EntryKey, allows));
         }
 
         public MediaTagSubject? SubjectOf(GalleryEntry entry, out string? unavailableReason)
@@ -196,7 +183,39 @@ public partial class MainWindow
             unavailableReason = null;
             allowsWrite ??= window._session.AllowsLocalMediaSubjects;
             MediaSelectionTagServices services = window._session.SelectionTagServices(allowsWrite);
-            return QuickTagTarget.For(MediaSelectionTagSession.ForSubjects(subjects, services.Load, services.DefineAndSetMany, services.SetMany), allowsWrite);
+            MediaSelectionTagSession selection = MediaSelectionTagSession.ForSubjects(subjects, services.Load, services.DefineAndSetMany, services.SetMany);
+            int galleryRequest = window._galleryRequest;
+            return QuickTagTarget.For(selection, () =>
+            {
+                IReadOnlyList<MediaTagSubject> scope = selection.Subjects();
+                return CaptureCompletion(galleryRequest, window._gallery?.CurrentEntry?.EntryKey, () => allowsWrite(scope));
+            });
+        }
+
+        private StampCompletionCheck CaptureCompletion(int galleryRequest, GalleryEntryKey? shown, Func<bool>? allows)
+        {
+            // A marked target survives paging. Bind the report to the medium shown at the click as well as the frozen write scope.
+            int? mediaRequest = window._gallery?.MediaRequestGeneration;
+            return CheckAsync;
+
+            async ValueTask<bool?> CheckAsync(CancellationToken token)
+            {
+                bool Current() => !token.IsCancellationRequested && !window._isClosing && !window._gallerySuspended
+                    && galleryRequest == window._galleryRequest && mediaRequest == window._gallery?.MediaRequestGeneration
+                    && shown != null && window._galleryEntries.ElementAtOrDefault(window._galleryIndex)?.EntryKey == shown;
+                try
+                {
+                    while (Current())
+                    {
+                        if (allows == null) return true;
+                        long generation = window.GalleryContentGeneration();
+                        bool admitted = await Task.Run(allows);
+                        if (Current() && generation == window.GalleryContentGeneration()) return admitted;
+                    }
+                    return null;
+                }
+                catch (ObjectDisposedException) when (!Current()) { return null; }
+            }
         }
 
         public IReadOnlyList<GalleryEntry> Entries => window._galleryEntries;
