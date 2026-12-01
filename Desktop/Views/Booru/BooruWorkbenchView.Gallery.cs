@@ -54,13 +54,20 @@ internal sealed partial class BooruWorkbenchView
         };
         _gallery.Moved = postId => { SetCursor(postId); ShowInGallery(_model.Search.View, requestSample: true); };
         _gallery.DownloadRequested = postId => OpenActions.Start(() => DownloadOriginalAsync(postId), "booru.gallery.download");
-        _gallery.OpenPostRequested = postId =>
+        _gallery.OpenPostRequested = () =>
         {
-            if (_model.Search.View.Rows.FirstOrDefault(row => row.Post.PostId == postId) is { } row
+            if (_model.Search.View.Rows.FirstOrDefault(row => row.Post.Identity == _gallery.CurrentPost) is { } row
+                && _model.Search.IsMediaAllowed(row.Post)
                 && BooruPostLinks.TryCanonical(row.Post, out string url))
                 OpenActions.Start(() => OpenLinkAsync(url), "booru.gallery.openPost");
         };
         _gallery.OpenWindowRequested = postId => OpenResultViewer(postId);
+        _gallery.OpenOriginalSource = url =>
+        {
+            if (!_closed && _model.Search.View.Rows.FirstOrDefault(row => row.Post.Identity == _gallery.CurrentPost) is { } row
+                && _model.Search.IsMediaAllowed(row.Post))
+                OpenActions.Start(() => OpenLinkAsync(url), "booru.attribution");
+        };
         _gallery.LeaveRequested = LeaveGallery;
         _resultScroll.PropertyChanged += (_, e) =>
         {

@@ -25,7 +25,8 @@ public partial class SettingsEditor
         new("safebooruorg", BooruPostKey.DefaultInstance, "Safebooru (safebooru.org)"),
         new("gelbooru", BooruPostKey.DefaultInstance, "Gelbooru (gelbooru.com)"),
         new("konachan", BooruPostKey.DefaultInstance, "Konachan (konachan.com)"),
-        new("yandere", BooruPostKey.DefaultInstance, "yande.re")
+        new("yandere", BooruPostKey.DefaultInstance, "yande.re"),
+        new(DerpibooruRules.SourceId, BooruPostKey.DefaultInstance, "Derpibooru")
     ];
 
     private string _booruTabTitleFormat = Config.BooruTabTitleFormatDefault;

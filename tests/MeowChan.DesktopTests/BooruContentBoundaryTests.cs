@@ -141,6 +141,11 @@ public sealed class BooruContentBoundaryTests
         Assert.Equal((aibooru.SourceId, aibooru.InstanceId, "cat"), (model.View.ProviderId, model.View.InstanceId, model.View.ExecutedQuery));
         Assert.Equal(aibooru, Assert.Single(model.View.Rows).Post.Identity);
         Assert.Equal(3, model.View.HiddenCount);
+        const string safeBrowserUrl = "https://aibooru.online/posts?tags=cat%20rating%3Ag&page=1";
+        Assert.Equal(safeBrowserUrl, BooruSearchLinks.ForSearch(model.View));
+        content.Publish(Rules(2, BooruPostClaimRating.Explicit));
+        Assert.Equal(safeBrowserUrl, BooruSearchLinks.ForSearch(model.View));
+        content.Publish(Rules(3, BooruPostClaimRating.General));
         Assert.Equal("AIB", BooruTabTitles.Prefix(aibooru.SourceId, aibooru.InstanceId, source.Name, null));
         Assert.True(BooruPostLinks.TryCanonical(aibooru, out string url));
         Assert.Equal("https://aibooru.online/posts/42", url);
@@ -157,6 +162,20 @@ public sealed class BooruContentBoundaryTests
         Assert.Equal(0, other.Previews.Requests);
         Assert.Empty(other.Previews.SampleRequests);
         Assert.Empty(other.Queue.Loads);
+    }
+
+    [Theory]
+    [InlineData("cat rating:g", "cat%20rating%3Ag")]
+    [InlineData("cat -rating:e", "cat%20rating%3Ag")]
+    [InlineData("cat rating:s", null)]
+    [InlineData("cat -rating:g", null)]
+    public void AIBooruBrowserSearchUsesTheSameGeneralIntersectionAsTheApi(string query, string? escaped)
+    {
+        var view = new BooruSearchView(AIBooruSource.Id, AIBooruSource.Name, BooruInputMode.Tags, query,
+            BooruInput.Parse(BooruInputMode.Tags, query, AIBooruSource.Id), BooruSearchStatus.Results,
+            query, null, 2, true, [], null, null, null) { AIBooruGeneralOnly = true };
+        Assert.Equal(escaped is not null, BooruSearchLinks.CanOpen(view));
+        Assert.Equal(escaped is null ? null : $"https://aibooru.online/posts?tags={escaped}&page=2", BooruSearchLinks.ForSearch(view));
     }
 
     [Fact]

@@ -193,18 +193,26 @@ internal sealed class BooruSearchTabs
         return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
 
-    private static string? BoundedInput(BooruSearchView view) => BooruTabDraftPrivacy.HasAccountFields(view.Input) ? null
-        : view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength ? view.Input
-        : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
+    private static string? BoundedInput(BooruSearchView view)
+    {
+        if (BooruTabDraftPrivacy.HasAccountFields(view.Input)) return null;
+        // A pasted Philomena API URL can carry a query key. The tab only needs the parsed image id.
+        if (view.ProviderId == DerpibooruRules.SourceId && view.Input.Contains("://", StringComparison.Ordinal))
+            return view.Parsed.PostId ?? string.Empty;
+        return view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength
+            ? view.Input : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
+    }
 
     private static BooruSearchTabTarget CaptureView(BooruSearchView view, int resultLimit)
     {
-        BooruSearchTabRow[] rows = view.Rows.Take(resultLimit).Select(row => new BooruSearchTabRow(row.Post.Post,
+        // HTTP freshness governs Philomena results. Save the user's tab and query without serializing the response.
+        bool persistResults = view.ProviderId != DerpibooruRules.SourceId;
+        BooruSearchTabRow[]? rows = persistResults ? view.Rows.Take(resultLimit).Select(row => new BooruSearchTabRow(row.Post.Post,
             row.Preview == BooruPreviewState.Ready && row.PreviewBytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } bytes
-                ? bytes : null)).ToArray();
+                ? bytes : null)).ToArray() : null;
         return new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
-            view.Mode, BoundedInput(view), view.IsEnd, view.Status == BooruSearchStatus.Empty, rows,
-            view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, view.LastResultPage);
+            view.Mode, BoundedInput(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
+            view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null);
     }
 
     internal void RestoreTargets(BooruSearchTabState state, int tabLimit = Config.BooruSavedTabsMaximum,
@@ -227,7 +235,8 @@ internal sealed class BooruSearchTabs
             Slot slot = new(_nextId++)
             {
                 IsDeferred = !visible.Contains(index),
-                SavedTarget = state.Tabs[index],
+                SavedTarget = state.Tabs[index] is { Source: DerpibooruRules.SourceId } philomena
+                    ? philomena with { Rows = null, Empty = false, LastResultPage = null } : state.Tabs[index],
                 CustomTitle = state.Tabs[index]?.CustomTitle,
                 IsSafebooru = state.Tabs[index]?.IsSafebooru ?? false
             };

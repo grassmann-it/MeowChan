@@ -34,6 +34,7 @@ internal static partial class BooruTabTitles
             "yandere" => "YR",
             "e621" => "e621",
             "e926" => "e926",
+            DerpibooruRules.SourceId => "DP",
             _ => FirstFour(string.IsNullOrWhiteSpace(name) ? sourceId : name)
         };
     }

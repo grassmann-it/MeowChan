@@ -39,6 +39,7 @@ public sealed class SourceOnboardingTests : IDisposable
     [InlineData("safebooruorg")]
     [InlineData("konachan")]
     [InlineData("yandere")]
+    [InlineData("derpibooru")]
     [InlineData("aibooru")]
     public void DefaultBooruEnabledIsTrueForAllBundledAndFutureSources(string sourceId)
     {
@@ -89,11 +90,20 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.Contains(sources, source => source.SourceId == "kohlchan");
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
+            PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
             BundledSourceInfo aibooru = Assert.Single(sources, source => source.SourceId == "aibooru");
             Assert.Equal(("meowchan.official.danbooru", "AIBooru", true), (aibooru.PluginId, aibooru.DisplayName, aibooru.HasSiteSwitch));
-            var account = Assert.Single(host.Plugins!.GetBooruAccounts(), entry => entry.Source.SourceId == aibooru.SourceId);
-            Assert.Equal("https://aibooru.online", account.Scope.Origin);
-            Assert.Equal(BooruAccountScheme.Basic, account.Descriptor.Scheme);
+            var aiAccount = Assert.Single(plugins.GetBooruAccounts(), entry => entry.Source.SourceId == aibooru.SourceId);
+            Assert.Equal("https://aibooru.online", aiAccount.Scope.Origin);
+            Assert.Equal(BooruAccountScheme.Basic, aiAccount.Descriptor.Scheme);
+            BundledSourceInfo derpibooru = Assert.Single(sources, source => source.SourceId == "derpibooru");
+            Assert.Equal("meowchan.official.philomena", derpibooru.PluginId);
+            Assert.True(derpibooru.HasSiteSwitch);
+            Assert.True(plugins.BooruSources["derpibooru"].SupportsWorkbench);
+            Assert.False(plugins.BooruSources["derpibooru"].SupportsWatchers);
+            var philomenaAccount = Assert.Single(plugins.GetBooruAccounts(), entry => entry.Source.SourceId == derpibooru.SourceId);
+            Assert.Equal("https://derpibooru.org", philomenaAccount.Scope.Origin);
+            Assert.Equal(BooruAccountAccess.Optional, philomenaAccount.Descriptor.Access);
             Assert.False(Assert.Single(sources, source => source.SourceId == "gelbooru").IsEnabledNow);
             Assert.All(sources.Where(source => source.SourceId != "gelbooru"), source => Assert.True(source.IsEnabledNow, source.SourceId));
             await BooruTestSupport.WaitAsync(() => host.BooruContent is not null, "content rules available during setup");
@@ -117,6 +127,7 @@ public sealed class SourceOnboardingTests : IDisposable
         Assert.False(reopened.IsBooruEnabled("aibooru"));
         Assert.False(reopened.IsBooruEnabled("gelbooru"));
         Assert.True(reopened.IsBooruEnabled("danbooru"));
+        Assert.True(reopened.IsBooruEnabled("derpibooru"));
         Assert.False(Config.LoadConfig(profile.Path).FirstRunSetupPending);
     });
 
@@ -128,6 +139,7 @@ public sealed class SourceOnboardingTests : IDisposable
         ChanSiteSwitches switches = new(profile.Path);
         Assert.False(switches.IsBooruEnabled("e926"));
         Assert.False(switches.IsBooruEnabled("konachan"));
+        Assert.False(switches.IsBooruEnabled("derpibooru"));
         Assert.True(switches.IsUnreadable);
     }
 
@@ -592,7 +604,13 @@ public sealed class SourceOnboardingTests : IDisposable
         List<Uri> browser = new();
         List<Uri> booru = new();
         page.ExternalLinkLauncher = uri => { browser.Add(uri); return Task.FromResult(true); };
-        page.ResolveBooruLink = uri => uri.Host switch { "konachan.com" => ("Konachan", false), "yande.re" => ("yande.re", true), _ => null };
+        page.ResolveBooruLink = uri => uri.Host switch
+        {
+            "konachan.com" => ("Konachan", false),
+            "yande.re" => ("yande.re", true),
+            AIBooruSource.MetadataHost => (AIBooruSource.Name, false),
+            _ => null
+        };
         page.OpenBooruLinkAsync = uri => { booru.Add(uri); return Task.FromResult(true); };
         Window window = new() { Content = page };
         window.Show();
@@ -606,22 +624,25 @@ public sealed class SourceOnboardingTests : IDisposable
 
             Uri active = new("https://konachan.com/post/show/42");
             Uri disabled = new("https://yande.re/post/show/43");
+            Uri filteredSearch = new("https://aibooru.online/posts?tags=cat%20rating%3Ag&page=2");
             page.RequestExternalLink(active);
             Assert.False(page.IsExternalLinkDialogOpen);
             page.RequestExternalLink(disabled);
             Assert.False(page.IsExternalLinkDialogOpen);
+            page.RequestExternalLink(filteredSearch);
+            Assert.False(page.IsExternalLinkDialogOpen);
             Uri unknown = new("https://example.invalid/page");
             page.RequestExternalLink(unknown);
             Assert.False(page.IsExternalLinkDialogOpen);
-            await BooruTestSupport.WaitAsync(() => browser.Count + booru.Count == 4, "trusted links opened");
+            await BooruTestSupport.WaitAsync(() => browser.Count + booru.Count == 5, "trusted links opened");
             if (useWorkbench)
             {
-                Assert.Equal(new[] { first, active, disabled }, booru);
+                Assert.Equal(new[] { first, active, disabled, filteredSearch }, booru);
                 Assert.Equal(unknown, Assert.Single(browser));
             }
             else
             {
-                Assert.Equal(new[] { first, active, disabled, unknown }, browser);
+                Assert.Equal(new[] { first, active, disabled, filteredSearch, unknown }, browser);
                 Assert.Empty(booru);
             }
         }

@@ -127,7 +127,7 @@ public sealed class BooruSearchService
             return new BooruSearchFailure(sourceId, new FailureDetail(InvalidQueryCode, InvalidQueryMessage));
 
         string? restrictedQuery = sourceId == AIBooruSource.Id && scope.UseGeneralOnly(AIBooruGeneralOnly)
-            ? RestrictToGeneral(providerQuery) : providerQuery;
+            ? AIBooruSource.RestrictToGeneral(providerQuery) : providerQuery;
         BooruSearchRequest request = new(sourceId, restrictedQuery ?? providerQuery, page,
             Math.Min(limit, PageSize(profile!)), beforePostId);
         IReadOnlyList<ValidationIssue> requestIssues = SdkValidation.ValidateBooruSearchRequest(request, source!);
@@ -208,19 +208,6 @@ public sealed class BooruSearchService
             try { await lifetime.CancelAsync().ConfigureAwait(false); }
             finally { scope.End(acceptedPage); }
         }
-    }
-
-    private static string? RestrictToGeneral(string query)
-    {
-        const string general = DanbooruAddress.SafeRatingTerm;
-        string[] terms = query.Split(' ');
-        int rating = Array.FindIndex(terms, term => term.StartsWith("rating:", StringComparison.Ordinal)
-            || term.StartsWith("-rating:", StringComparison.Ordinal));
-        if (rating < 0) return query + " " + general;
-        if (terms[rating] == general) return query;
-        if (!terms[rating].StartsWith('-') || terms[rating] == "-" + general) return null;
-        terms[rating] = general;
-        return string.Join(' ', terms);
     }
 
     public async Task<BooruPostResult> ReadPostAsync(IPluginWorkerClient worker, BooruPostId post,

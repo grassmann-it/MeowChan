@@ -118,6 +118,7 @@ internal sealed partial class PluginSession
             AIBooruSource.Id => pluginId == DanbooruPluginId && origin.AbsoluteUri == AIBooruSource.Origin
                 && source.Account.Scheme == BooruAccountScheme.Basic,
             "gelbooru" => pluginId == "meowchan.official.gelbooru02" && origin.AbsoluteUri == "https://gelbooru.com/",
+            DerpibooruRules.SourceId => pluginId == DerpibooruRules.PluginId && origin.AbsoluteUri == DerpibooruRules.Origin,
             _ => true
         })
             ? BooruAccountScope.Create(pluginId, executionRevision, source.SourceId, BooruPostKey.DefaultInstance, origin, policy)

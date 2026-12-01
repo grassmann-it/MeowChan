@@ -132,6 +132,7 @@ internal static class BooruText
         "gelbooru" => "Gelbooru (gelbooru.com)",
         "konachan" => "Konachan (konachan.com)",
         "yandere" => "yande.re",
+        DerpibooruRules.SourceId => "Derpibooru",
         _ => sourceId
     };
 
@@ -151,7 +152,9 @@ internal static class BooruText
     internal static string TagCategory(BooruTagCategory category) => Texts.T(Prefix + "tagCategory." + category);
 
     internal static string Original(BooruOriginalAccess access, bool withdrawn, string sourceId) =>
-        Texts.T(Prefix + "original." + (withdrawn ? "Withdrawn" : access.ToString()), ProviderName(sourceId));
+        !withdrawn && access == BooruOriginalAccess.Restricted && sourceId == DerpibooruRules.SourceId
+            ? Texts.T(Prefix + "original.integrity")
+            : Texts.T(Prefix + "original." + (withdrawn ? "Withdrawn" : access.ToString()), ProviderName(sourceId));
 
     /// <summary>The line under a result: the load state, or null while nothing happened yet.</summary>
     internal static string? Load(BooruResultRowView row) => row.Load switch
@@ -185,11 +188,12 @@ internal static class BooruText
     {
         foreach (string key in new[]
         {
-            "booru.ui.title", "booru.ui.command.open", "booru.ui.intro", "booru.ui.provider", "booru.ui.noFilterNote",
+            "booru.ui.title", "booru.ui.command.open", "booru.ui.intro", "booru.ui.intro.philomena", "booru.ui.provider", "booru.ui.noFilterNote",
             "booru.ui.tab.search", "booru.ui.tab.watchers", "booru.ui.tab.watchers.one",
             "booru.ui.mode.label", "booru.ui.mode.tags", "booru.ui.mode.post",
             "booru.ui.input.label", "booru.ui.input.placeholder.tags", "booru.ui.input.placeholder.post", "booru.ui.search",
-            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint", "booru.ui.query.aibooruGeneralOnly", "booru.ui.post.sent",
+            "booru.ui.lookup", "booru.ui.cancel", "booru.ui.query.sent", "booru.ui.query.draft", "booru.ui.query.draftEmpty", "booru.ui.query.hint",
+            "booru.ui.query.hint.philomena", "booru.ui.query.aibooruGeneralOnly", "booru.ui.post.sent",
             "booru.ui.page.info", "booru.ui.page.current", "booru.ui.page.jump", "booru.ui.page.providerLimit", "booru.ui.page.previous", "booru.ui.page.next", "booru.ui.page.limit",
             "booru.ui.status.idle", "booru.ui.status.idlePost", "booru.ui.status.searching", "booru.ui.status.lookingUp",
             "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.empty", "booru.ui.status.offline",
@@ -204,6 +208,7 @@ internal static class BooruText
             "booru.ui.post.previewUnavailable", "booru.ui.tags.label", "booru.ui.tags.none", "booru.ui.tags.more",
             "booru.ui.post.field.rating", "booru.ui.post.field.score", "booru.ui.post.field.favorites", "booru.ui.post.field.created",
             "booru.ui.post.field.file", "booru.ui.tags.addFor", "booru.ui.tags.addedToSearch", "booru.ui.tags.alreadyInSearch",
+            "booru.ui.attribution.artist", "booru.ui.attribution.source", "booru.ui.original.integrity",
             "booru.ui.tags.searchFull", "booru.ui.tags.unusable", "booru.ui.tags.menuAdd", "booru.ui.tags.menuExclude",
             "booru.ui.tags.copied", "booru.ui.tags.showAll",
             "booru.ui.tags.openWiki", "booru.ui.tags.openWikiTip", "booru.ui.tags.openWikiFailed",

@@ -15,6 +15,8 @@ internal sealed partial class BooruSearchModel
 
     private BooruSearchView FilterView(BooruSearchView view)
     {
+        if (view.ExecutedQuery is not null && IsAIBooruGeneralOnly(view))
+            view = view with { AIBooruGeneralOnly = true };
         if (_content is null || view.Rows.IsEmpty) return view;
         BooruContentFilter filter = _content.Snapshot.Filter;
         ImmutableArray<BooruResultRowView> rows = view.Rows

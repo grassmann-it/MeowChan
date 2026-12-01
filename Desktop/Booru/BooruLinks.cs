@@ -26,6 +26,7 @@ internal static class BooruPostLinks
             {
                 "safebooruorg" or "gelbooru" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
                 "konachan" or "yandere" => MoebooruPostPath + post.PostId,
+                DerpibooruRules.SourceId => DerpibooruRules.ImagePath + post.PostId,
                 _ => "/posts/" + post.PostId
             }) : string.Empty;
         return url.Length > 0;
@@ -42,6 +43,7 @@ internal static class BooruPostLinks
             "gelbooru" => "gelbooru.com",
             "konachan" => "konachan.com",
             "yandere" => "yande.re",
+            DerpibooruRules.SourceId => DerpibooruRules.Host,
             _ => null
         };
 
@@ -52,19 +54,28 @@ internal static class BooruPostLinks
 internal static class BooruSearchLinks
 {
     internal static bool CanOpen(BooruSearchView search) =>
-        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.ExecutedQuery is { Length: > 0 } && search.Page > 0;
+        BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.Page > 0 && BrowserQuery(search) is not null;
+
+    private static string? BrowserQuery(BooruSearchView search) =>
+        search.ExecutedQuery is not { Length: > 0 } query ? null : search.ProviderId switch
+        {
+            AIBooruSource.Id when search.AIBooruGeneralOnly => AIBooruSource.RestrictToGeneral(query),
+            DerpibooruRules.SourceId => DerpibooruRules.ToWireQuery(query),
+            _ => query
+        };
 
     internal static string? ForSearch(BooruSearchView search)
     {
-        if (!CanOpen(search)) return null;
-        string host = BooruPostLinks.Host(search.ProviderId, search.InstanceId)!;
-        string tags = Uri.EscapeDataString(search.ExecutedQuery!);
+        if (search.Page <= 0 || BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not { } host
+            || BrowserQuery(search) is not { } query) return null;
+        string tags = Uri.EscapeDataString(query);
         string page = search.Page.ToString(CultureInfo.InvariantCulture);
         return search.ProviderId switch
         {
             "safebooruorg" => $"https://{host}/index.php?page=post&s=list&tags={tags}",
             "gelbooru" => $"https://{host}/index.php?page=post&s=list&tags={tags}&pid={(search.Page - 1).ToString(CultureInfo.InvariantCulture)}",
             "konachan" or "yandere" => $"https://{host}/post?tags={tags}&page={page}",
+            DerpibooruRules.SourceId => $"https://{host}/search?q={tags}&page={page}&sf=id&sd=desc",
             _ => $"https://{host}/posts?tags={tags}&page={page}"
         };
     }

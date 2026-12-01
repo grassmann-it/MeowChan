@@ -15,8 +15,8 @@ public sealed partial class BooruPreviewHttp
     public static readonly TimeSpan SampleResponseTimeout = TimeSpan.FromSeconds(60);
 
     private readonly object _sampleSync = new();
-    private readonly Dictionary<string, LinkedListNode<(string Url, byte[] Bytes)>> _samples = new(StringComparer.Ordinal);
-    private readonly LinkedList<(string Url, byte[] Bytes)> _sampleOrder = new();
+    private readonly Dictionary<string, LinkedListNode<CachedMedia>> _samples = new(StringComparer.Ordinal);
+    private readonly LinkedList<CachedMedia> _sampleOrder = new();
     private long _sampleBytes;
     private long _sampleBudget;
 
@@ -50,9 +50,9 @@ public sealed partial class BooruPreviewHttp
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
             try
             {
-                byte[]? bytes = await FetchAsync(url!, maximumBytes, linked.Token).ConfigureAwait(false);
+                (byte[]? bytes, DateTimeOffset freshUntil) = await FetchAsync(url!, maximumBytes, linked.Token).ConfigureAwait(false);
                 linked.Token.ThrowIfCancellationRequested();
-                if (bytes != null) RememberSample(key, bytes);
+                if (bytes != null) RememberSample(key, bytes, freshUntil);
                 return new(bytes);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -74,8 +74,14 @@ public sealed partial class BooruPreviewHttp
             bytes = null;
             if (!_disposed && key != null && _samples.TryGetValue(key, out var node))
             {
-                found = true;
-                if (node.Value.Bytes.Length <= maximumBytes)
+                found = node.Value.FreshUntil > _clock.GetUtcNow();
+                if (!found)
+                {
+                    _sampleOrder.Remove(node);
+                    _samples.Remove(key);
+                    _sampleBytes -= node.Value.Bytes.Length;
+                }
+                else if (node.Value.Bytes.Length <= maximumBytes)
                 {
                     bytes = node.Value.Bytes;
                     _sampleOrder.Remove(node);
@@ -87,12 +93,12 @@ public sealed partial class BooruPreviewHttp
         }
     }
 
-    private void RememberSample(string key, byte[] bytes)
+    private void RememberSample(string key, byte[] bytes, DateTimeOffset freshUntil)
     {
         lock (_sampleSync)
         {
-            if (_disposed || _samples.ContainsKey(key) || bytes.Length > _sampleBudget) return;
-            _samples[key] = _sampleOrder.AddFirst((key, bytes));
+            if (_disposed || _samples.ContainsKey(key) || bytes.Length > _sampleBudget || freshUntil <= _clock.GetUtcNow()) return;
+            _samples[key] = _sampleOrder.AddFirst(new CachedMedia(key, bytes, freshUntil));
             _sampleBytes += bytes.Length;
             TrimSamples();
         }

@@ -77,6 +77,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         set => _sample.AllowsMedia = value;
     }
     private readonly Image _image = new() { Name = ImageName, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.Both };
+    private readonly BooruAttribution _attribution = new();
     private readonly TextBlock _placeholder = new() { Name = "BooruGalleryPlaceholder", Classes = { "workspace-meta" }, TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _stage = new() { Name = "BooruGalleryStage", Focusable = true, IsTabStop = true, ClipToBounds = true, MinHeight = 320 };
@@ -122,7 +123,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.MoveToBoundary = last => MoveTo(last ? _rows.Length - 1 : 0);
         _toolbar.ToggleSelection = ToggleSelection;
         _toolbar.Load = () => { if (_currentId is { } id) DownloadRequested?.Invoke(id); };
-        _toolbar.OpenPost = () => { if (_currentId is { } id) OpenPostRequested?.Invoke(id); };
+        _toolbar.OpenPost = () => { if (_currentPost is not null) OpenPostRequested?.Invoke(); };
         _toolbar.OpenWindow = () => { if (_currentId is { } id) OpenWindowRequested?.Invoke(id); };
         _toolbar.Close = () => LeaveRequested?.Invoke();
         _toolbarFocus = PointerFocusReclaim.Attach(_toolbar, FocusStage);
@@ -137,13 +138,14 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _right.VerticalContentAlignment = VerticalAlignment.Stretch;
         _tags.StackWhenNarrow(middle, _right, 2, inline: true);
 
-        StackPanel frame = new() { Spacing = 8, Children = { _toolbar, middle, _bottom, _status } };
+        StackPanel frame = new() { Spacing = 8, Children = { _toolbar, middle, _attribution, _bottom, _status } };
         Child = frame;
         AttachedToVisualTree += (_, _) => ObserveVisibility();
         DetachedFromVisualTree += (_, _) => StopObservingVisibility();
     }
 
     /// <summary>The post on the stage (null before the first <see cref="Show"/>).</summary>
+    internal BooruPostKey? CurrentPost => _currentPost;
     internal string? CurrentPostId => _currentId;
     internal BooruGalleryPicture Picture => _picture;
     internal BooruGallerySampleState SampleState => _sample.State;
@@ -173,12 +175,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal Func<string, bool>? IsSelected { get; set; }
     internal Action<string>? SelectionToggled { get; set; }
     internal Action<string>? DownloadRequested { get; set; }
-    internal Action<string>? OpenPostRequested { get; set; }
+    internal Action? OpenPostRequested { get; set; }
     internal Action<string>? OpenWindowRequested { get; set; }
     /// <summary>The person moved to another post (the cursor follows).</summary>
     internal Action<string>? Moved { get; set; }
     /// <summary>The person asked to leave the gallery (Escape).</summary>
     internal Action? LeaveRequested { get; set; }
+    internal Action<string>? OpenOriginalSource { get => _attribution.OpenSource; set => _attribution.OpenSource = value; }
 
     /// <summary>Puts <paramref name="content"/> (null: nothing) into a dock around the stage. An empty dock takes no room.</summary>
     internal void SetDock(BooruGalleryDock dock, Control? content)
@@ -242,6 +245,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _toolbar.IsVisible = post is not null;
         if (post is null)
         {
+            _attribution.Present(null);
             _tags.Present(null);
             _right.IsVisible = false;
         }
@@ -338,6 +342,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         Button? focusedNavigation = PreviousButton.IsFocused ? PreviousButton : NextButton.IsFocused ? NextButton : null;
         _toolbar.Present(row, IndexOf(id), _rows.Length, IsSelected?.Invoke(id) == true);
         _tags.Present(row.Post);
+        _attribution.Present(row.Post);
         _right.IsVisible = _tags.IsVisible;
 
         _placeholder.IsVisible = _picture == BooruGalleryPicture.None;

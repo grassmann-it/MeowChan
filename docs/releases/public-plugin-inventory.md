@@ -1,10 +1,10 @@
 # Public desktop plugin inventory
 
 The MeowChan 1.2.0 build uses an explicit allowlist for the public desktop package.
-The package contains exactly the 21 bundle identities below, their generated
+The package contains exactly the 22 bundle identities below, their generated
 manifests and assemblies, and the 15 editable example and filter source files.
 The official post-search bundles provide Danbooru and AIBooru (Danbooru), e621 and e926,
-Safebooru.org and Gelbooru.com (Gelbooru 0.2), and Konachan and yande.re (Moebooru).
+Safebooru.org and Gelbooru.com (Gelbooru 0.2), Konachan and yande.re (Moebooru), and Derpibooru (Philomena).
 
 ## Bundled plugin identities
 
@@ -19,6 +19,7 @@ Every row produces `plugins/<identity>.plugin.json` and
 | Official | `MeowChan.Plugin.E621` |
 | Official | `MeowChan.Plugin.Gelbooru02` |
 | Official | `MeowChan.Plugin.Moebooru` |
+| Official | `MeowChan.Plugin.Philomena` |
 | Examples / filters | `MeowChan.Plugin.VichanFamily` |
 | Examples / filters | `MeowChan.Plugin.Kohlchan` |
 | Examples / filters | `MeowChan.ImageDimensionsFilter` |

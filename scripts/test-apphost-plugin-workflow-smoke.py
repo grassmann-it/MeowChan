@@ -30,7 +30,7 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
                     revisions={plugin_id: str(i) for i, plugin_id in enumerate(sorted(runner.PLUGIN_IDS))}, processId=123,
                     requests=sorted(runner.REQUESTS) if phase == 'download' else [],
                     sourceCompilation=dict(source='plugins/sources/VichanFamily.cs', pluginId='meowchan.source.vichan',
-                                           sdkVersion=runner.SDK_VERSION, sourceSha256='a' * 64, executionRevision='b' * 64,
+                                           sdkVersion=runner.sdk_contract_version(), sourceSha256='a' * 64, executionRevision='b' * 64,
                                            assemblySha256='c' * 64, uncachedBuild=True, describedInWorker=True, cachedBuild=True))
 
     def validate(self, metrics):
@@ -41,6 +41,14 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
     def test_valid_download_and_restore(self):
         self.assertEqual(['bound'], self.validate(self.metrics()))
         self.assertEqual(['bound'], self.validate(self.metrics('restore')))
+
+    def test_download_uses_the_declared_sdk_version(self):
+        stale = self.metrics()
+        next_version = f'{int(stale["sourceCompilation"]["sdkVersion"].split(".")[0]) + 1}.0.0'
+        with patch.object(Path, 'read_text', return_value=f'public const string Version = "{next_version}";'):
+            with self.assertRaises(ValueError):
+                self.validate(stale)
+            self.assertEqual(['bound'], self.validate(self.metrics()))
 
     def test_exact_plugin_ids_and_twelve_exact_requests_are_required(self):
         self.assertEqual(12, len(runner.REQUESTS))
@@ -54,12 +62,10 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
 
     def test_inventory_matches_delivery_probe_and_host_defaults_offline(self):
         repository = Path(__file__).resolve().parents[1]
-        sdk_contract = (repository / 'MeowChan.PluginSdk/SdkContract.cs').read_text()
-        self.assertIn(f'public const string Version = "{runner.SDK_VERSION}";', sdk_contract)
         probe = ast.parse((repository / 'tests/PluginDeliverySmoke/sdk_free_worker_probe.py').read_text())
         expected = next(ast.literal_eval(node.value) for node in ast.walk(probe)
                         if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'expected_ids' for target in node.targets))
-        self.assertEqual(21, len(expected))
+        self.assertEqual(22, len(expected))
         self.assertEqual(set(expected.values()), runner.PLUGIN_IDS)
         smoke = (repository / 'tests/Shared/Apphost/ApphostAcceptanceAssertions.cs').read_text()
         def cs_array(name):
@@ -78,15 +84,30 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         self.assertEqual(default_off & runner.PLUGIN_IDS, runner.DEFAULT_OFF_PLUGIN_IDS)
         self.assertEqual(runner.DEFAULT_OFF_PLUGIN_IDS, cs_array('ApphostDefaultOffPluginIds'))
         filters = {value for value in expected.values() if value.startswith('meowchan.filter.')} | {'meowchan.example.image-dimensions'}
-        booru = {'meowchan.official.danbooru', 'meowchan.official.e621', 'meowchan.official.gelbooru02', 'meowchan.official.moebooru'}
-        chan = runner.PLUGIN_IDS - filters - booru
+        booru = next(ast.literal_eval(node.value) for node in ast.walk(probe)
+                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'booru_sources' for target in node.targets))
+        cs_booru = {
+            plugin: tuple(re.findall(r'"([^"]+)"', ids))
+            for plugin, ids in re.findall(r'\["(meowchan\.official\.[^"]+)"\]\s*=\s*\[([^\]]+)\]', smoke)
+        }
+        self.assertEqual(booru, cs_booru)
+        self.assertEqual(5, len(booru))
+        self.assertEqual(9, len({source for sites in booru.values() for source in sites}))
+        official = (repository / 'plugins/Official/README.md').read_text(encoding='utf-8')
+        documented = {
+            plugin: tuple(re.findall(r'`([^`]+)`', sources))
+            for sources, plugin in re.findall(r'^\| ([^|]+) \| `(meowchan\.official\.[^`]+)` \|', official, re.MULTILINE)
+            if plugin in booru
+        }
+        self.assertEqual(booru, documented)
+        chan = runner.PLUGIN_IDS - filters - booru.keys()
         self.assertEqual(5, len(filters))
         self.assertEqual(12, len(chan))
         sources = {site for value in chan for site in runner.FAMILY_SITES.get(value, (value.rsplit('.', 1)[1],))}
         self.assertEqual(16, len(sources))
         self.assertEqual(sources, cs_array('ApphostChanSourceIds'))
-        self.assertEqual(15, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
-        self.assertTrue(booru <= runner.FIXTURE_ENABLED_PLUGIN_IDS)
+        self.assertEqual(16, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
+        self.assertTrue(booru.keys() <= runner.FIXTURE_ENABLED_PLUGIN_IDS)
 
     def test_each_delivered_identity_is_required_without_foreign_or_extra_ids(self):
         for plugin_id in runner.PLUGIN_IDS:

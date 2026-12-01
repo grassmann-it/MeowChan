@@ -28,7 +28,6 @@ _spec = importlib.util.spec_from_file_location('provider_workflow', Path(__file_
 workflow = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(workflow)
 desktop = workflow.desktop
-SDK_VERSION = '1.2.0'
 REQUESTS = {'https://lainchan.org/demo/res/123.json', 'https://kohlchan.net/demo/res/123.json',
             'https://lainchan.org/demo/src/1000-0.png', 'https://lainchan.org/demo/src/1001-1.png',
             'https://kohlchan.net/.media/landscape.png', 'https://kohlchan.net/.media/portrait.png',
@@ -38,7 +37,7 @@ REQUESTS = {'https://lainchan.org/demo/res/123.json', 'https://kohlchan.net/demo
 # Lainchan and Wizchan are sites of the vichan family plugin, ZZZchan of the jschan family.
 PLUGIN_IDS = {
     'meowchan.official.4chan', 'meowchan.official.8kun', 'meowchan.official.danbooru',
-    'meowchan.official.e621', 'meowchan.official.gelbooru02', 'meowchan.official.moebooru',
+    'meowchan.official.e621', 'meowchan.official.gelbooru02', 'meowchan.official.moebooru', 'meowchan.official.philomena',
     'meowchan.source.vichan', 'meowchan.source.kohlchan',
     'meowchan.source.endchan', 'meowchan.example.image-dimensions', 'meowchan.filter.file-rules',
     'meowchan.filter.hash-blocklist', 'meowchan.filter.animation-format', 'meowchan.filter.png-metadata',
@@ -334,6 +333,14 @@ def sandbox(apphost, root, working):
     return command
 
 
+def sdk_contract_version():
+    contract = Path(__file__).resolve().parents[1] / 'MeowChan.PluginSdk/SdkContract.cs'
+    versions = re.findall(r'(?m)^\s*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+)";\s*$', contract.read_text(encoding='utf-8'))
+    if len(versions) != 1:
+        raise ValueError('Expected one SDK version in SdkContract.cs')
+    return versions[0]
+
+
 def validate_metrics(metrics, phase, profile, working, scale, closure):
     required = COMMON | ({'real-source-and-filter-workers', 'delivered-compiler-uncached',
                           'delivered-plugin-source-described', 'delivered-plugin-source-cache-hit'}
@@ -358,7 +365,7 @@ def validate_metrics(metrics, phase, profile, working, scale, closure):
             or proof.get('cachedBuild') is not True
             or any(not isinstance(proof.get(key), str) or not re.fullmatch('[0-9a-fA-F]{64}', proof[key])
                    for key in ('executionRevision', 'assemblySha256'))
-            or phase == 'download' and (proof.get('pluginId') != 'meowchan.source.vichan' or proof.get('sdkVersion') != SDK_VERSION
+            or phase == 'download' and (proof.get('pluginId') != 'meowchan.source.vichan' or proof.get('sdkVersion') != sdk_contract_version()
                                        or proof.get('uncachedBuild') is not True or proof.get('describedInWorker') is not True)):
         raise ValueError('Compiled plugin source proof differs from delivered source')
     return validate_assembly_bindings(metrics, closure)

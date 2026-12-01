@@ -8,7 +8,7 @@ are required for the corresponding plugin operations. See
 ## First session
 
 1. Open **Plugins** from the app menu or footer (under **More** in compact views).
-   The package contains **21 plugins**, including **16 source-plugin entries**
+   The package contains **22 plugins**, including **17 source-plugin entries**
    and **5 image filters**, with **15 editable example/filter source files**.
    This includes six prebuilt official plugins and 15 example/filter plugins.
    Example/filter `.cs` files are delivered under
@@ -16,7 +16,7 @@ are required for the corresponding plugin operations. See
    in the application package. See the [packaging split](README.md#packaged-inventory)
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
    **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**,
-   **Gelbooru.com**, **Konachan** and **yande.re** provide Booru post search. Filters include
+   **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search. Filters include
    **Image dimensions (example)** and the four [local media filters](local-media-filters.md).
    Selecting an entry shows
    its purpose, current status and available actions. Use the category selector

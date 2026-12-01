@@ -76,7 +76,8 @@ internal sealed class ChanSiteSwitches
 
     internal static bool HasBooruSwitch(string sourceId) =>
         sourceId is DanbooruPostReference.ProviderId or AIBooruSource.Id or "e621" or "e926"
-            or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere";
+            or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere"
+            or DerpibooruRules.SourceId;
 
     internal bool IsBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId)
         || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
