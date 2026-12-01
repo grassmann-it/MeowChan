@@ -108,7 +108,10 @@ internal sealed record BooruSourceAddress(
     {
         postId = string.Empty;
         if (sourceId == DerpibooruRules.SourceId)
-            return TryParseDerpibooruPost(path, out postId);
+        {
+            postId = BooruPostInput.ReadDerpibooruPath(path) ?? string.Empty;
+            return postId.Length != 0;
+        }
         if (sourceId is "safebooruorg" or "gelbooru")
         {
             if (path == BooruPostLinks.SafebooruPostPath
@@ -139,17 +142,6 @@ internal sealed record BooruSourceAddress(
             if (DanbooruPostReference.IsValidPostId(id)) { postId = id; return true; }
         }
         return false;
-    }
-
-    internal static bool TryParseDerpibooruPost(string path, out string postId)
-    {
-        postId = string.Empty;
-        if (path.Length <= 1 || path[0] != '/') return false;
-        string id = path.StartsWith(DerpibooruRules.ImagePath, StringComparison.Ordinal) ? path[DerpibooruRules.ImagePath.Length..]
-            : path.StartsWith(DerpibooruRules.PostEndpoint, StringComparison.Ordinal) ? path[DerpibooruRules.PostEndpoint.Length..]
-            : path[1..];
-        postId = DerpibooruRules.ValidId(id) ? id : string.Empty;
-        return postId.Length != 0;
     }
 
     private static bool TryParseSearchOrSite(Uri uri, string path, string sourceId, out DanbooruAddressKind kind, out string tags)

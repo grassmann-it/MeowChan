@@ -475,7 +475,7 @@ public sealed class ProfileSnapshotRequestTests
     }
 
     [Legacy113WriterFact]
-    public async Task AManualSnapshotOfReadyLegacyCompatibleDataReopensWithTheReleasedWriter()
+    public async Task AManualSnapshotMigratesBooruTabsAndTheReleasedWriterCanEditTheOtherLegacyData()
     {
         using TempDirectory root = new();
         string legacy = Path.Combine(root.Path, "legacy");
@@ -500,13 +500,17 @@ public sealed class ProfileSnapshotRequestTests
         Assert.Equal(legacy, opened.ProfileDirectory);
         ProfileSnapshotEntry backup = Assert.Single(ProfileSnapshotRequest.ReadStatus(legacy).Entries);
         Assert.False(backup.BeforeUpgrade);
-        Assert.Equal(profileBytes, backup.Bytes);
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(backup.Path);
+        Assert.Equal(profileBytes, snapshot.Files.Sum(file => file.SourceLength ?? file.Length));
+        Assert.Equal(snapshot.Files.Sum(file => file.Length), backup.Bytes);
+        Assert.Equal(BooruTabDocument.Version, snapshot.Profile.Parts[BooruTabDocument.FileName].Version);
         Assert.False(Directory.Exists(Path.Combine(backup.Path, ProfileSnapshot.DataName, "downloads")));
         string restored = Path.Combine(root.Path, "restored");
-        ProfileSnapshot.Read(backup.Path).Restore(backup.Path, restored);
+        snapshot.Restore(backup.Path, restored);
         Assert.False(Directory.Exists(Path.Combine(restored, "downloads")));
-        released.CheckAndEdit(restored, downloads, name, edit: true);
-        released.CheckAndEdit(restored, downloads, name, edit: false);
+        Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
+        released.CheckAndEditNonTabData(restored, downloads, name, edit: true);
+        released.CheckAndEditNonTabData(restored, downloads, name, edit: false);
         Assert.Equal(original, await File.ReadAllBytesAsync(Path.Combine(downloads, name)));
         Assert.Equal(1L << 30, new FileInfo(large).Length);
     }

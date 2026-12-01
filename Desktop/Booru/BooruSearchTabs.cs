@@ -188,19 +188,22 @@ internal sealed class BooruSearchTabs
     {
         if (ViewOf(slot.Id) is not { } view) return null;
         BooruSearchTabTarget target = slot.SavedTarget is { } unbound
-            ? unbound with { Mode = view.Mode, Input = BoundedInput(view), Rows = unbound.Rows?.Take(resultLimit).ToArray() }
+            ? unbound with { Mode = view.Mode, Draft = CaptureDraft(view), Rows = unbound.Rows?.Take(resultLimit).ToArray() }
             : CaptureView(view, resultLimit);
         return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
 
-    private static string? BoundedInput(BooruSearchView view)
+    private static BooruTabDraft? CaptureDraft(BooruSearchView view)
     {
-        // The parsed image ID is sufficient to restore a Philomena post tab.
-        if (view.ProviderId == DerpibooruRules.SourceId && view.Input.Contains("://", StringComparison.Ordinal))
-            return view.Parsed.PostId ?? string.Empty;
-        if (BooruTabDraftPrivacy.HasAccountFields(view.Input)) return null;
-        return view.Input.Length <= BooruSearchTabTarget.MaximumDraftLength
-            ? view.Input : view.Input[..BooruSearchTabTarget.MaximumDraftLength];
+        if (!view.HasInputEdit || view.Parsed.Kind == BooruInputKind.Invalid) return null;
+        BooruTabDraft? draft = BooruTabDraft.FromInput(view.ProviderId, view.InstanceId, view.Mode == BooruInputMode.Post, view.Input);
+        return (draft?.Kind, view.Parsed.Kind) switch
+        {
+            (BooruTabDraftKind.Empty, BooruInputKind.Empty) => draft,
+            (BooruTabDraftKind.Tags, BooruInputKind.Tags) when draft!.Query == view.Parsed.Canonical => draft,
+            (BooruTabDraftKind.Post, BooruInputKind.Post) when draft!.PostId == view.Parsed.PostId => draft,
+            _ => null
+        };
     }
 
     private static BooruSearchTabTarget CaptureView(BooruSearchView view, int resultLimit)
@@ -211,7 +214,7 @@ internal sealed class BooruSearchTabs
             row.Preview == BooruPreviewState.Ready && row.PreviewBytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } bytes
                 ? bytes : null)).ToArray() : null;
         return new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
-            view.Mode, BoundedInput(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
+            view.Mode, CaptureDraft(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
             view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null);
     }
 

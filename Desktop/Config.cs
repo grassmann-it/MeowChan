@@ -450,7 +450,7 @@ namespace MeowChan
         internal const int BooruLocalTagSuggestionMinimum = 0;
         internal const int BooruLocalTagSuggestionMaximum = 50;
         public int BooruSearchPages { get; set; } = BooruSearchPagesDefault;
-        internal const int BooruSearchPagesDefault = 5;
+        internal const int BooruSearchPagesDefault = BooruTabDocument.DefaultPages;
         internal const int BooruSearchPagesMinimum = 1;
         internal const int BooruSearchPagesMaximum = Desktop.Booru.BooruSearchModel.MaximumPage;
         public int BooruSearchPostsPerPage { get; set; } = BooruSearchPostsPerPageDefault;
@@ -462,7 +462,7 @@ namespace MeowChan
         internal bool BooruMd5BatchEnabled { get; set; }
         internal const int BooruSavedTabsDefault = 9;
         internal const int BooruSavedTabsMinimum = 2;
-        internal const int BooruSavedTabsMaximum = 33;
+        internal const int BooruSavedTabsMaximum = BooruTabDocument.MaximumTabs;
         public int BooruSavedResultsPerTab { get; set; } = BooruSavedResultsPerTabDefault;
         internal const int BooruSavedResultsPerTabDefault = BooruSavedResultsPerTabMaximum;
         internal const int BooruSavedResultsPerTabMinimum = 0;

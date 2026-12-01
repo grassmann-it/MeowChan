@@ -184,7 +184,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             operation.Token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Child(destination, directory));
         }
-        var replacements = BooruTabDraftPrivacy.PrepareSnapshotFiles(root, tree.Files.Select(file => file.Name), operation);
+        var replacements = BooruTabSnapshot.PrepareSnapshotFiles(root, tree.Files.Select(file => file.Name), operation);
         // The source is still verified against its original checksums.
         var copied = new ProfileSnapshotFile[tree.Files.Count];
         var originals = new ProfileSnapshotFile[tree.Files.Count];
@@ -296,7 +296,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         try
         {
             CreatePrivateDirectory(staging, snapshotDirectory, privateStagingParent, operation.CopyAccess);
-            CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation);
+            CopyTree(Path.Combine(snapshotDirectory, DataName), staging, Directories, Files, operation, normalizeTabState: true);
             if (rebindPaths) ProfileMediaRelocation.Apply(this, snapshotDirectory, staging, target, operation, restoring: true);
             operation.Token.ThrowIfCancellationRequested();
             Directory.Move(staging, target);
@@ -315,25 +315,39 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         CopyTree(MediaTree(snapshotDirectory, index), destination, media.Directories!, media.Files, operation);
     }
 
-    private static void CopyTree(string source, string destination, string[] directories, ProfileSnapshotFile[] files, ProfileCopyOperation operation)
+    private static void CopyTree(string source, string destination, string[] directories, ProfileSnapshotFile[] files,
+        ProfileCopyOperation operation, bool normalizeTabState = false)
     {
         VerifyInventory(source, directories, files, operation);
+        var replacements = normalizeTabState ? BooruTabSnapshot.PrepareSnapshotFiles(source, files.Select(file => file.Name), operation) : null;
         Directory.CreateDirectory(destination);
-        if (FreeSpace(destination) < files.Aggregate(0L, (sum, file) => checked(sum + file.Length)))
+        if (FreeSpace(destination) < files.Aggregate(0L, (sum, file) => checked(sum
+                + (replacements?.GetValueOrDefault(file.Name)?.Bytes.LongLength ?? file.Length))))
             throw new IOException("There is insufficient space to restore the profile snapshot.");
         foreach (string directory in directories)
         {
             operation.Token.ThrowIfCancellationRequested();
             Directory.CreateDirectory(Child(destination, directory));
         }
+        List<ProfileSnapshotFile> copied = new(files.Length);
         foreach (ProfileSnapshotFile file in files)
         {
             operation.Token.ThrowIfCancellationRequested();
-            string hash = operation.Copy(Child(source, file.Name), Child(destination, file.Name), file.Length);
-            if (!string.Equals(hash, file.Sha256, StringComparison.Ordinal))
+            string path = Child(source, file.Name);
+            if (normalizeTabState && BooruTabSnapshot.IsLocalResidue(file.Name))
+            {
+                operation.Verify(path, file);
+                continue;
+            }
+            var replacement = replacements?.GetValueOrDefault(file.Name);
+            if (replacement is not null && (file.Length != replacement.SourceLength || file.Sha256 != replacement.SourceHash))
                 throw new InvalidDataException($"The profile snapshot checksum failed for '{file.Name}'.");
+            string hash = operation.Copy(path, Child(destination, file.Name), file.Length, replacement?.Bytes);
+            if (replacement is null && hash != file.Sha256)
+                throw new InvalidDataException($"The profile snapshot checksum failed for '{file.Name}'.");
+            copied.Add(replacement is null ? file : file with { Length = replacement.Bytes.LongLength, Sha256 = hash });
         }
-        VerifyInventory(destination, directories, files, operation);
+        VerifyInventory(destination, directories, copied.ToArray(), operation);
     }
 
     private static bool Overlaps(string first, string second)
@@ -355,7 +369,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             excludeRequestMetadata: !Files.Any(file => ProfileSnapshotRequest.IsRequestMetadata(file.Name)),
             excludedDirectories: excluded,
             excludeAccounts: !Files.Any(file => BooruSecretReference.IsLocalProfileFile(file.Name)),
-            excludeTabResidue: !Files.Any(file => BooruTabDraftPrivacy.IsLocalResidue(file.Name)));
+            excludeTabResidue: !Files.Any(file => BooruTabSnapshot.IsLocalResidue(file.Name)));
         // Earlier snapshots could include media directories in the profile payload itself.
         var captureEntry = operation.CaptureEntryIdentity ?? ProfileDirectoryIdentity.TryCaptureEntry;
         var identities = CaptureMediaDirectoryIdentities(excluded, captureEntry);
@@ -449,7 +463,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             {
                 using FileStream stream = RegularProfileFile.OpenRead(entry);
                 if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
-                if (excludeTabResidue && BooruTabDraftPrivacy.IsLocalResidue(name)) continue;
+                if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
                 files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
             }
         }

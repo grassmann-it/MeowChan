@@ -1261,7 +1261,7 @@ public sealed class ProfileUpgradeReturnTests
     }
 
     [Legacy113WriterFact]
-    public async Task ReleasedWriterCanEditAndReopenAProfileOnlyRestoreAfterUpgradeUse()
+    public async Task ProfileOnlyRestoreKeepsMigratedBooruTabsAndTheReleasedWriterCanEditOtherData()
     {
         using TempDirectory root = new();
         string source = Path.Combine(root.Path, "original");
@@ -1284,6 +1284,7 @@ public sealed class ProfileUpgradeReturnTests
             await historical.WriteAsync(source, downloads, originalName);
             await historical.WriteTabsAsync(source, draft: false);
         }
+        string originalTabsHash = FileHash(Path.Combine(source, BooruTabDocument.FileName));
 
         string tags = JsonSerializer.Serialize(new { Version = 1, Revision = 1,
             Tags = new[] { new { Id = Guid.NewGuid(), Name = downloads } }, Threads = Array.Empty<object>(), Media = Array.Empty<object>() });
@@ -1327,7 +1328,7 @@ public sealed class ProfileUpgradeReturnTests
         string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working));
         string restored = Path.Combine(root.Path, "restored");
         ProfileSnapshot snapshot = ProfileSnapshot.Read(backup);
-        Assert.Equal(1, snapshot.Profile.Parts[BooruSearchTabStore.FileName].Version);
+        Assert.Equal(BooruTabDocument.Version, snapshot.Profile.Parts[BooruTabDocument.FileName].Version);
         Assert.Contains(downloads, snapshot.Profile.ExternalMediaRoots);
         Assert.Empty(Assert.IsType<ProfileExternalMedia[]>(snapshot.ManagedMedia));
         Assert.Equal(0, snapshot.MediaRelocationVersion);
@@ -1347,7 +1348,12 @@ public sealed class ProfileUpgradeReturnTests
         {
             Assert.Equal(file.Sha256, FileHash(Path.Combine(restored, file.Name)));
             Assert.Equal(file.Sha256, FileHash(Path.Combine(backup, ProfileSnapshot.DataName, file.Name)));
-            Assert.Equal(file.Sha256, FileHash(Path.Combine(source, file.Name)));
+            if (file.Name == BooruTabDocument.FileName)
+            {
+                Assert.Equal(originalTabsHash, FileHash(Path.Combine(source, file.Name)));
+                Assert.Equal(new FileInfo(Path.Combine(source, file.Name)).Length, file.SourceLength);
+            }
+            else Assert.Equal(file.Sha256, FileHash(Path.Combine(source, file.Name)));
         }
         Assert.Equal(original, await File.ReadAllBytesAsync(outsideMedia));
         string workingCatalog = Path.Combine(working, BooruCatalogStore.FileName);
@@ -1356,10 +1362,14 @@ public sealed class ProfileUpgradeReturnTests
         string beforeReturn = FileHash(workingCatalog);
         string legacyHash = FileHash(sourceCatalog);
         string beforeEdit = FileHash(restoredCatalog);
+        Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
         using (Legacy113ProfileWriter returning = new())
-            returning.CheckAndEdit(restored, downloads, originalName, edit: true);
+        {
+            returning.CheckLegacyBooruTabs(source);
+            returning.CheckAndEditNonTabData(restored, downloads, originalName, edit: true);
+        }
         using (Legacy113ProfileWriter returning = new())
-            returning.CheckAndEdit(restored, downloads, originalName, edit: false);
+            returning.CheckAndEditNonTabData(restored, downloads, originalName, edit: false);
         Assert.NotEqual(beforeEdit, FileHash(restoredCatalog));
         Assert.Equal(legacyHash, FileHash(sourceCatalog));
         Assert.Equal(beforeReturn, FileHash(workingCatalog));
@@ -1445,8 +1455,9 @@ public sealed class ProfileUpgradeReturnTests
         ProfileSnapshot.Read(backup).Restore(backup, restored);
 
         Assert.Empty(Directory.EnumerateFiles(restored, name, SearchOption.AllDirectories));
-        historical.CheckAndEdit(restored, downloads, name, edit: true, previous: previous);
-        historical.CheckAndEdit(restored, downloads, name, edit: false, previous: previous);
+        Legacy113ProfileWriter.CheckMigratedBooruTabs(restored);
+        historical.CheckAndEditNonTabData(restored, downloads, name, edit: true, previous: previous);
+        historical.CheckAndEditNonTabData(restored, downloads, name, edit: false, previous: previous);
         Assert.False(Directory.Exists(source));
         Assert.False(Directory.Exists(previous));
         Assert.Equal(internalBytes, await File.ReadAllBytesAsync(Path.Combine(detachedProfile, "downloads", name)));

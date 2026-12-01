@@ -11,9 +11,8 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal static class BooruPostLinks
 {
-    internal const string MoebooruPostPath = "/post/show/";
-    internal const string SafebooruPostPath = "/index.php";
-    internal const string SafebooruPostQuery = "?page=post&s=view&id=";
+    internal const string MoebooruPostPath = BooruPostInput.MoebooruPostPath;
+    internal const string SafebooruPostPath = BooruPostInput.DapiPostPath;
 
     // Only the built-in public instances have canonical browser routes.
     internal static bool TryCanonical(BooruPostView? post, out string url) =>
@@ -21,31 +20,13 @@ internal static class BooruPostLinks
 
     internal static bool TryCanonical(BooruPostKey post, out string url)
     {
-        url = Host(post.SourceId, post.InstanceId) is { } host
-            && DanbooruPostReference.IsValidPostId(post.PostId) ? $"https://{host}" + (post.SourceId switch
-            {
-                "safebooruorg" or "gelbooru" => SafebooruPostPath + SafebooruPostQuery + post.PostId,
-                "konachan" or "yandere" => MoebooruPostPath + post.PostId,
-                DerpibooruRules.SourceId => DerpibooruRules.ImagePath + post.PostId,
-                _ => "/posts/" + post.PostId
-            }) : string.Empty;
+        url = post.InstanceId == BooruPostKey.DefaultInstance
+            ? BooruPostInput.CanonicalUrl(post.SourceId, post.PostId) ?? string.Empty : string.Empty;
         return url.Length > 0;
     }
 
     internal static string? Host(string sourceId, string instanceId = BooruPostKey.DefaultInstance) =>
-        instanceId != BooruPostKey.DefaultInstance ? null : sourceId switch
-        {
-            DanbooruPostReference.ProviderId => DanbooruPostReference.MetadataHost,
-            AIBooruSource.Id => AIBooruSource.MetadataHost,
-            "e621" => "e621.net",
-            "e926" => "e926.net",
-            "safebooruorg" => "safebooru.org",
-            "gelbooru" => "gelbooru.com",
-            "konachan" => "konachan.com",
-            "yandere" => "yande.re",
-            DerpibooruRules.SourceId => DerpibooruRules.Host,
-            _ => null
-        };
+        instanceId == BooruPostKey.DefaultInstance ? BooruPostInput.Host(sourceId) : null;
 
     internal static bool TryCanonical(string? postId, out string url) =>
         TryCanonical(BooruPostKey.FromLegacy(DanbooruPostReference.ProviderId, postId ?? string.Empty), out url);

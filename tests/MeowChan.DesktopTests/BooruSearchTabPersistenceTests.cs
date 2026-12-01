@@ -1,6 +1,4 @@
 using System.IO.Compression;
-using System.Reflection;
-using System.Runtime.Loader;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Automation;
@@ -60,7 +58,7 @@ public sealed class BooruSearchTabPersistenceTests
     });
 
     [Fact]
-    public void V2ReaderCanRestoreBothTabsAndCachedRowsWhileTitlesStayInTheSideFile()
+    public void WriterKeepsTitlesInTheSideFileAndCachedRowsInTheTabState()
     {
         using TempDirectory profile = new();
         BooruSearchTabTarget named = new("danbooru", BooruPostKey.DefaultInstance, null, "wolf",
@@ -74,9 +72,8 @@ public sealed class BooruSearchTabPersistenceTests
         }
 
         string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
-        string v2 = File.ReadAllText(path);
-        using JsonDocument document = JsonDocument.Parse(v2);
-        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(BooruTabDocument.Version, document.RootElement.GetProperty("version").GetInt32());
         JsonElement tabs = document.RootElement.GetProperty("state").GetProperty("tabs");
         Assert.Equal(2, tabs.GetArrayLength());
         foreach (JsonElement tab in tabs.EnumerateArray())
@@ -85,10 +82,6 @@ public sealed class BooruSearchTabPersistenceTests
             Assert.False(tab.TryGetProperty("isSafebooru", out _));
             Assert.Single(tab.GetProperty("rows").EnumerateArray());
         }
-
-        // An integration run can supply an existing build of the original, strict V2 reader.
-        if (Environment.GetEnvironmentVariable("MEOWCHAN_PREVIOUS_BOORU_V2") is { Length: > 0 } predecessor)
-            ReadWithPreviousV2Assembly(predecessor, profile.Path);
 
         using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
         reopened.Admission.CompleteStartup();
@@ -103,7 +96,7 @@ public sealed class BooruSearchTabPersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InterruptedV2ReplacementKeepsLastPublishedTitlesOriginsAndRows(bool legacySideFile)
+    public async Task InterruptedTabReplacementKeepsLastPublishedTitlesOriginsAndRows(bool legacySideFile)
     {
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
@@ -155,41 +148,6 @@ public sealed class BooruSearchTabPersistenceTests
         Assert.False(published.Tabs[0]!.IsSafebooru);
         Assert.True(published.Tabs[1]!.IsSafebooru);
         Assert.Equal(new[] { "44", "43" }, published.Tabs.Select(tab => Assert.Single(tab!.Rows!).Post.Id.PostId));
-    }
-
-    private static void ReadWithPreviousV2Assembly(string directory, string profile)
-    {
-        const BindingFlags members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        PreviousV2Assembly context = new(directory);
-        try
-        {
-            Assembly desktop = context.LoadFromAssemblyPath(Path.Combine(directory, "MeowChan.dll"));
-            Assembly library = context.LoadFromAssemblyName(new AssemblyName("libmeowchan"));
-            Type leaseType = library.GetType("MeowChan.Persistence.ProfileLease", throwOnError: true)!;
-            using IDisposable lease = (IDisposable)leaseType.GetMethod("Acquire", [typeof(string)])!.Invoke(null, [profile])!;
-            object admission = leaseType.GetProperty("Admission", members)!.GetValue(lease)!;
-            admission.GetType().GetMethod("CompleteStartup", members)!.Invoke(admission, null);
-            Type storeType = desktop.GetType("MeowChan.Desktop.Booru.BooruSearchTabStore", throwOnError: true)!;
-            object store = Assert.Single(storeType.GetConstructors(members)).Invoke([lease, null]);
-            object? previous = storeType.GetMethod("Read", members)!.Invoke(store, [false]);
-            Assert.NotNull(previous);
-            byte[] previousState = JsonSerializer.SerializeToUtf8Bytes(previous, previous.GetType(), JsonSerializerOptions.Web);
-            using JsonDocument document = JsonDocument.Parse(previousState);
-            JsonElement[] tabs = document.RootElement.GetProperty("tabs").EnumerateArray().ToArray();
-            Assert.Equal(new[] { "wolf", "dog" }, tabs.Select(tab => tab.GetProperty("query").GetString()));
-            Assert.Equal(new[] { "42", "43" }, tabs.Select(tab => tab.GetProperty("rows")[0]
-                .GetProperty("post").GetProperty("id").GetProperty("postId").GetString()));
-        }
-        finally { context.Unload(); }
-    }
-
-    private sealed class PreviousV2Assembly(string directory) : AssemblyLoadContext(isCollectible: true)
-    {
-        protected override Assembly? Load(AssemblyName name)
-        {
-            string path = Path.Combine(directory, name.Name + ".dll");
-            return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
-        }
     }
 
     [Fact]
@@ -423,7 +381,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(lease);
         BooruSearchTabStore store = new(lease);
         BooruPost restricted = Post("42").Post with { Rating = BooruRating.Explicit, RawRating = "e" };
-        BooruSearchTabTarget third = new("danbooru", "default", null, "bird", Input: "draft_3",
+        BooruSearchTabTarget third = new("danbooru", "default", null, "bird", Draft: new(BooruTabDraftKind.Tags, "draft_3"),
             Rows: [new(restricted, [1, 2, 3]), new(Post("43").Post, null)]);
         store.Write(new(0, [Draft("draft_1"), Draft("draft_2"), third, Draft("draft_4")]));
         Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 4, BooruSavedResultsPerTab = 1 };
@@ -464,7 +422,7 @@ public sealed class BooruSearchTabPersistenceTests
         Assert.Equal(["cat", "draft_2", "draft_3", "draft_4"], tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
         Assert.Equal(0, offline.ProviderRequests);
 
-        static BooruSearchTabTarget Draft(string input) => new("danbooru", "default", null, null, Input: input);
+        static BooruSearchTabTarget Draft(string input) => new("danbooru", "default", null, null, Draft: new(BooruTabDraftKind.Tags, input));
     });
 
     [Fact]
@@ -475,7 +433,7 @@ public sealed class BooruSearchTabPersistenceTests
         lease.Admission.CompleteStartup();
         BooruSearchTabStore store = new(lease);
         BooruPost malformed = Post("42").Post with { Media = [null!] };
-        BooruSearchTabTarget deferred = new("danbooru", "default", null, "cat", Input: "still_a_draft",
+        BooruSearchTabTarget deferred = new("danbooru", "default", null, "cat", Draft: new(BooruTabDraftKind.Tags, "still_a_draft"),
             Rows: [new(malformed, [1, 2, 3]), new(Post("43").Post, null)]);
         store.Write(new(0, [null, null, deferred]));
         Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 3 };
@@ -486,7 +444,7 @@ public sealed class BooruSearchTabPersistenceTests
 
         Assert.Equal(2, page.View.SearchTabs.Ids.Count);
         BooruSearchTabTarget captured = Assert.IsType<BooruSearchTabTarget>(page.View.SearchTabs.CaptureTargets().Tabs[2]);
-        Assert.Equal("still_a_draft", captured.Input);
+        Assert.Equal("still_a_draft", captured.Draft?.Query);
         Assert.Equal("43", Assert.Single(captured.Rows!).Post.Id.PostId);
         Assert.Equal(0, harness.ProviderRequests);
     });
@@ -692,7 +650,7 @@ public sealed class BooruSearchTabPersistenceTests
         model.Search.SetInput("safe_draft");
         Assert.True(await store.Save(tabs.CaptureTargets(2, 1)));
         BooruSearchTabState loaded = Assert.IsType<BooruSearchTabState>(store.Read());
-        Assert.Equal("safe_draft", Assert.Single(loaded.Tabs)!.Input);
+        Assert.Equal("safe_draft", Assert.Single(loaded.Tabs)!.Draft?.Query);
         Assert.Equal(contents, await File.ReadAllTextAsync(path + ".bad"));
         Assert.Empty(Directory.GetFiles(profile.Path, ".*.tmp"));
     }
@@ -733,7 +691,7 @@ public sealed class BooruSearchTabPersistenceTests
         string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
         byte[] bytes = await File.ReadAllBytesAsync(path);
         using JsonDocument document = JsonDocument.Parse(bytes);
-        Assert.Equal(2, document.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(BooruTabDocument.Version, document.RootElement.GetProperty("version").GetInt32());
         JsonElement state = document.RootElement.GetProperty("state");
         Assert.Equal(count == 0, state.TryGetProperty("startDraft", out _));
         Assert.Equal(Math.Max(1, count), state.GetProperty("tabs").GetArrayLength());
@@ -812,7 +770,7 @@ public sealed class BooruSearchTabPersistenceTests
         Assert.Equal(2, saved.GetArrayLength());
         Assert.Equal(2, saved[1].GetProperty("rows").GetArrayLength());
         BooruSearchTabState loaded = Assert.IsType<BooruSearchTabState>(store.Read());
-        Assert.Collection(loaded.Tabs, tab => Assert.Equal("first", tab!.Input), tab => Assert.Equal("active", tab!.Input));
+        Assert.Collection(loaded.Tabs, tab => Assert.Equal("first", tab!.Draft?.Query), tab => Assert.Equal("active", tab!.Draft?.Query));
         Assert.Equal(1, loaded.ActiveIndex);
         tabs.RestoreTargets(loaded, 2, 1, Source);
         Assert.True(search.View.HasNextPage);
@@ -867,7 +825,7 @@ public sealed class BooruSearchTabPersistenceTests
         ReadExpectedTabs();
         byte[] migratedBytes = File.ReadAllBytes(path);
         using JsonDocument migrated = JsonDocument.Parse(migratedBytes);
-        Assert.Equal(2, migrated.RootElement.GetProperty("version").GetInt32());
+        Assert.Equal(BooruTabDocument.Version, migrated.RootElement.GetProperty("version").GetInt32());
         ReadExpectedTabs();
         Assert.Equal(migratedBytes, File.ReadAllBytes(path));
 
@@ -914,8 +872,14 @@ public sealed class BooruSearchTabPersistenceTests
             Assert.Equal(BooruPostKey.DefaultInstance, target.InstanceId);
             JsonElement actual = JsonSerializer.SerializeToElement(target, JsonSerializerOptions.Web);
             foreach (JsonProperty property in expected.EnumerateObject())
-                Assert.True(JsonElement.DeepEquals(property.Value, actual.GetProperty(property.Name)),
-                    $"The target did not retain {property.Name}.");
+            {
+                if (property.Name == "input")
+                    Assert.Equal(property.Value.GetString(), target.Draft?.ToInput(target.Source, target.Mode == BooruInputMode.Post));
+                else
+                    Assert.True(JsonElement.DeepEquals(property.Value, actual.GetProperty(property.Name)),
+                        $"The target did not retain {property.Name}.");
+            }
+            Assert.False(actual.TryGetProperty("input", out _));
         }
     }
 
@@ -1098,10 +1062,10 @@ public sealed class BooruSearchTabPersistenceTests
             BooruComponentDispatcher.Wait(store.PendingSave);
 
             using JsonDocument migrated = JsonDocument.Parse(File.ReadAllText(path));
-            Assert.Equal(2, migrated.RootElement.GetProperty("version").GetInt32());
+            Assert.Equal(BooruTabDocument.Version, migrated.RootElement.GetProperty("version").GetInt32());
             BooruSearchTabState complete = Assert.IsType<BooruSearchTabState>(store.Read());
             Assert.Equal(2, complete.ActiveIndex);
-            Assert.Equal("middle", complete.Tabs[1]!.Input);
+            Assert.Equal("middle", complete.Tabs[1]!.Draft?.Query);
             BooruSearchTabRow result = Assert.Single(complete.Tabs[2]!.Rows!);
             Assert.Equal(-1, result.Post.Score);
             Assert.Equal(preview, result.Preview);
@@ -1265,7 +1229,7 @@ public sealed class BooruSearchTabPersistenceTests
             using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
             BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(reopened).Read());
             Assert.Equal(1, saved.ActiveIndex);
-            Assert.Equal(new[] { "latest_primary", "latest" }, saved.Tabs.Select(tab => tab!.Input));
+            Assert.Equal(new[] { "latest_primary", "latest" }, saved.Tabs.Select(tab => tab!.Draft?.Query));
         });
 
     [Fact]
@@ -1292,7 +1256,7 @@ public sealed class BooruSearchTabPersistenceTests
             BooruComponentDispatcher.Wait(store.PendingSave);
             BooruSearchTabState snapshot = Assert.IsType<BooruSearchTabState>(store.Read());
             Assert.Null(Assert.Single(snapshot.Tabs));
-            Assert.Equal("latest", snapshot.StartDraft!.Input);
+            Assert.Equal("latest", snapshot.StartDraft!.Draft?.Query);
             page.FlushSearchTabs();
             BooruComponentDispatcher.Wait(store.PendingSave);
         }
@@ -1309,7 +1273,7 @@ public sealed class BooruSearchTabPersistenceTests
         Assert.Equal(saved, File.ReadAllBytes(file));
         BooruSearchTabState previous = Assert.IsType<BooruSearchTabState>(optedOutStore.Read());
         Assert.Null(Assert.Single(previous.Tabs));
-        Assert.Equal("latest", previous.StartDraft!.Input);
+        Assert.Equal("latest", previous.StartDraft!.Draft?.Query);
     });
 
     [Fact]
@@ -1335,6 +1299,10 @@ public sealed class BooruSearchTabPersistenceTests
             BooruComponentDispatcher.Wait(store.PendingSave);
         }
         Assert.Equal(("cat", 1), Assert.Single(online.Search.Searches));
+        Assert.Collection(store.Read()!.Tabs,
+            tab => Assert.Equal(BooruTabDraftKind.Empty, tab!.Draft?.Kind),
+            tab => Assert.Equal(BooruTabDraftKind.Empty, tab!.Draft?.Kind),
+            tab => Assert.Null(tab!.Draft));
 
         BooruUiHarness offline = new();
         using BooruPage restored = new(WithSource(offline));
@@ -1392,13 +1360,15 @@ public sealed class BooruSearchTabPersistenceTests
             BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
             BooruSearchTabs tabs = page.View.SearchTabs;
             string migrated = File.ReadAllText(path);
-            using JsonDocument v2 = JsonDocument.Parse(migrated);
-            Assert.Equal(2, v2.RootElement.GetProperty("version").GetInt32());
+            using JsonDocument document = JsonDocument.Parse(migrated);
+            Assert.Equal(BooruTabDocument.Version, document.RootElement.GetProperty("version").GetInt32());
             Assert.Equal(33, tabs.Limit);
             Assert.Equal(expectedCount, tabs.Ids.Count);
             Assert.Equal(tabs.Ids[expectedIndex], tabs.ActiveId);
-            foreach (int index in Enumerable.Range(0, expectedCount))
+            foreach (int index in Enumerable.Range(0, expectedCount - 1))
                 Assert.Equal($"draft_{index + (placeholder ? 1 : 0)}", tabs.ViewOf(tabs.Ids[index])!.Input);
+            Assert.Equal("42", tabs.ViewOf(tabs.Ids[^1])!.Input);
+            Assert.Null(store.Read()!.Tabs[^1]!.Draft);
             BooruSearchView paged = tabs.ViewOf(tabs.Ids[placeholder ? 0 : 1])!;
             Assert.Equal("cat", paged.ExecutedQuery);
             Assert.Equal(2, paged.Page);

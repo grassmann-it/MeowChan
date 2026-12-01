@@ -95,6 +95,11 @@ active later under **Plugins → Sources**.
    the picker is marked **Disabled**. Select it and choose **Enable** in the
    tab. Any account credentials are managed separately in Settings.
 
+With **Restore Booru searches on startup**, valid tag queries and post links
+reopen as drafts for the same source and instance. A field you cleared stays
+empty. Incomplete links and text mixed with links stay in the current session.
+The last executed search is saved separately.
+
 AIBooru has its own source switch. Existing profiles without bundled setup
 defaults can enable it under **Plugins → Sources**.
 With **General only (g)**, MeowChan limits AIBooru tag searches and watcher
@@ -131,6 +136,10 @@ to the current content rules.
 2. Close 1.2.0. Launch your 1.1.3 executable with `--profile "<restored-folder>"`,
    replacing the placeholder with the displayed path. Your later 1.2.0 changes
    stay in the separate `MyProfile.1.2.0/profile` working copy.
+
+Restored Booru tabs use the 1.2.0 tab format so pasted search-field text stays
+out of backups. To reopen your original Booru tabs in 1.1.3, use the original
+profile or a separate backup made with 1.1.3.
 
 **Command line.** Start MeowChan with `--accept-bundled-plugins` to accept
 eligible repairs and replacements for verified bundled plugins and activate them
@@ -192,6 +201,12 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    die Zielquelle deaktiviert, zeigt der Tab **Aktivieren** an. Das gilt auch
    für **In Booru öffnen** bei Links im Reader.
 
+Mit **Booru-Suchen beim Start wiederherstellen** öffnen sich gültige
+Tag-Abfragen und Postlinks als Entwürfe für dieselbe Quelle und Instanz.
+Ein bewusst geleertes Feld bleibt leer. Unvollständige Links und Text mit
+eingefügten Links bleiben in der laufenden Sitzung. Die zuletzt ausgeführte
+Suche wird separat gespeichert.
+
 AIBooru ist im Setup standardmäßig aktiviert und hat einen eigenen
 Quellenschalter. Bei **Nur allgemein (g)** beschränkt MeowChan Tag-Suchen
 und Suchbeobachtungen auf AIBooru auf `rating:g` und prüft jeden Treffer
@@ -222,6 +237,11 @@ aktuellen Inhaltsregeln.
 2. Beende 1.2.0 und starte das Programm der Version 1.1.3 mit
    `--profile "<wiederhergestellter Ordner>"`. Spätere Profiländerungen bleiben
    in der 1.2.0-Arbeitskopie.
+
+Wiederhergestellte Booru-Tabs verwenden das Tabformat von 1.2.0. Es hält
+eingefügten Rohtext aus dem Suchfeld aus Sicherungen heraus. Für die
+ursprünglichen Booru-Tabs in 1.1.3 verwende das bisherige Profil oder
+eine separate Sicherung aus 1.1.3.
 
 **Kommandozeile.** Starte MeowChan mit `--accept-bundled-plugins`, um verfügbare
 Reparaturen und Ersatzversionen für verifizierte mitgelieferte Plugins zu

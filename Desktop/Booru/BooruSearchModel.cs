@@ -54,6 +54,7 @@ internal sealed record BooruSearchView(
     internal int HiddenCount { get; init; }
     internal bool HasContentRules { get; init; }
     internal bool AIBooruGeneralOnly { get; init; }
+    internal bool HasInputEdit { get; init; }
     internal BooruPostKey? ExecutedPostIdentity => ExecutedPostId is { } postId ? new(ProviderId, InstanceId, postId) : null;
     internal bool IsPostResult => ExecutedPostIdentity is not null;
     internal bool IsBusy => Status == BooruSearchStatus.Searching;
@@ -169,7 +170,10 @@ internal sealed partial class BooruSearchModel : IDisposable
         {
             string value = text ?? string.Empty;
             if (_disposed || _view.Input == value) return;
-            _view = _view with { Input = value, Parsed = ParseInput(_view.Mode, value, _view.ProviderId, BindingFor(_view)?.Source) };
+            _view = _view with
+            {
+                Input = value, HasInputEdit = true, Parsed = ParseInput(_view.Mode, value, _view.ProviderId, BindingFor(_view)?.Source)
+            };
         }
         RaiseChanged();
     }

@@ -5,6 +5,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -118,7 +119,7 @@ public sealed class PhilomenaDesktopTests
         await BooruTestSupport.SearchAsync(model, "https://derpibooru.org/api/v1/json/images/42?key=synthetic-fixture", BooruInputMode.Post);
         BooruSearchTabTarget? target = Assert.Single(tabs.CaptureTargets().Tabs);
         Assert.NotNull(target);
-        Assert.Equal("42", target.Input);
+        Assert.Equal(new BooruTabDraft(BooruTabDraftKind.Post, PostId: "42"), target.Draft);
         Assert.Equal("42", Assert.Single(api.PostReads));
     }
 

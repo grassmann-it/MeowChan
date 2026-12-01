@@ -272,6 +272,7 @@ internal sealed partial class BooruWorkbenchView
 
     private static string? DraftSearchText(BooruSearchView view)
     {
+        if (!view.HasInputEdit) return null;
         string? draft = view.Parsed.Kind switch
         {
             BooruInputKind.Tags when !string.Equals(view.Parsed.Canonical, view.ExecutedQuery, StringComparison.OrdinalIgnoreCase)

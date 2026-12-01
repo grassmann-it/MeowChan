@@ -3,7 +3,11 @@ namespace MeowChan.Desktop.Localization;
 internal static class ProfileUpgradeCatalog
 {
     internal static string Title => Texts.T("profile.upgrade.title");
-    internal static string Return(string savedAt, string directory) => Texts.T("profile.upgrade.return", savedAt, directory);
+    internal static string Return(string savedAt, string directory, bool hasBooruTabs)
+    {
+        string message = Texts.T("profile.upgrade.return", savedAt, directory);
+        return hasBooruTabs ? message + "\n\n" + Texts.T("profile.upgrade.returnBooruTabs") : message;
+    }
     internal static string Restore => Texts.T("profile.upgrade.restore");
     internal static string Failed => Texts.T("profile.upgrade.restoreFailed");
     internal static string SourceChangedTitle => Texts.T("profile.upgrade.sourceChangedTitle");
@@ -24,6 +28,7 @@ internal static class ProfileUpgradeCatalog
     {
         ("profile.upgrade.title", "Return to MeowChan 1.1.3", "Zu MeowChan 1.1.3 zurückkehren"),
         ("profile.upgrade.return", "Restore the snapshot from {0} into a new folder, then open that folder with MeowChan 1.1.3. Changes made in 1.2.0 stay in its profile.\n\nSnapshot folder\n{1}", "Stelle die Sicherung vom {0} in einem neuen Ordner wieder her. Öffne diesen Ordner danach mit MeowChan 1.1.3. Änderungen aus 1.2.0 bleiben im Profil dieser Version.\n\nSicherungsordner\n{1}"),
+        ("profile.upgrade.returnBooruTabs", "The restored Booru tabs require MeowChan 1.2.0. To reopen the original tabs in 1.1.3, use the original profile or a separate 1.1.3 backup.", "Die wiederhergestellten Booru-Tabs benötigen MeowChan 1.2.0. Verwende für die ursprünglichen Tabs in 1.1.3 das bisherige Profil oder eine separate Sicherung aus 1.1.3."),
         ("profile.upgrade.restore", "Restore a copy…", "Kopie wiederherstellen…"),
         ("profile.upgrade.restoreFailed", "Profile restore failed", "Profil konnte nicht wiederhergestellt werden"),
         ("profile.upgrade.sourceChangedTitle", "Previous profile folder", "Bisheriger Profilordner"),

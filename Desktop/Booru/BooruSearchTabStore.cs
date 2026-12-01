@@ -4,8 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,22 +20,25 @@ namespace MeowChan.Desktop.Booru;
 internal sealed record BooruSearchTabRow(BooruPost Post, byte[]? Preview);
 
 internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId, string? PostId, string? Query,
-    int Page = 1, BooruInputMode? Mode = null, string? Input = null, bool IsEnd = true, bool Empty = false,
+    int Page = 1, BooruInputMode? Mode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BooruTabDraft? Draft = null,
+    bool IsEnd = true, bool Empty = false,
     BooruSearchTabRow[]? Rows = null, int MaximumPage = Config.BooruSearchPagesDefault, int PostsPerPage = Config.BooruSearchPostsPerPageDefault,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? LastResultPage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CustomTitle = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsSafebooru = false)
 {
-    internal const int MaximumDraftLength = 4096;
     internal string Source => SourceId ?? DanbooruPostReference.ProviderId;
     internal string Instance => InstanceId ?? BooruPostKey.DefaultInstance;
+    internal BooruInputMode DefaultMode => PostId is null ? BooruInputMode.Tags : BooruInputMode.Post;
     internal BooruPostKey? PostIdentity => PostId is null ? null : new(Source, Instance, PostId);
 
     internal bool IsValid => BooruPostKey.IsValidScope(Source, Instance)
         && MaximumPage is >= Config.BooruSearchPagesMinimum and <= Config.BooruSearchPagesMaximum
         && PostsPerPage is >= Config.BooruSearchPostsPerPageMinimum and <= Config.BooruSearchPostsPerPageMaximum
         && Page >= 1 && Page <= MaximumPage
-        && (Mode is null || Enum.IsDefined(Mode.Value)) && Input is not { Length: > MaximumDraftLength }
+        && (Mode is null || Enum.IsDefined(Mode.Value))
+        && (Draft is null || Draft.IsValidFor(Source, Instance, (Mode ?? DefaultMode) == BooruInputMode.Post))
         && (CustomTitle is null || BooruTabTitles.IsSingleLine(CustomTitle, Config.BooruTabNameMaximum)
             && !string.IsNullOrWhiteSpace(CustomTitle))
         && (!IsSafebooru || Source == DanbooruPostReference.ProviderId)
@@ -66,8 +69,7 @@ internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId
     }
 }
 
-// V2 keeps the null start slot on disk. An optional startDraft identifies an empty strip and
-// stores the input (possibly blank); without it, older V2 slots are restored as ordinary tabs.
+// A startDraft keeps the empty strip and its source/mode distinct from a regular search tab.
 internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget?[] Tabs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BooruSearchTabTarget? StartDraft = null)
 {
@@ -85,29 +87,20 @@ internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget
 /// <summary>Stores profile-local tab snapshots, without transfer state or exception data.</summary>
 internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = null)
 {
-    internal const string FileName = BooruTabDraftPrivacy.FileName;
-    internal const string TitlesFileName = BooruTabDraftPrivacy.TitlesFileName;
-    private const int Version = 2;
+    internal const string FileName = BooruTabDocument.FileName;
+    internal const string TitlesFileName = BooruTabDocument.TitlesFileName;
+    private const int Version = BooruTabDocument.Version;
     private const int LegacyTitlesVersion = 1;
     private const int TitlesVersion = 2;
-    private const int MaximumTitlesBytes = BooruTabDraftPrivacy.MaximumTitlesBytes;
-    private const int LegacyVersion = 1;
-    private const int MaximumFileBytes = BooruTabDraftPrivacy.MaximumFileBytes;
+    private const int MaximumTitlesBytes = BooruTabDocument.MaximumTitlesBytes;
+    private const int MaximumFileBytes = BooruTabDocument.MaximumFileBytes;
     private const int MaximumRowsJsonBytes = 448 * 1024;
 
-    private static readonly JsonSerializerOptions Json = new()
+    private static readonly JsonSerializerOptions Json = new(BooruTabDocument.Json)
     {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         RespectRequiredConstructorParameters = true,
         AllowDuplicateProperties = false,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        MaxDepth = 16
-    };
-    private static readonly JsonSerializerOptions ScopedV1Json = new(Json)
-    {
-        PropertyNamingPolicy = null,
-        RespectRequiredConstructorParameters = false
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
     private sealed record Document(int Version, BooruSearchTabState State);
@@ -119,17 +112,6 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     }
     private sealed record TitleSet(string StateSha256, TabTitle?[] Tabs);
     private sealed record TabTitle(string? CustomTitle, bool IsSafebooru);
-    private sealed record ScopedV1File(int Version, ScopedV1State State);
-    private sealed record ScopedV1State(int ActiveIndex, ScopedV1Target?[] Tabs);
-    private sealed record ScopedV1Target(string? SourceId = null, string? InstanceId = null, string? PostId = null,
-        string? Query = null, int Page = 1);
-    private sealed record LegacyFile(int Version, string ProviderId, int ActiveIndex, LegacyTab?[] Tabs,
-        bool AllTabsClosable = false, LegacyTab? Draft = null);
-    // The 1.1.3 writer includes LastResultPage on saved tabs and start drafts.
-    private sealed record LegacyTab(BooruInputMode Mode, string Input, string? Query, string? PostId,
-        int Page, bool IsEnd, bool Empty, BooruSearchTabRow[] Rows,
-        int MaximumPage = Config.BooruSearchPagesDefault, int PostsPerPage = Config.BooruSearchPostsPerPageDefault,
-        int? LastResultPage = null);
 
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private readonly string _titlesPath = Path.Combine(lease.ProfileDirectory, TitlesFileName);
@@ -258,7 +240,6 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     {
         if (coalesce && HasQueuedSave) return false;
         Validate(state);
-        state = DiscardAccountDrafts(state);
         BooruSearchTabState trimmed = state with
         {
             Tabs = Array.ConvertAll(state.Tabs, tab => tab is null ? null : tab with { Rows = FitRows(tab.Rows) })
@@ -288,7 +269,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         _preserveExisting = true;
 
         BooruSearchTabState state;
-        bool migrate;
+        bool rewrite;
         try
         {
             lease.EnsureDirectoryIdentity();
@@ -298,19 +279,14 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
                 _preserveExisting = HasExistingEntry();
                 return null;
             }
-            using JsonDocument document = JsonDocument.Parse(text, new JsonDocumentOptions
-            {
-                AllowDuplicateProperties = false,
-                MaxDepth = Json.MaxDepth
-            });
-            JsonElement root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object
-                && (HasNewerVersion(root, "version", Version) || HasNewerVersion(root, "Version", LegacyVersion)
-                    || IsUnscopedOtherProvider(root)))
-                return null;
-            (state, migrate) = Decode(root);
+            JsonObject root = BooruTabDocument.Parse(text);
+            if (BooruTabDocument.IsUnsupported(root)) return null;
+            bool current = root["version"]?.GetValue<int>() == Version;
+            rewrite = BooruTabDocument.Normalize(root) && (current || migrateLegacy);
+            state = root.Deserialize<Document>(Json)?.State
+                ?? throw new InvalidDataException("The saved Booru tab targets are invalid.");
             Validate(state);
-            if (!migrate) state = ReadTitles(state, text);
+            state = ReadTitles(state, text);
         }
         catch (Exception error) when ((error is JsonException or InvalidDataException or EndOfStreamException
             or ProfileDocumentTooLargeException or FormatException) && RegularProfileFile.TryGetIdentity(_path) is not null)
@@ -325,29 +301,17 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
         }
 
         _preserveExisting = false;
-        BooruSearchTabState safe = DiscardAccountDrafts(state);
-        if (!ReferenceEquals(safe, state) || migrate && migrateLegacy)
+        if (rewrite)
         {
             // Convert the complete file before applying the current view limits. An untouched
             // workspace must keep any valid tabs and rows beyond those limits on disk.
-            try { Replace(safe); }
+            try { Replace(state); }
             catch (Exception error) when (IsStoreError(error))
             {
                 _logger.Warning("Could not update local Booru search tabs on restore");
             }
         }
-        return safe;
-    }
-
-    private static BooruSearchTabState DiscardAccountDrafts(BooruSearchTabState state)
-    {
-        static bool HasAccountDraft(BooruSearchTabTarget? target) => BooruTabDraftPrivacy.HasAccountFields(target?.Input);
-        static BooruSearchTabTarget? Clean(BooruSearchTabTarget? target) =>
-            target is not null && HasAccountDraft(target) ? target with { Input = null } : target;
-
-        return HasAccountDraft(state.StartDraft) || state.Tabs.Any(HasAccountDraft)
-            ? state with { Tabs = Array.ConvertAll(state.Tabs, Clean), StartDraft = Clean(state.StartDraft) }
-            : state;
+        return state;
     }
 
     private BooruSearchTabState ReadTitles(BooruSearchTabState state, string stateText)
@@ -381,70 +345,6 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     }
 
     private static string StateDigest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
-
-    private static (BooruSearchTabState State, bool Migrate) Decode(JsonElement root)
-    {
-        if (root.ValueKind == JsonValueKind.Object)
-        {
-            if (HasVersion(root, "version", Version) && root.Deserialize<Document>(Json)?.State is { } current)
-                return (current, false);
-            if (HasVersion(root, "Version", LegacyVersion)
-                && root.Deserialize<ScopedV1File>(ScopedV1Json)?.State is { Tabs: not null } scoped)
-                return (new(scoped.ActiveIndex, Array.ConvertAll(scoped.Tabs, tab => tab is null ? null
-                    : new BooruSearchTabTarget(tab.SourceId, tab.InstanceId, tab.PostId, tab.Query, tab.Page))), true);
-            if (HasVersion(root, "version", LegacyVersion) && root.Deserialize<LegacyFile>(Json) is { } legacy
-                && BooruPostKey.IsToken(legacy.ProviderId) && legacy.Tabs is not null)
-                return (DecodeLegacy(legacy), true);
-        }
-        throw new InvalidDataException("The Booru tab state version is unsupported or missing.");
-    }
-
-    private static BooruSearchTabState DecodeLegacy(LegacyFile legacy)
-    {
-        int active = legacy.ActiveIndex;
-        if (legacy.Tabs.Length > Config.BooruSavedTabsMaximum
-            || (legacy.Tabs.Length == 0 ? active != -1 : active < 0 || active >= legacy.Tabs.Length))
-            throw new InvalidDataException("The saved Booru active tab is invalid.");
-
-        BooruSearchTabTarget ConvertTab(LegacyTab tab)
-        {
-            BooruSearchTabTarget target = new(legacy.ProviderId, BooruPostKey.DefaultInstance,
-                tab.PostId, tab.Query, tab.Page, tab.Mode, tab.Input, tab.IsEnd, tab.Empty, tab.Rows,
-                tab.MaximumPage, tab.PostsPerPage, tab.LastResultPage);
-            return target with { LastResultPage = target.KnownLastResultPage(target.MaximumPage) };
-        }
-
-        if (legacy.Tabs.Length == 0 || legacy.AllTabsClosable && legacy.Tabs is [null])
-            return new(0, [null], legacy.Draft is { } draft ? ConvertTab(draft) : BlankStart(legacy.ProviderId));
-        if (legacy.Draft is not null)
-            throw new InvalidDataException("The saved Booru start draft has no empty start slot.");
-
-        BooruSearchTabTarget?[] tabs = Array.ConvertAll(legacy.Tabs, tab => tab is null ? null : ConvertTab(tab));
-        if (!legacy.AllTabsClosable && (tabs[0] is null or
-            { Input.Length: 0, Mode: BooruInputMode.Tags, Query: null, PostId: null, IsValid: true }))
-        {
-            tabs = tabs[1..];
-            active = Math.Max(0, active - 1);
-        }
-        return tabs.Length == 0 ? new(0, [null], BlankStart(legacy.ProviderId)) : new(active, tabs);
-    }
-
-    private static BooruSearchTabTarget BlankStart(string source) =>
-        new(source, BooruPostKey.DefaultInstance, null, null, Mode: BooruInputMode.Tags, Input: string.Empty);
-
-    private static bool HasVersion(JsonElement root, string name, int version) =>
-        root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt32(out int number) && number == version;
-
-    // The unscoped V1 writer only knew the canonical Danbooru source.
-    private static bool IsUnscopedOtherProvider(JsonElement root) =>
-        HasVersion(root, "version", LegacyVersion) && root.TryGetProperty("providerId", out JsonElement provider)
-            && provider.ValueKind == JsonValueKind.String && provider.GetString() is { } id
-            && BooruPostKey.IsToken(id) && id != DanbooruPostReference.ProviderId;
-
-    private static bool HasNewerVersion(JsonElement root, string name, int version) =>
-        root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.Number
-            && value.TryGetInt32(out int number) && number > version;
 
     private void Replace(BooruSearchTabState state)
     {
