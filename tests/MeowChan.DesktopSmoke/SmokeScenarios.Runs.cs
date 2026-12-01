@@ -215,6 +215,15 @@ internal static partial class SmokeScenarios
             }
         },
         ["booru-composition"] = new(SmokeStage.Ready, mainWindow => BooruCompositionChecks.RunAsync(mainWindow)),
+        ["perf-b-rating"] = new(SmokeStage.Ready, PerfBRatingProbe.RunAsync)
+        {
+            Configure = PerfBRatingProbe.Configure,
+            Seed = PerfBRatingProbe.SeedAsync
+        },
+        ["perf-b-previews"] = new(SmokeStage.Ready, PerfBPreviewProbe.RunAsync)
+        {
+            Configure = config => config.Language = "en"
+        },
         ["booru-busy-fallback"] = new(SmokeStage.Ready, mainWindow => BooruBusyFallbackChecks.RunAsync(mainWindow)),
         ["board-language-refresh"] = new(SmokeStage.Ready, mainWindow => BoardAdmissionLanguageRefreshChecks.RunAsync(mainWindow)),
         ["rating-language-refresh"] = new(SmokeStage.Ready, mainWindow => RatingLanguageRefreshChecks.RunAsync(mainWindow)),
