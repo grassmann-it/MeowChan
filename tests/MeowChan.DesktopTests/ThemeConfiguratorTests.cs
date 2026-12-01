@@ -348,12 +348,15 @@ public sealed class ThemeConfiguratorTests : IDisposable
             foreach (string placeholder in new[] { "{0}", "{1}" })
                 Assert.Equal(english.Contains(placeholder), text.Contains(placeholder));
         }
-        Assert.Equal(59, ThemeColorsCatalog.Entries.Length); // Current catalog includes the live-preview reset hint and the rating-star colour (26.11.2026).
     }
 
     [Fact]
     public void TheGermanAndEnglishPackTextsDifferAndEveryRoleAndPresetHasAName()
     {
+        string[] keys = ThemeColorsCatalog.Entries.Select(entry => entry.Key).ToArray();
+        Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
+        foreach (string key in new[] { "theme.oled", "theme.sepia", "settings.reader.palette", "settings.reader.palette.hint", "settings.reader.palette.app" })
+            Assert.Contains(key, keys);
         foreach (ThemeUserColor role in ThemeUserColors.All)
             Assert.Contains(ThemeColorsCatalog.Entries, entry => entry.Key == "theme.color." + role.Id);
         foreach (ThemeAccentPreset preset in ThemeAccentPresets.All)

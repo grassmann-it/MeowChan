@@ -186,7 +186,7 @@ internal static class ReaderPostStarChecks
         if (view == null) { failures.Add("unavailable: card not realized"); return; }
         ArchiveFavoriteButton star = view.GetVisualDescendants().OfType<ArchiveFavoriteButton>().Single();
         Avalonia.Controls.Presenters.ContentPresenter? surface = star.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>().FirstOrDefault();
-        Avalonia.Media.Color muted = SmokeThemeResources.Color(window, "Workspace.Muted");
+        Avalonia.Media.Color muted = SmokeThemeResources.Color(star, "Reader.Muted");
         string? tip = ToolTip.GetTip(star) as string;
         Console.WriteLine($"SMOKE star probe unavailable: enabled={star.IsEffectivelyEnabled} visible={star.IsEffectivelyVisible} tip={tip} " +
             $"foreground={surface?.Foreground} muted={muted} opacity={surface?.Opacity} showOnDisabled={ToolTip.GetShowOnDisabled(star)}");

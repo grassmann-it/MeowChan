@@ -72,6 +72,29 @@ public sealed class ThemePresetContrastTests
     }
 
     [Fact]
+    public void ReaderSpoilerOutlinesAndBothFavoriteStatesReadAcrossAppAndClassicSchemes()
+    {
+        foreach (ReaderPalette scheme in ReaderPalette.Presets) CheckMarks(scheme.Colors(), scheme.Name);
+        foreach (ThemeTokenTheme theme in Enum.GetValues<ThemeTokenTheme>())
+        {
+            ThemePaletteBase basis = ThemePaletteTests.Base(theme);
+            CheckMarks(ThemePalette.Build(basis).ToContrastPalette().Values, theme.ToString());
+            CheckMarks(WorkspaceThemePresets.Build(basis).ToContrastPalette().Values, theme == ThemeTokenTheme.Dark ? "OLED" : "Sepia");
+        }
+
+        static void CheckMarks(IReadOnlyDictionary<string, string> colors, string name)
+        {
+            foreach (string backdrop in new[] { "Reader.Canvas", "Reader.Card", "Reader.Selected", "Reader.Hover", "Reader.HoverCard" })
+            {
+                Check(colors, "Reader.Border", backdrop, 3, name);
+                Check(colors, "Reader.Text", backdrop, 3, name);
+                Check(colors, "Reader.Favorite", backdrop, 3, name);
+            }
+            Check(colors, "Reader.Border", "Reader.Spoiler", 3, name);
+        }
+    }
+
+    [Fact]
     public void LightAndDarkOverridesCanBeEditedWhileFixedPalettesKeepTheirColors()
     {
         var resources = new ResourceDictionary();

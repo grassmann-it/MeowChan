@@ -62,7 +62,8 @@ internal sealed record ReaderPalette(
         ["Reader.Border"] = Border,
         ["Reader.OnLink"] = OnLink,
         ["Reader.Warning"] = Warning,
-        ["Reader.Error"] = Error
+        ["Reader.Error"] = Error,
+        ["Reader.Favorite"] = Error
     };
 
     internal ResourceDictionary CreateResources()

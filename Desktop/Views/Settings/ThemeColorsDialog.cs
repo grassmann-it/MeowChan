@@ -53,12 +53,13 @@ internal sealed class ThemeColorsDialog : Window
     private sealed record PresetButton(ThemeAccentPreset Preset, ToggleButton Button, Border Light, Border Dark, TextBlock Caption);
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<ThemeColorOverrides, Task> commit,
-        Action<ThemeColorOverrides>? applyLive = null)
+        Action<ThemeColorOverrides>? applyLive = null, Action<ThemeTokenTheme?>? applyTrialVariant = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
-        if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply);
+        if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant);
         _theme = initialVariant;
+        _trial?.SetVariant(_theme);
         Name = "ThemeColorsDialog";
         DialogWindow.Configure(this, DialogSize.XL, modal: true);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
@@ -111,28 +112,21 @@ internal sealed class ThemeColorsDialog : Window
         _variant.SelectionChanged += (_, _) =>
         {
             _theme = _variant.SelectedIndex == 0 ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
-            if (_trial?.IsOn == true) TrialVariantChanged?.Invoke(_theme);
+            _trial?.SetVariant(_theme);
             RefreshAll();
         };
         _model.Changed += OnModelChanged;
         _apply.Click += async (_, _) => await ApplyAsync();
         _cancel.Click += (_, _) => Close();
         _resetAll.Click += (_, _) => _model.ResetAll();
-        _try.IsCheckedChanged += (_, _) =>
-        {
-            bool show = _try.IsChecked == true;
-            _trial?.SetOn(show);
-            TrialVariantChanged?.Invoke(show ? _theme : null);
-        };
+        _try.IsCheckedChanged += (_, _) => _trial?.SetOn(_try.IsChecked == true);
         AutomationProperties.SetControlTypeOverride(_presetRow, Avalonia.Automation.Peers.AutomationControlType.Group);
         DialogEscape.Attach(this, TryCancelLocal, () => _busy);
         Texts.Changed += OnLanguageChanged;
         Closed += (_, _) =>
         {
             _closed = true; Texts.Changed -= OnLanguageChanged; _model.Changed -= OnModelChanged;
-            bool wasTrying = _trial?.IsOn == true;
             _trial?.Close(); // TH5: Cancel, Escape, × and the owner closing all end up here: the saved colours go back on the window
-            if (wasTrying) TrialVariantChanged?.Invoke(null);
         };
         Opened += (_, _) => (_variant.SelectedIndex == 0 ? _variant.First : _variant.Second).Focus();
         ApplyTexts();
@@ -151,7 +145,6 @@ internal sealed class ThemeColorsDialog : Window
     internal CheckBox TryCheckBox => _try;
     /// <summary>The "Try in window" state (tests and smokes); null when the owner gave no live-apply callback.</summary>
     internal ThemeTrialSession? Trial => _trial;
-    internal event Action<ThemeTokenTheme?>? TrialVariantChanged;
     internal TextBlock StatusText => _status;
     internal TextBlock ErrorText => _error;
     internal IReadOnlyList<ToggleButton> PresetButtons => _presets.Select(preset => preset.Button).ToArray();

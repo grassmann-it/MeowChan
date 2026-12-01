@@ -137,6 +137,7 @@ internal static class ThemeTokens
             ["Reader.OnLink"] = "Workspace.OnAccent",
             ["Reader.Warning"] = "Workspace.Warning",
             ["Reader.Error"] = "Workspace.Error",
+            ["Reader.Favorite"] = "Workspace.Favorite",
             ["ButtonDefaultPrimaryForeground"] = "Workspace.Text",
             ["ButtonDefaultPointeroverBackground"] = "Workspace.Hover",
             ["ButtonDefaultPressedBackground"] = "Workspace.AccentSurface",

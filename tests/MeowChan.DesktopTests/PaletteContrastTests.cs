@@ -311,10 +311,9 @@ public sealed class PaletteContrastTests
                 AssertContrast("Light", key, surface, 4.5);
     }
 
-    // The dimming rows of the review: disabled chips at 0.75 (label 6.17:1 on ChipSurface), the disabled settings field label in Muted
-    // (6.66:1 on Panel, was 60 % opacity at 4.32:1) and the archive quote bar at 0.8 (4.79:1 on Card, was 0.55 at 2.71:1).
+    // At 75% the chip label still reads. The disabled settings label uses the full muted color.
     [Fact]
-    public void DimmedRowsKeepTheirTextAndMarksReadable()
+    public void DimmedRowsKeepTheirTextReadable()
     {
         string styles = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
         Assert.Contains("<Style Selector=\"Button.chip:disabled\"><Setter Property=\"Opacity\" Value=\"0.75\" /></Style>", styles);
@@ -322,12 +321,44 @@ public sealed class PaletteContrastTests
         string settings = File.ReadAllText(Root("Desktop/Views/Settings/SettingsEditor.axaml"));
         Assert.Contains("Selector=\"TextBlock.workspace-field-label:disabled\"><Setter Property=\"Foreground\" Value=\"{DynamicResource Workspace.Muted}\" />", settings);
         Assert.DoesNotContain("workspace-field-label:disabled\"><Setter Property=\"Opacity\"", settings);
-        string archive = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.axaml"));
-        Assert.Contains("Fill=\"{DynamicResource Workspace.Accent}\" Opacity=\"0.8\"", archive);
-        Assert.DoesNotContain("Opacity=\"0.55\"", archive);
-        // 0.75 x the chip label (Workspace.Text on ChipSurface composited over Panel) and the 0.8 quote bar over Card, in Light.
         Assert.True(Composite("#1A1A1A", "Workspace.ChipSurface", 0.75, "Workspace.Panel") >= 4.5);
-        Assert.True(CompositeOver("Workspace.Accent", "Workspace.Card", 0.8) >= 4.5);
+    }
+
+    [Fact]
+    public void ReplyCardRailRetainsEightyPercentOpacityAndReadableContrastInEachReaderScheme()
+    {
+        XElement archive = XElement.Load(Root("Desktop/Views/Archive/ArchivePage.axaml"));
+        XElement template = Assert.Single(archive.Descendants(A + "DataTemplate"),
+            node => (string?)node.Attribute(X + "Key") == "ReaderReplyCards");
+        XElement rail = Assert.Single(template.Descendants(A + "Rectangle"));
+        Assert.Equal("4", (string?)rail.Attribute("Width"));
+        double opacity = double.Parse((string)rail.Attribute("Opacity")!, CultureInfo.InvariantCulture);
+        Assert.Equal(0.8, opacity);
+        string fill = (string)rail.Attribute("Fill")!;
+        const string prefix = "{DynamicResource ";
+        Assert.StartsWith(prefix, fill);
+        string key = fill[prefix.Length..^1];
+        foreach (ReaderPalette scheme in ReaderPalette.Presets)
+            CheckRail(scheme.Colors(), scheme.Name);
+        foreach (ThemeTokenTheme theme in Enum.GetValues<ThemeTokenTheme>())
+        {
+            ThemePaletteBase basis = ThemePaletteTests.Base(theme);
+            IReadOnlyDictionary<string, string> app = ThemePalette.Build(basis).ToContrastPalette().Values;
+            CheckRail(app, theme.ToString());
+            CheckRail(WorkspaceThemePresets.Build(basis).ToContrastPalette().Values, theme == ThemeTokenTheme.Dark ? "OLED" : "Sepia");
+            if (theme == ThemeTokenTheme.Light)
+                Assert.True(Contrast(ContrastRules.Blend(app[key], app["Reader.Card"], opacity), app["Reader.Card"]) >= 4.5);
+        }
+
+        void CheckRail(IReadOnlyDictionary<string, string> colors, string scheme)
+        {
+            foreach (string surface in new[] { "Reader.Canvas", "Reader.Card", "Reader.Selected", "Reader.HoverCard" })
+            {
+                string backdrop = colors[surface];
+                double ratio = Contrast(ContrastRules.Blend(colors[key], backdrop, opacity), backdrop);
+                Assert.True(ratio >= 3, $"{scheme} reply rail on {surface}: {ratio:F2}:1");
+            }
+        }
     }
 
     private static double Composite(string foregroundHex, string surfaceKey, double opacity, string underKey)
@@ -335,10 +366,6 @@ public sealed class PaletteContrastTests
         return ContrastRules.CompositeContrast(foregroundHex, Color("Light", surfaceKey), opacity, Color("Light", underKey));
     }
 
-    private static double CompositeOver(string fillKey, string underKey, double opacity) =>
-        Contrast(Blend(Color("Light", fillKey), Color("Light", underKey), opacity), Color("Light", underKey));
-
-    private static string Blend(string top, string under, double alpha) => ContrastRules.Blend(top, under, alpha);
 
     [Fact]
     public void LightScrollbarThumbsReadOnTheSurfacesTheyScrollOver()

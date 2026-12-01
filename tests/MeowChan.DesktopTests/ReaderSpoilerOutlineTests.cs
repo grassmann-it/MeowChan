@@ -5,9 +5,8 @@ using MeowChan.Desktop;
 
 namespace MeowChan.DesktopTests;
 
-// Light/Dark review 2026-11-13, item 8: a hidden spoiler area is about 1.1:1 against the active card in both themes, so the reader
-// body strokes a 1-dip interactive outline around the area each spoiler run paints. These are the pure parts (ranges, merging,
-// pixel snapping) and the source contract; the drawing itself is covered by the reader smokes.
+// Hidden spoilers need a 1-dip outline around the area each run paints. The reader smokes check
+// the resolved brush, hidden run and visible outline against the card in the chosen scheme.
 public sealed class ReaderSpoilerOutlineTests
 {
     private static readonly ResourceId Thread = new("4chan", "g", "100");
@@ -68,12 +67,11 @@ public sealed class ReaderSpoilerOutlineTests
     // The outline is the theme's interactive outline colour, drawn only while the spoilers are hidden and after the text (so the
     // selection highlight and the hidden text colour stay as they were); the run background stays the spoiler area.
     [Fact]
-    public void TheBodyStrokesHiddenSpoilersWithTheInteractiveOutlineAfterTheText()
+    public void TheBodyStrokesEveryHiddenSpoilerBoxAfterTheText()
     {
         string source = File.ReadAllText(Root("Desktop/ReaderBodyTextBlock.cs")).ReplaceLineEndings("\n");
-        Assert.Contains("this[!SpoilerOutlineBrushProperty] = new DynamicResourceExtension(\"Workspace.ControlBorder\");", source);
         Assert.Contains("base.RenderTextLayout(context, origin);\n        if (_spoilerOutlinePen is not { } pen || _spoilerRanges.Count == 0 || SpoilersShown) return;", source);
-        Assert.Contains("run[!TextElement.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.ReaderSpoiler\");", source);
+        Assert.Contains("foreach (Rect area in areas) context.DrawRectangle(null, pen, area);", source);
         Assert.Contains("new ImmutablePen(outline.ToImmutable(), 1)", source);
     }
 

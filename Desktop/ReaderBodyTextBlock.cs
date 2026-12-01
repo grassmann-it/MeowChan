@@ -395,7 +395,7 @@ internal sealed class ReaderBodyTextBlock : SelectableTextBlock
     }
 
     // A hidden spoiler gets a 1-dip outline in the interactive outline colour around the area its run background paints:
-    // the area alone is about 1.1:1 against the active card in both themes, and a run background cannot carry a border.
+    // some palettes put the spoiler fill very close to the card color, and a run background cannot carry a border.
     // Drawn after the text and the selection, so selection and copy are unchanged; a shown spoiler (revealed, hover, always)
     // keeps its plain area without the outline, so the reveal stays a visible change.
     protected override void RenderTextLayout(DrawingContext context, Point origin)
