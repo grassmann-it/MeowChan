@@ -421,6 +421,7 @@ public partial class PluginsPage : UserControl, IDisposable
         C<ContentControl>("SourceContentHost").IsVisible = sources && !ShowingSourcePluginDetails;
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
+        FitHeaderActions();
         Grid.SetColumn(detail, sources ? 0 : 1);
         Grid.SetColumnSpan(detail, sources ? 2 : 1);
         C<Button>("PluginBack").IsVisible = detail.IsVisible;

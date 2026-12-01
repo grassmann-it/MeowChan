@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
@@ -221,10 +222,24 @@ internal sealed class PluginSettingsEditor : StackPanel
             // Focus can request the input alone into view. Reveal the associated error afterward,
             // using real arranged geometry: help text/wrapping/multiple messages change this area.
             // Requesting their union keeps the focused input and its local explanation visible together.
-            Rect revealArea = new(target.Bounds.Size);
+            Rect inputArea = new(target.Bounds.Size);
+            Rect revealArea = inputArea;
             TextBlock error = _errors[key];
             if (error.IsVisible && error.TranslatePoint(default, target) is Point errorPosition)
                 revealArea = revealArea.Union(new Rect(errorPosition, error.Bounds.Size));
+            if (target.FindAncestorOfType<ScrollContentPresenter>() is { Viewport.Height: > 0 } presenter)
+            {
+                // Long provider messages remain in the scrollable form. Keep the correction control
+                // visible when the whole message cannot fit, and include the label when there is room.
+                double height = presenter.Viewport.Height;
+                if (revealArea.Height > height) revealArea = inputArea;
+                if (AutomationProperties.GetLabeledBy(input) is { IsEffectivelyVisible: true } label
+                    && label.TranslatePoint(default, target) is Point labelPosition)
+                {
+                    Rect labeledArea = revealArea.Union(new Rect(labelPosition, label.Bounds.Size));
+                    if (labeledArea.Height <= height) revealArea = labeledArea;
+                }
+            }
             target.BringIntoView(revealArea);
             topLevel.UpdateLayout();
             bool focused = ReferenceEquals(topLevel.FocusManager?.GetFocusedElement(), target);

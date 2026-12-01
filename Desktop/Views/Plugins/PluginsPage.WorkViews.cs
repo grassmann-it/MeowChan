@@ -1,16 +1,20 @@
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan;
 
 // Work views (plan AP5, WV6, §1.10). Approval and activation flows (enable, candidate choice, SDK transition, the draft
 // footer with its reasons, recovery) and every problem or error stay in all views. Refresh and the plugin folder stay
-// under More; adding a plugin stays direct. Developer details remain reachable through the plugin's More actions.
+// under More; adding a plugin stays direct on the list. Developer details remain reachable through the plugin's More actions.
 public partial class PluginsPage
 {
+    private const double CompactDetailPageHeight = 400;
+
     // A page without a main window (fixtures, tests) shows everything, as before work views; the window sets its own view.
     private WorkView _workView = WorkView.Advanced;
     private bool _developerRevealed;
@@ -43,9 +47,24 @@ public partial class PluginsPage
         WorkView view = _workView;
         Button[] header = HeaderMovableActions();
         foreach (Button button in header) WorkViewGate.Apply(button, view);
+        FitHeaderActions();
         RefreshListToolsWorkView();
         // The developer area: a build error, candidate diagnostics, a probe result or any problem of the plugin keeps it on the page (R6).
         WorkViewGate.Apply(C<Expander>("PluginDeveloperExpander"), view, nonDefaultState: _developerRevealed || DeveloperAreaNeedsAttention());
+    }
+
+    private void FitHeaderActions()
+    {
+        // The list toolbar can take several rows. On a short single-pane Minimal detail,
+        // Back returns to those actions while the detail keeps room for its form and fixed footer.
+        bool compactDetail = _workView == WorkView.Barebones && _narrow && Bounds.Height <= CompactDetailPageHeight
+            && C<Border>("PluginDetailCard").IsVisible;
+        WrapPanel actions = C<WrapPanel>("PluginsHeaderActions");
+        if (actions.IsVisible == !compactDetail) return;
+        bool hadFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Visual focused
+            && actions.IsVisualAncestorOf(focused);
+        actions.IsVisible = !compactDetail;
+        if (compactDetail && hadFocus) FocusPluginHeading();
     }
 
     private bool DeveloperAreaNeedsAttention() => Selected is { } entry
