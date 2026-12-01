@@ -189,7 +189,7 @@ public sealed class BooruContentBoundaryTests
 
             foreach (bool upgrade in new[] { false, true })
             {
-                string backup = Directory.CreateDirectory(Path.Combine(root.Path, upgrade ? "upgrade" : "manual")).FullName;
+                string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", upgrade ? "upgrade" : "manual")).FullName;
                 ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, upgrade);
                 string restored = Path.Combine(root.Path, upgrade ? "restored-upgrade" : "restored-manual");
                 snapshot.Restore(backup, restored, default);
