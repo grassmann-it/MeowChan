@@ -90,8 +90,16 @@ public partial class PluginsPage
             Error(message);
             return;
         }
-        if (confirm && (TopLevel.GetTopLevel(this) is not Window owner || !await DialogPrompt.ConfirmAsync(owner,
-            action, message, action, Texts.T("plugins.cancel"), danger: !enabled, automationId: "PluginListConfirmation"))) return;
+        if (confirm)
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var prompt = DialogPrompt.Build(action, message, action, Texts.T("plugins.cancel"), danger: !enabled,
+                automationId: "PluginListConfirmation");
+            Task<bool> answer = prompt.Window.ShowDialog<bool>(owner);
+            // Some window managers leave native focus on the now-disabled owner.
+            prompt.Window.Activate();
+            if (!await answer) return;
+        }
         if (!CanUseLists() || !ReferenceEquals(services, _services) || !ReferenceEquals(list, ActiveList)) return;
         if (catalog.Profile.Revision != _catalog?.Profile.Revision)
         {

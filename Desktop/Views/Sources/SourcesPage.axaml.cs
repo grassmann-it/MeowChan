@@ -97,7 +97,7 @@ public partial class SourcesPage : UserControl
     {
         if (_ended) return;
         _rows = SourceListRows.Merge(_registeredRows, SourcePluginManagement.CatalogEntries, IsBooruSourceActive);
-        if (_selectedId != null && !_rows.Any(row => row.Id == _selectedId)) SetSelectedSource(null);
+        if (_selectedId != null && !_rows.Any(row => row.Id == _selectedId)) SetSelectedSource(_rows.FirstOrDefault()?.Id);
         PresentSourceRows();
         RenderDetails();
     }

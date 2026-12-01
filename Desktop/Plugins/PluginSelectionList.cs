@@ -70,6 +70,7 @@ public sealed class PluginSelectionList : ListBox
     public PluginSelectionList()
     {
         Classes.Add("plugin-data-list");
+        Focusable = true;
         AutoScrollToSelectedItem = false;
         ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
         ItemTemplate = new FuncDataTemplate<PluginListRow>((_, _) => new RowView(this), supportsRecycling: true);

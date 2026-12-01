@@ -100,8 +100,15 @@ public partial class PluginsPage
         FitListTools();
     }
 
-    private void FitListTools() => C<WrapPanel>("PluginListTools").IsVisible = !ShowingSourcePluginDetails
-        && (!_narrow || !(Filter == SourcesPluginsFilter.Sources && _sourceList != null ? _sourceDetailOpen : _showDetails));
+    private void FitListTools()
+    {
+        bool sourceOverview = Filter == SourcesPluginsFilter.Sources && _sourceList != null && !ShowingSourcePluginDetails;
+        bool singlePaneDetail = _narrow && (sourceOverview ? _sourceDetailOpen : _showDetails);
+        C<WrapPanel>("PluginListTools").IsVisible = !ShowingSourcePluginDetails && !singlePaneDetail;
+        // Keep room for the focused detail field when an error and the fixed footer are visible together.
+        C<TextBlock>("PluginsSubtitle").IsVisible = !singlePaneDetail;
+        C<TextBlock>("PluginsCount").IsVisible = !singlePaneDetail && (_catalog != null || ActiveList == _sourceList && _sourceRows.Count > 0);
+    }
 
     private bool CanUseLists() => !_ended && !_busy && !_sourceOperationBusy && !IsDiscardConfirmationOpen;
 
@@ -234,7 +241,7 @@ public partial class PluginsPage
         list.Present(matches, filtered);
         var count = C<TextBlock>("PluginsCount");
         count.Text = Texts.T("plugins.list.results", matches.Length, rows.Count);
-        count.IsVisible = _catalog != null || rows.Count > 0;
+        FitListTools();
         C<TextBlock>("PluginsEmpty").Text = Texts.T(_catalog?.Entries.Count == 0 ? "plugins.noPlugins" : Filter switch
         { SourcesPluginsFilter.Sources => "plugins.emptySources", SourcesPluginsFilter.ImageFilters => "plugins.emptyFilters", _ => "plugins.empty" });
         C<WorkspaceEmptyState>("PluginsEmptyState").IsVisible = list == PluginList && _catalog != null && rows.Count == 0;
