@@ -4296,6 +4296,8 @@
     "profile.backup.title": "Sauvegardes du profil",
     "profile.backup.request": "Créer une sauvegarde au prochain démarrage",
     "profile.backup.pending": "La sauvegarde est prévue au prochain démarrage.",
+    "profile.backup.startupTitle": "Création d’une sauvegarde du profil…",
+    "profile.backup.startupStatus": "La sauvegarde planifiée du profil est en cours de création. Les médias téléchargés restent à leur emplacement d’origine…",
     "profile.backup.retention": "Sauvegardes manuelles à conserver",
     "profile.backup.retentionHint": "Valeur par défaut {0}, plage {1}–{2}. La limite s’applique à la création d’une nouvelle sauvegarde manuelle.",
     "profile.backup.empty": "Aucune sauvegarde du profil pour le moment.",

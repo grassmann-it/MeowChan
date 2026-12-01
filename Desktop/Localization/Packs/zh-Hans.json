@@ -4074,6 +4074,8 @@
     "profile.backup.title": "配置文件备份",
     "profile.backup.request": "下次启动时创建备份",
     "profile.backup.pending": "已安排在下次启动时创建备份。",
+    "profile.backup.startupTitle": "正在创建配置文件备份…",
+    "profile.backup.startupStatus": "正在创建计划的配置文件备份。已下载的媒体文件将保留在原位置…",
     "profile.backup.retention": "保留的手动备份数量",
     "profile.backup.retentionHint": "默认值为 {0}，范围为 {1}–{2}。创建新的手动备份时应用此限制。",
     "profile.backup.empty": "尚无配置文件备份。",

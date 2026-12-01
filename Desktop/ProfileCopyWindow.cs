@@ -53,7 +53,7 @@ internal sealed class ProfileCopyWindow : Window
 
     internal void SetCheckingTitle(string title) => SetTitleAndStatus(title, Texts.T("profile.state.checking"), showDetails: false);
 
-    internal void SetMigratingTitle(string title, string status) => SetTitleAndStatus(title, status, showDetails: true);
+    internal void SetCopyTitle(string title, string status) => SetTitleAndStatus(title, status, showDetails: true);
 
     private void SetTitleAndStatus(string title, string status, bool showDetails)
     {
