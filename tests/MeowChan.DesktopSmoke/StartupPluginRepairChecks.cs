@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -156,27 +157,40 @@ internal static class StartupPluginRepairChecks
 
     private static async Task CheckFeatureVisibilityAsync(MainWindow window, PluginsPage plugins)
     {
-        bool enabled = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_EXPECT_FEATURES") == "1";
-        Require(plugins.FindControl<Button>("PluginsMarketplace")!.IsVisible == enabled, "Marketplace button visibility.");
-        Require(plugins.FindControl<Button>("PluginsLocalTagger")!.IsVisible == enabled, "Local tagger button visibility.");
+        bool marketplace = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_EXPECT_MARKETPLACE") == "1";
+        bool localTagger = Environment.GetEnvironmentVariable("MEOWCHAN_REPAIR_UX_EXPECT_LOCAL_TAGGER") == "1";
+        var features = new[]
+        {
+            (Enabled: marketplace, PluginButton: "PluginsMarketplace", SettingsContent: "MarketplaceSettingsButton", Label: Texts.T("marketplace.title")),
+            (Enabled: localTagger, PluginButton: "PluginsLocalTagger", SettingsContent: "TagSuggestionConfidencePercentInput", Label: Texts.T("localTagger.title"))
+        };
+        foreach (var feature in features)
+            Require(plugins.FindControl<Button>(feature.PluginButton)!.IsEffectivelyVisible == feature.Enabled,
+                "Plugin button visibility for " + feature.Label);
 
         SettingsEditor settings = window.SettingsEditor;
-        foreach (string name in new[] { "MarketplaceSettingsRow", "SettingsLocalTaggerLimits" })
-            Require(settings.FindControl<Control>(name)!.IsVisible == enabled, "Settings visibility for " + name);
-
         using MediaNativeInput input = new(window);
         await input.ClickButtonAsync(window.FindControl<Button>("SettingsNavigationButton")!);
         await Program.WaitUntilAsync(() => window.SettingsPageVisible);
+        var budgets = settings.FindControl<StackPanel>("SettingsCategoryLinks")!.Children.OfType<ToggleButton>()
+            .Single(button => Equals(button.Tag, "settings.worker-budgets"));
+        await input.ClickButtonAsync(budgets);
+        await Program.WaitUntilAsync(() => settings.FindControl<StackPanel>("SettingsLimitsBody")!.IsEffectivelyVisible);
+        foreach (var feature in features)
+            Require(settings.FindControl<Control>(feature.SettingsContent)!.IsEffectivelyVisible == feature.Enabled,
+                "Settings control visibility for " + feature.Label);
+
         SearchBox box = settings.GetVisualDescendants().OfType<SearchBox>().Single(item => item.Name == "SettingsSearchBox");
         ListBox results = settings.GetVisualDescendants().OfType<ListBox>().Single(item => item.Name == "SettingsSearchResults");
         TextBlock none = settings.GetVisualDescendants().OfType<TextBlock>().Single(item => item.Name == "SettingsSearchNone");
-        foreach (string label in new[] { Texts.T("marketplace.title"), Texts.T("localTagger.title") })
+        foreach (var feature in features)
         {
             box.ClearAndFocus();
-            box.Text = label;
-            await Program.WaitUntilAsync(() => none.Text?.Contains(label, StringComparison.Ordinal) == true);
-            bool found = results.Items.OfType<SettingsSearchHit>().Any(hit => hit.Document.Label.Contains(label, StringComparison.OrdinalIgnoreCase));
-            Require(found == enabled, "Settings search visibility for " + label);
+            box.Text = feature.Label;
+            await Program.WaitUntilAsync(() => none.Text?.Contains(feature.Label, StringComparison.Ordinal) == true);
+            bool found = results.IsEffectivelyVisible && results.Items.OfType<SettingsSearchHit>()
+                .Any(hit => string.Equals(hit.Document.Label, feature.Label, StringComparison.OrdinalIgnoreCase));
+            Require(found == feature.Enabled, "Settings search visibility for " + feature.Label);
         }
     }
 

@@ -24,6 +24,7 @@ internal sealed class DraftDiscardConfirmation
     private Func<Control?>? _completedFocus;
     private long _generation;
     internal bool IsOpen => _surface.IsDropdownOpen;
+    internal event Action? Closed;
     internal DraftDiscardConfirmation(Button trigger)
     {
         _trigger = trigger;
@@ -44,6 +45,7 @@ internal sealed class DraftDiscardConfirmation
                 Dispatcher.UIThread.Post(PrepareButtons, DispatcherPriority.Loaded);
                 return;
             }
+            Closed?.Invoke();
             if (_confirm == null) return;
             // Ursa closes the popup in Button.Click, before Avalonia executes the button's command.
             // Let that command finish the same input event before treating the close as a dismissal.

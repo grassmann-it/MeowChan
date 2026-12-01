@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
@@ -13,6 +14,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using Pointer = Avalonia.Input.Pointer;
 
 namespace MeowChan.DesktopSmoke;
 
@@ -51,6 +53,7 @@ internal static class SelectionChecks
         grid.ContextMenu!.Close();
         await Task.Delay(80);
         await CheckKeyboardContextAsync(grid, grid.ContextMenu);
+        await CheckProjectedContextMenuAsync(window, grid, rows[0], rows[2]);
         await PressAsync(window, Row(grid, rows[4]), right: true);
         Require(grid.SelectedItems.Count == 1 && ReferenceEquals(grid.SelectedItem, rows[4]), "Right-click unselected watch did not replace selection.");
         Require(grid.ContextMenu.IsOpen, "Right-click on an unselected watch did not open its context menu.");
@@ -221,6 +224,126 @@ internal static class SelectionChecks
         Program.CaptureWindow(window, "smoke-selection-archive.png");
         await ArchiveDeletionChecks.RunAsync(window, table);
         Console.WriteLine("SMOKE selection archive: native range/right-click, stable EN/DE IDs, table/cards preservation, page-boundary pruning and absent-watch Delete guard passed.");
+    }
+
+    private static async Task CheckProjectedContextMenuAsync(MainWindow window, DataGrid grid, ThreadRow retained, ThreadRow clicked)
+    {
+        TextBox search = window.FindControl<TextBox>("DownloadSearchInput")!;
+        TextBox url = window.FindControl<TextBox>("UrlInput")!;
+        ContextMenu menu = grid.ContextMenu!;
+        // Use the window's normal input callback to place the release on a specific dispatcher turn.
+        var root = typeof(TopLevel).GetProperty("InputRoot", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(window) as IInputRoot
+            ?? throw new InvalidOperationException("The selection window has no input root.");
+        var input = window.PlatformImpl?.Input ?? throw new InvalidOperationException("The selection window has no platform input callback.");
+        using MouseDevice mouse = new();
+        string? previousSearch = search.Text;
+        int opened = 0, rightReleases = 0;
+        void OnOpened(object? sender, EventArgs args) => opened++;
+        void OnReleased(object? sender, PointerReleasedEventArgs args)
+        {
+            if (args.InitialPressMouseButton == MouseButton.Right) rightReleases++;
+        }
+        menu.Opened += OnOpened;
+        grid.AddHandler(InputElement.PointerReleasedEvent, OnReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        try
+        {
+            await CheckAsync(moveFocus: false);
+            await CheckAsync(moveFocus: true);
+            await CheckAsync(moveFocus: true, returnFocus: true);
+
+            Require(grid.Focus(), "The Downloads grid could not receive the keyboard context gesture.");
+            RawKeyboardInput.Press(window, Key.F10, RawInputModifiers.Shift);
+            await Program.WaitUntilAsync(() => menu.IsOpen);
+            Require(ReadEnabled() && SelectionIs(retained), "Shift+F10 did not open the menu for the surviving single selection.");
+            Console.WriteLine("SMOKE selection projected context: unchanged focus, URL focus, return to cell, and Shift+F10 passed.");
+        }
+        finally
+        {
+            grid.RemoveHandler(InputElement.PointerReleasedEvent, OnReleased);
+            menu.Opened -= OnOpened;
+            menu.Close();
+            search.Text = previousSearch;
+        }
+        await SmokeDispatcher.SettleAsync();
+
+        async Task CheckAsync(bool moveFocus, bool returnFocus = false)
+        {
+            await Program.WaitUntilAsync(() => window.IsActive && !window.SessionRowsApplying);
+            await PressAsync(window, Row(grid, retained));
+            await PressAsync(window, Row(grid, clicked), CommandModifier);
+            Require(SelectionIs(retained, clicked), "The projected context fixture did not select both watches.");
+
+            DataGridRow row = Row(grid, clicked);
+            DataGridCell cell = row.GetVisualDescendants().OfType<DataGridCell>().First(candidate => candidate.Bounds.Width > 10);
+            Point point = HitPoint(cell);
+            int beforePress = opened;
+            Pointer(RawPointerEventType.Move, point);
+            Pointer(RawPointerEventType.RightButtonDown, point, RawInputModifiers.RightMouseButton);
+            InputElement origin = window.FocusManager?.GetFocusedElement() as InputElement
+                ?? throw new InvalidOperationException("The context press did not establish focus.");
+            Require(grid.IsKeyboardFocusWithin && !window.SessionRowsApplying && SelectionIs(retained, clicked),
+                "The context press did not reach the ready Downloads grid with its multiple selection.");
+            // Change the next frame's selection while keeping the clicked watch in the results.
+            if (moveFocus) grid.SelectedItems.Remove(clicked);
+            search.Text = "/g/thread/";
+
+            // The search refresh starts at Normal priority. The menu callback and then this probe
+            // run at Background before the later row slices can complete the frame.
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                Require(window.SessionRowsApplying && opened == beforePress && !menu.IsOpen,
+                    "The right press did not wait for an in-flight Downloads projection.");
+                int beforeRelease = rightReleases;
+                Pointer(RawPointerEventType.RightButtonUp, point);
+                Require(rightReleases == beforeRelease + 1, "The right release did not route through the Downloads grid.");
+                Require(opened == beforePress && !menu.IsOpen, "Right release opened the automatic context menu during projection.");
+                Require(ReferenceEquals(origin, window.FocusManager?.GetFocusedElement()), "Right release changed focus during projection.");
+
+                if (!moveFocus) return;
+                Point urlPoint = HitPoint(url);
+                Pointer(RawPointerEventType.LeftButtonDown, urlPoint, RawInputModifiers.LeftMouseButton);
+                Pointer(RawPointerEventType.LeftButtonUp, urlPoint);
+                Require(url.IsKeyboardFocusWithin && !grid.IsKeyboardFocusWithin, "The URL click did not move focus out of the Downloads grid.");
+                if (returnFocus)
+                    Require(origin.Focus(NavigationMethod.Tab) && ReferenceEquals(origin, window.FocusManager?.GetFocusedElement()),
+                        "Focus did not return to the original Downloads control during projection.");
+            }, DispatcherPriority.Background);
+
+            await Program.WaitUntilAsync(() => !window.SessionRowsApplying);
+            await SmokeDispatcher.SettleAsync();
+            Require(grid.IsEffectivelyVisible && grid.ItemsSource.Cast<ThreadRow>().Contains(clicked),
+                "The projection removed the clicked watch from the context fixture.");
+            if (moveFocus)
+            {
+                Require(opened == beforePress && !menu.IsOpen && SelectionIs(retained),
+                    $"A stale context press opened the menu or reselected the clicked watch after focus moved (returned={returnFocus}).");
+            }
+            else
+            {
+                await Program.WaitUntilAsync(() => menu.IsOpen);
+                Require(opened == beforePress + 1 && SelectionIs(retained, clicked) && !ReadEnabled(),
+                    "The projected context menu did not preserve the multiple selection and disable Read posts.");
+                menu.Close();
+            }
+
+            search.Text = "";
+            await SmokeDispatcher.SettleAsync();
+            await Program.WaitUntilAsync(() => !window.SessionRowsApplying);
+        }
+
+        Point HitPoint(Control target)
+        {
+            Point? point = target.TranslatePoint(new Point(Math.Min(20, target.Bounds.Width / 2), target.Bounds.Height / 2), window);
+            if (point is not Point hitPoint || window.InputHitTest(hitPoint) is not Visual hit
+                || !hit.GetSelfAndVisualAncestors().Contains(target))
+                throw new InvalidOperationException("The projected context fixture could not hit " + target.GetType().Name + ".");
+            return hitPoint;
+        }
+
+        void Pointer(RawPointerEventType type, Point point, RawInputModifiers modifiers = RawInputModifiers.None) =>
+            input(new RawPointerEventArgs(mouse, (ulong)Environment.TickCount64, root, type, point, modifiers));
+        bool SelectionIs(params ThreadRow[] expected) => grid.SelectedItems.Cast<ThreadRow>().ToHashSet().SetEquals(expected);
+        bool ReadEnabled() => menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "thread.read").IsEnabled;
     }
 
     private static async Task CheckHeader(MainWindow window, string image)

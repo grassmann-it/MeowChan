@@ -10,13 +10,15 @@ namespace MeowChan;
 public partial class SettingsEditor
 {
     private Func<IReadOnlyList<BooruAccountManagement>>? _booruAccountSource;
+    private BooruAccountBinding? _localBooruAccounts;
     private BooruAccountsPanel? _booruAccountsPanel;
 
     public string BooruAccountsLabel => Texts.T("booru.accounts.title");
 
-    internal void SetBooruAccountsSource(Func<IReadOnlyList<BooruAccountManagement>> source)
+    internal void SetBooruAccountsSource(Func<IReadOnlyList<BooruAccountManagement>> source, BooruAccountBinding? accounts)
     {
         _booruAccountSource = source;
+        _localBooruAccounts = accounts;
         RefreshSectionNavigation();
     }
 
@@ -30,10 +32,11 @@ public partial class SettingsEditor
         if (_booruAccountSource is null || _isClosed) return;
         if (_booruAccountsPanel is null)
         {
-            _booruAccountsPanel = new BooruAccountsPanel();
+            _booruAccountsPanel = new BooruAccountsPanel(_localBooruAccounts);
             BooruAccountsHost.Content = _booruAccountsPanel;
         }
         _booruAccountsPanel.ShowSources(_booruAccountSource());
+        ShowDanbooruUserAgentSettings();
     }
 
     internal void RevealBooruAccount(BooruAccountScope scope)
@@ -43,5 +46,9 @@ public partial class SettingsEditor
         _booruAccountsPanel?.FocusSource(scope);
     }
 
-    private void EndBooruAccounts() => _booruAccountsPanel?.Dispose();
+    private void EndBooruAccounts()
+    {
+        _booruAccountsPanel?.Dispose();
+        _danbooruUserAgentPanel?.Dispose();
+    }
 }

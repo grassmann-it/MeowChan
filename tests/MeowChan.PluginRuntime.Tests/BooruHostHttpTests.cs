@@ -61,6 +61,88 @@ public sealed class BooruHostHttpTests
     }
 
     [Fact]
+    public async Task DanbooruOptInIdentifiesOnlyOfficialMetadataAndIsReadAgainForRetry()
+    {
+        const string official = "danbooru.donmai.us";
+        const string other = "danbooru.test";
+        SourceDescription source = Source() with
+        {
+            BaseUri = new($"https://{official}/"),
+            Capabilities = SourceCapabilities.PostSearch | SourceCapabilities.Previews,
+            HttpHosts = [new(official, HttpHostPurpose.Metadata | HttpHostPurpose.PreviewMedia | HttpHostPurpose.OriginalMedia),
+                new(other, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)]
+        };
+        Uri metadata = new(source.BaseUri, "posts.json");
+        Uri foreignMetadata = new($"https://{other}/posts.json");
+        Uri media = new(source.BaseUri, "fixture.jpg");
+        List<(Uri Url, string UserAgent)> sent = [];
+        bool failNext = false;
+        bool redirectNext = false;
+        using Handler handler = new((request, _) =>
+        {
+            sent.Add((request.RequestUri!, request.Headers.UserAgent.ToString()));
+            if (request.RequestUri == media) return Task.FromResult(Response(HttpStatusCode.OK, new byte[] { 0xFF, 0xD8, 0xFF }));
+            if (redirectNext)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect) { Headers = { Location = foreignMetadata } });
+            if (failNext)
+            {
+                failNext = false;
+                return Task.FromResult(Response(HttpStatusCode.ServiceUnavailable, ""));
+            }
+            return Task.FromResult(Response(HttpStatusCode.OK, "{}"));
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        ManualClock clock = new();
+        var policy = new RequestPolicyState(clock);
+        string? userId = null;
+        const string generic = "MeowChan/1.1.0 (+https://github.com/grassmann-it/MeowChan)";
+        using BooruHostHttp http = new(transport, policy, [source], maximumCooldownProvider: null,
+            productVersion: "1.1.0", danbooruUserIdProvider: () => Volatile.Read(ref userId));
+        using BooruPreviewHttp previews = new(transport, source, http, productVersion: "1.1.0");
+        using HttpClient originals = PluginOriginalMediaHttp.CreateClient(transport, source, policy);
+        var services = new BooruHostServices(new Inner(), http);
+        BooruJob job = services.OpenJob();
+        try
+        {
+            Assert.IsType<HostHttpResponse>(await SendAsync(metadata));
+            Assert.Equal((metadata, generic), Assert.Single(sent));
+            Volatile.Write(ref userId, "42");
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.IsType<HostHttpResponse>(await SendAsync(foreignMetadata));
+            Assert.Equal((foreignMetadata, generic), sent[^1]);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.NotNull(await previews.LoadAsync(media));
+            Assert.Equal((media, generic), sent[^1]);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            using (HttpResponseMessage original = await originals.GetAsync(media)) Assert.Equal(HttpStatusCode.OK, original.StatusCode);
+            Assert.Equal(media, sent[^1].Url);
+            Assert.DoesNotContain("user #", sent[^1].UserAgent, StringComparison.Ordinal);
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+            failNext = true;
+            Task<HostHttpResult> pending = SendAsync(metadata);
+            await clock.WaitForTimerAsync(BooruHostHttp.RetryDelay);
+            Assert.Equal((metadata, generic + " (user #42)"), sent[^1]);
+            Volatile.Write(ref userId, null);
+            clock.Advance(BooruHostHttp.RetryDelay);
+            Assert.IsType<HostHttpResponse>(await pending.WaitAsync(Bound));
+            Assert.Equal((metadata, generic), sent[^1]);
+
+            Volatile.Write(ref userId, "42");
+            clock.Advance(TimeSpan.FromSeconds(1));
+            int beforeRedirect = sent.Count;
+            redirectNext = true;
+            HostHttpFailure redirect = Assert.IsType<HostHttpFailure>(await SendAsync(metadata));
+            Assert.Equal("http-redirect", redirect.Failure.Code);
+            Assert.Equal(beforeRedirect + 1, sent.Count);
+            Assert.Equal((metadata, generic + " (user #42)"), sent[^1]);
+        }
+        finally { services.CloseJob(job); }
+
+        Task<HostHttpResult> SendAsync(Uri url) => services.SendHttpAsync(Get() with { Url = url }, job.Operation, default);
+    }
+
+    [Fact]
     public async Task ExplicitCredentialHeadersAreRejectedBeforeTransport()
     {
         int sends = 0;

@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.PluginHost.Configuration;
@@ -17,6 +18,11 @@ namespace MeowChan;
 public partial class PluginsPage
 {
     private readonly List<FileSystemWatcher> _catalogWatchers = new();
+    private readonly DispatcherTimer _catalogRefreshTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private CatalogWatchBatch? _catalogWatchBatch;
+    private sealed class CatalogWatchBatch { internal int Signals; }
+    private const int CatalogChangedSignal = 1;
+    private const int CatalogRebindSignal = 2;
     private long _catalogInvalidation;
     private long _catalogReadAt;
     private long? _catalogReadFailedAt;
@@ -31,6 +37,7 @@ public partial class PluginsPage
     private void ResetCatalog()
     {
         StopCatalogWatchers();
+        _catalogRefreshTimer.Stop();
         _refreshGeneration++;
         _catalogRead = null;
         _catalogReadFailedAt = null;
@@ -60,38 +67,97 @@ public partial class PluginsPage
 
     private void StartCatalogWatchers()
     {
-        if (_catalogWatchers.Count != 0 || _services is not { } services) return;
-        Watch(services.PluginDirectory, "*");
+        if (_catalogWatchBatch != null || _services is not { } services) return;
+        var batch = _catalogWatchBatch = new CatalogWatchBatch();
+        WatchDirectory(services.PluginDirectory, "*");
         if (services.ProfileStore is PluginProfileStore store && Path.GetDirectoryName(store.StorePath) is { } directory)
-            Watch(directory, Path.GetFileName(store.StorePath));
+            WatchDirectory(directory, Path.GetFileName(store.StorePath));
+
+        void WatchDirectory(string directory, string filter)
+        {
+            directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+            string child = directory;
+            string? parent = Path.GetDirectoryName(child);
+            while (parent != null && !Directory.Exists(parent))
+            {
+                child = parent;
+                parent = Path.GetDirectoryName(child);
+            }
+            // Observe the directory entry even when its contents already have their own watcher.
+            if (parent != null) Watch(parent, Path.GetFileName(child), topology: true);
+            if (Directory.Exists(directory)) Watch(directory, filter, topology: false);
+            // A missing ancestor may have appeared while the parent watcher was being installed.
+            if (child != directory && Directory.Exists(child)) Signal(CatalogRebindSignal);
+        }
 
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "The page owns and disposes the watchers in StopCatalogWatchers.")]
-        void Watch(string directory, string filter)
+        void Watch(string directory, string filter, bool topology)
         {
-            if (!Directory.Exists(directory)) return;
+            FileSystemWatcher? watcher = null;
             try
             {
-                var watcher = new FileSystemWatcher(directory, filter)
+                watcher = new FileSystemWatcher(directory, filter)
                 {
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+                    NotifyFilter = topology ? NotifyFilters.FileName | NotifyFilters.DirectoryName
+                        : NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
                 };
-                _catalogWatchers.Add(watcher);
-                watcher.Changed += (_, _) => InvalidateCatalog();
-                watcher.Created += (_, _) => InvalidateCatalog();
-                watcher.Deleted += (_, _) => InvalidateCatalog();
-                watcher.Renamed += (_, _) => InvalidateCatalog();
-                watcher.Error += (_, _) => InvalidateCatalog();
+                int signal = topology ? CatalogRebindSignal : CatalogChangedSignal;
+                if (!topology) watcher.Changed += (_, _) => Signal(signal);
+                watcher.Created += (_, _) => Signal(signal);
+                watcher.Deleted += (_, _) => Signal(signal);
+                watcher.Renamed += (_, _) => Signal(signal);
+                watcher.Error += (_, _) => Signal(CatalogRebindSignal);
                 watcher.EnableRaisingEvents = true;
+                _catalogWatchers.Add(watcher);
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-            { Serilog.Log.Debug(error, "Could not watch plugin inventory or profile changes."); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException or ArgumentException)
+            {
+                watcher?.Dispose();
+                Serilog.Log.Debug(error, "Could not watch plugin inventory or profile changes.");
+            }
+        }
+
+        void Signal(int signal)
+        {
+            if (Interlocked.Or(ref batch.Signals, signal) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                int signals = Interlocked.Exchange(ref batch.Signals, 0);
+                if (!ReferenceEquals(batch, _catalogWatchBatch)) return;
+                if ((signals & CatalogRebindSignal) != 0)
+                {
+                    StopCatalogWatchers();
+                    StartCatalogWatchers();
+                }
+                InvalidateCatalog();
+            }, DispatcherPriority.Background);
         }
     }
 
-    internal void InvalidateCatalog() => Interlocked.Increment(ref _catalogInvalidation);
+    internal void InvalidateCatalog()
+    {
+        Interlocked.Increment(ref _catalogInvalidation);
+        ScheduleCatalogRefresh();
+    }
+
+    private void ScheduleCatalogRefresh()
+    {
+        long invalidation = Volatile.Read(ref _catalogInvalidation);
+        if (!_ended && _statusTimer.IsEnabled && invalidation != _catalogReadAt && invalidation != _catalogReadFailedAt)
+            _catalogRefreshTimer.Start();
+    }
+
+    private void OnCatalogRefreshTick(object? sender, EventArgs e)
+    {
+        _catalogRefreshTimer.Stop();
+        if (!_statusTimer.IsEnabled || !CanUpdateCatalog() || !CatalogInvalidated
+            || Volatile.Read(ref _catalogInvalidation) == _catalogReadFailedAt) return;
+        MeowChan.Desktop.OpenActions.Start(EnsureCatalogAsync, "plugins.catalog.refresh");
+    }
 
     private void StopCatalogWatchers()
     {
+        _catalogWatchBatch = null;
         foreach (var watcher in _catalogWatchers) watcher.Dispose();
         _catalogWatchers.Clear();
     }
@@ -131,6 +197,11 @@ public partial class PluginsPage
                 _catalogReadFailedAt = invalidation;
                 ErrorFailure("plugins.error.refresh", exception);
             }
+        }
+        finally
+        {
+            if (generation == _refreshGeneration && invalidation != Volatile.Read(ref _catalogInvalidation))
+                ScheduleCatalogRefresh();
         }
     }
 
@@ -177,13 +248,12 @@ public partial class PluginsPage
             diagnostic.Code + ": " + diagnostic.Message + "\n" + diagnostic.FilePath) ?? Array.Empty<string>());
     }
 
+    private bool CanUpdateCatalog() =>
+        CanUseLists() && IsEffectivelyVisible && _catalogRead is not { IsCompleted: false };
+
     private void OnStatusTick(object? sender, EventArgs e)
     {
-        if (_ended || _busy || _sourceOperationBusy || !IsEffectivelyVisible || IsDiscardConfirmationOpen || _catalogRead is { IsCompleted: false }) return;
-        long invalidation = Volatile.Read(ref _catalogInvalidation);
-        if (invalidation != _catalogReadAt && invalidation != _catalogReadFailedAt)
-            MeowChan.Desktop.OpenActions.Start(EnsureCatalogAsync, "plugins.catalog.refresh");
-        else UpdateLiveStatus();
+        if (CanUpdateCatalog()) UpdateLiveStatus();
     }
 
     private IReadOnlyList<PluginProductionWorkerSnapshot>? WorkersFor(PluginCatalogEntry entry) =>
