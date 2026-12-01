@@ -109,7 +109,8 @@ internal sealed partial class BooruSearchModel
                 && (!string.IsNullOrWhiteSpace(input) || target.Query is not null || target.PostId is not null))
         {
             PagerLimits = limits, LastResultPage = target.KnownLastResultPage(limits.Pages), HiddenCount = hidden,
-            HasContentRules = _content is not null, HasInputEdit = target.Draft is not null
+            HasContentRules = _content is not null, HasInputEdit = target.Draft is not null,
+            AIBooruGeneralOnly = target.AIBooruGeneralOnly
         };
     }
 

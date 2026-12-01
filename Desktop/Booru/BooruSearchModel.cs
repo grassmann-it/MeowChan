@@ -159,7 +159,11 @@ internal sealed partial class BooruSearchModel : IDisposable
         lock (_gate)
         {
             if (_disposed || _view.Mode == mode) return;
-            _view = _view with { Mode = mode, Parsed = ParseInput(mode, _view.Input, _view.ProviderId, BindingFor(_view)?.Source) };
+            // The same text can name a different operation in the new mode.
+            _view = _view with
+            {
+                Mode = mode, HasInputEdit = true, Parsed = ParseInput(mode, _view.Input, _view.ProviderId, BindingFor(_view)?.Source)
+            };
         }
         RaiseChanged();
     }

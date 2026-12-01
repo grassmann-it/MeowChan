@@ -10,6 +10,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Persistence;
+using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -28,6 +29,116 @@ public sealed class BooruTabDraftPrivacyTests
     private const string JoinedLinks = DanbooruPost + PhilomenaPaste;
     private const string AlternateInstance = "fixture-alternate";
     private const string RegularDraft = "  fixture.v2  -sky_blue\t-rating:g,q ";
+
+    [Theory]
+    [InlineData("danbooru", true, "42", null, "42", false)]
+    [InlineData("aibooru", true, "73", null, "73", false)]
+    [InlineData("gelbooru", true, "123456", null, "123456", false)]
+    [InlineData("derpibooru", true, "2026", null, "2026", false)]
+    [InlineData("danbooru", false, "51", "42", "42", true)]
+    [InlineData("gelbooru", false, "51", "73", "73", true)]
+    [InlineData("aibooru", false, "51", null, "51", true)]
+    [InlineData("gelbooru", true, "51", GelbooruPost, "42", true)]
+    [InlineData("derpibooru", false, "51", PhilomenaPaste, "42", true)]
+    [InlineData("danbooru", true, "51", "", "", false)]
+    [InlineData("danbooru", false, "51", "", "", false)]
+    [InlineData("danbooru", true, "51", "www.fixture", "www.fixture", false)]
+    public async Task SetModeRoundTripKeepsTheNextOperationAndPreviousPost(string source, bool toTags,
+        string previousId, string? edit, string expected, bool lookup)
+    {
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        string instance = source == "gelbooru" ? AlternateInstance : BooruPostKey.DefaultInstance;
+        BooruPostKey previous = new(source, instance, previousId);
+        BooruPost post = new(new(source, previousId), BooruFieldPresence.Rating, Rating: BooruRating.General);
+        byte[] preview = [1, 2, 3];
+        BooruUiHarness harness = new();
+        BooruInputMode initial = toTags ? BooruInputMode.Post : BooruInputMode.Tags;
+        BooruInputMode switched = toTags ? BooruInputMode.Tags : BooruInputMode.Post;
+        bool cachesResults = source != "derpibooru";
+
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            lease.Admission.CompleteStartup();
+            BooruSearchTabStore store = new(lease);
+            store.Write(new(0, [new(source, instance, previousId, null, Mode: initial,
+                Rows: cachesResults ? [new(post, preview)] : null)]));
+
+            FakeBooruSearchPort port = CreatePort();
+            using BooruSearchModel search = Open(port);
+            BooruSearchTabs tabs = new(search);
+            tabs.RestoreTargets(Assert.IsType<BooruSearchTabState>(await store.RestoreAsync()));
+            Assert.False(search.View.HasInputEdit);
+            if (edit is not null) search.SetInput(edit);
+            search.SetMode(switched);
+            AssertPrevious(tabs, search.View);
+            Assert.Equal(0, port.Requests);
+            Assert.True(await store.Save(tabs.CaptureTargets()));
+            await AssertOperation(search, port);
+
+            // Both snapshot writers must carry the same draft and its executed target.
+            foreach (bool upgrade in new[] { false, true })
+            {
+                string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", upgrade ? "upgrade" : "manual")).FullName;
+                ProfileSnapshot snapshot = Capture(lease, backup, root.Path, upgrade);
+                AssertCurrentPayload(backup);
+                string restored = Path.Combine(root.Path, upgrade ? "from-upgrade" : "from-manual");
+                snapshot.Restore(backup, restored, default);
+                await AssertReopened(restored);
+            }
+        }
+        await AssertReopened(profile);
+
+        FakeBooruSearchPort CreatePort() => new()
+        {
+            ProviderId = source, ProviderName = "Fixture", InstanceId = instance,
+            OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+                BooruPostView.From(post with { Id = new(source, id) }, instance)))
+        };
+
+        BooruSearchModel Open(FakeBooruSearchPort port) => new([new(port, harness.Queue, harness.Previews)], harness.Clock);
+
+        async Task AssertReopened(string directory)
+        {
+            using ProfileLease lease = ProfileLease.Acquire(directory);
+            lease.Admission.CompleteStartup();
+            BooruSearchTabStore store = new(lease);
+            FakeBooruSearchPort port = CreatePort();
+            using BooruSearchModel search = Open(port);
+            BooruSearchTabs tabs = new(search);
+            tabs.RestoreTargets(Assert.IsType<BooruSearchTabState>(await store.RestoreAsync()));
+            AssertPrevious(tabs, search.View);
+            if (expected.Length == 0) Assert.Empty(search.View.Input);
+            Assert.Equal(0, port.Requests);
+            await AssertOperation(search, port);
+        }
+
+        void AssertPrevious(BooruSearchTabs tabs, BooruSearchView view)
+        {
+            Assert.Equal(switched, view.Mode);
+            Assert.Equal(previous, view.ExecutedPostIdentity);
+            Assert.Null(view.ExecutedQuery);
+            string title = tabs.Title(Assert.Single(tabs.Ids), null, "New search", id => $"Post {id}");
+            Assert.Contains($"Post {previousId}", title, StringComparison.Ordinal);
+            if (cachesResults)
+            {
+                BooruResultRowView row = Assert.Single(view.Rows);
+                Assert.Equal(previous, row.Post.Identity);
+                Assert.Equal(preview, row.PreviewBytes);
+            }
+            else Assert.Empty(view.Rows);
+        }
+
+        async Task AssertOperation(BooruSearchModel search, FakeBooruSearchPort port)
+        {
+            Assert.Equal(expected.Length > 0, search.CanSubmit);
+            await search.SubmitAsync();
+            if (lookup) Assert.Equal(expected, Assert.Single(port.PostReads));
+            else Assert.Empty(port.PostReads);
+            if (!lookup && expected.Length > 0) Assert.Equal((expected, 1), Assert.Single(port.Searches));
+            else Assert.Empty(port.Searches);
+        }
+    }
 
     [Theory]
     [InlineData(false, false, PhilomenaPaste, true)]
@@ -163,17 +274,20 @@ public sealed class BooruTabDraftPrivacyTests
               {"sourceId":"danbooru","instanceId":"{{{{AlternateInstance}}}}","postId":null,"query":null,
                 "mode":0,"input":{{{{JsonSerializer.Serialize(RegularDraft)}}}}},
               {"sourceId":"gelbooru","instanceId":"{{{{AlternateInstance}}}}","postId":null,"query":null,"mode":1,"input":"{{{{GelbooruPost}}}}"},
-              {"sourceId":"danbooru","instanceId":"default","postId":null,"query":"fixture_cleared","mode":0,"input":""}
+              {"sourceId":"danbooru","instanceId":"default","postId":null,"query":"fixture_cleared","mode":0,"input":""},
+              {"sourceId":"derpibooru","postId":"51","query":null,"mode":0,"input":"42"},
+              {"sourceId":"derpibooru","postId":"51","query":null,"mode":1,"input":"42"},
+              {"sourceId":"derpibooru","postId":"51","query":null,"mode":0,"input":"{{{{PhilomenaPaste}}}}"}
             ]}}
             """;
         File.WriteAllText(path, older);
-        object?[] titles = [new { CustomTitle = "Saved fixture", IsSafebooru = true }, null, null, null, null];
+        object?[] titles = [new { CustomTitle = "Saved fixture", IsSafebooru = true }, null, null, null, null, null, null, null];
         string digest = Digest(older);
         string metadata = JsonSerializer.Serialize(new
         {
             Version = 2,
             StateSha256 = interruptedTitles ? new string('A', 64) : digest,
-            Tabs = interruptedTitles ? new object?[5] : titles,
+            Tabs = interruptedTitles ? new object?[titles.Length] : titles,
             Previous = interruptedTitles ? new { StateSha256 = digest, Tabs = titles } : null
         }, JsonSerializerOptions.Web);
         File.WriteAllText(side, metadata);
@@ -205,7 +319,7 @@ public sealed class BooruTabDraftPrivacyTests
         {
             Assert.NotNull(state);
             Assert.Equal(1, state.ActiveIndex);
-            Assert.Equal(5, state.Tabs.Length);
+            Assert.Equal(titles.Length, state.Tabs.Length);
             BooruSearchTabTarget executed = Assert.IsType<BooruSearchTabTarget>(state.Tabs[0]);
             Assert.Equal("fixture_executed", executed.Query);
             Assert.Equal("Saved fixture", executed.CustomTitle);
@@ -220,6 +334,10 @@ public sealed class BooruTabDraftPrivacyTests
             Assert.Equal(AlternateInstance, state.Tabs[3]!.Instance);
             Assert.Equal(new BooruTabDraft(BooruTabDraftKind.Post, PostId: "42"), state.Tabs[3]!.Draft);
             Assert.Equal(BooruTabDraftKind.Empty, state.Tabs[4]!.Draft?.Kind);
+            Assert.Equal("51", state.Tabs[5]!.PostId);
+            Assert.Equal(new BooruTabDraft(BooruTabDraftKind.Tags, "42"), state.Tabs[5]!.Draft);
+            Assert.Equal(new BooruTabDraft(BooruTabDraftKind.Post, PostId: "42"), state.Tabs[6]!.Draft);
+            Assert.Equal(new BooruTabDraft(BooruTabDraftKind.Post, PostId: "42"), state.Tabs[7]!.Draft);
         }
     }
 
@@ -359,6 +477,8 @@ public sealed class BooruTabDraftPrivacyTests
     [InlineData("gelbooru", false, "key=fixture_value sky_blue", null)]
     [InlineData("danbooru", false, " user_id api_key ", "user_id api_key")]
     [InlineData("danbooru", false, "derpibooru.org fixture_tag", null)]
+    [InlineData("danbooru", false, "-www.derpibooru.org. fixture_tag", null)]
+    [InlineData("danbooru", false, "www.fixture fixture_tag", "www.fixture fixture_tag")]
     [InlineData("danbooru", false, "fixture_tag https:/", null)]
     [InlineData("fixture_source", false, "fixture_tag https%3a%2f%2fexample.test", null)]
     [InlineData("derpibooru", true, "https://derpibooru.org/images/42?q=fixture tag&key=" + PhilomenaKey, null)]

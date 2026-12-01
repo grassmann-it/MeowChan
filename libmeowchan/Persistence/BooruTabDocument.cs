@@ -16,6 +16,7 @@ internal static class BooruTabDocument
     internal const int DefaultPages = 5;
     internal const string FileName = "booru-search-tabs.json";
     internal const string TitlesFileName = "booru-tab-titles.json";
+    internal const string AIBooruGeneralOnlyMember = "aiBooruGeneralOnly";
     internal const int MaximumFileBytes = 16 * 1024 * 1024;
     internal const int MaximumTitlesBytes = 64 * 1024;
 
@@ -32,7 +33,8 @@ internal static class BooruTabDocument
     };
 
     private static readonly string[] TargetMembers = ["sourceId", "instanceId", "postId", "query", "page", "mode", "isEnd",
-        "empty", "rows", "maximumPage", "postsPerPage", "lastResultPage", "customTitle", "isSafebooru", "input", "draft"];
+        "empty", "rows", "maximumPage", "postsPerPage", "lastResultPage", "customTitle", "isSafebooru", "input", "draft",
+        AIBooruGeneralOnlyMember];
 
     internal static JsonObject Parse(string text) => JsonNode.Parse(text, documentOptions: DocumentOptions) as JsonObject
         ?? throw InvalidDocument();
@@ -164,6 +166,7 @@ internal static class BooruTabDocument
             || executedPost is not null && !new BooruPostKey(source, instance, executedPost).IsValid
             || executedQuery is not null && (!BooruProfileQuery.TryNormalizeStored(source, executedQuery, out string canonical)
                 || canonical != executedQuery)
+            || Boolean(target, AIBooruGeneralOnlyMember) == true && (source != AIBooruSource.Id || executedQuery is null)
             || start && (executedQuery is not null || executedPost is not null))
             throw InvalidDocument();
 
@@ -171,6 +174,8 @@ internal static class BooruTabDocument
         if (mode is not (null or TagsMode or PostMode)) throw InvalidDocument();
         bool postMode = mode == PostMode || mode is null && executedPost is not null;
         bool hadDraft = target.TryGetPropertyValue("draft", out JsonNode? original);
+        // V2 Philomena could reduce a pasted link to digits. The stored mode is the only
+        // remaining evidence for a bare number, so Tags keeps it as a numeric query.
         BooruTabDraft? draft = legacy ? BooruTabDraft.FromInput(source, instance, postMode, String(target, "input"))
             : ReadDraft(original, source, instance, postMode);
         bool changed = target.Remove("input");

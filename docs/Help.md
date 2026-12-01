@@ -100,11 +100,16 @@ reopen as drafts for the same source and instance. A field you cleared stays
 empty. Incomplete links and text mixed with links stay in the current session.
 The last executed search is saved separately.
 
+Older Derpibooru tabs saved in format V2 can contain a pasted image link
+reduced to its number. On import, a bare number follows the stored mode:
+Tags searches for that number and Post opens the image with that ID.
+
 AIBooru has its own source switch. Existing profiles without bundled setup
 defaults can enable it under **Plugins → Sources**.
 With **General only (g)**, MeowChan limits AIBooru tag searches and watcher
 queries to `rating:g` and checks each returned post before displaying it
-or fetching media.
+or fetching media. **Open search in browser** keeps that restriction for a
+saved search after restart, even if you have since relaxed the setting.
 
 The blacklist hides matching results and shows a count. Watchers skip filtered
 posts, and changing the rules preserves originals already on disk. As you type

@@ -80,14 +80,15 @@ internal sealed record BooruTabDraft(BooruTabDraftKind Kind,
         if (!valid) return false;
 
         // Hostnames entered as partial links are indistinguishable from dotted tags until a path
-        // is typed. Reserve the known Booru hostnames and common explicit web prefixes.
+        // is typed. Reserve known Booru hostnames, including their common www spellings.
         return !query.Split(' ').Any(IsHostToken);
     }
 
     private static bool IsHostToken(string term)
     {
         string host = term.TrimStart('-').TrimEnd('.').ToLowerInvariant();
-        return host.StartsWith("www.", StringComparison.Ordinal) || host is
+        if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
+        return host is
             DanbooruPostReference.MetadataHost or DanbooruPostReference.SafebooruHost or AIBooruSource.MetadataHost
             or DerpibooruRules.Host or "e621.net" or "e926.net" or "safebooru.org" or "gelbooru.com"
             or "konachan.com" or "konachan.net" or "yande.re";

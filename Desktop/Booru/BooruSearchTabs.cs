@@ -188,7 +188,11 @@ internal sealed class BooruSearchTabs
     {
         if (ViewOf(slot.Id) is not { } view) return null;
         BooruSearchTabTarget target = slot.SavedTarget is { } unbound
-            ? unbound with { Mode = view.Mode, Draft = CaptureDraft(view), Rows = unbound.Rows?.Take(resultLimit).ToArray() }
+            ? unbound with
+            {
+                Mode = view.Mode, Draft = CaptureDraft(view), Rows = unbound.Rows?.Take(resultLimit).ToArray(),
+                AIBooruGeneralOnly = view.AIBooruGeneralOnly
+            }
             : CaptureView(view, resultLimit);
         return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
     }
@@ -215,7 +219,8 @@ internal sealed class BooruSearchTabs
                 ? bytes : null)).ToArray() : null;
         return new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
             view.Mode, CaptureDraft(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
-            view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null);
+            view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null,
+            AIBooruGeneralOnly: view.AIBooruGeneralOnly);
     }
 
     internal void RestoreTargets(BooruSearchTabState state, int tabLimit = Config.BooruSavedTabsMaximum,

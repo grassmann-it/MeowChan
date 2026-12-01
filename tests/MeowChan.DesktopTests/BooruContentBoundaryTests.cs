@@ -165,6 +165,46 @@ public sealed class BooruContentBoundaryTests
     }
 
     [Theory]
+    [InlineData(true, "cat%20rating%3Ag")]
+    [InlineData(false, "cat")]
+    public async Task AIBooruBrowserSearchRetainsTheExecutedRestrictionAfterRestart(bool generalOnly, string escaped)
+    {
+        using TempDirectory profile = new();
+        BooruUiHarness harness = new();
+        FakeBooruSearchPort port = new() { ProviderId = AIBooruSource.Id };
+        BooruWorkspaceContent content = new(Rules(1, generalOnly ? BooruPostClaimRating.General : BooruPostClaimRating.Explicit));
+        string expected = $"https://aibooru.online/posts?tags={escaped}&page=1";
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            using BooruSearchModel search = Open(port, content);
+            BooruSearchTabs tabs = new(search);
+            await BooruTestSupport.SearchAsync(search, "cat");
+            Assert.Equal(("cat", 1), Assert.Single(port.Searches));
+            content.Publish(Rules(2, BooruPostClaimRating.Explicit));
+            search.SetInput("unsent_draft");
+            Assert.Equal(expected, BooruSearchLinks.ForSearch(search.View));
+            Assert.True(await new BooruSearchTabStore(lease).Save(tabs.CaptureTargets()));
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        reopened.Admission.CompleteStartup();
+        FakeBooruSearchPort offline = new() { ProviderId = AIBooruSource.Id };
+        using BooruSearchModel restored = Open(offline, new(Rules(2, BooruPostClaimRating.Explicit)));
+        BooruSearchTabs restoredTabs = new(restored);
+        BooruSearchTabState saved = Assert.IsType<BooruSearchTabState>(await new BooruSearchTabStore(reopened).RestoreAsync());
+        restoredTabs.RestoreTargets(saved);
+        Assert.Equal(generalOnly, restored.View.AIBooruGeneralOnly);
+        Assert.Equal("unsent_draft", restored.View.Input);
+        Assert.Equal("cat", restored.View.ExecutedQuery);
+        Assert.Equal(expected, BooruSearchLinks.ForSearch(restored.View));
+        Assert.Equal(0, offline.Requests);
+
+        BooruSearchModel Open(FakeBooruSearchPort search, BooruWorkspaceContent rules) =>
+            new([new(search, harness.Queue, harness.Previews, Content: rules)], harness.Clock);
+    }
+
+    [Theory]
     [InlineData("cat rating:g", "cat%20rating%3Ag")]
     [InlineData("cat -rating:e", "cat%20rating%3Ag")]
     [InlineData("cat rating:s", null)]
