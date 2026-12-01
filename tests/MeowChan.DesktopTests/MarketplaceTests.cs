@@ -303,8 +303,9 @@ public sealed class MarketplaceTests
         using CancellationTokenSource cancellation = new();
         byte[] manifest = JsonSerializer.SerializeToUtf8Bytes(new PluginBundleManifest(1, "plugin.dll",
             MarketplaceStore.Hash(AssemblyBytes), Sha, Sha, []));
+        string manifestName = $"{Guid.NewGuid():N}.plugin.json";
         JsonObject plugin = PluginEntry();
-        plugin["files"]![0] = ArtifactFile("bundle", "plugin.plugin.json", "plugin.plugin.json", manifest.Length, MarketplaceStore.Hash(manifest));
+        plugin["files"]![0] = ArtifactFile("bundle", manifestName, "plugin.plugin.json", manifest.Length, MarketplaceStore.Hash(manifest));
         MarketplaceEntry entry = Assert.Single(Parse(Index(plugin)));
         fixture.Http.Content["plugin.plugin.json"] = manifest;
         fixture.Http.Content["plugin.dll"] = AssemblyBytes;
@@ -318,9 +319,14 @@ public sealed class MarketplaceTests
         };
 
         Task<MarketplaceInstallResult> install = fixture.Session.InstallAsync(entry, (_, _) => Task.FromResult(true), cancellation.Token);
+        string? stage = null;
         try
         {
             await downloading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            // The second response is held while the unique downloaded manifest identifies this attempt's stage.
+            stage = Assert.Single(Directory.EnumerateDirectories(Path.GetTempPath(), "meowchan-marketplace-*"),
+                path => File.Exists(Path.Combine(path, manifestName)));
+            Assert.Equal(manifest, await File.ReadAllBytesAsync(Path.Combine(stage, manifestName)));
             Assert.False(Directory.Exists(Path.Combine(fixture.Root, "distribution")));
             if (OperatingSystem.IsWindows()) Directory.Delete(active);
             else Directory.Move(fixture.Root, originalProfile);
@@ -340,6 +346,7 @@ public sealed class MarketplaceTests
                 InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() => install);
                 Assert.Contains("profile directory identity", error.Message, StringComparison.Ordinal);
             }
+            Assert.False(Path.Exists(stage), $"Marketplace staging still exists: {stage}");
             Assert.Equal(sentinel, Assert.Single(Directory.EnumerateFileSystemEntries(fixture.Root)));
             Assert.Equal("replacement", await File.ReadAllTextAsync(sentinel));
             Assert.False(Directory.Exists(Path.Combine(originalProfile, "distribution")));
@@ -350,6 +357,10 @@ public sealed class MarketplaceTests
             await cancellation.CancelAsync();
             try { await install; }
             catch (Exception error) when (error is InvalidDataException or OperationCanceledException) { }
+            finally
+            {
+                if (stage is not null && Directory.Exists(stage)) Directory.Delete(stage, recursive: true);
+            }
         }
     }
 
@@ -835,8 +846,6 @@ public sealed class MarketplaceTests
             Assert.Equal(0, _probes);
             Assert.False(Directory.Exists(Path.Combine(Root, "plugins")));
             Assert.False(Directory.Exists(Path.Combine(Root, "distribution", "packages")));
-            string stage = Path.Combine(Root, "distribution", "staging");
-            if (Directory.Exists(stage)) Assert.Empty(Directory.EnumerateFileSystemEntries(stage));
         }
 
         public void Dispose()

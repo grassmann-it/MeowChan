@@ -112,15 +112,15 @@ public sealed class ProfileSnapshotRequestTests
     }
 
     [Fact]
-    public void AReadyProfileUsesTheCopyWindowOnlyWhenABackupIsScheduled()
+    public void AReadyProfileHasStartupBackupWorkOnlyWhenABackupIsScheduled()
     {
         using TempDirectory root = new();
         string profile = CreateProfile(root.Path, legacy: false);
-        Assert.False(App.NeedsProfileCopyWindow(profile));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(profile));
         Schedule(profile);
-        Assert.True(App.NeedsProfileCopyWindow(profile));
+        Assert.Equal(ProfileUpgrade.StartupWork.Backup, ProfileUpgrade.StartupWorkFor(profile));
         using ProfileLease opened = ProfileUpgrade.Open(profile, root.Path);
-        Assert.False(App.NeedsProfileCopyWindow(profile));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(profile));
     }
 
     [Fact]
@@ -450,6 +450,7 @@ public sealed class ProfileSnapshotRequestTests
         }
 
         Schedule(profile);
+        Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(legacy));
         using (ProfileLease preparing = ProfileUpgrade.Open(legacy, root.Path))
         {
             Assert.Equal(ProfileManifest.Preparing, ProfileManifest.Read(profile)?.State);

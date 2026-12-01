@@ -4305,6 +4305,8 @@
     "profile.backup.title": "Copias de seguridad del perfil",
     "profile.backup.request": "Crear una copia en el próximo inicio",
     "profile.backup.pending": "La copia de seguridad está programada para el próximo inicio.",
+    "profile.backup.startupTitle": "Creando una copia de seguridad del perfil…",
+    "profile.backup.startupStatus": "Se está creando la copia de seguridad programada del perfil. Los archivos multimedia descargados permanecen en su ubicación original…",
     "profile.backup.retention": "Copias manuales que se conservan",
     "profile.backup.retentionHint": "Valor predeterminado {0}, intervalo {1}–{2}. El límite se aplica al crear una nueva copia manual.",
     "profile.backup.empty": "Todavía no hay copias de seguridad del perfil.",

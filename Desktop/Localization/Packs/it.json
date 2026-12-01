@@ -4104,6 +4104,8 @@
     "profile.backup.title": "Backup del profilo",
     "profile.backup.request": "Crea un backup al prossimo avvio",
     "profile.backup.pending": "Il backup è programmato per il prossimo avvio.",
+    "profile.backup.startupTitle": "Creazione del backup del profilo…",
+    "profile.backup.startupStatus": "È in corso la creazione del backup programmato del profilo. I file multimediali scaricati restano nella posizione originale…",
     "profile.backup.retention": "Backup manuali da conservare",
     "profile.backup.retentionHint": "Valore predefinito {0}, intervallo {1}–{2}. Il limite si applica quando viene creato un nuovo backup manuale.",
     "profile.backup.empty": "Non ci sono ancora backup del profilo.",

@@ -855,47 +855,19 @@ public sealed class ProfileUpgradeReturnTests
         config.Language = "fr";
         config.SaveConfig();
         Assert.Equal("fr", Config.ReadStartupLanguage(source));
-        Assert.True(App.NeedsProfileCopyWindow(source));
+        Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(source));
         using (ProfileLease lease = ProfileUpgrade.Open(source, root.Path))
         {
             Assert.Equal("fr", Config.ReadStartupLanguage(ProfileUpgrade.WorkingDirectoryFor(source)));
-            Assert.True(App.NeedsProfileCopyWindow(source));
-            Assert.True(App.NeedsProfileCopyWindow(lease.ProfileDirectory));
+            Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(source));
+            Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(lease.ProfileDirectory));
             ProfileUpgrade.Complete(lease, []);
-            Assert.False(App.NeedsProfileCopyWindow(lease.ProfileDirectory));
+            Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(lease.ProfileDirectory));
         }
         Assert.True(ProfileUpgrade.HasPublishedGeneration(source));
-        Assert.False(App.NeedsProfileCopyWindow(source));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(source));
         Assert.Equal("MeowChan", ProfileRegistry.NormalizeName(null, source));
     }
-
-    [Theory]
-    [InlineData("en", "Migrating to MeowChan 1.2.0…", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…")]
-    [InlineData("de", "Migration auf MeowChan 1.2.0…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…")]
-    public void StartupCopyShowsLocalizedMigrationTitleAndStatus(string language, string title, string message) =>
-        BooruComponentDispatcher.Run(async () =>
-        {
-            using IDisposable platform = BooruReviewTestPlatform.Enter();
-            using TempDirectory root = new();
-            string source = CreateSource(root.Path);
-            Config settings = Config.LoadConfig(source);
-            settings.Language = language;
-            settings.SaveConfig();
-            ProfileCopyWindow progress = new("MeowChan");
-            progress.Show();
-            try
-            {
-                await using DesktopSessionHost host = await App.OpenSessionAtStartupAsync(progress, () => source);
-                Assert.True(host.OfferProfileReturnAtStartup);
-                Assert.Equal(title, progress.Title);
-                Assert.Equal(message, SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text);
-            }
-            finally
-            {
-                progress.Close();
-                Texts.SetLanguage("en");
-            }
-        });
 
     [Fact]
     public void FreshMigrationOpensWithoutAReturnPromptAndOffersReturnInProfileBackups() => BooruComponentDispatcher.Run(async () =>
@@ -959,7 +931,7 @@ public sealed class ProfileUpgradeReturnTests
         string profile = commandLineProfile ? Config.ResolveProfileOverrides(target, null, null)!
             : Config.ResolveDefaultProfileDirectory(missingParent);
         Assert.Equal(target, profile);
-        Assert.False(App.NeedsProfileCopyWindow(profile));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(profile));
         Assert.False(Directory.Exists(missingParent));
 
         using ProfileLease lease = ProfileUpgrade.Open(profile, root.Path);
@@ -981,7 +953,7 @@ public sealed class ProfileUpgradeReturnTests
             working = lease.ProfileDirectory;
             ProfileUpgrade.Complete(lease, []);
         }
-        Assert.False(App.NeedsProfileCopyWindow(source));
+        Assert.Equal(ProfileUpgrade.StartupWork.Open, ProfileUpgrade.StartupWorkFor(source));
         Assert.Null(ProfileInstanceIdentity.TryRead(source));
 
         using ManualResetEventSlim releaseInventory = new();
@@ -1002,6 +974,8 @@ public sealed class ProfileUpgradeReturnTests
             {
                 Assert.False(opening.IsCompleted);
                 Assert.True(progress.IsVisible);
+                Assert.Equal(Texts.T("profile.switch.openName", ProfileRegistry.NormalizeName(null, source)), progress.Title);
+                Assert.Equal(Texts.T("profile.state.checking"), SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text);
                 Button cancel = SidePanelDesignTests.ById<Button>(progress, "ProfileCopyCancel");
                 Assert.True(cancel.IsEnabled);
                 cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

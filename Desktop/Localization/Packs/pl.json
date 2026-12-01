@@ -4137,6 +4137,8 @@
     "profile.backup.title": "Kopie zapasowe profilu",
     "profile.backup.request": "Utwórz kopię przy następnym uruchomieniu",
     "profile.backup.pending": "Utworzenie kopii zaplanowano na następne uruchomienie.",
+    "profile.backup.startupTitle": "Tworzenie kopii zapasowej profilu…",
+    "profile.backup.startupStatus": "Trwa tworzenie zaplanowanej kopii zapasowej profilu. Pobrane multimedia pozostają w dotychczasowej lokalizacji…",
     "profile.backup.retention": "Liczba zachowywanych kopii ręcznych",
     "profile.backup.retentionHint": "Domyślnie {0}, zakres {1}–{2}. Limit jest stosowany przy tworzeniu nowej kopii ręcznej.",
     "profile.backup.empty": "Nie ma jeszcze kopii zapasowych profilu.",

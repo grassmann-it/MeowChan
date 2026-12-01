@@ -28,6 +28,104 @@ public sealed class ProfileStartupDialogTests
         Assert.Equal(Texts.T("profile.status.unexpected"), App.StartupFailureMessage(conflict.InnerException!));
     }
 
+    [Theory]
+    [InlineData(false, "en", "Migrating to MeowChan 1.2.0…", "Migrating your profile to MeowChan 1.2.0. Downloaded media stays in place…")]
+    [InlineData(false, "de", "Migration auf MeowChan 1.2.0…", "Profil wird auf MeowChan 1.2.0 migriert. Heruntergeladene Medien bleiben unverändert…")]
+    [InlineData(true, "en", "Creating a profile backup…", "Creating the scheduled profile backup. Downloaded media stays in place…")]
+    [InlineData(true, "de", "Profilsicherung wird erstellt…", "Die vorgemerkte Profilsicherung wird erstellt. Heruntergeladene Medien bleiben unverändert…")]
+    public void StartupCopyShowsLocalizedTitleAndStatusForItsWork(bool alreadyMigrated, string language, string title, string status) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory root = new();
+            string source = Path.Combine(root.Path, "legacy");
+            string copySource = source;
+            const string journalName = "unfinished.journal";
+            Directory.CreateDirectory(source);
+            new Config
+            {
+                DownloadPath = Path.Combine(source, "downloads"),
+                Language = language,
+                AutomaticUpdateChecks = false
+            }.SaveConfig(source);
+            File.WriteAllText(Path.Combine(source, journalName), "pending");
+            if (alreadyMigrated)
+            {
+                using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+                copySource = working.ProfileDirectory;
+                ProfileUpgrade.Complete(working, []);
+                using ProfileAdmissionToken admission = working.Admission.EnterStartupWriter();
+                ProfileSnapshotRequest.Schedule(working, admission);
+            }
+
+            string journal = Path.Combine(copySource, journalName);
+            string previousLanguage = Texts.Language;
+            ProfileCopyWindow progress = new("MeowChan");
+            progress.Show();
+            try
+            {
+                (string? Title, string? Status, bool Visible)? dialog = null;
+                await using DesktopSessionHost host = await App.OpenSessionAtStartupAsync(progress, () => source, (path, bytes) =>
+                {
+                    if (dialog.HasValue || bytes == 0 || !ProfileSnapshot.PathComparer.Equals(path, journal)) return;
+                    dialog = Dispatcher.UIThread.InvokeAsync(() => (progress.Title,
+                        SidePanelDesignTests.ById<TextBlock>(progress, "ProfileCopyStatus").Text, progress.IsVisible))
+                        .GetTask().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                });
+
+                Assert.Equal<(string?, string?, bool)?>((title, status, true), dialog);
+                Assert.Equal(!alreadyMigrated, host.OfferProfileReturnAtStartup);
+                string workingProfile = ProfileUpgrade.WorkingDirectoryFor(source);
+                Assert.NotEqual(source, workingProfile);
+                Assert.Equal(workingProfile, host.ProfileDirectory);
+                ProfileSnapshotStatus backups = ProfileSnapshotRequest.ReadStatus(workingProfile);
+                Assert.False(backups.Pending);
+                Assert.Single(backups.Entries, entry => entry.BeforeUpgrade);
+                if (alreadyMigrated)
+                {
+                    Assert.Equal(copySource, workingProfile);
+                    ProfileSnapshotEntry backup = Assert.Single(backups.Entries, entry => !entry.BeforeUpgrade);
+                    ProfileSnapshot.Read(backup.Path).VerifyData(backup.Path);
+                }
+                else Assert.Single(backups.Entries);
+            }
+            finally
+            {
+                progress.Close();
+                Texts.SetLanguage(previousLanguage);
+            }
+        });
+
+    [Fact]
+    public void PendingBackupKeepsLeaseConflictAheadOfManifestFailure() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease held = ProfileLease.Acquire(profile.Path);
+        ProfileUpgrade.Complete(held, []);
+        using (ProfileAdmissionToken admission = held.Admission.EnterStartupWriter())
+            ProfileSnapshotRequest.Schedule(held, admission);
+        File.WriteAllText(Path.Combine(profile.Path, ProfileManifest.FileName), "{");
+
+        string previousLanguage = Texts.Language;
+        ProfileCopyWindow progress = new("MeowChan");
+        progress.Show();
+        try
+        {
+            IOException conflict = await Assert.ThrowsAsync<IOException>(async () =>
+            {
+                await using DesktopSessionHost host = await App.OpenSessionAtStartupAsync(progress, () => profile.Path);
+            });
+            Assert.True(ProfileLease.IsLockConflict(conflict));
+            Assert.True(ProfileSnapshotRequest.HasPending(profile.Path));
+        }
+        finally
+        {
+            progress.Close();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
+
     [Fact]
     public void QuittingFromAHiddenTemporarySessionRestoresTheOwnerBeforeAsking() => BooruComponentDispatcher.Run(async () =>
     {

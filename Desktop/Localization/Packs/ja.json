@@ -4080,6 +4080,8 @@
     "profile.backup.title": "プロファイルのバックアップ",
     "profile.backup.request": "次回起動時にバックアップを作成",
     "profile.backup.pending": "次回起動時にバックアップを作成するよう予約しました。",
+    "profile.backup.startupTitle": "プロファイルをバックアップしています…",
+    "profile.backup.startupStatus": "予約されたプロファイルのバックアップを作成しています。ダウンロード済みのメディアは元の場所に残ります…",
     "profile.backup.retention": "保持する手動バックアップの数",
     "profile.backup.retentionHint": "既定値は{0}、範囲は{1}～{2}です。新しい手動バックアップを作成するときに適用されます。",
     "profile.backup.empty": "プロファイルのバックアップはまだありません。",

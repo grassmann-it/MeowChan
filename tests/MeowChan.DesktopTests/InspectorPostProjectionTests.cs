@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
@@ -70,23 +71,78 @@ public sealed class InspectorPostProjectionTests
     }
 
     [Fact]
-    public async Task GalleryContentSnapshotRetriesAChangedGenerationOnTheWorker()
+    public Task GalleryContentSnapshotReadsOnWorkerAndRetriesOnUiContext() => ProjectionUiContext.RunAsync(async ui =>
     {
+        using SemaphoreSlim readMayFinish = new(0);
         long generation = 0;
         int reads = 0;
-        int caller = Environment.CurrentManagedThreadId;
+        List<(int Reads, long Generation)> generationChecks = [];
+        List<int> requestChecks = [];
         MainWindow.GalleryContentSnapshot? result = await MainWindow.GalleryContentSnapshot.ReadAsync(
-            () => Interlocked.Read(ref generation), () =>
+            generation: () =>
             {
+                AssertUiContext();
+                long observed = Interlocked.Read(ref generation);
+                generationChecks.Add((Volatile.Read(ref reads), observed));
+                return observed;
+            },
+            read: () =>
+            {
+                Assert.Null(SynchronizationContext.Current);
+                Assert.True(System.Threading.Thread.CurrentThread.IsThreadPoolThread, "Gallery content reads must run on a worker.");
+                // The UI can release each read only after ReadAsync has suspended at its await.
+                ui.Post(_ => readMayFinish.Release(), null);
+                Assert.True(readMayFinish.Wait(TimeSpan.FromSeconds(10)), "The UI context did not release the gallery content read.");
                 if (Interlocked.Increment(ref reads) == 1)
-                {
-                    Assert.NotEqual(caller, Environment.CurrentManagedThreadId);
                     Interlocked.Increment(ref generation);
-                }
                 return null;
-            }, () => true);
+            },
+            current: () =>
+            {
+                AssertUiContext();
+                requestChecks.Add(Volatile.Read(ref reads));
+                return true;
+            });
         Assert.Equal(2, reads);
-        Assert.Equal(1, result!.Generation);
+        Assert.Equal([(0, 0L), (1, 1L), (1, 1L), (2, 1L)], generationChecks);
+        Assert.Equal([0, 1, 1, 2], requestChecks);
+        Assert.NotNull(result);
+        Assert.Equal(1, result.Generation);
+
+        void AssertUiContext()
+        {
+            Assert.Same(ui, SynchronizationContext.Current);
+            Assert.False(System.Threading.Thread.CurrentThread.IsThreadPoolThread, "Gallery content decisions must stay on the UI context.");
+        }
+    });
+
+    private sealed class ProjectionUiContext : SynchronizationContext, IDisposable
+    {
+        private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _posted = new();
+
+        public override void Post(SendOrPostCallback callback, object? state) => _posted.Add((callback, state));
+
+        // Keep captured continuations on the same non-pool owner, including the decision to retry.
+        internal static Task RunAsync(Func<ProjectionUiContext, Task> test) => Task.Factory.StartNew(() =>
+        {
+            using ProjectionUiContext ui = new();
+            SynchronizationContext? previous = Current;
+            SetSynchronizationContext(ui);
+            try
+            {
+                Task running = test(ui);
+                while (!running.IsCompleted)
+                {
+                    if (!ui._posted.TryTake(out var work, TimeSpan.FromSeconds(30)))
+                        throw new TimeoutException("The projection UI context made no progress.");
+                    work.Callback(work.State);
+                }
+                running.GetAwaiter().GetResult();
+            }
+            finally { SetSynchronizationContext(previous); }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        public void Dispose() => _posted.Dispose();
     }
 
     private static ArchivedThreadView Thread(string id, params CapturedPost[] posts) =>
