@@ -1348,9 +1348,10 @@ public sealed class MediaStampScopeTests
 
     private static void OpenGalleryTags(Window window, GalleryViewer viewer)
     {
-        string shortcut = "media.tags.edit";
+        const string shortcut = "media.tags.edit";
         Assert.True(viewer.Focus());
-        viewer.RouteKeyForTests(new KeyEventArgs { Key = Key.T, KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift, Source = viewer });
+        KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(shortcut));
+        viewer.RouteKeyForTests(new KeyEventArgs { Key = gesture.Key, KeyModifiers = gesture.KeyModifiers, Source = viewer });
         Assert.True(viewer.IsTagPanelOpen, shortcut);
         window.UpdateLayout();
         ToggleButton dock = ById<ToggleButton>(viewer, "GalleryThreadTagsToggle");
