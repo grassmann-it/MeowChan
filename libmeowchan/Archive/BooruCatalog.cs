@@ -46,7 +46,8 @@ internal enum BooruOriginalIntent
 }
 
 /// <summary>Changes an intent and, when admitted, binds its download root.</summary>
-internal readonly record struct BooruOriginalIntentUpdate(BooruOriginalIntent Intent, string? OutputRoot = null)
+internal readonly record struct BooruOriginalIntentUpdate(BooruOriginalIntent Intent, string? OutputRoot = null,
+    string? OutputVolume = null, bool AwaitingAdmission = false)
 {
     public static implicit operator BooruOriginalIntentUpdate(BooruOriginalIntent intent) => new(intent);
 }
@@ -150,7 +151,7 @@ internal sealed record BooruPostClaim(
 
 /// <summary>
 /// Durable provider claims, the original's bound target and the optional local asset link.
-/// A missing original root leaves a legacy or unaccepted request unbound until queue admission.
+/// Only requests explicitly marked as not yet admitted may select a new target.
 /// </summary>
 internal sealed record BooruPostRecord(
     string SourceId,
@@ -163,7 +164,9 @@ internal sealed record BooruPostRecord(
     IReadOnlyList<BooruFinding>? Findings = null,
     BooruOriginalIntent OriginalIntent = BooruOriginalIntent.None,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstanceId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalOutputRoot = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalOutputRoot = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalOutputVolume = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalAwaitingAdmission = false)
 {
     internal BooruPostKey Identity => new(SourceId, InstanceId ?? BooruPostKey.DefaultInstance, PostId);
     internal BooruMediaKey OriginalIdentity => BooruMediaKey.Original(Identity);
@@ -660,7 +663,9 @@ internal sealed class BooruCatalogStore
                     LocalAssetId = assetId,
                     LocalPath = localPath,
                     OriginalIntent = BooruOriginalIntent.Linked,
-                    OriginalOutputRoot = current.OriginalOutputRoot ?? normalizedRoot
+                    OriginalOutputRoot = current.OriginalOutputRoot ?? normalizedRoot,
+                    OriginalOutputVolume = null,
+                    OriginalAwaitingAdmission = false
                 };
                 return WritePostLocked(cache, index, next, admission, cancellationToken);
             }
@@ -918,7 +923,15 @@ internal sealed class BooruCatalogStore
         string? root = intent is BooruOriginalIntent.Requested or BooruOriginalIntent.Linked
             ? record.OriginalOutputRoot ?? NormalizeOutputRoot(update.OutputRoot)
             : null;
-        return record with { OriginalIntent = intent, OriginalOutputRoot = root };
+        return record with
+        {
+            OriginalIntent = intent,
+            OriginalOutputRoot = root,
+            OriginalOutputVolume = intent == BooruOriginalIntent.Requested && root != null
+                ? record.OriginalOutputVolume ?? update.OutputVolume : null,
+            OriginalAwaitingAdmission = intent == BooruOriginalIntent.Requested && root == null
+                && (record.OriginalAwaitingAdmission || update.AwaitingAdmission)
+        };
     }
 
     private static string? NormalizeOutputRoot(string? outputRoot)
@@ -1194,6 +1207,13 @@ internal sealed class BooruCatalogStore
         ValidateOptionalText(post.LocalAssetId, nameof(post.LocalAssetId), 512);
         ValidateOptionalText(post.LocalPath, nameof(post.LocalPath), 4096);
         ValidateOptionalText(post.OriginalOutputRoot, nameof(post.OriginalOutputRoot), 4096);
+        ValidateOptionalText(post.OriginalOutputVolume, nameof(post.OriginalOutputVolume), 128);
+        if (post.OriginalOutputVolume != null &&
+            (post.OriginalIntent != BooruOriginalIntent.Requested || post.OriginalOutputRoot == null))
+            throw new InvalidDataException("A Booru original volume requires a pending request with a bound root.");
+        if (post.OriginalAwaitingAdmission &&
+            (post.OriginalIntent != BooruOriginalIntent.Requested || post.OriginalOutputRoot != null))
+            throw new InvalidDataException("Only a pending, unbound Booru original can await first admission.");
         if (post.OriginalOutputRoot is { } root)
         {
             if (!Path.IsPathFullyQualified(root) || root != ProfileLease.NormalizeDirectory(root))

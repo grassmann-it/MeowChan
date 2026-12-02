@@ -33,7 +33,8 @@ public sealed partial class BooruOriginalQueueTests
         {
             DateTimeOffset observed = DateTimeOffset.UtcNow;
             original.Catalog.UpsertPost(legacy, observed);
-            original.Catalog.SetOriginalIntent("danbooru", "42", BooruOriginalIntent.Requested);
+            original.Catalog.SetOriginalIntent(legacy.Identity,
+                new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
             string document = File.ReadAllText(original.Catalog.FilePath);
             Assert.Contains("\"schemaVersion\": 1", document, StringComparison.Ordinal);
             Assert.DoesNotContain("instanceId", document, StringComparison.OrdinalIgnoreCase);
@@ -46,7 +47,7 @@ public sealed partial class BooruOriginalQueueTests
             BooruOriginalQueue other = Other(restarted);
             // Record another pending job without a transfer, as if the application closed after write-ahead.
             restarted.Catalog.RecordObservation(second, DateTimeOffset.UtcNow, BooruFindingKind.OneShot,
-                null, null, _ => BooruOriginalIntent.Requested);
+                null, null, _ => new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
             enabled = false;
             Assert.Empty(await other.RecoverPendingAsync());
             Assert.Equal(BooruOriginalAdmissionStatus.SourceUnavailable, (await other.RetryAsync("42")).Status);

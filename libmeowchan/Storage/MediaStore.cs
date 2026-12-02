@@ -111,7 +111,7 @@ public sealed partial class MediaStore
         {
             // Opening the lease never creates the thread directory. A missing destination can
             // still be imported from its legacy path below, without a read probe creating files.
-            using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false);
+            using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
             ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
@@ -121,6 +121,7 @@ public sealed partial class MediaStore
                 using IDisposable? publication = item.AcquirePublicationFence == null ? null
                     : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
+                item.RequireTargetVolume();
                 item.AuthorizePublication?.Invoke();
                 return bound;
             }
@@ -133,6 +134,7 @@ public sealed partial class MediaStore
                 using IDisposable? publication = item.AcquirePublicationFence == null ? null
                     : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
+                item.RequireTargetVolume();
                 item.AuthorizePublication?.Invoke();
                 return strict;
             }
@@ -149,6 +151,7 @@ public sealed partial class MediaStore
                     using IDisposable? publication = item.AcquirePublicationFence == null ? null
                         : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
+                    item.RequireTargetVolume();
                     item.AuthorizePublication?.Invoke();
                     AddManifestEntry(manifestRead.Manifest, item, destination, digest);
                     await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
@@ -173,6 +176,7 @@ public sealed partial class MediaStore
                     using IDisposable? publication = item.AcquirePublicationFence == null ? null
                         : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
+                    item.RequireTargetVolume();
                     item.AuthorizePublication?.Invoke();
                     AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
                     await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
@@ -250,6 +254,7 @@ public sealed partial class MediaStore
         SourceCounters counters = CountersFor(item);
         string directory = Path.GetDirectoryName(destination)!;
         cancellationToken.ThrowIfCancellationRequested();
+        item.RequireTargetVolume();
         Directory.CreateDirectory(directory);
         string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
 
@@ -258,6 +263,7 @@ public sealed partial class MediaStore
             if (recordTemporary != null) await recordTemporary(temporaryPath, cancellationToken).ConfigureAwait(false);
             FileDigest digest;
             SourceMediaIntegrityPolicySnapshot? policy;
+            item.RequireTargetVolume();
             await using (FileStream temporaryStream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
@@ -277,7 +283,7 @@ public sealed partial class MediaStore
             await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false);
+                using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
                 ForgetVerifiedFile(destination);
                 ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
                 if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
@@ -349,6 +355,7 @@ public sealed partial class MediaStore
                 using IDisposable? publication = item.AcquirePublicationFence == null ? null
                     : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
+                item.RequireTargetVolume();
                 item.AuthorizePublication?.Invoke();
                 authorizeCommit?.Invoke();
                 if (!reused)
@@ -793,16 +800,18 @@ public sealed partial class MediaStore
         };
     }
 
-    private Task<FileStream> AcquireDirectoryLeaseAsync(string directory, CancellationToken cancellationToken)
-        => AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName, cancellationToken);
+    private Task<FileStream> AcquireDirectoryLeaseAsync(string directory, DownloadItem item, CancellationToken cancellationToken)
+        => AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName, cancellationToken, item);
 
-    private async Task<FileStream> AcquireDirectoryLeaseAsync(string directory, string fileName, CancellationToken cancellationToken)
+    private async Task<FileStream> AcquireDirectoryLeaseAsync(string directory, string fileName, CancellationToken cancellationToken,
+        DownloadItem? item = null)
     {
         string lockPath = Path.Combine(directory, fileName);
         Stopwatch elapsed = Stopwatch.StartNew();
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            item?.RequireTargetVolume();
             try
             {
                 // Keep the empty lock file after disposing this handle. Deleting it can let a

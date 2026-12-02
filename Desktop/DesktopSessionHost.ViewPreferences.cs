@@ -102,8 +102,11 @@ internal sealed partial class DesktopSessionHost
 
     private void PublishConfig(Config candidate)
     {
+        string previousDownloadPath = (Volatile.Read(ref _confirmedConfig) ?? Config).DownloadPath;
         Config.CopyFrom(candidate);
         Volatile.Write(ref _confirmedConfig, candidate.Clone());
+        if (!ProfileSnapshot.PathComparer.Equals(previousDownloadPath, candidate.DownloadPath))
+            _downloadQueue.NotifyAdmissionTargetsChanged();
     }
 
     internal Task SaveViewPreferencesAsync(Action<Config> change)

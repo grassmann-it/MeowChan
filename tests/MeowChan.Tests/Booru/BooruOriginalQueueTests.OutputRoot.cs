@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using TempDirectory = MeowChan.Tests.TempDirectory;
 
@@ -8,6 +9,117 @@ namespace MeowChan.Tests.Booru;
 
 public sealed partial class BooruOriginalQueueTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaitingFirstOfferBindsBWhenCapacityReturnsAfterTheSwitch(bool watcher)
+    {
+        using TempDirectory directory = new();
+        using FakeCdn cdn = new();
+        string rootA = Path.Combine(directory.Path, "media-a");
+        string rootB = Path.Combine(directory.Path, "media-b");
+        string currentRoot = rootA;
+        BooruPostClaim blocker = Post("131", Bytes(131), cdn);
+        BooruPostClaim post = Post("132", Bytes(132), cdn);
+        await using (Session first = new(directory.Path, cdn, maxPendingDownloads: 1,
+            getOutputRoot: () => Volatile.Read(ref currentRoot)))
+        {
+            await first.Queue.SetPausedAsync(true);
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued,
+                (await first.Booru.AdmitAsync(blocker, BooruFindingKind.OneShot).WaitAsync(TestWait.Timeout)).Status);
+            TaskCompletionSource checkedA = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource checkedB = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            first.Queue.BeforeFinalAdmission = item =>
+            {
+                if (item.DestinationPath == Path.Combine(rootA, "danbooru", "132", "132.png")) checkedA.TrySetResult();
+                if (item.DestinationPath == Path.Combine(rootB, "danbooru", "132", "132.png")) checkedB.TrySetResult();
+                return Task.CompletedTask;
+            };
+            Task<BooruOriginalAdmission> waiting = first.Booru.AdmitAsync(post,
+                watcher ? BooruFindingKind.Watcher : BooruFindingKind.OneShot,
+                watcher ? "w-switch" : null, watcher ? "cat" : null);
+            await checkedA.Task.WaitAsync(TestWait.Timeout);
+            Assert.False(waiting.IsCompleted);
+            Assert.Null(first.Catalog.TryGetPost(post.Identity)!.OriginalOutputRoot);
+
+            Volatile.Write(ref currentRoot, rootB);
+            first.Queue.NotifyAdmissionTargetsChanged();
+            await checkedB.Task.WaitAsync(TestWait.Timeout);
+            Assert.False(waiting.IsCompleted);
+            Assert.Equal(rootA, first.Catalog.TryGetPost(blocker.Identity)!.OriginalOutputRoot);
+            Assert.True(await first.Booru.CancelAsync(blocker.PostId).WaitAsync(TestWait.Timeout));
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued, (await waiting.WaitAsync(TestWait.Timeout)).Status);
+            BooruPostRecord bound = first.Catalog.TryGetPost(post.Identity)!;
+            Assert.Equal(rootB, bound.OriginalOutputRoot);
+            Assert.NotNull(bound.OriginalOutputVolume);
+            Assert.False(bound.OriginalAwaitingAdmission);
+            Assert.Empty(cdn.Requests);
+        }
+
+        await using Session reopened = new(directory.Path, cdn, outputRoot: rootA);
+        BooruOriginalAdmission recovered = Assert.Single(await reopened.Booru.RecoverPendingAsync().WaitAsync(TestWait.Timeout));
+        BooruOriginalDownloadOutcome result = await recovered.Completion.WaitAsync(TestWait.Timeout);
+        Assert.Equal(BooruOriginalDownloadState.Linked, result.State);
+        Assert.Equal(Path.Combine(rootB, "danbooru", "132", "132.png"), result.LocalPath);
+        Assert.False(Directory.Exists(rootA));
+        Assert.Equal(OriginalUrl(post.PostId), Assert.Single(cdn.Requests));
+    }
+
+    [Fact]
+    public async Task RestartDoesNotPublishToTheExposedParentFilesystem()
+    {
+        // A symlink to a different mounted filesystem models the same volume change as
+        // unmounting A, without mount permissions or writing any test data to /dev/shm.
+        if (!OperatingSystem.IsLinux() || !Directory.Exists("/dev/shm")) return;
+        using TempDirectory directory = new();
+        string? volumeA = DownloadVolumeIdentity.Read("/dev/shm");
+        Assert.NotNull(volumeA);
+        if (volumeA == DownloadVolumeIdentity.Read(directory.Path)) return;
+        using FakeCdn cdn = new();
+        string rootA = Path.Combine(directory.Path, "mounted-a");
+        string rootB = Path.Combine(directory.Path, "media-b");
+        BooruPostClaim onA = Post("137", Bytes(137), cdn);
+        BooruPostClaim onB = Post("138", Bytes(138), cdn);
+        string currentRoot = rootA;
+        Directory.CreateSymbolicLink(rootA, "/dev/shm");
+        await using (Session first = new(directory.Path, cdn, getOutputRoot: () => currentRoot))
+        {
+            first.Queue.UpdateMinimumFreeSpaceBytes(0);
+            await first.Queue.SetPausedAsync(true);
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued,
+                (await first.Booru.AdmitAsync(onA, BooruFindingKind.OneShot).WaitAsync(TestWait.Timeout)).Status);
+            Assert.Equal(volumeA, first.Catalog.TryGetPost(onA.Identity)!.OriginalOutputVolume);
+            currentRoot = rootB;
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued,
+                (await first.Booru.AdmitAsync(onB, BooruFindingKind.OneShot).WaitAsync(TestWait.Timeout)).Status);
+        }
+        Directory.Delete(rootA);
+        Directory.CreateDirectory(rootA);
+
+        await using Session reopened = new(directory.Path, cdn, outputRoot: rootB);
+        reopened.Queue.UpdateMinimumFreeSpaceBytes(0);
+        using CancellationTokenSource recoveryStop = new();
+        Task<IReadOnlyList<BooruOriginalAdmission>> recovery = reopened.Booru.RecoverPendingAsync(recoveryStop.Token);
+        try
+        {
+            string directoryA = Path.Combine(rootA, "danbooru", onA.PostId);
+            await WaitUntilAsync(() => reopened.Queue.TargetWaitStates.Any(state =>
+                state.Path == directoryA && state.Reason == "target-unavailable"));
+            await WaitUntilAsync(() => reopened.Catalog.TryGetPost(onB.Identity)!.OriginalIntent == BooruOriginalIntent.Linked);
+            Assert.Equal(OriginalUrl(onB.PostId), Assert.Single(cdn.Requests));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(rootA));
+            Assert.False(recovery.IsCompleted);
+        }
+        finally
+        {
+            recoveryStop.Cancel();
+            await recovery.WaitAsync(TestWait.Timeout);
+        }
+        BooruPostRecord pending = Assert.Single(reopened.Booru.GetPendingOriginals());
+        Assert.Equal(rootA, pending.OriginalOutputRoot);
+        Assert.Equal(volumeA, pending.OriginalOutputVolume);
+    }
+
     [Fact]
     public async Task CancelWhileWaitingForCapacityLeavesRootUnboundAndSubsequentRequestUsesB()
     {
@@ -154,7 +266,7 @@ public sealed partial class BooruOriginalQueueTests
             await first.Queue.SetPausedAsync(true);
             // Simulate a crash right after rootless write-ahead (before queue admission).
             first.Catalog.RecordObservation(beforeQueue, DateTimeOffset.UtcNow, BooruFindingKind.OneShot,
-                null, null, _ => BooruOriginalIntent.Requested);
+                null, null, _ => new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
             Assert.Null(first.Catalog.TryGetPost("danbooru", "134")!.OriginalOutputRoot);
 
             // Simulate a crash right after queue admission (inside AfterQueueAcceptedForTests).
@@ -291,40 +403,42 @@ public sealed partial class BooruOriginalQueueTests
         Assert.False(Directory.Exists(rootB));
     }
 
-    [Fact]
-    public async Task LegacyPendingOriginalStaysUnboundWhenBlockedAndBindsCurrentRootOnFirstAdmission()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LegacyPendingOriginalDoesNotAdoptAnUnverifiedVolume(bool hasHistoricalRoot)
     {
         using TempDirectory directory = new();
         using FakeCdn cdn = new();
         BooruPostClaim post = Post("802", Bytes(82), cdn);
+        string? oldRoot = hasHistoricalRoot ? Path.Combine(directory.Path, "old-media") : null;
         string rootB = Path.Combine(directory.Path, "new-media");
         await using (Session first = new(directory.Path, cdn))
         {
             first.Catalog.RecordObservation(post, DateTimeOffset.UtcNow, BooruFindingKind.OneShot,
-                null, null, _ => BooruOriginalIntent.Requested);
+                null, null, _ => new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, oldRoot));
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(first.Catalog.FilePath));
-            Assert.False(document.RootElement.GetProperty("posts")[0].TryGetProperty("originalOutputRoot", out _));
+            var stored = document.RootElement.GetProperty("posts")[0];
+            Assert.Equal(hasHistoricalRoot, stored.TryGetProperty("originalOutputRoot", out _));
+            Assert.False(stored.TryGetProperty("originalOutputVolume", out _));
+            Assert.False(stored.TryGetProperty("originalAwaitingAdmission", out _));
         }
 
-        bool allowed = false;
-        await using Session reopened = new(directory.Path, cdn, outputRoot: rootB, allowsContent: _ => allowed);
-        await reopened.Queue.SetPausedAsync(true);
-        Assert.Null(Assert.Single(reopened.Booru.GetPendingOriginals()).OriginalOutputRoot);
-
-        // Blocked before queue admission: legacy request remains (Requested, null).
-        BooruOriginalAdmission blocked = Assert.Single(await reopened.Booru.RecoverPendingAsync());
-        Assert.Equal(BooruOriginalAdmissionStatus.ContentBlocked, blocked.Status);
-        Assert.Null(Assert.Single(reopened.Booru.GetPendingOriginals()).OriginalOutputRoot);
-
-        // Once allowed and genuinely admitted to the queue, B is bound durably.
-        allowed = true;
-        BooruOriginalAdmission recovered = Assert.Single(await reopened.Booru.RecoverPendingAsync());
-        Assert.Equal(BooruOriginalAdmissionStatus.Queued, recovered.Status);
-        Assert.Equal(rootB, Assert.Single(reopened.Booru.GetPendingOriginals()).OriginalOutputRoot);
+        await using Session reopened = new(directory.Path, cdn, outputRoot: rootB);
+        BooruOriginalAdmission blocked = Assert.Single(await reopened.Booru.RecoverPendingAsync().WaitAsync(TestWait.Timeout));
+        Assert.Equal(BooruOriginalAdmissionStatus.NotAdmitted, blocked.Status);
+        Assert.Equal(BooruOriginalDownloadState.Interrupted, (await blocked.Completion).State);
+        Assert.Equal(BooruOriginalAdmissionStatus.NotAdmitted, (await reopened.Booru.RetryAsync("802")).Status);
+        BooruPostRecord pending = Assert.Single(reopened.Booru.GetPendingOriginals());
+        Assert.Equal(oldRoot, pending.OriginalOutputRoot);
+        Assert.Null(pending.OriginalOutputVolume);
         Assert.Empty(cdn.Requests);
+        Assert.False(Directory.Exists(rootB));
+        if (oldRoot != null) Assert.False(Directory.Exists(oldRoot));
 
-        await reopened.Queue.SetPausedAsync(false);
-        BooruOriginalDownloadOutcome linked = await recovered.Completion.WaitAsync(TestWait.Timeout);
+        Assert.True(await reopened.Booru.CancelAsync("802").WaitAsync(TestWait.Timeout));
+        BooruOriginalAdmission fresh = await reopened.Booru.RetryAsync("802").WaitAsync(TestWait.Timeout);
+        BooruOriginalDownloadOutcome linked = await fresh.Completion.WaitAsync(TestWait.Timeout);
         Assert.Equal(BooruOriginalDownloadState.Linked, linked.State);
         Assert.Equal(Path.Combine(rootB, "danbooru", "802", "802.png"), linked.LocalPath);
         Assert.Single(cdn.Requests);

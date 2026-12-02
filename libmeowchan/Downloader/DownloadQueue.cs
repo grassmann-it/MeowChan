@@ -204,6 +204,18 @@ public partial class DownloadQueue
     private static string TargetPath(DownloadItem item) =>
         item.WorkTargetRoot ?? Path.GetDirectoryName(item.DestinationPath)!;
 
+    private bool IsTargetBlocked(DownloadItem item) => _targets.IsBlocked(TargetPath(item), item.ExpectedTargetVolume);
+
+    internal void NotifyAdmissionTargetsChanged()
+    {
+        lock (_stateLock) PulseCapacityLocked();
+    }
+
+    private static void RequireCurrentAdmissionTarget(DownloadItem item)
+    {
+        if (item.IsAdmissionTargetCurrent?.Invoke() == false) throw new DownloadAdmissionTargetChangedException();
+    }
+
     private void OnTargetsChanged()
     {
         List<QueuedDownload> ready;
@@ -298,6 +310,7 @@ public partial class DownloadQueue
             }
             await WaitForProducerAsync(linked.Token).ConfigureAwait(false);
             Task targetChanged = _targets.ChangeTask;
+            RequireCurrentAdmissionTarget(item);
             try
             {
                 if (await CheckTargetAsync(item, linked.Token).ConfigureAwait(false)) return true;
@@ -315,7 +328,8 @@ public partial class DownloadQueue
     private async Task<bool> CheckTargetAsync(DownloadItem item, CancellationToken cancellationToken)
     {
         using Transition execution = BeginTransition(item);
-        return await _targets.CheckAsync(TargetPath(item), item.ExpectedSize, cancellationToken).ConfigureAwait(false);
+        return await _targets.CheckAsync(TargetPath(item), item.ExpectedSize, cancellationToken,
+            volume: item.ExpectedTargetVolume).ConfigureAwait(false);
     }
 
     private void ParkBlockedAdmission(DownloadItem item)
@@ -643,7 +657,7 @@ public partial class DownloadQueue
                             if (delay == null || untilDeadline < delay) delay = untilDeadline;
                             if (at >= deadline) continue;
                         }
-                        if (_targets.IsBlocked(TargetPath(candidate.Item))) continue;
+                        if (IsTargetBlocked(candidate.Item)) continue;
                         if (at <= now && due == null) due = candidate;
                         else if (at > now && (delay == null || at - now < delay)) delay = at - now;
                     }
@@ -868,10 +882,11 @@ public partial class DownloadQueue
                 lock (_stateLock)
                 {
                     if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
-                    blocked = parkBlocked && _targets.IsBlocked(TargetPath(item));
+                    blocked = parkBlocked && IsTargetBlocked(item);
                     selected = !blocked && ReferenceEquals(NextWaiterLocked(), waiter);
                     changed = _capacityChanged.Task;
                 }
+                RequireCurrentAdmissionTarget(item);
                 if (blocked)
                 {
                     try { ParkBlockedAdmission(item); return false; }
@@ -1050,8 +1065,8 @@ public partial class DownloadQueue
             else
             {
 
-                int parked = _interruptedDownloads.Count(job => _targets.IsBlocked(TargetPath(job.Item)));
-                if (_targets.IsBlocked(TargetPath(item)) || (!fromWaiter && (_admissionWaiters.Count > 0))
+                int parked = _interruptedDownloads.Count(job => IsTargetBlocked(job.Item));
+                if (IsTargetBlocked(item) || (!fromWaiter && (_admissionWaiters.Count > 0))
                     || _jobs.Count - parked + _reservedSuccessors + _reservedExternalAdmissions >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
                     || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked)
                         && _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads))
@@ -1109,8 +1124,8 @@ public partial class DownloadQueue
             if (CleanupWaitLocked(item) != null) { full = true; return false; }
             if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
             if (_jobs.ContainsKey(jobIdentity)) return false;
-            int parked = _interruptedDownloads.Count(job => _targets.IsBlocked(TargetPath(job.Item)));
-            if (_targets.IsBlocked(TargetPath(item)) || (!fromWaiter && (_admissionWaiters.Count > 0))
+            int parked = _interruptedDownloads.Count(job => IsTargetBlocked(job.Item));
+            if (IsTargetBlocked(item) || (!fromWaiter && (_admissionWaiters.Count > 0))
                 || _jobs.Count - parked + _reservedSuccessors + _reservedExternalAdmissions >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
                 || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked)
                     && _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads))
@@ -1125,6 +1140,7 @@ public partial class DownloadQueue
         bool committed;
         try
         {
+            RequireCurrentAdmissionTarget(item);
             committed = external.TryCommitAdmission(item, admission);
         }
         catch
@@ -1363,7 +1379,7 @@ public partial class DownloadQueue
     {
         DownloadPriority preferred = _preferManualAdmission ? DownloadPriority.Manual : DownloadPriority.BoardDiscovery;
         AdmissionWaiter[] eligible = _admissionWaiters.Where(waiter => waiter.TargetReady
-            && !_targets.IsBlocked(TargetPath(waiter.Item))).ToArray();
+            && !IsTargetBlocked(waiter.Item)).ToArray();
         UserDownloadPriority? group = PreferredUserGroupLocked(
             eligible.Any(waiter => GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.High),
             eligible.Any(waiter => GetUserPriorityLocked(waiter.Thread) == UserDownloadPriority.Normal), admission: true);
@@ -1392,7 +1408,7 @@ public partial class DownloadQueue
         for (LinkedListNode<QueuedDownload>? node = _pendingDownloads.First; node != null;)
         {
             LinkedListNode<QueuedDownload>? next = node.Next;
-            if (_targets.IsBlocked(TargetPath(node.Value.Item)))
+            if (IsTargetBlocked(node.Value.Item))
             {
                 _pendingDownloads.Remove(node);
                 _interruptedDownloads.AddLast(node);
@@ -1409,7 +1425,7 @@ public partial class DownloadQueue
             for (LinkedListNode<QueuedDownload>? node = list.First; node != null; node = node.Next)
             {
                 QueuedDownload candidate = node.Value;
-                if (CleanupWaitLocked(candidate.Item) != null || _targets.IsBlocked(TargetPath(candidate.Item))) continue;
+                if (CleanupWaitLocked(candidate.Item) != null || IsTargetBlocked(candidate.Item)) continue;
                 if (candidate.Item.Filter != null && (_activeFilteredDownloads >= Math.Max(1, Math.Min(2, EffectiveParallelDownloadsLocked - 1))
                     || !candidate.Item.Filter.CanStart)) continue;
                 eligible.Add(node);
@@ -1528,7 +1544,8 @@ public partial class DownloadQueue
             else if (producerAdmission != null)
                 throw new InvalidOperationException("Profile queue execution has no expected lease. Root must call BindProfileLease before installing the first producer epoch.");
             if (!CanRunDurable(job.Item, producerAdmission)) return;
-            if (!await _targets.CheckAsync(TargetPath(job.Item), job.Item.ExpectedSize, cancellation.Token).ConfigureAwait(false))
+            if (!await _targets.CheckAsync(TargetPath(job.Item), job.Item.ExpectedSize, cancellation.Token,
+                    volume: job.Item.ExpectedTargetVolume).ConfigureAwait(false))
             { targetBlocked = true; return; }
             DownloadWorker worker = new DownloadWorker(job.Item, _bandwidthLimiter, _mediaStore, _bodyIdleTimeout, _timeProvider,
                 _logger, notifyThread: _workStore == null && job.Item.Thread is not IExternalMediaWorkOwner)
@@ -1574,7 +1591,7 @@ public partial class DownloadQueue
         {
             // Storage waits are not network attempts. Keep DueAt, 404 count and source-end deadline intact.
             targetBlocked = true;
-            _targets.Block(TargetPath(job.Item), exception);
+            _targets.Block(TargetPath(job.Item), exception, job.Item.ExpectedTargetVolume);
         }
         catch (Exception exception)
         {
