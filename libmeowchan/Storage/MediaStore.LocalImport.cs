@@ -167,20 +167,23 @@ public sealed partial class MediaStore
     /// </summary>
     internal async Task CleanupUnpublishedLocalImportFilesAsync(string directory,
         IReadOnlyList<(string RequestedFileName, string Sha256, long Length)> unpublishedItems,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, LocalImportTargetVolume? targetVolume = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentNullException.ThrowIfNull(unpublishedItems);
         directory = Path.GetFullPath(directory);
+        targetVolume?.Require(directory);
         if (!Directory.Exists(directory)) return;
         SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
         await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             bool removeEmptyDirectory = false;
-            using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false))
+            using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName,
+                cancellationToken, localImportTarget: targetVolume).ConfigureAwait(false))
             {
-                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, targetVolume).ConfigureAwait(false);
+                targetVolume?.Require(directory);
                 if (manifestRead.Corrupt) return;
 
                 StringComparer nameComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -203,21 +206,22 @@ public sealed partial class MediaStore
                         || sha256 is not { Length: 64 } || length < 0) continue;
                     string destination = Path.Combine(directory, requestedFileName);
                     if (!referenced.Contains(requestedFileName))
-                        await TryDeleteMatchingRegularFileAsync(destination, sha256, length, cancellationToken).ConfigureAwait(false);
+                        await TryDeleteMatchingRegularFileAsync(directory, destination, sha256, length, cancellationToken, targetVolume).ConfigureAwait(false);
                     for (int conflictNumber = 0; conflictNumber < 64; conflictNumber++)
                     {
                         string conflictPath = GetConflictPath(destination, sha256, conflictNumber);
                         if (!File.Exists(conflictPath)) break;
                         if (!referenced.Contains(Path.GetFileName(conflictPath)))
-                            await TryDeleteMatchingRegularFileAsync(conflictPath, sha256, length, cancellationToken).ConfigureAwait(false);
+                            await TryDeleteMatchingRegularFileAsync(directory, conflictPath, sha256, length, cancellationToken, targetVolume).ConfigureAwait(false);
                     }
                 }
 
-                CleanupOwnTemporaryParts(directory);
+                CleanupOwnTemporaryParts(directory, targetVolume);
                 removeEmptyDirectory = manifestRead.Missing && manifestRead.Manifest.Entries.Count == 0;
             }
 
-            if (removeEmptyDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
+            if (removeEmptyDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory, targetVolume);
+            targetVolume?.Require(directory);
         }
         finally
         {
@@ -225,9 +229,10 @@ public sealed partial class MediaStore
         }
     }
 
-    private static async Task TryDeleteMatchingRegularFileAsync(string path, string expectedSha256, long expectedLength,
-        CancellationToken cancellationToken)
+    private static async Task TryDeleteMatchingRegularFileAsync(string directory, string path, string expectedSha256,
+        long expectedLength, CancellationToken cancellationToken, LocalImportTargetVolume? targetVolume)
     {
+        targetVolume?.Require(directory);
         FileAttributes attributes;
         try { attributes = File.GetAttributes(path); }
         catch (FileNotFoundException) { return; }
@@ -249,11 +254,16 @@ public sealed partial class MediaStore
             return;
         }
 
-        if (matches) DeleteOwnTemporaryFile(path);
+        if (matches)
+        {
+            targetVolume?.Require(directory);
+            DeleteOwnTemporaryFile(path);
+        }
     }
 
-    private static void CleanupOwnTemporaryParts(string directory)
+    private static void CleanupOwnTemporaryParts(string directory, LocalImportTargetVolume? targetVolume)
     {
+        targetVolume?.Require(directory);
         try
         {
             foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
@@ -264,6 +274,7 @@ public sealed partial class MediaStore
                 try { attributes = File.GetAttributes(entry); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
                 if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) continue;
+                targetVolume?.Require(directory);
                 DeleteOwnTemporaryFile(entry);
             }
         }
@@ -281,8 +292,9 @@ public sealed partial class MediaStore
             && Guid.TryParseExact(name.AsSpan(prefix.Length, 32), "N", out _);
     }
 
-    private static void TryRemoveEmptyUnpublishedBatchDirectory(string directory)
+    private static void TryRemoveEmptyUnpublishedBatchDirectory(string directory, LocalImportTargetVolume? targetVolume = null)
     {
+        targetVolume?.Require(directory);
         try
         {
             if (!Directory.Exists(directory) || File.Exists(Path.Combine(directory, ManifestFileName))) return;
@@ -298,7 +310,12 @@ public sealed partial class MediaStore
                 }
                 return;
             }
-            if (leasePath != null) DeleteOwnTemporaryFile(leasePath);
+            if (leasePath != null)
+            {
+                targetVolume?.Require(directory);
+                DeleteOwnTemporaryFile(leasePath);
+            }
+            targetVolume?.Require(directory);
             Directory.Delete(directory, recursive: false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
@@ -315,6 +332,7 @@ internal sealed class ManagedImportFolderException(string message) : IOException
 internal sealed class LocalImportTargetVolume(string confirmedDirectory, Func<string, string?> readVolume)
 {
     private readonly string? _identity = readVolume(confirmedDirectory);
+    internal string? Identity => _identity;
 
     internal bool Matches(string directory) => _identity != null &&
         string.Equals(_identity, readVolume(directory), StringComparison.Ordinal);

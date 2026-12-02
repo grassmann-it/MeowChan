@@ -598,6 +598,58 @@ public sealed class MediaStoreTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManifestPublicationLeavesReplacementVolumeUntouched(bool changeAfterMediaMove)
+    {
+        using TempDirectory directory = new();
+        using StubImageBoard board = new();
+        const string acceptedVolume = "accepted";
+        DownloadItem item = CreateItem(board, directory).WithTargetVolume(acceptedVolume);
+        string threadDirectory = Path.GetDirectoryName(item.DestinationPath)!;
+        string manifest = Path.Combine(threadDirectory, MediaStore.ManifestFileName);
+        byte[] replacementManifest = """{"Version":4,"Entries":{}}"""u8.ToArray();
+        byte[] replacementTemporary = [44, 55, 66];
+        string currentVolume = acceptedVolume;
+        string? foreignTemporary = null;
+        int manifestMoves = 0;
+
+        void SwitchVolume(string temporaryPath)
+        {
+            currentVolume = "replacement";
+            foreignTemporary = temporaryPath;
+            File.WriteAllBytes(manifest, replacementManifest);
+            File.WriteAllBytes(temporaryPath, replacementTemporary);
+        }
+
+        MediaStore store = new((source, destination, overwrite) =>
+        {
+            if (IsManifest(destination)) manifestMoves++;
+            File.Move(source, destination, overwrite);
+            if (changeAfterMediaMove && destination == item.DestinationPath) SwitchVolume(source);
+        }, readTargetVolume: path =>
+        {
+            Assert.Equal(threadDirectory, path);
+            if (!changeAfterMediaMove && currentVolume == acceptedVolume && File.Exists(item.DestinationPath))
+            {
+                string? manifestPart = Directory.EnumerateFiles(path, ".meowchan-manifest-*.part").SingleOrDefault();
+                if (manifestPart != null) SwitchVolume(manifestPart);
+            }
+            return currentVolume;
+        });
+
+        await Assert.ThrowsAsync<DriveNotFoundException>(() => CommitBytesAsync(store, item, Payload));
+
+        Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+        Assert.Equal(replacementManifest, await File.ReadAllBytesAsync(manifest));
+        Assert.NotNull(foreignTemporary);
+        Assert.Equal(replacementTemporary, await File.ReadAllBytesAsync(foreignTemporary));
+        Assert.Equal(0, manifestMoves);
+        if (changeAfterMediaMove)
+            Assert.Empty(Directory.EnumerateFiles(threadDirectory, ".meowchan-manifest-*.part"));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

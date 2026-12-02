@@ -52,6 +52,7 @@ public sealed partial class MediaStore
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _directoryLocks = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     private readonly Action<string, string, bool> _moveFile;
+    private readonly Func<string, string?> _readTargetVolume;
     private readonly TimeSpan _directoryLeaseTimeout;
     private readonly TimeProvider _timeProvider;
     private readonly Action<string>? _onFileHashStarting;
@@ -68,9 +69,10 @@ public sealed partial class MediaStore
     // The internal observer counts real disk hashing; it never substitutes verification results.
     internal MediaStore(Action<string, string, bool> moveFile, TimeSpan? directoryLeaseTimeout = null,
         TimeProvider? timeProvider = null, Action<string>? onFileHashStarting = null,
-        int verificationCacheCapacity = MaximumVerificationCacheEntries)
+        int verificationCacheCapacity = MaximumVerificationCacheEntries, Func<string, string?>? readTargetVolume = null)
     {
         _moveFile = moveFile ?? throw new ArgumentNullException(nameof(moveFile));
+        _readTargetVolume = readTargetVolume ?? DownloadVolumeIdentity.Read;
         _directoryLeaseTimeout = directoryLeaseTimeout ?? TimeSpan.FromSeconds(30);
         if (_directoryLeaseTimeout <= TimeSpan.Zero)
         {
@@ -112,7 +114,7 @@ public sealed partial class MediaStore
             // Opening the lease never creates the thread directory. A missing destination can
             // still be imported from its legacy path below, without a read probe creating files.
             using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
-            ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+            ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
             if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                 throw new InvalidDataException("Cannot bind media from a corrupt manifest.");
             MediaCommitResult? bound = await TryRestoreBoundAsync(manifestRead.Manifest, item, directory, cancellationToken).ConfigureAwait(false);
@@ -121,7 +123,7 @@ public sealed partial class MediaStore
                 using IDisposable? publication = item.AcquirePublicationFence == null ? null
                     : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                item.RequireTargetVolume();
+                RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
                 return bound;
             }
@@ -134,7 +136,7 @@ public sealed partial class MediaStore
                 using IDisposable? publication = item.AcquirePublicationFence == null ? null
                     : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                item.RequireTargetVolume();
+                RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
                 return strict;
             }
@@ -151,10 +153,10 @@ public sealed partial class MediaStore
                     using IDisposable? publication = item.AcquirePublicationFence == null ? null
                         : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
-                    item.RequireTargetVolume();
+                    RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     AddManifestEntry(manifestRead.Manifest, item, destination, digest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
+                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item).ConfigureAwait(false);
                     return ToResult(item, destination, digest, true);
                 }
 
@@ -176,10 +178,10 @@ public sealed partial class MediaStore
                     using IDisposable? publication = item.AcquirePublicationFence == null ? null
                         : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                     cancellationToken.ThrowIfCancellationRequested();
-                    item.RequireTargetVolume();
+                    RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
                     AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
-                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
+                    await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item).ConfigureAwait(false);
                     return ToResult(item, candidatePath, candidateDigest, true);
                 }
             }
@@ -254,19 +256,21 @@ public sealed partial class MediaStore
         SourceCounters counters = CountersFor(item);
         string directory = Path.GetDirectoryName(destination)!;
         cancellationToken.ThrowIfCancellationRequested();
-        item.RequireTargetVolume();
+        RequireTargetVolume(directory, item);
         Directory.CreateDirectory(directory);
         string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        bool ownsTemporary = false;
 
         try
         {
             if (recordTemporary != null) await recordTemporary(temporaryPath, cancellationToken).ConfigureAwait(false);
             FileDigest digest;
             SourceMediaIntegrityPolicySnapshot? policy;
-            item.RequireTargetVolume();
+            RequireTargetVolume(directory, item);
             await using (FileStream temporaryStream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
+                ownsTemporary = true;
                 digest = await CopyAndHashAsync(source, temporaryStream, cancellationToken, throttleAsync, item.MaximumActualBytes, counters).ConfigureAwait(false);
                 policy = MediaIntegrityValidation.AuthorizeAssessment(item, Actual(digest));
                 if (policy != null && policy != startedPolicy) throw new InvalidDataException("Source permission changed during transfer.");
@@ -285,7 +289,7 @@ public sealed partial class MediaStore
             {
                 using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, item, cancellationToken).ConfigureAwait(false);
                 ForgetVerifiedFile(destination);
-                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, item: item).ConfigureAwait(false);
                 if (manifestRead.Corrupt && item.AttachmentReferences.Count > 0)
                     throw new InvalidDataException("Cannot publish attachment bindings over a corrupt manifest.");
                 string publishedPath = destination;
@@ -355,13 +359,15 @@ public sealed partial class MediaStore
                 using IDisposable? publication = item.AcquirePublicationFence == null ? null
                     : await item.AcquirePublicationFence(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                item.RequireTargetVolume();
+                RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
                 authorizeCommit?.Invoke();
                 if (!reused)
                 {
                     // No overwrite: a competing or foreign destination is never truncated.
+                    RequireTargetVolume(directory, item);
                     _moveFile(temporaryPath, publishedPath, false);
+                    ownsTemporary = false;
                 }
 
                 AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
@@ -371,7 +377,7 @@ public sealed partial class MediaStore
                 IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
                     ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
                     : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
-                await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
+                await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item).ConfigureAwait(false);
                 return ToResult(item, publishedPath, digest, reused) with { AssetId = assetId, TagHandovers = handovers };
             }
             finally
@@ -381,8 +387,18 @@ public sealed partial class MediaStore
         }
         finally
         {
-            DeleteOwnTemporaryFile(temporaryPath);
+            if (ownsTemporary && MatchesTargetVolume(directory, item)) DeleteOwnTemporaryFile(temporaryPath);
         }
+    }
+
+    private bool MatchesTargetVolume(string directory, DownloadItem? item)
+        => item?.ExpectedTargetVolume is not string expected || _readTargetVolume(directory) == expected;
+
+    private void RequireTargetVolume(string directory, DownloadItem? item, LocalImportTargetVolume? localImportTarget = null)
+    {
+        if (!MatchesTargetVolume(directory, item))
+            throw new DriveNotFoundException("The original download volume is unavailable.");
+        localImportTarget?.Require(directory);
     }
 
     private static string GetDestination(DownloadItem item)
@@ -814,8 +830,7 @@ public sealed partial class MediaStore
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            item?.RequireTargetVolume();
-            localImportTarget?.Require(directory);
+            RequireTargetVolume(directory, item, localImportTarget);
             try
             {
                 // Keep the empty lock file after disposing this handle. Deleting it can let a
@@ -887,8 +902,9 @@ public sealed partial class MediaStore
     // Called only while the new directory lease is held. The legacy lease spans the entire
     // adoption, including a failed publish, so an old owner cannot change the source mid-copy.
     private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken,
-        LocalImportTargetVolume? localImportTarget = null)
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null)
     {
+        RequireTargetVolume(directory, item, localImportTarget);
         ManifestRead current = await ReadManifestAsync(directory, ManifestFileName, cancellationToken).ConfigureAwait(false);
         if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
             throw new InvalidDataException("The media manifest has invalid attachment evidence and cannot be replaced.");
@@ -911,7 +927,7 @@ public sealed partial class MediaStore
             throw new InvalidDataException("The legacy media manifest path is not a regular file.");
 
         using FileStream legacyLease = await AcquireDirectoryLeaseAsync(directory,
-            LegacyDirectoryLeaseFileName, cancellationToken, localImportTarget: localImportTarget).ConfigureAwait(false);
+            LegacyDirectoryLeaseFileName, cancellationToken, item, localImportTarget).ConfigureAwait(false);
         // Recheck after acquiring the old lease; only a valid old manifest may be adopted.
         ManifestRead legacy = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
         if (legacy.Missing) return current;
@@ -928,7 +944,7 @@ public sealed partial class MediaStore
                 || asset.Key != GetAssetId(asset.Value.RequestedFileName, asset.Value.Entry))
                 throw new InvalidDataException("The legacy media manifest contains an invalid asset inventory.");
         }
-        await SaveManifestAsync(directory, legacy, CancellationToken.None, localImportTarget).ConfigureAwait(false);
+        await SaveManifestAsync(directory, legacy, CancellationToken.None, localImportTarget, item).ConfigureAwait(false);
         return legacy;
     }
 
@@ -1078,7 +1094,7 @@ public sealed partial class MediaStore
     }
 
     private async Task SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
-        LocalImportTargetVolume? localImportTarget = null)
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null)
     {
         // Old active-only writers retain their original v4 contract. A passive binding must
         // never be published under a schema whose readers could misinterpret its provenance.
@@ -1086,15 +1102,18 @@ public sealed partial class MediaStore
         manifestRead.Manifest.Version = manifestRead.Manifest.OriginalEvidence != null ? RepresentationManifestVersion
             : System.Linq.Enumerable.Any(manifestRead.Manifest.AttachmentBindings.Values,
                 binding => binding.Acceptance.Kind == MediaAcceptanceKind.PassiveImport) ? ManifestVersion : 4;
-        localImportTarget?.Require(directory);
+        RequireTargetVolume(directory, item, localImportTarget);
         Directory.CreateDirectory(directory);
         string destination = Path.Combine(directory, ManifestFileName);
         string temporaryPath = Path.Combine(directory, ".meowchan-manifest-" + Guid.NewGuid().ToString("N") + ".part");
+        bool ownsTemporary = false;
         try
         {
+            RequireTargetVolume(directory, item, localImportTarget);
             await using (FileStream stream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 4096, FileOptions.Asynchronous))
             {
+                ownsTemporary = true;
                 await JsonSerializer.SerializeAsync(stream, manifestRead.Manifest, JsonOptions, cancellationToken).ConfigureAwait(false);
                 if (stream.Length > MaximumManifestBytes)
                     throw new InvalidDataException("The media manifest exceeds the supported size limit.");
@@ -1105,15 +1124,18 @@ public sealed partial class MediaStore
             if (manifestRead.Corrupt)
             {
                 // Preserve the unreadable input before replacing it with a reconstructable manifest.
+                RequireTargetVolume(directory, item, localImportTarget);
                 File.Copy(destination, destination + ".corrupt-" + Guid.NewGuid().ToString("N"), false);
             }
 
-            localImportTarget?.Require(directory);
+            RequireTargetVolume(directory, item, localImportTarget);
             _moveFile(temporaryPath, destination, true);
+            ownsTemporary = false;
         }
         finally
         {
-            if (localImportTarget?.Matches(directory) != false) DeleteOwnTemporaryFile(temporaryPath);
+            if (ownsTemporary && MatchesTargetVolume(directory, item) && localImportTarget?.Matches(directory) != false)
+                DeleteOwnTemporaryFile(temporaryPath);
         }
     }
 
