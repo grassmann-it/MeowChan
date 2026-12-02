@@ -12,10 +12,15 @@ internal static class AtomicJsonFile
     // Do not fall back to delete/move: that would silently replace a user-controlled link.
     internal static bool CanAtomicallyReplaceSymbolicLink => !OperatingSystem.IsWindows();
 
-    private enum PreviousFile { RotateToBackup, PreserveForRecovery, Replace }
+    private enum PreviousFile { RotateToBackup, RotateWithEquivalentAcl, PreserveForRecovery, Replace }
 
-    public static void WriteAllText(string filePath, string contents, bool backupCurrentFile, CancellationToken cancellationToken = default) =>
-        WriteAllText(filePath, contents, backupCurrentFile ? PreviousFile.RotateToBackup : PreviousFile.PreserveForRecovery, cancellationToken);
+    public static void WriteAllText(string filePath, string contents, bool backupCurrentFile, CancellationToken cancellationToken = default,
+        bool allowEquivalentWindowsAcl = false)
+    {
+        PreviousFile previousFile = !backupCurrentFile ? PreviousFile.PreserveForRecovery
+            : allowEquivalentWindowsAcl ? PreviousFile.RotateWithEquivalentAcl : PreviousFile.RotateToBackup;
+        WriteAllText(filePath, contents, previousFile, cancellationToken);
+    }
 
     // The caller has already prepared a compatible backup of the previous snapshot.
     internal static void ReplaceAllText(string filePath, string contents, CancellationToken cancellationToken) =>
@@ -84,9 +89,13 @@ internal static class AtomicJsonFile
                 PreserveDanglingLink(filePath);
                 File.Move(temporaryPath, filePath, overwrite: true);
             }
-            else if (previousFile == PreviousFile.RotateToBackup)
+            else if (previousFile is PreviousFile.RotateToBackup or PreviousFile.RotateWithEquivalentAcl)
             {
-                File.Replace(temporaryPath, filePath, filePath + ".bak");
+                string backupPath = filePath + ".bak";
+                if (previousFile == PreviousFile.RotateWithEquivalentAcl && OperatingSystem.IsWindows()
+                    && !IsReparsePoint(filePath) && !IsReparsePoint(temporaryPath) && !IsReparsePoint(backupPath)
+                    && WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(temporaryPath, filePath, backupPath)) return;
+                File.Replace(temporaryPath, filePath, backupPath);
             }
             else
             {

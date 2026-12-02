@@ -113,6 +113,65 @@ public sealed class ProfileSnapshotCopyAccessTests
         AssertProtected(restored, user);
     }
 
+    [WindowsProfileAclFact]
+    public void MigratedSettingsRotateTheBackupWithModifyOnlyAccess()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        string source = Directory.CreateDirectory(Path.Combine(temp.Path, "legacy")).FullName;
+        new Config { DownloadPath = Path.Combine(source, "downloads"), Language = "en" }.SaveConfig(source);
+        using ProfileLease working = ProfileUpgrade.Open(source, temp.Path);
+        ProfileDirectoryAccess access = WindowsProfileCopyAccess.Instance.Inspect(working.ProfileDirectory);
+        Assert.True(access.ProtectedOwnerOnly);
+        Assert.Equal(0u, access.EffectiveRights & (uint)FileSystemRights.ChangePermissions);
+        Config settings = Config.LoadConfig(working.ProfileDirectory, working);
+        string primary = Path.Combine(working.ProfileDirectory, "settings.json");
+        string backup = primary + ".bak";
+        string stream = primary + ":fixture-metadata";
+        byte[] security = ReadSecurity(primary);
+        byte[] initial = File.ReadAllBytes(primary);
+        DateTime creation = new(2025, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        File.SetCreationTimeUtc(primary, creation);
+        File.WriteAllText(stream, "metadata");
+
+        settings.Language = "de";
+        settings.SaveConfig();
+        Assert.Equal("de", Config.LoadConfig(working.ProfileDirectory).Language);
+        Assert.Equal(initial, File.ReadAllBytes(backup));
+        Assert.Equal(security, ReadSecurity(primary));
+        Assert.Equal(security, ReadSecurity(backup));
+        Assert.Equal(creation, File.GetCreationTimeUtc(primary));
+        Assert.Equal("metadata", File.ReadAllText(stream));
+
+        byte[] saved = File.ReadAllBytes(primary);
+        settings.Language = "fr";
+        using (FileStream held = new(primary, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Exception? error = Record.Exception(settings.SaveConfig);
+            Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        }
+        Assert.Equal(saved, File.ReadAllBytes(primary));
+        Assert.Equal(initial, File.ReadAllBytes(backup));
+        Assert.Equal(security, ReadSecurity(primary));
+        Assert.Equal(security, ReadSecurity(backup));
+        Assert.Equal(creation, File.GetCreationTimeUtc(primary));
+        Assert.Equal("metadata", File.ReadAllText(stream));
+        Assert.Empty(Directory.GetFiles(working.ProfileDirectory, ".settings.json.*.tmp"));
+
+        settings.SaveConfig();
+        Assert.Equal("fr", Config.LoadConfig(working.ProfileDirectory).Language);
+        Assert.Equal(saved, File.ReadAllBytes(backup));
+        Assert.Equal(security, ReadSecurity(primary));
+        Assert.Equal(security, ReadSecurity(backup));
+        Assert.Equal(creation, File.GetCreationTimeUtc(primary));
+        Assert.Equal("metadata", File.ReadAllText(stream));
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static byte[] ReadSecurity(string path) => new FileInfo(path)
+        .GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group)
+        .GetSecurityDescriptorBinaryForm();
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static DirectorySecurity OwnerOnly(SecurityIdentifier user, FileSystemRights rights = FileSystemRights.FullControl)
     {

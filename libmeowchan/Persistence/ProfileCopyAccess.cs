@@ -63,6 +63,9 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     internal static WindowsProfileCopyAccess Instance { get; } = new();
 
     private const FileSystemRights CopyRights = FileSystemRights.Modify | FileSystemRights.Synchronize;
+    private const AccessControlSections ReplacementSecurity = AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group;
+    private const uint IgnoreAclMergeErrors = 0x00000004;
+    private const int ErrorAccessDenied = 5;
     private static readonly SecurityIdentifier OwnerRights = new(WellKnownSidType.WinCreatorOwnerRightsSid, null);
     private const InheritanceFlags Inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
 
@@ -93,6 +96,54 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
             && HasGrant(rules, OwnerRights, FileSystemRights.ReadPermissions | FileSystemRights.Synchronize);
         return new(EffectiveRights(security, identity.AccessToken), ownerOnly);
     }
+
+    internal static bool TryReplaceWithEquivalentAcl(string stagedPath, string currentPath, string backupPath)
+    {
+        try
+        {
+            FileSecurity staged = new FileInfo(stagedPath).GetAccessControl(ReplacementSecurity);
+            if (!HasInheritedOwnerRestriction(staged)) return false;
+            FileSecurity current = new FileInfo(currentPath).GetAccessControl(ReplacementSecurity);
+            if (!staged.GetSecurityDescriptorBinaryForm().AsSpan().SequenceEqual(current.GetSecurityDescriptorBinaryForm())) return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false; // Let the usual replacement handle files whose security could not be verified.
+        }
+
+        // The migrated profile's owner may change file contents but lacks WRITE_DAC. The staged file
+        // already has the destination's security descriptor. Keep the native merge for other metadata.
+        if (!ReplaceFileW(ExtendedPath(currentPath), ExtendedPath(stagedPath), ExtendedPath(backupPath),
+            IgnoreAclMergeErrors, IntPtr.Zero, IntPtr.Zero))
+        {
+            int code = Marshal.GetLastPInvokeError();
+            Win32Exception error = new(code);
+            if (code == ErrorAccessDenied) throw new UnauthorizedAccessException(error.Message, error);
+            throw new IOException(error.Message, unchecked((int)0x80070000) | code);
+        }
+        return true;
+    }
+
+    private static bool HasInheritedOwnerRestriction(FileSecurity security)
+    {
+        foreach (FileSystemAccessRule rule in security.GetAccessRules(false, true, typeof(SecurityIdentifier)))
+            if (rule.IdentityReference.Equals(OwnerRights) && rule.AccessControlType == AccessControlType.Allow
+                && rule.FileSystemRights == (FileSystemRights.ReadPermissions | FileSystemRights.Synchronize))
+                return true;
+        return false;
+    }
+
+    private static string ExtendedPath(string path)
+    {
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)) return path;
+        return path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ReplaceFileW(string currentName, string replacementName, string backupName,
+        uint flags, IntPtr exclude, IntPtr reserved);
 
     private static bool HasGrant(AuthorizationRuleCollection rules, SecurityIdentifier sid, FileSystemRights rights)
     {

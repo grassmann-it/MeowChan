@@ -3217,7 +3217,8 @@ namespace MeowChan
             if (currentStatus == LoadStatus.Valid && backupStatus == LoadStatus.Invalid)
                 AtomicJsonFile.PreserveFile(backupPath);
 
-            AtomicJsonFile.WriteAllText(filePath, json, backupCurrentFile: currentStatus == LoadStatus.Valid);
+            AtomicJsonFile.WriteAllText(filePath, json, backupCurrentFile: currentStatus == LoadStatus.Valid,
+                allowEquivalentWindowsAcl: _writeLease != null);
             _profileDirectory = directory;
             Origin = ProfileOrigin.ExistingValid;
             LoadWarning = null;
