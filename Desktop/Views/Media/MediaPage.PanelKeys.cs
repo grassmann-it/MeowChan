@@ -80,9 +80,12 @@ public sealed partial class MediaPage
         if (_lifetime.IsCancellationRequested || _selectionBusy) return Task.CompletedTask;
         if (_building != null) { ShowSelectionNote(Texts.T("media.selection.reason.building")); return Task.CompletedTask; }
         if (row.Entry.Presence != MediaLibraryPresence.Present) { ShowSelectionNote(MediaMenuReasons.NotSaved); return Task.CompletedTask; }
+        // While a different filtered representative is loading, the preview is not a tag target of the new view.
+        if (RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is not { } shown || !SamePanelTagTarget(shown.Entry, row.Entry))
+            return Task.CompletedTask;
         bool Current() => !token.IsCancellationRequested && !_lifetime.IsCancellationRequested && _building == null
             && _panelShown && !_panelObscured && IsEffectivelyVisible && anchor.IsEffectivelyVisible && SamePanelTagTarget(row.Entry, _panelRow?.Entry);
-        return OpenRateAndTagAsync(row.Entry, row, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
+        return OpenRateAndTagAsync(shown.Entry, shown, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
     }
 
     private Task RunMediaCommandOnPanelAsync(string id, MediaLibraryTileRow row)

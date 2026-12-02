@@ -394,6 +394,8 @@ public sealed partial class MediaPage : UserControl
     // The selection stamp right after a Ctrl+A that came while a presentation was running (-1: none).
     private long _selectAllStamp = -1;
     private PresentIndexHolder? _presentIndex;
+    private IReadOnlySet<MediaLibraryEntry>? _passingTagOccurrences;
+    private long _singleTagQueryVersion;
 
     private sealed class PresentIndexHolder
     {
@@ -438,7 +440,7 @@ public sealed partial class MediaPage : UserControl
     private sealed record PresentResult(IReadOnlyList<MediaLibraryTile> Tiles, MediaLibraryEntry[] Shown, int[] PresentPositions,
         MediaLibraryTileRow[] Rows, int ShownMissing, int Unfiltered, bool FilterActive, string? ErrorKey, int AudioUnknown,
         int? UntaggedTiles, MediaLibraryUntagged? Untagged, IReadOnlyList<int> Restored, MediaLibraryUserOrder? UserOrder, int BoundaryHidden, int StampOmittedTiles,
-        MediaTextCounts? Breakdown = null);
+        IReadOnlySet<MediaLibraryEntry>? PassingTagOccurrences, MediaTextCounts? Breakdown = null);
 
     /// <param name="keepView">
     /// True when the data changed and not the query (a rebuilt index, own state, the queue, sound results, the language): the grid keeps its scroll
@@ -451,6 +453,7 @@ public sealed partial class MediaPage : UserControl
         _presenting = null;
         // A query presentation that is still being computed is not turned into a data one by a refresh that replaces it.
         keepView = keepView && !(_presentPending && !_presentPendingKeepsView);
+        if (!keepView) _singleTagQueryVersion++;
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         RefreshThreadMedia(inputs.Filter);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
@@ -640,9 +643,13 @@ public sealed partial class MediaPage : UserControl
         // errorKey is null here exactly when the filter ran; with a text it also tallied. The tiles the scope shows are the grid's own.
         MediaTextCounts? breakdown = tally == null || errorKey != null ? null
             : MediaTextCounts.Of(tally, input.IncludeMissing, input.Filter!.TextFields, shown.Length);
+        // Grouped tiles deliberately retain all admitted duplicates for display and multi-selection. Keep the actual
+        // query matches separately for the one-file tag command; do not reconstruct the query from the representative.
+        IReadOnlySet<MediaLibraryEntry>? passingTagOccurrences = filterActive && !ReferenceEquals(passing, all) && tiles.Any(tile => tile.IsGroup)
+            ? passing.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance) : null;
         return new PresentResult(tiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, unfiltered, filterActive, errorKey,
             audioUnknown, untaggedTiles, untagged, restored, userOrder ?? input.UserOrder, boundaryHidden,
-            stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, breakdown);
+            stampScopeCount is int scope ? Math.Max(0, scope - tiles.Count) : unsavedOmitted, passingTagOccurrences, breakdown);
     }
 
     // The entries of the tally the page-side terms kept. Both lists follow the order of the index (the terms only remove), so one pass pairs them.
@@ -699,6 +706,7 @@ public sealed partial class MediaPage : UserControl
             : input.SelectionStamp == _selectionStamp ? result.Restored
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
+        _passingTagOccurrences = result.PassingTagOccurrences;
         _shown = result.Shown;
         _mediaViewRanks = null;
         PresentPositions = result.PresentPositions;
@@ -1045,14 +1053,28 @@ public sealed partial class MediaPage : UserControl
                 providerMedia: entry.BooruPostId != null);
 
     /// <summary>
-    /// "Rate and tag…" of the tiles (menu, R, Ctrl+Shift+T): the popover on the tile with the favourite and stars row on top and the tag field under
-    /// it; several selected tiles are rated and tagged together. A tile that cannot be tagged gets the stars and the reason as text. Without a popover
-    /// host the tag dialog opens as before.
+    /// Common entry to "Rate and tag…" for the selection row, menu, keyboard and inspector. The inspector
+    /// continues to act on its displayed tile independently of the grid selection.
     /// </summary>
     private async Task OpenRateAndTagAsync(MediaLibraryEntry entry, MediaLibraryTileRow row, Control anchor, Func<bool> current, QuickTagInitialFocus initialFocus,
         CancellationToken sidebarToken = default)
     {
         if (!sidebarToken.CanBeCanceled && _grid.Selection.Count > 1 && !_selectionBusy) { await TagSelectionAsync(anchor, initialFocus); return; }
+        if (_selectionBusy || !current()) return;
+        if (_presentPending && !_presentPendingKeepsView)
+        {
+            ShowSelectionNote(Texts.T("media.selection.reason.building"));
+            return;
+        }
+        if (TagServices is { } services && (row.Tile.IsGroup || entry.FolderItemId != null && entry.Sha256 == null
+                || TagPopoverAsync == null && EditTagsForMenuAsync == null && ExecuteMediaMenuActionAsync == null))
+        {
+            long query = _singleTagQueryVersion, boundary = _stampBoundaryVersion;
+            bool ScopeCurrent() => SingleTagScopeIsCurrent(query, boundary) && (!sidebarToken.CanBeCanceled || current());
+            await OpenSelectionTagPopoverAsync([SingleTagTile(row.Tile)], anchor, initialFocus, ViewTagServices ?? services,
+                singleCurrent: ScopeCurrent, singleIndex: row.Index, sidebarToken: sidebarToken);
+            return;
+        }
         string? blocked = TagsBlockedReason(entry, row.State);
         if (TagPopoverAsync is { } popover)
         {
@@ -1392,7 +1414,7 @@ public sealed partial class MediaPage : UserControl
             FavoriteWired = hostActions,
             RatingWired = hostActions,
             RatingKnown = state?.RatingKnown == true,
-            TagsWired = EditTagsForMenuAsync != null || TagPopoverAsync != null || hostActions,
+            TagsWired = TagServices != null || EditTagsForMenuAsync != null || TagPopoverAsync != null || hostActions,
             TagsBlocked = TagsBlockedReason(entry, state),
             TagsBlockedExplained = true,
             QueueWired = AddToTagQueue != null,

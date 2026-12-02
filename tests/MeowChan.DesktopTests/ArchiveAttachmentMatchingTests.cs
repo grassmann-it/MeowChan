@@ -108,7 +108,7 @@ public sealed class ArchiveAttachmentMatchingTests
         CapturedAttachment Attachment, MediaAttachmentBinding? Binding) : IDisposable
     {
         internal static async Task<Fixture> CreateAsync(bool bound = true, bool mismatch = true, bool extended = false,
-            byte[]? image = null, string fileName = "a.png")
+            byte[]? image = null, string fileName = "a.png", ResourceId? resource = null)
         {
             string directory = Path.Combine(Path.GetTempPath(), "meowchan-consumer-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(directory);
@@ -132,8 +132,9 @@ public sealed class ArchiveAttachmentMatchingTests
             MediaAttachmentBinding? binding = null;
             if (bound)
             {
-                string key = MediaRevisionKeys.CreateAttachmentKey(Resource, "43", 0, provider);
-                binding = new(new(Resource, "43", 0, key), MediaRevisionKeys.CreateAcquisitionKey(Resource, provider), asset.AssetId,
+                ResourceId thread = resource ?? Resource;
+                string key = MediaRevisionKeys.CreateAttachmentKey(thread, "43", 0, provider);
+                binding = new(new(thread, "43", 0, key), MediaRevisionKeys.CreateAcquisitionKey(thread, provider), asset.AssetId,
                     provider, new(asset.Length, asset.Md5, asset.Sha256) { Sha1 = asset.Sha1 }, mismatch
                         ? new(MediaAcceptanceKind.ExplicitProviderMismatch, true, true, DateTimeOffset.UtcNow, "profile", "owner", Resource.Source, 1)
                         : new(MediaAcceptanceKind.Strict, false, false, DateTimeOffset.UtcNow));
