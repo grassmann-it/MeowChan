@@ -78,6 +78,22 @@ public partial class ArchivePage
     private void RestoreReaderSettingsFocus(Control anchor) =>
         ReturnFocusFromToolbarPopup(anchor, ReaderToolbar, ArchiveReaderPane, FocusSelectedPostOrList);
 
+    internal Action CaptureReaderSettingsReturn(Func<bool> isShown)
+    {
+        ReaderAnchor? anchor = CaptureReaderAnchor();
+        int contentRequest = _contentRequest;
+        bool Current() => !_ended && contentRequest == _contentRequest && isShown();
+        return () => OpenActions.Start(async () =>
+        {
+            if (!Current()) return;
+            if (anchor != null) await RestoreReaderAnchorAsync(anchor, restoreFocus: false, stillRequested: Current, preserveTab: true);
+            if (!Current()) return;
+            if (ArchiveReferencesTab.IsSelected) ArchiveReferences.Focus();
+            else FocusSelectedPostOrList();
+            EnsureLargeReaderFocus();
+        }, "reader.settings.return");
+    }
+
     private bool DismissReaderQuickSettings()
     {
         if (_readerQuickSettings is not { IsOpen: true } popover) return false;

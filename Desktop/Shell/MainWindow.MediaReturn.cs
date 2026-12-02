@@ -160,7 +160,15 @@ public partial class MainWindow
 
     private bool TryRouteMediaReturn(KeyEventArgs e)
     {
-        if (e.Handled || _isClosing || _selectedPage != WorkspacePage.Archive || ShortcutService.IsCapturing) return false;
+        if (e.Handled || _isClosing || ShortcutService.IsCapturing) return false;
+        if (CanReturnFromReaderSettings && ShortcutService.Current.Matches(e, "reader.history-back")
+            && CommandRouter.IsRoutingContextActive(this, e.Source) && !OwnsArrowKeys(e.Source))
+        {
+            e.Handled = true;
+            ReturnFromReaderSettings();
+            return true;
+        }
+        if (_selectedPage != WorkspacePage.Archive) return false;
         string? id = BackCommands.FirstOrDefault(candidate => ShortcutService.Current.Matches(e, candidate));
         if (id == null) return false;
         if (_archivePage?.IsArchiveCleanupOpen == true || _archivePage?.IsReaderDialogOpen == true) return false;

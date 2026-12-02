@@ -3191,6 +3191,7 @@
     "command.reader.quick-settings": "Настройки читалки…",
     "quicksettings.reader.title": "Настройки читалки",
     "quicksettings.reader.all": "Все настройки читалки",
+    "quicksettings.reader.return": "Вернуться к сообщению",
     "reader.settings.button": "Настройки",
     "reader.settings.active": "Включён фильтр вида",
     "quicksettings.reader.section.view": "Вид (только в этом сеансе)",

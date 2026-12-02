@@ -2332,6 +2332,7 @@
     "command.reader.quick-settings": "Configurações do leitor…",
     "quicksettings.reader.title": "Configurações do leitor",
     "quicksettings.reader.all": "Todas as configurações do leitor",
+    "quicksettings.reader.return": "Voltar à publicação",
     "reader.settings.button": "Configurações",
     "reader.settings.active": "Um filtro de exibição está ativo",
     "quicksettings.reader.section.view": "Exibição (somente nesta sessão)",

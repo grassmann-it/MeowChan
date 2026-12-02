@@ -11,6 +11,7 @@ internal static class QuickSettingsCatalog
         ("command.reader.quick-settings", "Reader settings…", "Reader-Einstellungen…"),
         ("quicksettings.reader.title", "Reader settings", "Reader-Einstellungen"),
         ("quicksettings.reader.all", "All reader settings", "Alle Reader-Einstellungen"),
+        ("quicksettings.reader.return", "Back to post", "Zurück zum Post"),
         ("quicksettings.reader.section.view", "View (this session only)", "Ansicht (nur diese Sitzung)"),
         ("quicksettings.reader.section.media", "Media", "Medien"),
         ("quicksettings.reader.section.postVideo", "Videos in posts", "Videos in Posts"),

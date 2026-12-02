@@ -176,6 +176,7 @@ internal static partial class MediaPageChecks
             Key(fromReader, Avalonia.Input.Key.T);
             await InArchiveAsync("618", "618");
             await UntilAsync(() => galleryReturn.IsEffectivelyVisible);
+            await ReaderQuickSettingsChecks.CheckSettingsRoundTripAsync(shell, "618");
             Require(!mediaReturn.IsVisible && shell.MediaReturnAvailableForTests, "(b) The reader must show only 'Back to gallery' while the gallery waits.");
             galleryReturn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => galleryHost.IsVisible && !galleryReturn.IsVisible);
