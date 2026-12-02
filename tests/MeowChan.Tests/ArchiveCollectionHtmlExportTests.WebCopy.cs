@@ -205,7 +205,8 @@ public sealed partial class ArchiveCollectionHtmlExportTests
                 response.StatusCode = 404;
                 continue;
             }
-            byte[] content = await File.ReadAllBytesAsync(path);
+            // The shutdown token ends admission. Finish serving each request already accepted.
+            byte[] content = await File.ReadAllBytesAsync(path, CancellationToken.None);
             response.ContentType = Path.GetExtension(path) switch
             {
                 ".html" => "text/html; charset=utf-8",
@@ -214,7 +215,7 @@ public sealed partial class ArchiveCollectionHtmlExportTests
                 _ => "application/octet-stream"
             };
             response.ContentLength64 = content.Length;
-            await response.OutputStream.WriteAsync(content);
+            await response.OutputStream.WriteAsync(content, CancellationToken.None);
         }
     }
 }
