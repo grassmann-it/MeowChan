@@ -153,7 +153,7 @@ public sealed partial class ArchiveCatalog
                             incoming.Id.Source + "\0" + incoming.Id.Board + "\0" + incoming.Id.Thread))).ToLowerInvariant());
                     Register(connection, transaction, new(incoming.Id, incoming.PageUrl!, incoming.Title,
                         directory, false, incoming.SourceState == MeowChan.Interfaces.ThreadSourceState.NotFound
-                            ? MeowChan.Interfaces.ThreadSourceState.NotFound : MeowChan.Interfaces.ThreadSourceState.Archived), importedAt);
+                            ? MeowChan.Interfaces.ThreadSourceState.NotFound : MeowChan.Interfaces.ThreadSourceState.Archived), importedAt, cancellationToken);
                     ArchiveSql.WritePostOrder(connection, transaction, incoming.Id, incoming.DecimalPostOrder);
                     newThreads++;
                 }

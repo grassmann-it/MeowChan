@@ -800,6 +800,9 @@ public sealed partial class MediaStore
         };
     }
 
+    private Task<FileStream> AcquireDirectoryLeaseAsync(string directory, CancellationToken cancellationToken)
+        => AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName, cancellationToken);
+
     private Task<FileStream> AcquireDirectoryLeaseAsync(string directory, DownloadItem item, CancellationToken cancellationToken)
         => AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName, cancellationToken, item);
 
