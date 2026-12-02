@@ -26,13 +26,16 @@ public sealed class DirectSettingsHostAdmissionIntegrationTests
 
     private static void Seed(string path, bool preview = false)
     {
+        string media = Path.Combine(path, "media");
         new Config
         {
             Theme = "Dark", AutomaticUpdateChecks = false, DownloadsPaused = true,
             SaveUrlsOnExit = preview, RememberReadingPosition = true,
             FirstRunSetupPending = true, MinimumFreeSpaceGiB = 0,
-            DownloadPath = Directory.CreateDirectory(Path.Combine(path, "media")).FullName
+            DownloadPath = media
         }.SaveConfig(path);
+        // The unbound first save requires an empty profile directory.
+        Directory.CreateDirectory(media);
         if (!preview) return;
         using ProfileLease lease = ProfileLease.Acquire(path);
         new StartupPreviewStore(path, lease).Save(new(

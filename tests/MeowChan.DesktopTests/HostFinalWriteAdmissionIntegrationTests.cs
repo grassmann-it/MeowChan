@@ -18,12 +18,17 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
         (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
     private static ProfileLease Lease(DesktopSessionHost host) => Field<ProfileLease>(host, "_profileLease");
     private static Registry Registry(DesktopSessionHost host) => Field<Registry>(host, "_registry");
-    private static void Seed(string path, bool preview = false, bool paused = true) => new Config
+    private static void Seed(string path, bool preview = false, bool paused = true)
     {
-        AutomaticUpdateChecks = false, SaveUrlsOnExit = preview, DownloadsPaused = paused,
-        RememberReadingPosition = true, FirstRunSetupPending = true,
-        DownloadPath = Directory.CreateDirectory(Path.Combine(path, "media")).FullName
-    }.SaveConfig(path);
+        string media = Path.Combine(path, "media");
+        new Config
+        {
+            AutomaticUpdateChecks = false, SaveUrlsOnExit = preview, DownloadsPaused = paused,
+            RememberReadingPosition = true, FirstRunSetupPending = true, DownloadPath = media
+        }.SaveConfig(path);
+        // The unbound first save requires an empty profile directory.
+        Directory.CreateDirectory(media);
+    }
     private static DesktopSessionHost Host(string path) => new(path, Array.Empty<IImageBoard>());
 
     [Theory]
