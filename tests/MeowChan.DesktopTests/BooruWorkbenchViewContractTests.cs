@@ -154,10 +154,7 @@ public sealed class BooruWorkbenchViewContractTests
 
     private static T SearchControl<T>(BooruWorkbenchView view, string name) where T : Control
     {
-        var tabs = Assert.IsType<TabControl>(view.Body);
-        var tab = Assert.IsType<TabItem>(tabs.SelectedItem);
-        var content = Assert.IsAssignableFrom<Control>(tab.Content);
-        return Assert.Single(content.GetLogicalDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == name);
+        return Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == name);
     }
 
     private static void Click(Button button)

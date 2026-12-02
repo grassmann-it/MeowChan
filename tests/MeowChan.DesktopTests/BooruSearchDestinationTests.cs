@@ -53,7 +53,7 @@ public sealed class BooruSearchDestinationTests
             Assert.True(page.View.TryShowQueryInNewTab("wolf"));
             Settle(window);
             int id = Assert.Single(page.View.SearchTabs.Ids);
-            TabItem tab = Tab((TabControl)page.View.Body, id);
+            TabItem tab = Tab(page.View.Tabs, id);
             Assert.Equal("Danb: New search", AutomationProperties.GetName(tab));
 
             tab.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.R, KeyModifiers = KeyModifiers.Meta });
@@ -325,7 +325,7 @@ public sealed class BooruSearchDestinationTests
             Assert.True(first.Handled);
             Assert.Equal(("cat", 1), Assert.Single(harness.Search.Searches));
             int original = Assert.Single(view.SearchTabs.Ids);
-            TabItem originalItem = Tab((TabControl)view.Body, original);
+            TabItem originalItem = Tab(view.Tabs, original);
             Assert.Equal("Danb: cat", AutomationProperties.GetName(originalItem));
 
             input.Text = "dog";
@@ -372,7 +372,7 @@ public sealed class BooruSearchDestinationTests
             BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
             Settle(window);
 
-            TabControl strip = (TabControl)view.Body;
+            TabControl strip = view.Tabs;
             int original = Assert.Single(view.SearchTabs.Ids);
             TabItem originalItem = Tab(strip, original);
             OpenTabMenu(originalItem);
@@ -427,7 +427,7 @@ public sealed class BooruSearchDestinationTests
             window.Activate();
             Settle(window);
             BooruWorkbenchView view = page.View;
-            TabControl tabs = (TabControl)view.Body;
+            TabControl tabs = view.Tabs;
             Button plus = FindVisual<Button>(tabs, BooruWorkbenchView.NewSearchTabName);
             Point initial = Center(plus);
             window.MouseDown(initial, MouseButton.Left);
@@ -562,11 +562,7 @@ public sealed class BooruSearchDestinationTests
     }
 
     private static T SearchControl<T>(BooruWorkbenchView view, string automationId) where T : Control
-    {
-        TabControl strip = FindVisual<TabControl>(view, BooruWorkbenchView.TabsName);
-        TabItem selected = Assert.IsType<TabItem>(strip.SelectedItem);
-        return FindVisual<T>(Assert.IsAssignableFrom<Control>(selected.Content), automationId);
-    }
+        => FindVisual<T>(view.SearchContent, automationId);
 
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 

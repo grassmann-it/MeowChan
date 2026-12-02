@@ -1275,7 +1275,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruSearchTabs restoredTabs = restored.View.SearchTabs;
         Assert.Equal(3, restoredTabs.Ids.Count);
         Assert.Equal(restoredTabs.Ids[1], restoredTabs.ActiveId);
-        TabControl strip = Assert.IsType<TabControl>(restored.View.Body);
+        TabControl strip = restored.View.Tabs;
         Assert.Equal(restoredTabs.ActiveId, Assert.IsType<TabItem>(strip.SelectedItem).Tag);
         BooruSearchView activeView = restored.Model.Search.View;
         Assert.Equal("edited_draft", activeView.Input);
@@ -1294,8 +1294,7 @@ public sealed class BooruSearchTabPersistenceTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("unsent_draft", restored.Model.Search.View.Input);
         Assert.Empty(restored.Model.Search.View.Rows);
-        Control content = Assert.IsAssignableFrom<Control>(Assert.IsType<TabItem>(strip.SelectedItem).Content);
-        Border status = Assert.Single(content.GetLogicalDescendants().OfType<Border>(), border => border.Name == BooruWorkbenchView.StatusName);
+        Border status = Assert.Single(restored.View.SearchContent.GetLogicalDescendants().OfType<Border>(), border => border.Name == BooruWorkbenchView.StatusName);
         Assert.Contains(status.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("booru.tabs.restore.load"));
         restoredTabs.Select(restoredTabs.Ids[0]);
         Dispatcher.UIThread.RunJobs();
@@ -1932,10 +1931,7 @@ public sealed class BooruSearchTabPersistenceTests
         using (BooruPage page = new(new BooruUiHarness().Services))
         {
             BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, new Config()));
-            TabControl strip = Assert.IsType<TabControl>(page.View.Body);
-            TabItem selected = Assert.IsType<TabItem>(strip.SelectedItem);
-            Control content = Assert.IsAssignableFrom<Control>(selected.Content);
-            SearchBox input = Assert.Single(content.GetLogicalDescendants().OfType<SearchBox>(),
+            SearchBox input = Assert.Single(page.View.SearchContent.GetLogicalDescendants().OfType<SearchBox>(),
                 box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
             input.Text = "first";
             input.Text = "latest";
@@ -1999,7 +1995,7 @@ public sealed class BooruSearchTabPersistenceTests
         BooruComponentDispatcher.Wait(restored.RestoreSearchTabs(new BooruSearchTabStore(lease), new Config()));
         using TestWindow window = new(restored);
         Dispatcher.UIThread.RunJobs();
-        TabControl strip = Assert.IsType<TabControl>(restored.View.Body);
+        TabControl strip = restored.View.Tabs;
         var ids = restored.View.SearchTabs.Ids;
         Assert.Equal(3, ids.Count);
         Assert.Equal(ids[2], restored.View.SearchTabs.ActiveId);

@@ -45,7 +45,7 @@ public sealed class BooruSearchTabIdentityTests
             BooruComponentDispatcher.Wait(page.View.ActivateAsync());
             Assert.True(page.View.TryShowQueryInNewTab("cat"));
             Dispatcher.UIThread.RunJobs();
-            TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
+            TabControl tabs = page.View.Tabs;
             TabItem search = Assert.IsType<TabItem>(tabs.SelectedItem);
             int searchTab = Assert.IsType<int>(search.Tag);
             Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
@@ -57,8 +57,7 @@ public sealed class BooruSearchTabIdentityTests
             Assert.NotSame(search, watchers);
             Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
             Assert.Equal("danbooru", page.Model.Search.View.ProviderId);
-            Control body = Assert.IsAssignableFrom<Control>(watchers.Content);
-            Border card = Assert.Single(body.GetLogicalDescendants().OfType<Border>(), border => border.Name == "BooruWatcher:e926-watch");
+            Border card = Assert.Single(page.View.Body.GetLogicalDescendants().OfType<Border>(), border => border.Name == "BooruWatcher:e926-watch");
             Button? Action(string prefix) => card.GetLogicalDescendants().OfType<Button>()
                 .SingleOrDefault(button => button.Name == prefix + "e926-watch");
             static void Click(Button? button) => Assert.IsType<Button>(button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -101,9 +100,7 @@ public sealed class BooruSearchTabIdentityTests
             using BooruPage single = new(first);
             ComboBox Picker(BooruPage page)
             {
-                TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
-                Control search = Assert.IsAssignableFrom<Control>(tabs.Items.OfType<TabItem>().First().Content);
-                return Assert.Single(search.GetVisualDescendants().OfType<ComboBox>(), control => control.Name == "BooruSourcePicker");
+                return Assert.Single(page.View.SearchContent.GetVisualDescendants().OfType<ComboBox>(), control => control.Name == "BooruSourcePicker");
             }
             Assert.False(Picker(single).IsVisible);
             using BooruPage page = new(first, [first, other]);

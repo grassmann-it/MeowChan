@@ -114,12 +114,11 @@ internal sealed class WorkViewBooruChecks : IAsyncDisposable
         RequireNoSideEffects();
     }
 
-    // Both TabItem.Content roots belong to this specific hosted page even while one is not presented.
+    // Both panes belong to this specific hosted page even while one is hidden.
     // Never accept unrelated weak-registry entries or a prior page's detached cards as coverage.
     private static Control[] Controls(BooruPage page)
     {
-        TabControl tabs = Find<TabControl>(page, BooruWorkbenchView.TabsName);
-        Control[] roots = [page.View.Header, page.View.Footer, .. tabs.Items.OfType<TabItem>().Select(tab => tab.Content).OfType<Control>()];
+        Control[] roots = [page.View.Header, page.View.Body, page.View.Footer];
         return roots.SelectMany(root => root.GetLogicalDescendants().OfType<Control>().Prepend(root))
             .Distinct().Where(control => WorkViewElement.GetId(control) is { } id
                 && WorkViewPolicy.Get(id).Page == WorkViewPage.Booru).ToArray();

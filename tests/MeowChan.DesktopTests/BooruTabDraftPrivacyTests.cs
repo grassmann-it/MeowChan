@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Avalonia.Automation;
-using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Booru;
@@ -564,9 +563,7 @@ public sealed class BooruTabDraftPrivacyTests
     private static SearchBox SearchField(BooruPage page)
     {
         Dispatcher.UIThread.RunJobs();
-        TabControl strip = Assert.IsType<TabControl>(page.View.Body);
-        Control content = Assert.IsAssignableFrom<Control>(Assert.IsType<TabItem>(strip.SelectedItem).Content);
-        return Assert.Single(content.GetLogicalDescendants().OfType<SearchBox>(),
+        return Assert.Single(page.View.SearchContent.GetLogicalDescendants().OfType<SearchBox>(),
             box => AutomationProperties.GetAutomationId(box) == BooruWorkbenchView.InputName);
     }
 

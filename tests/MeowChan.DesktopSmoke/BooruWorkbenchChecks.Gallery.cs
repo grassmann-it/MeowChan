@@ -320,6 +320,7 @@ internal static partial class BooruWorkbenchChecks
             MenuItem duplicate = original.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "booru.tabs.duplicate"));
             await native.ClickAsync(duplicate);
             await Picture("202", focused: false);
+            TabItem copy = (TabItem)tabs.SelectedItem!;
             Require(gallery.SelectBox.IsChecked == false && page.Model.Search.View.Page == 2, "The duplicate did not take the page and cursor with an independent selection.");
             gallery.NextButton.Focus(NavigationMethod.Tab);
             await native.KeyAsync(MediaNativeInput.Space);
@@ -338,6 +339,9 @@ internal static partial class BooruWorkbenchChecks
             await Picture("301", focused: false);
             await SettleAsync(window);
             Require(help.IsFocused, $"The page response stole focus from the search help: {Describe(FocusedControl())}.");
+
+            await CheckLoadedSearchTabsAsync(window, page, native, h, original, copy);
+            await Picture("301", focused: false);
 
             window.Width = 760;
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Width - 760) <= 1);
@@ -386,11 +390,104 @@ internal static partial class BooruWorkbenchChecks
                 "The active tab's close button or the add button was clipped at 760 DIP.");
             await native.ClickAsync(close);
             await Program.WaitUntilAsync(() => !ReferenceEquals(tabs.SelectedItem, active));
-            Require(h.Search.Searches.Select(search => search.Page).SequenceEqual(new[] { 1, 2, 3 }) && h.Queue.Loads.Count == 0,
+            Require(h.Search.Searches.Select(search => search.Page).SequenceEqual(new[] { 1, 2, 3, 3 }) && h.Queue.Loads.Count == 0,
                 "Gallery navigation or tab actions started unexpected provider work.");
             Console.WriteLine("SMOKE booru live gallery: native focus, return, paging, tab position and marks, and chrome at 760 DIP.");
         }
         finally { window.Close(); }
+    }
+
+    private static async Task CheckLoadedSearchTabsAsync(Window window, BooruPage page, MediaNativeInput native,
+        BooruUiHarness harness, TabItem original, TabItem copy)
+    {
+        await native.ClickAsync(page.View.ViewToggle.Second);
+        await Program.WaitUntilAsync(() => page.View.ResultView == BooruResultView.Grid && HasCards(3));
+        Control search = page.View.SearchContent;
+        TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
+        Control scroll = Find<ScrollViewer>(page, "BooruResultScroll");
+        int attaches = 0, detaches = 0;
+        void Attached(object? sender, VisualTreeAttachmentEventArgs e) => attaches++;
+        void Detached(object? sender, VisualTreeAttachmentEventArgs e) => detaches++;
+        search.AttachedToVisualTree += Attached;
+        search.DetachedFromVisualTree += Detached;
+        try
+        {
+            int requests = harness.Search.Requests;
+            Require(original.Focus(NavigationMethod.Tab), "Could not focus the original tab header.");
+            for (int i = 0; i < 2; i++)
+            {
+                await native.KeyAsync(MediaNativeInput.Right);
+                await Switched(copy, 2);
+                await native.KeyAsync(MediaNativeInput.Left);
+                await Switched(original, 3);
+            }
+            Require(harness.Search.Requests == requests, "Switching loaded tabs sent a new search.");
+            Console.WriteLine($"SMOKE booru loaded tabs: 4 switches, search host attached {attaches} times, detached {detaches} times.");
+            Require(attaches == 0 && detaches == 0 && ReferenceEquals(scroll, Find<ScrollViewer>(page, "BooruResultScroll")),
+                "Switching two loaded tabs disconnected the shared search surface.");
+
+            await native.ClickAsync(Find<Button>(page, BooruWorkbenchView.OpenWatchersName));
+            await Program.WaitUntilAsync(() => page.View.Tabs.SelectedItem is TabItem { Name: BooruWorkbenchView.WatchersTabName });
+            TabItem watchers = (TabItem)page.View.Tabs.SelectedItem!;
+            Control watcherList = Find<Control>(page, BooruWorkbenchView.WatchersName);
+            await Program.WaitUntilAsync(WatchersSelected);
+            Require(page.View.SearchTabs.ActiveId == (int)original.Tag! && Marker(watchers) && !Marker(original),
+                "Opening the watcher pane changed the active search or left the search tab marked.");
+            await native.KeyAsync(MediaNativeInput.Left);
+            await Switched(copy, 2);
+            Require(!watcherList.IsEffectivelyVisible, "The watcher pane stayed visible after returning to search.");
+            await native.KeyAsync(MediaNativeInput.Right);
+            await Program.WaitUntilAsync(WatchersSelected);
+            await native.ClickAsync(Find<Button>(page, BooruWorkbenchView.CloseWatchersName));
+            await Program.WaitUntilAsync(() => input.IsFocused && copy.IsSelected && HasCards(2));
+
+            var serve = harness.Search.OnSearch!;
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            harness.Search.OnSearch = async (query, number, _) =>
+            {
+                await release.Task;
+                return await serve(query, number, CancellationToken.None);
+            };
+            Task pending = page.Model.Search.GoToPageAsync(3);
+            try
+            {
+                await Program.WaitUntilAsync(() => page.Model.Search.View.IsBusy);
+                await native.ClickAsync(original);
+                await Program.WaitUntilAsync(() => original.IsSelected && HasCards(3));
+                await native.ClickAsync(input);
+                var revision = page.Model.Search.View.ResultRevision;
+                release.SetResult();
+                await pending;
+                await SettleAsync(window);
+                Require(input.IsFocused && original.IsSelected && HasCards(3) && page.Model.Search.View.ResultRevision == revision,
+                    "The inactive tab's late reply changed the active tab's results or focus.");
+            }
+            finally
+            {
+                release.TrySetResult();
+                harness.Search.OnSearch = serve;
+            }
+
+            bool WatchersSelected() => watchers.IsSelected && watchers.IsFocused
+                && watcherList.IsEffectivelyVisible && !input.IsEffectivelyVisible;
+        }
+        finally
+        {
+            search.AttachedToVisualTree -= Attached;
+            search.DetachedFromVisualTree -= Detached;
+        }
+        await native.ClickAsync(page.View.ViewToggle.Third);
+
+        bool HasCards(int pageNumber) => Cards(page, "BooruResult:").Select(card => card.Name)
+            .SequenceEqual(Enumerable.Range(pageNumber * 100 + 1, 4).Select(id => "BooruResult:" + id));
+
+        Task Switched(TabItem item, int pageNumber) => Program.WaitUntilAsync(
+            () => item.IsSelected && item.IsFocused && page.View.SearchTabs.ActiveId == (int)item.Tag! && HasCards(pageNumber)
+                && Marker(item) && !Marker(ReferenceEquals(item, original) ? copy : original),
+            () => $"Keyboard tab switch did not select page {pageNumber}; focus: {Describe(window.FocusManager?.GetFocusedElement())}.");
+
+        static bool Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>()
+            .Any(border => border.Name == "BooruTabSelection" && border.IsEffectivelyVisible);
     }
 
     internal static async Task CaptureForDialogGalleryAsync(MainWindow owner)
