@@ -14,7 +14,7 @@ internal sealed record BoardTitleSuggestions(int Scanned, DateTimeOffset AsOf, I
 
 internal static partial class TitlePatternMiner
 {
-    private sealed record Title(BoardTitleHistory Row, string Clean);
+    private sealed record Title(BoardTitleHistory Row, string Clean, int? AsciiPrefixLength);
     private sealed record Candidate(string RuleText, List<Title> Members, bool IsSingleWord = false);
 
     [GeneratedRegex(@"\s+")]
@@ -40,16 +40,21 @@ internal static partial class TitlePatternMiner
         foreach (var row in rows)
         {
             token.ThrowIfCancellationRequested();
-            string clean = Whitespace().Replace(row.Title.Normalize(NormalizationForm.FormKC), " ").Trim().ToLowerInvariant();
+            string clean = NormalizeTitle(row.Title, out int? asciiPrefixLength);
             if (clean.Length < 3 || clean.Equals(row.Thread, StringComparison.OrdinalIgnoreCase)) continue;
             if (!titles.TryGetValue(row.Thread, out var old) || row.FirstSeenAt > old.Row.FirstSeenAt
                 || row.FirstSeenAt == old.Row.FirstSeenAt && string.CompareOrdinal(row.Title, old.Row.Title) < 0)
-                titles[row.Thread] = new(row, clean);
+                titles[row.Thread] = new(row, clean, asciiPrefixLength);
         }
         foreach (Title title in titles.Values)
         {
             token.ThrowIfCancellationRequested();
             string clean = title.Clean;
+            if (title.AsciiPrefixLength.HasValue)
+            {
+                Group(stripped, clean, title);
+                continue;
+            }
             if (clean.Contains('/'))
             {
                 // Adjacent codes can share a slash, including repeated occurrences of the current board.
@@ -64,12 +69,13 @@ internal static partial class TitlePatternMiner
                     clean = Whitespace().Replace(ownCodes.Replace(clean, " "), " ").Trim();
             }
             string key = Edges().Replace(Whitespace().Replace(Counters().Replace(clean, "${thread} "), " "), string.Empty);
-            if (key.Length > 0) Group(stripped, key, title with { Clean = clean });
+            if (key.Length > 0) Group(stripped, key, clean == title.Clean ? title : title with { Clean = clean });
         }
         foreach ((string key, List<Title> group) in stripped)
         {
             token.ThrowIfCancellationRequested();
-            if (group.Count == 1 && ThreeWordPrefix(key) is { } prefix) Group(prefixes, prefix, group[0]);
+            if (group.Count == 1 && ThreeWordPrefix(key, group[0].AsciiPrefixLength) is { } prefix)
+                Group(prefixes, prefix, group[0]);
         }
 
         Candidate[] candidates = slash.Where(group => group.Value.Count >= minThreads).Select(group => new Candidate(group.Key, group.Value))
@@ -127,8 +133,43 @@ internal static partial class TitlePatternMiner
         members.Add(title);
     }
 
-    private static string? ThreeWordPrefix(string text)
+    private static string NormalizeTitle(string title, out int? asciiPrefixLength)
     {
+        int spaces = 0;
+        int prefixEnd = title.Length;
+        bool afterSpace = true;
+        bool hasUppercase = false;
+        int index = 0;
+        for (; index < title.Length; index++)
+        {
+            char character = title[index];
+            if (char.IsAsciiLetter(character))
+            {
+                afterSpace = false;
+                hasUppercase |= char.IsAsciiLetterUpper(character);
+            }
+            else if (character == ' ' && !afterSpace)
+            {
+                afterSpace = true;
+                if (++spaces == 3) prefixEnd = index;
+            }
+            else break;
+        }
+
+        if (index != title.Length || afterSpace)
+        {
+            asciiPrefixLength = null;
+            return Whitespace().Replace(title.Normalize(NormalizationForm.FormKC), " ").Trim().ToLowerInvariant();
+        }
+
+        // Plain ASCII words and their single spaces already have the required normalization and boundaries.
+        asciiPrefixLength = spaces >= 2 ? prefixEnd : 0;
+        return hasUppercase ? title.ToLowerInvariant() : title;
+    }
+
+    private static string? ThreeWordPrefix(string text, int? asciiPrefixLength)
+    {
+        if (asciiPrefixLength is int length) return length == 0 ? null : text[..length];
         var matches = Words().EnumerateMatches(text);
         if (!matches.MoveNext()) return null;
         var first = matches.Current;

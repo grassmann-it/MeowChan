@@ -38,6 +38,30 @@ public sealed class TitlePatternMinerTests
     }
 
     [Theory]
+    [InlineData("Lens Advice Crew Autumn", "  LENS ADVICE CREW\tWinter  ", "Vol. 3 Lens Advice Crew — spring", "lens advice crew")]
+    [InlineData("Lens \U00010400 Advice Crew Autumn", "LENS \U00010428 ADVICE CREW Winter", "Lens \U00010400 Advice Crew—Spring",
+        "lens \U00010428 advice crew")]
+    public void PlainAndNonCanonicalTitlesKeepTheirLiteralPrefixGrouping(string first, string second, string third, string expected)
+    {
+        BoardTitleHistory[] rows = [Row(1, first, 3), Row(2, second, 2), Row(3, third, 1)];
+
+        var suggestion = Assert.Single(TitlePatternMiner.Mine(rows, "p", Now, 3, 12).Items);
+
+        Assert.Equal(expected, suggestion.RuleText);
+        Assert.Equal(3, suggestion.Count);
+        Assert.Equal(third, suggestion.ExampleTitle);
+    }
+
+    [Fact]
+    public void NormalizedInternalWhitespaceDoesNotCountAsALiteralMatch()
+    {
+        BoardTitleHistory[] rows = [Row(1, "Lens Advice\tCrew autumn", 3), Row(2, "Lens Advice Crew winter", 2),
+            Row(3, "Lens Advice  Crew spring", 1)];
+
+        Assert.Empty(TitlePatternMiner.Mine(rows, "p", Now, 3, 12).Items);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
