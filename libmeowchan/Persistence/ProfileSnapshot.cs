@@ -46,6 +46,8 @@ internal readonly record struct ProfileCopyOperation(Action<string, long>? Progr
 {
     // Tests can simulate case-insensitive lookups on a case-sensitive volume.
     internal Func<string, ProfileDirectoryIdentity?>? CaptureEntryIdentity { get; init; }
+    // Tests can exercise cross-volume restore without mounting filesystems.
+    internal Func<string, string?>? ReadDownloadVolume { get; init; }
 
     internal void Report(string path, long bytes = 0)
     {

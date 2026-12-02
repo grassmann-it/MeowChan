@@ -398,6 +398,7 @@ public sealed class ProfileUpgradeReturnTests
             Assert.Equal("original", (string?)posts[0]!["localAssetId"]);
             Assert.Equal(boundRoot, (string?)posts[0]!["originalOutputRoot"]);
             Assert.Equal(boundRoot, (string?)posts[1]!["originalOutputRoot"]);
+            Assert.False(posts[1]!.AsObject().ContainsKey("originalOutputVolume"));
             Assert.Equal(missingDownloads, (string?)posts[2]!["originalOutputRoot"]);
             Assert.Equal(externalDownloads, (string?)posts[3]!["originalOutputRoot"]);
             Assert.False(posts[4]!.AsObject().ContainsKey("originalOutputRoot"));
@@ -406,6 +407,82 @@ public sealed class ProfileUpgradeReturnTests
 
         static ProfileSnapshotFile Entry(string name, byte[] bytes) =>
             new(name, bytes.Length, Convert.ToHexString(SHA256.HashData(bytes)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RestoreRebindsOnlyCopiedBooruOutputVolumesAndRejectsUnknownDestinations(bool knownVolume)
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy-profile");
+        string copied = Path.Combine(source, "copied");
+        string missing = Path.Combine(source, "not-copied");
+        string linked = Path.Combine(source, "linked-downloads");
+        string external = Directory.CreateDirectory(Path.Combine(root.Path, "external")).FullName;
+        string marker = Path.Combine(external, "original.png");
+        File.WriteAllText(marker, "external original");
+        string backup = Path.Combine(root.Path, "snapshot");
+        string data = Directory.CreateDirectory(Path.Combine(backup, ProfileSnapshot.DataName)).FullName;
+        Directory.CreateDirectory(Path.Combine(data, "copied"));
+        // An older snapshot can include a copy of a linked external download root.
+        Directory.CreateDirectory(Path.Combine(backup, ProfileSnapshot.MediaName, "0"));
+        string target = Path.Combine(root.Path, "restored-profile");
+        const string oldVolume = "test:source-volume";
+        const string newVolume = "test:destination-volume";
+        byte[] catalog = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            posts = new[] { external, linked, missing, copied }.Select(path => new
+            {
+                originalIntent = "Requested", originalOutputRoot = path, originalOutputVolume = oldVolume
+            })
+        });
+        string[] names = [BooruCatalogStore.FileName, BooruCatalogStore.FileName + ".bak"];
+        foreach (string name in names) File.WriteAllBytes(Path.Combine(data, name), catalog);
+        var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
+        var snapshot = new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest,
+            ["copied"], names.Select(name => new ProfileSnapshotFile(name, catalog.Length,
+                Convert.ToHexString(SHA256.HashData(catalog)))).ToArray(),
+            LegacyDownloads: linked, ManagedMedia: [new(linked, [], [], PhysicalRoot: external)], MediaRelocationVersion: 1);
+        List<string> probes = [];
+        var operation = new ProfileCopyOperation
+        {
+            ReadDownloadVolume = path =>
+            {
+                probes.Add(path);
+                Assert.True(Directory.Exists(path));
+                Assert.False(Directory.Exists(target));
+                Assert.Equal("copied", Path.GetFileName(path));
+                Assert.StartsWith(target + ".pending-", Path.GetDirectoryName(path)!, StringComparison.Ordinal);
+                return knownVolume ? newVolume : null;
+            }
+        };
+
+        if (knownVolume)
+        {
+            snapshot.RestoreData(backup, target, operation, rebindPaths: true);
+            Assert.Equal(2, probes.Count);
+            Assert.True(Directory.Exists(Path.Combine(target, "upgrade-downloads", "1")));
+            foreach (string name in names)
+            {
+                JsonArray posts = JsonNode.Parse(File.ReadAllText(Path.Combine(target, name)))!["posts"]!.AsArray();
+                Assert.Equal(new[] { external, linked, missing, Path.Combine(target, "copied") },
+                    posts.Select(post => (string?)post!["originalOutputRoot"]));
+                Assert.Equal(new[] { oldVolume, oldVolume, oldVolume, newVolume },
+                    posts.Select(post => (string?)post!["originalOutputVolume"]));
+                Assert.All(posts, post => Assert.Equal("Requested", (string?)post!["originalIntent"]));
+            }
+        }
+        else
+        {
+            var error = Assert.Throws<InvalidDataException>(() => snapshot.RestoreData(backup, target, operation, rebindPaths: true));
+            Assert.Contains(Path.Combine(target, "copied"), error.Message, StringComparison.Ordinal);
+            Assert.Single(probes);
+            Assert.False(Directory.Exists(target));
+        }
+        Assert.Empty(Directory.GetDirectories(root.Path, "restored-profile.pending-*"));
+        Assert.Equal("external original", File.ReadAllText(marker));
+        foreach (string name in names) Assert.Equal(catalog, File.ReadAllBytes(Path.Combine(data, name)));
     }
 
     [Fact]
