@@ -123,7 +123,9 @@ class BundledReselectionUiContractTests(unittest.TestCase):
         handler = PAGE[start:PAGE.index('\n    }\n', start)]
         for part in ('Interlocked.Increment(ref _migrationCatalogEpoch)', '_migrationApproval?.Stop()', 'CloseBundledRepairPreview()'):
             self.assertIn(part, handler)
-        self.assertRegex(PAGE, r'internal void Deactivate\(\)[^\n]*CloseBundledRepairPreview\(\)')
+        start = PAGE.index('internal void Deactivate()')
+        deactivate = PAGE[start:PAGE.index('\n    }\n', start)]
+        self.assertIn('CloseBundledRepairPreview();', deactivate)
         dispose = squash(PAGE[PAGE.index('protected virtual void Dispose(bool disposing)'):])
         self.assertIn('if (!disposing || _ended) return; CloseBundledRepairPreview();', dispose)
         self.assertRegex(dispose, r'_ended = true;.*Texts\.Changed -= OnLanguageChanged;')
