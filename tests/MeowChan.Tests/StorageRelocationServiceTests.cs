@@ -55,12 +55,54 @@ public sealed class StorageRelocationServiceTests
 
         StorageRelocationStatus released = await f.Service.ReleaseSourcesAsync();
         Assert.True(released.ReleaseRequested);
-        Assert.Equal(copied.SwitchedBytes, released.ReleasedBytes);
-        Assert.Equal(0, released.ProtectedBytes);
-        Assert.False(File.Exists(first));
+        Assert.Equal(0, released.ReleasedBytes);
+        Assert.Equal(copied.SwitchedBytes, released.ProtectedBytes);
+        Assert.Equal(Bytes, File.ReadAllBytes(first));
         Assert.Equal(Bytes, File.ReadAllBytes(moved));
         Assert.Equal(Bytes, File.ReadAllBytes(second));
         Assert.Equal("keep", File.ReadAllText(foreign));
+    }
+
+    [Fact]
+    public async Task NewJournalCannotReleaseAnOfflineProfilesHistoricalDownloadDirectory()
+    {
+        using TempDirectory temp = new();
+        string source;
+        await using (Fixture first = await Fixture.OpenAsync(temp.Path))
+        {
+            source = await first.SeedAsync(First);
+            first.CurrentRoot = first.Target; // Only future downloads use B; the archive stays in A.
+            Assert.Equal(Path.GetDirectoryName(source), await first.DirectoryOfAsync(First));
+        }
+
+        string directory = Path.GetDirectoryName(source)!;
+        string manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+        byte[] manifestBefore = File.ReadAllBytes(manifest);
+        await using (Fixture second = await Fixture.OpenAsync(Path.Combine(temp.Path, "second-profile")))
+        {
+            // A different profile registers the same thread against the historical root A.
+            await second.RegisterAsync(First, directory);
+            second.CurrentRoot = second.Target;
+            StorageRelocationStatus moved = await second.Service.StartAsync(second.Select(First) with
+                { PreviousRoot = Path.Combine(temp.Path, "A") });
+            Assert.Equal(StorageRelocationState.Completed, moved.State);
+            string target = await second.DirectoryOfAsync(First);
+            Assert.NotEqual(directory, target);
+            Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(target, Path.GetFileName(source))));
+
+            StorageRelocationStatus release = await second.Service.ReleaseSourcesAsync();
+            Assert.Equal(moved.OperationId, release.OperationId);
+            Assert.Equal(0, release.ReleasedBytes);
+            Assert.Equal(moved.SwitchedBytes, release.ProtectedBytes);
+            Assert.Contains(release.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
+                && issue.Path == directory);
+        }
+
+        await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+        Assert.Equal(directory, await reopened.DirectoryOfAsync(First));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+        Assert.Equal(manifestBefore, File.ReadAllBytes(manifest));
+        Assert.Single((await MediaAssetReader.OpenAsync(directory)).GetPage());
     }
 
     [Fact]
@@ -132,9 +174,10 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(linked.LocalPath, manifest.FindById(linked.LocalAssetId!)!.Path);
 
         var released = await f.Service.ReleaseSourcesAsync();
-        Assert.Equal(result.SwitchedBytes, released.ReleasedBytes);
-        Assert.False(File.Exists(archive));
-        Assert.False(File.Exists(original.Path));
+        Assert.Equal(0, released.ReleasedBytes);
+        Assert.Equal(result.SwitchedBytes, released.ProtectedBytes);
+        Assert.Equal(Bytes, File.ReadAllBytes(archive));
+        Assert.Equal(Bytes, File.ReadAllBytes(original.Path));
     }
 
     [Fact]
@@ -281,6 +324,8 @@ public sealed class StorageRelocationServiceTests
         Directory.CreateDirectory(f.Target);
         StorageRelocationStatus changedDevice = await f.Service.ReleaseSourcesAsync();
         Assert.Equal(0, changedDevice.ReleasedBytes);
+        Assert.Contains(changedDevice.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
+            && issue.Detail.Contains("unavailable or changed", StringComparison.Ordinal));
         Assert.True(File.Exists(source));
         Directory.Delete(f.Target);
         Directory.Move(detached, f.Target);
@@ -289,12 +334,14 @@ public sealed class StorageRelocationServiceTests
         File.WriteAllBytes(target, [144, 89, 33, 21]);
         StorageRelocationStatus changedBytes = await f.Service.ReleaseSourcesAsync();
         Assert.Equal(0, changedBytes.ReleasedBytes);
-        Assert.Contains(changedBytes.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource);
+        Assert.Contains(changedBytes.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
+            && issue.Detail.Contains("checksum failed", StringComparison.Ordinal));
         Assert.Equal(Bytes, File.ReadAllBytes(source));
 
         File.WriteAllBytes(target, Bytes);
-        Assert.True((await f.Service.ReleaseSourcesAsync()).ReleasedBytes > 0);
-        Assert.False(File.Exists(source));
+        StorageRelocationStatus verified = await f.Service.ReleaseSourcesAsync();
+        Assert.Equal(0, verified.ReleasedBytes);
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
     }
 
     [Fact]
@@ -578,7 +625,7 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
-    public async Task ReleaseReplayDeletesOriginalFilesOnlyForOwningProfile()
+    public async Task LegacyReleaseMarkerDoesNotAuthorizeDeletionEvenInTheOwningProfile()
     {
         using TempDirectory temp = new();
         string profile = Path.Combine(temp.Path, "profile");
@@ -636,13 +683,14 @@ public sealed class StorageRelocationServiceTests
         }
 
         await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
-        StorageRelocationStatus released = await reopened.Service.ResumeAsync();
-        Assert.Equal(operationId, released.OperationId);
-        Assert.Equal(StorageRelocationState.Completed, released.State);
-        Assert.Equal(stage.Bytes, released.ReleasedBytes);
+        StorageRelocationStatus protectedSource = await reopened.Service.ResumeAsync();
+        Assert.Equal(operationId, protectedSource.OperationId);
+        Assert.Equal(StorageRelocationState.Completed, protectedSource.State);
+        Assert.Equal(0, protectedSource.ReleasedBytes);
+        Assert.Equal(stage.Bytes, protectedSource.ProtectedBytes);
         foreach (var file in files)
         {
-            Assert.False(File.Exists(file.Source));
+            Assert.Equal(file.Content, File.ReadAllBytes(file.Source));
             Assert.Equal(file.Content, File.ReadAllBytes(file.Target));
         }
     }

@@ -10,6 +10,7 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Secrets;
+using MeowChan.Storage;
 
 namespace MeowChan.Persistence;
 
@@ -132,6 +133,10 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         return source.RunExclusive(() =>
         {
             source.EnsureDirectoryIdentity();
+            // Manual snapshots omit the physical-profile journal. Do not freeze
+            // a partially published switch before the host can replay it.
+            if (new StorageRelocationJournal(source).Read()?.Current is { Switching: true })
+                throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
@@ -466,7 +471,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                     using FileStream stream = RegularProfileFile.OpenRead(entry);
                     if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
                     if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
-                    if (excludeTabResidue && MeowChan.Storage.StorageRelocationJournal.IsLocalMetadata(name)) continue;
+                    if (excludeTabResidue && StorageRelocationJournal.IsLocalMetadata(name)) continue;
                     files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
                 }
                 catch (Exception error) when (excludeTabResidue

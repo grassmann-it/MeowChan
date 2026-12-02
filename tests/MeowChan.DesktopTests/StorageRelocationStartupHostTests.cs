@@ -13,6 +13,106 @@ namespace MeowChan.DesktopTests;
 [Collection("Delivered plugin hosts")]
 public sealed class StorageRelocationStartupHostTests
 {
+    [Fact]
+    public async Task ScheduledBackupWaitsForInterruptedSwitchThenRestoresConsistentReferences()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string sourceRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "A")).FullName;
+        string targetRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "B")).FullName;
+        new Config { DownloadPath = targetRoot, MinimumFreeSpaceGiB = 0, AutomaticUpdateChecks = false,
+            DownloadsPaused = true, SaveUrlsOnExit = false }.SaveConfig(profile);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        string source = ArchiveCleanupFixtures.DirectoryFor(sourceRoot, thread);
+        const string name = "image.bin", mediaId = "41";
+        await ArchiveCleanupFixtures.AssetsAsync(source, new ArchiveCleanupFixtures.Asset(mediaId, "original", name, name, [21, 33]));
+        MediaAssetReference asset = Assert.Single((await MediaAssetReader.OpenAsync(source)).GetPage());
+        await ArchiveCleanupFixtures.RegisterAsync(profile, sourceRoot, thread);
+        string target;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            ProfileUpgrade.Complete(lease, [sourceRoot, targetRoot]);
+            using (ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter())
+                ProfileSnapshotRequest.Schedule(lease, startup);
+
+            PrivateTagStore tags = new(profile, lease);
+            Assert.True(LocalMediaObservation.TryCreate(thread, source, name, asset.AssetId, asset.Length, asset.Sha256,
+                out LocalMediaObservation? observation));
+            tags.SetMediaSubjects(tags.Define("local").Tag, [new MediaTagSubject.Local(observation!, null)], assigned: true);
+            TagQueueStore queue = new(profile, lease);
+            Assert.Equal(1, queue.Add([new(thread, source, asset.AssetId, asset.Sha256.ToLowerInvariant(), asset.Length,
+                mediaId, "original", null, null, null, null, false, name, name, SavedMediaKind.Other,
+                TagQueueState.Open, DateTimeOffset.UtcNow)]).Added);
+            target = SeedLegacySwitch(lease, new(targetRoot, StorageRelocationScope.SelectedThreads, [thread],
+                PreviousRoot: sourceRoot), thread, source, Guid.NewGuid(), name);
+            Assert.Equal(source, Assert.Single(tags.ReadSnapshot().LocalRegistry.Occurrences).Locator.Directory);
+            Assert.Equal(source, Assert.Single(queue.Read().Items).Directory);
+        }
+        await using (ArchiveReader reader = await ArchiveReader.OpenAsync(profile))
+            Assert.Equal(target, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
+
+        await using (DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true))
+        {
+            Assert.True(host.ProfileBackupDeferred);
+            Assert.Empty(ProfileSnapshotRequest.ReadStatus(host.ProfileDirectory).Entries);
+            await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.True(host.CatalogReadable);
+            Assert.Equal(target, Assert.Single((await host.LoadTagQueueAsync()).Items).Directory);
+            Assert.Equal(target, Assert.Single(host.GetPrivateTagSnapshot().Snapshot!.LocalRegistry.Occurrences).Locator.Directory);
+            ProfileSnapshotStatus pending = await host.ReadProfileBackupsAsync();
+            Assert.True(pending.Pending);
+            Assert.Empty(pending.Entries);
+        }
+
+        await using (DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true))
+        {
+            Assert.False(host.ProfileBackupDeferred);
+            await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            ProfileSnapshotStatus done = await host.ReadProfileBackupsAsync();
+            Assert.False(done.Pending);
+            string backup = Assert.Single(done.Entries).Path;
+            string restored = Path.Combine(temp.Path, "restored");
+            ProfileSnapshot.Read(backup).Restore(backup, restored);
+            Assert.False(File.Exists(Path.Combine(restored, StorageRelocationJournal.FileName)));
+            await using DesktopSessionHost recovered = new(restored, providers: []);
+            await recovered.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Equal(DesktopSessionState.Ready, recovered.State);
+            await using ArchiveReader reader = await recovered.OpenArchiveReaderAsync();
+            Assert.Equal(target, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
+            Assert.Equal(target, Assert.Single((await recovered.LoadTagQueueAsync()).Items).Directory);
+            Assert.Equal(target, Assert.Single(recovered.GetPrivateTagSnapshot().Snapshot!.LocalRegistry.Occurrences).Locator.Directory);
+        }
+    }
+
+    [Fact]
+    public async Task UpgradedLegacyProfileWithOrdinaryJournalNamedDirectoryPublishesReadableArchive()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "legacy");
+        string downloads = Directory.CreateDirectory(Path.Combine(temp.Path, "downloads")).FullName;
+        new Config { DownloadPath = downloads, AutomaticUpdateChecks = false, DownloadsPaused = true,
+            SaveUrlsOnExit = false }.SaveConfig(profile);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        await ArchiveCleanupFixtures.RegisterAsync(profile, downloads, thread);
+        string directory = Directory.CreateDirectory(Path.Combine(profile, StorageRelocationJournal.FileName)).FullName;
+        File.WriteAllText(Path.Combine(directory, "notes.txt"), "keep");
+        Assert.Null(ProfileManifest.Read(profile));
+
+        await using DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true);
+        Assert.NotEqual(profile, host.ProfileDirectory);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Null(host.StartupError);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.True(host.CatalogReadable);
+        Assert.Null(await Assert.IsType<StorageRelocationService>(host.StorageRelocation).GetStatusAsync());
+        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+        Assert.Single(await reader.GetMediaDirectoriesAsync(thread));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(host.ProfileDirectory, StorageRelocationJournal.FileName, "notes.txt")));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(directory, "notes.txt")));
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
