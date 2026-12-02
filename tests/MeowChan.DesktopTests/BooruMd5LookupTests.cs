@@ -329,7 +329,7 @@ public sealed class BooruMd5LookupTests
         Assert.Equal("group_stamp", Assert.Single((await session.LoadTagQueueAsync()).Group(group.Id)!.Stamp));
     });
 
-    private static async Task<GalleryEntry> SaveEntryAsync(string profile, BooruPostKey post, int marker)
+    internal static async Task<GalleryEntry> SaveEntryAsync(string profile, BooruPostKey post, int marker)
     {
         string name = post.PostId + ".png";
         string directory = Path.Combine(profile, "media", post.PostId);

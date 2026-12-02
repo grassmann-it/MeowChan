@@ -61,36 +61,62 @@ public partial class DownloadQueue
     {
         lock (_stateLock)
         {
-            ProfileProducerEpoch.Use? use = executing && admission == null ? EnterProducerLocked() : null;
-            Transition transition = new(this, item, admission ?? use?.Admission, use);
-            if (_durableTransitions++ == 0) _durableDrained = CreateCompletionSource();
-            if (item != null) _transitionItems[item] = _transitionItems.GetValueOrDefault(item) + 1;
-            return transition;
+            Transition? transition = new(this, item, admission, executing && admission == null);
+            try
+            {
+                transition.RegisterLocked();
+                Transition result = transition;
+                transition = null;
+                return result;
+            }
+            finally { transition?.Dispose(); }
         }
     }
 
-    private sealed class Transition(DownloadQueue owner, DownloadItem? item,
-        ProfileAdmissionToken? admission, ProfileProducerEpoch.Use? use) : IDisposable
+    private sealed class Transition : IDisposable
     {
-        internal ProfileAdmissionToken? Admission => admission;
+        private readonly DownloadQueue _owner;
+        private readonly DownloadItem? _item;
+        private readonly ProfileProducerEpoch.Use? _use;
+        private bool _registered;
+        internal ProfileAdmissionToken? Admission { get; }
         internal IDisposable? Fence;
         internal PerformanceDiagnostics.Measurement Measurement;
         private int _released;
+
+        internal Transition(DownloadQueue owner, DownloadItem? item, ProfileAdmissionToken? admission, bool enterProducer)
+        {
+            _owner = owner;
+            _item = item;
+            _use = enterProducer ? owner.EnterProducerLocked() : null;
+            Admission = admission ?? _use?.Admission;
+        }
+
+        internal void RegisterLocked()
+        {
+            if (_item != null) _owner._transitionItems[_item] = _owner._transitionItems.GetValueOrDefault(_item) + 1;
+            if (_owner._durableTransitions++ == 0) _owner._durableDrained = CreateCompletionSource();
+            _registered = true;
+        }
+
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _released, 1) != 0) return;
             Measurement.Dispose();
             Fence?.Dispose();
-            lock (owner._stateLock)
+            if (_registered)
             {
-                if (item != null)
+                lock (_owner._stateLock)
                 {
-                    if (owner._transitionItems[item] == 1) owner._transitionItems.Remove(item);
-                    else owner._transitionItems[item]--;
+                    if (_item != null)
+                    {
+                        if (_owner._transitionItems[_item] == 1) _owner._transitionItems.Remove(_item);
+                        else _owner._transitionItems[_item]--;
+                    }
+                    if (--_owner._durableTransitions == 0) _owner._durableDrained.TrySetResult();
                 }
-                if (--owner._durableTransitions == 0) owner._durableDrained.TrySetResult();
             }
-            use?.Dispose();
+            _use?.Dispose();
         }
     }
 
@@ -129,6 +155,8 @@ public partial class DownloadQueue
                     transition.Fence = await WorkStateAccess.For(journal).EnterAsync(
                         item.WorkResourceUrl ?? item.Thread.ThreadUri.AbsoluteUri, token).ConfigureAwait(false);
             }
+            else if (item.Thread is IExternalMediaWorkOwner && item.AcquirePublicationFence is { } acquireOwnerFence)
+                transition.Fence = await acquireOwnerFence(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             bool current;
             lock (_stateLock) current = !_stopping && !_cancelledThreads.TryGetValue(item.Thread, out _);

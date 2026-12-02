@@ -39,4 +39,9 @@ internal sealed record SourceToggleResult(
 internal sealed record BooruDisabledSourceInfo(
     SourceDescription Source,
     string? PluginId,
-    bool RequiresAccount = false);
+    bool RequiresAccount = false)
+{
+    // The host rebuilds this wrapper for each lookup, but the binding owns its source description.
+    internal bool Matches(BooruDisabledSourceInfo? current) =>
+        current is not null && PluginId == current.PluginId && ReferenceEquals(Source, current.Source);
+}

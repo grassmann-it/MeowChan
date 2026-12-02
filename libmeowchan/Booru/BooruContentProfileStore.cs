@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -67,6 +68,9 @@ internal sealed class BooruContentProfileStore
 
     private readonly ProfileLease _lease;
     private readonly string _path;
+    // Every tab reader and rule editor for this lease must finish the same cleanup before
+    // using the cache or relaxing its rules. Accessed under the profile write lease.
+    private static readonly ConditionalWeakTable<ProfileLease, BooruContentFilter> PendingTabRedactions = new();
 
     internal BooruContentProfileStore(ProfileLease lease)
     {
@@ -75,6 +79,33 @@ internal sealed class BooruContentProfileStore
     }
 
     internal BooruContentProfileSnapshot Load() => _lease.RunExclusive(LoadCore);
+
+    // The snapshot operation already owns its source or reads an immutable backup.
+    internal static BooruContentProfileSnapshot ReadForSnapshot(string profile) =>
+        LoadCore(Path.Combine(profile, FileName));
+
+    internal bool TryRedactSavedTabsAdmitted(ProfileAdmissionToken admission, CancellationToken token) =>
+        _lease.RunStoreWrite(admission, () =>
+        {
+            token.ThrowIfCancellationRequested();
+            BooruContentProfileSnapshot current = LoadCore();
+            if (current.State != BooruContentProfileState.Ready) return true;
+            try { BooruTabSnapshot.RedactPublished(_lease, current.Filter, token); }
+            catch (Exception error) when (error is BooruTabCacheBlockedException or ProfileDocumentTooLargeException)
+            {
+                PendingTabRedactions.AddOrUpdate(_lease, current.Filter);
+                return false;
+            }
+            PendingTabRedactions.Remove(_lease);
+            return true;
+        });
+
+    internal void CompletePendingTabRedaction(CancellationToken token = default)
+    {
+        if (!PendingTabRedactions.TryGetValue(_lease, out BooruContentFilter? filter)) return;
+        BooruTabSnapshot.RedactPublished(_lease, filter, token);
+        PendingTabRedactions.Remove(_lease);
+    }
 
     /// <summary>Replaces the whole document at <paramref name="expectedRevision"/>. Editors use <see cref="SaveEditAdmitted"/>.</summary>
     internal BooruContentProfileSnapshot SaveAdmitted(BooruContentSettings settings, long expectedRevision,
@@ -138,16 +169,28 @@ internal sealed class BooruContentProfileStore
         if (data.Length > MaximumFileBytes)
             throw new InvalidDataException("The Booru content document is too large.");
 
+        CompletePendingTabRedaction(cancellationToken);
         _lease.EnsureDirectoryIdentity();
+        // Commit the content rules first so a failed rule replace never strips tabs prematurely.
         AtomicJsonFile.ReplaceUnderLease(_path, data, _lease.EnsureDirectoryIdentity, cancellationToken);
+        try
+        {
+            BooruTabSnapshot.RedactPublished(_lease, next.Filter, cancellationToken);
+        }
+        catch (Exception error) when (error is BooruTabCacheBlockedException or ProfileDocumentTooLargeException)
+        {
+            PendingTabRedactions.AddOrUpdate(_lease, next.Filter);
+        }
         return next;
     }
 
-    private BooruContentProfileSnapshot LoadCore()
+    private BooruContentProfileSnapshot LoadCore() => LoadCore(_path);
+
+    private static BooruContentProfileSnapshot LoadCore(string path)
     {
         try
         {
-            using FileStream stream = RegularProfileFile.OpenRead(_path);
+            using FileStream stream = RegularProfileFile.OpenRead(path);
             long length = stream.Length;
             if (length is <= 0 or > MaximumFileBytes) return Snapshot(BooruContentProfileState.Unreadable);
             byte[] data = new byte[(int)length];

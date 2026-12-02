@@ -26,7 +26,7 @@ internal static class BooruAddUrl
         BooruAddPostOutcome Failure(string text) => new(null, Line(text));
         try
         {
-            BooruCallResult<BooruPostView> read = await services.Search.ReadPostAsync(postId, token).ConfigureAwait(false);
+            BooruCallResult<BooruPostView> read = await services.Search.ReadObservedPostAsync(postId, services.Queue, token).ConfigureAwait(false);
             if (read.Status != BooruCallStatus.Ok)
                 return Failure(ReadFailure(read, services.Search.ProviderName));
             if (read.Value is not { } post || post.Identity != new BooruPostKey(services.Search.ProviderId, services.Search.InstanceId, postId))

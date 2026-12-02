@@ -347,7 +347,11 @@ internal sealed class BooruMediaDetailsDialog : Window
             RemoveUnavailableSearchAction();
             return;
         }
-        if (_prepareSearch != null && (!await _prepareSearch(this) || !IsVisible)) return;
+        if (_prepareSearch != null && (!await _prepareSearch(this) || !IsVisible))
+        {
+            if (IsVisible && !IsSearchActionAvailable()) RemoveUnavailableSearchAction();
+            return;
+        }
         (bool opened, int? limit) = TryUseAsSearch(_isSearchAvailable, _useAsSearch, query);
         if (opened) { Close(); return; }
         if (limit is { } count)

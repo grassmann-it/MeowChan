@@ -5,12 +5,15 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
@@ -424,6 +427,675 @@ public sealed class BooruSearchTabPersistenceTests
 
         static BooruSearchTabTarget Draft(string input) => new("danbooru", "default", null, null, Draft: new(BooruTabDraftKind.Tags, input));
     });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FirstUpgradePublishesWorkingProfileWhenOptionalBooruTabFilesAreUnreadable(bool unreadableTitles)
+    {
+        using TempDirectory root = new();
+        string source = Path.Combine(root.Path, "legacy-profile");
+        string media = Path.Combine(root.Path, "media");
+        new Config { DownloadPath = media, AutomaticUpdateChecks = false, RestoreBooruSearchTabs = true }.SaveConfig(source);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        byte[] original = [9, 8, 7];
+        await ArchiveCleanupFixtures.AssetsAsync(ArchiveCleanupFixtures.DirectoryFor(media, thread),
+            new ArchiveCleanupFixtures.Asset("42", "original", "42.png", "42.png", original));
+        await ArchiveCleanupFixtures.RegisterAsync(source, media, thread);
+        BooruSearchTabTarget saved = new("danbooru", "default", null, "cat",
+            Rows: [new(Post("43").Post, [21, 22, 23])], CustomTitle: "Cats", IsSafebooru: true);
+        using (ProfileLease seed = ProfileLease.Acquire(source))
+        {
+            seed.Admission.CompleteStartup();
+            new BooruSearchTabStore(seed).Write(new(0, [saved]));
+        }
+        Assert.False(File.Exists(Path.Combine(source, ProfileManifest.FileName)));
+        Assert.Equal(ProfileUpgrade.StartupWork.Upgrade, ProfileUpgrade.StartupWorkFor(source));
+
+        string targetFile = Path.Combine(source, unreadableTitles ? BooruSearchTabStore.TitlesFileName : BooruSearchTabStore.FileName);
+        UnixFileMode mode = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(targetFile);
+        try
+        {
+            using FileStream exclusive = new(targetFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(targetFile, UnixFileMode.None);
+            Exception? probeError = Record.Exception(() => { using var probe = RegularProfileFile.OpenRead(targetFile); });
+            Assert.True(probeError is IOException or UnauthorizedAccessException);
+
+            using DanbooruStub transport = new();
+            using DanbooruTestBinding binding = new(transport);
+            await using DesktopSessionHost host = new(source, Array.Empty<IImageBoard>(), admitProfileUpgrade: true,
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, transport.Client(), disableEnvironment: () => "1"))
+                { BooruBindingForTests = () => binding.Binding };
+            await host.StartAsync();
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+            Assert.True(ProfileUpgrade.HasPublishedGeneration(source));
+            Assert.True(host.CatalogReadable);
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+            ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(thread));
+            Assert.Equal(original, File.ReadAllBytes(Path.Combine(archived.Summary.MediaDirectory, "42.png")));
+
+            BooruSearchTabStore store = host.CreateBooruSearchTabStore();
+            if (unreadableTitles)
+            {
+                BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(await store.RestoreAsync());
+                Assert.Equal("cat", Assert.Single(state.Tabs)!.Query);
+                Assert.Null(Assert.Single(state.Tabs)!.CustomTitle);
+            }
+            else
+            {
+                Assert.Null(await store.RestoreAsync());
+            }
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(targetFile, mode);
+        }
+    }
+
+    [Theory]
+    [InlineData("unreadable-primary", true)]
+    [InlineData("unreadable-primary", false)]
+    [InlineData("unreadable-titles", true)]
+    [InlineData("unreadable-titles", false)]
+    [InlineData("obstructed-stage", true)]
+    [InlineData("obstructed-stage", false)]
+    public async Task ReadyProfileOpensReadableArchiveWhenOptionalTabFilesAreUnreadableOrObstructed(string modeKind, bool restore)
+    {
+        using TempDirectory root = new();
+        string profile = Path.Combine(root.Path, "profile");
+        string media = Path.Combine(root.Path, "media");
+        new Config { DownloadPath = media, AutomaticUpdateChecks = false, RestoreBooruSearchTabs = restore }.SaveConfig(profile);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        byte[] original = [9, 8, 7];
+        await ArchiveCleanupFixtures.AssetsAsync(ArchiveCleanupFixtures.DirectoryFor(media, thread),
+            new ArchiveCleanupFixtures.Asset("42", "original", "42.png", "42.png", original));
+        await ArchiveCleanupFixtures.RegisterAsync(profile, media, thread);
+        BooruPost blocked = Post("42").Post with { Rating = BooruRating.Explicit, RawRating = "e" };
+        byte[] preview = [11, 12, 13];
+        BooruSearchTabTarget active = new("danbooru", "default", null, "cat", Draft: new(BooruTabDraftKind.Tags, "fox"),
+            Rows: [new(blocked, preview), new(Post("43").Post, [21, 22, 23])], CustomTitle: "Cats", IsSafebooru: true);
+        BooruSearchTabState stale = new(1, [active with { Query = "bird", Rows = null, CustomTitle = "Birds", IsSafebooru = false }, active]);
+        using (ProfileLease seed = ProfileLease.Acquire(profile))
+        {
+            seed.Admission.CompleteStartup();
+            new BooruSearchTabStore(seed).Write(stale);
+            // A previous writer left these rows under an already confirmed, stricter ceiling.
+            File.WriteAllText(Path.Combine(profile, BooruContentProfileStore.FileName),
+                """{"schemaVersion":1,"revision":1,"settings":{"maximumRating":"general","globalBlacklist":"","sourceBlacklists":[]}}""");
+            ProfileUpgrade.Complete(seed, [media]);
+        }
+
+        string primary = Path.Combine(profile, BooruSearchTabStore.FileName);
+        string titles = Path.Combine(profile, BooruSearchTabStore.TitlesFileName);
+        string stage = Path.Combine(profile, "." + BooruSearchTabStore.FileName + ".tmp");
+        string oldPrimary = File.ReadAllText(primary);
+        Assert.Contains(Convert.ToBase64String(preview), oldPrimary);
+        byte[] oldTitles = File.ReadAllBytes(titles);
+        bool blocksPrimary = modeKind is "unreadable-primary" or "obstructed-stage";
+        string lockedPath = modeKind == "unreadable-primary" ? primary : titles;
+        UnixFileMode savedMode = modeKind == "obstructed-stage" || OperatingSystem.IsWindows()
+            ? default : File.GetUnixFileMode(lockedPath);
+        FileStream? exclusive = null;
+        try
+        {
+            if (modeKind == "obstructed-stage")
+                Directory.CreateDirectory(stage);
+            else
+            {
+                exclusive = new(lockedPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(lockedPath, UnixFileMode.None);
+                Exception? probeError = Record.Exception(() => { using var probe = RegularProfileFile.OpenRead(lockedPath); });
+                Assert.True(probeError is IOException or UnauthorizedAccessException);
+            }
+
+            using DanbooruStub transport = new();
+            using DanbooruTestBinding binding = new(transport);
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>(), admitProfileUpgrade: true,
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, transport.Client(), disableEnvironment: () => "1"))
+                { BooruBindingForTests = () => binding.Binding };
+            await host.StartAsync();
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+            Assert.Equal(restore, host.Config.RestoreBooruSearchTabs);
+            Assert.True(host.CatalogReadable);
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+            ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(thread));
+            Assert.Equal(original, File.ReadAllBytes(Path.Combine(archived.Summary.MediaDirectory, "42.png")));
+
+            BooruSearchTabStore store = host.CreateBooruSearchTabStore();
+            if (blocksPrimary)
+            {
+                await Assert.ThrowsAsync<BooruTabCacheBlockedException>(() => store.RestoreAsync());
+                Assert.False(await store.Save(stale, inspectExisting: true));
+                await BooruTestSupport.WaitAsync(() => host.BooruContent is not null, "Booru content editor");
+                var rules = await host.ReadBooruContentForEditAsync();
+                await Assert.ThrowsAsync<BooruTabCacheBlockedException>(() =>
+                    host.SaveBooruContentAsync(new(rules, BooruPostClaimRating.Explicit, null)));
+                Assert.Equal(rules.Revision, (await host.ReadBooruContentForEditAsync()).Revision);
+                if (modeKind == "obstructed-stage")
+                {
+                    Assert.Equal(oldPrimary, File.ReadAllText(primary));
+                    Directory.Delete(stage);
+                }
+                else
+                {
+                    exclusive?.Dispose();
+                    exclusive = null;
+                    if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(lockedPath, savedMode);
+                }
+            }
+            else
+            {
+                Assert.DoesNotContain(Convert.ToBase64String(preview), File.ReadAllText(primary));
+            }
+
+            BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(restore ? await store.RestoreAsync() : store.Read(false));
+            Assert.Equal(1, state.ActiveIndex);
+            Assert.Equal(["bird", "cat"], state.Tabs.Select(tab => tab!.Query));
+            Assert.Equal(blocksPrimary ? "Birds" : null, state.Tabs[0]!.CustomTitle);
+            Assert.Equal(blocksPrimary ? "Cats" : null, state.Tabs[1]!.CustomTitle);
+            Assert.Equal(blocksPrimary, state.Tabs[1]!.IsSafebooru);
+            Assert.Equal(active.Draft, state.Tabs[1]!.Draft);
+            Assert.Collection(state.Tabs[1]!.Rows!,
+                row => Assert.Equal(BooruSearchTabRow.ForKey(blocked.Id), row),
+                row =>
+                {
+                    Assert.Equal("43", row.Post.Id.PostId);
+                    Assert.Equal(new byte[] { 21, 22, 23 }, row.Preview);
+                });
+            Assert.DoesNotContain(Convert.ToBase64String(preview), File.ReadAllText(primary));
+        }
+        finally
+        {
+            exclusive?.Dispose();
+            if (modeKind != "obstructed-stage" && !OperatingSystem.IsWindows()) File.SetUnixFileMode(lockedPath, savedMode);
+        }
+        if (modeKind == "unreadable-titles")
+        {
+            Assert.Equal(oldTitles, File.ReadAllBytes(titles));
+            using ProfileLease lease = ProfileLease.Acquire(profile);
+            lease.Admission.CompleteStartup();
+            Assert.All(new BooruSearchTabStore(lease).Read()!.Tabs, tab => Assert.Null(tab!.CustomTitle));
+        }
+    }
+
+    [Fact]
+    public async Task OptedOutTabCacheIsRedactedBySettingsAndBeforeItCanSurviveTwoReopens()
+    {
+        using TempDirectory root = new();
+        string profile = Path.Combine(root.Path, "profile");
+        string media = Path.Combine(profile, "media");
+        Directory.CreateDirectory(media);
+        new Config { DownloadPath = media, AutomaticUpdateChecks = false, MinimumFreeSpaceGiB = 0 }.SaveConfig(profile);
+        using (ProfileLease lease = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(lease, []);
+        using DanbooruStub transport = new();
+        using DanbooruTestBinding binding = new(transport);
+        string primary = Path.Combine(profile, BooruSearchTabStore.FileName);
+        string titles = Path.Combine(profile, BooruSearchTabStore.TitlesFileName);
+        byte[] blockedPreview = [11, 12, 13];
+        byte[] allowedPreview = [21, 22, 23];
+        BooruPost restricted = Post("42").Post with { Rating = BooruRating.Explicit, RawRating = "e" };
+        BooruSearchTabTarget saved = new("danbooru", "default", null, "cat", Draft: new(BooruTabDraftKind.Tags, "dog"),
+            Rows: [new(restricted, blockedPreview), new(Post("44").Post, allowedPreview), new(Post("45").Post, [31, 32, 33])],
+            CustomTitle: "Saved search", IsSafebooru: true);
+        BooruSearchTabState stale = new(1, [saved, saved with { Query = "bird" }, saved with { Query = "sky" }]);
+        byte[] originalPrimary;
+        byte[] originalTitles;
+
+        await using (DesktopSessionHost host = Open())
+        {
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            await BooruTestSupport.WaitAsync(() => host.BooruContent is not null, "Booru content editor");
+            BooruContentProfileSnapshot loose = await host.SaveBooruContentAsync(
+                new(await host.ReadBooruContentForEditAsync(), BooruPostClaimRating.Explicit, ""));
+            BooruSearchTabStore store = host.CreateBooruSearchTabStore();
+            store.Write(stale);
+            originalPrimary = File.ReadAllBytes(primary);
+            originalTitles = File.ReadAllBytes(titles);
+            Assert.Contains(Convert.ToBase64String(blockedPreview), File.ReadAllText(primary));
+
+            Config settings = host.Config.Clone();
+            settings.RestoreBooruSearchTabs = false;
+            settings.BooruSavedTabs = 2;
+            settings.BooruSavedResultsPerTab = 1;
+            await host.ApplySettingsAsync(settings);
+            Assert.False(host.Config.RestoreBooruSearchTabs);
+            BooruContentProfileSnapshot unchanged = await host.SaveBooruContentAsync(new(loose, null, "unrelated_tag"));
+            Assert.Equal(originalPrimary, File.ReadAllBytes(primary));
+            Assert.Equal(originalTitles, File.ReadAllBytes(titles));
+
+            await host.SaveBooruContentAsync(new(unchanged, BooruPostClaimRating.General, null));
+            AssertRedacted(store, profile);
+            Assert.True(await store.Save(stale));
+            AssertRedacted(store, profile);
+            await host.ScheduleProfileBackupAsync();
+        }
+
+        // Start from the old writer's on-disk state with the stricter settings and a pending backup.
+        File.WriteAllBytes(primary, originalPrimary);
+        File.WriteAllBytes(titles, originalTitles);
+        byte[]? firstReopen = null;
+        for (int reopen = 0; reopen < 2; reopen++)
+        {
+            await using DesktopSessionHost host = Open();
+            Assert.False(host.Config.RestoreBooruSearchTabs);
+            if (reopen == 0)
+            {
+                var status = await host.ReadProfileBackupsAsync();
+                Assert.False(status.Pending);
+                string backup = Assert.Single(status.Entries).Path;
+                string data = Path.Combine(backup, ProfileSnapshot.DataName);
+                ProfileSnapshot.Read(backup).VerifyData(backup);
+                string restored = Path.Combine(root.Path, "restored");
+                ProfileSnapshot.Read(backup).Restore(backup, restored);
+                Assert.DoesNotContain(Convert.ToBase64String(blockedPreview),
+                    File.ReadAllText(Path.Combine(data, BooruSearchTabStore.FileName)));
+                using ProfileLease restoredLease = ProfileLease.Acquire(restored);
+                restoredLease.Admission.CompleteStartup();
+                AssertRedacted(new(restoredLease), restored);
+            }
+
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            AssertRedacted(host.CreateBooruSearchTabStore(), profile);
+            byte[] current = File.ReadAllBytes(primary);
+            if (firstReopen is not null) Assert.Equal(firstReopen, current);
+            firstReopen = current;
+        }
+        Assert.Empty(transport.Requests);
+        Assert.Equal(0, binding.Worker.SearchCalls);
+
+        DesktopSessionHost Open() => new(profile, Array.Empty<IImageBoard>(), admitProfileUpgrade: true,
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, transport.Client(), disableEnvironment: () => "1"))
+        {
+            BooruBindingForTests = () => binding.Binding
+        };
+
+        void AssertRedacted(BooruSearchTabStore store, string directory)
+        {
+            string text = File.ReadAllText(Path.Combine(directory, BooruSearchTabStore.FileName));
+            Assert.DoesNotContain(Convert.ToBase64String(blockedPreview), text);
+            Assert.DoesNotContain("/posts/42", text);
+            BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(store.Read());
+            Assert.Equal(1, state.ActiveIndex);
+            Assert.Equal(["cat", "bird", "sky"], state.Tabs.Select(tab => tab!.Query));
+            Assert.All(state.Tabs, tab =>
+            {
+                Assert.Equal(saved.CustomTitle, tab!.CustomTitle);
+                Assert.Equal(saved.Draft, tab.Draft);
+                Assert.True(tab.IsSafebooru);
+                Assert.Collection(tab.Rows!,
+                    row => Assert.Equal(BooruSearchTabRow.ForKey(restricted.Id), row),
+                    row => Assert.Equal(allowedPreview, row.Preview),
+                    row => Assert.Equal(new byte[] { 31, 32, 33 }, row.Preview));
+            });
+        }
+    }
+
+    [Fact]
+    public void TighteningRedactsActiveInactiveAndDeferredTabsAcrossTwoOfflineReopens() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using TempDirectory profile = new();
+            Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 3, BooruSavedResultsPerTab = 2 };
+            byte[] blockedPreview = [11, 12, 13];
+            byte[] allowedPreview = [21, 22, 23];
+            string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
+            BooruWorkspaceContent content = new(ContentRules(1, BooruPostClaimRating.Explicit));
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            {
+                lease.Admission.CompleteStartup();
+                BooruSearchTabStore store = new(lease);
+                BooruSearchTabTarget[] targets = new[] { "cat", "dog", "bird" }
+                    .Select((query, index) =>
+                    {
+                        BooruPost restricted = Post($"{41 + index}").Post with { Rating = BooruRating.Explicit, RawRating = "e" };
+                        return new BooruSearchTabTarget(null, null, null, query, Rows:
+                            [new(restricted, blockedPreview), new(Post("44").Post, allowedPreview)]);
+                    }).ToArray();
+                store.Write(new(1, targets));
+                BooruUiHarness offline = new();
+                using BooruPage page = new(WithSource(offline, content));
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+                BooruSearchTabs tabs = page.View.SearchTabs;
+                Assert.Equal(["cat", "dog"], tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
+                Assert.Equal(tabs.Ids[1], tabs.ActiveId);
+                Assert.All(tabs.Ids, id => Assert.Equal(blockedPreview, tabs.ViewOf(id)!.Rows[0].PreviewBytes));
+                Assert.Contains(Convert.ToBase64String(blockedPreview), File.ReadAllText(path));
+
+                config.BooruSavedTabs = 2;
+                Task<bool> before = store.PendingSave;
+                content.Publish(ContentRules(2, BooruPostClaimRating.General));
+                BooruComponentDispatcher.WaitUntil(() => store.PendingSave != before, "the content-limit tab save");
+                Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+                Assert.Equal(1, page.Model.Search.View.HiddenCount);
+                Assert.Equal("44", Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+
+                content.Publish(ContentRules(3, BooruPostClaimRating.Explicit));
+                int active = tabs.Ids[1];
+                Assert.True(tabs.Select(tabs.Ids[0]));
+                Assert.Equal(1, page.Model.Search.View.HiddenCount);
+                Assert.Equal(allowedPreview, Assert.Single(page.Model.Search.View.Rows).PreviewBytes);
+                Assert.True(tabs.Select(active));
+                page.FlushSearchTabs();
+                Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+                AssertNoMediaRequests(offline);
+                AssertKeyOnlyFile(path, allowedPreview);
+            }
+
+            config.BooruSearchTabs = config.BooruSavedTabs = 3;
+            foreach (BooruPostClaimRating ceiling in new[] { BooruPostClaimRating.General, BooruPostClaimRating.Explicit })
+            {
+                using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+                lease.Admission.CompleteStartup();
+                BooruSearchTabStore store = new(lease);
+                BooruUiHarness offline = new();
+                using BooruPage page = new(WithSource(offline, new(ContentRules(4, ceiling))));
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+                BooruSearchTabs tabs = page.View.SearchTabs;
+                Assert.Equal(["cat", "dog", "bird"], tabs.Ids.Select(id => tabs.ViewOf(id)!.Input));
+                Assert.Equal(tabs.Ids[1], tabs.ActiveId);
+                for (int index = 0; index < tabs.Ids.Count; index++)
+                {
+                    Assert.True(tabs.Select(tabs.Ids[index]));
+                    BooruSearchModel search = page.Model.Search;
+                    Assert.Equal(1, search.View.HiddenCount);
+                    BooruResultRowView allowed = Assert.Single(search.View.Rows);
+                    Assert.Equal("44", allowed.Post.PostId);
+                    Assert.Equal(allowedPreview, allowed.PreviewBytes);
+                    string blocked = $"{41 + index}";
+                    BooruComponentDispatcher.Wait(search.RetryAsync());
+                    BooruComponentDispatcher.Wait(search.LoadOriginalAsync(blocked));
+                    BooruComponentDispatcher.Wait(search.RetryOriginalAsync(blocked));
+                }
+                Assert.True(tabs.Select(tabs.Ids[1]));
+                page.FlushSearchTabs();
+                Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+                AssertNoMediaRequests(offline);
+                AssertKeyOnlyFile(path, allowedPreview);
+            }
+        });
+
+    [Fact]
+    public void TighteningAIBooruKeepsAllowedRowsBeyondTheRestoreLimitAcrossTwoOfflineReopens() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using TempDirectory profile = new();
+            SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single(value => value.SourceId == AIBooruSource.Id);
+            BooruUiHarness offline = new();
+            FakeBooruSearchPort search = new() { ProviderId = source.SourceId, ProviderName = source.Name };
+            Config config = new() { BooruSavedResultsPerTab = 1 };
+            byte[] firstPreview = [21, 22, 23];
+            byte[] lastPreview = [31, 32, 33];
+            BooruPost first = new(new(AIBooruSource.Id, "44"), BooruFieldPresence.Rating, new("https://aibooru.online/posts/44"),
+                Rating: BooruRating.General, RawRating: "g");
+            BooruPost blocked = first with
+            {
+                Id = new(AIBooruSource.Id, "43"), PostUrl = new("https://aibooru.online/posts/43"),
+                Rating = BooruRating.Explicit, RawRating = "e"
+            };
+            BooruPost last = first with { Id = new(AIBooruSource.Id, "42"), PostUrl = new("https://aibooru.online/posts/42") };
+            BooruSearchTabTarget saved = new(AIBooruSource.Id, null, null, "cat",
+                Rows: [new(first, firstPreview), new(blocked, [11, 12, 13]), new(last, lastPreview)]);
+            const string restrictedUrl = "https://aibooru.online/posts?tags=cat%20rating%3Ag&page=1";
+
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            {
+                lease.Admission.CompleteStartup();
+                SetProfileCeiling(lease, BooruPostClaimRating.Explicit);
+                BooruSearchTabStore store = new(lease);
+                store.Write(new(0, [saved]));
+                using BooruPage page = OpenPage(lease);
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+                Assert.False(page.Model.Search.View.AIBooruGeneralOnly);
+                Assert.Equal("44", Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+                Assert.Equal(3, store.Read()!.Tabs[0]!.Rows!.Length);
+
+                Task<bool> before = store.PendingSave;
+                SetProfileCeiling(lease, BooruPostClaimRating.General);
+                BooruComponentDispatcher.WaitUntil(() => store.PendingSave != before, "the AIBooru content-limit tab save");
+                Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+                AssertSavedRows(store);
+            }
+
+            for (int reopen = 1; reopen <= 2; reopen++)
+            {
+                using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+                lease.Admission.CompleteStartup();
+                if (reopen == 2)
+                {
+                    config.BooruSavedResultsPerTab = 3;
+                    SetProfileCeiling(lease, BooruPostClaimRating.Explicit);
+                }
+
+                BooruSearchTabStore store = new(lease);
+                using BooruPage page = OpenPage(lease);
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+                BooruSearchView view = page.Model.Search.View;
+                Assert.Equal(restrictedUrl, BooruSearchLinks.ForSearch(view));
+                if (reopen == 1)
+                {
+                    Assert.Equal("44", Assert.Single(view.Rows).Post.PostId);
+                    Assert.Empty(view.HiddenPosts);
+                }
+                else
+                {
+                    Assert.Equal(["44", "42"], view.Rows.Select(row => row.Post.PostId));
+                    Assert.Equal(lastPreview, view.Rows[1].PreviewBytes);
+                    Assert.Equal(blocked.Id, Assert.Single(view.HiddenPosts));
+                }
+                Assert.Equal(firstPreview, view.Rows[0].PreviewBytes);
+                page.FlushSearchTabs();
+                Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+                AssertSavedRows(store);
+            }
+            Assert.Equal(0, search.Requests);
+            AssertNoMediaRequests(offline);
+
+            BooruPage OpenPage(ProfileLease lease) => new(new BooruWorkbenchServices(search, offline.Queue, offline.Watchers,
+                offline.Previews, offline.Clock, offline.Links.Actions) { Source = source, Content = BooruWorkspaceContent.ForProfile(lease) });
+
+            void AssertSavedRows(BooruSearchTabStore store)
+            {
+                BooruSearchTabTarget tab = Assert.IsType<BooruSearchTabTarget>(Assert.Single(store.Read()!.Tabs));
+                Assert.True(tab.AIBooruGeneralOnly);
+                Assert.Collection(tab.Rows!,
+                    row =>
+                    {
+                        Assert.Equal(first, row.Post);
+                        Assert.Equal(firstPreview, row.Preview);
+                    },
+                    row => Assert.Equal(BooruSearchTabRow.ForKey(blocked.Id), row),
+                    row =>
+                    {
+                        Assert.Equal(last, row.Post);
+                        Assert.Equal(lastPreview, row.Preview);
+                    });
+            }
+        });
+
+    [Fact]
+    public void LegacyAIBooruGeneralRestrictionSurvivesTwoOfflineReopens() => BooruComponentDispatcher.Run(() =>
+    {
+        using TempDirectory profile = new();
+        SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single(value => value.SourceId == AIBooruSource.Id);
+        BooruUiHarness offline = new();
+        FakeBooruSearchPort port = new() { ProviderId = source.SourceId, ProviderName = source.Name };
+        Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 2, BooruSavedResultsPerTab = 1 };
+        byte[] firstPreview = [21, 22, 23];
+        byte[] lastPreview = [31, 32, 33];
+        BooruPost first = new(new(source.SourceId, "44"), BooruFieldPresence.Rating, new("https://aibooru.online/posts/44"),
+            Rating: BooruRating.General, RawRating: "g");
+        BooruPost blocked = first with
+        {
+            Id = new(source.SourceId, "43"), PostUrl = new("https://aibooru.online/posts/43"),
+            Rating = BooruRating.Explicit, RawRating = "e", Fields = BooruFieldPresence.Rating | BooruFieldPresence.Media,
+            Media = [new(BooruMediaRole.Preview, new Uri("https://cdn.aibooru.download/43.jpg"))]
+        };
+        BooruPost last = first with { Id = new(source.SourceId, "42"), PostUrl = new("https://aibooru.online/posts/42") };
+        BooruSearchTabTarget saved = new(source.SourceId, null, null, "cat", CustomTitle: "Active",
+            Rows: [new(first, firstPreview), new(blocked, [11, 12, 13]), new(last, lastPreview)]);
+        BooruSearchTabTarget sameQuery = saved with { CustomTitle = "Other cats", Rows = null };
+        BooruSearchTabTarget deferred = saved with { Query = "bird", CustomTitle = "Birds", Rows = null };
+        const string restrictedUrl = "https://aibooru.online/posts?tags=cat%20rating%3Ag&page=1";
+
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            SetProfileCeiling(lease, BooruPostClaimRating.General);
+            new BooruSearchTabStore(lease).Write(new(2, [sameQuery, deferred, saved]));
+        }
+        string path = Path.Combine(profile.Path, BooruSearchTabStore.FileName);
+        Assert.DoesNotContain(BooruTabDocument.AIBooruGeneralOnlyMember, File.ReadAllText(path));
+
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            BooruSearchTabStore store = new(lease);
+            using (BooruPage page = OpenPage(lease))
+            {
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+                Assert.Equal(2, page.View.SearchTabs.Ids.Count);
+                Assert.Equal(restrictedUrl, BooruSearchLinks.ForSearch(page.Model.Search.View));
+                Assert.Equal("44", Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+            }
+            Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+            Assert.Equal(0, port.Requests);
+            AssertNoMediaRequests(offline);
+            BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(store.Read());
+            Assert.Equal(2, state.ActiveIndex);
+            Assert.Equal(["cat", "bird", "cat"], state.Tabs.Select(tab => tab!.Query));
+            Assert.Equal(["Other cats", "Birds", "Active"], state.Tabs.Select(tab => tab!.CustomTitle));
+            Assert.Equal([false, false, true], state.Tabs.Select(tab => tab!.AIBooruGeneralOnly));
+            Assert.Collection(state.Tabs[2]!.Rows!,
+                row =>
+                {
+                    Assert.Equal(first, row.Post);
+                    Assert.Equal(firstPreview, row.Preview);
+                },
+                row => Assert.Equal(BooruSearchTabRow.ForKey(blocked.Id), row),
+                row =>
+                {
+                    Assert.Equal(last, row.Post);
+                    Assert.Equal(lastPreview, row.Preview);
+                });
+        }
+
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            SetProfileCeiling(lease, BooruPostClaimRating.Explicit);
+            config.BooruSavedResultsPerTab = 3;
+            BooruSearchTabStore store = new(lease);
+            using (BooruPage page = OpenPage(lease))
+            {
+                BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+                BooruSearchModel search = page.Model.Search;
+                Assert.Equal(restrictedUrl, BooruSearchLinks.ForSearch(search.View));
+                Assert.Equal(["44", "42"], search.View.Rows.Select(row => row.Post.PostId));
+                Assert.Equal(firstPreview, search.View.Rows[0].PreviewBytes);
+                Assert.Equal(lastPreview, search.View.Rows[1].PreviewBytes);
+                Assert.Equal(blocked.Id, Assert.Single(search.View.HiddenPosts));
+                Assert.Equal(0, port.Requests);
+                AssertNoMediaRequests(offline);
+
+                BooruComponentDispatcher.Wait(search.SubmitAsync());
+                Assert.Equal(("cat", 1), Assert.Single(port.Searches));
+                Assert.Equal("https://aibooru.online/posts?tags=cat&page=1", BooruSearchLinks.ForSearch(search.View));
+            }
+            Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+            BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(store.Read());
+            Assert.False(state.Tabs[state.ActiveIndex]!.AIBooruGeneralOnly);
+        }
+
+        BooruPage OpenPage(ProfileLease lease) => new(new BooruWorkbenchServices(port, offline.Queue, offline.Watchers,
+            offline.Previews, offline.Clock, offline.Links.Actions) { Source = source, Content = BooruWorkspaceContent.ForProfile(lease) });
+    });
+
+    [Fact]
+    public void OfflineRestoreRedactsEvenRowsOutsideTheCurrentViewLimits() => BooruComponentDispatcher.Run(() =>
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabStore store = new(lease);
+        BooruPost restricted = Post("42").Post with { Rating = BooruRating.Explicit, RawRating = "e" };
+        BooruSearchTabTarget saved = new(null, null, null, "cat",
+            Rows: [new(Post("44").Post, [21, 22, 23]), new(restricted, [11, 12, 13])]);
+        BooruPost unboundPost = new(new("e621", "42"), BooruFieldPresence.Rating, new("https://e621.net/posts/42"),
+            Rating: BooruRating.Explicit, RawRating: "e");
+        BooruSearchTabTarget unbound = new("e621", null, null, "cat", Rows: [new(unboundPost, [31, 32, 33])]);
+        store.Write(new(0, [saved, unbound, saved]));
+        Config config = new() { BooruSearchTabs = 2, BooruSavedTabs = 2, BooruSavedResultsPerTab = 1 };
+        BooruUiHarness offline = new();
+        using BooruPage page = new(WithSource(offline, new(ContentRules(2, BooruPostClaimRating.General))));
+        BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
+
+        Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
+        BooruSearchTabs tabs = page.View.SearchTabs;
+        Assert.Equal(2, tabs.Ids.Count);
+        Assert.Equal(BooruSearchStatus.Unavailable, tabs.ViewOf(tabs.Ids[1])!.Status);
+        Assert.Equal("44", Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+        BooruSearchTabState persisted = Assert.IsType<BooruSearchTabState>(store.Read());
+        Assert.Equal(3, persisted.Tabs.Length);
+        foreach (int index in new[] { 0, 2 })
+        {
+            Assert.Collection(persisted.Tabs[index]!.Rows!,
+                row => Assert.Equal(new byte[] { 21, 22, 23 }, row.Preview),
+                row =>
+                {
+                    Assert.Equal(new BooruPost(new("danbooru", "42"), BooruFieldPresence.None), row.Post);
+                    Assert.Null(row.Preview);
+                });
+        }
+        BooruSearchTabRow unboundRow = Assert.Single(persisted.Tabs[1]!.Rows!);
+        Assert.Equal(new BooruPost(new("e621", "42"), BooruFieldPresence.None), unboundRow.Post);
+        Assert.Null(unboundRow.Preview);
+        AssertNoMediaRequests(offline);
+    });
+
+    private static void SetProfileCeiling(ProfileLease lease, BooruPostClaimRating ceiling)
+    {
+        BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(lease);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        content.Publish(new BooruContentProfileStore(lease).SaveEditAdmitted(new(content.Snapshot, ceiling, null), writer));
+    }
+
+    private static BooruContentProfileSnapshot ContentRules(long revision, BooruPostClaimRating ceiling)
+    {
+        BooruContentSettings settings = new(ceiling, "", []);
+        return new(BooruContentProfileState.Ready, settings, new BooruContentFilter(revision, settings));
+    }
+
+    private static void AssertNoMediaRequests(BooruUiHarness harness)
+    {
+        Assert.Equal(0, harness.ProviderRequests);
+        Assert.Equal(0, harness.Previews.Requests);
+        Assert.Empty(harness.Previews.SampleRequests);
+        Assert.Empty(harness.Queue.Retries);
+    }
+
+    private static void AssertKeyOnlyFile(string path, byte[] allowedPreview)
+    {
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        JsonElement tabs = document.RootElement.GetProperty("state").GetProperty("tabs");
+        Assert.Equal(3, tabs.GetArrayLength());
+        for (int index = 0; index < tabs.GetArrayLength(); index++)
+        {
+            JsonElement tab = tabs[index];
+            Assert.Equal("danbooru", tab.GetProperty("sourceId").GetString());
+            Assert.Equal(BooruPostKey.DefaultInstance, tab.GetProperty("instanceId").GetString());
+            JsonElement[] rows = tab.GetProperty("rows").EnumerateArray().ToArray();
+            Assert.Equal(2, rows.Length);
+            string blocked = $"{41 + index}";
+            JsonElement keyOnly = Assert.Single(rows, row => row.GetProperty("post").GetProperty("id").GetProperty("postId").GetString() == blocked);
+            BooruPost empty = new(new("danbooru", blocked), BooruFieldPresence.None);
+            Assert.Equal(JsonSerializer.Serialize(empty, BooruTabDocument.Json), keyOnly.GetProperty("post").GetRawText());
+            Assert.Equal(JsonValueKind.Null, keyOnly.GetProperty("preview").ValueKind);
+            JsonElement allowed = Assert.Single(rows, row => row.GetProperty("post").GetProperty("id").GetProperty("postId").GetString() == "44");
+            Assert.Equal(allowedPreview, allowed.GetProperty("preview").GetBytesFromBase64());
+        }
+    }
 
     [Fact]
     public void MalformedDeferredRowsDoNotPreventWorkbenchRestoreOrDiscardTheirDraft() => BooruComponentDispatcher.Run(() =>

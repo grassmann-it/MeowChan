@@ -176,12 +176,13 @@ internal sealed class BooruSearchTabs
         }
 
         int[] retained = RetainedIndices(count, activeIndex, tabLimit);
-        return new(Array.IndexOf(retained, activeIndex), Array.ConvertAll(retained, index =>
+        BooruSearchTabState state = new(Array.IndexOf(retained, activeIndex), Array.ConvertAll(retained, index =>
         {
             if (index == _slots.Count) return CaptureView(current, 0);
             Slot slot = _slots[index];
             return slot.IsDeferred ? slot.SavedTarget : CaptureTarget(slot, resultLimit);
         }));
+        return _search.RedactCachedRows(state);
     }
 
     private BooruSearchTabTarget? CaptureTarget(Slot slot, int resultLimit)
@@ -195,6 +196,15 @@ internal sealed class BooruSearchTabs
             }
             : CaptureView(view, resultLimit);
         return target with { CustomTitle = slot.CustomTitle, IsSafebooru = slot.IsSafebooru };
+    }
+
+    internal void RedactCachedRows(BooruContentFilter filter)
+    {
+        foreach (Slot slot in _slots)
+        {
+            if (slot.Snapshot is { } view) slot.Snapshot = BooruSearchModel.RedactRows(view, filter);
+            if (slot.SavedTarget is { } target) slot.SavedTarget = target.RedactCachedRows(filter);
+        }
     }
 
     private static BooruTabDraft? CaptureDraft(BooruSearchView view)
@@ -214,9 +224,10 @@ internal sealed class BooruSearchTabs
     {
         // HTTP freshness governs Philomena results. Save the user's tab and query without serializing the response.
         bool persistResults = view.ProviderId != DerpibooruRules.SourceId;
-        BooruSearchTabRow[]? rows = persistResults ? view.Rows.Take(resultLimit).Select(row => new BooruSearchTabRow(row.Post.Post,
+        BooruSearchTabRow[]? rows = persistResults ? view.Rows.Select(row => new BooruSearchTabRow(row.Post.Post,
             row.Preview == BooruPreviewState.Ready && row.PreviewBytes is { Length: > 0 and <= BooruPreviewHttp.MaximumPreviewBytes } bytes
-                ? bytes : null)).ToArray() : null;
+                ? bytes : null)).Concat(view.HiddenPosts.Select(BooruSearchTabRow.ForKey))
+            .Take(resultLimit).ToArray() : null;
         return new(view.ProviderId, view.InstanceId, view.ExecutedPostIdentity?.PostId, view.ExecutedQuery, view.Page,
             view.Mode, CaptureDraft(view), view.IsEnd, persistResults && view.Status == BooruSearchStatus.Empty, rows,
             view.PagerLimits.Pages, view.PagerLimits.PostsPerPage, persistResults ? view.LastResultPage : null,

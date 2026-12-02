@@ -117,10 +117,11 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
 
     private static int? InspectDocument(string path, string name, CancellationToken cancellationToken)
     {
+        string primary = name.EndsWith(".bak", StringComparison.Ordinal) ? name[..^4] : name;
+        bool optionalTabs = primary.Equals(BooruTabDocument.FileName, StringComparison.OrdinalIgnoreCase);
         try
         {
             using FileStream stream = RegularProfileFile.OpenRead(path);
-            string primary = name.EndsWith(".bak", StringComparison.Ordinal) ? name[..^4] : name;
             if (primary.Equals(BooruCatalogStore.FileName, StringComparison.OrdinalIgnoreCase))
             {
                 using var bounded = new ProfileBooruCatalogReadStream(stream);
@@ -146,6 +147,12 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             return result;
         }
         catch (JsonException) { return null; }
+        catch (Exception error) when (optionalTabs && error is IOException or UnauthorizedAccessException
+            && error is not ProfileLinkedEntryException)
+        {
+            // An unreadable optional tab cache must not make an otherwise readable archive unreachable.
+            return null;
+        }
     }
 
     internal static bool HasUtf8Bom(FileStream stream)

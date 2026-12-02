@@ -78,7 +78,8 @@ public sealed class DownloadWorker
 
     private async Task ExecuteCoreAsync(DownloadItem execution, CancellationToken cancellationToken, bool drainLateBody)
     {
-        DownloadItem acquiringItem = execution.WithPublicationAuthorization(AuthorizePublication).WithPublicationFence(AcquirePublicationFence);
+        DownloadItem acquiringItem = execution.WithPublicationAuthorization(execution.AuthorizePublication + AuthorizePublication)
+            .WithPublicationFence(AcquirePublicationFence);
         MediaCommitResult? restored = await _store.TryRestoreAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
         if (restored != null)
         {
@@ -106,20 +107,42 @@ public sealed class DownloadWorker
         long? contentLength = response.Content.Headers.ContentLength;
         // Transport completeness is independent of provider metadata, including absent provider size.
         DownloadItem verifiedItem = acquiringItem.WithTransportLength(contentLength);
-        Stream opened = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);
-        if (acquiringItem.ExpectedMimeType is string expectedMime)
-            opened = MediaMimeValidation.WrapBody(opened, expectedMime);
-        await using Stream source = drainLateBody ? new ProfileBodyStream(opened) : opened;
-        using IdleTimeoutReadStream timedSource = new IdleTimeoutReadStream(source, _bodyIdleTimeout, _timeProvider);
-        MediaCommitResult completed = filterLease == null
-            ? await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync).ConfigureAwait(false)
-            : await filterLease.CommitAsync(verifiedItem, timedSource, _store, RecordAndThrottleAsync, cancellationToken).ConfigureAwait(false);
-        CompletedResult = completed;
-        // CommitAsync deliberately finishes its short manifest commit after publishing the file,
-        // even when cancellation arrives then. This is a verified completion, not a partial file.
-        if (_notifyThread) NotifyDownloaded();
-        _logger.Debug("Saved verified media {MediaId} to {Path} ({Length} bytes)",
-            _item.MediaIdentifier, completed.Path, completed.Length);
+        Stream? raw = await OpenBodyAsync(response.Content, cancellationToken, drainLateBody).ConfigureAwait(false);
+        Stream? mime = null;
+        Stream? profile = null;
+        try
+        {
+            Stream body = raw;
+            if (acquiringItem.ExpectedMimeType is string expectedMime)
+            {
+                mime = MediaMimeValidation.WrapBody(raw, expectedMime);
+                raw = null;
+                body = mime;
+            }
+            if (drainLateBody)
+            {
+                profile = new ProfileBodyStream(body);
+                mime = null;
+                raw = null;
+                body = profile;
+            }
+            using IdleTimeoutReadStream timedSource = new IdleTimeoutReadStream(body, _bodyIdleTimeout, _timeProvider);
+            MediaCommitResult completed = filterLease == null
+                ? await _store.CommitAsync(verifiedItem, timedSource, cancellationToken, RecordAndThrottleAsync).ConfigureAwait(false)
+                : await filterLease.CommitAsync(verifiedItem, timedSource, _store, RecordAndThrottleAsync, cancellationToken).ConfigureAwait(false);
+            CompletedResult = completed;
+            // CommitAsync deliberately finishes its short manifest commit after publishing the file,
+            // even when cancellation arrives then. This is a verified completion, not a partial file.
+            if (_notifyThread) NotifyDownloaded();
+            _logger.Debug("Saved verified media {MediaId} to {Path} ({Length} bytes)",
+                _item.MediaIdentifier, completed.Path, completed.Length);
+        }
+        finally
+        {
+            if (profile != null) await profile.DisposeAsync().ConfigureAwait(false);
+            if (mime != null) await mime.DisposeAsync().ConfigureAwait(false);
+            if (raw != null) await raw.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private void NotifyDownloaded()

@@ -1,0 +1,381 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
+using MeowChan.PluginSdk;
+using MeowChan.Storage;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class BooruOriginalWithdrawalTests
+{
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
+    private static readonly byte[] Image = [0xff, 0xd8, 0xff, 1, 2, 3, 4];
+    private static readonly byte[] ReplacementImage = [0xff, 0xd8, 0xff, 9, 8, 7, 6];
+
+    [Theory]
+    [InlineData("e621", true)]
+    [InlineData("e621", false)]
+    [InlineData("e926", true)]
+    [InlineData("e926", false)]
+    public async Task SinglePostWithdrawalRetiresFailedOriginalAcrossRetryAndRestart(string source, bool deleted)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new() { Fail = true };
+        BooruPostKey key = BooruPostKey.FromLegacy(source, "42");
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+            Assert.Equal(BooruOriginalDownloadState.DownloadFailed, target.Originals.Snapshot()["42"].State);
+            Assert.True(first.Catalog.TryGetPost(key)!.HasPendingOriginal);
+
+            // A partial reply without a media observation has no authority over the stored URL.
+            target.Answer = new(target.Answer.Id, BooruFieldPresence.None);
+            Assert.Null((await target.AddAsync()).Status);
+            Assert.True(first.Catalog.TryGetPost(key)!.HasPendingOriginal);
+            target.SetWithdrawal(deleted);
+            target.AllowContent = false;
+            Assert.Null((await target.AddAsync()).Status);
+            AssertWithdrawn(first, key);
+            target.AllowContent = true;
+            Assert.Equal(BooruLoadStatus.Restricted, (await target.Port.RetryOriginalAsync("42", default)).Status);
+            Assert.Single(cdn.Requests);
+        }
+
+        cdn.Fail = false;
+        await using Session reopened = new(root.Path);
+        using Source again = new(reopened, key, cdn);
+        AssertWithdrawn(reopened, key);
+        Assert.Empty(await again.Originals.RecoverPendingAsync());
+        Assert.Equal(BooruLoadStatus.Restricted, (await again.Port.RetryOriginalAsync("42", default)).Status);
+        await reopened.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        Assert.Equal(again.Url, Assert.Single(cdn.Requests));
+    }
+
+    [Theory]
+    [InlineData("e621", "e926", "default", true)]
+    [InlineData("e926", "e621", "default", false)]
+    [InlineData("e621", "e621", "second-instance", false)]
+    public async Task WithdrawalWhileCdnIsInFlightBlocksOnlyThatOriginal(string source, string siblingSource,
+        string siblingInstance, bool deleted)
+    {
+        using TempDirectory root = new();
+        using Cdn held = new() { Hold = true, IgnoreCancel = true };
+        using Cdn other = new();
+        await using Session session = new(root.Path);
+        using Source target = new(session, BooruPostKey.FromLegacy(source, "42"), held);
+        using Source sibling = new(session, new(siblingSource, siblingInstance, "42"), other);
+        Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+        try
+        {
+            await held.Entered.Task.WaitAsync(Deadline);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync("43")).Status);
+            Assert.Equal(AdmissionStatus.Added, (await sibling.AddAsync()).Status);
+            target.SetWithdrawal(deleted);
+            Assert.Null((await target.AddAsync()).Status);
+            AssertWithdrawn(session, target.Key);
+            Assert.Equal(BooruLocalState.Unavailable, (await target.Port.GetLocalStatesAsync(["42"], default))["42"]);
+        }
+        finally { held.Release.TrySetResult(); }
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+
+        Assert.Equal(BooruOriginalDownloadState.Unavailable, target.Originals.Snapshot()["42"].State);
+        AssertWithdrawn(session, target.Key);
+        BooruPostRecord linked = session.Catalog.TryGetPost(sibling.Key)!;
+        Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
+        Assert.NotNull(linked.LocalAssetId);
+        Assert.Equal(Image, File.ReadAllBytes(linked.LocalPath!));
+        Assert.Equal(sibling.Url, Assert.Single(linked.Post.Media).Url);
+        BooruPostRecord otherPost = session.Catalog.TryGetPost(target.Key with { PostId = "43" })!;
+        Assert.Equal(BooruOriginalIntent.Linked, otherPost.OriginalIntent);
+        Assert.Equal(Image, File.ReadAllBytes(otherPost.LocalPath!));
+        Assert.Equal(new[] { target.Url, target.UrlFor("43") }, held.Requests.ToArray());
+        Assert.Equal(sibling.Url, Assert.Single(other.Requests));
+        string[] published = [linked.LocalPath!, otherPost.LocalPath!];
+        Assert.Equal(published.Order(StringComparer.Ordinal),
+            Directory.GetFiles(session.Media, "*.jpg", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        var manifests = published.Select(path => Path.Combine(Path.GetDirectoryName(path)!, MediaStore.ManifestFileName));
+        Assert.Equal(manifests.Order(StringComparer.Ordinal),
+            Directory.GetFiles(session.Media, MediaStore.ManifestFileName, SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+
+        // Reading the sibling later can retract its provider URL while preserving its prior local receipt.
+        sibling.SetWithdrawal(deleted: true);
+        await sibling.ReadInWorkbenchAsync();
+        BooruPostRecord priorSuccess = session.Catalog.TryGetPost(sibling.Key)!;
+        Assert.Null(Assert.Single(priorSuccess.Post.Media).Url);
+        Assert.Equal((BooruOriginalIntent.Linked, linked.LocalAssetId, linked.LocalPath),
+            (priorSuccess.OriginalIntent, priorSuccess.LocalAssetId, priorSuccess.LocalPath));
+    }
+
+    [Fact]
+    public async Task WithdrawalAfterFileCommitBeforeCatalogLinkRejectsTheLateReceipt()
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        await using Session session = new(root.Path);
+        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn);
+        await session.Queue.SetPausedAsync(true);
+        Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+        TaskCompletionSource linking = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseLink = new();
+        target.Originals.LinkingForTests = (_, _) =>
+        {
+            linking.TrySetResult();
+            if (!releaseLink.Wait(Deadline)) throw new TimeoutException("Timed out waiting for the withdrawal.");
+        };
+        try
+        {
+            await session.Queue.SetPausedAsync(false);
+            await linking.Task.WaitAsync(Deadline);
+            Assert.Single(Directory.GetFiles(session.Media, MediaStore.ManifestFileName, SearchOption.AllDirectories));
+            target.SetWithdrawal(deleted: false);
+            Assert.Null((await target.AddAsync()).Status);
+        }
+        finally { releaseLink.Set(); }
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        AssertWithdrawn(session, target.Key);
+        Assert.Equal(BooruOriginalDownloadState.Unavailable, target.Originals.Snapshot()["42"].State);
+        Assert.Empty(await target.Originals.RecoverPendingAsync());
+        Assert.Single(cdn.Requests);
+    }
+
+    [Fact]
+    public async Task StaleOldTabDoesNotResetUnavailableOrReactivateWithdrawnOriginal()
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new() { Hold = true };
+        BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
+        BooruPost staleRawPost;
+        await using (Session session = new(root.Path))
+        {
+            using Source target = new(session, key, cdn);
+            staleRawPost = target.Answer;
+            using BooruSearchModel search = new(target.Services.Search, target.Port, target.Services.Previews, target.Services.Clock);
+            BooruSearchTabs tabs = new(search);
+
+            // Tab 1 captures a positive single-post result and starts downloading it.
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            BooruResultRowView tab1Row = Assert.Single(search.View.Rows);
+            BooruPostView staleTab1Post = tab1Row.Post;
+            await search.LoadOriginalAsync("42", BooruResultTarget.From(search.View, tab1Row)).WaitAsync(Deadline);
+            try
+            {
+                await cdn.Entered.Task.WaitAsync(Deadline);
+                // Tab 2 observes the withdrawal of post 42.
+                int tab2 = tabs.Add(copyCurrent: false);
+                Assert.True(tab2 > 0);
+                target.SetWithdrawal(deleted: true);
+                await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+                AssertWithdrawn(session, key);
+            }
+            finally { cdn.Release.TrySetResult(); }
+            await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+
+            // Switching back to Tab 1 must keep Unavailable instead of resetting it to NotLoaded.
+            Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
+            await search.RefreshLocalStatesAsync().WaitAsync(Deadline);
+            BooruResultRowView refreshed = Assert.Single(search.View.Rows);
+            Assert.Equal(BooruLocalState.Unavailable, refreshed.LocalState);
+            Assert.False(refreshed.CanLoad);
+
+            // Even a direct LoadOriginalAsync with the stale tab row must be rejected without touching the catalog.
+            BooruLoadResult staleAttempt = await target.Port.LoadOriginalAsync(staleTab1Post, BooruLoadOrigin.Search, default).WaitAsync(Deadline);
+            Assert.Equal(BooruLoadStatus.Restricted, staleAttempt.Status);
+            await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+            AssertWithdrawn(session, key);
+            Assert.Single(cdn.Requests);
+            if (Directory.Exists(session.Media))
+            {
+                Assert.Empty(Directory.GetFiles(session.Media, "*.jpg", SearchOption.AllDirectories));
+                Assert.Empty(Directory.GetFiles(session.Media, MediaStore.ManifestFileName, SearchOption.AllDirectories));
+            }
+        }
+
+        // Across restart, a restored cached tab row (ObservationStamp == 0) must also stay Unavailable.
+        await using Session reopened = new(root.Path);
+        using Source restarted = new(reopened, key, cdn);
+        BooruPostView cachedPost = BooruPostView.From(staleRawPost, key.InstanceId, cached: true);
+        var states = await restarted.Port.GetResultLocalStatesAsync([cachedPost], default).WaitAsync(Deadline);
+        Assert.Equal(BooruLocalState.Unavailable, states["42"].State);
+        Assert.Equal(BooruLoadStatus.Restricted,
+            (await restarted.Port.LoadOriginalAsync(cachedPost, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+        AssertWithdrawn(reopened, key);
+        Assert.Single(cdn.Requests);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FreshApprovalWhileWithdrawnTransferIsStillInFlightQueuesAndLinksSuccessor(bool sameUrl)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new() { Hold = true, IgnoreCancel = true };
+        BooruPostKey key = BooruPostKey.FromLegacy("e621", "42");
+        await using Session session = new(root.Path);
+        using Source target = new(session, key, cdn);
+        Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+        Task<BooruAddPostOutcome>? fresh = null;
+        try
+        {
+            await cdn.Entered.Task.WaitAsync(Deadline);
+            // Withdraw while the initial transfer is still in flight (holding the old HTTP response).
+            target.SetWithdrawal(deleted: false);
+            Assert.Null((await target.AddAsync()).Status);
+            AssertWithdrawn(session, key);
+            Assert.Equal(1, target.Originals.ActiveCount);
+
+            // Re-approve post 42 (either with the exact same URL or a replacement URL) while the old owner is still active.
+            cdn.Hold = false;
+            if (sameUrl)
+                target.SetAvailable(target.Url, Image);
+            else
+            {
+                cdn.ReplacementBody = ReplacementImage;
+                target.SetAvailable($"https://static1.{key.SourceId}.net/42-fresh.jpg", ReplacementImage);
+            }
+
+            fresh = target.AddAsync();
+            // Release the retiring withdrawn owner's held HTTP response; it must not publish or swallow the fresh claim.
+            cdn.Release.TrySetResult();
+            BooruAddPostOutcome outcome = await fresh;
+            Assert.Equal(AdmissionStatus.Added, outcome.Status);
+        }
+        finally { cdn.Release.TrySetResult(); }
+
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        BooruPostRecord linked = session.Catalog.TryGetPost(key)!;
+        Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
+        Assert.NotNull(linked.LocalAssetId);
+        Assert.Equal(sameUrl ? Image : ReplacementImage, File.ReadAllBytes(linked.LocalPath!));
+        Assert.Equal(BooruOriginalDownloadState.Linked, target.Originals.Snapshot()["42"].State);
+        Assert.Equal(2, cdn.Requests.Count);
+    }
+
+    private static void AssertWithdrawn(Session session, BooruPostKey key)
+    {
+        BooruPostRecord stored = session.Catalog.TryGetPost(key)!;
+        Assert.Equal(BooruOriginalIntent.Unavailable, stored.OriginalIntent);
+        Assert.DoesNotContain(stored.Post.Media, m => m.Role == BooruPostClaimMediaRole.Original && m.Url != null);
+        Assert.Null(stored.LocalAssetId);
+        Assert.Null(stored.LocalPath);
+    }
+
+    private sealed class Session : IAsyncDisposable
+    {
+        private readonly ProfileLease _lease;
+        internal Session(string root)
+        {
+            _lease = ProfileLease.Acquire(Path.Combine(root, "profile"));
+            Media = Path.Combine(root, "media");
+            Queue = new DownloadQueue(2, 1L << 30);
+            Queue.ConfigureWorkState(new WorkStateStore(_lease.ProfileDirectory, _lease));
+            Queue.BindProfileLease(_lease);
+            Catalog = new BooruCatalogStore(_lease.ProfileDirectory, _lease);
+            _lease.Admission.CompleteStartup();
+        }
+        internal string Media { get; }
+        internal BooruCatalogStore Catalog { get; }
+        internal DownloadQueue Queue { get; }
+        public async ValueTask DisposeAsync()
+        {
+            try { await Queue.StopAllAsync().WaitAsync(Deadline); }
+            finally { _lease.Dispose(); }
+        }
+    }
+
+    private sealed class Source : IDisposable
+    {
+        private readonly HttpClient _client;
+        internal Source(Session session, BooruPostKey key, Cdn cdn)
+        {
+            Key = key;
+            string host = $"static1.{key.SourceId}.net";
+            Answer = Available(key.PostId);
+            _client = new HttpClient(cdn, disposeHandler: false);
+            Originals = new(session.Queue, session.Catalog, session.Media, _client, [host],
+                sourceId: key.SourceId, instanceId: key.InstanceId, allowsContent: _ => AllowContent);
+            Port = new(Originals, session.Catalog, key.SourceId, instanceId: key.InstanceId);
+            FakeBooruSearchPort search = new()
+            {
+                ProviderId = key.SourceId, InstanceId = key.InstanceId,
+                OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
+                    BooruPostView.From(id == key.PostId ? Answer : Available(id), key.InstanceId)))
+            };
+            BooruUiHarness ui = new();
+            Services = new(search, Port, ui.Watchers, ui.Previews);
+        }
+        internal BooruWorkbenchServices Services { get; }
+        internal bool AllowContent { get; set; } = true;
+        internal BooruPostKey Key { get; }
+        internal string Url => UrlFor(Key.PostId);
+        internal string UrlFor(string id) => $"https://static1.{Key.SourceId}.net/{id}.jpg";
+        private BooruPost Available(string id) => new(new(Key.SourceId, id), BooruFieldPresence.Media,
+            Media: [new(BooruMediaRole.Original, new Uri(UrlFor(id)), ".jpg", Image.Length,
+                ExpectedMd5: Convert.ToBase64String(MD5.HashData(Image)))]);
+
+        internal BooruPost Answer { get; set; }
+        internal BooruOriginalQueue Originals { get; }
+        internal BooruOriginalQueuePort Port { get; }
+        internal Task<BooruAddPostOutcome> AddAsync(string? id = null) =>
+            BooruAddUrl.LoadPostAsync(Services, id ?? Key.PostId, default).WaitAsync(Deadline);
+        internal async Task ReadInWorkbenchAsync()
+        {
+            using BooruSearchModel search = new(Services.Search, Port, Services.Previews, Services.Clock);
+            await BooruTestSupport.SearchAsync(search, Key.PostId, BooruInputMode.Post).WaitAsync(Deadline);
+            Assert.Equal(BooruSearchStatus.Results, search.View.Status);
+        }
+
+        internal void SetAvailable(string url, byte[] body) => Answer = new(Answer.Id, BooruFieldPresence.Media,
+            Media: [new(BooruMediaRole.Original, new Uri(url), ".jpg", body.Length,
+                ExpectedMd5: Convert.ToBase64String(MD5.HashData(body)))]);
+
+        internal void SetWithdrawal(bool deleted) => Answer = deleted
+            ? new(Answer.Id, BooruFieldPresence.IsDeleted, IsDeleted: true)
+            : new(Answer.Id, BooruFieldPresence.Media, Media: [new(BooruMediaRole.Original, null)]);
+        public void Dispose()
+        {
+            Port.Dispose();
+            _client.Dispose();
+        }
+    }
+
+    private sealed class Cdn : HttpMessageHandler
+    {
+        internal ConcurrentQueue<string> Requests { get; } = new();
+        internal bool Fail { get; set; }
+        internal bool Hold { get; set; }
+        internal bool IgnoreCancel { get; init; }
+        internal byte[]? ReplacementBody { get; set; }
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Requests.Enqueue(request.RequestUri!.AbsoluteUri);
+            Entered.TrySetResult();
+            if (Hold && request.RequestUri.AbsolutePath == "/42.jpg")
+            {
+                if (IgnoreCancel) await Release.Task;
+                else await Release.Task.WaitAsync(token);
+            }
+            byte[] body = request.RequestUri.AbsolutePath.Contains("fresh", StringComparison.Ordinal) && ReplacementBody != null
+                ? ReplacementBody : Image;
+            ByteArrayContent? content = new(body);
+            try
+            {
+                content.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+                HttpResponseMessage response = new(Fail ? HttpStatusCode.NotFound : HttpStatusCode.OK) { Content = content };
+                content = null;
+                return response;
+            }
+            finally { content?.Dispose(); }
+        }
+    }
+}

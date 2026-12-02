@@ -17,7 +17,16 @@ using Serilog;
 
 namespace MeowChan.Desktop.Booru;
 
-internal sealed record BooruSearchTabRow(BooruPost Post, byte[]? Preview);
+internal sealed record BooruSearchTabRow(BooruPost Post, byte[]? Preview)
+{
+    // The target supplies the instance. Use the existing row shape with no provider claims.
+    private static BooruPost KeyOnlyPost(BooruPostId id) => new(id, BooruFieldPresence.None);
+
+    [JsonIgnore]
+    internal bool IsKeyOnly => Preview is null && Post.Fields == BooruFieldPresence.None && Post == KeyOnlyPost(Post.Id);
+
+    internal static BooruSearchTabRow ForKey(BooruPostId id) => new(KeyOnlyPost(id), null);
+}
 
 internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId, string? PostId, string? Query,
     int Page = 1, BooruInputMode? Mode = null,
@@ -56,6 +65,20 @@ internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId
         Query is not null && !Empty && LastResultPage is int last
             && last >= Page && last <= maximumPage && (!IsEnd || last == Page) ? last : null;
 
+    internal BooruSearchTabTarget RedactCachedRows(BooruContentFilter filter)
+    {
+        if (Rows is not { Length: > 0 } rows) return this;
+        BooruSearchTabRow[]? redacted = null;
+        for (int index = 0; index < rows.Length; index++)
+        {
+            BooruSearchTabRow row = rows[index];
+            if (row.IsKeyOnly || BooruWorkspaceContent.Allows(filter, row.Post, Instance)) continue;
+            redacted ??= (BooruSearchTabRow[])rows.Clone();
+            redacted[index] = BooruSearchTabRow.ForKey(row.Post.Id);
+        }
+        return redacted is null ? this : this with { Rows = redacted };
+    }
+
     private bool RowsAreValid()
     {
         if (Rows is null) return true;
@@ -76,15 +99,29 @@ internal sealed record BooruSearchTabTarget(string? SourceId, string? InstanceId
 internal sealed record BooruSearchTabState(int ActiveIndex, BooruSearchTabTarget?[] Tabs,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BooruSearchTabTarget? StartDraft = null)
 {
-    internal bool HasSameContent(BooruSearchTabState other) => ActiveIndex == other.ActiveIndex && HasSameTabs(other);
+    internal bool HasSameContent(BooruSearchTabState other, bool ignoreHiddenRowOrder = false) =>
+        ActiveIndex == other.ActiveIndex && HasSameTabs(other, ignoreHiddenRowOrder);
 
-    internal bool HasSameTabs(BooruSearchTabState other) => SameTarget(StartDraft, other.StartDraft)
-        && Tabs.Length == other.Tabs.Length && Tabs.Zip(other.Tabs).All(pair => SameTarget(pair.First, pair.Second));
+    internal bool HasSameTabs(BooruSearchTabState other, bool ignoreHiddenRowOrder = false) =>
+        SameTarget(StartDraft, other.StartDraft, ignoreHiddenRowOrder) && Tabs.Length == other.Tabs.Length
+        && Tabs.Zip(other.Tabs).All(pair => SameTarget(pair.First, pair.Second, ignoreHiddenRowOrder));
 
-    private static bool SameTarget(BooruSearchTabTarget? left, BooruSearchTabTarget? right) =>
+    internal BooruSearchTabState RedactCachedRows(BooruContentFilter filter)
+    {
+        BooruSearchTabTarget?[] tabs = Array.ConvertAll(Tabs, tab => tab?.RedactCachedRows(filter));
+        return Tabs.SequenceEqual(tabs) ? this : this with { Tabs = tabs };
+    }
+
+    private static bool SameTarget(BooruSearchTabTarget? left, BooruSearchTabTarget? right, bool ignoreHiddenRowOrder) =>
         left is null || right is null ? left == right
         : (left with { Rows = null }) == (right with { Rows = null })
-            && (left.Rows ?? []).SequenceEqual(right.Rows ?? []);
+            && SameRows(left.Rows ?? [], right.Rows ?? [], ignoreHiddenRowOrder);
+
+    private static bool SameRows(BooruSearchTabRow[] left, BooruSearchTabRow[] right, bool ignoreHiddenRowOrder) =>
+        ignoreHiddenRowOrder
+            ? left.Where(row => !row.IsKeyOnly).SequenceEqual(right.Where(row => !row.IsKeyOnly))
+                && left.Where(row => row.IsKeyOnly).ToHashSet().SetEquals(right.Where(row => row.IsKeyOnly))
+            : left.SequenceEqual(right);
 }
 
 /// <summary>Stores profile-local tab snapshots, without transfer state or exception data.</summary>
@@ -119,6 +156,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
     private readonly string _titlesPath = Path.Combine(lease.ProfileDirectory, TitlesFileName);
     private readonly ILogger _logger = logger ?? Log.Logger;
+    private readonly BooruContentProfileStore _contentStore = new(lease);
     private readonly object _saveGate = new();
     private QueuedSave? _queuedSave;
     private Task<bool> _pendingSave = Task.FromResult(true);
@@ -243,16 +281,19 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
     {
         if (coalesce && HasQueuedSave) return false;
         Validate(state);
-        BooruSearchTabState trimmed = state with
-        {
-            Tabs = Array.ConvertAll(state.Tabs, tab => tab is null ? null : tab with { Rows = FitRows(tab.Rows) })
-        };
         return lease.RunStoreWrite(admission, () =>
         {
+            _contentStore.CompletePendingTabRedaction();
             if (inspectExisting && !_examinedExisting) _ = ReadExisting(migrateLegacy: false);
             // A newer snapshot can arrive during preparation or while waiting for the profile.
             if (coalesce && (HasQueuedSave || _preserveExisting || (!_examinedExisting && HasExistingEntry()))) return false;
-            Replace(trimmed);
+            // A queued page save may predate a committed change to the profile's content rules.
+            BooruSearchTabState permitted = _contentStore.Load() is { State: BooruContentProfileState.Ready } content
+                ? state.RedactCachedRows(content.Filter) : state;
+            Replace(permitted with
+            {
+                Tabs = Array.ConvertAll(permitted.Tabs, tab => tab is null ? null : tab with { Rows = FitRows(tab.Rows) })
+            });
             _examinedExisting = true;
             _preserveExisting = false;
             return true;
@@ -268,6 +309,7 @@ internal sealed class BooruSearchTabStore(ProfileLease lease, ILogger? logger = 
 
     private BooruSearchTabState? ReadExisting(bool migrateLegacy)
     {
+        _contentStore.CompletePendingTabRedaction();
         _examinedExisting = true;
         _preserveExisting = true;
 

@@ -56,11 +56,30 @@ internal interface IBooruSearchPort
 
     /// <summary>One post read for the one-shot flow.</summary>
     Task<BooruCallResult<BooruPostView>> ReadPostAsync(string postId, CancellationToken cancellationToken);
+
+    async Task<BooruCallResult<BooruPostView>> ReadObservedPostAsync(string postId, IBooruQueuePort queue,
+        CancellationToken cancellationToken)
+    {
+        var result = await ReadPostAsync(postId, cancellationToken).ConfigureAwait(false);
+        if (result.Status == BooruCallStatus.Ok && result.Value is { } post
+            && post.Identity == new BooruPostKey(ProviderId, InstanceId, postId) && post.WithdrawsOriginal)
+        {
+            var observation = await queue.ObserveOriginalWithdrawalAsync(post, cancellationToken).ConfigureAwait(false);
+            if (observation.Status == BooruLoadStatus.Failed)
+                return BooruCallResult<BooruPostView>.Of(observation.Code == BooruCodes.SourceUnavailable
+                    ? BooruCallStatus.Unavailable : BooruCallStatus.Failed, observation.Code);
+        }
+        return result;
+    }
 }
 
 internal enum BooruLoadStatus { Queued, AlreadyQueued, AlreadyLoaded, NoOriginal, Restricted, Offline, Failed, RefusalPending }
 
-internal sealed record BooruLoadResult(BooruLoadStatus Status, string? Code = null);
+internal sealed record BooruLoadResult(BooruLoadStatus Status, string? Code = null)
+{
+    internal static BooruLoadResult ForUnavailableOriginal(BooruPostView post) =>
+        new(post.OriginalAccess == BooruOriginalAccess.NotOffered ? BooruLoadStatus.NoOriginal : BooruLoadStatus.Restricted);
+}
 
 /// <summary>
 /// Hand-over to the existing download queue (never a second queue). The port must keep the
@@ -76,6 +95,10 @@ internal interface IBooruQueuePort
     /// </summary>
     Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
         CancellationToken cancellationToken) => LoadOriginalAsync(post, origin, cancellationToken);
+
+    /// <summary>Retract a known provider URL without admitting work or recording a new finding.</summary>
+    Task<BooruLoadResult> ObserveOriginalWithdrawalAsync(BooruPostView post, CancellationToken cancellationToken) =>
+        Task.FromResult(BooruLoadResult.ForUnavailableOriginal(post));
 
     /// <summary>Durably cancels a queued or in-flight original request without cancelling unrelated queue work.</summary>
     Task<bool> CancelOriginalAsync(string postId, CancellationToken cancellationToken) => Task.FromResult(false);

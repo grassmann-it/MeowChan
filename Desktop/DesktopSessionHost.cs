@@ -284,6 +284,10 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         try
         {
             Config.EnsureOrdinaryWritesAllowed();
+            BooruContentProfileStore booruContent = new(_profileLease);
+            if (!booruContent.TryRedactSavedTabsAdmitted(_profileStartupAdmission
+                ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token))
+                _logger.Warning("Saved Booru tabs are unavailable until their content restrictions can be applied.");
             using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("host.startup.preview", epoch: _epoch))
                 await LoadStartupPreviewAsync(_startupCancellation.Token).ConfigureAwait(false);
             // Local catalog preparation needs no plugin: it runs first so the archive is readable while

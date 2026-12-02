@@ -550,6 +550,39 @@ internal sealed class BooruCatalogStore
         });
     }
 
+    /// <summary>A negative provider observation can redact existing data even when new content is blocked.</summary>
+    internal bool WithdrawOriginal(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken)
+    {
+        ValidateIdentity(identity);
+        using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
+        return _lease.RunStoreWrite(admission, () =>
+        {
+            lock (_sync)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Cache cache = LoadLocked();
+                int index = IndexOf(cache, identity);
+                if (index < 0) return false;
+                BooruPostRecord current = cache.Snapshot.Posts[index];
+                var media = current.Post.Media;
+                if (!current.HasPendingOriginal && !media.Any(item => item.Role == BooruPostClaimMediaRole.Original
+                    && item.Url != null)) return false;
+                BooruPostRecord next = current with
+                {
+                    Post = current.Post with
+                    {
+                        Media = media.Select(item => item.Role == BooruPostClaimMediaRole.Original
+                            ? item with { Url = null } : item).ToArray()
+                    },
+                    OriginalIntent = current.HasPendingOriginal ? BooruOriginalIntent.Unavailable : current.OriginalIntent,
+                    LastSeenAtUtc = Latest(current.LastSeenAtUtc, observed.ToUniversalTime())
+                };
+                WritePostLocked(cache, index, next, admission, cancellationToken);
+                return true;
+            }
+        });
+    }
+
     internal BooruPostRecord LinkLocalAsset(string sourceId, string postId, string assetId,
         string? localPath = null, CancellationToken cancellationToken = default)
     {
@@ -562,7 +595,8 @@ internal sealed class BooruCatalogStore
         LinkLocalAssetAdmitted(BooruPostKey.FromLegacy(sourceId, postId), assetId, localPath, admission, cancellationToken);
 
     internal BooruPostRecord LinkLocalAssetAdmitted(BooruPostKey identity, string assetId,
-        string? localPath, ProfileAdmissionToken admission, CancellationToken cancellationToken = default)
+        string? localPath, ProfileAdmissionToken admission, CancellationToken cancellationToken = default,
+        Action<BooruPostClaim>? authorizeClaim = null)
     {
         ValidateIdentity(identity);
         ValidateRequiredText(assetId, nameof(assetId), 512);
@@ -575,6 +609,7 @@ internal sealed class BooruCatalogStore
                 Cache cache = LoadLocked();
                 int index = IndexOf(cache, identity);
                 if (index < 0) throw new InvalidOperationException("A provider post must be stored before its asset link.");
+                authorizeClaim?.Invoke(cache.Snapshot.Posts[index].Post);
                 // A committed link is a terminal intent; anything else would look pending after a restart.
                 BooruPostRecord next = cache.Snapshot.Posts[index] with
                 {

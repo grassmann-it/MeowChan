@@ -461,10 +461,19 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 directories.Add(name);
             else if (!(excludeRequestMetadata && ProfileSnapshotRequest.IsRequestMetadata(name)))
             {
-                using FileStream stream = RegularProfileFile.OpenRead(entry);
-                if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
-                if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
-                files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
+                try
+                {
+                    using FileStream stream = RegularProfileFile.OpenRead(entry);
+                    if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
+                    if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
+                    files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
+                }
+                catch (Exception error) when (excludeTabResidue
+                    && (BooruTabSnapshot.IsLocalResidue(name) || BooruTabSnapshot.IsOptionalTabFile(name))
+                    && error is IOException or UnauthorizedAccessException && error is not ProfileLinkedEntryException)
+                {
+                    continue;
+                }
             }
         }
         directories.Sort(StringComparer.Ordinal);

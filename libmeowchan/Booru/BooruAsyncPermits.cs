@@ -19,8 +19,27 @@ internal sealed class BooruAsyncPermits
     internal async ValueTask WaitAsync(CancellationToken cancellationToken = default) =>
         _ = await _tokens.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
 
+    internal async ValueTask<IDisposable> EnterAsync(CancellationToken cancellationToken)
+    {
+        await WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new Lease(this);
+    }
+
+    private sealed class Lease(BooruAsyncPermits permits) : IDisposable
+    {
+        public void Dispose() => permits.Release();
+    }
+
     internal void Release()
     {
         if (!_tokens.Writer.TryWrite(true)) throw new InvalidOperationException("A Booru permit was released twice.");
     }
+}
+
+/// <summary>Monotonic in-process ordering for provider observations and original withdrawals.</summary>
+internal static class BooruObservationClock
+{
+    private static long _sequence;
+
+    internal static long Next() => Interlocked.Increment(ref _sequence);
 }
