@@ -120,6 +120,7 @@ internal static class ArchiveCollectionExportReplacement
                 await stream.FlushAsync(token).ConfigureAwait(false);
                 stream.Flush(true);
             }
+            ArchiveCollectionExportFaults.BeforeJournalPublish?.Invoke();
             token.ThrowIfCancellationRequested();
             File.Move(pending, journalPath);
         }
@@ -182,6 +183,7 @@ internal static class ArchiveCollectionExportReplacement
 
 internal static class ArchiveCollectionExportFaults
 {
+    internal static Action? BeforeJournalPublish;
     internal static Action? AfterOldRename;
     internal static Action? AfterNewRename;
     internal static Action? BeforeBackupCleanup;

@@ -18,6 +18,7 @@ namespace MeowChan;
 public partial class ArchivePage
 {
     private bool _exportRunning;
+    private bool _exportFinalizing;
     private bool _exportPicking;
     private bool _exportLoading;
     private bool _exportPickerOpen;
@@ -259,27 +260,31 @@ public partial class ArchivePage
             if (!ExportRequestIsCurrent(request) || !ReferenceEquals(_exportCancellation, cancellation) || cancellation.IsCancellationRequested) return;
             Progress<ArchiveHtmlExportProgress> progress = new(value =>
             {
-                if (ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation) && !cancellation.IsCancellationRequested)
+                if (ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation)
+                    && !cancellation.IsCancellationRequested && !_exportFinalizing)
                     ExportStatus(ArchiveExportStatusText.Localized(value.Phase == ArchiveHtmlExportPhase.ReadingMedia ? "archive.exportReading" : "archive.exportProgress", value.PostsWritten, value.FilesCopied));
             });
             ArchiveHtmlExportResult result = await Task.Run(() => updating
                 ? ArchiveHtmlExporter.UpdateAsync(reader, id, destination, previous!.Inspection!.Metadata.ExportId, previous.Inspection.Metadata.Generation, options, preserve, progress, cancellation.Token, expectedObservedFingerprint: previous.Inspection.ObservedFingerprint)
                 : ArchiveHtmlExporter.ExportAsync(reader, id, destination, options, progress, cancellation.Token));
-            if (!ExportRequestIsCurrent(request) || !ReferenceEquals(_exportCancellation, cancellation) || cancellation.IsCancellationRequested) return;
+            // A returned result is already published; a late Cancel must not discard it.
+            if (!ExportRequestIsCurrent(request) || !ReferenceEquals(_exportCancellation, cancellation)) return;
             LastExport = result;
+            _exportFinalizing = true;
             ExportStatus(ArchiveExportStatusText.SingleResult(result));
-            MarkExportSucceeded();
+            UpdateExportActions();
             if (ExportHistory != null)
             {
                 try
                 {
                     ArchiveExportOperationResult recorded = await Task.Run(() => ExportHistory.RecordPublishedAsync(result));
-                    if (!ExportRequestIsCurrent(request) || cancellation.IsCancellationRequested) return;
+                    if (!ExportRequestIsCurrent(request)) return;
                     if (!recorded.HistoryRecorded) ExportError(HistoryError(recorded.HistoryError, writing: true));
                     else await ReloadExportHistoryAsync(id, request);
                 }
                 catch (Exception exception) { if (ExportRequestIsCurrent(request)) ExportError(HistoryError(exception.Message, writing: true)); }
             }
+            if (ExportRequestIsCurrent(request)) MarkExportSucceeded();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { if (ExportRequestIsCurrent(request)) ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); }
         catch (Exception exception)
@@ -307,7 +312,7 @@ public partial class ArchivePage
         {
             if (ReferenceEquals(_exportCancellation, cancellation))
             {
-                _exportCancellation = null; _exportRunning = false;
+                _exportCancellation = null; _exportRunning = false; _exportFinalizing = false;
                 if (!_ended) { UpdateExportActions(); UpdateActions(); }
             }
         }
@@ -340,12 +345,15 @@ public partial class ArchivePage
         Control<CheckBox>("ArchiveExportBackup").IsVisible = UpdatingExport;
         Control<TextBlock>("ArchiveExportBackupHint").IsVisible = UpdatingExport;
         Control<Button>("ArchiveExportOpen").IsEnabled = ready && PublishedExportDirectory != null;
+        Control<Button>("ArchiveExportClose").IsEnabled = !_exportFinalizing;
+        Control<Button>("ArchiveExportHeaderClose").IsEnabled = !_exportFinalizing;
         Control<Expander>("ArchiveExportLegacySection").IsVisible = !IsCollectionExport;
         ApplyExportFormat();
         LocalizeExport();
     }
     private void OnExportClose(object? sender, RoutedEventArgs e)
     {
+        if (_exportFinalizing) return;
         if (_exportRunning) { _exportCancellation?.Cancel(); ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelling")); return; }
         if (_exportPicking)
         {
