@@ -1688,6 +1688,7 @@
     "export.sidecar.privateTags": "包含自有标签",
     "export.sidecar.sourceTags": "包含带命名空间的 Booru 来源标签",
     "export.sidecar.pairLimit": "导出文件对的数量上限",
+    "export.sidecar.preserved": "未能完成这对文件的导出。{0} 处的附属文件保持原样。",
     "export.older": "没有元数据的旧导出",
     "export.legacyFind": "在目标父文件夹中查找旧导出",
     "export.legacyAssociate": "将所选的旧导出与此串关联",

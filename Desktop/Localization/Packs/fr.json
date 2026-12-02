@@ -1816,6 +1816,7 @@
     "export.sidecar.privateTags": "Inclure les tags personnels",
     "export.sidecar.sourceTags": "Inclure les tags source Booru avec leurs espaces de noms",
     "export.sidecar.pairLimit": "Nombre maximal de paires à exporter",
+    "export.sidecar.preserved": "La paire de fichiers est incomplète. Le fichier annexe à l’emplacement {0} a été laissé intact.",
     "export.older": "Anciens exports sans métadonnées",
     "export.legacyFind": "Rechercher les anciens exports dans le dossier parent cible",
     "export.legacyAssociate": "Associer l’ancien export sélectionné à ce fil",

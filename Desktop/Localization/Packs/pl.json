@@ -1379,6 +1379,7 @@
     "export.sidecar.privateTags": "Dołącz własne tagi",
     "export.sidecar.sourceTags": "Dołącz tagi źródłowe Booru z przestrzeniami nazw",
     "export.sidecar.pairLimit": "Maksymalna liczba par do eksportu",
+    "export.sidecar.preserved": "Nie udało się ukończyć pary plików. Plik towarzyszący w lokalizacji {0} pozostawiono bez zmian.",
     "export.older": "Starsze eksporty bez metadanych",
     "export.legacyFind": "Znajdź starsze eksporty w folderze nadrzędnym celu",
     "export.legacyAssociate": "Powiąż wybrany starszy eksport z tym wątkiem",

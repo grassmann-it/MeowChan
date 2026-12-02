@@ -1365,6 +1365,7 @@
     "export.sidecar.privateTags": "Incluir tags próprias",
     "export.sidecar.sourceTags": "Incluir tags de origem do Booru com espaços de nomes",
     "export.sidecar.pairLimit": "Número máximo de pares para exportar",
+    "export.sidecar.preserved": "Não foi possível concluir o par de arquivos. O arquivo auxiliar em {0} foi deixado intacto.",
     "export.older": "Exportações antigas sem metadados",
     "export.legacyFind": "Localizar exportações antigas na pasta pai do destino",
     "export.legacyAssociate": "Associar a exportação antiga selecionada a este tópico",

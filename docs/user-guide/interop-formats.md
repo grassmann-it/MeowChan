@@ -420,11 +420,13 @@ geschrieben. Ohne Sidecar-Option wird nur das Original kopiert.
 Das Paar besteht aus `medium.ext` und `medium.ext.json` mit
 `{"metadata":{"tags":[...]}}`. Unicode bleibt beim Lesen erhalten. Bestehende Dateien
 werden nicht überschrieben. Ist ein Name belegt, versucht der Export den nächsten
-Kollisionsnamen. Bei einem Abbruch bleiben fertig geschriebene Paare erhalten und das
-gerade geschriebene Paar wird zurückgerollt. Die im Dialog einstellbare Höchstzahl gilt
-für die ausgewählten Originale in ihrer Exportreihenfolge (Standard 1.000, Minimum 1,
-Maximum 1.000). Weitere Originale, gesperrte Dateien und Tags oberhalb der Codecgrenzen
-werden in diesem Modus übersprungen.
+Kollisionsnamen, solange die Begleitdatei noch aussteht. Ab ihrer Veröffentlichung
+stellt der Export das laufende Paar auch bei einem Abbruch fertig, sofern das Original
+geschrieben werden kann oder bereits vorliegt. Schlägt die Fertigstellung fehl,
+lässt der Export die Begleitdatei unangetastet und zeigt ihren Pfad im Dialog an.
+Die im Dialog einstellbare Höchstzahl gilt für die ausgewählten Originale in ihrer
+Exportreihenfolge (Standard 1.000, Minimum 1, Maximum 1.000). Weitere Originale,
+gesperrte Dateien und Tags oberhalb der Codecgrenzen werden in diesem Modus übersprungen.
 
 Der Platzhalter `{md5}` in der Dateinamenvorlage verwendet die im Medienmanifest
 aufgezeichnete MD5 als 32 kleine Hexziffern. Fehlt die MD5, gilt die bisherige

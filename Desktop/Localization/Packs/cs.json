@@ -1379,6 +1379,7 @@
     "export.sidecar.privateTags": "Zahrnout vlastní štítky",
     "export.sidecar.sourceTags": "Zahrnout zdrojové štítky Booru se jmennými prostory",
     "export.sidecar.pairLimit": "Maximální počet dvojic k exportu",
+    "export.sidecar.preserved": "Dvojici souborů se nepodařilo dokončit. Doprovodný soubor na cestě {0} zůstal nedotčen.",
     "export.older": "Starší exporty bez metadat",
     "export.legacyFind": "Najít starší exporty v nadřazené složce cíle",
     "export.legacyAssociate": "Přiřadit vybraný starší export k tomuto vláknu",
