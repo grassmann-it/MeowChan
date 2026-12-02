@@ -8,7 +8,6 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
-using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
@@ -909,11 +908,15 @@ public sealed class ProfileUpgradeReturnTests
         App.SetMainWindow(lifetime, main);
         main.Show();
 
+        main.UpdateLayout();
         await BooruTestSupport.WaitAsync(() => main.GetVisualDescendants().OfType<FeedbackToastContent>()
-            .Any(toast => toast.Title == "Migrated to MeowChan 1.2.0"), "the migration completion notification");
+            .Any(toast => toast.IsEffectivelyVisible && toast.Title == "Migrated to MeowChan 1.2.0"),
+            "the visible migration completion notification");
         await main.StartupTimingRestoreTask;
+        Assert.True(session.State == DesktopSessionState.Ready, session.StartupError);
         Assert.True(main.StartupProfileDecision.IsCompletedSuccessfully);
-        Assert.DoesNotContain(main.OwnedWindows, window => AutomationProperties.GetAutomationId(window) == "ProfileUpgradeReturn");
+        Assert.DoesNotContain(main.OwnedWindows, window =>
+            AutomationProperties.GetAutomationId(window) is "ProfileUpgradeReturn" or "ProfileUpgradeSourceChanged");
 
         main.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(main.SettingsPageVisible);
@@ -923,18 +926,24 @@ public sealed class ProfileUpgradeReturnTests
         storage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ContextGestures.Settle(main);
         Expander backups = SidePanelDesignTests.ById<Expander>(editor, "ProfileBackups");
+        Assert.True(backups.IsEffectivelyVisible);
         Assert.True(Assert.Single((await session.ReadProfileBackupsAsync()).Entries).BeforeUpgrade);
+        // Keep the real Expanded event and backup read, without requiring the headless render clock
+        // to finish a theme transition before the actions become available.
+        backups.ContentTransition = null;
         backups.IsExpanded = true;
-        // Drive the expansion event directly so this headless test does not depend on the template's animation.
-        backups.RaiseEvent(new RoutedEventArgs(Expander.ExpandedEvent, backups));
         const string returnId = "ProfileBackupRestore-before-upgrade";
-        var content = Assert.IsType<StackPanel>(backups.Content);
-        IEnumerable<Button> BackupButtons() => content.GetLogicalDescendants().OfType<Button>();
-        await BooruTestSupport.WaitAsync(() => BackupButtons().Any(button => AutomationProperties.GetAutomationId(button) == returnId),
-            "the pre-upgrade restore action");
+        IEnumerable<Button> BackupButtons() => backups.GetVisualDescendants().OfType<Button>()
+            .Where(button => button.IsEffectivelyVisible);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            main.UpdateLayout();
+            return BackupButtons().Any(button => AutomationProperties.GetAutomationId(button) == returnId);
+        }, "the visible pre-upgrade restore action");
 
         Button restore = Assert.Single(BackupButtons(), button => AutomationProperties.GetAutomationId(button) == returnId);
         Assert.Equal("Return to 1.1.3…", restore.Content);
+        Assert.True(restore.IsEffectivelyEnabled);
         Assert.Contains(BackupButtons(), button => AutomationProperties.GetAutomationId(button) == "ProfileBackupOpen-before-upgrade");
         restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => main.OwnedWindows.Any(window => window.IsVisible &&
