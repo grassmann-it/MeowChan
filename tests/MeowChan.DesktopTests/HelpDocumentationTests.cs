@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -452,7 +453,8 @@ public sealed class HelpDocumentationTests
     [Fact]
     public void ReaderHelpMatchesOptInVideoAndQuickSettingsSourceConnections()
     {
-        string text = Plain(Section(Read(Help), "Reader media sidebar and inline video"));
+        string help = Read(Help);
+        string text = Plain(Section(help, "Reader media sidebar and inline video"));
         foreach (string phrase in new[] { "Changes are saved and apply immediately", "full Settings page still uses Save/Discard",
             // The sidebar is on by default and "Play videos in the reader" became the choice "Clicking a medium" (15.11.2026): Help.md
             // (owned by Codex) states the new defaults; its two old phrases are no longer pinned here.
@@ -462,7 +464,17 @@ public sealed class HelpDocumentationTests
         Assert.True(new Config().ReaderMediaSidebar);
         Assert.Equal(ReaderMediaClickMode.Sidebar, new Config().EffectiveReaderMediaClick);
         Assert.False(new Config().ReaderInlineVideoAutoplayMuted);
-        Assert.Contains("_archivePage.QuickSettingsHost = CreateQuickSettingsHost();", Read("Desktop/Shell/MainWindow.Navigation.cs"), StringComparison.Ordinal);
+        string display = Plain(Section(help, "Reader display settings"));
+        foreach (string key in new[] { ReaderQuickSettings.ColorSchemeLabelKey, "quicksettings.reader.all", "quicksettings.reader.return" })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], display, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], display, StringComparison.Ordinal);
+        }
+        Assert.Contains("_archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);",
+            Read("Desktop/Shell/MainWindow.Navigation.cs"), StringComparison.Ordinal);
+        Assert.Contains("ShowAllSettings = reader ? ShowReaderSettingsAt : ShowSettingsAt",
+            Read("Desktop/Shell/MainWindow.QuickSettings.cs"), StringComparison.Ordinal);
+        Assert.Contains("SetReaderReturn(ReturnFromReaderSettings)", Read("Desktop/Shell/MainWindow.Reader.cs"), StringComparison.Ordinal);
         string media = Read("Desktop/Views/Archive/ArchivePage.ReaderMedia.cs");
         Assert.Contains("InitializeInlineVideo();", media, StringComparison.Ordinal);
         Assert.Contains("InitializeMediaSidebar();", media, StringComparison.Ordinal);
@@ -471,7 +483,11 @@ public sealed class HelpDocumentationTests
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
             Config config = new();
-            page.QuickSettingsHost = new QuickSettingsHost { CurrentConfig = () => config, SaveAsync = _ => Task.CompletedTask };
+            string? revealedField = null;
+            page.QuickSettingsHost = new QuickSettingsHost
+            {
+                CurrentConfig = () => config, SaveAsync = _ => Task.CompletedTask, ShowAllSettings = id => revealedField = id
+            };
             Window window = new() { Width = 1440, Height = 840, Content = page };
             try
             {
@@ -480,6 +496,8 @@ public sealed class HelpDocumentationTests
                 page.OpenReaderQuickSettings();
                 var popover = Assert.IsType<QuickSettingsPopover>(page.ReaderQuickSettings);
                 Assert.Same(QuickSettingsSurfaces.Get(QuickSettingsSurfaces.Reader), popover.Surface.Spec);
+                popover.Surface.AllSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(SettingsFieldId.ReaderColorScheme, revealedField);
             }
             finally
             {
@@ -709,7 +727,8 @@ public sealed class HelpDocumentationTests
         Assert.False(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Compact, "media.sort"));
         foreach (WorkView view in Enum.GetValues<WorkView>())
             Assert.Equal(Presence.Required, WorkViewPolicy.Resolve("media.sort", view));
-        foreach (string key in new[] { "media.exportAll", "command.media.rating.manage", "media.showMissing", "media.filter.missingChip" })
+        foreach (string key in new[] { "media.queue.all", "media.matches.tag", "media.matches.stamp", "media.exportAll",
+            "media.matches.updating", "command.media.rating.manage", "media.showMissing", "media.filter.missingChip" })
         {
             Assert.Contains(BuiltInCatalog.English[key], text);
             Assert.Contains(BuiltInCatalog.German[key], text);
