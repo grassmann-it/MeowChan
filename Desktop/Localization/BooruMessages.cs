@@ -32,6 +32,8 @@ internal static class BooruMessages
         ["metadata-too-large"] = "booru.failure.metadata-too-large",
         ["http-encoding"] = "booru.failure.http-encoding",
         ["http-network"] = "booru.failure.http-network",
+        // Older providers use this code with a separate status. If it is absent, give the generic request-failure text.
+        ["http-status"] = "booru.failure.unknownNoCode",
         ["http-challenge"] = "booru.failure.http-challenge",
         ["invalid-request"] = "booru.failure.invalid-request",
         ["post-id"] = "booru.failure.postId",

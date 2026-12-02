@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.PluginSdk;
 
 namespace MeowChan.DesktopTests;
 
@@ -89,6 +90,24 @@ public sealed class BooruCodeTextTests : IDisposable
     }
 
     [Fact]
+    public void LegacyHttpStatusFailuresHaveTextWithOrWithoutANumberInEveryLanguage()
+    {
+        BooruPostId post = new("szurubooru.booru.example", "43");
+        var unnumbered = BooruSdkMapper.Map(new BooruPostFailure(post, new FailureDetail("http-status", "internal message")));
+        var numbered = BooruSdkMapper.Map(new BooruPostFailure(post, new FailureDetail("http-status", "internal message", 404)));
+        Assert.Equal((BooruCallStatus.Failed, "http-status"), (unnumbered.Status, unnumbered.Code));
+        Assert.Equal((BooruCallStatus.Failed, "http-404"), (numbered.Status, numbered.Code));
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            Assert.NotNull(Texts.Own("booru.failure.unknownNoCode"));
+            Assert.NotNull(Texts.Own("booru.failure.httpStatus"));
+            Assert.Equal(Texts.T("booru.failure.unknownNoCode"), BooruCodeTexts.Localized(unnumbered.Code));
+            Assert.Equal(Texts.T("booru.failure.httpStatus", 404), BooruCodeTexts.Localized(numbered.Code));
+        }
+    }
+
+    [Fact]
     public void TheCoreAndPortSourcesProduceNoCodeWithoutText()
     {
         string root = RepositoryRoot();
@@ -100,11 +119,11 @@ public sealed class BooruCodeTextTests : IDisposable
             foreach (Match match in Literal.Matches(File.ReadAllText(path)))
             {
                 string code = match.Groups[1].Value;
-                if (NotCodes.Contains(code) || BooruCodes.IsKnown(code)) continue;
+                if (NotCodes.Contains(code) || BooruCodes.IsKnown(code) || BooruCodeTexts.Localized(code) != code) continue;
                 unknown.Add(relative + ": " + code);
             }
         }
-        Assert.True(unknown.Count == 0, "Codes without a BooruCodes entry and text: " + string.Join(", ", unknown.Distinct()));
+        Assert.True(unknown.Count == 0, "Codes without localized text: " + string.Join(", ", unknown.Distinct()));
     }
 
     private static string RepositoryRoot()

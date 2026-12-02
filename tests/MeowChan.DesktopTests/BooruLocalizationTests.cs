@@ -65,6 +65,7 @@ public sealed class BooruLocalizationTests : IDisposable
     [Theory]
     [InlineData(523, "httpOriginUnreachable")]
     [InlineData(400, "httpUnexpected")]
+    [InlineData(404, "httpUnexpected")]
     [InlineData(500, "httpUnexpected")]
     public void HttpFailureStatusIsRenderedDirectlyInAllTwelveLanguages(int status, string suffix)
     {
