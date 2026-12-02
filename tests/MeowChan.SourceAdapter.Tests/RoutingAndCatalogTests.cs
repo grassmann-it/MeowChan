@@ -108,7 +108,7 @@ public sealed class RoutingAndCatalogTests
     {
         PluginDescription description = new FourChanPlugin().Describe();
         List<int?> requested = new();
-        SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
+        await using SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
             (request, _, _) =>
             {
                 requested.Add(request.Page);
@@ -128,7 +128,7 @@ public sealed class RoutingAndCatalogTests
     public async Task PaginationLoopFailsWithoutPublishingPartialCatalog()
     {
         PluginDescription description = new FourChanPlugin().Describe();
-        SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
+        await using SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
             (request, _, _) => Task.FromResult<CatalogReadResult>(new CatalogSnapshot(new SourceCatalogSnapshot(request.Board,
                 Array.Empty<SourceThreadReference>(), false, NextCursor: "same"))));
         using PluginSourceImageBoard adapter = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker));

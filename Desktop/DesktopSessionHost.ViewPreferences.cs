@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -59,7 +60,10 @@ internal sealed partial class DesktopSessionHost
         { ["view"] = new FrozenFinalWriteBatch?[3], ["reading"] = new FrozenFinalWriteBatch?[3] };
     private readonly Dictionary<string, Task> _finalWriteLoops = new(StringComparer.Ordinal);
     private FinalWriteFamilyState _finalWriteFamilyState;
-    private ProfileProducerEpoch? _finalWriteEpoch, _cutFinalWriteEpoch;
+    [SuppressMessage("Usage", "CA2213",
+        Justification = "ReleaseFinalWriteEpoch disposes the drained epoch through the Registry producer-transition lane during profile transitions, startup rollback, and shutdown.")]
+    private ProfileProducerEpoch? _finalWriteEpoch;
+    private ProfileProducerEpoch? _cutFinalWriteEpoch;
     private ProfileProducerEpoch.Use? _terminalFinalWriteUse;
     private Exception? _finalWriteSuspensionError;
     private Task[] _terminalRejectedFinalWrites = Array.Empty<Task>();
