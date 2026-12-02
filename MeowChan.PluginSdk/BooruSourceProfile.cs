@@ -24,7 +24,9 @@ public enum BooruParameterKind
     /// <summary>A positive decimal post id without leading zeros, at most 18 digits.</summary>
     PostId,
     /// <summary>Exactly <c>id:</c> followed by the typed post id, for a post endpoint's <c>tags</c> parameter.</summary>
-    PostIdTag
+    PostIdTag,
+    /// <summary>A 0-based record offset computed as (page - 1) times the requested limit.</summary>
+    RecordOffset
 }
 
 /// <summary>One declared query parameter of a booru endpoint. Names are lower-case ASCII.</summary>

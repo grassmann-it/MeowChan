@@ -2,7 +2,8 @@
 
 The MeowChan 1.2.0 build uses an explicit allowlist for the public desktop package.
 The package contains exactly the 22 bundle identities below, their generated
-manifests and assemblies, and the 15 editable example and filter source files.
+manifests and assemblies, the 15 editable example and filter source files, and
+the editable Szurubooru instance template.
 The official post-search bundles provide Danbooru and AIBooru (Danbooru), e621 and e926,
 Safebooru.org and Gelbooru.com (Gelbooru 0.2), Konachan and yande.re (Moebooru), and Derpibooru (Philomena).
 
@@ -49,16 +50,16 @@ These files are copied to `plugins/sources/` for the delivered compiler:
 `FileRulesFilter.cs`, `HashBlocklistFilter.cs`, `AnimationFormatFilter.cs`,
 `PngMetadataFilter.cs`, `Dvach.cs`, `JschanFamily.cs`, `SevenChan.cs`,
 `BbwChan.cs`, `CapybaraChan.cs`, `EightchanMoe.cs`,
-`Fchan.cs`.
+`Fchan.cs` and `Szurubooru.cs`.
 
 The vichan family bundle replaces the single-site bundles of Lainchan, Leftypol,
 SushiChan, Uboachan and Wizchan, and the jschan family bundle the ZZZchan bundle
 (1.0.x); each site keeps its source ID.
 
-Official source files are not copied into the application package. A user can
-still install a trusted local source file through the unchanged active-profile
-`plugins` directory; that local candidate is separate from this bundled
-inventory and is not a release input.
+Install an edited copy of the [Szurubooru instance template](../../plugins/Official/Szurubooru/README.md)
+through the active profile's plugin workflow. Without an instance the template
+declares zero sources. The other official implementations are delivered as
+prebuilt bundles.
 
 ## Enforcement and final gates
 

@@ -50,6 +50,24 @@ public sealed class BooruTagDraftTests
     }
 
     [Fact]
+    public void SzurubooruRatingAndPostLinksStayWithTheSelectedInstance()
+    {
+        const string host = "booru.example";
+        const string id = "szurubooru." + host;
+        const string url = "https://" + host + "/post/42";
+        SourceDescription source = new(id, "Szurubooru", new("https://" + host + "/"),
+            SourceCapabilities.PostSearch, [], [new(host, HttpHostPurpose.Metadata)], new("1", []));
+        (SourceDescription, string?)[] known = [(source, "meowchan.official.szurubooru")];
+        Assert.True(BooruSourceAddress.TryParse(url, known, out var address));
+        Assert.Equal((id, "42", url), (address!.SourceId, address.PostId, address.CanonicalText));
+        Assert.False(BooruSourceAddress.TryParse(url.Replace(host, "other.example", StringComparison.Ordinal), known, out _));
+        Assert.Equal("42", BooruInput.Parse(BooruInputMode.Post, url, id).PostId);
+        Assert.Equal("cat rating:sketchy", BooruRatingDraft.ToggleFamily("cat rating:safe", 'q', "sketchy", szurubooru: true));
+        Assert.Equal('q', BooruRatingDraft.FamilySelection("cat rating:sketchy", szurubooru: true));
+        Assert.Equal("cat", BooruRatingDraft.ToggleFamily("cat rating:unsafe", 'e', "unsafe", szurubooru: true));
+    }
+
+    [Fact]
     public void ExclusionAlsoValidatesTheResultingByteLength()
     {
         string tag = new('é', 128);

@@ -41,22 +41,24 @@ editable `.cs` file; there is no separate documentation copy to keep in sync.
 | [ImageDimensionsFilter.cs](../../plugins/Examples/ImageDimensionsFilter/ImageDimensionsFilter.cs) | Scoped rule schema, domain validation, token-based original-byte reads | Static JPEG/PNG dimensions and aspect ratio; no OCR or general image decoding |
 | [SyntheticPlugin.cs](../../samples/MeowChan.PluginSdk.Consumer/SyntheticPlugin.cs) · [consumer](../../samples/MeowChan.PluginSdk.Consumer/Program.cs) | Small independent SDK consumer, settings and passive information | Synthetic data only; references the SDK package |
 | [Official source plugins](../../plugins/Official/README.md) | 4chan and 8kun board sources and Danbooru, AIBooru, e621, e926, Safebooru.org, Gelbooru.com, Konachan, yande.re and Derpibooru post search | Bundled official source implementations |
+| [Szurubooru](../../plugins/Official/Szurubooru/README.md) | Booru post search, lookup and originals on a user-selected instance | Editable instance template |
 
 ## Packaged inventory
 
 The package contains **22 plugins**, including **17 source-plugin entries** and
-**5 image filters**, with **15 editable example/filter source files**.
+**5 image filters**, with **15 editable example/filter source files** and one editable instance template.
 
 | Delivery group | Plugin bundles | Source-plugin entries | Image filters | Editable `.cs` files |
 | --- | --- | --- | --- | --- |
 | Official | 7 | 7 | 0 | 0 |
 | Examples / filters | 15 | 10 | 5 | 15 |
-| **Total** | **22** | **17** | **5** | **15** |
+| Instance templates | 0 | 0 | 0 | 1 |
+| **Total** | **22** | **17** | **5** | **16** |
 
 Each bundle has one `.plugin.json` manifest under `plugins/` and one assembly
-under `plugins/assemblies/`. The editable files are copied from
-`plugins/Examples/` into `plugins/sources/`; **no official `.cs` files are included in the application
-package**. Official implementations are available in the repository for
+under `plugins/assemblies/`. The `plugins/sources/` directory holds the editable examples and filters
+alongside the [Szurubooru instance template](../../plugins/Official/Szurubooru/README.md).
+The prebuilt official implementations are available in the repository for
 [authoring and local builds](../../plugins/Official/README.md#authoring-and-local-builds).
 
 The source-plugin count includes 12 board and thread entries and five Booru

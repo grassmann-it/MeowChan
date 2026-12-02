@@ -60,7 +60,8 @@ class PluginPackagingTests(unittest.TestCase):
                        and any(isinstance(target, ast.Name) and target.id == 'SOURCE_PLUGIN_IDS' for target in node.targets)]
         self.assertEqual(1, len(compile_ids))
         self.assertEqual(set(PACKAGE.SOURCES), set(compile_ids[0]))
-        self.assertTrue(set(compile_ids[0].values()).issubset(set(expected_ids[0].values())))
+        self.assertEqual({'meowchan.official.szurubooru'},
+                         set(compile_ids[0].values()) - set(expected_ids[0].values()))
 
     def test_ci_keeps_plugin_delivery_verification_separate_from_passive_plugin_smoke(self):
         repository = SCRIPT.parents[1]
@@ -212,7 +213,7 @@ class PluginPackagingTests(unittest.TestCase):
                     self.fixture(runtime)
                     report = PACKAGE.verify(self.root, runtime)
                     self.assertEqual(22, report['plugins'])
-                    self.assertEqual(15, report['editable_sources'])
+                    self.assertEqual(16, report['editable_sources'])
                 finally:
                     self.root = outer
 
@@ -232,7 +233,7 @@ class PluginPackagingTests(unittest.TestCase):
         self.assertEqual({'VichanFamily.cs', 'Kohlchan.cs', 'ImageDimensionsFilter.cs', 'Endchan.cs',
                           'FileRulesFilter.cs', 'HashBlocklistFilter.cs', 'AnimationFormatFilter.cs', 'PngMetadataFilter.cs', 'Dvach.cs', 'JschanFamily.cs',
                           'SevenChan.cs', 'BbwChan.cs', 'CapybaraChan.cs', 'EightchanMoe.cs',
-                          'Fchan.cs'}, set(PACKAGE.SOURCES))
+                          'Fchan.cs', 'Szurubooru.cs'}, set(PACKAGE.SOURCES))
         self.assertEqual(5, len(PACKAGE.RUNTIMES))
         self.assertNotIn('Danbooru.cs', PACKAGE.SOURCES)
         self.assertNotIn('E621.cs', PACKAGE.SOURCES)

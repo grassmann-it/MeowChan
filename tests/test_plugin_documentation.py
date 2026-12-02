@@ -31,6 +31,7 @@ class PluginDocumentationTests(unittest.TestCase):
 
         cls.projects = paths('_ShippedPluginProject')
         cls.editable = paths('_PluginExampleSource')
+        cls.templates = set(cls.editable) - {project.with_name(project.parent.name + '.cs') for project in cls.projects}
         cls.entries = []
         for project in cls.projects:
             # The maintained plugins are complete single-file entries named after their folder.
@@ -51,7 +52,7 @@ class PluginDocumentationTests(unittest.TestCase):
             len(entries),
             sum(interface in ('ISourcePlugin', 'IBooruSourcePlugin') for _, interface, _, _ in entries),
             sum(interface == 'IImageFilterPlugin' for _, interface, _, _ in entries),
-            sum(entry in self.editable for _, _, entry, _ in entries),
+            sum(entry in self.editable for _, _, entry, _ in entries) + (len(self.templates) if group is None else 0),
         )
 
     def test_inventory_is_derived_from_both_packaging_allowlists(self):
@@ -62,7 +63,8 @@ class PluginDocumentationTests(unittest.TestCase):
         self.assertEqual(len(assemblies), len(set(assemblies)))
         self.assertEqual(len(sources), len(set(sources)))
         self.assertEqual({entry for group, _, entry, _ in self.entries if group == 'Examples'},
-                         set(self.editable))
+                         set(self.editable) - self.templates)
+        self.assertEqual({Path('plugins/Official/Szurubooru/Szurubooru.cs')}, self.templates)
 
     def test_guide_inventory_table_matches_official_example_and_filter_split(self):
         text = (REPOSITORY / 'docs/plugins/README.md').read_text(encoding='utf-8')
@@ -76,9 +78,11 @@ class PluginDocumentationTests(unittest.TestCase):
             with self.subTest(row=label):
                 self.assertEqual(self.inventory(group), rows.get(label),
                                  'Update the public inventory table when an allowlist changes')
+        self.assertEqual((0, 0, 0, len(self.templates)), rows.get('Instance templates'))
 
     def test_public_summary_counts_match_packaging_not_historical_source_counts(self):
-        plugins, sources, filters, editable = self.inventory()
+        plugins, sources, filters, _ = self.inventory()
+        editable = self.inventory('Examples')[3]
         for name in ('README.md', 'using-plugins.md'):
             text = plain_markdown((REPOSITORY / 'docs/plugins' / name).read_text(encoding='utf-8'))
             for count, noun in ((plugins, r'plugins'), (sources, r'source-plugin entries'),

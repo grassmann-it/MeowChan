@@ -74,9 +74,11 @@ internal sealed class BooruContentFilter
         if (!identity.IsValid) return new(Revision, BooruContentReason.InvalidPostIdentity);
 
         bool derpibooru = post.SourceId == DerpibooruRules.SourceId;
-        bool requiresRawRating = derpibooru || post.SourceId is AIBooruSource.Id or "safebooruorg" or "gelbooru" or "konachan" or "yandere";
+        bool szurubooru = SzurubooruSource.Host(post.SourceId) is not null;
+        bool requiresRawRating = derpibooru || szurubooru
+            || post.SourceId is AIBooruSource.Id or "safebooruorg" or "gelbooru" or "konachan" or "yandere";
         if (!post.Fields.HasFlag(BooruPostClaimPresence.Rating) || !IsKnownRating(post.Rating) ||
-            (requiresRawRating || post.RawRating is not null) && ReadRawRating(post.SourceId, post.RawRating) != post.Rating)
+            (requiresRawRating || post.RawRating is not null) && ReadRawRating(post.SourceId, post.RawRating, szurubooru) != post.Rating)
             return new(Revision, BooruContentReason.UnknownRating);
 
         if (derpibooru && (!post.Fields.HasFlag(BooruPostClaimPresence.Tags) || post.Tags is null
@@ -121,8 +123,14 @@ internal sealed class BooruContentFilter
     internal static bool IsKnownRating(BooruPostClaimRating rating) =>
         rating is >= BooruPostClaimRating.General and <= BooruPostClaimRating.Explicit;
 
-    private static BooruPostClaimRating ReadRawRating(string sourceId, string? raw) =>
-        sourceId == DerpibooruRules.SourceId ? DerpibooruRules.RatingRank(raw) switch
+    private static BooruPostClaimRating ReadRawRating(string sourceId, string? raw, bool szurubooru) =>
+        szurubooru ? raw switch
+        {
+            "safe" => BooruPostClaimRating.General,
+            "sketchy" => BooruPostClaimRating.Questionable,
+            "unsafe" => BooruPostClaimRating.Explicit,
+            _ => BooruPostClaimRating.Unknown
+        } : sourceId == DerpibooruRules.SourceId ? DerpibooruRules.RatingRank(raw) switch
         {
             1 => BooruPostClaimRating.General,
             2 => BooruPostClaimRating.Sensitive,

@@ -809,7 +809,7 @@ public static partial class SdkValidation
                     switch (parameter.Kind)
                     {
                         case BooruParameterKind.TagQuery: tags++; break;
-                        case BooruParameterKind.PageNumber or BooruParameterKind.PageIndex: pages++; break;
+                        case BooruParameterKind.PageNumber or BooruParameterKind.PageIndex or BooruParameterKind.RecordOffset: pages++; break;
                         case BooruParameterKind.PageOrBeforeCursor: pages++; cursorParameter = true; break;
                         case BooruParameterKind.Limit: limits++; break;
                         case BooruParameterKind.PostId: ids++; break;

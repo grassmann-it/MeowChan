@@ -32,6 +32,7 @@ SOURCE_PLUGIN_IDS = {
     'CapybaraChan.cs': 'meowchan.source.capybarachan',
     'EightchanMoe.cs': 'meowchan.source.eightchanmoe',
     'Fchan.cs': 'meowchan.source.fchan',
+    'Szurubooru.cs': 'meowchan.official.szurubooru',
 }
 
 
@@ -97,6 +98,9 @@ def main():
                     'configuration': {'revision': 'delivery-config', 'pluginSettings': {'schemaVersion': '1', 'values': []},
                                       'sourceSettings': {}}, 'validateConfiguration': False}))
                 assert description['pluginId'] == expected_id, description
+                if name == 'Szurubooru.cs':
+                    assert not description['sources'] and not description['filters'], description
+                    assert any(item['key'] == 'block' for item in description['information']), description
                 worker.stdin.close()
                 assert worker.wait(timeout=5) == 0
                 results.append(dict(source=name, sourceSha256=source_hash, compilationFingerprint=fingerprint,
