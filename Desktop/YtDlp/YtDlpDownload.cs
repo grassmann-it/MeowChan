@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -10,6 +11,7 @@ using System.Threading.Tasks;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.PluginHost.Runtime;
+using MeowChan.PluginProtocol;
 
 namespace MeowChan.Desktop;
 
@@ -35,6 +37,8 @@ internal static class YtDlpDownload
     private const string DownloadPrefix = "meowchan-progress:";
     private const string PostProcessMarker = "meowchan-postprocess";
     private const string ResultPrefix = "meowchan-result:";
+    private const string MissingToolMarker = "meowchan-launch-missing-tool";
+    private const string ToolStartMarker = "meowchan-launch-failed";
     private const int MaximumOutputLine = 32 * 1024;
     private static readonly TimeSpan ProcessDrainTimeout = TimeSpan.FromSeconds(5);
 
@@ -58,18 +62,26 @@ internal static class YtDlpDownload
 
     internal static ProcessStartInfo CreateStartInfo(string executable, string directory, Uri url, long maximumBytes)
     {
-        ProcessStartInfo info = new(executable)
+        bool windows = OperatingSystem.IsWindows();
+        ProcessStartInfo info = new(windows ? executable : LauncherPath())
         {
             WorkingDirectory = directory,
             UseShellExecute = false,
             CreateNoWindow = true,
-            CreateNewProcessGroup = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
+        if (windows) info.CreateNewProcessGroup = true;
+        else
+        {
+            if (Path.GetFileName(info.FileName) == "dotnet")
+                info.ArgumentList.Add(typeof(ProcessEntry).Assembly.Location);
+            info.ArgumentList.Add(ProcessEntry.VideoToolSwitch);
+            info.ArgumentList.Add(executable);
+        }
         // --no-playlist handles video-plus-list URLs. The empty range prevents playlist or multi-video results
         // from downloading any entry, including when a single social post resolves to several videos.
         // --ignore-config and --no-config-locations keep yt-dlp's default usenetrc=false without passing the invalid --no-netrc flag.
@@ -91,6 +103,40 @@ internal static class YtDlpDownload
         ];
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         return info;
+    }
+
+    private static string LauncherPath() => Assembly.GetEntryAssembly() == typeof(ProcessEntry).Assembly
+        ? Environment.ProcessPath ?? throw new YtDlpImportException(YtDlpImportError.ToolStart)
+        : Path.Combine(AppContext.BaseDirectory, "MeowChan");
+
+    internal static int RunPosixTool(string[] arguments)
+    {
+        if (!OperatingSystem.IsWindows() && arguments is [string executable, ..] && Path.IsPathFullyQualified(executable))
+        {
+            // Only the child can reliably create its group before starting the tool and any of its descendants.
+            ProcessGroup.InitializeWorker();
+            if (ProcessGroup.IsWorkerGroup(Environment.ProcessId))
+            {
+                ProcessStartInfo info = new(executable) { UseShellExecute = false };
+                foreach (string argument in arguments.AsSpan(1)) info.ArgumentList.Add(argument);
+                try
+                {
+                    using Process? tool = Process.Start(info);
+                    if (tool is not null)
+                    {
+                        tool.WaitForExit();
+                        return tool.ExitCode;
+                    }
+                }
+                catch (Win32Exception error)
+                {
+                    Console.Error.WriteLine(error.NativeErrorCode is 2 or 3 ? MissingToolMarker : ToolStartMarker);
+                    return 1;
+                }
+            }
+        }
+        Console.Error.WriteLine(ToolStartMarker);
+        return 1;
     }
 
     internal static async Task<YtDlpVideo> FetchAsync(string executable, string directory, Uri url, long maximumBytes,
@@ -155,7 +201,7 @@ internal static class YtDlpDownload
         try { return Process.Start(info) ?? throw new YtDlpImportException(YtDlpImportError.ToolStart); }
         catch (Win32Exception error)
         {
-            throw new YtDlpImportException(error.NativeErrorCode is 2 or 3
+            throw new YtDlpImportException(OperatingSystem.IsWindows() && error.NativeErrorCode is 2 or 3
                 ? YtDlpImportError.MissingTool : YtDlpImportError.ToolStart);
         }
     }
@@ -194,6 +240,8 @@ internal static class YtDlpDownload
         await ReadLinesAsync(stream, line =>
         {
             ReportProgress(line, progress);
+            if (line == MissingToolMarker) error = YtDlpImportError.MissingTool;
+            if (line == ToolStartMarker) error = YtDlpImportError.ToolStart;
             if (line.StartsWith("ERROR:", StringComparison.OrdinalIgnoreCase) && line.Contains("ffmpeg", StringComparison.OrdinalIgnoreCase)
                 && (line.Contains("not installed", StringComparison.OrdinalIgnoreCase)
                     || line.Contains("not found", StringComparison.OrdinalIgnoreCase)

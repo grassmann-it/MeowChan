@@ -9,6 +9,7 @@ using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Storage;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
@@ -163,6 +164,7 @@ public sealed class BooruOriginalWithdrawalTests
 
             // Tab 1 captures a positive single-post result and starts downloading it.
             await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the original to become loadable");
             BooruResultRowView tab1Row = Assert.Single(search.View.Rows);
             BooruPostView staleTab1Post = tab1Row.Post;
             await search.LoadOriginalAsync("42", BooruResultTarget.From(search.View, tab1Row)).WaitAsync(Deadline);

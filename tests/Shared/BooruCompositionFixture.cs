@@ -315,7 +315,7 @@ internal sealed class DanbooruTestBinding : IDisposable
 {
     private volatile bool _enabled;
 
-    internal DanbooruTestBinding(DanbooruStub stub, bool enabled = true, TimeProvider? clock = null)
+    internal DanbooruTestBinding(DanbooruStub stub, bool enabled = true, TimeProvider? clock = null, string? pluginId = null)
     {
         _enabled = enabled;
         Transport = stub.Client();
@@ -327,7 +327,7 @@ internal sealed class DanbooruTestBinding : IDisposable
         Services = new BooruHostServices(new NoInner(), Http);
         Worker = new InProcessDanbooruWorker(plugin, Services);
         Binding = new BooruProviderBinding(Source, Services, Transport, Policy,
-            _ => Task.FromResult<IPluginWorkerClient?>(_enabled ? Worker : null), () => _enabled);
+            _ => Task.FromResult<IPluginWorkerClient?>(_enabled ? Worker : null), () => _enabled) { PluginId = pluginId };
     }
 
     internal HttpClient Transport { get; }

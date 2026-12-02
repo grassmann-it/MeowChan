@@ -549,7 +549,7 @@ public sealed class BooruSearchTabPersistenceTests
             }
 
             using DanbooruStub transport = new();
-            using DanbooruTestBinding binding = new(transport);
+            using DanbooruTestBinding binding = new(transport, pluginId: "meowchan.official.danbooru");
             await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>(), admitProfileUpgrade: true,
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, transport.Client(), disableEnvironment: () => "1"))
                 { BooruBindingForTests = () => binding.Binding };
@@ -624,11 +624,11 @@ public sealed class BooruSearchTabPersistenceTests
         using TempDirectory root = new();
         string profile = Path.Combine(root.Path, "profile");
         string media = Path.Combine(profile, "media");
-        Directory.CreateDirectory(media);
         new Config { DownloadPath = media, AutomaticUpdateChecks = false, MinimumFreeSpaceGiB = 0 }.SaveConfig(profile);
+        Directory.CreateDirectory(media);
         using (ProfileLease lease = ProfileLease.Acquire(profile)) ProfileUpgrade.Complete(lease, []);
         using DanbooruStub transport = new();
-        using DanbooruTestBinding binding = new(transport);
+        using DanbooruTestBinding binding = new(transport, pluginId: "meowchan.official.danbooru");
         string primary = Path.Combine(profile, BooruSearchTabStore.FileName);
         string titles = Path.Combine(profile, BooruSearchTabStore.TitlesFileName);
         byte[] blockedPreview = [11, 12, 13];

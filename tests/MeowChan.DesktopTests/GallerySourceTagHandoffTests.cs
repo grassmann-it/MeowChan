@@ -251,13 +251,16 @@ public sealed class GallerySourceTagHandoffTests
             activation = host.SetSourceEnabledAsync(Owner, Source, true);
             await enteringStart.Task.WaitAsync(TimeSpan.FromSeconds(5));
         }
-        Assert.NotNull(await window.OpenMediaGalleryAsync([entry], entry.EntryKey));
-        var viewer = Assert.IsType<GalleryViewer>(window.FindControl<ContentControl>("GalleryHost")!.Content);
-        viewer.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.I, Source = viewer });
-        await BooruTestSupport.WaitAsync(() => window.BooruDetailsWindow?.IsVisible == true, "gallery details");
-        var dialog = window.BooruDetailsWindow!;
         try
         {
+            Assert.NotNull(await window.OpenMediaGalleryAsync([entry], entry.EntryKey));
+            var viewer = Assert.IsType<GalleryViewer>(window.FindControl<ContentControl>("GalleryHost")!.Content);
+            KeyEventArgs detailsKey = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.I, Source = viewer };
+            // The component platform cannot provide native activation for gallery key routing.
+            viewer.RouteKeyForTests(detailsKey);
+            Assert.True(detailsKey.Handled);
+            await BooruTestSupport.WaitAsync(() => window.BooruDetailsWindow?.IsVisible == true, "gallery details");
+            var dialog = window.BooruDetailsWindow!;
             dialog.UpdateLayout();
             Assert.Single(dialog.GetVisualDescendants().OfType<ListBox>(), list => list.Name == "BooruSourceTagList:General").SelectedIndex = 0;
             Assert.Equal(Tag, Assert.Single(dialog.SelectedTagNames()));
@@ -269,7 +272,7 @@ public sealed class GallerySourceTagHandoffTests
         finally
         {
             finishStart?.TrySetResult();
-            if (dialog.IsVisible) dialog.Close();
+            if (window.BooruDetailsWindow is { IsVisible: true } dialog) dialog.Close();
         }
     });
 

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Runtime.Loader;
+using MeowChan.Desktop;
 using MeowChan.PluginWorker;
 
 namespace MeowChan;
@@ -9,12 +10,14 @@ internal static class ProcessEntry
 {
     internal const string WorkerSwitch = "--meowchan-plugin-worker";
     internal const string CompilerSwitch = "--meowchan-plugin-compiler";
+    internal const string VideoToolSwitch = "--meowchan-video-tool";
 
     [STAThread]
     public static int Main(string[] args)
     {
         if (args is [WorkerSwitch, ..]) return WorkerEntry.RunAsync().GetAwaiter().GetResult();
         if (args is [CompilerSwitch, ..]) return RunCompiler(args[1..]);
+        if (args is [VideoToolSwitch, ..]) return YtDlpDownload.RunPosixTool(args[1..]);
         return Program.Main(args);
     }
 

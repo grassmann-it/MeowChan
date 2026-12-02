@@ -51,7 +51,12 @@ public sealed class YtDlpImportTests
     {
         ProcessStartInfo start = YtDlpDownload.CreateStartInfo("yt-dlp", "work folder", new Uri(SourceUrl), 123456);
         Assert.False(start.UseShellExecute);
-        Assert.True(start.CreateNewProcessGroup);
+        if (OperatingSystem.IsWindows()) Assert.True(start.CreateNewProcessGroup);
+        else
+        {
+            Assert.Equal(Path.Combine(AppContext.BaseDirectory, "MeowChan"), start.FileName);
+            Assert.Equal(new[] { ProcessEntry.VideoToolSwitch, "yt-dlp" }, start.ArgumentList.Take(2));
+        }
         Assert.True(start.RedirectStandardOutput && start.RedirectStandardError && start.RedirectStandardInput);
         Assert.Empty(start.Arguments);
         Assert.Equal("work folder", start.WorkingDirectory);
