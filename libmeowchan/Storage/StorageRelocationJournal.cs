@@ -82,7 +82,7 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
         ReadOnlySpan<byte> request = "\",\"request\":{\"destinationRoot\":"u8;
         const int GuidTextLength = 36;
         Span<byte> header = stackalloc byte[128];
-        int length = stream.ReadAtLeast(header, header.Length, throwIfEndOfStream: false);
+        int length = stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false);
         stream.Position = 0;
         ReadOnlySpan<byte> data = header[..length];
         int id = data.IndexOf(idField);
