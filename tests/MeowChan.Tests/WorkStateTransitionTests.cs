@@ -85,11 +85,11 @@ public sealed class WorkStateTransitionTests
         IWorkStateStore store = memory ? new MemoryWorkStateStore() : new WorkStateStore(directory.Path, lease);
         WorkResource owner = Owner(store, directory.Path);
         List<string> requests = new();
-        using StubImageBoard board = new(new DelegateHandler((request, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
         {
             lock (requests) requests.Add(request.RequestUri!.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
-        }));
+        });
         ProbeThread thread = new(board.Board, new Uri(Url));
         DownloadQueue queue = new(1, 1L << 30, 4);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
@@ -138,12 +138,12 @@ public sealed class WorkStateTransitionTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard board = new(new DelegateHandler(async (request, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create(async (request, _) =>
         {
             Interlocked.Increment(ref requests);
             if (request.RequestUri!.AbsolutePath == "/a.bin") { entered.TrySetResult(); await release.Task; }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
-        }));
+        });
         ProbeThread thread = new(board.Board, new Uri(Url));
         DownloadItem a = Item(board, thread, directory.Path, "a");
         DownloadItem b = Item(board, thread, directory.Path, "b");
@@ -258,11 +258,11 @@ public sealed class WorkStateTransitionTests
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int ordinal = 0;
-        using StubImageBoard board = new(new DelegateHandler(async (_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create(async (_, _) =>
         {
             if (Interlocked.Increment(ref ordinal) == 1) { entered.TrySetResult(); await release.Task; }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
-        }));
+        });
         ProbeThread old = new(board.Board, new Uri(Url));
         ProbeThread next = new(board.Board, new Uri(Url));
         DownloadQueue queue = new(1, 1L << 30);
@@ -376,11 +376,11 @@ public sealed class WorkStateTransitionTests
         MemoryWorkStateStore store = new();
         WorkResource owner = Owner(store, directory.Path);
         int network = 0;
-        using StubImageBoard board = new(new DelegateHandler((_, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref network);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
-        }));
+        });
         ProbeThread thread = new(board.Board, new Uri(Url));
         DownloadItem item = mode == "bound" ? Item(board, thread, directory.Path, "a")
             : new(new Uri("https://stub.test/a.bin"), Path.Combine(directory.Path, "same.bin"), board, thread, "media",

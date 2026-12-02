@@ -51,12 +51,12 @@ public sealed class MediaVariantQueueTests
         WorkStateStore store = new(directory.Path, lease);
         lease.Admission.CompleteStartup(); // Queue binding/restoration may dispatch only after Ready.
         int requests = 0;
-        using StubImageBoard board = new(new DelegateHandler((request, _) =>
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new ByteArrayContent(request.RequestUri!.AbsolutePath.EndsWith("original.bin") ? [1, 2] : [7, 8, 9]) });
-        }));
+        });
         BaseThread originalThread = (BaseThread)board.GetThread(new Uri(Url));
         WorkResource owner = Owner(directory, store);
         DownloadItem original = Item(board, originalThread, directory, "x--preview", "original", "x--preview.bin");

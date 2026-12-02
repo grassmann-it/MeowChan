@@ -78,11 +78,11 @@ public sealed class WorkStateLifecycleTests
             Intent = WorkIntent.Watching, IsThread = true
         });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+        });
         ProbeThread firstThread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem firstItem = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "media.bin"),
             provider, firstThread, "media");
@@ -131,7 +131,7 @@ public sealed class WorkStateLifecycleTests
         owner = store.CommitEnd(ThreadUrl, 1, ThreadSourceStateValue.NotFound, end)!;
         TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler(async (_, token) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create(async (_, token) =>
         {
             if (Interlocked.Increment(ref requests) == 1)
             {
@@ -139,7 +139,7 @@ public sealed class WorkStateLifecycleTests
                 await Task.Delay(Timeout.Infinite, token);
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadQueue queue = new(1, 1L << 30);
         // Core-IVT queue fixture: synchronous seeding is complete; producers require Ready.
@@ -203,7 +203,7 @@ public sealed class WorkStateLifecycleTests
         TaskCompletionSource releaseOld = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource oldStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler(async (_, token) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create(async (_, token) =>
         {
             int ordinal = Interlocked.Increment(ref requests);
             if (ordinal == 1)
@@ -213,7 +213,7 @@ public sealed class WorkStateLifecycleTests
             }
             return new HttpResponseMessage(HttpStatusCode.OK)
             { Content = new ByteArrayContent(ordinal == 1 ? [1, 2, 3] : [1, 2, 3, 4]) };
-        }));
+        });
         ProbeThread firstThread = new(provider.Board, new Uri(ThreadUrl));
         string target = Path.Combine(directory.Path, "revision.bin");
         DownloadItem old = new(new Uri("https://stub.test/old.bin"), target, provider, firstThread, "media", expectedSize: 3);
@@ -282,13 +282,14 @@ public sealed class WorkStateLifecycleTests
             ThreadUrls = [url], DownloadDirectories = new() { [url] = directory.Path }
         });
         int endpoints = 0, mediaRequests = 0;
-        using HttpClient client = new(new DelegateHandler((request, _) =>
+        using DelegateHandler handler = new((request, _) =>
         {
             if (request.RequestUri!.AbsoluteUri.Contains("/thread/", StringComparison.Ordinal))
             { Interlocked.Increment(ref endpoints); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)); }
             Interlocked.Increment(ref mediaRequests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) });
-        }));
+        });
+        using HttpClient client = new(handler, disposeHandler: false);
         FourChanImageBoard provider = new(client);
         DownloadQueue queue = new(1, 1L << 30);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromMinutes(1), 60,
@@ -334,11 +335,11 @@ public sealed class WorkStateLifecycleTests
         SeedCompletedMissing(work, directory.Path);
         SessionStore sessions = new(directory.Path, lease);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-        }));
+        });
         await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
@@ -361,12 +362,12 @@ public sealed class WorkStateLifecycleTests
         SeedCompletedMissing(work, directory.Path);
         SessionStore sessions = new(directory.Path, lease);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 { Content = new ByteArrayContent([1, 2, 3]) });
-        }));
+        });
         DownloadQueue pausedQueue = new(1, 1L << 30);
         pausedQueue.SetPaused(true);
         await using (Registry first = new([provider], pausedQueue, directory.Path,
@@ -409,11 +410,11 @@ public sealed class WorkStateLifecycleTests
         await sessions.SaveAsync(new SessionSnapshot { ThreadUrls = [ThreadUrl],
             DownloadDirectories = new() { [ThreadUrl] = directory.Path } });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+        });
         await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30),
             directory.Path, TimeSpan.FromMinutes(1), 60, sessions, workStore: work);
         await registry.StartAsync(lease);
@@ -435,11 +436,11 @@ public sealed class WorkStateLifecycleTests
         WorkResource owner = store.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = directory.Path,
             Generation = 1, Intent = WorkIntent.Watching, IsThread = true });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
         DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
@@ -479,7 +480,7 @@ public sealed class WorkStateLifecycleTests
         TaskCompletionSource active = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler(async (_, token) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create(async (_, token) =>
         {
             if (Interlocked.Increment(ref requests) == 4)
             {
@@ -487,7 +488,7 @@ public sealed class WorkStateLifecycleTests
                 await release.Task.WaitAsync(token);
             }
             throw new HttpRequestException("temporary network error");
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), Path.Combine(directory.Path, "missing.bin"), provider, thread, "missing");
         DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
@@ -560,11 +561,11 @@ public sealed class WorkStateLifecycleTests
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Attempts = 1, ConsecutiveNotFound = 1,
             DueAt = clock.GetUtcNow().AddMinutes(15) });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }));
+        });
         ProbeThread thread = new(provider.Board, new Uri(ThreadUrl));
         DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         queue.ConfigureWorkState(store);
@@ -690,11 +691,11 @@ public sealed class WorkStateLifecycleTests
             TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Ready, ExpectedSize = 3 });
         int requests = 0;
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
         {
             Interlocked.Increment(ref requests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) });
-        }));
+        });
         await using Registry registry = new([provider], new DownloadQueue(1, 1L << 30), directory.Path,
             TimeSpan.FromMinutes(1), 60, workStore: work);
         await registry.RestoreAsync();
@@ -784,8 +785,8 @@ public sealed class WorkStateLifecycleTests
     public async Task EventOnlyConsumerSeesRestoredVerifiedMediaAfterWorkCacheRefresh()
     {
         using TempDirectory directory = new();
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
-            throw new InvalidOperationException("Verified media must restore without a network request.")));
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
+            throw new InvalidOperationException("Verified media must restore without a network request."));
         string target = Path.Combine(directory.Path, "verified.bin");
         ProbeThread original = new(provider.Board, new Uri(ThreadUrl));
         DownloadItem item = new(new Uri("https://stub.test/media.bin"), target, provider, original, "verified", expectedSize: 3);
@@ -828,8 +829,8 @@ public sealed class WorkStateLifecycleTests
     public async Task EventOnlyConsumerSeesMediaFailureAfterWorkCacheRefresh(int status, MediaWorkStatus expected)
     {
         using TempDirectory directory = new();
-        using StubImageBoard provider = new(new DelegateHandler((_, _) =>
-            Task.FromResult(new HttpResponseMessage((HttpStatusCode)status))));
+        using StubImageBoard provider = StubImageBoardFactory.Create((_, _) =>
+            Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)));
         using RefreshGateStore store = new() { GateAfterStatus = expected };
         store.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = directory.Path,
             Generation = 1, IsThread = true, Intent = WorkIntent.Watching });

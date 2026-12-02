@@ -454,7 +454,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
         ManualDeadlineClock clock = new();
         using LateReadStream body = new();
         using DelayedContent content = new();
-        using StubImageBoard board = BoardWithResponse((_, _) => Task.FromResult(
+        using StubImageBoard board = StubImageBoardFactory.Create((_, _) => Task.FromResult(
             new HttpResponseMessage(HttpStatusCode.OK)
             { Content = opening ? content : new StreamContent(body) }));
         DownloadItem item = Item(board, root.Path, lease);
@@ -534,23 +534,11 @@ public sealed class DownloadWorkerProfileAdmissionTests
         new Uri("https://stub.test/media/456.bin"), Path.Combine(root, "media", "456.bin"), board,
         board.GetThread(new Uri("https://stub.test/g/thread/123")), "456", Payload.Length,
         Convert.ToBase64String(MD5.HashData(Payload))) { ContentProfileLease = lease };
-    private static StubImageBoard Board(Action? request = null) => BoardWithResponse((_, _) =>
+    private static StubImageBoard Board(Action? request = null) => StubImageBoardFactory.Create((_, _) =>
     {
         request?.Invoke();
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) });
     });
-
-    private static StubImageBoard BoardWithResponse(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> response)
-    {
-        DelegateHandler? handler = new(response);
-        try
-        {
-            StubImageBoard board = new(handler);
-            handler = null;
-            return board;
-        }
-        finally { handler?.Dispose(); }
-    }
 
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static async Task ObserveAsync(Task task)
