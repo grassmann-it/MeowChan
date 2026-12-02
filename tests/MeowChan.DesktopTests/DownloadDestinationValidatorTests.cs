@@ -69,7 +69,7 @@ public sealed class DownloadDestinationValidatorTests
         string name = Path.GetFileName(fs.Created[0]);
         Assert.StartsWith(".meowchan-writecheck-", name);
         Assert.True(Guid.TryParseExact(name[".meowchan-writecheck-".Length..], "N", out _));
-        Assert.Equal(1, fs.Content!.Length);
+        Assert.Equal(1L, fs.ContentLength);
         Assert.Empty(fs.OpenedExisting);
     }
 
@@ -213,7 +213,7 @@ public sealed class DownloadDestinationValidatorTests
         public long? Available = 100;
         public Exception? AttributeError, CreateError, CleanupError, WriteError;
         public readonly List<string> Created = new(), Deleted = new(), OpenedExisting = new();
-        public MemoryStream? Content;
+        public long? ContentLength { get; private set; }
         public FileAttributes Attributes(string path)
         {
             if (AttributeError != null) throw AttributeError;
@@ -224,8 +224,7 @@ public sealed class DownloadDestinationValidatorTests
         {
             if (CreateError != null) throw CreateError;
             Created.Add(path);
-            Content = new RetainedStream(WriteError);
-            return Content;
+            return new ProbeStream(WriteError, length => ContentLength = length);
         }
         public void DeleteOwned(string path)
         {
@@ -234,13 +233,17 @@ public sealed class DownloadDestinationValidatorTests
         }
     }
 
-    private sealed class RetainedStream(Exception? error) : MemoryStream
+    private sealed class ProbeStream(Exception? error, Action<long> recordLength) : MemoryStream
     {
         public override void WriteByte(byte value)
         {
             if (error != null) throw error;
             base.WriteByte(value);
         }
-        protected override void Dispose(bool disposing) { /* allow fixture content assertions */ }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && CanSeek) recordLength(Length);
+            base.Dispose(disposing);
+        }
     }
 }
