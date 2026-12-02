@@ -38,10 +38,11 @@ public sealed class ReaderPostList : ListBox
     protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey) => new ReaderPostItem();
 }
 
-/// <summary>Gives the thread viewport a longer step for ordinary vertical wheel notches.</summary>
+/// <summary>Scales the thread viewport's vertical wheel deltas on Linux.</summary>
 public sealed class ReaderPostScrollContentPresenter : ScrollContentPresenter
 {
-    // Avalonia uses 50 DIP per unit for physical scrolling. Whole deltas are the only notch signal it exposes.
+    // X11 sends fractional touchpad deltas and mouse notches in the same units. Keep the gain linear
+    // across them and leave native Windows and macOS scrolling at their platform speeds.
     private const double WheelMultiplier = 2.2;
 
     protected override Type StyleKeyOverride => typeof(ScrollContentPresenter);
@@ -49,8 +50,8 @@ public sealed class ReaderPostScrollContentPresenter : ScrollContentPresenter
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         Vector delta = e.Delta;
-        if (e.KeyModifiers != KeyModifiers.None || e.Pointer.Type != PointerType.Mouse
-            || delta.X != 0 || delta.Y == 0 || !double.IsInteger(delta.Y))
+        if (!OperatingSystem.IsLinux() || e.KeyModifiers != KeyModifiers.None
+            || e.Pointer.Type != PointerType.Mouse || delta.Y == 0)
         {
             base.OnPointerWheelChanged(e);
             return;
@@ -59,7 +60,7 @@ public sealed class ReaderPostScrollContentPresenter : ScrollContentPresenter
         // Pass a scaled delta to the stock handler without re-raising the event. The original delta
         // still reaches any enclosing scroll area when Avalonia allows chaining at the edge.
         PointerWheelEventArgs wheel = new(e.Source, e.Pointer, this, e.GetPosition(null), e.Timestamp,
-            e.Properties, e.KeyModifiers, new Vector(0, delta.Y * WheelMultiplier));
+            e.Properties, e.KeyModifiers, new Vector(delta.X, delta.Y * WheelMultiplier));
         base.OnPointerWheelChanged(wheel);
         e.Handled = wheel.Handled;
     }
