@@ -99,7 +99,9 @@ internal static class DownloadVolumeIdentity
                 break;
             }
             string mount = UnescapeMountField(fields[4]);
-            if (resolvedPath == null || !DownloadTargetGate.IsInside(resolvedPath, mount, StringComparison.Ordinal)) continue;
+            // /proc/self/mountinfo uses '/' even when its records are parsed on a different OS.
+            string prefix = mount.EndsWith('/') ? mount : mount + "/";
+            if (resolvedPath == null || (resolvedPath != mount && !resolvedPath.StartsWith(prefix, StringComparison.Ordinal))) continue;
             if (mount.Length == selectedMount?.Length) ambiguous = true;
             else if (selectedMount == null || mount.Length > selectedMount.Length)
             {

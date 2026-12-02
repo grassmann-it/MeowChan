@@ -47,6 +47,19 @@ public sealed class DownloadVolumeIdentityTests
     }
 
     [Fact]
+    public void LinuxMountPathFallbackMatchesWholeComponentsAndTheRoot()
+    {
+        string[] mounts = ["1 0 0:80 / / rw - nfs nas:/root rw", "2 1 0:90 / /media rw - nfs nas:/media rw"];
+        string? Read(string? id, string? path) => DownloadVolumeIdentity.ReadLinuxMountIdentity(mounts, id, path, _ => null);
+        string root = Assert.IsType<string>(Read("1", null));
+        string media = Assert.IsType<string>(Read("2", null));
+        Assert.NotEqual(root, media);
+        Assert.Equal(root, Read(null, "/media-old/downloads"));
+        Assert.Equal(media, Read(null, "/media"));
+        Assert.Equal(media, Read(null, "/media/downloads"));
+    }
+
+    [Fact]
     public void OverlayFallbackDoesNotUseBootLocalMountNumbersOrCrossBackingConfigurations()
     {
         static string? Read(string line, string id) =>
