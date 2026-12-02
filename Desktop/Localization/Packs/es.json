@@ -5628,6 +5628,7 @@
     "settings.userThemes.importVersion": "Este archivo de tema usa una versión de formato no compatible.",
     "settings.userThemes.importSize": "El archivo de tema es demasiado grande.",
     "settings.userThemes.exportFailed": "No se pudo guardar el archivo de tema.",
+    "settings.userThemes.exportNeedsSafeTarget": "Elige un archivo nuevo o una carpeta local donde puedas reemplazar archivos de forma segura.",
     "settings.userThemes.exported": "Tema exportado.",
     "settings.userThemes.createTitle": "Crear tema",
     "settings.userThemes.copyTitle": "Guardar como tema",

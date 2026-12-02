@@ -5498,6 +5498,7 @@
     "settings.userThemes.importVersion": "이 테마 파일의 형식 버전은 지원되지 않습니다.",
     "settings.userThemes.importSize": "테마 파일이 너무 큽니다.",
     "settings.userThemes.exportFailed": "테마 파일을 저장할 수 없습니다.",
+    "settings.userThemes.exportNeedsSafeTarget": "새 파일을 지정하거나 기존 파일을 안전하게 바꿀 수 있는 로컬 폴더를 선택하세요.",
     "settings.userThemes.exported": "테마를 내보냈습니다.",
     "settings.userThemes.createTitle": "테마 만들기",
     "settings.userThemes.copyTitle": "테마로 저장",

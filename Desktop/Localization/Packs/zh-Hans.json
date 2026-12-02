@@ -5498,6 +5498,7 @@
     "settings.userThemes.importVersion": "此主题文件的格式版本不受支持。",
     "settings.userThemes.importSize": "主题文件太大。",
     "settings.userThemes.exportFailed": "无法保存主题文件。",
+    "settings.userThemes.exportNeedsSafeTarget": "请选择一个新文件，或选择可以安全替换现有文件的本地文件夹。",
     "settings.userThemes.exported": "已导出主题。",
     "settings.userThemes.createTitle": "创建主题",
     "settings.userThemes.copyTitle": "另存为主题",

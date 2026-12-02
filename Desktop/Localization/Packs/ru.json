@@ -5662,6 +5662,7 @@
     "settings.userThemes.importVersion": "Файл темы использует неподдерживаемую версию формата.",
     "settings.userThemes.importSize": "Файл темы слишком большой.",
     "settings.userThemes.exportFailed": "Не удалось сохранить файл темы.",
+    "settings.userThemes.exportNeedsSafeTarget": "Выберите новый файл или локальную папку, в которой можно безопасно заменить существующие файлы.",
     "settings.userThemes.exported": "Тема экспортирована.",
     "settings.userThemes.createTitle": "Создать тему",
     "settings.userThemes.copyTitle": "Сохранить как тему",

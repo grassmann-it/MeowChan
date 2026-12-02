@@ -32,6 +32,7 @@ internal static class ThemeColorsCatalog
         ("settings.userThemes.importVersion", "This theme file uses an unsupported format version.", "Diese Theme-Datei verwendet eine nicht unterstützte Formatversion."),
         ("settings.userThemes.importSize", "The theme file is too large.", "Die Theme-Datei ist zu groß."),
         ("settings.userThemes.exportFailed", "The theme file could not be saved.", "Die Theme-Datei konnte nicht gespeichert werden."),
+        ("settings.userThemes.exportNeedsSafeTarget", "Choose a new file or a local folder that allows safe replacement.", "Wähle eine neue Datei oder einen lokalen Ordner, in dem vorhandene Dateien sicher ersetzt werden können."),
         ("settings.userThemes.exported", "Theme exported.", "Theme exportiert."),
         ("settings.userThemes.createTitle", "Create theme", "Theme erstellen"),
         ("settings.userThemes.copyTitle", "Save as theme", "Als Theme speichern"),
