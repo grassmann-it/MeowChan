@@ -153,6 +153,41 @@ public sealed class DownloadRoutingTests
     }
 
     [Fact]
+    public async Task UnconfirmedFirstJournalEntryKeepsItsPathAfterTheDownloadRootChanges()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        string a = Path.Combine(downloads.Path, "a");
+        string b = Path.Combine(downloads.Path, "b");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        using RoutingTransport transport = new([777], (_, _) => Task.FromResult(HttpStatusCode.OK));
+        using HttpClient client = new(transport, disposeHandler: false);
+        DownloadQueue queue = new(1, 1L << 30);
+        queue.TargetGate.VolumeOverride = path => path == ThreadDirectory(a) ? null : DownloadVolumeIdentity.Read(path);
+        queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+        await using Registry registry = new([new FourChanImageBoard(client)], queue, a, TimeSpan.FromHours(1), 60,
+            persistSession: false, workStore: work);
+        await registry.StartAsync(lease);
+        IThread thread = (await registry.AddAsync(Url)).Thread!;
+        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.Status == MediaWorkStatus.NeedsIntervention));
+        await thread.StopMonitoringAsync().WaitAsync(TestWait.Timeout);
+        MediaWork unconfirmed = Assert.Single(work.LoadMedia(Url, 1));
+        Assert.Equal(FilePath(a, 777), unconfirmed.DestinationPath);
+        Assert.Null(unconfirmed.TargetVolume);
+
+        await registry.ApplyOptionsAsync(new SessionOptions { DownloadPath = b, RecheckInterval = TimeSpan.FromHours(1) },
+            persistSession: false).WaitAsync(TestWait.Timeout);
+        transport.SetSnapshot([777, 778]);
+        await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
+        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "778" && item.Status == MediaWorkStatus.Succeeded));
+        Assert.Equal(unconfirmed, Assert.Single(work.LoadMedia(Url, 1), item => item.MediaIdentifier == "777"));
+        Assert.False(transport.Requests.ContainsKey("777"));
+        Assert.False(File.Exists(FilePath(b, 777)));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 778)));
+    }
+
+    [Fact]
     public async Task ActiveThreadRoutesNewFindsWhileOldTargetsAreBlockedAndResumesOldJobsAfterRestart()
     {
         using TempDirectory profile = new();

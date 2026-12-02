@@ -1022,7 +1022,10 @@ public partial class DownloadQueue
             if (previous == null || !previous.RequiresTargetConfirmation)
             {
                 if (WorkStateAccess.For(store).TryCommitMedia(next with { Status = MediaWorkStatus.NeedsIntervention }, previous, admission))
+                {
+                    route?.RememberJournalDestination(item);
                     _changes.Signal();
+                }
             }
             return false;
         }
