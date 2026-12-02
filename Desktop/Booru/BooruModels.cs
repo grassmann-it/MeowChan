@@ -188,4 +188,5 @@ internal sealed record BooruWatcherView(
     internal DanbooruWatcherCheckSummary? LastCheck { get; init; }
     internal bool? LatestPostSaved { get; init; }
     internal BooruContentFilter? FindingsFilter { get; init; }
+    internal long FindingsRevision { get; init; }
 }

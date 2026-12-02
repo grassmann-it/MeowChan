@@ -343,20 +343,22 @@ internal sealed class BooruCatalogStore
     private static readonly ConditionalWeakTable<BooruCatalogSnapshot, WatcherFindingCache>
         WatcherCounts = new();
 
-    private sealed class LocalRatingChanges
+    private sealed class CatalogChanges
     {
-        internal event Action? Changed;
+        internal event Action? LocalRatingChanged;
+        internal event Action<BooruPostKey>? WatcherFindingsChanged;
 
-        internal void Publish() => Changed?.Invoke();
+        internal void PublishLocalRating() => LocalRatingChanged?.Invoke();
+        internal void PublishWatcherFindings(BooruPostKey post) => WatcherFindingsChanged?.Invoke(post);
     }
 
-    private static readonly ConditionalWeakTable<ProfileLease, LocalRatingChanges> RatingChangesByProfile = new();
+    private static readonly ConditionalWeakTable<ProfileLease, CatalogChanges> ChangesByProfile = new();
 
     private readonly object _sync = new();
     private readonly ProfileLease _lease;
     private readonly string _path;
     private readonly JsonSerializerOptions _json;
-    private readonly LocalRatingChanges _localRatingChanges;
+    private readonly CatalogChanges _changes;
     private Cache? _cache;
     private long _documentLimitBytes = DefaultDocumentLimitBytes;
     private long _fullReads;
@@ -372,7 +374,7 @@ internal sealed class BooruCatalogStore
         _lease = lease;
         _path = Path.Combine(lease.ProfileDirectory, FileName);
         _json = CreateJsonOptions();
-        _localRatingChanges = RatingChangesByProfile.GetValue(lease, static _ => new LocalRatingChanges());
+        _changes = ChangesByProfile.GetValue(lease, static _ => new CatalogChanges());
     }
 
     internal string FilePath => _path;
@@ -381,8 +383,15 @@ internal sealed class BooruCatalogStore
     // Observers schedule refreshes without reading the catalog under its write lock.
     internal event Action? LocalRatingChanged
     {
-        add => _localRatingChanges.Changed += value;
-        remove => _localRatingChanges.Changed -= value;
+        add => _changes.LocalRatingChanged += value;
+        remove => _changes.LocalRatingChanged -= value;
+    }
+
+    // This also covers pending originals and writes from another store for the same profile.
+    internal event Action<BooruPostKey>? WatcherFindingsChanged
+    {
+        add => _changes.WatcherFindingsChanged += value;
+        remove => _changes.WatcherFindingsChanged -= value;
     }
 
     /// <summary>Configured write limit in bytes, between <see cref="MinimumDocumentLimitBytes"/> and <see cref="MaximumDocumentBytes"/>.</summary>
@@ -986,12 +995,25 @@ internal sealed class BooruCatalogStore
         int schema = frozen.Identity.IsLegacyDanbooru ? cache.Snapshot.SchemaVersion : BooruCatalogSnapshot.ScopedIdentitySchemaVersion;
         WriteLocked(cache, cache.Snapshot with { SchemaVersion = schema, Posts = Array.AsReadOnly(posts) },
             index < 0 ? frozen.Identity : null, null, admission, cancellationToken, stateChangeOnly);
-        if (index >= 0 && cache.Snapshot.Posts[index] is { LocalAssetId: not null, Post: var previous }
-            && (previous.Rating != frozen.Post.Rating || previous.RawRating != frozen.Post.RawRating
-                || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != frozen.Post.Fields.HasFlag(BooruPostClaimPresence.Rating)))
-            _localRatingChanges.Publish();
+        BooruPostRecord? previous = index >= 0 ? cache.Snapshot.Posts[index] : null;
+        if (frozen.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
+            && (previous is null || AffectsWatcherFindings(previous, frozen)))
+            _changes.PublishWatcherFindings(frozen.Identity);
+        if (previous is { LocalAssetId: not null } && RatingChanged(previous.Post, frozen.Post))
+            _changes.PublishLocalRating();
         return frozen;
     }
+
+    private static bool RatingChanged(BooruPostClaim previous, BooruPostClaim next) =>
+        previous.Rating != next.Rating || previous.RawRating != next.RawRating
+        || previous.Fields.HasFlag(BooruPostClaimPresence.Rating) != next.Fields.HasFlag(BooruPostClaimPresence.Rating);
+
+    private static bool AffectsWatcherFindings(BooruPostRecord previous, BooruPostRecord next) =>
+        RatingChanged(previous.Post, next.Post)
+        || previous.Post.Fields.HasFlag(BooruPostClaimPresence.Tags) != next.Post.Fields.HasFlag(BooruPostClaimPresence.Tags)
+        || !previous.Post.Tags.SequenceEqual(next.Post.Tags)
+        || previous.LocalAssetId != next.LocalAssetId || previous.LocalPath != next.LocalPath
+        || previous.OriginalIntent != next.OriginalIntent || !previous.Findings.SequenceEqual(next.Findings);
 
     /// <summary>Replaces (or appends, index -1) one watcher and writes the document. Caller holds the write lock.</summary>
     private BooruWatcherRecord WriteWatcherLocked(Cache cache, int index, BooruWatcherRecord canonical,

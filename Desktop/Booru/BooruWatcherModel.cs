@@ -44,6 +44,8 @@ internal sealed class BooruWatcherListModel : IDisposable
     private readonly CancellationTokenSource _lifetime = new();
     private long _refreshId;
     private BooruWatcherListView _view = new(BooruWatcherListStatus.Loading, ImmutableArray<BooruWatcherRowView>.Empty, false, null, null);
+    private bool _portRefreshPending;
+    private bool _portRefreshRunning;
     private bool _disposed;
 
     internal BooruWatcherListModel(IBooruWatcherPort port, TimeProvider clock)
@@ -51,11 +53,13 @@ internal sealed class BooruWatcherListModel : IDisposable
         _port = port;
         _clock = clock;
         _port.Changed += OnPortChanged;
+        _port.FindingsChanged += OnFindingsChanged;
     }
 
     internal event Action? Changed;
 
     internal BooruWatcherListView View { get { lock (_gate) return _view; } }
+    internal long FindingsRevision => _port.FindingsRevision;
 
     /// <summary>Watchers that still observe anything (everything but removed ones).</summary>
     internal int Count => View.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed);
@@ -166,7 +170,50 @@ internal sealed class BooruWatcherListModel : IDisposable
         RaiseChanged();
     }
 
-    private void OnPortChanged() => _ = RefreshAsync();
+    private void OnFindingsChanged()
+    {
+        OnPortChanged();
+        // A locked catalog can delay the read. Invalidate the identification shown by the preceding read now.
+        RaiseChanged();
+    }
+
+    private void OnPortChanged()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return;
+            _portRefreshPending = true;
+            if (_portRefreshRunning) return;
+            _portRefreshRunning = true;
+        }
+        _ = Task.Run(RefreshPortChangesAsync);
+    }
+
+    private async Task RefreshPortChangesAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                lock (_gate)
+                {
+                    if (_disposed || !_portRefreshPending) return;
+                    _portRefreshPending = false;
+                }
+                await RefreshAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            bool again;
+            lock (_gate)
+            {
+                _portRefreshRunning = false;
+                again = !_disposed && _portRefreshPending;
+            }
+            if (again) OnPortChanged();
+        }
+    }
 
     internal void Tick() => RaiseChanged();
 
@@ -389,6 +436,7 @@ internal sealed class BooruWatcherListModel : IDisposable
             _refreshId++;
         }
         _port.Changed -= OnPortChanged;
+        _port.FindingsChanged -= OnFindingsChanged;
         _lifetime.Cancel();
         _lifetime.Dispose();
         Changed = null;

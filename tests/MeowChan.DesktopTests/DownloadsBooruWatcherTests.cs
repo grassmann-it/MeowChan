@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -204,6 +205,102 @@ public sealed class DownloadsBooruWatcherTests
         window.FindControl<Button>("DownloadsWatcherOpenPost")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Equal(0, search.Requests);
         Assert.Empty(harness.Queue.Loads);
+    });
+
+    [Fact]
+    public void ReclassifiedPendingFindingsRetireOpenInspectorRowsAndWatcherLinks() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        const string watcherId = "w-cat";
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            using ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter();
+            new BooruContentProfileStore(lease).SaveAdmitted(new(BooruPostClaimRating.General, "", []), 0, writer);
+            Assert.True(DanbooruWatcher.TryCreate(watcherId, "cat", Now, out DanbooruWatcher? watcher, out _));
+            new BooruCatalogStore(profile.Path, lease).UpsertWatcher(DanbooruWatcherRecordMapper.ToRecord(
+                DanbooruWatcher.Pause(watcher!).Watcher));
+        }
+
+        using DanbooruStub stub = new();
+        using DanbooruTestBinding fixture = new(stub);
+        BooruProviderBinding binding = new(fixture.Source, fixture.Services, fixture.Transport, fixture.Policy,
+            fixture.Binding.GetWorkerAsync, fixture.Binding.IsEnabled) { PluginId = "meowchan.official.danbooru" };
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"))
+        {
+            BooruBindingForTests = () => binding
+        };
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+        await BooruTestSupport.WaitAsync(() => session.BooruComposition is { } source && source.WatcherHost.Recovery.IsCompleted,
+            "Booru watcher startup");
+        BooruSessionComposition composition = Assert.IsType<BooruSessionComposition>(session.BooruComposition);
+        BooruWorkspaceContent content = Assert.IsType<BooruWorkspaceContent>(session.BooruContent);
+        BooruContentProfileSnapshot before = content.Snapshot;
+        // A second store on the same lease writes the durable observations the open surfaces will read.
+        BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
+        BooruPostClaim general = new("danbooru", "41", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
+        foreach (string id in new[] { "41", "42", "43" })
+            catalog.RecordObservation(general with { PostId = id }, Now.AddSeconds(int.Parse(id)), BooruFindingKind.Watcher, watcherId, "cat",
+                _ => BooruOriginalIntent.Requested);
+
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
+        await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the paused watcher");
+        watchers.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 3, "the three pending findings in the inspector");
+        Assert.Equal("43", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+
+        await ReclassifyAsync("43");
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2, "the inspector to drop the newly blocked finding");
+        Assert.Equal(new[] { "42", "41" }, findings.Items.Cast<DownloadsWatcherFinding>().Select(row => row.Post.PostId));
+        Assert.Equal(Texts.T("downloads.watcher.counts", 2, 2, 0, 0),
+            window.FindControl<TextBlock>("DownloadsWatcherCounts")!.Text);
+
+        window.FindControl<Button>("DownloadsWatcherOpenBooru")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button? Copy() => window.BooruPageForTests?.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.Name == BooruWorkbenchView.WatcherCopyPrefix + watcherId && button.IsEffectivelyVisible);
+        await BooruTestSupport.WaitAsync(() => Copy() is not null, "the scoped watcher card to offer its latest link");
+        BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
+        TextBlock footer = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
+            item => item.Name == BooruWorkbenchView.LinkNoteName);
+        Button copy = Assert.IsType<Button>(Copy());
+        copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => footer.IsEffectivelyVisible, "the copy confirmation");
+        Assert.Equal("https://danbooru.donmai.us/posts/42", await window.Clipboard!.TryGetTextAsync());
+        Assert.Equal(Texts.T("booru.media.copied"), footer.Text);
+
+        await ReclassifyAsync("42");
+        await BooruTestSupport.WaitAsync(() => Copy() is { } fresh
+            && Equals(ToolTip.GetTip(fresh), "https://danbooru.donmai.us/posts/41"),
+            "the newly allowed latest watcher link");
+        BooruWatcherView refreshed = Assert.Single(page.Model.Watchers.View.Rows).Watcher;
+        Assert.Equal((1, "41"), (refreshed.HitCount, refreshed.LatestPostId));
+        Assert.DoesNotContain("42", footer.Text!);
+        Assert.Same(before, content.Snapshot);
+
+        BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
+        await BooruTestSupport.WaitAsync(() => Copy() is null, "content rules to remove the remaining link");
+        Assert.Equal(Texts.T("booru.media.copied"), footer.Text);
+        Assert.Empty(stub.Requests);
+
+        async Task ReclassifyAsync(string id)
+        {
+            BooruPostClaim explicitRating = general with { PostId = id, Rating = BooruPostClaimRating.Explicit, RawRating = "e" };
+            Assert.True(await Task.Run(() => composition.Originals.ObservePendingOriginalRatingAsync(
+                explicitRating, BooruObservationClock.Next(), CancellationToken.None)));
+        }
     });
 
     [Fact]

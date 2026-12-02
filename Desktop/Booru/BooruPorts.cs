@@ -198,6 +198,10 @@ internal interface IBooruWatcherPort
 {
     event Action? Changed;
 
+    /// <summary>A durable catalog change can invalidate findings while the watcher scheduler is idle.</summary>
+    event Action? FindingsChanged { add { } remove { } }
+    long FindingsRevision => 0;
+
     /// <summary>
     /// Raised once per finished automatic check that queued at least one new original. Checks the user started with
     /// "Check now" report in the window itself and are not raised. May come from any thread; ports without it never raise.

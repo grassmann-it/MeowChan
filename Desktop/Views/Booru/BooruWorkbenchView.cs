@@ -1033,6 +1033,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (force || key != _watchersKey)
         {
             _watchersKey = key;
+            if (ReferenceEquals(_tabs.SelectedItem, _watchersTab))
+            {
+                PopupToggle.Close(_more);
+                foreach (Button action in _watcherWorkViewActions) ToolTip.SetIsOpen(action, false);
+            }
             _watcherWorkViewActions.Clear();
             RebuildPanel(_watchers, () => NumberHits(view.Rows.Select(row => CreateWatcherCard(binding, row)).ToList()),
                 moveTo, () => _watchersTab, waitWhileDisabled: true);
@@ -1182,7 +1187,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ToolTip.SetTip(copy, url);
         copy.Click += async (_, _) =>
         {
-            if (await authorize()) await CopyLinkAsync(url);
+            if (await authorize()) await CopyLinkAsync(url, includeUrlInConfirmation: false);
         };
         return new WrapPanel { Classes = { "workspace-toolbar" }, Children = { open, copy } };
     }
@@ -1206,7 +1211,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
     }
 
-    private async Task CopyLinkAsync(string url, BooruResultTarget? target = null)
+    private async Task CopyLinkAsync(string url, BooruResultTarget? target = null, bool includeUrlInConfirmation = true)
     {
         if (target is not null && _model.Search.ResultRow(target) is null) return;
         if (!TryBeginLinkAction(out long revision)) return;
@@ -1216,7 +1221,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             if (_model.Services.Links.Copy is { } copy) await copy(url);
             else if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(url);
             else throw new InvalidOperationException("The clipboard is unavailable.");
-            SetLinkNote(("booru.ui.link.copied", url, false), revision, scope);
+            SetLinkNote(includeUrlInConfirmation ? ("booru.ui.link.copied", url, false) : ("booru.media.copied", string.Empty, false),
+                revision, scope);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -1403,7 +1409,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     // ---- watcher cards ------------------------------------------------------------------------------------
 
     private static bool WatcherFindingsCurrent(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherView watcher) =>
-        ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
+        watcher.FindingsRevision == binding.List.FindingsRevision
+        && ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
 
     private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row)
     {

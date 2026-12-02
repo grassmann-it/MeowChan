@@ -363,6 +363,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     private readonly BooruWorkspaceContent? _content;
     private readonly object _noticeGate = new();
     private readonly Dictionary<string, DateTimeOffset> _reported = new(StringComparer.Ordinal);
+    private long _findingsRevision;
     private int _disposed;
 
     internal BooruSchedulerWatcherPort(DanbooruWatcherScheduler scheduler, BooruCatalogStore? catalog = null,
@@ -377,9 +378,12 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         _content = content;
         _scheduler.Changed += OnSchedulerChanged;
         if (_content is not null) _content.Changed += NotifyChanged;
+        if (_catalog is not null) _catalog.WatcherFindingsChanged += OnCatalogFindingsChanged;
     }
 
     public event Action? Changed;
+    public event Action? FindingsChanged;
+    public long FindingsRevision => Volatile.Read(ref _findingsRevision);
 
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
 
@@ -392,12 +396,13 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             DanbooruWatcherScheduler scheduler = _scheduler;
             DanbooruWatcherSchedulerSnapshot snapshot = scheduler.GetSnapshot();
             BooruContentFilter? filter = _content?.Snapshot.Filter;
+            long findingsRevision = FindingsRevision;
             // A load fault (unreadable catalog, invalid record) means nothing is scheduled: show it, not an empty list.
             if (snapshot.FaultCode is { } fault) throw new BooruPortException(fault);
             // Before the user confirms Booru content rules, the composition keeps the scheduler unloaded so no
             // automatic checks or recovery writes run. Project stored watchers read-only from the profile catalog.
             if (_content is not null && !scheduler.IsLoaded && !scheduler.IsStopping)
-                return ReadStoredWatchers(filter);
+                return ReadStoredWatchers(filter, findingsRevision);
             Dictionary<string, BooruWatcherView> counts = new(StringComparer.Ordinal);
             if (_catalog != null)
             {
@@ -414,7 +419,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 }
             }
             return snapshot.Watchers.Select(status => View(status, snapshot.ProviderCooldownUntilUtc,
-                counts.GetValueOrDefault(status.WatcherId))).ToArray();
+                counts.GetValueOrDefault(status.WatcherId)) with { FindingsRevision = findingsRevision }).ToArray();
         }, cancellationToken);
 
     public async Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post, CancellationToken cancellationToken)
@@ -424,6 +429,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
         if (operation is null) return false;
         BooruContentFilter? filter = _content?.Snapshot.Filter;
+        long findingsRevision = FindingsRevision;
         try
         {
             bool allowed = await Task.Run(() =>
@@ -437,7 +443,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                     && filter?.Evaluate(stored.Post).IsAllowed != false;
             }, operation.Token).ConfigureAwait(false);
             return allowed && operation.IsCurrent && Volatile.Read(ref _disposed) == 0
-                && ReferenceEquals(filter, _content?.Snapshot.Filter);
+                && ReferenceEquals(filter, _content?.Snapshot.Filter) && findingsRevision == FindingsRevision;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) when (!operation.IsCurrent) { return false; }
@@ -448,7 +454,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         }
     }
 
-    private IReadOnlyList<BooruWatcherView> ReadStoredWatchers(BooruContentFilter? filter)
+    private IReadOnlyList<BooruWatcherView> ReadStoredWatchers(BooruContentFilter? filter, long findingsRevision)
     {
         if (_catalog is null) return [];
         BooruCatalogSnapshot catalog;
@@ -474,7 +480,8 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 var hits = counts.GetValueOrDefault((_sourceId, BooruPostKey.DefaultInstance, watcher.WatcherId));
                 return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, hits.Hits, hits.Loaded) with
                 {
-                    LatestPostId = hits.LatestPostId, LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter
+                    LatestPostId = hits.LatestPostId, LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter,
+                    FindingsRevision = findingsRevision
                 };
             })
             .ToArray();
@@ -669,6 +676,16 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         ReportFinishedChecks();
     }
 
+    private void OnCatalogFindingsChanged(BooruPostKey post)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || post.SourceId != _sourceId || post.InstanceId != BooruPostKey.DefaultInstance)
+            return;
+        Interlocked.Increment(ref _findingsRevision);
+        // The catalog writer holds the profile lock. Observers only invalidate and schedule their next read.
+        try { FindingsChanged?.Invoke(); }
+        catch (Exception exception) { Log.Error(exception, "Booru watcher findings observer failed"); }
+    }
+
     /// <summary>
     /// The scheduler publishes each watcher's last check summary in its status. A summary not seen before that queued new
     /// originals is reported once (one notice per check). Manual checks are skipped: the window already shows their result,
@@ -715,6 +732,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _scheduler.Changed -= OnSchedulerChanged;
         if (_content is not null) _content.Changed -= NotifyChanged;
+        if (_catalog is not null) _catalog.WatcherFindingsChanged -= OnCatalogFindingsChanged;
     }
 }
 

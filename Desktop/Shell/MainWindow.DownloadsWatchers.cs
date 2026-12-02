@@ -52,7 +52,8 @@ public partial class MainWindow
     private long _downloadsWatcherNavigationRevision;
     private long _downloadsWatcherDetailsRevision;
     private bool _readingDownloadsWatcherDetails;
-    private (WatcherSource Owner, DownloadsWatcherKey Key, DownloadsWatcherFindings? Findings, BooruContentFilter? Filter)? _downloadsWatcherDetails;
+    private (WatcherSource Owner, DownloadsWatcherKey Key, DownloadsWatcherFindings? Findings, BooruContentFilter? Filter,
+        long FindingsRevision)? _downloadsWatcherDetails;
     private const int DownloadsWatcherFindingsPageSize = 8;
     private int _downloadsWatcherFindingsPage;
     private WatcherRow[] _downloadsWatcherRows = [];
@@ -506,6 +507,7 @@ public partial class MainWindow
                 CancellationToken token = visit.Token;
                 DesktopSessionHost session = _session;
                 BooruContentFilter? filter = _downloadsWatcherContent?.Snapshot.Filter;
+                long findingsRevision = selected.Owner.Model.FindingsRevision;
                 DownloadsWatcherFindings? findings;
                 try
                 {
@@ -513,12 +515,13 @@ public partial class MainWindow
                         DownloadsWatcherProjection.Findings(session.ReadBooruCatalog(), selected.Key, filter, token), token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { continue; }
-                if (revision != _downloadsWatcherDetailsRevision || !ReferenceEquals(filter, _downloadsWatcherContent?.Snapshot.Filter)) continue;
+                if (revision != _downloadsWatcherDetailsRevision || !ReferenceEquals(filter, _downloadsWatcherContent?.Snapshot.Filter)
+                    || findingsRevision != selected.Owner.Model.FindingsRevision) continue;
                 if (!token.IsCancellationRequested && ReferenceEquals(session, _session) && DownloadsWatcherTabShowing
                     && SelectedDownloadsWatcher is { } current && current.Key == selected.Key
                     && ReferenceEquals(current.Owner, selected.Owner) && IsDownloadsWatcherCurrent(selected))
                 {
-                    _downloadsWatcherDetails = (selected.Owner, selected.Key, findings, filter);
+                    _downloadsWatcherDetails = (selected.Owner, selected.Key, findings, filter, findingsRevision);
                     RenderDownloadsWatcherInspector();
                 }
                 return;
@@ -599,7 +602,8 @@ public partial class MainWindow
 
     private bool HasDownloadsWatcherDetails(WatcherRow target) =>
         _downloadsWatcherDetails is { } details && details.Key == target.Key && ReferenceEquals(details.Owner, target.Owner)
-        && ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter);
+        && ReferenceEquals(details.Filter, _downloadsWatcherContent?.Snapshot.Filter)
+        && details.FindingsRevision == target.Owner.Model.FindingsRevision;
 
     private void RenderDownloadsWatcherFindings(WatcherRow target, DanbooruWatcherCheckSummary? lastCheck)
     {
@@ -833,7 +837,9 @@ public partial class MainWindow
         WatcherSource source = target.Owner;
         DesktopSessionHost session = _session;
         BooruContentFilter? filter = _downloadsWatcherDetails?.Filter;
-        bool FindingCurrent() => finding is null || ReferenceEquals(filter, session.BooruContent?.Snapshot.Filter);
+        long findingsRevision = source.Model.FindingsRevision;
+        bool FindingCurrent() => finding is null || (ReferenceEquals(filter, session.BooruContent?.Snapshot.Filter)
+            && findingsRevision == source.Model.FindingsRevision);
         long request = ++_downloadsWatcherNavigationRevision;
         bool LocalCurrent() => request == _downloadsWatcherNavigationRevision && ReferenceEquals(session, _session)
             && CanUseDownloadsWatchers && IsDownloadsWatcherCurrent(target) && FindingCurrent();
@@ -876,7 +882,8 @@ public partial class MainWindow
         Func<bool> navigation = CaptureMediaPageMenuGuard();
         Func<bool> interaction = page.CaptureBooruHandoffInteraction();
         bool Current() => ReferenceEquals(session, _session) && entered == _downloadsWatcherNavigationRevision && navigation()
-            && IsDownloadsWatcherCurrent(target) && ReferenceEquals(details.Filter, session.BooruContent?.Snapshot.Filter);
+            && IsDownloadsWatcherCurrent(target) && ReferenceEquals(details.Filter, session.BooruContent?.Snapshot.Filter)
+            && details.FindingsRevision == target.Owner.Model.FindingsRevision;
         await page.ActivateAsync();
         if (Current() && interaction() && await target.Owner.Model.CanOpenFindingAsync(target.Key.WatcherId, original.Post)
             && Current() && interaction()) await page.ShowBooruPostAsync(original.Post, Current);
