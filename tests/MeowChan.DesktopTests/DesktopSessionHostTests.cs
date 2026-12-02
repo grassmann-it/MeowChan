@@ -590,6 +590,8 @@ public sealed class DesktopSessionHostTests
                 Volatile.Write(ref transport.IncludeNewMedia, 1);
                 Assert.Contains(await first.RequestCheckAsync(new DiagnosticTarget(DiagnosticTargetKind.Thread, admitted.WatchId!.Value)).WaitAsync(Timeout),
                     new[] { CheckRequestStatus.Scheduled, CheckRequestStatus.AlreadyScheduled });
+                // Manual 4chan checks honor a ten-second minimum before requesting fresh metadata.
+                await transport.NewMediaReported.Task.WaitAsync(TimeSpan.FromSeconds(10) + Timeout);
                 await WaitForSavedThreadAsync(first, mediaCount: 2);
                 Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
                 Assert.False(File.Exists(StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "778", ".png")));
@@ -658,6 +660,7 @@ public sealed class DesktopSessionHostTests
         private int _requests;
         public int Requests => Volatile.Read(ref _requests);
         public TaskCompletionSource FirstRequest { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource NewMediaReported { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public byte[]? MediaPayload { get; init; }
         public int IncludeNewMedia;
         public int MediaRequests => Volatile.Read(ref _mediaRequests);
@@ -677,12 +680,14 @@ public sealed class DesktopSessionHostTests
                 }
                 if (path == "/g/thread/123.json")
                 {
+                    int mediaCount = Volatile.Read(ref IncludeNewMedia) == 1 ? 2 : 1;
                     string withMedia = JsonSerializer.Serialize(new
                     {
-                        posts = Enumerable.Range(0, Volatile.Read(ref IncludeNewMedia) == 1 ? 2 : 1)
+                        posts = Enumerable.Range(0, mediaCount)
                             .Select(index => new { no = 123 + index, sub = "Live fixture", tim = 777 + index, filename = "fixture", ext = ".png",
                                 fsize = payload.Length, md5 = Convert.ToBase64String(MD5.HashData(payload)) })
                     });
+                    if (mediaCount == 2) NewMediaReported.TrySetResult();
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(withMedia) });
                 }
             }
