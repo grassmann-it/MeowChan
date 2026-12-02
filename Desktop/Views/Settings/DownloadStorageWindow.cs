@@ -35,7 +35,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly ListBox _threads = new() { MaxHeight = 220 };
     private readonly TextBlock _threadHint = TextLine();
     private readonly TextBlock _priority = TextLine();
-    private readonly StackPanel _selection = new() { Spacing = 6 };
+    private readonly StackPanel _selection = new() { Spacing = 4 };
     private readonly StackPanel _choices = new() { Spacing = 8 };
     private readonly TextBlock _target = TextLine();
     private readonly TextBlock _previewText = TextLine("DownloadStoragePreview");

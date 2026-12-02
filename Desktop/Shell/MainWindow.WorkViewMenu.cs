@@ -191,7 +191,7 @@ public partial class MainWindow
         // Pause and the drag area in the title bar even at the 340 DIP window minimum.
         WorkViewGate.Apply(FullscreenButton, view, stateVisible: !useMenu);
         WorkViewGate.Apply(ThemeToggleButton, view, stateVisible: !useMenu);
-        if (compact) WorkspaceMenuItem.Padding = new Thickness(9, 0);
+        if (compact) WorkspaceMenuItem.Padding = new Thickness(8, 0);
         else WorkspaceMenuItem.ClearValue(TemplatedControl.PaddingProperty);
         if (themeMenuOpen) _headerThemeMenu?.Close();
         if (moveFocus) WorkspaceMenuItem.Focus(NavigationMethod.Tab);
