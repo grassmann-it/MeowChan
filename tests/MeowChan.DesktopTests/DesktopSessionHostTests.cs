@@ -97,6 +97,33 @@ public sealed class DesktopSessionHostTests
         finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
+    [Theory]
+    [InlineData("AppTheme", "Yotsuba")]
+    [InlineData("Photon", "Photon")]
+    public async Task SettingsDraftPreservesNewerReaderGearPaletteUnlessThePaletteWasEdited(string draftScheme, string expectedScheme)
+    {
+        using TempDirectory directory = new();
+        new Config().SaveConfig(directory.Path);
+        DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>(), (_, _) => new ControlledStore());
+        try
+        {
+            await host.StartAsync().WaitAsync(Timeout);
+            Config draft = host.Config.Clone();
+            draft.ReaderColorScheme = draftScheme;
+            draft.RecheckTimer = 120;
+            Assert.True(ReaderQuickSettings.ColorSchemeField.TryCreateChange("Yotsuba", out Action<Config> change));
+            await host.SaveViewPreferencesAsync(change).WaitAsync(Timeout);
+
+            await host.ApplySettingsAsync(draft).WaitAsync(Timeout);
+
+            Assert.Equal(expectedScheme, host.Config.ReaderColorScheme);
+            Config saved = Config.LoadConfig(directory.Path);
+            Assert.Equal(expectedScheme, saved.ReaderColorScheme);
+            Assert.Equal(120, saved.RecheckTimer);
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
+    }
+
     [Fact]
     public async Task TheMediaOrderIsSavedAsADirectPreferenceSurvivesAnOldSettingsDraftAndRestart()
     {

@@ -2487,6 +2487,7 @@ namespace MeowChan
                 CompactDensity = CompactDensity,
                 SettingsBaselineCompactDensity = CompactDensity,
                 SettingsBaselineReadingFontSize = ReadingFontSize,
+                SettingsBaselineReaderColorScheme = ReaderColorScheme,
                 SettingsBaselineWorkspaceMode = WorkspaceMode,
                 SettingsBaselineVideoVolume = VideoVolume,
                 SettingsBaselineGalleryFilmstrip = GalleryFilmstrip,
@@ -3087,7 +3088,8 @@ namespace MeowChan
             QuickTagSourceTagsPerMedium = source.QuickTagSourceTagsPerMedium;
             QuickTagMarkedMediaLimit = source.QuickTagMarkedMediaLimit;
             ReaderDateStyle = source.ReaderDateStyle;
-            ReaderColorScheme = source.ReaderColorScheme;
+            if (source.ReaderColorScheme != source.SettingsBaselineReaderColorScheme)
+                ReaderColorScheme = source.ReaderColorScheme;
             ReaderSpoilers = source.ReaderSpoilers;
             GalleryFitUpscaleLimited = source.GalleryFitUpscaleLimited;
 

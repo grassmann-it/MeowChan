@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MeowChan.Desktop.Theming;
 using static MeowChan.Desktop.QuickSetting;
 
 namespace MeowChan.Desktop;
 
 /// <summary>
-/// The reader's settings popover (the gear "Settings" of the reader toolbar, RL1): the display options readers reach for most often, in
-/// four sections: the view of this session (switches of the open view, not saved), media, text and layout, and the thread. Each setting
-/// is the same setting as on the settings page, under the same id, label and limits; the popover only offers it closer.
+/// The reader's settings popover (the gear "Settings" of the reader toolbar, RL1) brings display options closer,
+/// starting with the color scheme, followed by session view switches and sections for media, video, text and layout, and the thread.
+/// Each saved setting uses the same id, label and limits as on the settings page.
 /// <para>
 /// A setting joins the popover in two steps: its line in <see cref="Catalog"/> (its <see cref="SettingsFieldId"/>, the name of its input
 /// on the settings page without "Input"; the label and hint keys the page already uses; how to read and write it in <see cref="Config"/>),
@@ -18,10 +19,19 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class ReaderQuickSettings
 {
+    internal const string ColorSchemeLabelKey = "settings.reader.palette";
+    internal const string ColorSchemeHintKey = "settings.reader.palette.hint";
+
+    internal static readonly QuickChoiceField ColorSchemeField = new(SettingsFieldId.ReaderColorScheme, ColorSchemeLabelKey, ColorSchemeHintKey,
+        ReaderPalette.Presets.Select(preset => new QuickSettingChoice(preset.Name))
+            .Prepend(new QuickSettingChoice(ReaderPalette.AppTheme, "settings.reader.palette.app")).ToArray(),
+        config => config.ReaderColorScheme, (config, value) => config.ReaderColorScheme = value);
+
     // Every setting the popover can hold (the display order is Layout's).
     private static readonly IReadOnlyList<QuickSettingField> Catalog = new[]
     {
-        // The choice behind a click on a medium (merged with the old inline video switch), first because it is the one readers reach for.
+        ColorSchemeField,
+        // The choice behind a click on a medium (merged with the old inline video switch) is the first row in Media.
         Choice(SettingsFieldId.ReaderMediaClick, "settings.reader.mediaClick", "settings.reader.mediaClick.hint", Options((ReaderMediaClickRules.SidebarKey, "settings.reader.mediaClick.sidebar"), (ReaderMediaClickRules.PostKey, "settings.reader.mediaClick.post"), (ReaderMediaClickRules.GalleryKey, "settings.reader.mediaClick.gallery")), c => ReaderMediaClickRules.ToKey(c.EffectiveReaderMediaClick), (c, v) => c.ChooseReaderMediaClick(ReaderMediaClickRules.FromKey(v))),
         Choice(SettingsFieldId.ReaderPostWidth, "reader.postWidth", "reader.postWidth.hint", Options((Config.ReaderPostWidthFit, "reader.postWidth.fit"), (Config.ReaderPostWidthFull, "reader.postWidth.full"), (Config.ReaderPostWidthColumn, "reader.postWidth.column")), c => c.ReaderPostWidth, (c, v) => c.ReaderPostWidth = v),
         Integer(SettingsFieldId.ReaderThumbnailWidth, "settings.reader.thumbnailWidth", "settings.reader.thumbnailWidth.hint", Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum, 10, c => c.ReaderThumbnailWidth, (c, v) => c.ReaderThumbnailWidth = v),
@@ -75,6 +85,7 @@ internal static class ReaderQuickSettings
     /// <summary>The popover's lines in order. Session rows are the commands of the open view (the former View menu); the rest are settings.</summary>
     internal static readonly IReadOnlyList<QuickSettingsEntry> Layout = new QuickSettingsEntry[]
     {
+        Row(SettingsFieldId.ReaderColorScheme),
         new QuickSettingsSection("quicksettings.reader.section.view"),
         new QuickSettingsSessionEntry("reader.view.media-only"),
         new QuickSettingsSessionEntry("reader.view.hide-media"),
