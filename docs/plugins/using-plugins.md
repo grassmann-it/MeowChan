@@ -291,9 +291,16 @@ compared field by field; anything the comparison does not recognise needs a revi
 The log records one line per update that carried rights or a description change
 over this way.
 
-A review is still required for a build from another folder (for example a worktree
-or a moved installation, since the identity follows the file path), a user-installed
-plugin, a first activation, and any description change that adds something. A build
+Previously enabled official Booru plugins can also follow a verified compatible
+build across installation folders, including Release and Debug. This works on an
+ordinary start when both builds match their delivery records and the existing
+sources keep their settings and access declarations. The supported additions
+of AIBooru to Danbooru and Gelbooru.com to Gelbooru 0.2 start disabled on upgrade.
+Changed code requires renewed approval before it can use an existing account.
+
+Outside these automatic updates, review is required for a build from another
+folder, a user-installed plugin, a first activation, and a description change
+that expands access. A build
 from another folder that would keep existing rights stays off until you review it in
 **Review bundled repairs** and explicitly authorize those rights for that exact new
 execution revision. A description change that adds capabilities, routes, hosts,
@@ -313,10 +320,9 @@ Missing delivery proof, conflicting source ownership, ambiguous candidates, chan
 source identities or a pinned rollback remain blockers. A stale preview must be
 reloaded; it never silently changes the build or permissions being approved.
 
-If Danbooru was active in your MeowChan 1.1.0 profile, it can still be enabled
-after the upgrade with no build running. The new bundle adds AIBooru, so MeowChan
-blocks the switch and keeps the last good Danbooru selection. If the old build
-file is still intact in the profile cache, open **More → Plugins → All plugins
+If MeowChan cannot verify a compatible replacement for the Danbooru build
+from your 1.1.0 profile, the last good selection remains available for recovery.
+If the old build file is still intact in the profile cache, open **More → Plugins → All plugins
 → Danbooru**, then open **…** in the plugin details and choose **Use last good
 saved build next start · 1.0.0**. The label shows the plugin version (1.0.0)
 shipped with app and SDK version 1.1.0. Restart MeowChan to restore only the

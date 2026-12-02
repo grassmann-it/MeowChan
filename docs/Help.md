@@ -171,20 +171,22 @@ eligible repairs and replacements for verified bundled plugins and activate them
 in the same start. The option applies to that process only. You can combine it
 with `--profile "<folder>"` or use it with a positional folder.
 
-On an older profile, adding AIBooru to the bundled Danbooru plugin or
-Gelbooru.com to the bundled Gelbooru 0.2 family may require a repair, for example
-when switching from Release to Debug. Without the flag, choose **Review bundled
-repairs** on the affected source or plugin card when offered. Compare the
-endpoints, parameters and account declarations, confirm the change and any
-listed existing rights, then restart MeowChan. Restarting before confirmation
-does not apply the replacement. With or without the flag, the new source stays
-off. After the replacement is active, open **Booru**, select
-**AIBooru · Disabled** or **Gelbooru (gelbooru.com) · Disabled** in the source
-picker, and click **Enable** in the tab. That step does not grant account or
-watcher access.
-Existing Danbooru account permissions are not changed or copied to the new
-source. If the Danbooru build changes, account use still requires confirmation
-for that build.
+An ordinary start, including `dotnet run` without a flag, keeps previously
+enabled official Booru sources available when MeowChan can verify both the
+previously selected build and its compatible bundled replacement. This also
+applies when switching between Release and Debug. Your saved source choices
+and settings carry over. If the Danbooru update adds AIBooru or the Gelbooru
+0.2 update adds Gelbooru.com to your profile, the added site starts off.
+
+To use the added site, open **Booru**, select **AIBooru · Disabled** or
+**Gelbooru (gelbooru.com) · Disabled**, and click **Enable** in the tab.
+Account permissions stay with the original source. After its code changes,
+review account access for the new build under **Settings → Sources / Accounts**.
+Gelbooru watcher access has its own approval.
+
+If a startup warning offers **Review bundled repairs**, open it on the affected
+source or plugin card. Compare the endpoints, parameters and account declarations,
+confirm the change and any listed existing rights, then restart MeowChan.
 
 ### Open a local folder and set up a local image tagger
 
@@ -325,21 +327,23 @@ Reparaturen und Ersatzversionen für verifizierte mitgelieferte Plugins zu
 diesen Prozess. Du kannst sie mit `--profile "<Ordner>"` oder einem direkt
 angegebenen Ordner kombinieren.
 
-Wenn auf einem Altprofil AIBooru zum mitgelieferten Danbooru-Plugin oder
-Gelbooru.com zur mitgelieferten Gelbooru-0.2-Familie hinzukommt, kann eine
-Reparatur nötig sein, etwa beim Wechsel von Release auf Debug. Wähle ohne
-das Flag **Gebündelte Reparaturen prüfen** auf der betroffenen Quellen- oder
-Pluginkarte, sofern die Aktion angeboten wird. Vergleiche Endpunkte, Parameter
-und Kontodeklarationen, bestätige die Änderung und gegebenenfalls die
-angezeigten vorhandenen Rechte und starte MeowChan neu. Ein Neustart vor
-der Bestätigung übernimmt den Ersatz nicht. Die neue Quelle bleibt mit und
-ohne Flag aus. Sobald der Ersatz aktiv ist, öffne **Booru**, wähle
-**AIBooru · Deaktiviert** oder **Gelbooru (gelbooru.com) · Deaktiviert** in der
-Quellenauswahl und klicke im Tab auf **Aktivieren**. Das erteilt keine Konto-
-oder Watcherfreigabe.
-Vorhandene Danbooru-Kontorechte werden weder geändert noch auf die neue Quelle
-kopiert. Bei einem Danbooru-Buildwechsel muss die Kontonutzung für den neuen
-Build weiterhin bestätigt werden.
+Beim normalen Start, auch mit `dotnet run` ohne Flag, bleiben zuvor aktivierte
+offizielle Booru-Quellen verfügbar, wenn MeowChan den bisher gewählten Build und
+seinen kompatiblen mitgelieferten Nachfolger verifizieren kann. Das gilt auch
+beim Wechsel zwischen Release und Debug. Deine Quellenauswahl und Einstellungen
+bleiben erhalten. Kommt beim Danbooru-Update AIBooru oder beim Gelbooru-0.2-Update
+Gelbooru.com zum Profil hinzu, ist die neue Quelle zunächst ausgeschaltet.
+
+Um sie einzuschalten, öffne **Booru**, wähle **AIBooru · Deaktiviert** oder
+**Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab auf **Aktivieren**.
+Kontofreigaben gehören weiterhin zur bisherigen Quelle. Ändert sich ihr Code,
+prüfe den Kontozugriff für den neuen Build unter **Einstellungen → Quellen / Konten**.
+Für Gelbooru-Suchbeobachtungen gibt es eine eigene Freigabe.
+
+Bietet die Startwarnung **Gebündelte Reparaturen prüfen** an, öffne die Prüfung
+auf der betroffenen Quellen- oder Pluginkarte. Vergleiche Endpunkte, Parameter
+und Kontodeklarationen, bestätige die Änderung und gegebenenfalls die angezeigten
+vorhandenen Rechte und starte MeowChan neu.
 
 ### Ordnerstart und lokaler Bildtagger
 
