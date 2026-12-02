@@ -173,7 +173,7 @@ public sealed class TaggingQuickfixTests : IDisposable
         Render(page, Queue(0, Bound(1, K1)), TaggingQueueFilter.Untagged);
         Assert.Equal(TaggingEmptyKind.FilterNoHits, page.EmptyKind);
         Assert.Empty(page.Rows);
-        Assert.Equal("0 of 1 result", page.ProgressText.Text);
+        Assert.Equal("0 of 1 reviewed", page.ProgressText.Text);
         Assert.Equal("No entry without tags.", page.EmptyText.Text);
         Assert.Equal("Kein Eintrag ohne Tags.", WithLanguage("de", () => Texts.T("tagging.page.filterEmpty.untagged")));
         Render(page, Queue(0, Item(1, TagQueueState.Open)), TaggingQueueFilter.Done);
