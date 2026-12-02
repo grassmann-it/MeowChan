@@ -299,8 +299,7 @@ public sealed partial class MediaPage
     private void StartStampRun(QuickTagPopoverOptions options, MediaSelectionTagSession target, Func<string> scope,
         string command, Func<StampCompletionCheck>? completion = null, CancellationToken query = default)
     {
-        _mediaStampRun?.Dispose();
-        MediaStampRun run = new(options, QuickTagTarget.For(target, completion), scope);
+        MediaStampRun run = new(options, QuickTagTarget.For(target, completion), scope, _mediaStampRun);
         _mediaStampRun = run;
         OpenActions.Start(() => ApplyMediaStampAsync(run, query), command);
     }
@@ -322,7 +321,13 @@ public sealed partial class MediaPage
     {
         using CancellationTokenSource write = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, query);
         _mediaStampWrite = write;
-        try { await RunMediaStampAsync(() => run.ApplyAsync(write.Token)); }
+        try
+        {
+            await RunMediaStampAsync(async () =>
+            {
+                _mediaStampRun = await run.ApplyAsync(write.Token);
+            });
+        }
         finally { _mediaStampWrite = null; }
     }
 
