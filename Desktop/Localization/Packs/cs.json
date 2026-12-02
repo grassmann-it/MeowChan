@@ -3539,7 +3539,7 @@
     "menu.unavailable.target": "Pro tento cíl teď není k dispozici.",
     "booru.ui.title": "Danbooru",
     "booru.ui.command.open": "Vyhledávání a sledování v Booru…",
-    "booru.ui.intro": "Prohledejte vybraný zdroj, vyhledejte jednotlivý příspěvek nebo sledujte nové výsledky hledání. Požadavky se odesílají po stisknutí tlačítka.",
+    "booru.ui.intro": "Prohledejte vybraný zdroj, vyhledejte jednotlivý příspěvek nebo sledujte nové výsledky hledání. Požadavky se odesílají po stisknutí tlačítka. V části „Sledování“ můžete znovu otevřít uložené vyhledávání nebo zobrazit jeho místní nálezy.",
     "booru.ui.intro.searchOnly": "Prohledejte vybraný zdroj nebo vyhledejte jednotlivý příspěvek. Požadavky se odesílají po stisknutí tlačítka.",
     "booru.ui.intro.philomena": "Hledejte na Derpibooru nebo otevřete jednotlivý obrázek. Požadavek se odešle po stisknutí tlačítka.",
     "booru.ui.provider": "Poskytovatel: {0} (veřejný, jen pro čtení)",

@@ -3540,7 +3540,7 @@
     "menu.unavailable.target": "Obecnie niedostępne dla tego celu.",
     "booru.ui.title": "Danbooru",
     "booru.ui.command.open": "Wyszukiwanie i obserwacje Booru…",
-    "booru.ui.intro": "Przeszukaj wybrane źródło, znajdź pojedynczy post lub obserwuj wyszukiwanie pod kątem nowych postów. Żądania są wysyłane po naciśnięciu przycisku.",
+    "booru.ui.intro": "Przeszukaj wybrane źródło, znajdź pojedynczy post lub obserwuj wyszukiwanie pod kątem nowych postów. Żądania są wysyłane po naciśnięciu przycisku. Otwórz „Obserwowane wyszukiwania”, aby ponownie otworzyć zapisane wyszukiwanie lub zobaczyć jego lokalne znaleziska.",
     "booru.ui.intro.searchOnly": "Przeszukaj wybrane źródło lub znajdź pojedynczy post. Żądania są wysyłane po naciśnięciu przycisku.",
     "booru.ui.intro.philomena": "Szukaj w Derpibooru lub wyświetl pojedynczy obraz. Żądania są wysyłane po naciśnięciu przycisku.",
     "booru.ui.provider": "Dostawca: {0} (publiczny, tylko do odczytu)",

@@ -3902,7 +3902,7 @@
     "booru.original.problem.MediaHostNotAllowed": "La dirección del archivo original no está en los hosts de medios aprobados del proveedor.",
     "booru.ui.title": "Danbooru",
     "booru.ui.command.open": "Búsqueda y seguimientos de Booru…",
-    "booru.ui.intro": "Busque en la fuente seleccionada, consulte una publicación o siga una búsqueda para recibir resultados nuevos. Las solicitudes se envían al pulsar un botón.",
+    "booru.ui.intro": "Busque en la fuente seleccionada, consulte una publicación o siga una búsqueda para recibir resultados nuevos. Las solicitudes se envían al pulsar un botón. Abre «Búsquedas vigiladas» para reabrir una búsqueda guardada o ver sus hallazgos locales.",
     "booru.ui.intro.searchOnly": "Busque en la fuente seleccionada o consulte una publicación. Las solicitudes se envían al pulsar un botón.",
     "booru.ui.intro.philomena": "Busca en Derpibooru o consulta una imagen individual. Las solicitudes se envían al pulsar un botón.",
     "booru.ui.provider": "Proveedor: {0} (público, solo lectura)",

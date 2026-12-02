@@ -3518,7 +3518,7 @@
     "menu.unavailable.target": "Indisponível no momento para este alvo.",
     "booru.ui.title": "Danbooru",
     "booru.ui.command.open": "Busca e monitoramento no Booru…",
-    "booru.ui.intro": "Pesquise na fonte selecionada, consulte uma postagem ou monitore uma busca para ver novas postagens. As solicitações são enviadas quando você pressiona um botão.",
+    "booru.ui.intro": "Pesquise na fonte selecionada, consulte uma postagem ou monitore uma busca para ver novas postagens. As solicitações são enviadas quando você pressiona um botão. Abra “Buscas monitoradas” para reabrir uma busca salva ou ver seus resultados locais.",
     "booru.ui.intro.searchOnly": "Pesquise na fonte selecionada ou consulte uma postagem. As solicitações são enviadas quando você pressiona um botão.",
     "booru.ui.intro.philomena": "Pesquise no Derpibooru ou consulte uma imagem. As solicitações começam quando você pressiona um botão.",
     "booru.ui.provider": "Provedor: {0} (público, somente leitura)",

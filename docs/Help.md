@@ -885,9 +885,8 @@ not a hidden filter on ordinary Danbooru searches. A post link refers to the
 same post regardless of the alias or attached search context.
 
 A card's **Open post in browser** and **Copy link** actions use its canonical
-provider post page. A watcher card offers the same two actions for the newest
-post that watcher has seen. These deliberate browser actions leave the local app
-and can access the provider. A post loaded from a search records that search as
+provider post page. Opening it in a browser can contact the provider.
+A post loaded from a search records that search as
 where it was found; a post loaded by link or number records no search provenance.
 Preview and sample variants never silently replace a missing, restricted or
 withdrawn original. The displayed reason explains why **Download original** is
@@ -927,17 +926,65 @@ controls. Local-media rating and tagging actions do not apply to these previews.
 
 #### Saved watchers
 
-**Downloads → Booru Watchers** shows the profile’s searches across active Booru sources.
-Select a row for its last check, retry reason and local findings. Use the status filter
-to find waiting, checking, paused or blocked watchers. **Open in Booru** focuses the same
-watcher. Use **Sources / Accounts** on a Gelbooru row to reach its separate watcher approval.
-Choose a saved original in the details to **Show in Media**.
+On the **Booru** page, open **Watchers**. **Open search in MeowChan** opens or
+reuses a search tab for that watcher's query, source and instance. **Local
+findings** takes you to the same watcher under **Downloads → Booru Watchers**.
+On the watcher card, **Open post in browser** opens the provider page for the
+latest available finding. **Copy link** copies its address.
 
-**Downloads → Booru-Watcher** zeigt die Suchen des Profils über aktive Booru-Quellen hinweg.
-Wähle eine Zeile für die letzte Prüfung, den Wartegrund und lokale Funde. Der Statusfilter
-zeigt wartende, prüfende, pausierte oder blockierte Suchbeobachtungen. **In Booru öffnen**
-fokussiert dieselbe Suchbeobachtung. **Quellen / Konten** führt bei Gelbooru zur separaten
-Watcher-Freigabe. Wähle in den Details ein gespeichertes Original und dann **In Medien zeigen**.
+**Downloads → Booru Watchers** lists this profile's watchers across active sources.
+Select a row to see its last check, retry reason and findings. The status filter
+shows waiting, checking, paused or blocked watchers. Right-click a watcher row,
+or focus it and press **Shift+F10** or the **Menu key**, to open its menu. Menu
+actions apply to that row. **Check once**, **Pause** or **Resume**, and **Open in
+Booru** act on the watcher for that source and instance. **Open in Booru** takes
+you to its card. If available, **Sources / Accounts** opens the account for
+that source, including Gelbooru's separate watcher approval.
+
+**Local findings** lists posts recorded for this watcher that pass your content
+rules. The newest findings appear first, eight per page. Use **Previous page**
+and **Next page** to move through the list. **Found** counts all listed posts.
+**Pending** counts requested originals that are still waiting to download or
+finish. **Cancelled** counts cancelled original downloads. **Saved locally**
+counts originals whose local files are available. When a saved link points to a
+missing file, its row shows **Local link, file unavailable**.
+
+Select a finding and choose **Open post in MeowChan** to open or reuse a post tab
+for its source, instance and post ID. A new search or post tab can make the
+usual request to that source. For a finding marked **Saved locally**,
+**Show in Media** takes you to the saved original.
+
+**Deutsch:** Öffne auf der Seite **Booru** die **Suchbeobachtungen**. **Suche in
+MeowChan öffnen** öffnet oder verwendet einen Suchtab mit der Abfrage, Quelle
+und Instanz dieser Suchbeobachtung. **Lokale Funde** öffnet dieselbe
+Suchbeobachtung unter **Downloads → Booru-Watcher**. Auf der Karte öffnet
+**Post im Browser öffnen** die Anbieterseite zum neuesten verfügbaren Fund.
+**Link kopieren** kopiert dessen Adresse.
+
+**Downloads → Booru-Watcher** zeigt die Suchbeobachtungen dieses Profils über
+aktive Quellen hinweg. Wähle eine Zeile, um die letzte Prüfung, den Wartegrund
+und die Funde zu sehen. Der Statusfilter zeigt wartende, prüfende, pausierte
+oder blockierte Suchbeobachtungen. Öffne das Menü per Rechtsklick auf eine
+Zeile oder fokussiere die Zeile und drücke **Shift+F10** oder die **Menütaste**.
+Die Menüaktionen gelten für diese Zeile. **Einmal prüfen**, **Pausieren** oder
+**Fortsetzen** und **In Booru öffnen** verwenden die Quelle und Instanz dieser
+Suchbeobachtung. **In Booru öffnen** führt zu ihrer Karte. Falls vorhanden,
+öffnet **Quellen / Konten** das Konto dieser Quelle, bei Gelbooru auch die
+separate Watcher-Freigabe.
+
+**Lokale Funde** zeigt die für diese Suchbeobachtung erfassten Posts, die deinen
+Inhaltsregeln entsprechen. Die neuesten Funde stehen oben, acht pro Seite.
+Mit **Vorherige Seite** und **Nächste Seite** blätterst du durch die Liste.
+**Gefunden** zählt alle aufgelisteten Posts. **Vorgemerkt** zählt angeforderte
+Originale, deren Download noch aussteht oder läuft. **Abgebrochen** zählt
+abgebrochene Original-Downloads. **Lokal gespeichert** zählt Originale, deren
+Dateien verfügbar sind. Ist eine verknüpfte Datei nicht erreichbar, steht in der
+Zeile **Lokal verknüpft, Datei nicht verfügbar**.
+
+Wähle einen Fund und dann **Post in MeowChan öffnen**, um einen Posttab für
+Quelle, Instanz und Post-ID zu öffnen oder wiederzuverwenden. Ein neuer Such-
+oder Posttab kann die übliche Anfrage an diese Quelle senden. Bei einem
+**Lokal gespeichert** markierten Fund führt **In Medien zeigen** zum Original.
 
 - **Watch** saves the query. The first successful check records the starting point
   without downloading existing originals. Later checks queue new matches.
@@ -981,8 +1028,8 @@ setting; it is not a notification for every provider hit.
 
 #### Local links to Media
 
-**English:** A saved result can offer **Show in Media**; a watcher's latest post
-can offer the same action when its original is saved locally. It applies the
+**English:** A saved result can offer **Show in Media**. For a watcher, select a
+saved original in **Local findings** to use the same action. It applies the
 filters for the result’s source, instance and post and focuses the matching local media tile.
 This does not fetch the post or download its original. A stale saved link or a
 missing/filtered-out local tile is reported rather than replaced with another
@@ -990,9 +1037,9 @@ post. In Media → **More**, **Open Booru** is available when a Booru source is 
 or available to enable and **Show Booru actions** is on. It opens the Booru page without starting a search.
 It uses the same main-page route as the footer and app menu, not a second window.
 
-**Deutsch:** Ein gespeichertes Ergebnis kann **In Medien zeigen** anbieten; beim
-letzten Post einer Suchbeobachtung erscheint die Aktion ebenfalls, wenn sein
-Original lokal gespeichert ist. Sie filtert nach Quelle, Instanz und Post des Treffers
+**Deutsch:** Ein gespeichertes Ergebnis kann **In Medien zeigen** anbieten. Wähle
+bei einer Suchbeobachtung unter **Lokale Funde** ein gespeichertes Original, um
+dieselbe Aktion zu nutzen. Sie filtert nach Quelle, Instanz und Post des Treffers
 und fokussiert die passende lokale Medienkachel. Dabei wird weder
 der Post abgerufen noch sein Original heruntergeladen. Ein veralteter Speicherlink
 oder eine fehlende/ausgefilterte lokale Kachel wird gemeldet, nicht durch einen

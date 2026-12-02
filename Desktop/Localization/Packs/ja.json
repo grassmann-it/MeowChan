@@ -3708,7 +3708,7 @@
     "booru.original.problem.MediaHostNotAllowed": "オリジナルファイルのアドレスがプロバイダーの承認済みメディアホストにありません。",
     "booru.ui.title": "Danbooru",
     "booru.ui.command.open": "Booru の検索と監視…",
-    "booru.ui.intro": "選択したソースの検索、投稿の取得、新着投稿の監視ができます。ボタンを押すとリクエストが送信されます。",
+    "booru.ui.intro": "選択したソースの検索、投稿の取得、新着投稿の監視ができます。ボタンを押すとリクエストが送信されます。「検索の監視」では、保存した検索を開き直したり、ローカルの検出結果を確認したりできます。",
     "booru.ui.intro.searchOnly": "選択したソースを検索したり、個別の投稿を取得したりできます。ボタンを押すとリクエストが送信されます。",
     "booru.ui.intro.philomena": "Derpibooru を検索するか、個別の画像を表示できます。ボタンを押すとリクエストが送信されます。",
     "booru.ui.provider": "プロバイダー: {0}（公開、読み取り専用）",

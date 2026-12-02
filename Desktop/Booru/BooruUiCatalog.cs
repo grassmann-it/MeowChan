@@ -12,7 +12,7 @@ internal static class BooruUiCatalog
     {
         ("booru.ui.title", "Danbooru", "Danbooru"),
         ("booru.ui.command.open", "Booru search and watchers…", "Booru-Suche und Suchbeobachtungen…"),
-        ("booru.ui.intro", "Search the selected source, look up a single post or watch a search for new posts. Requests start when you press a button.", "Durchsuche die ausgewählte Quelle, rufe einen einzelnen Post ab oder beobachte eine Suche auf neue Posts. Anfragen starten, wenn du eine Schaltfläche drückst."),
+        ("booru.ui.intro", "Search the selected source, look up a single post or watch a search for new posts. Requests start when you press a button. Open Watchers to reopen a saved search or see its local findings.", "Durchsuche die ausgewählte Quelle, rufe einen einzelnen Post ab oder beobachte eine Suche auf neue Posts. Anfragen starten, wenn du eine Schaltfläche drückst. Unter „Suchbeobachtungen“ kannst du eine gespeicherte Suche erneut öffnen oder ihre lokalen Funde ansehen."),
         ("booru.ui.intro.searchOnly", "Search the selected source or look up a single post. Requests start when you press a button.", "Durchsuche die ausgewählte Quelle oder rufe einen einzelnen Post ab. Anfragen starten, wenn du eine Schaltfläche drückst."),
         ("booru.ui.intro.philomena", "Search Derpibooru or look up a single image. Requests start when you press a button.", "Durchsuche Derpibooru oder rufe ein einzelnes Bild ab. Anfragen starten, wenn du eine Schaltfläche drückst."),
         ("booru.ui.provider", "Provider: {0} (public, read-only)", "Anbieter: {0} (öffentlich, nur lesend)"),

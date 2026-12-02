@@ -3708,7 +3708,7 @@
     "booru.original.problem.MediaHostNotAllowed": "原始文件的地址不在提供方认可的媒体主机上。",
     "booru.ui.title": "Danbooru",
     "booru.ui.command.open": "Booru 搜索和监视…",
-    "booru.ui.intro": "可以搜索选定的来源、查找单个帖子，或监视搜索结果中的新帖子。按下按钮后才会发送请求。",
+    "booru.ui.intro": "可以搜索选定的来源、查找单个帖子，或监视搜索结果中的新帖子。按下按钮后才会发送请求。打开“监视的搜索”，即可重新打开已保存的搜索或查看其本地发现记录。",
     "booru.ui.intro.searchOnly": "可以搜索选定的来源或查找单个帖子。按下按钮后才会发送请求。",
     "booru.ui.intro.philomena": "搜索 Derpibooru 或查看单张图片。按下按钮后才会发送请求。",
     "booru.ui.provider": "提供方：{0}（公开、只读）",
