@@ -9,15 +9,15 @@ using Serilog;
 namespace MeowChan.Booru;
 
 /// <summary>
-/// Lifecycle owner for Danbooru watchers in a running profile. Composition (B6/root):
+/// Lifecycle owner for original recovery and optional Booru watchers in a running profile. Composition (B6/root):
 /// create after <c>Registry.StartAsync</c> completed (profile admission Ready, shared queue running) and
 /// the Danbooru worker is available behind the search port; call <see cref="StartAsync"/>; call
 /// <see cref="StopAsync"/> before the Registry/queue stop and before the profile lease is released.
 /// <para>
-/// Start order (preflight G14): load and recover every stored watcher first (a crash-left Checking
-/// watcher returns to its resume target with its cursor), then begin re-admitting pending originals from
-/// local data (B4 <see cref="BooruOriginalQueue.RecoverPendingAsync"/>, no provider request), then start
-/// the loop. The re-admission runs as an observed background task with its own cancellation: the shared
+/// Start order (preflight G14): when supported, recover stored watchers first, so an interrupted check returns
+/// to its resume target with its cursor. Then begin re-admitting pending originals from local data
+/// (B4 <see cref="BooruOriginalQueue.RecoverPendingAsync"/>, no provider request) and start the loop for
+/// sources that support watchers. Re-admission runs as an observed background task with its own cancellation: the shared
 /// queue may hold an admission back (paused producers, free-space gate), and the host start must not wait
 /// for that. A pending original the loop finds again meanwhile is deduplicated by the queue adapter (one
 /// owner per post). A failed recovery is logged and leaves every request pending for the next start.
@@ -38,6 +38,7 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     private const string CatalogUnreadableFault = "catalog_unreadable";
     private readonly BooruOriginalQueue _originals;
     private readonly BooruProducerLifecycle? _lifecycle;
+    private readonly bool _startWatchers;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     // Guards the recovery run bookkeeping against the lifecycle's Changed callback, which can run on any thread.
     private readonly object _recoverySync = new();
@@ -54,11 +55,12 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     internal DanbooruWatcherHost(BooruCatalogStore catalog, BooruOriginalQueue originals,
         IDanbooruWatcherSearchPort search, TimeProvider? timeProvider = null,
         DanbooruWatcherSchedulerOptions? options = null, BooruProducerLifecycle? lifecycle = null,
-        string sourceId = DanbooruWatcher.ProviderId)
+        string sourceId = DanbooruWatcher.ProviderId, bool startWatchers = true)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         _originals = originals ?? throw new ArgumentNullException(nameof(originals));
         _lifecycle = lifecycle;
+        _startWatchers = startWatchers;
         Scheduler = new DanbooruWatcherScheduler(catalog, search,
             new DanbooruWatcherQueueAdmission(originals, catalog, timeProvider), timeProvider, options, lifecycle, sourceId);
     }
@@ -93,22 +95,28 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
             if (_started || _stopped) return;
             // Only mark started once the whole start order succeeded. A cancelled or failed start
             // must stay retryable; otherwise a transient failure permanently disables the watchers.
-            // With a lifecycle the load (its restart-recovery writes) is a counted use of an open generation; an
-            // exclusive operation in progress delays the start instead of failing it.
-            BooruProducerUse? load = _lifecycle is null ? null : await _lifecycle.EnterAsync(startToken).ConfigureAwait(false);
-            try { Scheduler.Load(startToken, load); }
-            finally { load?.Dispose(); }
+            if (_startWatchers)
+            {
+                // Watcher restart-recovery writes are a counted use of an open generation. An exclusive operation
+                // in progress delays the watcher load.
+                BooruProducerUse? load = _lifecycle is null ? null : await _lifecycle.EnterAsync(startToken).ConfigureAwait(false);
+                try { Scheduler.Load(startToken, load); }
+                finally { load?.Dispose(); }
+            }
             startToken.ThrowIfCancellationRequested();
             // An unreadable catalog is already the scheduler's visible load fault; a recovery would only fail on the
             // same read and report it a second time.
-            bool recover = Scheduler.GetSnapshot().FaultCode != CatalogUnreadableFault;
+            bool recover = !_startWatchers || Scheduler.GetSnapshot().FaultCode != CatalogUnreadableFault;
             if (_lifecycle != null) _lifecycle.Changed += OnLifecycleChanged;
             lock (_recoverySync)
             {
                 _recoveryEnabled = recover;
                 if (recover) StartRecoveryLocked();
             }
-            try { await Scheduler.StartAsync(startToken).ConfigureAwait(false); }
+            try
+            {
+                if (_startWatchers) await Scheduler.StartAsync(startToken).ConfigureAwait(false);
+            }
             catch
             {
                 await EndRecoveryAsync().ConfigureAwait(false);
@@ -160,9 +168,8 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or ObjectDisposedException)
         {
-            // Nothing was lost: every request that was not re-admitted is still pending in the catalog. An unreadable
-            // catalog is already visible as the scheduler's load fault.
-            Log.Warning(exception, "Danbooru pending originals could not be re-admitted; they stay pending for the next start");
+            // Every request that was not re-admitted is still pending in the catalog.
+            Log.Warning(exception, "Pending Booru originals could not be re-admitted; they stay pending for the next start");
             return [];
         }
         finally
