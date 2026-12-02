@@ -122,7 +122,9 @@ internal static class ArchiveExportReplacement
         bool reduction = current.Metadata.PostCount > next.PostCount || current.Metadata.Files.Any(old =>
             old.Path.StartsWith("media/", StringComparison.Ordinal) &&
             !next.Files.Any(file => file.Path == old.Path));
-        bool preserve = current.RequiresBackup || reduction || current.Metadata.AdoptedLegacy;
+        bool preserve = current.RequiresBackup || reduction || current.Metadata.AdoptedLegacy ||
+            await ArchiveExportPageComparison.RequiresBackupAsync(current.Directory, current.Metadata.Files, stage, next.Files,
+                [("index.html", current.Metadata.PostCount, next.PostCount)], "", token).ConfigureAwait(false);
         if (preserve && !update.ConfirmPreserveBackup)
             throw new IOException("The previous export contains changed, extra, or omitted content. Confirm keeping its backup before replacing.");
         string backupName = ".meowchan-export-backup-" + Guid.NewGuid().ToString("N");

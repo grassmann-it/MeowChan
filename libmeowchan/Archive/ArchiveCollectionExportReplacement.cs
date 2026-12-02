@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -106,7 +104,9 @@ internal static class ArchiveCollectionExportReplacement
             old.Path.StartsWith("media/", StringComparison.Ordinal) &&
             !next.Files.Any(file => file.Path == old.Path));
         bool preserve = current.RequiresBackup || reduction ||
-            await LosesPageMediaLinkAsync(current, stage, token).ConfigureAwait(false);
+            await ArchiveExportPageComparison.RequiresBackupAsync(current.Directory, current.Metadata.Files, stage, next.Files,
+                current.Metadata.Members.Select(old => (old.PagePath, (int?)old.PostCount,
+                    next.Members.FirstOrDefault(member => member.Thread == old.Thread)?.PostCount)), "../", token).ConfigureAwait(false);
         if (preserve && !update.ConfirmPreserveBackup)
             throw new IOException("The previous export contains changed, extra, or omitted content. Confirm keeping its backup before replacing.");
         string backupName = ".meowchan-collection-export-backup-" + Guid.NewGuid().ToString("N");
@@ -181,58 +181,6 @@ internal static class ArchiveCollectionExportReplacement
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { warning = "The new export is published, but its recovery journal could not be removed: " + ex.Message; }
         return new ArchiveExportPublication(Directory.Exists(backup) ? backup : null, warning);
-    }
-
-    // Receipts list media collection-wide. Compare links within each rendered
-    // post (or media-only gallery), including repeated links to one deduplicated file.
-    private static readonly Regex PageArticle = new(
-        @"^<article id=""(?<id>p-[0-9a-f]*|saved-media)""",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-    private static readonly Regex PageMediaLink = new(
-        @"<a class=""(?:thumb|name)"" href=""\.\./(?<path>media/[0-9a-f]{64}\.[a-z0-9]+)""",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
-
-    private static async Task<bool> LosesPageMediaLinkAsync(ArchiveCollectionExportInspection current, string stage,
-        CancellationToken token)
-    {
-        var oldMedia = current.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal))
-            .Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
-        if (oldMedia.Count == 0) return false;
-        foreach (ArchiveCollectionMember member in current.Metadata.Members)
-        {
-            var before = await ReadLinksAsync(current.Directory, member.PagePath).ConfigureAwait(false);
-            if (before.Count == 0) continue;
-            var after = await ReadLinksAsync(stage, member.PagePath).ConfigureAwait(false);
-            if (before.Any(link => after.GetValueOrDefault(link.Key) < link.Value)) return true;
-        }
-        return false;
-
-        async Task<Dictionary<(string Article, string Media), int>> ReadLinksAsync(string root, string page)
-        {
-            string path = Path.Combine(root, page);
-            ArchiveCollectionExportMetadataFile.RejectLinks(path);
-            using StreamReader reader = File.OpenText(path);
-            var links = new Dictionary<(string Article, string Media), int>();
-            string? article = null;
-            while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
-            {
-                if (line.StartsWith("<article ", StringComparison.Ordinal))
-                {
-                    Match start = PageArticle.Match(line);
-                    article = start.Success ? start.Groups["id"].Value : null;
-                }
-                if (article != null)
-                    foreach (Match match in PageMediaLink.Matches(line))
-                    {
-                        string media = match.Groups["path"].Value;
-                        if (!oldMedia.Contains(media)) continue;
-                        var key = (article, media);
-                        links[key] = links.GetValueOrDefault(key) + 1;
-                    }
-                if (line.EndsWith("</article>", StringComparison.Ordinal)) article = null;
-            }
-            return links;
-        }
     }
 }
 

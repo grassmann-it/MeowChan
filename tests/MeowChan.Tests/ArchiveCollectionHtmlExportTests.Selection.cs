@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -230,6 +232,71 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         Assert.Equal(before.Metadata.Members.Select(member => member.PostCount), reduced.Metadata.Members.Select(member => member.PostCount));
         Assert.Equal(before.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal)),
             reduced.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal)));
+        AssertExportedBytes(destination, Bytes);
+        AssertExportedBytes(backup, Bytes);
+    }
+
+    [Fact]
+    public async Task CollectionKeepsVersion113GalleryWhenAnotherThreadStillLinksToTheSameImage()
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string galleryMedia = Path.Combine(dir.Path, "gallery");
+        string postMedia = Path.Combine(dir.Path, "post");
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(galleryMedia, ("historical-name.png", "loose", Bytes));
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(postMedia, ("bound.png", "bound", Bytes));
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, galleryMedia).Url, "Gallery", galleryMedia, false));
+        CapturedThreadSnapshot post = Snapshot(Second, postMedia) with
+        {
+            Posts = [new(Second.Thread!, 0, PostFieldPresence.Attachments,
+                Attachments: [new(0, "bound", Url: "https://offline.invalid/bound.png", ExpectedSize: Bytes.Length)])]
+        };
+        await CommittedMediaTestFixture.BindAsync(postMedia, Second, post.Posts);
+        await catalog.CapturePreservingRevisionsAsync(post);
+        string destination = Path.Combine(dir.Path, "collection");
+        ResourceId[] members = [First, Second];
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        ArchiveCollectionHtmlExportResult initial = await ArchiveCollectionHtmlExporter.ExportAsync(reader, members, destination);
+        ArchiveCollectionExportMetadata metadata = initial.Metadata!;
+        string galleryPage = metadata.Members[0].PagePath;
+        string galleryPath = Path.Combine(destination, galleryPage);
+        string galleryHtml = await File.ReadAllTextAsync(galleryPath);
+        Assert.Contains("<article id=\"saved-media\"><h2>", galleryHtml);
+        // The 1.1.3 renderer used an unanchored gallery. Receipt the historical page bytes.
+        string historicalMarkup = galleryHtml.Replace("<article id=\"saved-media\"><h2>", "<article><h2>", StringComparison.Ordinal);
+        byte[] historicalHtml = Encoding.UTF8.GetBytes(historicalMarkup);
+        await File.WriteAllBytesAsync(galleryPath, historicalHtml);
+        await File.WriteAllTextAsync(Path.Combine(destination, ArchiveCollectionExportMetadataFile.Name),
+            JsonSerializer.Serialize(metadata with { Files = metadata.Files.Select(file => file.Path == galleryPage
+                ? new ArchiveExportFile(galleryPage, historicalHtml.Length, Digest(historicalHtml)) : file).ToArray() }));
+        // A 1.1.3 registration recorded the source path without a gallery proof.
+        using (SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile, "archive.db"), SqliteOpenMode.ReadWrite))
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = "DROP TABLE archive_export_media_registrations";
+            command.ExecuteNonQuery();
+        }
+
+        var before = await ArchiveCollectionHtmlExporter.InspectAsync(destination, members);
+        Assert.False(before.RequiresBackup);
+        string link = "href=\"../media/" + Digest(Bytes) + ".png\"";
+        Assert.Contains(link, historicalMarkup);
+        Assert.Contains("historical-name.png", historicalMarkup);
+        IOException confirmation = await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(reader, members,
+            destination, before.Metadata.ExportId, before.Metadata.Generation, before.ObservedFingerprint));
+        Assert.Contains("Confirm keeping its backup", confirmation.Message);
+        Assert.Equal(historicalHtml, await File.ReadAllBytesAsync(galleryPath));
+
+        var updated = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
+            before.Metadata.ExportId, before.Metadata.Generation, before.ObservedFingerprint, confirmPreserveBackup: true);
+        string backup = Assert.IsType<string>(updated.BackupDirectory);
+        Assert.Equal(historicalHtml, await File.ReadAllBytesAsync(Path.Combine(backup, galleryPage)));
+        Assert.DoesNotContain(link, await File.ReadAllTextAsync(galleryPath));
+        Assert.Contains(link, await File.ReadAllTextAsync(Path.Combine(destination, metadata.Members[1].PagePath)));
+        Assert.Equal(initial.PostCount, updated.PostCount);
+        Assert.Equal(initial.FileCount, updated.FileCount);
         AssertExportedBytes(destination, Bytes);
         AssertExportedBytes(backup, Bytes);
     }
