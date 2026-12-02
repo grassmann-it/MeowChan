@@ -35,6 +35,11 @@ public sealed record PluginActivationSnapshot(string PluginId, bool Enabled, lon
     /// </summary>
     public PluginSdkTransitionSnapshot? AutomaticSdkTransition { get; init; }
 
+    // Not an activation grant. The desktop must use a separate, default-off site choice
+    // instead of applying new-profile defaults or reusing an old unscoped site preference.
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? BundledSourceOptIn { get; init; }
+
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal PluginCandidateSnapshot? ExplicitlySelectedBuild { get; init; }
 

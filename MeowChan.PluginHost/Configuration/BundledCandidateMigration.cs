@@ -65,6 +65,8 @@ internal sealed record BundledRepairBinding(string PluginId, string SelectedCand
     // Optional on legacy bindings. Material declaration consent is exact, even if a provider
     // reports different metadata without changing its assembly/execution fingerprint.
     public string? ReviewedDescriptionFingerprint { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? AddedSourceId { get; init; }
 }
 internal sealed record PreReplacementBasis(PluginReleaseSnapshot? Release, string? CandidateId,
     string? ExecutionRevision, DeliveredCandidateProvenance? Provenance, bool HasHistory)
@@ -224,6 +226,7 @@ internal static class BundledCandidateMigration
                     c.Artifact?.ExecutionRevision == b.TargetExecutionRevision &&
                     (b.ReviewedDescriptionFingerprint is null || c.Description is not null &&
                         DescriptionHash(c.Description) == b.ReviewedDescriptionFingerprint) &&
+                    (b.AddedSourceId is null || !BundledBooruFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
                     !HasUnreviewedInheritedRights(document, plugin, c, previous.ExecutionRevision != c.Artifact.ExecutionRevision)))) continue;
             if (!previous.Missing && plugin.Active is not null && document.Bindings.Any(b => b.PluginId == plugin.PluginId &&
                 b.SelectedCandidateId == selected && b.TargetCandidateId == plugin.Active.CandidateId &&
@@ -256,16 +259,20 @@ internal static class BundledCandidateMigration
             string? changeReview = null;
             if (reason is "description-changed" or "configuration-incompatible" &&
                 basis is not null && target?.Description is { } targetDescription &&
-                !HasOwnerConflict(document.Profile, plugin.PluginId, targetDescription) &&
-                basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal).SequenceEqual(
-                    targetDescription.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)))
+                !HasOwnerConflict(document.Profile, plugin.PluginId, targetDescription))
             {
-                // The exact retained settings and all existing rights are frozen with the declarations.
-                // A changed source identity is not a settings repair and cannot acquire an owner here.
-                var rights = SdkJson.Deserialize<BundledRepairPermissions>(Encoding.UTF8.GetBytes(
-                    BundledRepairPermissionReview.Json(document, plugin, target)));
-                changeReview = Encoding.UTF8.GetString(SdkJson.Serialize(new BundledPluginChangeReview(
-                    basis.Description, targetDescription, basis.Configuration, rights)));
+                bool sameSources = basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)
+                    .SequenceEqual(targetDescription.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal));
+                string? added = changed ? BundledBooruFamilyExpansion.AddedSource(old?.SlotId, basis.Description, targetDescription) : null;
+                if (sameSources || added is not null && !BundledBooruFamilyExpansion.HasPriorAuthority(document, added) &&
+                    PluginSettingsMigration.Migrate(basis, targetDescription).Configuration is not null)
+                {
+                    // This is not a new owner or a reset. Keep the exact old settings and rights as evidence.
+                    var rights = SdkJson.Deserialize<BundledRepairPermissions>(Encoding.UTF8.GetBytes(
+                        BundledRepairPermissionReview.Json(document, plugin, target)));
+                    changeReview = Encoding.UTF8.GetString(SdkJson.Serialize(new BundledPluginChangeReview(
+                        basis.Description, targetDescription, basis.Configuration, rights) { AddedSourceId = added }));
+                }
             }
             rows.Add(new(plugin.PluginId, selected, target?.CandidateId, old?.SlotId,
                 old?.CandidatePath ?? selectedCandidate?.CandidatePath, target?.CandidatePath,
@@ -660,7 +667,9 @@ internal static class BundledCandidateMigration
                 !document.Provenance.Any(p => p.PluginId == b.PluginId && p.SlotId == b.SlotId && p.ExecutionRevision == b.OldExecutionRevision) ||
                 string.IsNullOrWhiteSpace(b.SelectedCandidateId) ||
                 b.ReauthorizedPermissionFingerprint is { } fingerprint && !CompilerWire.IsHash(fingerprint) ||
-                b.ReviewedDescriptionFingerprint is { } descriptionFingerprint && !CompilerWire.IsHash(descriptionFingerprint))
+                b.ReviewedDescriptionFingerprint is { } descriptionFingerprint && !CompilerWire.IsHash(descriptionFingerprint) ||
+                b.AddedSourceId is { } added && (!BundledBooruFamilyExpansion.IsKnownAddition(b.PluginId, added) ||
+                    b.ReviewedDescriptionFingerprint is null || b.OriginalRelease is null))
                 throw new ArgumentException("Unproven delivered repair binding.");
         foreach (BundledRepairBinding binding in document.Bindings.Where(b => b.OriginalRelease is not null))
         {

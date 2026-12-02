@@ -44,14 +44,17 @@ public partial class PluginsPage
                 candidate.PreviousConfiguration.SourceSettings is null ||
                 candidate.PreviousConfiguration.SourceSettings.Any(pair => string.IsNullOrWhiteSpace(pair.Key) ||
                     pair.Value?.Values is null || pair.Value.Values.Any(value => value is null)) ||
-                !candidate.PreviousDescription.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal)
-                    .SequenceEqual(candidate.NewDescription.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal)) ||
+                (candidate.AddedSourceId is { } added
+                    ? added != BundledBooruFamilyExpansion.AddedSource(row.SlotId, candidate.PreviousDescription, candidate.NewDescription)
+                    : !candidate.PreviousDescription.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal)
+                        .SequenceEqual(candidate.NewDescription.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal))) ||
                 candidate.Permissions.FilterGrants is null || candidate.Permissions.SourceIds is null ||
                 candidate.Permissions.SourceIds.Any(string.IsNullOrWhiteSpace) ||
                 candidate.Permissions.SourceIds.Distinct(StringComparer.Ordinal).Count() != candidate.Permissions.SourceIds.Count ||
+                candidate.AddedSourceId is { } newSource && candidate.Permissions.SourceIds.Contains(newSource, StringComparer.Ordinal) ||
                 candidate.Permissions.FilterGrants.Any(grant => grant is null || grant.Scope is null ||
                     grant.PluginId != row.PluginId || string.IsNullOrWhiteSpace(grant.FilterKey) ||
-                    string.IsNullOrWhiteSpace(grant.Scope.SourceId))) return false;
+                    string.IsNullOrWhiteSpace(grant.Scope.SourceId) || grant.Scope.SourceId == candidate.AddedSourceId)) return false;
             review = candidate;
             return true;
         }
@@ -82,6 +85,10 @@ public partial class PluginsPage
             lines.Add(source.BaseUri.ToString());
             lines.Add(PluginChangeReviewCatalog.T("plugins.changeReview.domains", string.Join(", ",
                 source.HttpHosts.Select(host => host.Host + " [" + host.Purpose + "]"))));
+            if (source.Account is { } account)
+                lines.Add(PluginChangeReviewCatalog.T("plugins.changeReview.account",
+                    PluginChangeReviewCatalog.T(account.Access == BooruAccountAccess.Required
+                        ? "plugins.changeReview.accountRequired" : "plugins.changeReview.accountOptional"), account.Operations));
             lines.AddRange(source.Routes.Select(route => route.Kind + ": " + route.Host + route.PathTemplate));
         }
         lines.Add(PluginChangeReviewCatalog.T("plugins.changeReview.filters"));
@@ -148,6 +155,11 @@ public partial class PluginsPage
         }
 
         content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.explanation"), TextWrapping = TextWrapping.Wrap });
+        if (review.AddedSourceId is { } addedSource)
+        {
+            SourceDescription source = review.NewDescription.Sources.Single(item => item.SourceId == addedSource);
+            content.Children.Add(RepairText(PluginChangeReviewCatalog.T("plugins.changeReview.addedSource", source.Name, addedSource)));
+        }
         content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.capabilities"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
         content.Children.Add(new Grid
         {

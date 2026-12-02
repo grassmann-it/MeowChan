@@ -165,6 +165,13 @@ eligible repairs and replacements for verified bundled plugins and activate them
 in the same start. The option applies to that process only. You can combine it
 with `--profile "<folder>"` or use it with a positional folder.
 
+On an older profile, adding AIBooru to the bundled Danbooru plugin or
+Gelbooru.com to the bundled Gelbooru 0.2 family may require a repair. Without
+the flag, open **Plugins → Review bundled repairs**, compare the declarations,
+confirm the change and any listed existing rights, then restart MeowChan. The
+new source stays off until you enable it in Sources, with or without the flag.
+The repair does not approve account use or watcher access.
+
 ### Open a local folder and set up a local image tagger
 
 Run `MeowChan "<folder>"` with the path to an existing directory (use
@@ -274,6 +281,14 @@ Reparaturen und Ersatzversionen für verifizierte mitgelieferte Plugins zu
 übernehmen und sie beim selben Start zu aktivieren. Die Option gilt nur für
 diesen Prozess. Du kannst sie mit `--profile "<Ordner>"` oder einem direkt
 angegebenen Ordner kombinieren.
+
+Wenn auf einem Altprofil AIBooru zum mitgelieferten Danbooru-Plugin oder
+Gelbooru.com zur mitgelieferten Gelbooru-0.2-Familie hinzukommt, kann eine
+Reparatur nötig sein. Öffne ohne das Flag **Plugins → Gebündelte
+Reparaturen prüfen**, vergleiche die Deklarationen, bestätige die Änderung
+und gegebenenfalls die angezeigten vorhandenen Rechte und starte MeowChan
+neu. Die neue Quelle bleibt mit und ohne Flag aus, bis du sie unter Quellen
+einschaltest. Die Reparatur erteilt keine Konto- oder Watcherfreigabe.
 
 ### Ordnerstart und lokaler Bildtagger
 

@@ -92,11 +92,11 @@ internal sealed partial class PluginSession
             finally { booruHttp?.Dispose(); }
         }
         BooruProviderBinding binding = new(source, services, _transport, _httpPolicy,
-            token => SiteSwitches.IsBooruEnabled(source.SourceId) ? ResolveBooruWorkerAsync(pluginId, token)
+            token => IsBooruSiteOn(pluginId, source.SourceId) ? ResolveBooruWorkerAsync(pluginId, token)
                 : Task.FromResult<IPluginWorkerClient?>(null), () => IsBooruPluginEnabled(pluginId), _logger)
         {
             PluginId = pluginId,
-            SourceEnabled = () => SiteSwitches.IsBooruEnabled(source.SourceId),
+            SourceEnabled = () => IsBooruSiteOn(pluginId, source.SourceId),
             SdkMismatchObserved = () => SdkMismatches.Record(pluginId, RunningExecutionRevision(pluginId))
         };
         lock (_state)
@@ -135,11 +135,20 @@ internal sealed partial class PluginSession
     }
 
     // Read under the same lock that persists site switches and admits a transport start.
+    private bool IsBooruSiteOn(string pluginId, string sourceId)
+    {
+        lock (_state) return SiteSwitches.IsBooruEnabled(sourceId, OptInOwner(pluginId, sourceId));
+    }
+
+    // Caller holds _state; scope this choice to the repaired family, not a global source alias.
+    private string? OptInOwner(string pluginId, string sourceId) =>
+        _active.TryGetValue(pluginId, out var activation) && activation.BundledSourceOptIn == sourceId ? pluginId : null;
+
     private BooruHostHttp.SourceGeneration? EnabledBooruSourceGeneration(string pluginId, string sourceId)
     {
         if (EnabledBooruRevision(pluginId) is not long pluginRevision
             || !_booruSources.TryGetValue(sourceId, out BooruProviderBinding? binding) || binding.PluginId != pluginId
-            || !SiteSwitches.IsBooruEnabled(sourceId)) return null;
+            || !IsBooruSiteOn(pluginId, sourceId)) return null;
         var site = _booruSiteGenerations.GetValueOrDefault(sourceId);
         return new(pluginRevision, site.Revision, site.Ended?.Task);
     }
@@ -149,7 +158,7 @@ internal sealed partial class PluginSession
         lock (_state)
             return !_disposed && ChanSiteSwitches.HasBooruSwitch(sourceId)
                 && _booruSources.TryGetValue(sourceId, out BooruProviderBinding? binding)
-                && binding.PluginId == pluginId && binding.SupportsWorkbench ? SiteSwitches.IsBooruEnabled(sourceId) : null;
+                && binding.PluginId == pluginId && binding.SupportsWorkbench ? IsBooruSiteOn(pluginId, sourceId) : null;
     }
 
     internal bool SetBooruSiteEnabled(string sourceId, bool enabled)
@@ -159,8 +168,9 @@ internal sealed partial class PluginSession
         {
             if (_disposed || !_booruSources.TryGetValue(sourceId, out BooruProviderBinding? binding)
                 || !binding.SupportsWorkbench) return false;
-            bool wasEnabled = SiteSwitches.IsBooruEnabled(sourceId);
-            if (!SiteSwitches.SetBooruEnabled(sourceId, enabled)) return false;
+            string? optInOwner = binding.PluginId is { } owner ? OptInOwner(owner, sourceId) : null;
+            bool wasEnabled = SiteSwitches.IsBooruEnabled(sourceId, optInOwner);
+            if (!SiteSwitches.SetBooruEnabled(sourceId, enabled, optInOwner)) return false;
             if (wasEnabled == enabled) return true;
             var previous = _booruSiteGenerations[sourceId];
             _booruSiteGenerations[sourceId] = (checked(previous.Revision + 1), new(TaskCreationOptions.RunContinuationsAsynchronously));
@@ -198,7 +208,7 @@ internal sealed partial class PluginSession
     {
         lock (_state)
             return !_disposed && binding.PluginId is { } owner && _active.TryGetValue(owner, out var activation)
-                && (!activation.Enabled || activation.Active is not null && !SiteSwitches.IsBooruEnabled(binding.Source.SourceId));
+                && (!activation.Enabled || activation.Active is not null && !IsBooruSiteOn(owner, binding.Source.SourceId));
     }
 
     private long? EnabledBooruRevision(string pluginId)

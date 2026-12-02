@@ -14,3 +14,5 @@
 /tests/Fixtures/persistence102/* -text
 # The legacy bundle manifests are checked against the SHA-256 of their shipped bytes.
 /tests/MeowChan.PluginRuntime.Tests/Fixtures/LegacyCompatibility/*/plugins/*.plugin.json -text
+# Source of the exact pre-Gelbooru.com provider used by the bundled-upgrade regression.
+/tests/MeowChan.DesktopTests/Fixtures/Gelbooru02.before-gelbooru.cs.txt -text
