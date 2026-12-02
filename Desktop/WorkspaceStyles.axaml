@@ -256,7 +256,7 @@
                     <SolidColorBrush x:Key="Workspace.TagCategory.Copyright">#C79BF0</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Character">#8FD3A0</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.TagCategory.Meta">#E8BE72</SolidColorBrush>
-                    <SolidColorBrush x:Key="Workspace.TagCategory.General">#A4ADB8</SolidColorBrush>
+                    <SolidColorBrush x:Key="Workspace.TagCategory.General">#AAA9B7</SolidColorBrush>
                     <!-- Ursa ClosableTag (filter and extension chips) in the chip palette. -->
                     <SolidColorBrush x:Key="ClosableTagForeground">#F2F1F6</SolidColorBrush>
                     <SolidColorBrush x:Key="ClosableTagBackground">#161619</SolidColorBrush>
