@@ -915,11 +915,11 @@ internal sealed class BooruCatalogStore
     private static BooruPostRecord WithOriginalIntent(BooruPostRecord record, BooruOriginalIntentUpdate update)
     {
         BooruOriginalIntent intent = update.Intent;
-        if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(update));
+        if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(intent));
         // Linked is only ever reached through LinkLocalAssetAdmitted, which records the committed asset in the
         // same write. Claiming it here without an asset is a caller error, not corrupt storage.
         if (intent == BooruOriginalIntent.Linked && record.LocalAssetId == null)
-            throw new ArgumentException("A linked original needs a committed local asset; use LinkLocalAsset.", nameof(update));
+            throw new ArgumentException("A linked original needs a committed local asset; use LinkLocalAsset.", nameof(intent));
         string? root = intent is BooruOriginalIntent.Requested or BooruOriginalIntent.Linked
             ? record.OriginalOutputRoot ?? NormalizeOutputRoot(update.OutputRoot)
             : null;

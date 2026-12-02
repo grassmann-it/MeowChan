@@ -35,9 +35,9 @@ public sealed partial class BooruOriginalQueueTests
 
             Assert.Equal(BooruOriginalDownloadState.Linked, outcome.State);
             Assert.Equal(1, links);
-            // One write for claim, one-shot finding and the durable request intent, and exactly one asset link
-            // (before the single-write admission: four writes).
-            Assert.Equal(2, catalogWrites);
+            // One rootless write-ahead (claim, one-shot finding and durable request intent), one durable
+            // admission-point root bind in TryCommitAdmission, and one asset link on completion.
+            Assert.Equal(3, catalogWrites);
             Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), outcome.Sha256);
             Assert.Equal(bytes.Length, outcome.Length);
             Assert.Equal(bytes, File.ReadAllBytes(outcome.LocalPath!));
@@ -533,8 +533,13 @@ public sealed partial class BooruOriginalQueueTests
         {
             BooruOriginalAdmission admission = await booru.AdmitAsync(post, BooruFindingKind.OneShot);
             BooruOriginalDownloadOutcome outcome = await admission.Completion.WaitAsync(TestWait.Timeout);
-            Assert.Equal(BooruOriginalDownloadState.DownloadFailed, outcome.State);
-            Assert.Null(Assert.Single(catalog.Read().Posts).LocalAssetId);
+            // Fail-closed at TryCommitAdmission: the foreign profile's queue admission token is rejected before
+            // the job enters the queue or binds an output root.
+            Assert.Equal(BooruOriginalAdmissionStatus.NotAdmitted, admission.Status);
+            Assert.Equal(BooruOriginalDownloadState.NotAdmitted, outcome.State);
+            BooruPostRecord stored = Assert.Single(catalog.Read().Posts);
+            Assert.Null(stored.LocalAssetId);
+            Assert.Null(stored.OriginalOutputRoot);
             Assert.Empty(cdn.Requests);
         }
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }

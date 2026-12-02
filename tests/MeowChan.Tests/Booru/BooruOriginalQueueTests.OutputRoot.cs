@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Downloader;
@@ -468,7 +469,6 @@ public sealed partial class BooruOriginalQueueTests
         using FakeCdn cdn = new();
         BooruPostClaim post = Post("803", Bytes(83), cdn) with
         {
-            Fields = BooruPostClaimPresence.Media | BooruPostClaimPresence.Tags,
             Tags = Enumerable.Range(0, 600).Select(index => new BooruPostClaimTag(
                 index.ToString("D4", System.Globalization.CultureInfo.InvariantCulture) + new string('t', 15_000),
                 BooruPostClaimTagCategory.General)).ToArray()
@@ -502,7 +502,6 @@ public sealed partial class BooruOriginalQueueTests
     [InlineData("Unavailable")]
     public async Task CatalogRejectsStoredOutputRootOutsideRequestedOrLinkedFailClosed(string invalidIntentName)
     {
-        BooruOriginalIntent invalidIntent = Enum.Parse<BooruOriginalIntent>(invalidIntentName);
         using TempDirectory directory = new();
         using FakeCdn cdn = new();
         BooruPostClaim post = Post("804", Bytes(84), cdn);
@@ -517,16 +516,12 @@ public sealed partial class BooruOriginalQueueTests
         }
 
         // Tamper the stored intent while leaving originalOutputRoot present: reopening must fail closed.
-        string json = File.ReadAllText(catalogPath);
-        string tampered = json.Replace($"\"originalIntent\":{(int)BooruOriginalIntent.Requested}",
-            $"\"originalIntent\":{(int)invalidIntent}", StringComparison.Ordinal);
-        if (tampered == json)
-        {
-            tampered = json.Replace("\"originalIntent\":\"Requested\"",
-                $"\"originalIntent\":\"{invalidIntent}\"", StringComparison.Ordinal);
-        }
-        Assert.NotEqual(json, tampered);
-        File.WriteAllText(catalogPath, tampered);
+        JsonNode rootNode = JsonNode.Parse(File.ReadAllText(catalogPath))!;
+        JsonObject postNode = rootNode["posts"]![0]!.AsObject();
+        Assert.Equal(rootA, postNode["originalOutputRoot"]!.GetValue<string>());
+        postNode["originalIntent"] = invalidIntentName;
+        postNode.Remove("originalOutputVolume");
+        File.WriteAllText(catalogPath, rootNode.ToJsonString());
 
         using ProfileLease lease = ProfileLease.Acquire(Path.Combine(directory.Path, "profile"));
         BooruCatalogStore reopened = new(lease.ProfileDirectory, lease);

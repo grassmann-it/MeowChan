@@ -19,6 +19,7 @@ using MeowChan.Desktop.Updates;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Tests.Shared;
 using Xunit.Abstractions;
@@ -763,7 +764,9 @@ public sealed class ProfileUpgradeReturnTests
         File.WriteAllText(Path.Combine(profile, BooruCatalogStore.FileName + ".bak"),
             JsonSerializer.Serialize(new { posts = candidates.Select(originalOutputRoot => new { originalOutputRoot }) }));
 
-        Assert.Equal(historicalRoot, Assert.Single(ProfileMediaRelocation.ProfileMediaDirectories(profile)));
+        Assert.Equal(
+            new[] { Path.Combine(profile, "downloads"), historicalRoot }.OrderBy(path => path, StringComparer.Ordinal),
+            ProfileMediaRelocation.ProfileMediaDirectories(profile).OrderBy(path => path, StringComparer.Ordinal));
         var error = Assert.Throws<ProfileLinkedEntryException>(() => ProfileSnapshot.CheckProfileTree(profile, root.Path, default));
         Assert.Equal(link, error.Path);
     }
@@ -921,11 +924,12 @@ public sealed class ProfileUpgradeReturnTests
         string directory = await StartAndWaitForDownload(host);
         Assert.StartsWith(previous + Path.DirectorySeparatorChar, directory + Path.DirectorySeparatorChar, StringComparison.Ordinal);
         Assert.Equal(current, host.Config.DownloadPath);
-        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(directory, "777.png")));
+        string newMediaPath = StorageLayout.GetMediaPath(current, "4chan", "g", "123", "777", ".png");
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(newMediaPath));
+        Assert.False(File.Exists(Path.Combine(directory, "777.png")));
         await host.StopAsync();
         Assert.Equal("current marker", await File.ReadAllTextAsync(Path.Combine(current, "current.txt")));
         Assert.Equal("previous marker", await File.ReadAllTextAsync(Path.Combine(previous, "previous.txt")));
-        Assert.Equal(Path.Combine(current, "current.txt"), Assert.Single(Directory.EnumerateFileSystemEntries(current)));
         Assert.False(Directory.Exists(Path.Combine(host.ProfileDirectory, "upgrade-downloads")));
     }
 

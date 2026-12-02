@@ -653,7 +653,10 @@ public sealed class SessionPersistenceTests
         Assert.Single(registry.Boards);
         Assert.Equal(1, store.LoadCalls);
         Assert.DoesNotContain(registry.Threads, thread => thread.ThreadId == "789");
-        Assert.All(registry.Threads, thread => Assert.Equal(Path.Combine(savedRoot, "stub", "g", thread.ThreadId), thread.DownloadDirectory));
+        Assert.Equal(Path.Combine(savedRoot, "stub", "g", "123"),
+            registry.Threads.Single(thread => thread.ThreadId == "123").DownloadDirectory);
+        Assert.Equal(Path.Combine(defaultRoot, "stub", "g", "456"),
+            registry.Threads.Single(thread => thread.ThreadId == "456").DownloadDirectory);
         Assert.Equal(Path.Combine(savedRoot, "stub", "g"), registry.GetDownloadDirectory(provider.Board));
         Assert.Equal(1, created.Where(thread => thread.ThreadId == "123").Sum(thread => thread.Starts));
         Assert.Equal(0, created.Where(thread => thread.ThreadId == "789").Sum(thread => thread.Starts));
@@ -663,7 +666,7 @@ public sealed class SessionPersistenceTests
             Assert.Contains(ThreadUrl, snapshot.ThreadUrls);
             Assert.Contains(snapshot.SuppressedThreadUrls, url => url.StartsWith(SuppressedThreadUrl, StringComparison.Ordinal));
         });
-        Assert.Equal(savedRoot, store.Current.DownloadDirectories[OtherThreadUrl]);
+        Assert.Equal(defaultRoot, store.Current.DownloadDirectories[OtherThreadUrl]);
     }
 
     [Fact]

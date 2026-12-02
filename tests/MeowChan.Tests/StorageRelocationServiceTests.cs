@@ -702,7 +702,7 @@ public sealed class StorageRelocationServiceTests
         private readonly ProfileLease _lease;
         private readonly ArchiveCatalog _archive;
         private readonly StubImageBoard _provider = new();
-        private readonly DownloadQueue _queue = new(1, 0);
+        private readonly DownloadQueue _queue = new(1, 1L << 30);
         internal ProfileLease Lease => _lease;
         internal WorkStateStore Work { get; }
         internal BooruCatalogStore Booru { get; }
