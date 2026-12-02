@@ -120,7 +120,6 @@ public sealed class GalleryMediaReturnTests
     public void AHiddenOrTilelessPageGivesNoGalleryReturnPoint() => BooruComponentDispatcher.Run(() =>
     {
         MediaPage page = new(_ => throw new InvalidOperationException("The fixture must not open archive data."));
-        var lifetime = (CancellationTokenSource)typeof(MediaPage).GetField("_lifetime", InstanceAny)!.GetValue(page)!;
         try
         {
             page.IsVisible = false;
@@ -134,8 +133,7 @@ public sealed class GalleryMediaReturnTests
         }
         finally
         {
-            try { page.EndLifetime(); }
-            finally { lifetime.Dispose(); }
+            page.EndLifetime();
         }
     });
 

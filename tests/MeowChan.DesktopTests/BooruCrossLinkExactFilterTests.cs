@@ -189,7 +189,7 @@ public sealed class BooruCrossLinkExactFilterTests
         var page = (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
         using var lifetime = new CancellationTokenSource();
         using var building = new CancellationTokenSource();
-        Set(page, "_lifetime", lifetime);
+        SetLifetime(page, lifetime.Token);
         Set(page, "_snapshot", new MediaLibrarySnapshot([Entry("123", Md5Name)], [], [], true));
         SetProperty(page, "PresentTask", Task.CompletedTask);
         SetProperty(page, "BuildTask", Task.CompletedTask);
@@ -230,7 +230,7 @@ public sealed class BooruCrossLinkExactFilterTests
     {
         var page = (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
         using var lifetime = new CancellationTokenSource();
-        Set(page, "_lifetime", lifetime);
+        SetLifetime(page, lifetime.Token);
         SetProperty(page, "PresentTask", Task.CompletedTask);
         SetProperty(page, "BuildTask", Task.CompletedTask);
         object run = new();
@@ -251,7 +251,7 @@ public sealed class BooruCrossLinkExactFilterTests
     {
         using var model = new FilterModel(Entry("123", Md5Name));
         model.IncompatibleFilters();
-        model.Get<CancellationTokenSource>("_lifetime").Cancel();
+        model.CancelLifetime();
         int cancelledNotices = 0;
         Assert.False(model.Page.ShowBooruPostAsync("123", cancelNotice: () => cancelledNotices++).GetAwaiter().GetResult());
         Assert.Equal(1, cancelledNotices);
@@ -309,7 +309,7 @@ public sealed class BooruCrossLinkExactFilterTests
         private readonly CancellationTokenSource _lifetime = new();
         internal FilterModel(params MediaLibraryEntry[] entries)
         {
-            Set(Page, "_lifetime", _lifetime);
+            SetLifetime(Page, _lifetime.Token);
             Set(Page, "_snapshot", new MediaLibrarySnapshot(entries, [], [], true));
             Set(Page, "_nameFilter", new SearchBox());
             Set(Page, "_userData", MediaLibraryUserData.Unavailable);
@@ -352,12 +352,14 @@ public sealed class BooruCrossLinkExactFilterTests
         }
         internal bool Apply(string post) => Apply(BooruMediaIdentity.Thread(post));
         internal bool Apply(ResourceId thread) => (bool)Call(Page, "ApplyBooruNavigationFilters", thread)!;
+        internal void CancelLifetime() => _lifetime.Cancel();
         public void Dispose() => _lifetime.Dispose();
     }
 
     private static object? Call(MediaPage page, string name, params object[] args) => typeof(MediaPage)
         .GetMethods(Private).Single(method => method.Name == name && method.GetParameters().Length == args.Length).Invoke(page, args);
     private static void Set(MediaPage page, string field, object? value) => typeof(MediaPage).GetField(field, Private)!.SetValue(page, value);
+    private static void SetLifetime(MediaPage page, CancellationToken token) => Set(page, "_lifetime", token);
     private static void SetProperty(MediaPage page, string property, object value) => typeof(MediaPage).GetProperty(property, Private)!.SetValue(page, value);
     private static string Source(string path, [CallerFilePath] string caller = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(caller)!, "../..", path))).ReplaceLineEndings("\n");

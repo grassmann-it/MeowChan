@@ -127,12 +127,10 @@ public sealed class BooruExactFocusOutcomeTests
     {
         internal MediaPage Page { get; }
         internal object Run { get; } = new();
-        internal CancellationTokenSource Lifetime { get; }
 
         internal FocusFixture(MediaLibrarySnapshot snapshot, IReadOnlyList<MediaLibraryEntry> shown)
         {
             Page = new MediaPage(_ => throw new InvalidOperationException("The focus fixture must not open archive data."));
-            Lifetime = (CancellationTokenSource)Get(Page, "_lifetime")!;
             try
             {
                 Page.IsVisible = true;
@@ -148,19 +146,13 @@ public sealed class BooruExactFocusOutcomeTests
             }
         }
 
-        public void Dispose()
-        {
-            try { Page.EndLifetime(); }
-            finally { Lifetime.Dispose(); }
-        }
+        public void Dispose() => Page.EndLifetime();
     }
 
     private static MediaLibraryEntry Entry(string post) => new(BooruMediaIdentity.Thread(post), "Post " + post, 0,
         DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, null, null, null, "/synthetic/not-opened",
         "asset-" + post, new string('b', 64), 7, BooruMediaIdentity.MediaIdentifier(post), "original", post + ".jpg",
         SavedMediaKind.Image, MediaLibraryPresence.Present, true, false) { BooruPostId = post };
-
-    private static object? Get(MediaPage page, string field) => typeof(MediaPage).GetField(field, InstanceNonPublic)!.GetValue(page);
 
     private static void Set(MediaPage page, string field, object? value) =>
         typeof(MediaPage).GetField(field, InstanceNonPublic)!.SetValue(page, value);

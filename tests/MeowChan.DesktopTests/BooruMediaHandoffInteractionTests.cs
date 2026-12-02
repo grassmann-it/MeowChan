@@ -223,7 +223,7 @@ public sealed class BooruMediaHandoffInteractionTests
     {
         var page = (MediaPage)RuntimeHelpers.GetUninitializedObject(typeof(MediaPage));
         lifetime = new CancellationTokenSource();
-        Set(page, "_lifetime", lifetime);
+        Set(page, "_lifetime", lifetime.Token);
         return page;
     }
 

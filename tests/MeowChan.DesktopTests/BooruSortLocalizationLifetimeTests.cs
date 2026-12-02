@@ -21,7 +21,6 @@ public sealed class BooruSortLocalizationLifetimeTests
     {
         MediaPage page = new(static _ => Task.FromException<ArchiveReader>(
             new InvalidOperationException("The sort-lifetime fixture must not open an archive.")));
-        CancellationTokenSource lifetime = Get<CancellationTokenSource>(page, "_lifetime");
         try
         {
             ComboBox sort = Get<ComboBox>(page, "_sort");
@@ -63,8 +62,7 @@ public sealed class BooruSortLocalizationLifetimeTests
         }
         finally
         {
-            try { page.EndLifetime(); }
-            finally { lifetime.Dispose(); }
+            page.EndLifetime();
         }
     });
 
