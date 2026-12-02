@@ -521,6 +521,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                         StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
                         StorageRelocationPaths.VerifyDirectory(stage.Target(root), stage.TargetIdentity);
                         VerifySource(journal, stage.Source, stage.SourceIdentity);
+                        // Replay skips the marker write, but not its ownership check.
+                        _journal.EnsureOwner(journal);
                         File.Delete(Path.Combine(stage.Source, file.Name));
                     }
                     return ReplaceCompleted(journal, stage with { Released = true }, index, admission);
