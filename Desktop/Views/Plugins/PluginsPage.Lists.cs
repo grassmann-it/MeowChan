@@ -41,8 +41,7 @@ public partial class PluginsPage
         {
             if (e.Handled || !CanUseLists() || e.Key != Key.F
                 || (e.KeyModifiers != KeyModifiers.Control && !(OperatingSystem.IsMacOS() && e.KeyModifiers == KeyModifiers.Meta))) return;
-            if (ShowingSourcePluginDetails) ReturnToSourceOverview();
-            else if (_narrow && _showDetails) OnBackClick(this, new RoutedEventArgs());
+            TryNavigateBack();
             _restoreSourceList?.Invoke();
             var search = C<TextBox>("PluginListSearch");
             search.Focus(); search.SelectAll();
@@ -92,18 +91,18 @@ public partial class PluginsPage
         };
     }
 
-    private bool _sourceDetailOpen;
+    private bool _sourceListHidden;
 
-    internal void SetSourceDetailOpen(bool open)
+    internal void SetSourceListHidden(bool hidden)
     {
-        _sourceDetailOpen = open;
+        _sourceListHidden = hidden;
         FitListTools();
     }
 
     private void FitListTools()
     {
         bool sourceOverview = Filter == SourcesPluginsFilter.Sources && _sourceList != null && !ShowingSourcePluginDetails;
-        bool singlePaneDetail = _narrow && (sourceOverview ? _sourceDetailOpen : _showDetails);
+        bool singlePaneDetail = sourceOverview ? _sourceListHidden : _narrow && _showDetails;
         C<WrapPanel>("PluginListTools").IsVisible = !ShowingSourcePluginDetails && !singlePaneDetail;
         // Keep room for the focused detail field when an error and the fixed footer are visible together.
         C<TextBlock>("PluginsSubtitle").IsVisible = !singlePaneDetail;

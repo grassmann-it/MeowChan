@@ -84,7 +84,7 @@
                 <StackPanel Classes="workspace-section-header">
                   <!-- The way back at the far left, then the heading (HeaderBar back slot, Tom's rule 14.11.). -->
                   <controls:HeaderBar>
-                    <Button x:Name="PluginBack" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" Click="OnBackClick" />
+                    <Button x:Name="PluginBack" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" IsVisible="False" Click="OnBackClick" />
                     <WrapPanel ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.4}">
                       <TextBlock x:Name="PluginHeading" VerticalAlignment="Center" Classes="section-title" TextWrapping="Wrap" />
                       <TextBlock x:Name="PluginAuthor" Classes="workspace-meta" VerticalAlignment="Center" TextWrapping="Wrap" IsVisible="False" />

@@ -158,15 +158,15 @@ public partial class SourcesPage : UserControl
         bool detailsHadFocus = ContainsFocus(details);
         bool backHadFocus = ContainsFocus(back);
         details.IsVisible = row != null && _showDetails;
-        SourcePluginManagement.SetSourceDetailOpen(details.IsVisible);
-        list.IsVisible = !_narrow || !_showDetails || row == null;
-        back.IsVisible = details.IsVisible;
+        list.IsVisible = !_narrow || !details.IsVisible;
+        back.IsVisible = details.IsVisible && !list.IsVisible;
+        SourcePluginManagement.SetSourceListHidden(back.IsVisible);
         if (listHadFocus && !list.IsVisible)
             FocusSourceControlAfterLayout(back);
         else if (detailsHadFocus && !details.IsVisible)
-            SourceList.FocusCursor();
+            SourcePluginManagement.FocusListOrFilter();
         else if (backHadFocus && !back.IsVisible && details.IsVisible)
-            FocusSourceControlAfterLayout(this.FindControl<Button>("SourceWebsiteButton")!);
+            FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
         foreach (Control control in this.GetLogicalDescendants().OfType<Control>())
         {
             if (control.Tag is not string key || !control.Classes.Contains("localized")) continue;
@@ -494,12 +494,16 @@ public partial class SourcesPage : UserControl
         else if (narrow && detailsHadFocus && !details.IsVisible)
             SourceList.FocusCursor();
     }
-    private void OnBackClick(object? sender, RoutedEventArgs e)
+    private void OnBackClick(object? sender, RoutedEventArgs e) => TryReturnToSourceList();
+
+    private bool TryReturnToSourceList()
     {
+        if (!this.FindControl<Button>("SourceBackButton")!.IsEffectivelyVisible) return false;
         _showDetails = false;
-        RenderDetails();
         SourceList.SelectId(_selectedId, reveal: true);
-        SourceList.FocusCursor();
+        RenderDetails();
+        SourcePluginManagement.FocusListOrFilter();
+        return true;
     }
     private async void OnWebsiteClick(object? sender, RoutedEventArgs e)
     {
