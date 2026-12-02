@@ -279,32 +279,42 @@ internal sealed class BooruOriginalQueue
     /// Restart recovery: re-admits every pending stored original from local data only. A medium that was
     /// committed before a crash is restored and linked without a network transfer. Each record is re-read
     /// under the admission gate, so a post cancelled or linked after the pending scan is skipped. One
-    /// record's admission failure never prevents the others; it keeps its durable request. A cancellation ends
-    /// the recovery early but still returns the admissions handed over so far (they keep their queue jobs),
-    /// with the record that was being admitted as an interrupted one; the remaining records stay pending.
+    /// record's admission failure keeps its durable request. Admissions are serial within each stored output
+    /// root so a blocked root cannot hold up the others. Cancellation drains all in-progress admissions and
+    /// returns their results, including interruptions. Jobs already handed to the queue keep their ownership.
     /// </summary>
     internal async Task<IReadOnlyList<BooruOriginalAdmission>> RecoverPendingAsync(CancellationToken cancellationToken = default)
     {
-        List<BooruOriginalAdmission> admitted = new();
-        foreach (BooruPostRecord record in GetPendingOriginals())
+        IReadOnlyList<BooruPostRecord> pending = GetPendingOriginals();
+        BooruOriginalAdmission?[] admitted = new BooruOriginalAdmission?[pending.Count];
+        // Keep one admission in flight per stored root. Unbound requests share a separate sequence and still
+        // resolve the current output root when admitted. The shared queue enforces its normal capacity limits.
+        StringComparer pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var byRoot = pending.Select((record, index) => (Record: record, Index: index))
+            .GroupBy(entry => entry.Record.OriginalOutputRoot, pathComparer);
+        await Task.WhenAll(byRoot.Select(RecoverRootAsync)).ConfigureAwait(false);
+        return admitted.OfType<BooruOriginalAdmission>().ToArray();
+
+        async Task RecoverRootAsync(IEnumerable<(BooruPostRecord Record, int Index)> records)
         {
-            if (cancellationToken.IsCancellationRequested || !IsEnabled) break;
-            BooruOriginalAdmission? admission;
-            try
+            foreach ((BooruPostRecord record, int index) in records)
             {
-                admission = await AdmitStoredAsync(record.OriginalIdentity, AdmissionMode.Recover, cancellationToken)
-                    .ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested || !IsEnabled) break;
+                BooruMediaKey identity = record.OriginalIdentity;
+                try
+                {
+                    admitted[index] = await AdmitStoredAsync(identity, AdmissionMode.Recover, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    // This record keeps its stored intent; the others are still recovered.
+                    BooruOriginalDownloadOutcome interrupted = new(BooruOriginalDownloadState.Interrupted, identity,
+                        Failure: exception.Message);
+                    admitted[index] = new(BooruOriginalAdmissionStatus.NotAdmitted, identity, Task.FromResult(interrupted));
+                }
             }
-            catch (Exception exception)
-            {
-                // This record keeps its stored intent; the others are still recovered.
-                BooruOriginalDownloadOutcome interrupted = new(BooruOriginalDownloadState.Interrupted, record.OriginalIdentity,
-                    Failure: exception.Message);
-                admission = new(BooruOriginalAdmissionStatus.NotAdmitted, record.OriginalIdentity, Task.FromResult(interrupted));
-            }
-            if (admission != null) admitted.Add(admission);
         }
-        return admitted;
     }
 
     /// <summary>
