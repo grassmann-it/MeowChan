@@ -82,7 +82,8 @@ public sealed class FixturePlugin : ISourcePlugin, IBooruSourcePlugin, IImageFil
             case "background":
             case "background-crash":
                 _ = context.Http.SendAsync(new("fixture", HostHttpMethod.Get, new("https://fixture.test/background")), cancellationToken);
-                await Task.Delay(100, cancellationToken);
+                // Finish only after the host confirms that the background request is outstanding.
+                await context.Http.SendAsync(new("fixture", HostHttpMethod.Get, new("https://fixture.test/background-started")), cancellationToken);
                 if (request.Thread.ThreadId == "background-crash") Environment.Exit(71);
                 return Snapshot(request, "finished");
             case "http":

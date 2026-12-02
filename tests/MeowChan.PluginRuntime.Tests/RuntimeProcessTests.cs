@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Security.Cryptography;
+using System.Threading.Channels;
 using MeowChan.Http;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Http;
@@ -401,8 +402,16 @@ public sealed class RuntimeProcessTests
         await using IPluginWorkerClient worker = await manager.StartAsync(Launch(workspace.Path), Artifact(), Configuration, new Services(http));
         Task<ThreadReadResult> call = worker.ReadThreadAsync(Thread(crash ? "background-crash" : "background"), Operation);
         await http.Started.Task.WaitAsync(HangGuard);
-        if (crash) await Assert.ThrowsAsync<PluginWorkerException>(() => call);
-        else Assert.IsType<SdkThreadSnapshot>(await call);
+        if (crash)
+        {
+            var failure = await Assert.ThrowsAsync<PluginWorkerException>(() => call.WaitAsync(HangGuard));
+            Assert.Equal("worker-exit", failure.Code);
+        }
+        else
+        {
+            var result = Assert.IsType<SdkThreadSnapshot>(await call.WaitAsync(HangGuard));
+            Assert.Equal("finished", Assert.Single(result.Snapshot.Posts).Text);
+        }
         await http.Cancelled.Task.WaitAsync(HangGuard);
     }
     [Fact]
@@ -510,14 +519,26 @@ public sealed class RuntimeProcessTests
     }
     private sealed class CancellableHttp : IHostHttp
     {
+        private readonly Channel<bool> _backgroundStarts = Channel.CreateBounded<bool>(1);
         public int RequestCount;
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         {
+            if (request.Url.AbsolutePath == "/background-started")
+            {
+                await _backgroundStarts.Reader.ReadAsync(cancellationToken);
+                return new HostHttpResponse(200, request.Url, new Dictionary<string, string>(), []);
+            }
             Interlocked.Increment(ref RequestCount);
             Started.TrySetResult();
-            try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); throw new InvalidOperationException(); }
+            try
+            {
+                if (request.Url.AbsolutePath == "/background")
+                    await _backgroundStarts.Writer.WriteAsync(true, cancellationToken);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                throw new InvalidOperationException();
+            }
             catch (OperationCanceledException) { Cancelled.TrySetResult(); throw; }
         }
     }
