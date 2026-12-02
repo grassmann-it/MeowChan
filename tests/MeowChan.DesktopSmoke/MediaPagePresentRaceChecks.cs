@@ -11,7 +11,7 @@ namespace MeowChan.DesktopSmoke;
 
 // MEOWCHAN_MEDIA_PAGE_ONLY, presentation races: a large library presents in the background (BackgroundPresentEntries = 0 here), and the
 // page's PresentGate holds a run open after its rows are computed. Held runs prove what no quick run can: a late, already replaced run
-// does not overwrite a newer one, the selection and Ctrl+A made during a run are carried over, and a run that ends after the page was
+// does not overwrite a newer one, selection changes including Select All made during a run are carried over, and a run that ends after the page was
 // closed changes nothing.
 internal static partial class MediaPageChecks
 {
@@ -123,7 +123,7 @@ internal static partial class MediaPageChecks
             await page.PresentTask.WaitAsync(Deadline);
             Require(page.SelectedTiles.Count == 0, "A selection cleared during a run must not come back: " + page.SelectedTiles.Count);
 
-            // 3. Ctrl+A during a run selects every tile of the new rows, not only those that were shown when it was pressed.
+            // 3. Select All during a run also selects every tile in the new rows.
             name.Text = "two";
             await UntilAsync(() => page.PresentRunCount > run + 1);
             await SettleAsync();
@@ -133,12 +133,12 @@ internal static partial class MediaPageChecks
             await UntilAsync(() => page.PresentRunCount == run + 1);
             await held.Reached(run + 1);
             page.Grid.Focus();
-            page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = KeyModifiers.Control });
-            Require(page.Grid.Selection.Count == 1, "Ctrl+A during the run selects what is shown: " + page.Grid.Selection.Count);
+            page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = PrimaryModifier });
+            Require(page.Grid.Selection.Count == 1, "Select All during the run selects what is shown: " + page.Grid.Selection.Count);
             held.Release(run + 1);
             await page.PresentTask.WaitAsync(Deadline);
             Require(page.ShownEntries.Count == 3 && page.SelectedTiles.Count == 3,
-                "Ctrl+A during a run must select all new tiles: " + page.ShownEntries.Count + "/" + page.SelectedTiles.Count);
+                "Select All during a run must select all new tiles: " + page.ShownEntries.Count + "/" + page.SelectedTiles.Count);
             page.Grid.Selection.Clear();
 
             // 4. A new snapshot during a run: the newest run (the one the rebuild starts) is applied, the replaced ones are not.

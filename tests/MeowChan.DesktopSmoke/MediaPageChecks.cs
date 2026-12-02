@@ -29,6 +29,7 @@ namespace MeowChan.DesktopSmoke;
 internal static partial class MediaPageChecks
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(30);
+    private static KeyModifiers PrimaryModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
     private static readonly byte[] Png = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAABEAAAALCAIAAAAWQvFQAAAAF0lEQVR4nGO8oxHAQCJgIlXDqJ5hqQcAEJEBagzqPS4AAAAASUVORK5CYII=");
     // Files named dup-* share one content on purpose; every other file gets its own bytes (a trailing note after the PNG data),
@@ -683,7 +684,7 @@ internal static partial class MediaPageChecks
                 "Without a selection the actions must be disabled.");
             Require(ToolTip.GetTip(tag) as string == Texts.T("media.selection.reason.none"), "A disabled action must give its reason.");
 
-            // Plain click selects one, Shift+click a range, Escape clears, Ctrl+A takes every shown tile.
+            // Plain click selects one, Shift+click a range, Escape clears, Select All takes every shown tile.
             await ClickTileAsync(page, window, 0);
             Require(Selected().SequenceEqual(["sel-z.png"]) && bar.Text == Texts.T("media.selection.count", 1), "A plain click must select one tile: " + string.Join(",", Selected()));
             // The row appears with the first selected tile, counter and actions on one line; the how-to is the tag action's tooltip.
@@ -706,18 +707,18 @@ internal static partial class MediaPageChecks
             grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
             Require(Selected().Length == 0 && !selectionRow.IsVisible && !gallery.IsEnabled, "Escape must clear the selection and hide the action row.");
             await UntilAsync(() => !Marked(0) && !Marked(1));
-            grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = KeyModifiers.Control });
-            Require(Selected().SequenceEqual(order) && bar.Text == Texts.T("media.selection.count", 4), "Ctrl+A must select every shown tile.");
+            grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.A, KeyModifiers = PrimaryModifier });
+            Require(Selected().SequenceEqual(order) && bar.Text == Texts.T("media.selection.count", 4), "Select All must select every shown tile.");
             ClickRaise(clear);
             Require(Selected().Length == 0, "Clear selection did not clear.");
 
-            // Ctrl+click adds and removes single tiles: the pair, sel-b and sel-a end up selected, sel-z does not.
+            // A click with the primary modifier toggles one tile at a time.
             await ClickTileAsync(page, window, 1);
-            await ClickTileAsync(page, window, 2, KeyModifiers.Control);
-            await ClickTileAsync(page, window, 3, KeyModifiers.Control);
-            await ClickTileAsync(page, window, 2, KeyModifiers.Control);
-            Require(Selected().SequenceEqual(["dup-800.png", "sel-a.png"]), "Ctrl+click must toggle a tile off: " + string.Join(",", Selected()));
-            await ClickTileAsync(page, window, 2, KeyModifiers.Control);
+            await ClickTileAsync(page, window, 2, PrimaryModifier);
+            await ClickTileAsync(page, window, 3, PrimaryModifier);
+            await ClickTileAsync(page, window, 2, PrimaryModifier);
+            Require(Selected().SequenceEqual(["dup-800.png", "sel-a.png"]), "Clicking with the primary modifier must toggle a tile off: " + string.Join(",", Selected()));
+            await ClickTileAsync(page, window, 2, PrimaryModifier);
             string[] chosen = ["dup-800.png", "sel-b.png", "sel-a.png"];
             Require(Selected().SequenceEqual(chosen) && bar.Text == Texts.T("media.selection.count", 3) && tag.IsEnabled && gallery.IsEnabled && export.IsEnabled,
                 "Three selected tiles must enable all actions: " + string.Join(",", Selected()));
