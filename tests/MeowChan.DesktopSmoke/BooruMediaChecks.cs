@@ -781,7 +781,8 @@ internal static class BooruMediaChecks
         await ClickAsync("BooruCopySelectedTags", 4);
         Require(copied[^1] == query && dialog.TagStatus.Text == Texts.Count("booru.media.tags.copied", 2),
             phase + ": explicit copy of the two-tag query: '" + copied[^1] + "' / " + dialog.TagStatus.Text);
-        TagList(dialog, BooruPostClaimTagCategory.Artist).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = KeyModifiers.Control });
+        KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        TagList(dialog, BooruPostClaimTagCategory.Artist).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.C, KeyModifiers = primary });
         await UntilAsync(() => copied.Count >= 5);
         Require(copied[^1] == query, phase + ": the copy shortcut in a tag list must copy the marked tags: '" + copied[^1] + "'");
 
