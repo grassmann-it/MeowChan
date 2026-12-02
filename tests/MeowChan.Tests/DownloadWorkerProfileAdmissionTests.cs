@@ -49,26 +49,38 @@ public sealed class DownloadWorkerProfileAdmissionTests
         using TempDirectory root = new();
         using ProfileLease lease = ProfileLease.Acquire(root.Path);
         if (role != "startup") lease.Admission.CompleteStartup();
-        using ProfileAdmissionToken token = await CreateTokenAsync(lease.Admission, role);
-        int requests = 0;
-        using StubImageBoard board = Board(() => requests++);
-        DownloadItem item = Item(board, root.Path, lease);
-        // A valid legacy-style payload would be adopted and write a manifest if
-        // Restore ran. Rejection must precede even that first writer, not just HTTP.
-        Directory.CreateDirectory(Path.GetDirectoryName(item.DestinationPath)!);
-        await File.WriteAllBytesAsync(item.DestinationPath, Payload);
-        string[] before = Directory.GetFiles(Path.GetDirectoryName(item.DestinationPath)!).Order().ToArray();
-        DownloadWorker worker = Worker(item);
-        Assert.Throws<InvalidOperationException>(() => { _ = worker.ExecuteAdmittedAsync(lease, token, CancellationToken.None); });
-        Assert.Equal(before, Directory.GetFiles(Path.GetDirectoryName(item.DestinationPath)!).Order().ToArray());
-        Assert.Null(worker.CompletedResult);
-        Assert.Equal(0, requests);
 
-        static async ValueTask<ProfileAdmissionToken> CreateTokenAsync(ProfileAdmission admission, string requestedRole)
+        switch (role)
         {
-            if (requestedRole == "startup") return admission.EnterStartupWriter();
-            if (requestedRole == "exclusive") return await admission.EnterExclusiveAsync();
-            return ProfileAdmissionToken.Create(admission, ProfileAdmissionKind.Ordinary);
+            case "startup":
+                using (ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter())
+                    await AssertRejectedAsync(startup);
+                break;
+            case "exclusive":
+                using (ProfileAdmissionToken exclusive = await lease.Admission.EnterExclusiveAsync())
+                    await AssertRejectedAsync(exclusive);
+                break;
+            default:
+                using (ProfileAdmissionToken unissued = ProfileAdmissionToken.Create(lease.Admission, ProfileAdmissionKind.Ordinary))
+                    await AssertRejectedAsync(unissued);
+                break;
+        }
+
+        async Task AssertRejectedAsync(ProfileAdmissionToken token)
+        {
+            int requests = 0;
+            using StubImageBoard board = Board(() => requests++);
+            DownloadItem item = Item(board, root.Path, lease);
+            // A valid legacy-style payload would be adopted and write a manifest if
+            // Restore ran. Rejection must precede even that first writer, not just HTTP.
+            Directory.CreateDirectory(Path.GetDirectoryName(item.DestinationPath)!);
+            await File.WriteAllBytesAsync(item.DestinationPath, Payload);
+            string[] before = Directory.GetFiles(Path.GetDirectoryName(item.DestinationPath)!).Order().ToArray();
+            DownloadWorker worker = Worker(item);
+            Assert.Throws<InvalidOperationException>(() => { _ = worker.ExecuteAdmittedAsync(lease, token, CancellationToken.None); });
+            Assert.Equal(before, Directory.GetFiles(Path.GetDirectoryName(item.DestinationPath)!).Order().ToArray());
+            Assert.Null(worker.CompletedResult);
+            Assert.Equal(0, requests);
         }
     }
 
