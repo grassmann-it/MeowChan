@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -266,8 +267,11 @@ def terminate_process_tree(
     _wait_for_exit(process, grace)
 
 
-def build_test_command(dotnet: str, project: str, results_directory: Path) -> list[str]:
-    project_name = Path(project).stem
+def build_test_command(
+    dotnet: str, project: str, results_directory: Path, *, trx_name: str | None = None
+) -> list[str]:
+    if trx_name is None:
+        trx_name = Path(project).stem + ".trx"
     return [
         dotnet,
         "test",
@@ -278,7 +282,7 @@ def build_test_command(dotnet: str, project: str, results_directory: Path) -> li
         "--no-restore",
         "-m:1",
         "--logger",
-        f"trx;LogFileName={project_name}.trx",
+        f"trx;LogFileName={trx_name}",
         "--logger",
         "console;verbosity=normal",
         "--blame-hang",
@@ -372,7 +376,11 @@ def run_project(
     results_directory = shard_directory / project_name
     results_directory.mkdir(parents=True, exist_ok=True)
     log_file = results_directory / "project.log"
-    command = command_override if command_override is not None else build_test_command(dotnet, project, results_directory)
+    command = command_override
+    if command is None:
+        # Regular projects reuse their directories; a timestamp cannot identify this launch's TRX.
+        command = build_test_command(dotnet, project, results_directory,
+                                     trx_name=f"{project_name}-{uuid.uuid4().hex}.trx")
     _append_log(log_file, f"BEGIN project={project} timeout_seconds={timeout_seconds}")
     started = time.monotonic()
     process = None
@@ -642,7 +650,11 @@ def _failure_detail(project, name, started_ns):
     directory = Path(project["results_directory"])
     if not stat.S_ISDIR(_local_stat(directory).st_mode):
         return ""
-    names = _failed_methods(_diagnostic_xml(directory / (name + ".trx"), started_ns))
+    prefix = "trx;LogFileName="
+    trx_names = [arg[len(prefix):] for arg in project.get("command", ()) if arg.startswith(prefix)]
+    names = []
+    if len(trx_names) == 1 and re.fullmatch(rf"{re.escape(name)}(?:-[0-9a-f]{{32}})?\.trx", trx_names[0]):
+        names = _failed_methods(_diagnostic_xml(directory / trx_names[0], started_ns))
     if names:
         shown = names[:MAX_FAILURE_NAMES]
         if len(names) > len(shown):

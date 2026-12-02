@@ -80,6 +80,56 @@ EXPECTED_LANES = {
 
 
 class DotnetShardRunnerTests(unittest.TestCase):
+    def test_reused_results_ignore_prior_trx_when_current_failure_produces_none(self):
+        project_path = EXPECTED_SHARDS["shard-03"][0]
+        project = Path(project_path).stem
+        prior_xml = (b'<TestRun><Results><UnitTestResult testId="1" outcome="Failed"/></Results>'
+                     b'<TestDefinitions><UnitTest id="1"><TestMethod className="Foreign.Tests" '
+                     b'name="PriorFailure"/></UnitTest></TestDefinitions></TestRun>')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / "shard-03" / project
+            directory.mkdir(parents=True)
+            legacy = directory / (project + ".trx")
+            legacy.write_bytes(prior_xml)
+            future_ns = 2_000_000_000_000_000_000
+            os.utime(legacy, ns=(future_ns, future_ns))
+            attempts = []
+
+            def launch(command, **kwargs):
+                if command[2] != project_path:
+                    return FakeProcess()
+                logger = next(arg for arg in command if arg.startswith("trx;LogFileName="))
+                trx = directory / logger.split("=", 1)[1]
+                attempts.append(trx)
+                if len(attempts) == 1:
+                    trx.write_bytes(prior_xml.replace(b"Foreign.Tests", b"Current.Tests")
+                                    .replace(b"PriorFailure", b"CurrentFailure"))
+                    os.utime(trx, ns=(future_ns, future_ns))
+                return mock.Mock(returncode=23)
+
+            def shard(name, projects, **kwargs):
+                return runner.run_shard(name, projects, project_runner=partial(runner.run_project, popen_factory=launch), **kwargs)
+
+            def run():
+                with redirect_stdout(io.StringIO()) as output:
+                    code = runner.run_all(results_root=root, repo_root=ROOT, dotnet="dotnet", lane="lane-c",
+                        shard_timeout_seconds=10, light_shard_timeout_seconds=10, project_timeout_seconds=10,
+                        light_project_timeout_seconds=10, cleanup_grace_seconds=0, shard_runner=shard)
+                self.assertEqual(1, code)
+                self.assertEqual(23, json.loads((directory / "status.json").read_text())["exit_code"])
+                return output.getvalue()
+
+            with mock.patch.object(runner.time, "time_ns", return_value=future_ns - 1):
+                status = f"shard-03 {project}: failed exit=23"
+                self.assertIn(status + " failed tests: Current.Tests.CurrentFailure\n", run())
+                retry_log = run()
+                self.assertIn(status + "\n", retry_log)
+                self.assertNotIn("failed tests:", retry_log)
+            self.assertEqual(prior_xml, legacy.read_bytes())
+            self.assertTrue(attempts[0].is_file())
+            self.assertFalse(attempts[1].exists())
+
     def test_normal_project_failure_prints_only_bounded_definition_names(self):
         project = Path(EXPECTED_SHARDS["shard-03"][0]).stem
         private = r"\\private-host\share\case-98.7"
@@ -106,7 +156,8 @@ class DotnetShardRunnerTests(unittest.TestCase):
                 row("ambiguous", "First")
                 row("ambiguous", "Second")
                 ET.SubElement(results, "UnitTestResult", testId="missing", outcome="Failed", testName=private)
-                ET.ElementTree(root).write(directory / (project + ".trx"))
+                logger = next(arg for arg in command if arg.startswith("trx;LogFileName="))
+                ET.ElementTree(root).write(directory / logger.split("=", 1)[1])
                 (directory / "Sequence_other.xml").write_text('<TestSequence><Test Name="Example.Other"/></TestSequence>')
                 kwargs["stdout"].write(private.encode())
                 return mock.Mock(returncode=23)
@@ -129,7 +180,8 @@ class DotnetShardRunnerTests(unittest.TestCase):
     def test_unusable_trx_and_unsafe_or_ambiguous_sequence_leave_process_status(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            project = dict(project="Example.Tests.csproj", results_directory=temporary, status="timed_out", exit_code=124)
+            project = dict(project="Example.Tests.csproj", results_directory=temporary, status="timed_out", exit_code=124,
+                           command=runner.build_test_command("dotnet", "Example.Tests.csproj", directory))
             shards = [dict(shard="shard-03", projects=[project])]
             def report():
                 with redirect_stdout(io.StringIO()) as output:

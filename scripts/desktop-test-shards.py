@@ -99,7 +99,8 @@ def run_cell(runner, lane, target, source, root, repo, dotnet, budget, grace, sh
     project = dict(project=PROJECT, status='passed' if manifest['passed'] else 'failed')
     process = manifest.get('run', manifest.get('discovery'))
     if process and not manifest['passed']:
-        project.update(exit_code=process['exit_code'], results_directory=process['results_directory'])
+        project.update(exit_code=process['exit_code'], results_directory=process['results_directory'],
+                       command=process['command'])
         if process['status'] != 'passed':
             project['status'] = process['status']
     return runner.ShardResult('desktop-cell', 'passed' if manifest['passed'] else 'failed',
