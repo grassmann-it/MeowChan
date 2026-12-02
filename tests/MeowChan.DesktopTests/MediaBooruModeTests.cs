@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -112,6 +113,8 @@ public sealed class MediaBooruModeTests : IDisposable
                 string[] overflow = page.HeaderMoreIds.ToArray();
                 Assert.DoesNotContain(tags, overflow);
                 Assert.DoesNotContain(panel, overflow);
+                Assert.DoesNotContain("media.toolbar.tag-all", overflow);
+                Assert.DoesNotContain("media.toolbar.stamp-all", overflow);
                 Assert.Contains(walk, overflow);
                 Assert.Equal(Array.IndexOf(overflow, walk) + 1, Array.IndexOf(overflow, tagging));
             }
@@ -123,6 +126,57 @@ public sealed class MediaBooruModeTests : IDisposable
                 selection.Children.Select(WorkViewElement.GetId).Where(id => id is "media.selection.queue" or "media.selection.tag"));
         }
         finally { page.EndLifetime(); }
+    });
+
+    [Fact]
+    public void BooruMenuForwardsOnlyWhileThePageAndActionAreAvailable() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        MediaPage page = new(_ => throw new InvalidOperationException("This test does not read the media library."));
+        Window window = new() { Content = page, Width = 950, Height = 700 };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            Button more = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaMore");
+            MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+            int opens = 0;
+            bool available = false;
+            page.AttachBooruOverflow(() => available, () => opens++);
+            foreach (WorkView view in WorkViewSetting.All)
+            {
+                available = true;
+                page.ApplyWorkView(view, viewChanged: true);
+                flyout.ShowAt(more);
+                MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(), entry => entry.Name == "MediaBooruOpen");
+                flyout.Hide();
+                int before = opens;
+                page.IsEnabled = false;
+                Assert.False(item.Command!.CanExecute(null));
+                item.Command.Execute(null);
+                Assert.Equal(before, opens);
+                page.IsEnabled = true;
+                Assert.True(item.Command.CanExecute(null));
+                item.Command.Execute(null);
+                Assert.Equal(before + 1, opens);
+
+                available = false;
+                page.ApplyWorkView(view, viewChanged: false);
+                Assert.DoesNotContain("media.toolbar.booru", page.HeaderMoreIds);
+                flyout.ShowAt(more);
+                Assert.Equal(page.HeaderMoreIds.Count, flyout.Items.Count);
+                Assert.DoesNotContain(flyout.Items.OfType<MenuItem>(), entry => entry.Name == "MediaBooruOpen");
+                flyout.Hide();
+                Assert.False(item.Command.CanExecute(null));
+                item.Command.Execute(null);
+                Assert.Equal(before + 1, opens);
+            }
+        }
+        finally
+        {
+            try { window.Close(); }
+            finally { page.EndLifetime(); }
+        }
     });
 
     [Fact]

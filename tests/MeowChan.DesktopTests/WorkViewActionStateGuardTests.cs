@@ -70,6 +70,7 @@ public sealed class WorkViewActionStateGuardTests
     [Theory]
     [InlineData(WorkView.Barebones)]
     [InlineData(WorkView.Simple)]
+    [InlineData(WorkView.Advanced)]
     public void AButtonHiddenOnlyByTheViewStillRunsItsExistingClickHandlerExactlyOnce(WorkView view)
     {
         OnOwnedDispatcher(() =>
@@ -351,10 +352,11 @@ public sealed class WorkViewActionStateGuardTests
         internal TargetFixture()
         {
             Surface.Children.Add(Button);
-            // A row under More in Barebones and Simple, direct in Advanced, without a catalog command (plugins.header.add had this shape until
-            // 4dd056e2c made adding a plugin direct in every view).
-            Assert.Equal([Presence.Overflow, Presence.Overflow, Presence.Direct], WorkViewSetting.All.Select(view => WorkViewPolicy.Resolve(FixtureId, view, false)));
-            Assert.Null(WorkViewPolicy.Get(FixtureId).CommandId);
+            // Selection export forwards to its existing click handler from More in every work view.
+            WorkViewEntry export = WorkViewPolicy.Get(FixtureId);
+            Assert.Equal(WorkViewKind.Action, export.Kind);
+            Assert.Null(export.CommandId);
+            Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve(FixtureId, view)));
             WorkViewElement.SetId(Button, FixtureId);
             WorkViewGate.Apply(Button, WorkView.Barebones);
             Button.Click += (_, _) => Clicks++;

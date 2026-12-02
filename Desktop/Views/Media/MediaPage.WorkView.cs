@@ -284,8 +284,8 @@ public sealed partial class MediaPage
             {
                 Header = control is ContentControl { Content: string text } ? text : AutomationProperties.GetName(control),
                 Tag = id,
-                IsEnabled = control.IsEnabled,
-                Command = new DelegateCommand(() => CommandBindings.InvokeAction(control), () => control.IsEnabled)
+                IsEnabled = WorkViewActionStateGuard.CanInvoke(control),
+                Command = new DelegateCommand(() => WorkViewActionStateGuard.Invoke(control), () => WorkViewActionStateGuard.CanInvoke(control))
             };
             // A check box and a switch (the Booru mode, MP4) keep their state as a checked entry.
             if (control is ToggleButton check)
