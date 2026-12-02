@@ -239,12 +239,13 @@ public sealed class BooruPortAvailabilityTests
         BooruPostRecord refused = Assert.Single(f.Catalog.Read().Posts);
         Assert.Equal(BooruOriginalIntent.NotAdmitted, refused.OriginalIntent);
         Assert.Null(refused.OriginalOutputRoot);
+        Assert.Null(refused.OriginalOutputVolume);
         f.Queue.ResumeProfileProducers();
         await f.Queue.SetPausedAsync(false);
         Assert.Equal(0, f.Http.Originals);
         Assert.Equal(0, f.Composition.Originals.ActiveCount);
 
-        f.OutputRoot = Path.Combine(f.OutputRoot, "..", "new-media");
+        f.SwitchOutputRoot(Path.Combine(Path.GetDirectoryName(f.ConfirmedOutputRoot.Path)!, "new-media"));
         f.SetEnabled(true);
         if (stop)
         {
@@ -259,8 +260,8 @@ public sealed class BooruPortAvailabilityTests
         await WaitAsync(() => f.Catalog.Read().Posts.Single().LocalAssetId != null);
         Assert.Equal(1, f.Http.Originals);
         BooruPostRecord linked = Assert.Single(f.Catalog.Read().Posts);
-        Assert.Equal(Path.GetFullPath(f.OutputRoot), linked.OriginalOutputRoot);
-        Assert.Equal(Path.GetFullPath(Path.Combine(f.OutputRoot, "danbooru", "3", "3.jpg")), linked.LocalPath);
+        Assert.Equal(f.ConfirmedOutputRoot.Path, linked.OriginalOutputRoot);
+        Assert.Equal(Path.Combine(f.ConfirmedOutputRoot.Path, "danbooru", "3", "3.jpg"), linked.LocalPath);
     }
 
     [Fact]
@@ -271,7 +272,7 @@ public sealed class BooruPortAvailabilityTests
         const string queuedId = "6";
         const string blockerId = "7";
         const string capacityId = "8";
-        string rootA = f.OutputRoot;
+        string rootA = f.ConfirmedOutputRoot.Path;
         string rootB = Path.Combine(Path.GetDirectoryName(rootA)!, "new-media");
         BooruOriginalQueue originals = f.Composition.Originals;
         BooruPostRecord? writeAhead = null;
@@ -300,9 +301,11 @@ public sealed class BooruPortAvailabilityTests
         Assert.Equal(BooruOriginalIntent.Requested, reserved.OriginalIntent);
         // Fail-closed: write-ahead never binds rootA before queue admission!
         Assert.Null(reserved.OriginalOutputRoot);
+        Assert.Null(reserved.OriginalOutputVolume);
         BooruPostRecord refused = Assert.Single(f.Catalog.Read().Posts);
         Assert.Equal(BooruOriginalIntent.NotAdmitted, refused.OriginalIntent);
         Assert.Null(refused.OriginalOutputRoot);
+        Assert.Null(refused.OriginalOutputVolume);
 
         // Re-enable under rootA to test revocation during capacity wait.
         f.SetEnabled(true);
@@ -323,9 +326,10 @@ public sealed class BooruPortAvailabilityTests
         BooruPostRecord capacityRefused = f.Catalog.TryGetPost("danbooru", capacityId)!;
         Assert.Equal(BooruOriginalIntent.NotAdmitted, capacityRefused.OriginalIntent);
         Assert.Null(capacityRefused.OriginalOutputRoot);
+        Assert.Null(capacityRefused.OriginalOutputVolume);
 
         // Switch root to B and re-enable: zero transfers recovered, explicit requests bind B!
-        f.OutputRoot = rootB;
+        f.SwitchOutputRoot(rootB);
         f.SetEnabled(true);
         await WaitAsync(() => f.Composition.IsAvailable && f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
         Assert.Empty(await f.Composition.WatcherHost.Recovery.WaitAsync(Deadline));
@@ -353,13 +357,14 @@ public sealed class BooruPortAvailabilityTests
         await f.StartAsync();
         const string oldId = "9";
         const string newId = "10";
-        string rootA = f.OutputRoot;
+        DownloadRootBinding targetA = f.ConfirmedOutputRoot;
+        string rootA = targetA.Path;
         string rootB = Path.Combine(Path.GetDirectoryName(rootA)!, "new-media");
         TaskCompletionSource accepted = Signal(), release = Signal();
-        string? boundAtHook = null;
+        BooruPostRecord? boundAtHook = null;
         f.Composition.Originals.AfterQueueAcceptedForTests = id =>
         {
-            boundAtHook = f.Catalog.TryGetPost("danbooru", id)?.OriginalOutputRoot;
+            boundAtHook = f.Catalog.TryGetPost("danbooru", id);
             accepted.TrySetResult();
             return release.Task;
         };
@@ -369,14 +374,16 @@ public sealed class BooruPortAvailabilityTests
         {
             await accepted.Task.WaitAsync(Deadline);
             // Already durable on disk at TryCommitAdmission!
-            Assert.Equal(rootA, boundAtHook);
+            BooruPostRecord bound = Assert.IsType<BooruPostRecord>(boundAtHook);
+            Assert.Equal(targetA.Path, bound.OriginalOutputRoot);
+            Assert.Equal(targetA.Volume, bound.OriginalOutputVolume);
             f.SetEnabled(false);
         }
         finally { release.TrySetResult(); }
         AssertUnavailable(await loading.WaitAsync(Deadline));
         f.Composition.Originals.AfterQueueAcceptedForTests = null;
 
-        f.OutputRoot = rootB;
+        f.SwitchOutputRoot(rootB);
         f.SetEnabled(true);
         await WaitAsync(() => f.Composition.IsAvailable && f.Composition.WatcherHost.Scheduler.GetSnapshot().Running);
         await f.Queue.SetPausedAsync(false);
@@ -722,6 +729,7 @@ public sealed class BooruPortAvailabilityTests
         private readonly BooruHostHttp _metadata;
         private volatile bool _enabled = true;
         private readonly BooruProviderBinding _binding;
+        private DownloadRootBinding _confirmedOutputRoot;
 
         internal Fixture(bool paused = true, bool pluginSource = false, int maxPendingDownloads = 256)
         {
@@ -756,10 +764,8 @@ public sealed class BooruPortAvailabilityTests
             Worker = new MemoryWorker();
             _binding = new BooruProviderBinding(source, services, _transport, policy,
                 ResolveWorkerAsync, () => _enabled) { PluginId = pluginSource ? "meowchan.official.danbooru" : null };
-            OutputRoot = Path.Combine(_directory.Path, "media");
-            Directory.CreateDirectory(OutputRoot);
-            DownloadRootBinding? target = DownloadRootBinding.Capture(OutputRoot);
-            Composition = BooruSessionComposition.Create(_binding, Queue, Catalog, () => target, Producers);
+            _confirmedOutputRoot = ConfirmOutputRoot(Path.Combine(_directory.Path, "media"));
+            Composition = BooruSessionComposition.Create(_binding, Queue, Catalog, () => ConfirmedOutputRoot, Producers);
             Composition.SyncSessionPause();
         }
 
@@ -786,9 +792,22 @@ public sealed class BooruPortAvailabilityTests
         internal MemoryWorker Worker { get; }
         internal DownloadQueue Queue { get; }
         internal BooruCatalogStore Catalog { get; }
-        internal string OutputRoot { get; set; }
+        internal DownloadRootBinding ConfirmedOutputRoot => Volatile.Read(ref _confirmedOutputRoot);
         internal BooruProducerLifecycle Producers { get; }
         internal BooruSessionComposition Composition { get; }
+
+        internal void SwitchOutputRoot(string path)
+        {
+            Volatile.Write(ref _confirmedOutputRoot, ConfirmOutputRoot(path));
+            Queue.NotifyAdmissionTargetsChanged();
+        }
+
+        private static DownloadRootBinding ConfirmOutputRoot(string path)
+        {
+            Directory.CreateDirectory(path);
+            return DownloadRootBinding.Capture(path)
+                ?? throw new InvalidOperationException("The test download root has no verified volume.");
+        }
 
         internal string SeedPausedWatcher()
         {
