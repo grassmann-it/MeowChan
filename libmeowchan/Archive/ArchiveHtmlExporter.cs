@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Persistence;
 using MeowChan.Rules;
 using MeowChan.Storage;
 
@@ -36,7 +37,7 @@ public sealed record ArchiveHtmlExportResult(string Directory, string IndexPath,
     public string? BackupDirectory { get; init; }
 }
 internal sealed record ArchiveExportSnapshot(ArchivedThreadView View, IReadOnlyList<CandidateDecision> Decisions,
-    IReadOnlySet<string> ExclusiveMediaDirectories);
+    IReadOnlyDictionary<string, ProfileDirectoryIdentity> ExclusiveMediaDirectories);
 
 /// <summary>Exports a consistent local catalog read to a new independent offline thread folder.
 /// Never fetches, repairs media, reevaluates rules, or overwrites an existing export.</summary>
@@ -149,7 +150,7 @@ public static class ArchiveHtmlExporter
             decision => (decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant));
         List<(MediaAssetSnapshot Manifest, MediaAssetReference Asset)> assets = new();
         var assetOwners = new Dictionary<MediaAssetSnapshot, ILookup<string, MediaAttachmentBinding>>();
-        var exclusive = new HashSet<MediaAssetSnapshot>();
+        var exclusive = new Dictionary<MediaAssetSnapshot, ProfileDirectoryIdentity>();
         List<string> warnings = new();
         if (options.IncludeMedia)
         {
@@ -159,12 +160,20 @@ public static class ArchiveHtmlExporter
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+                    snapshot.ExclusiveMediaDirectories.TryGetValue(directory, out ProfileDirectoryIdentity? identity);
+                    Task<MediaAssetSnapshot> opening;
+                    if (identity == null)
+                        opening = MediaAssetReader.OpenAsync(directory, token);
+                    else if (VirtualMediaManifests.TryOpen(Path.GetFullPath(directory), token, out opening))
+                        identity = null;
+                    else
+                        opening = MediaAssetReader.OpenInDirectoryAsync(directory, identity, token);
+                    MediaAssetSnapshot manifest = await opening.ConfigureAwait(false);
                     if (manifest.Warning != null) warnings.Add(manifest.Warning);
                     if (manifest.Status == MediaManifestStatus.Missing) warnings.Add("A saved media manifest is unavailable.");
                     if (manifest.Count == 0) continue;
                     assetOwners.Add(manifest, manifest.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal));
-                    if (snapshot.ExclusiveMediaDirectories.Contains(directory)) exclusive.Add(manifest);
+                    if (identity != null) exclusive.Add(manifest, identity);
                     for (int offset = 0; offset < manifest.Count; offset += 500)
                         assets.AddRange(manifest.GetPage(offset, 500).Select(asset => (manifest, asset)));
                 }
@@ -244,7 +253,7 @@ public static class ArchiveHtmlExporter
                 MediaAttachmentBinding? selectedBinding = bindings.Where(binding => binding.Reference.Resource == view.Summary.Id)
                     .OrderBy(binding => string.IsNullOrWhiteSpace(binding.Provider.OriginalFileName))
                     .ThenBy(binding => binding.Reference.RevisionKey, StringComparer.Ordinal).FirstOrDefault();
-                if (selectedBinding == null && (bindings.Any() || !exclusive.Contains(manifest)))
+                if (selectedBinding == null && (bindings.Any() || !exclusive.ContainsKey(manifest)))
                 {
                     skippedUnrelatedMedia = true;
                     continue;
@@ -315,7 +324,12 @@ public static class ArchiveHtmlExporter
                 if (!verified.Contains((manifest, asset.AssetId)))
                 {
                     Stream? source = null;
-                    try { source = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false); }
+                    try
+                    {
+                        source = await (exclusive.TryGetValue(manifest, out ProfileDirectoryIdentity? identity)
+                            ? manifest.OpenVerifiedReadInDirectoryAsync(asset.AssetId, identity, token)
+                            : manifest.OpenVerifiedReadAsync(asset.AssetId, token)).ConfigureAwait(false);
+                    }
                     catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
                     { reason = ArchiveExportOmissionReason.Unavailable; }
                     catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -424,7 +438,7 @@ public static class ArchiveHtmlExporter
                     && (attachment.Url == null || attachment.Url == binding.Provider.Url)) return true;
             }
             bool unbound = !bindings.Any();
-            if (unbound && exclusive.Contains(manifest)) return true;
+            if (unbound && exclusive.ContainsKey(manifest)) return true;
             // A legacy post slot can identify the bytes in a shared directory by a matching digest or source URL.
             return (unbound || boundHere) && (attachment.ExpectedMd5 != null
                 || attachment.ExpectedSha1 != null

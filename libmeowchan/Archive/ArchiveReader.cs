@@ -153,10 +153,10 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         if (view == null) return null;
         bool needsOwnership = includeMedia && (view.PostCount == 0 || view.Posts.Any(post =>
             post.Attachments?.Any(attachment => attachment.MediaId != null && attachment.AttachmentRevisionKey == null) == true));
-        var exclusive = new HashSet<string>(StringComparer.Ordinal);
+        var exclusive = new Dictionary<string, ProfileDirectoryIdentity>(StringComparer.Ordinal);
         if (needsOwnership)
             foreach (string directory in view.MediaDirectories)
-                if (owners.Value.IsExclusive(directory, id)) exclusive.Add(directory);
+                if (owners.Value.GetExclusiveIdentity(directory, id) is { } identity) exclusive.Add(directory, identity);
         return new ArchiveExportSnapshot(view, ArchiveCatalog.ReadDecisions(connection, transaction, id),
             exclusive);
     }
@@ -213,9 +213,9 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         HashSet<ResourceId> UnknownOwners)
     {
         // An unresolved registration from another thread may be an alias, so it cannot prove exclusivity.
-        internal bool IsExclusive(string directory, ResourceId thread) =>
+        internal ProfileDirectoryIdentity? GetExclusiveIdentity(string directory, ResourceId thread) =>
             (UnknownOwners.Count == 0 || UnknownOwners.Count == 1 && UnknownOwners.Contains(thread))
-            && Identities[directory].Identity is { } identity && Owners[identity.Key] == thread;
+            && Identities[directory].Identity is { } identity && Owners[identity.Key] == thread ? identity : null;
     }
 
     public Task<IReadOnlyList<string>> GetMediaDirectoriesAsync(ResourceId id, CancellationToken cancellationToken = default)
