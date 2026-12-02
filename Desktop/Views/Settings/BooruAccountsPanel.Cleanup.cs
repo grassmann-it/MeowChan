@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Secrets;
 
 namespace MeowChan;
@@ -65,7 +66,7 @@ internal sealed partial class BooruAccountsPanel
         bool unavailable = _pendingCleanup.Unavailable;
         _cleanup.IsVisible = pending || unavailable || _cleanupCompleted;
         if (!_cleanup.IsVisible) return;
-        _cleanupStatus.Text = pending ? T("cleanupPending", _pendingCleanup.PendingSlots)
+        _cleanupStatus.Text = pending ? Texts.Count("booru.accounts.cleanupPending", _pendingCleanup.PendingSlots)
             : unavailable ? T("cleanupUnavailable") : T("cleanupComplete");
         if (pending && unavailable) _cleanupStatus.Text += " " + T("cleanupUnavailable");
         _retryCleanup.IsVisible = pending || unavailable;

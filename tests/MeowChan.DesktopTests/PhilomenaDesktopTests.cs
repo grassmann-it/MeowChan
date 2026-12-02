@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
@@ -53,6 +55,31 @@ public sealed class PhilomenaDesktopTests
         Assert.True(BooruSourceAddress.TryParse(url, known, out var parsed));
         Assert.Equal(query, parsed!.PrefilledQuery(out _));
     }
+
+    [Theory]
+    [InlineData("en", "Tag limit: 8. For example, enter rainbow_dash -comic rating:safe.")]
+    [InlineData("cs", "Limit tagů: 8. Zadejte například rainbow_dash -comic rating:safe.")]
+    [InlineData("pl", "Limit tagów: 8. Wpisz na przykład rainbow_dash -comic rating:safe.")]
+    [InlineData("ru", "Лимит тегов: 8. Например, введите rainbow_dash -comic rating:safe.")]
+    public void QueryFieldExplainsThePhilomenaTagLimitAndExample(string language, string expected) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage(language);
+        BooruUiHarness harness = new();
+        FakeBooruSearchPort api = new() { ProviderId = Source.SourceId, ProviderName = Source.Name };
+        BooruWorkbenchServices services = new(api, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+            { Source = Source, SupportsWatchers = false };
+        using BooruPage page = new(services);
+        Window window = new() { Content = page, Width = 900, Height = 550 };
+        try
+        {
+            window.Show();
+            TextBox input = Assert.Single(page.GetVisualDescendants().OfType<TextBox>(), control => control.Name == BooruWorkbenchView.InputName);
+            Assert.Contains(expected, AutomationProperties.GetHelpText(input), StringComparison.Ordinal);
+            Assert.Equal(0, api.Requests);
+        }
+        finally { window.Close(); }
+    });
 
     [Theory]
     [InlineData(false, 1041, 1121)]
