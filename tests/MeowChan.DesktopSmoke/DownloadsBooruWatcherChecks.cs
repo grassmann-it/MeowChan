@@ -68,8 +68,6 @@ internal static class DownloadsBooruWatcherChecks
             Require(fixture.Watchers.Calls.All(call => call == "list") && search.Requests == 0 && fixture.ProviderRequests == 0,
                 "Opening Downloads Watchers started work.");
 
-            using MediaNativeInput? native = OperatingSystem.IsLinux()
-                && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(window) : null;
             if (native is not null)
             {
                 watchers.SelectedIndex = 0;
