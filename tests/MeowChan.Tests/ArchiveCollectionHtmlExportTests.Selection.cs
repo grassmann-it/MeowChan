@@ -10,6 +10,110 @@ namespace MeowChan.Tests;
 public sealed partial class ArchiveCollectionHtmlExportTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ExclusiveGalleryDoesNotFollowReplacedDirectoryAfterSnapshot(bool collection, bool replace)
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string media = Path.Combine(dir.Path, "selected");
+        string other = Path.Combine(dir.Path, "other");
+        const string selectedName = "authorized-original.png", otherName = "other-threads-original.png";
+        byte[] otherBytes = [9, 7, 5, 3];
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, (selectedName, "selected", Bytes));
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(other, (otherName, "other", otherBytes));
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, media).Url, "First", media, false));
+        await catalog.RegisterThreadAsync(new(Second, Snapshot(Second, other).Url, "Second", other, false));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        bool reachedRender = false;
+        void AtRender()
+        {
+            if (reachedRender) return;
+            reachedRender = true;
+            if (!replace) return;
+            Directory.Move(media, Path.Combine(dir.Path, "previous"));
+            Directory.Move(other, media);
+        }
+
+        string destination = Path.Combine(dir.Path, "export");
+        string page;
+        if (collection)
+        {
+            var result = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First], destination,
+                progress: new InlineProgress(_ => AtRender()));
+            page = Path.Combine(destination, Assert.Single(result.Metadata!.Members).PagePath);
+        }
+        else
+        {
+            var result = await ArchiveHtmlExporter.ExportAsync(reader, First, destination,
+                progress: new SingleExportProgress(value =>
+                {
+                    if (value.Phase == ArchiveHtmlExportPhase.ReadingMedia) AtRender();
+                }));
+            page = result.IndexPath;
+        }
+        Assert.True(reachedRender);
+        string html = await File.ReadAllTextAsync(page);
+        Assert.DoesNotContain(otherName, html);
+        Assert.DoesNotContain(Digest(otherBytes), html);
+        AssertExportedBytes(destination, replace ? Array.Empty<byte[]>() : new[] { Bytes });
+        if (replace) Assert.DoesNotContain(selectedName, html);
+        else Assert.Contains(selectedName, html);
+    }
+
+    [Fact]
+    public async Task CollectionKeepsReducedGalleryPageEvenWhenSharedMediaInventoryIsUnchanged()
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string firstMedia = Path.Combine(dir.Path, "first");
+        string secondMedia = Path.Combine(dir.Path, "second");
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(firstMedia, ("first.png", "first", Bytes));
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(secondMedia, ("second.png", "second", Bytes));
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, firstMedia).Url, "First", firstMedia, false));
+        await catalog.RegisterThreadAsync(new(Second, Snapshot(Second, secondMedia).Url, "Second", secondMedia, false));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        ResourceId[] members = [First, Second];
+        string destination = Path.Combine(dir.Path, "collection");
+        await ArchiveCollectionHtmlExporter.ExportAsync(reader, members, destination);
+        var first = await ArchiveCollectionHtmlExporter.InspectAsync(destination, members);
+        var unchanged = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
+            first.Metadata.ExportId, 1, first.ObservedFingerprint);
+        Assert.Null(unchanged.BackupDirectory);
+        var before = await ArchiveCollectionHtmlExporter.InspectAsync(destination, members);
+        string page = before.Metadata.Members[1].PagePath;
+        byte[] oldPage = await File.ReadAllBytesAsync(Path.Combine(destination, page));
+        string link = "../media/" + Digest(Bytes) + ".png";
+        Assert.Contains(link, System.Text.Encoding.UTF8.GetString(oldPage));
+
+        await catalog.RegisterThreadAsync(new(First, Snapshot(First, secondMedia).Url, "First", secondMedia, false));
+        await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
+            before.Metadata.ExportId, 2, before.ObservedFingerprint));
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(destination, page)));
+
+        var reduced = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
+            before.Metadata.ExportId, 2, before.ObservedFingerprint, confirmPreserveBackup: true);
+        string backup = Assert.IsType<string>(reduced.BackupDirectory);
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(backup, page)));
+        Assert.DoesNotContain(link, await File.ReadAllTextAsync(Path.Combine(destination, page)));
+        Assert.Contains(link, await File.ReadAllTextAsync(Path.Combine(destination, reduced.Metadata!.Members[0].PagePath)));
+        AssertExportedBytes(destination, Bytes);
+        AssertExportedBytes(backup, Bytes);
+    }
+
+    private sealed class SingleExportProgress(Action<ArchiveHtmlExportProgress> report) : IProgress<ArchiveHtmlExportProgress>
+    {
+        public void Report(ArchiveHtmlExportProgress value) => report(value);
+    }
+
+    [Theory]
     [InlineData("same")]
     [InlineData("leaf")]
     [InlineData("ancestor")]

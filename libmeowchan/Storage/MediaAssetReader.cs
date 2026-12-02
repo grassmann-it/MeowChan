@@ -121,6 +121,9 @@ public sealed class MediaAssetSnapshot
     public Task<Stream> OpenVerifiedReadAsync(string assetId, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, null, cancellationToken);
 
+    internal Task<Stream> OpenVerifiedReadInDirectoryAsync(string assetId, ProfileDirectoryIdentity identity,
+        CancellationToken token) => OpenVerifiedReadCoreAsync(assetId, null, token, identity);
+
     /// <summary>
     /// Like <see cref="OpenVerifiedReadAsync"/>, but a file that <paramref name="memo"/> remembers as fully verified with the same file identity
     /// (inode or file id, length, last write and status-change time) is not hashed again. For derived previews only; opening a file for the user keeps the full check.
@@ -128,13 +131,14 @@ public sealed class MediaAssetSnapshot
     internal Task<Stream> OpenSessionVerifiedReadAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken = default) =>
         OpenVerifiedReadCoreAsync(assetId, memo, cancellationToken);
 
-    private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo, CancellationToken cancellationToken)
+    private async Task<Stream> OpenVerifiedReadCoreAsync(string assetId, VerifiedFileMemo? memo,
+        CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using var verification = Diagnostics.PerformanceDiagnostics.Measure("media.original.verify", asset: assetId);
         MediaAssetReference asset = FindById(assetId)
             ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
-        if ((File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
+        if (directoryIdentity == null && (File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
         // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
         // whose identity cannot be read (null) never counts as verified. Windows change times are not a safe cache fence for rapid
@@ -142,8 +146,10 @@ public sealed class MediaAssetSnapshot
         // therefore keep the full hash path on Windows rather than trusting the session memo shortcut.
         bool useIdentityMemo = memo != null && !OperatingSystem.IsWindows();
         RegularProfileFileIdentity? identity = useIdentityMemo ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
-        FileStream stream = new FileStream(asset.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        FileStream stream = directoryIdentity == null
+            ? new FileStream(asset.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                81920, FileOptions.Asynchronous | FileOptions.SequentialScan)
+            : directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(asset.Path));
         try
         {
             if (stream.Length != asset.Length)
@@ -183,6 +189,10 @@ public static class MediaAssetReader
     public static Task<MediaAssetSnapshot> OpenAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: false, cancellationToken);
 
+    // The exclusive export fallback is evidence about physical files, never a virtual provider.
+    internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, ProfileDirectoryIdentity identity,
+        CancellationToken token) => MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, identity);
+
     /// <summary>
     /// <see cref="OpenAsync"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
     /// missing here instead of being read in full to learn its identity, so scrolling past a folder of videos reads none of them.
@@ -203,11 +213,13 @@ public static class MediaAssetReader
 
 public sealed partial class MediaStore
 {
-    internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken)
+    internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
+        ProfileDirectoryIdentity? identity = null)
     {
-        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken).ConfigureAwait(false);
+        using var root = identity?.OpenMatchingDirectory(directory);
+        ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken, root).ConfigureAwait(false);
         if (read.Missing)
-            read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
+            read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, root).ConfigureAwait(false);
         if (read.Missing)
             return new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null,
                 Array.Empty<MediaAssetReference>());

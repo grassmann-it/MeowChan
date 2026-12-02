@@ -10,6 +10,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.Http;
+using MeowChan.Persistence;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Storage;
 
@@ -917,7 +919,7 @@ public sealed partial class MediaStore
     }
 
     private static async Task<ManifestRead> ReadManifestAsync(string directory, string fileName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, SafeFileHandle? root = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, fileName);
@@ -927,7 +929,7 @@ public sealed partial class MediaStore
         byte[] bytes = Array.Empty<byte>();
         try
         {
-            bytes = await ReadManifestBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            bytes = await ReadManifestBytesAsync(path, cancellationToken, root).ConfigureAwait(false);
             string generation = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
             // Preserve the declared schema even if a typed field later fails deserialization.
             using JsonDocument wireDocument = JsonDocument.Parse(bytes);
@@ -1039,11 +1041,13 @@ public sealed partial class MediaStore
         return new ManifestRead(new MediaManifest { Version = ManifestVersion }, corrupt, missing, null, null);
     }
 
-    private static async Task<byte[]> ReadManifestBytesAsync(string path, CancellationToken cancellationToken)
+    private static async Task<byte[]> ReadManifestBytesAsync(string path, CancellationToken cancellationToken, SafeFileHandle? root)
     {
         // Readers need no writer lease and may retain the old complete file across atomic replacement.
-        await using FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read,
-            FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using FileStream stream = root == null
+            ? new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan)
+            : RegularProfileFile.OpenReadRelative(root, Path.GetFileName(path));
         if (stream.Length > MaximumManifestBytes)
             throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         using MemoryStream contents = new MemoryStream();

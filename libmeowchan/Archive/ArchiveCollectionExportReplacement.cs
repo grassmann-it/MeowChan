@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -103,7 +105,8 @@ internal static class ArchiveCollectionExportReplacement
         bool reduction = current.Metadata.Members.Any(old => !next.Members.Any(member => member.Thread == old.Thread && member.PostCount >= old.PostCount)) || current.Metadata.Files.Any(old =>
             old.Path.StartsWith("media/", StringComparison.Ordinal) &&
             !next.Files.Any(file => file.Path == old.Path));
-        bool preserve = current.RequiresBackup || reduction;
+        bool preserve = current.RequiresBackup || reduction ||
+            await LosesGalleryLinkAsync(current, stage, token).ConfigureAwait(false);
         if (preserve && !update.ConfirmPreserveBackup)
             throw new IOException("The previous export contains changed, extra, or omitted content. Confirm keeping its backup before replacing.");
         string backupName = ".meowchan-collection-export-backup-" + Guid.NewGuid().ToString("N");
@@ -176,6 +179,41 @@ internal static class ArchiveCollectionExportReplacement
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { warning = "The new export is published, but its recovery journal could not be removed: " + ex.Message; }
         return new ArchiveExportPublication(Directory.Exists(backup) ? backup : null, warning);
+    }
+
+    // Older receipts list media collection-wide, not per thread. Compare the links
+    // emitted by the gallery renderer, not the page checksum (which also includes export time).
+    private static readonly Regex GalleryMediaLink = new(
+        @"<a class=""(?:thumb|name)"" href=""\.\./(?<path>media/[0-9a-f]{64}\.[a-z0-9]+)""",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private static async Task<bool> LosesGalleryLinkAsync(ArchiveCollectionExportInspection current, string stage,
+        CancellationToken token)
+    {
+        var oldMedia = current.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal))
+            .Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+        if (oldMedia.Count == 0) return false;
+        foreach (ArchiveCollectionMember member in current.Metadata.Members.Where(member => member.PostCount == 0))
+        {
+            HashSet<string> before = await ReadLinksAsync(current.Directory, member.PagePath).ConfigureAwait(false);
+            before.IntersectWith(oldMedia);
+            if (before.Count == 0) continue;
+            HashSet<string> after = await ReadLinksAsync(stage, member.PagePath).ConfigureAwait(false);
+            if (!before.IsSubsetOf(after)) return true;
+        }
+        return false;
+
+        async Task<HashSet<string>> ReadLinksAsync(string root, string page)
+        {
+            string path = Path.Combine(root, page);
+            ArchiveCollectionExportMetadataFile.RejectLinks(path);
+            using StreamReader reader = File.OpenText(path);
+            var links = new HashSet<string>(StringComparer.Ordinal);
+            while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+                foreach (Match match in GalleryMediaLink.Matches(line))
+                    links.Add(match.Groups["path"].Value);
+            return links;
+        }
     }
 }
 

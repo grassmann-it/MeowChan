@@ -76,6 +76,44 @@ internal sealed class ProfileDirectoryIdentity
 
     internal bool SameDirectory(ProfileDirectoryIdentity other) => _volume == other._volume && _file == other._file;
 
+    // Follow the registered path (which may be an alias), then verify the object actually opened.
+    // Callers must open children relative to this handle, not resolve the registered path again.
+    internal SafeFileHandle OpenMatchingDirectory(string path)
+    {
+        SafeFileHandle handle;
+        if (OperatingSystem.IsWindows())
+        {
+            handle = CreateFile(path, 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
+                7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
+                0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
+        }
+        else
+        {
+            int flags = OperatingSystem.IsMacOS()
+                ? 0x100000 | 0x1000000 // O_DIRECTORY | O_CLOEXEC (Darwin)
+                : 0x10000 | 0x80000; // same flags on Linux
+            int descriptor = UnixOpen(path, flags, 0);
+            if (descriptor < 0) throw Invalid();
+            handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+        }
+        try
+        {
+            EnsureMatches(handle);
+            return handle;
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+
+    internal FileStream OpenRegularFile(string path, string name)
+    {
+        using SafeFileHandle directory = OpenMatchingDirectory(path);
+        return RegularProfileFile.OpenReadRelative(directory, name);
+    }
+
     internal void EnsureMatches(SafeFileHandle handle)
     {
         ProfileDirectoryIdentity current = Capture(handle);
@@ -163,6 +201,9 @@ internal sealed class ProfileDirectoryIdentity
 
     [DllImport("System.Native", EntryPoint = "SystemNative_FStat", SetLastError = true)]
     private static extern int UnixFStat(SafeFileHandle handle, out FileStatus output);
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int UnixOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags, int mode);
 
     [DllImport("libc", EntryPoint = "realpath", SetLastError = true)]
     [SuppressMessage("Globalization", "CA2101", Justification = "The Unix filesystem API accepts a UTF-8 path.")]
