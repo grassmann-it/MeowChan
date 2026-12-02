@@ -51,7 +51,7 @@ internal static partial class Program
                 $"APPHOST STARTUP FAIL: lifecycle watchdog expired. milestone={smoke.LifecycleMilestone} elapsed={elapsed:F3}s"));
             Environment.Exit(124);
         }
-        using ApphostStartupWatchdog? startupWatchdog = smoke.IsShortStartup
+        using ApphostStartupWatchdog? startupWatchdog = smoke.IsShortStartup || smoke.PlaybackFixture != null
             ? new(TimeSpan.FromSeconds(smoke.Seconds), Expire)
             : null;
         using Timer? deadline = startupWatchdog == null

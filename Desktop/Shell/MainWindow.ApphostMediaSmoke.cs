@@ -25,8 +25,11 @@ namespace MeowChan;
 public partial class MainWindow
 {
     // Explicit packaged-app acceptance only. No providers, remote URLs or user profile are used.
-    internal async Task CompleteApphostMediaSmokeAsync(string fixture)
+    internal async Task CompleteApphostMediaSmokeAsync(string fixture, ApphostStartupWatchdog watchdog, Action<string> mark)
     {
+        string step = "waiting-for-playback-shell";
+        long stepStartedAt = Stopwatch.GetTimestamp();
+        mark(step);
         string profile = _session.ProfileDirectory;
         string evidencePath = Path.Combine(profile, "apphost-playback.json");
         string framePath = Path.Combine(profile, "apphost-playback-frame.png");
@@ -45,13 +48,21 @@ public partial class MainWindow
         GalleryVideoPlayer.PlaybackEvidence? repeatAfterSwitch = null, reopenedPlayback = null;
         string? persistedMode = null;
         int? postCloseRestarts = null, postShutdownRestarts = null;
+        void MarkProgress(string nextStep)
+        {
+            step = nextStep;
+            stepStartedAt = Stopwatch.GetTimestamp();
+            mark(step);
+            Console.WriteLine("APPHOST PLAYBACK STAGE: " + step);
+        }
+
         void SaveEvidence()
         {
             // A killed checkpoint write must not replace the last complete report.
             string pending = evidencePath + ".tmp";
             File.WriteAllText(pending, JsonSerializer.Serialize(new
             {
-                schemaVersion = 2, completed, failure, fixtureSha256 = fixtureHash,
+                schemaVersion = 2, completed, failure, fixtureSha256 = fixtureHash, step, stepStartedAt,
                 samples, lastPlaybackObservation, lastPlaybackReadiness, checks, imageCleanup, closeCleanup, shutdownCleanup, poster,
                 repeatAfterSwitch, reopenedPlayback, persistedMode, postCloseRestarts, postShutdownRestarts,
                 diagnostics = diagnostics.Snapshot(), playbackLifecycle = observedPlayer?.InspectPlaybackLifecycle(),
@@ -64,6 +75,8 @@ public partial class MainWindow
             await _restoreTask;
             RequireMediaSmoke(_restoreCompleted && _session.State == DesktopSessionState.Ready && IsVisible,
                 "The actual main window/session did not become ready.");
+            watchdog.StartPlayback();
+            MarkProgress("prepare-playback-fixture");
             string mediaDirectory = Path.Combine(profile, "playback-fixture");
             Directory.CreateDirectory(mediaDirectory);
             byte[] video = await File.ReadAllBytesAsync(fixture);
@@ -95,7 +108,7 @@ public partial class MainWindow
                 manifest, asset, null, null, false, true);
             GalleryEntry[] entries = manifest.GetPage().OrderBy(asset => Path.GetFileName(asset.Path) == videoName ? 1 : 0)
                 .Select(MakeEntry).ToArray();
-            Console.WriteLine("APPHOST PLAYBACK STAGE: native poster/cache");
+            MarkProgress("native-video-poster-and-cache");
             string posterCache = Path.Combine(profile, "cache", "video-posters-v1");
             byte[] posterBytes = await VideoPosterCache.GetPngAsync(manifest, entries[1].Asset, posterCache, default)
                 ?? throw new InvalidOperationException("The native video-poster decoder produced no PNG.");
@@ -125,7 +138,7 @@ public partial class MainWindow
             await WaitMediaSmokeAsync(() => Task.FromResult(viewer.GetGalleryVisualDescendants().OfType<Image>()
                 .Any(control => control.Name == "GalleryImage" && control.IsEffectivelyVisible && control.Source is Bitmap)), "initial image");
             checks.Add("initial-image");
-            Console.WriteLine("APPHOST PLAYBACK STAGE: gallery playback");
+            MarkProgress("initial-gallery-playback");
             ClickMediaSmoke(viewer, "GalleryNext");
             await WaitMediaSmokeAsync(() => Task.FromResult(viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Any()), "native video player");
             GalleryVideoPlayer player = viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Single();
@@ -278,10 +291,12 @@ public partial class MainWindow
             }, "video-to-image stream cleanup");
             checks.Add("video-image-stream-released");
             checks.Add("repeat-retained-across-media");
+            MarkProgress("return-to-video-after-image");
             ClickMediaSmoke(viewer, "GalleryNext");
             await PlayingSampleAsync();
             checks.Add("back-to-video");
             RequireMediaSmoke((await player.InspectPlaybackAsync()).LoopEnabled, "A new media generation lost the chosen repeat preference.");
+            MarkProgress("wait-for-inherited-repeat");
             MediaSmokeControl<Slider>(viewer, "GalleryVideoSeek").Value = 980;
             await WaitMediaSmokeAsync(async () =>
             {
@@ -290,6 +305,8 @@ public partial class MainWindow
                     && repeatAfterSwitch.State == "Playing" && repeatAfterSwitch.Time < repeatAfterSwitch.Length / 2;
             }, "inherited repeat actually restarts the next video");
             checks.Add("inherited-repeat-ended-restarted");
+            MarkProgress("close-gallery-with-repeat-pending");
+            SaveEvidence();
             MediaSmokeControl<Slider>(viewer, "GalleryVideoSeek").Value = 980;
             ClickMediaSmoke(viewer, "GalleryClose");
             await GalleryCleanupTask;
@@ -298,6 +315,7 @@ public partial class MainWindow
                 && closeCleanup.ReleasedStreams >= 2 && closeCleanup.CleanupFailures == 0,
                 "Gallery close did not dispose the native player, engine and verified stream.");
             checks.Add("gallery-close-disposed");
+            MarkProgress("verify-closed-gallery-and-repeat-preference");
             int afterCloseRepeats = closeCleanup.LoopRestarts;
             await Task.Delay(200);
             postCloseRestarts = (await player.InspectPlaybackAsync()).LoopRestarts;
@@ -308,6 +326,7 @@ public partial class MainWindow
             RequireMediaSmoke(persisted.GalleryVideoRepeat, "Gallery close did not persist the chosen \"Repeat video\".");
             checks.Add("repeat-close-no-restart");
             // Also exercise ordinary app shutdown while a fresh native player is actively playing.
+            MarkProgress("reopen-gallery-for-playing-shutdown");
             await OpenMediaGalleryAsync(entries, entries[1].EntryKey);
             viewer = _gallery ?? throw new InvalidOperationException("Gallery did not reopen.");
             await WaitMediaSmokeAsync(() => Task.FromResult(viewer.GetGalleryVisualDescendants().OfType<GalleryVideoPlayer>().Any()), "shutdown player");
@@ -315,7 +334,12 @@ public partial class MainWindow
             reopenedPlayback = await PlayingSampleAsync();
             RequireMediaSmoke(reopenedPlayback.LoopEnabled, "Reopened gallery did not restore the chosen repeat mode.");
             checks.Add("repeat-profile-restored-on-reopen");
+            MarkProgress("ready-for-normal-shutdown");
+            SaveEvidence();
+            watchdog.StartClosing();
+            MarkProgress("normal-playback-shutdown-requested");
             await CloseApplicationAsync();
+            MarkProgress("verify-native-shutdown-and-repeat-cleanup");
             shutdownCleanup = await player.InspectPlaybackAsync();
             RequireMediaSmoke(_allowClose && !IsVisible && shutdownCleanup.Disposed && !shutdownCleanup.HasPlayback && !shutdownCleanup.HasEngine
                 && shutdownCleanup.ReleasedStreams >= 1 && shutdownCleanup.CleanupFailures == 0,
@@ -325,6 +349,7 @@ public partial class MainWindow
             postShutdownRestarts = (await player.InspectPlaybackAsync()).LoopRestarts;
             RequireMediaSmoke(postShutdownRestarts == shutdownCleanup.LoopRestarts, "Shutdown accepted a stale repeat callback.");
             completed = true;
+            MarkProgress("playback-acceptance-completed");
         }
         catch (Exception exception) { failure = exception.ToString(); throw; }
         finally { SaveEvidence(); }

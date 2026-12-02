@@ -167,7 +167,9 @@ internal sealed class ApphostStartupSmoke
                 if (IntegrityProcess != null) await main.CompleteApphostIntegrityProcessSmokeAsync(IntegrityProcess);
                 else if (PluginWorkflow != null) await main.CompleteApphostPluginWorkflowSmokeAsync(PluginWorkflow);
                 else if (Workflow != null) await main.CompleteApphostWorkflowSmokeAsync(Workflow);
-                else if (PlaybackFixture != null) await main.CompleteApphostMediaSmokeAsync(PlaybackFixture);
+                else if (PlaybackFixture != null) await main.CompleteApphostMediaSmokeAsync(PlaybackFixture,
+                    startupWatchdog ?? throw new InvalidOperationException("The playback smoke watchdog is missing."),
+                    milestone => _lifecycleMilestone = milestone);
                 else await main.CompleteApphostStartupSmokeAsync(TimeSpan.FromSeconds(Seconds),
                     startupWatchdog ?? throw new InvalidOperationException("The startup smoke watchdog is missing."),
                     milestone => _lifecycleMilestone = milestone);

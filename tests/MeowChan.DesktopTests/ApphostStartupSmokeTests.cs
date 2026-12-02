@@ -149,4 +149,38 @@ public sealed class ApphostStartupSmokeTests
         clock.Advance(TimeSpan.FromSeconds(60));
         Assert.Equal(onTime ? 0 : 1, timeouts);
     }
+
+    [Fact]
+    public void PlaybackCanReachNormalShutdownAfterTheFormerCombinedDeadline()
+    {
+        IoManualClock clock = new(DateTimeOffset.UnixEpoch);
+        int timeouts = 0;
+        using ApphostStartupWatchdog watchdog = new(TimeSpan.FromSeconds(30), () => timeouts++, clock);
+        clock.Advance(TimeSpan.FromSeconds(16));
+        watchdog.StartPlayback();
+        clock.Advance(TimeSpan.FromSeconds(45));
+        watchdog.StartClosing();
+        clock.Advance(TimeSpan.FromSeconds(4));
+
+        Assert.True(watchdog.StopBeforeDeadline());
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Equal(0, timeouts);
+    }
+
+    [Fact]
+    public void PlaybackCannotResetOrAdvancePastItsActionDeadline()
+    {
+        IoManualClock clock = new(DateTimeOffset.UnixEpoch);
+        int timeouts = 0;
+        using ApphostStartupWatchdog watchdog = new(TimeSpan.FromSeconds(30), () => timeouts++, clock);
+        watchdog.StartPlayback();
+        clock.Advance(TimeSpan.FromSeconds(49));
+        Assert.Throws<InvalidOperationException>(watchdog.StartPlayback);
+
+        clock.AdvanceWithoutCallbacks(TimeSpan.FromSeconds(1));
+        Assert.Throws<TimeoutException>(watchdog.StartClosing);
+        Assert.False(watchdog.StopBeforeDeadline());
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, timeouts);
+    }
 }

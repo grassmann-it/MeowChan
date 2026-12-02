@@ -4,10 +4,10 @@ using System.Threading;
 
 namespace MeowChan.Desktop;
 
-/// <summary>Separate bounded waits for shell readiness, visible dwell and native shutdown.</summary>
+/// <summary>Separate bounded waits for shell readiness, acceptance work and native shutdown.</summary>
 internal sealed class ApphostStartupWatchdog : IDisposable
 {
-    private enum Phase { Startup, Dwell, Closing, Finished, Expired }
+    private enum Phase { Startup, Active, Closing, Finished, Expired }
 
     private readonly object _sync = new();
     private readonly TimeProvider _clock;
@@ -27,8 +27,13 @@ internal sealed class ApphostStartupWatchdog : IDisposable
         _timer = _clock.CreateTimer(OnTimer, null, _budget, Timeout.InfiniteTimeSpan);
     }
 
-    internal void StartDwell() => Advance(Phase.Startup, Phase.Dwell, _dwellBudget);
-    internal void StartClosing() => Advance(Phase.Dwell, Phase.Closing,
+    internal void StartDwell() => Advance(Phase.Startup, Phase.Active, _dwellBudget);
+
+    // The full media sequence has its own cap. The playback runner still enforces a
+    // 120-second process limit, and progress within the sequence never resets this phase.
+    internal void StartPlayback() => Advance(Phase.Startup, Phase.Active, TimeSpan.FromSeconds(50));
+
+    internal void StartClosing() => Advance(Phase.Active, Phase.Closing,
         TimeSpan.FromSeconds(Config.ShutdownTimeLimitSecondsDefault) + ShutdownExit.WatchdogGrace);
 
     internal bool StopBeforeDeadline()
@@ -46,8 +51,8 @@ internal sealed class ApphostStartupWatchdog : IDisposable
         lock (_sync)
         {
             long now = _clock.GetTimestamp();
-            if (!TryReadRemaining(now, out _)) throw new TimeoutException("The startup smoke deadline elapsed.");
-            if (_phase != previous) throw new InvalidOperationException("The startup smoke advanced out of sequence.");
+            if (!TryReadRemaining(now, out _)) throw new TimeoutException("The apphost acceptance deadline elapsed.");
+            if (_phase != previous) throw new InvalidOperationException("The apphost acceptance advanced out of sequence.");
             _phase = next;
             _phaseStart = now;
             _budget = budget;
