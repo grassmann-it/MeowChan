@@ -69,13 +69,29 @@ internal static class BooruMessages
     internal static string Failure(string? code)
     {
         if (code is not null && FailureKeys.TryGetValue(code, out string? key)) return Texts.T(key);
-        if (code is not null && code.StartsWith("http-", StringComparison.Ordinal)
-            && int.TryParse(code.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out int status))
+        if (TryParseHttpStatus(code, out int status))
             return Texts.T("booru.failure.httpStatus", status);
         // A blank code has nothing to name, so the reader gets the next step instead of "(?)".
         return string.IsNullOrWhiteSpace(code)
             ? Texts.T("booru.failure.unknownNoCode")
             : Texts.T("booru.failure.unknown", code);
+    }
+
+    // Only the canonical http-NNN codes without their own failure text are generic HTTP responses.
+    // A numeric status attached to a different code (such as not-json) must not override its meaning.
+    internal static bool TryGetGenericHttpStatus(string? code, out int status)
+    {
+        status = 0;
+        return code is { Length: 8 } && !FailureKeys.ContainsKey(code)
+            && TryParseHttpStatus(code, out status)
+            && status is >= 100 and <= 599;
+    }
+
+    private static bool TryParseHttpStatus(string? code, out int status)
+    {
+        status = 0;
+        return code is not null && code.StartsWith("http-", StringComparison.Ordinal)
+            && int.TryParse(code.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out status);
     }
 
     /// <summary>Text for a postponed request (<c>ReasonCode</c> plus the time of the next possible attempt).</summary>

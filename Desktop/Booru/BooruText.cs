@@ -116,8 +116,20 @@ internal static class BooruText
             BooruSearchStatus.Failed when view.Code is "malformed" or "not-json" => Texts.T("booru.ui.status.responseFormat", view.ProviderName),
             // The active plugin build does not fit this MeowChan (for example a pinned older build): say what to do.
             BooruSearchStatus.Failed when view.Code == SdkMismatchCode => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"), view.ProviderName),
+            BooruSearchStatus.Failed when BooruMessages.TryGetGenericHttpStatus(view.Code, out int status) =>
+                SearchHttpFailure(status, view.ProviderName),
             _ => Texts.T("booru.ui.status.failed", Code(view.Code))
         };
+    }
+
+    private static string SearchHttpFailure(int status, string? providerName)
+    {
+        string key = status == 523 ? "booru.ui.status.httpOriginUnreachable" : "booru.ui.status.httpUnexpected";
+        // The name is source metadata, not part of the HTTP response. Only use a single-line display name.
+        return !string.IsNullOrWhiteSpace(providerName)
+            && !providerName.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029')
+            ? Texts.T(key + "Named", status, providerName.Trim())
+            : Texts.T(key, status);
     }
 
     internal static string Issue(BooruInputIssue issue) => Texts.T(Prefix + "issue." + issue);
@@ -210,7 +222,8 @@ internal static class BooruText
             "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.empty", "booru.ui.status.offline",
             "booru.ui.status.rateLimited", "booru.ui.status.cooldown", "booru.ui.status.pauseOver", "booru.ui.status.denied",
             "booru.ui.status.notFound", "booru.ui.status.unavailable", "booru.ui.status.failed", "booru.ui.status.pluginMismatch", "booru.ui.status.retry",
-            "booru.ui.status.responseFormat",
+            "booru.ui.status.responseFormat", "booru.ui.status.httpOriginUnreachable", "booru.ui.status.httpOriginUnreachableNamed",
+            "booru.ui.status.httpUnexpected", "booru.ui.status.httpUnexpectedNamed",
             "booru.ui.repair.releasesPin", "booru.ui.repair.confirmed", "booru.ui.repair.confirmedHint", "booru.ui.repair.blocked",
             "booru.ui.repair.nothing", "booru.ui.repair.openPlugin", "booru.ui.repair.notReady", "booru.ui.repair.startup",
             "booru.ui.repair.busy", "booru.ui.repair.notOpened",
