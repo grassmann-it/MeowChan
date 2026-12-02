@@ -1,9 +1,11 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -14,6 +16,7 @@ public sealed class MediaSingleFileTagScopeTests
 {
     [Theory]
     [InlineData("selection", true)]
+    [InlineData("selection-overflow", true)]
     [InlineData("menu", true)]
     [InlineData("shortcut", true)]
     [InlineData("inspector", true)]
@@ -64,8 +67,8 @@ public sealed class MediaSingleFileTagScopeTests
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     window.UpdateLayout();
-                    return page.IsPanelShown && page.PanelRow?.Entry.Thread == a.Thread && page.Panel?.Open.IsEffectivelyEnabled == true;
-                }, "the filtered occurrence in the inspector");
+                    return page.IsPanelShown && page.PanelRow?.Entry.Thread == a.Thread && page.Panel?.CanUseMediaActions == true;
+                }, "the filtered occurrence and its verified image in the inspector");
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 if (action == "inspector-shortcut") TagShortcut(panel.Frame);
                 else Click(SidePanelDesignTests.ById<Button>(panel, "ReaderMediaSidebarEditTags"));
@@ -80,7 +83,27 @@ public sealed class MediaSingleFileTagScopeTests
                 menu.Close();
             }
             else if (action == "shortcut") TagShortcut(gridItem);
-            else Click(SidePanelDesignTests.ById<Button>(page, "MediaSelectionTag"));
+            else
+            {
+                const string selectionTagId = "media.selection.tag";
+                Button toolbarTag = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                    button => WorkViewElement.GetId(button) == selectionTagId);
+                if (action == "selection-overflow")
+                {
+                    Assert.Equal(WorkView.Barebones, page.CurrentWorkView);
+                    Assert.False(toolbarTag.IsEffectivelyVisible);
+                    Button more = SidePanelDesignTests.ById<Button>(page, "MediaSelectionMore");
+                    Assert.True(more.IsEffectivelyVisible && more.Focus());
+                    MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+                    flyout.ShowAt(more);
+                    Assert.True(flyout.IsOpen);
+                    MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, selectionTagId));
+                    Assert.True(item.IsEnabled && item.Command!.CanExecute(item.CommandParameter));
+                    flyout.Hide();
+                    item.Command!.Execute(item.CommandParameter);
+                }
+                else Click(toolbarTag);
+            }
 
             await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }, "the tag editor");
             QuickTagPopover popover = QuickTagPopover.Current!;
@@ -111,6 +134,8 @@ public sealed class MediaSingleFileTagScopeTests
             Assert.Equal(tag, Assert.Single(after.TagsOf(subjectA)).Name.Display);
             if (filtered) Assert.Empty(after.TagsOf(subjectB));
             else Assert.Equal(tag, Assert.Single(after.TagsOf(subjectB)).Name.Display);
+            Assert.Equal(filtered ? 1 : 2, after.MediaAssignments.Count);
             Assert.Empty(after.ThreadAssignments);
-        }, duplicateBytes: true);
+            Assert.Empty(after.LocalAssignments);
+        }, duplicateBytes: true, workView: action == "selection-overflow" ? WorkView.Barebones : WorkView.Advanced);
 }
