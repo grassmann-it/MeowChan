@@ -31,7 +31,7 @@ public sealed class DirectSettingsHostAdmissionIntegrationTests
             Theme = "Dark", AutomaticUpdateChecks = false, DownloadsPaused = true,
             SaveUrlsOnExit = preview, RememberReadingPosition = true,
             FirstRunSetupPending = true, MinimumFreeSpaceGiB = 0,
-            DownloadPath = Path.Combine(path, "media")
+            DownloadPath = Directory.CreateDirectory(Path.Combine(path, "media")).FullName
         }.SaveConfig(path);
         if (!preview) return;
         using ProfileLease lease = ProfileLease.Acquire(path);

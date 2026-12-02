@@ -22,7 +22,7 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
     {
         AutomaticUpdateChecks = false, SaveUrlsOnExit = preview, DownloadsPaused = paused,
         RememberReadingPosition = true, FirstRunSetupPending = true,
-        DownloadPath = Path.Combine(path, "media")
+        DownloadPath = Directory.CreateDirectory(Path.Combine(path, "media")).FullName
     }.SaveConfig(path);
     private static DesktopSessionHost Host(string path) => new(path, Array.Empty<IImageBoard>());
 
