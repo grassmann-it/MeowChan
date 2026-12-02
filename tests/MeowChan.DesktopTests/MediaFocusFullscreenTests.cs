@@ -14,6 +14,7 @@ using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -32,7 +33,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
 
     private sealed class Profile : IDisposable
     {
-        public string Path { get; } = Directory.CreateTempSubdirectory("meowchan-focus-chrome-").FullName;
+        public string Path { get; } = TemporaryWorkspacePaths.CreateDirectory("meowchan-focus-chrome-");
         public void Dispose() => Directory.Delete(Path, true);
     }
 
