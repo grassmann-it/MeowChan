@@ -89,8 +89,8 @@ public sealed class YtDlpImportTests
         await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
 
         RecordingProgress progress = new();
-        ManualImportBatch batch = await host.ImportVideoLinkAsync(SharedUrl, destination, progress, lifetime.Token).WaitAsync(Deadline, lifetime.Token);
-        ManualImportBatch repeat = await host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token);
+        ManualImportBatch batch = await host.ImportVideoLinkAsync(SharedUrl, host.CaptureVideoImportTarget(), progress, lifetime.Token).WaitAsync(Deadline, lifetime.Token);
+        ManualImportBatch repeat = await host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), null, lifetime.Token).WaitAsync(Deadline, lifetime.Token);
         Assert.NotEqual(batch.Id, repeat.Id);
         Assert.Equal(ManualImportBatchState.Completed, batch.State);
         Assert.Equal("yt-dlp", batch.SourceLabel);
@@ -149,7 +149,7 @@ public sealed class YtDlpImportTests
         await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub);
         await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
         YtDlpImportException error = await Assert.ThrowsAsync<YtDlpImportException>(
-            () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+            () => host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
         Assert.Equal(expected, error.Error.ToString());
         Assert.Empty(host.ReadManualImportCatalog()!.Batches);
         Assert.False(Directory.Exists(host.ManualImportFolder));
@@ -165,13 +165,85 @@ public sealed class YtDlpImportTests
         await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination,
             Path.Combine(folder.Path, "missing-yt-dlp.exe"));
         await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
+        YtDlpImportTarget target = host.CaptureVideoImportTarget();
         var refused = await Assert.ThrowsAsync<YtDlpImportException>(
-            () => host.ImportVideoLinkAsync(SourceUrl, Path.Combine(folder.Path, "other"), null, lifetime.Token));
+            () => host.ImportVideoLinkAsync(SourceUrl, target with { DownloadRoot = Path.Combine(folder.Path, "other") }, null, lifetime.Token));
         Assert.Equal(YtDlpImportError.DestinationChanged, refused.Error);
         var missing = await Assert.ThrowsAsync<YtDlpImportException>(
-            () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token));
+            () => host.ImportVideoLinkAsync(SourceUrl, target, null, lifetime.Token));
         Assert.Equal(YtDlpImportError.MissingTool, missing.Error);
         Assert.Empty(host.ReadManualImportCatalog()!.Batches);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("download")]
+    [InlineData("media")]
+    [InlineData("manifest")]
+    public async Task SamePathWithoutConfirmedVolumeDoesNotPublish(string phase)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        using CancellationTokenSource lifetime = new(Deadline);
+        string stub = InstallStub(folder.Path, "success");
+        string destination = Directory.CreateDirectory(Path.Combine(folder.Path, "downloads")).FullName;
+        string hidden = Path.Combine(folder.Path, "hidden-original-volume");
+        string sentinel = Path.Combine(destination, "foreign.txt");
+        await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub);
+        await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
+
+        bool switched = false;
+        void SwitchVolume()
+        {
+            if (switched) return;
+            Directory.Move(destination, hidden);
+            Directory.CreateDirectory(destination);
+            File.WriteAllText(sentinel, "foreign");
+            switched = true;
+        }
+
+        host.YtDlpReadVolumeForTests = path =>
+        {
+            // Replace the visible directory without touching any real mount. The late switches happen
+            // with the media part copied under the directory lease, or with the manifest part staged.
+            if (!switched && ((phase == "media" && File.Exists(Path.Combine(path, ".meowchan-store.lock")))
+                || (phase == "manifest" && Directory.Exists(path) &&
+                    Directory.EnumerateFiles(path, ".meowchan-manifest-*.part").Any())))
+                SwitchVolume();
+            return phase == "unknown" ? null : switched ? "volume-b" : "volume-a";
+        };
+        SynchronousProgress<YtDlpImportProgress> progress = new(value =>
+        {
+            if (phase == "download" && value.Stage == YtDlpImportStage.Downloading) SwitchVolume();
+        });
+        YtDlpImportTarget target = host.CaptureVideoImportTarget();
+        var refused = await Assert.ThrowsAsync<YtDlpImportException>(
+            () => host.ImportVideoLinkAsync(SourceUrl, target, progress, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+        Assert.Equal(YtDlpImportError.DestinationChanged, refused.Error);
+        Assert.Equal(destination, host.ManualImportDownloadRoot);
+        var batches = host.ReadManualImportCatalog()!.Batches;
+        if (phase is "media" or "manifest")
+        {
+            var failed = Assert.Single(batches);
+            Assert.Equal(ManualImportBatchState.Completed, failed.State);
+            var item = Assert.Single(failed.Items);
+            Assert.Equal(ManualImportItemState.Failed, item.State);
+            Assert.Null(item.AssetId);
+        }
+        else Assert.Empty(batches);
+
+        if (phase == "unknown")
+        {
+            Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(stub)!, "workspaces")));
+            Assert.Empty(Directory.EnumerateFileSystemEntries(destination));
+            return;
+        }
+        Assert.True(switched);
+        Assert.False(Directory.Exists(Assert.Single(Workspaces(stub))));
+        Assert.Equal(sentinel, Assert.Single(Directory.EnumerateFileSystemEntries(destination)));
+        Assert.Equal("foreign", File.ReadAllText(sentinel));
+        Assert.Empty(Directory.EnumerateFiles(hidden, MediaStore.ManifestFileName, SearchOption.AllDirectories));
+        if (phase == "media") Assert.Empty(Directory.EnumerateFiles(hidden, "*.mp4", SearchOption.AllDirectories));
     }
 
     [Fact]
@@ -187,7 +259,7 @@ public sealed class YtDlpImportTests
         await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
 
         ManualImportException failure = await Assert.ThrowsAsync<ManualImportException>(
-            () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+            () => host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
         Assert.Equal(ManualImportError.NotEnoughSpace, failure.Error);
         Assert.Empty(host.ReadManualImportCatalog()!.Batches);
         Assert.False(Directory.Exists(Assert.Single(Workspaces(stub))));
@@ -204,7 +276,7 @@ public sealed class YtDlpImportTests
         await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub);
         await host.StartAsync().WaitAsync(Deadline, cancellation.Token);
         RecordingProgress progress = new();
-        Task<ManualImportBatch> running = host.ImportVideoLinkAsync(SourceUrl, destination, progress, cancellation.Token);
+        Task<ManualImportBatch> running = host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), progress, cancellation.Token);
         await progress.Downloading.Task.WaitAsync(Deadline, cancellation.Token);
         string stage = Assert.Single(Workspaces(stub));
         Assert.True(File.Exists(Path.Combine(stage, "video.mp4.part")));
@@ -227,7 +299,7 @@ public sealed class YtDlpImportTests
         await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub);
         await host.StartAsync().WaitAsync(Deadline, cancellation.Token);
         RecordingProgress progress = new();
-        Task<ManualImportBatch> running = host.ImportVideoLinkAsync(SourceUrl, destination, progress, cancellation.Token);
+        Task<ManualImportBatch> running = host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), progress, cancellation.Token);
         await progress.Downloading.Task.WaitAsync(Deadline, cancellation.Token);
         string stage = Assert.Single(Workspaces(stub));
         int parent = int.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(stub)!, "parent")), CultureInfo.InvariantCulture);
@@ -276,7 +348,7 @@ public sealed class YtDlpImportTests
         {
             await enteredCopy.Task.WaitAsync(Deadline, lifetime.Token);
             await Assert.ThrowsAsync<DesktopSessionBusyException>(
-                () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+                () => host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
         }
         finally
         {
@@ -309,7 +381,7 @@ public sealed class YtDlpImportTests
         }
 
         // Once the file import completes, the video import is admitted normally.
-        ManualImportBatch video = await host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token)
+        ManualImportBatch video = await host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), null, lifetime.Token)
             .WaitAsync(Deadline, lifetime.Token);
         Assert.Equal(ManualImportBatchState.Completed, video.State);
         Assert.Equal(ManualImportItemState.Committed, Assert.Single(video.Items).State);
@@ -335,7 +407,7 @@ public sealed class YtDlpImportTests
             await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
 
             YtDlpImportException error = await Assert.ThrowsAsync<YtDlpImportException>(
-                () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+                () => host.ImportVideoLinkAsync(SourceUrl, host.CaptureVideoImportTarget(), null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
             Assert.Equal(YtDlpImportError.ImportFailed, error.Error);
             Assert.False(Directory.Exists(Assert.Single(Workspaces(stub))));
             Assert.Empty(Directory.Exists(destination)

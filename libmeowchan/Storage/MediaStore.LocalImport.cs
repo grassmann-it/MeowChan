@@ -27,7 +27,7 @@ public sealed partial class MediaStore
     /// </summary>
     internal async Task<MediaCommitResult> CommitLocalFileAsync(string directory, string requestedFileName, string mediaIdentifier,
         string? originalFileName, Stream source, string expectedSha256, long expectedLength, CancellationToken cancellationToken,
-        Uri? publicSource = null)
+        Uri? publicSource = null, LocalImportTargetVolume? targetVolume = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -40,6 +40,7 @@ public sealed partial class MediaStore
             throw new ArgumentException("The import source must be a public HTTPS address.", nameof(publicSource));
         string sourceUrl = publicSource?.AbsoluteUri ?? LocalImportSourceUrl;
         cancellationToken.ThrowIfCancellationRequested();
+        targetVolume?.Require(directory);
         bool createdDirectory = !Directory.Exists(directory);
         bool committed = false;
         Directory.CreateDirectory(directory);
@@ -48,6 +49,7 @@ public sealed partial class MediaStore
         try
         {
             FileDigest digest;
+            targetVolume?.Require(directory);
             await using (FileStream temporaryStream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write,
                 FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
@@ -62,10 +64,11 @@ public sealed partial class MediaStore
             await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false))
+                using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName,
+                    cancellationToken, localImportTarget: targetVolume).ConfigureAwait(false))
                 {
                     ForgetVerifiedFile(destination);
-                    ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                    ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken, targetVolume).ConfigureAwait(false);
                     if (manifestRead.Corrupt) throw new ManagedImportFolderException("The managed import folder has a damaged manifest.");
                     string publishedPath = destination;
                     bool reused = false;
@@ -77,6 +80,7 @@ public sealed partial class MediaStore
                             || !TryGetEntryPath(directory, existing.FileName, out string? recorded)
                             || !await HasSameContentAsync(recorded!, digest, cancellationToken).ConfigureAwait(false))
                             throw new ManagedImportFolderException("The managed import folder already records other bytes for this item.");
+                        targetVolume?.Require(directory);
                         committed = true;
                         return new MediaCommitResult(recorded!, digest.Length, digest.Sha256, true)
                         { AssetId = GetAssetId(requestedFileName, existing) };
@@ -111,6 +115,7 @@ public sealed partial class MediaStore
                     };
                     ValidateOriginalPublicationPath(manifestRead.Manifest, publishedPath);
                     cancellationToken.ThrowIfCancellationRequested();
+                    targetVolume?.Require(directory);
                     // No overwrite: a competing or foreign destination is never truncated.
                     bool moved = false;
                     if (!reused)
@@ -122,21 +127,21 @@ public sealed partial class MediaStore
                     {
                         manifestRead.Manifest.Entries[requestedFileName] = entry;
                         AddAsset(manifestRead.Manifest, requestedFileName, entry);
-                        await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
+                        await SaveManifestAsync(directory, manifestRead, CancellationToken.None, targetVolume).ConfigureAwait(false);
                         committed = true;
                         return new MediaCommitResult(publishedPath, digest.Length, digest.Sha256, reused) { AssetId = GetAssetId(requestedFileName, entry) };
                     }
                     catch
                     {
                         // Manifest publication failed after moving our own copy: remove it under the directory lease so no orphaned file remains.
-                        if (moved) DeleteOwnTemporaryFile(publishedPath);
+                        if (moved && targetVolume?.Matches(directory) != false) DeleteOwnTemporaryFile(publishedPath);
                         throw;
                     }
                 }
             }
             finally
             {
-                if (!committed)
+                if (!committed && targetVolume?.Matches(directory) != false)
                 {
                     DeleteOwnTemporaryFile(temporaryPath);
                     if (createdDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
@@ -146,8 +151,12 @@ public sealed partial class MediaStore
         }
         finally
         {
-            DeleteOwnTemporaryFile(temporaryPath);
-            if (!committed && createdDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
+            // After a mount change these paths may belong to somebody else's filesystem.
+            if (targetVolume?.Matches(directory) != false)
+            {
+                DeleteOwnTemporaryFile(temporaryPath);
+                if (!committed && createdDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
+            }
         }
     }
 
@@ -301,3 +310,19 @@ public sealed partial class MediaStore
 /// this item. Kept apart from <see cref="InvalidDataException"/>, which means "the source changed".
 /// </summary>
 internal sealed class ManagedImportFolderException(string message) : IOException(message);
+
+/// <summary>Optional same-volume requirement for a local import with a user-confirmed destination.</summary>
+internal sealed class LocalImportTargetVolume(string confirmedDirectory, Func<string, string?> readVolume)
+{
+    private readonly string? _identity = readVolume(confirmedDirectory);
+
+    internal bool Matches(string directory) => _identity != null &&
+        string.Equals(_identity, readVolume(directory), StringComparison.Ordinal);
+
+    internal void Require(string directory)
+    {
+        if (!Matches(directory)) throw new LocalImportTargetChangedException();
+    }
+}
+
+internal sealed class LocalImportTargetChangedException() : Exception("The confirmed import volume is unavailable.");
