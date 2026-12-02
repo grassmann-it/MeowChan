@@ -3,6 +3,7 @@
 No dotnet, no profile and no network: temporary Git repositories and synthetic JSON/files only. Run:
     python3 -m unittest discover -s tests -p test_ap04_run.py -v
 """
+import base64
 import contextlib
 import fcntl
 import hashlib
@@ -801,6 +802,7 @@ class CycleEvidenceGateTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.ctx = unittest.mock.Mock()
         self.ctx.sha = SHA
+        self.ctx.candidate = {'version': '1.2.0'}
         self.ctx.out = Path(self.temp.name)
         self.ctx.results = self.ctx.out / 'cycles'
         self.ctx.results.mkdir()
@@ -832,7 +834,7 @@ class CycleEvidenceGateTests(unittest.TestCase):
         for index in range(3):
             (self.ctx.results / f'cycle-{index}.json').write_text(json.dumps({
                 'Mode': 'observe',
-                'CurrentVersion': f'{run.EXPECTED_VERSION}+{SHA}',
+                'CurrentVersion': f'1.2.0+{SHA}',
                 'Profile': 'synthetic-profile',
             }))
         for name in ('current-result.json', 'released-receipt.json'):
@@ -857,6 +859,14 @@ class CycleEvidenceGateTests(unittest.TestCase):
                 self.write_trx('Passed', name)
                 with self.assertRaisesRegex(run.StepFailed, 'upgrade test did not pass or was skipped: absent$'):
                     run.step_cycles(self.ctx)
+
+    def test_correct_revision_with_wrong_product_version_is_refused(self):
+        self.write_trx('Passed')
+        self.write_receipts()
+        cycle = self.ctx.results / 'cycle-2.json'
+        cycle.write_text(cycle.read_text().replace('1.2.0+', '1.1.0+'))
+        with self.assertRaisesRegex(run.StepFailed, 'does not have the candidate stamp 1.2.0'):
+            run.step_cycles(self.ctx)
 
     def test_both_short_and_qualified_names_are_refused_even_when_both_pass(self):
         for other_outcome in ('Passed', 'Failed', 'NotExecuted'):
@@ -926,24 +936,29 @@ class CycleEvidenceGateTests(unittest.TestCase):
 def plugin_state(active=True):
     required = [{'PluginId': pid, 'Enabled': True, 'Active': active, 'ActiveExecutionRevision': 'r-' + pid,
                  'Problem': None, 'SdkTransition': None} for pid in cw.REQUIRED_PLUGINS]
-    # Keep this synthetic post-check control aligned with the current migration oracle:
-    # the released single-site records remain in the profile while the bundled families
-    # take ownership of their sources.
-    required.extend(
-        {'PluginId': pid, 'Enabled': enabled, 'Active': False, 'ActiveExecutionRevision': None,
-         'Problem': 'Replaced by the bundled plugin ' + ('vichan' if pid != 'meowchan.source.zzzchan' else 'jschan'),
-         'SdkTransition': None}
-        for pid, enabled in cw.LEGACY_CHAN_STATES.items())
     required.extend(
         {'PluginId': pid, 'Enabled': True, 'Active': active, 'ActiveExecutionRevision': 'r-' + pid,
          'Problem': None, 'SdkTransition': None}
-        for pid in cw.CHAN_FAMILIES)
+        for pid in ('meowchan.source.vichan', 'meowchan.source.jschan'))
     required.append({'PluginId': 'meowchan.example.off', 'Enabled': False, 'Active': False, 'ActiveExecutionRevision': None,
                      'Problem': None, 'SdkTransition': None})
-    sources = sorted(site for sites in cw.CHAN_FAMILIES.values() for site in sites)
-    sources = sorted(sources + ['2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
-                                'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
-    return {'Revision': 1, 'Warnings': [], 'Sources': sources, 'Plugins': required}
+    family_sites = [
+        {'SourceId': site, 'PluginId': 'meowchan.source.' + family, 'IsEnabledNow': enabled}
+        for site, family, enabled in (
+            ('lainchan', 'vichan', False), ('leftypol', 'vichan', False), ('sushichan', 'vichan', False),
+            ('uboachan', 'vichan', False), ('wizchan', 'vichan', True), ('dobrochan', 'vichan', False),
+            ('zzzchan', 'jschan', True))]
+    sources = sorted([row['SourceId'] for row in family_sites] + ['2ch', '4chan', '8kun', 'bbwchan', 'capybarachan',
+                                                                'endchan', 'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
+    return {'Revision': 1, 'Warnings': [], 'Sources': sources, 'Plugins': required, 'FamilySites': family_sites,
+            'DobrochanOptIn': {'Status': 'ConfirmationRequired', 'PluginOwnerId': 'meowchan.source.vichan',
+                               'SourceId': 'dobrochan', 'RequestsMismatchPermission': False, 'IsGranted': False}}
+
+
+def plugin_envelope(rows):
+    payload = json.dumps({'profile': {'plugins': rows}}).encode()
+    return json.dumps({'version': 2, 'sha256': sha256(payload).upper(),
+                       'payload': base64.b64encode(payload).decode('ascii')}).encode()
 
 
 class PostCheckTests(unittest.TestCase):
@@ -961,7 +976,17 @@ class PostCheckTests(unittest.TestCase):
             'Enabled': {'lainchan': False, 'leftypol': False, 'sushichan': False,
                         'uboachan': False, 'wizchan': True, 'zzzchan': True},
             'Migrated': sorted(cw.LEGACY_CHAN_STATES),
+            'BundledDefaults': False,
         }))
+        self.state = self.profile / 'plugin-state/state.json'
+        self.state.parent.mkdir()
+        self.current_rows = [{'pluginId': row['PluginId'], 'enabled': row['Enabled']} for row in plugin_state()['Plugins']]
+        self.legacy_rows = [{'pluginId': pid, 'enabled': enabled} for pid, enabled in (
+            ('meowchan.source.lainchan', False), ('meowchan.source.leftypol', False),
+            ('meowchan.source.sushichan', False), ('meowchan.source.uboachan', False),
+            ('meowchan.source.wizchan', True), ('meowchan.source.zzzchan', True))]
+        self.state.write_bytes(plugin_envelope(self.current_rows))
+        self.retirement_backup = self.write_retirement_backup(self.legacy_rows)
         version = '1.1.0+' + SHA
 
         def cycle(mode, **extra):
@@ -1020,10 +1045,123 @@ class PostCheckTests(unittest.TestCase):
         change(data)
         path.write_text(json.dumps(data))
 
+    def write_retirement_backup(self, legacy):
+        data = plugin_envelope(self.current_rows + legacy)
+        path = self.state.with_name(f'state.pre-retirement-{sha256(data)[:16]}.json')
+        path.write_bytes(data)
+        return path
+
     def test_consistent_evidence_passes_and_names_the_backup(self):
         lines = self.check()
         self.assertTrue(lines[0].startswith('WRITES OK') and 'private-tags.v1.bak' in lines[0] and 'byte-identical' in lines[0])
         self.assertTrue(lines[2].startswith('PLUGINS OK') and 'starts=7' in lines[2])
+        self.assertIn('legacy-retired=6,backed-up sources=17,unique dobrochan=opt-in', lines[2])
+
+    def test_writeback_requires_the_new_layout_default_and_preserves_a_custom_width(self):
+        before = self.writes / 'snapshot-before/settings.json'
+        after = self.profile / 'settings.json'
+        layouts = {'Simple': {'ArchiveSplitWidth': 270, 'CompactDensity': False},
+                   'Barebones': {'ArchiveSplitWidth': 431, 'CompactDensity': True}}
+        self.edit(before, lambda d: d.update(LayoutProfiles=layouts))
+        migrated = {name: dict(layout, DiagnosticsProblemsCollapsed=False, DiagnosticsActivityCollapsed=False)
+                    for name, layout in layouts.items()}
+        migrated['Simple']['ArchiveSplitWidth'] = 330
+        self.edit(after, lambda d: d.update(LayoutProfiles=migrated))
+        self.check()
+        good = after.read_bytes()
+        for name, change in (('Simple', {'ArchiveSplitWidth': 270}), ('Barebones', {'ArchiveSplitWidth': 330}),
+                             ('Simple', {'CompactDensity': True}), ('Barebones', {'DiagnosticsProblemsCollapsed': True})):
+            with self.subTest(name=name, change=change):
+                after.write_bytes(good)
+                self.edit(after, lambda d: d['LayoutProfiles'][name].update(change))
+                with self.assertRaisesRegex(ValueError, 'unrelated value: LayoutProfiles'):
+                    self.check()
+
+    def test_retired_plugins_must_be_absent_from_active_state_and_preserved_in_the_backup(self):
+        self.state.write_bytes(plugin_envelope(self.current_rows + self.legacy_rows))
+        with self.assertRaisesRegex(ValueError, 'active profile still contains legacy chan plugins'):
+            self.check()
+        self.state.write_bytes(plugin_envelope(self.current_rows))
+        self.retirement_backup.write_bytes(self.retirement_backup.read_bytes() + b' ')
+        with self.assertRaisesRegex(ValueError, 'retirement backup digest mismatch'):
+            self.check()
+        self.retirement_backup.unlink()
+        with self.assertRaisesRegex(ValueError, 'exactly one chan plugin retirement backup'):
+            self.check()
+        backup = self.write_retirement_backup(self.legacy_rows[1:])
+        with self.assertRaisesRegex(ValueError, 'legacy plugin missing: meowchan.source.lainchan'):
+            self.check()
+        backup.unlink()
+        self.legacy_rows[0]['enabled'] = True
+        self.write_retirement_backup(self.legacy_rows)
+        with self.assertRaisesRegex(ValueError, 'legacy enabled state changed: meowchan.source.lainchan'):
+            self.check()
+
+    def test_migration_must_preserve_explicit_switches_and_omit_a_dobrochan_choice(self):
+        path = self.profile / 'chan-sources.json'
+        original = path.read_bytes()
+        for changes in ({'lainchan': True}, {'wizchan': False}, {'dobrochan': False}):
+            with self.subTest(changes=changes):
+                path.write_bytes(original)
+                self.edit(path, lambda d: d['Enabled'].update(changes))
+                with self.assertRaisesRegex(ValueError, 'switch state was not taken over'):
+                    self.check()
+
+    def test_effective_family_switches_and_owners_are_checked_on_later_starts(self):
+        path = self.writes / 'readback-2.json'
+        original = path.read_bytes()
+        for site, changes, error in (
+                ('wizchan', {'IsEnabledNow': False}, 'incorrect effective site switch'),
+                ('dobrochan', {'IsEnabledNow': True}, 'incorrect effective site switch'),
+                ('zzzchan', {'PluginId': 'meowchan.source.vichan'}, 'incorrect family owner')):
+            with self.subTest(site=site):
+                path.write_bytes(original)
+                self.edit(path, lambda d: next(row for row in d['Plugins']['FamilySites'] if row['SourceId'] == site).update(changes))
+                with self.assertRaisesRegex(ValueError, f'readback-2: {error}: {site}'):
+                    self.check()
+
+    def test_dobrochan_requires_confirmation_without_a_mismatch_grant(self):
+        path = self.results / 'cycle-0.json'
+        original = path.read_bytes()
+        for changes in ({'Status': 'NotRequired'}, {'PluginOwnerId': 'meowchan.source.jschan'},
+                        {'RequestsMismatchPermission': True}, {'IsGranted': True}):
+            with self.subTest(changes=changes):
+                path.write_bytes(original)
+                self.edit(path, lambda d: d['Plugins']['DobrochanOptIn'].update(changes))
+                with self.assertRaisesRegex(ValueError, 'cycle-0: Dobrochan opt-in or strict media policy mismatch'):
+                    self.check()
+
+    def test_explicit_dobrochan_opt_in_must_survive_restart_with_strict_media_policy(self):
+        baseline = (self.writes / 'readback-2.json').read_bytes()
+        for name, mode in (('opt-in-dobrochan', 'opt-in-dobrochan'), ('opt-in-readback', 'readback')):
+            result = self.writes / f'{name}.json'
+            result.write_bytes(baseline)
+            self.edit(result, lambda d: d.update(Mode=mode, Writes={'Activation': 'Succeeded'}))
+            self.edit(result, lambda d: d['Plugins']['DobrochanOptIn'].update(Status='NotRequired'))
+            self.edit(result, lambda d: next(
+                row for row in d['Plugins']['FamilySites'] if row['SourceId'] == 'dobrochan').update(IsEnabledNow=True))
+        switches = self.profile / 'chan-sources.json'
+        self.edit(switches, lambda d: d['Enabled'].update(dobrochan=True))
+        def verify():
+            return cw.check_dobrochan_activation(self.profile, self.writes, SHA, '1.1.0')
+        self.assertIn('explicit opt-in persisted after restart', verify())
+        restart = self.writes / 'opt-in-readback.json'
+        starting_bytes = restart.read_bytes()
+        for changes in ({'Status': 'ConfirmationRequired'}, {'IsGranted': True}, {'RequestsMismatchPermission': True}):
+            with self.subTest(changes=changes):
+                restart.write_bytes(starting_bytes)
+                self.edit(restart, lambda d: d['Plugins']['DobrochanOptIn'].update(changes))
+                with self.assertRaisesRegex(ValueError, 'opt-in-readback: Dobrochan opt-in or strict media policy mismatch'):
+                    verify()
+
+    def test_chan_inventory_rejects_missing_dobrochan_and_duplicate_source_ids(self):
+        path = self.results / 'cycle-1.json'
+        self.edit(path, lambda d: d['Plugins']['Sources'].remove('dobrochan'))
+        with self.assertRaisesRegex(ValueError, 'cycle-1: family source inventory is not unique/complete'):
+            self.check()
+        self.edit(path, lambda d: d['Plugins']['Sources'].append('lainchan'))
+        with self.assertRaisesRegex(ValueError, 'cycle-1: family source inventory is not unique/complete'):
+            self.check()
 
     def test_backup_must_exist_and_be_byte_identical(self):
         (self.profile / cw.V1_BACKUP).write_bytes(self.v1 + b' ')

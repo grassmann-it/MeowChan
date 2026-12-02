@@ -49,6 +49,8 @@
     <EmbeddedResource Include="Fixtures/YtDlp/*"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.YtDlp.%(Filename)%(Extension)" />
+    <None Include="../MeowChan.ExamplePlugins.Tests/Fixtures/dobrochan-thread.json"
+          Link="Fixtures/dobrochan-thread.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -90,6 +90,9 @@ public sealed class SourceOnboardingTests : IDisposable
             Assert.Contains(sources, source => source.SourceId == "kohlchan");
             Assert.Contains(sources, source => source.SourceId == "zzzchan");
             Assert.Contains(sources, source => source.SourceId == "konachan");
+            BundledSourceInfo dobrochan = Assert.Single(sources, source => source.SourceId == "dobrochan");
+            Assert.Equal((ChanSourceFamilies.Vichan, BundledSourceKind.Chan, true, true),
+                (dobrochan.PluginId, dobrochan.Kind, dobrochan.IsEnabledNow, dobrochan.HasSiteSwitch));
             PluginSession plugins = Assert.IsType<PluginSession>(host.Plugins);
             BundledSourceInfo aibooru = Assert.Single(sources, source => source.SourceId == "aibooru");
             Assert.Equal(("meowchan.official.danbooru", "AIBooru", true), (aibooru.PluginId, aibooru.DisplayName, aibooru.HasSiteSwitch));
@@ -113,6 +116,7 @@ public sealed class SourceOnboardingTests : IDisposable
             Directory.CreateDirectory(downloadPath);
             Assert.True((await host.CompleteFirstRunSetupAsync(new(downloadPath, host.Config.BandwidthLimiter,
                 host.Config.MaxParallelDownloads, [new(ChanSourceFamilies.Jschan, "zzzchan", false),
+                    new(dobrochan.PluginId, dobrochan.SourceId, false),
                     new(aibooru.PluginId, aibooru.SourceId, false)]))).Persisted);
             Assert.False(host.Plugins.BooruSources[aibooru.SourceId].IsSourceEnabled);
             Assert.True(host.Plugins.BooruSources["danbooru"].IsSourceEnabled);
@@ -122,6 +126,7 @@ public sealed class SourceOnboardingTests : IDisposable
         ChanSiteSwitches reopened = new(profile.Path);
         Assert.True(reopened.UsesBundledDefaults);
         Assert.True(reopened.IsEnabled(ChanSourceFamilies.Vichan, "wizchan"));
+        Assert.False(reopened.IsEnabled(ChanSourceFamilies.Vichan, "dobrochan"));
         Assert.False(reopened.IsEnabled(ChanSourceFamilies.Jschan, "zzzchan"));
         Assert.True(reopened.IsBooruEnabled("konachan"));
         Assert.False(reopened.IsBooruEnabled("aibooru"));

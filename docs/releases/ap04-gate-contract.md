@@ -26,7 +26,9 @@ fixture.
 `ap04_run.py` requires `--linux-package-dir` and `--sha256sums` together for a
 package-bound run. They bind a Linux package artifact root to the candidate.
 `ap04_candidate.py` checks the manifest schema, runtime, exact candidate source
-commit/version and a well-formed apphost hash field. The manifest must list exactly
+commit and a well-formed apphost hash field. Preflight, staging and evidence checks
+read the exact product version from `Directory.Build.props` in that commit.
+The manifest must list exactly
 three artifacts, one per flavor, with these exact version/RID-derived filenames
 (the default RID is `linux-x64`):
 

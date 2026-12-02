@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AP04 final run: upgrade from the released 1.0.2 to the frozen 1.1.0 candidate, one command.
+"""AP04 final run: upgrade from the released 1.0.2 to the frozen candidate, one command.
 
     python3 tests/fixtures/upgrade-v1.0.2/ap04_run.py --candidate-sha <40-hex> \\
         --out-root /tmp/ap04 --out /tmp/ap04/run-1 --linux-package-dir <stable-candidate linux-packages> \\
@@ -8,8 +8,8 @@
 Run it from a CLEAN, FRESH detached worktree of exactly the candidate commit (never the live checkout). It
 refuses to run on a dirty tree, another commit or a tree with ignored build outputs (bin/, obj/, *.dll ...:
 stale binaries), and it refuses to write a PASS if the tree is dirty or the commit differs at any later
-point (builds included). PASS needs the 1.1.0 package set: the Linux package manifest (source_commit = the
-candidate) and the SHA256SUMS of the same stable-candidate run. `--allow-no-package` runs a source-only
+point (builds included). PASS needs the package set for the candidate commit and its product version:
+the Linux package manifest and the SHA256SUMS of the same stable-candidate run. `--allow-no-package` runs a source-only
 diagnosis whose verdict is SOURCE-ONLY, never PASS. Every report line names the commit and the
 checksums of what was run. Only a fresh temporary profile below --out is ever opened; no GUI, no network
 (private network namespace for every current process), no download. `--dry-run` prints the plan only.
@@ -19,7 +19,7 @@ Steps: preflight, candidate, release-artifact (optional checksum of an owner-sup
 released-source/-build/-generate (the exact 1.0.2 code, built from the local pinned Git object, writes the
 profile), current-build (+ seal of the built bytes), cycles (upgrade + two offline restarts, existing xunit
 test), migrated-check, writes (settings, queue options, pause state, tag, v1 -> v2 with v1 backup), two
-read-back restarts, post-check (plugins active, writes readable, v1 backup byte-identical), downgrade-notes,
+read-back restarts, post-check (writes and backups checked, Dobrochan enabled and reopened), downgrade-notes,
 final-verify. Evidence of the earlier steps is never reused: a failed attempt is kept and a new --out is used.
 """
 import argparse
@@ -44,7 +44,6 @@ import check_writes  # noqa: E402
 import legacy102_process as process_runner  # noqa: E402
 from legacy102_process import CommandFailed, CommandTimedOut, CommandUnavailable  # noqa: E402
 RELEASE_REVISION = 'eec6c0169f8d52f7481ea0bf7febfd20981e97c3'
-EXPECTED_VERSION = '1.1.0'
 ALLOWED_OUT = Path.home() / '.cache/meowchan/ap4'
 LOCK = Path(os.environ.get('OCHAN_HEAVY_LOCK') or ALLOWED_OUT.parent / 'heavy.lock')
 # flock --conflict-exit-code: heavy.lock was not acquired within --lock-wait, so the command never started.
@@ -410,11 +409,11 @@ def step_preflight(ctx):
     ctx.out_root.mkdir(parents=True, exist_ok=True)
     ctx.lock.parent.mkdir(parents=True, exist_ok=True)
     require(shutil.disk_usage(ctx.out_root).free >= MIN_FREE_BYTES, 'less than 6 GiB free for the build and the profile')
-    require(candidate_lib.product_version(ctx.root) == EXPECTED_VERSION, f'product version is not {EXPECTED_VERSION}')
     state = candidate_lib.require_frozen(ctx.root, ctx.sha)
     candidate_lib.require_fresh_outputs(ctx.root)
     require_runner_in_candidate(ctx.root)
     require(state['branch'] is None, 'the candidate must be a fresh detached worktree (use git worktree add --detach)')
+    version = candidate_lib.product_version(ctx.root, state['commit'])
     commit = subprocess.run(['git', 'cat-file', '-e', RELEASE_REVISION + '^{commit}'], cwd=ctx.root).returncode == 0
     require(commit, 'pinned 1.0.2 commit is not available as a local Git object (no fetch is attempted)')
     tag = subprocess.run(['git', 'rev-parse', '--verify', '-q', 'v1.0.2^{commit}'], cwd=ctx.root, capture_output=True, text=True)
@@ -433,7 +432,7 @@ def step_preflight(ctx):
     ET.SubElement(sources, 'clear')
     ET.SubElement(sources, 'add', key='local-cache', value=str(ctx.feed))
     ET.ElementTree(config).write(ctx.nuget_config, encoding='utf-8', xml_declaration=True)
-    return (f"commit={ctx.sha} clean=yes fresh=yes version={EXPECTED_VERSION} "
+    return (f"commit={ctx.sha} clean=yes fresh=yes version={version} "
             f"network={ctx.namespace_backend if ctx.netns else 'handler-only'} lock-wait={ctx.lock_wait}s {note}")
 
 
@@ -442,7 +441,7 @@ def step_candidate(ctx):
     ctx.candidate_path.write_text(json.dumps(ctx.candidate, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     package = ctx.candidate['package']
     if package is None:
-        require(ctx.args.allow_no_package, 'no --linux-package-dir/--sha256sums: the 1.1.0 package set is part of the candidate '
+        require(ctx.args.allow_no_package, 'no --linux-package-dir/--sha256sums: the package set is part of the candidate '
                 '(--allow-no-package runs a source-only diagnosis that can never PASS)')
         return 'package=none (source-only diagnosis: the verdict cannot be PASS)'
     require(package['sha256sums_checked'], 'the package set needs --sha256sums of the same stable-candidate run')
@@ -458,19 +457,20 @@ def step_release_artifact(ctx):
     artifact = candidate_lib.ordinary_path(ctx.args.release_artifact, '--release-artifact')
     sums = candidate_lib.ordinary_path(ctx.args.release_sums, '--release-sums')
     require(RELEASE_ASSET_NAME.fullmatch(artifact.name),
-            f'{artifact.name} is not a 1.0.2 release asset name (MeowChan-1.0.2-...): a 1.1.0 or foreign file is not 1.0.2 evidence')
+            f'{artifact.name} is not a 1.0.2 release asset name (MeowChan-1.0.2-...)')
     for path in (artifact, sums):
         require(ctx.root != path and ctx.root not in path.parents, f'{path} lies inside the candidate source root: source and artifact roots must stay apart')
     package = (ctx.candidate or {}).get('package')
     if package:
+        version = ctx.candidate['version']
         package_dir = Path(package['directory'])
         require(package_dir not in artifact.parents and package_dir not in sums.parents,
-                f'{artifact.name}: the 1.0.2 inputs must not come from the 1.1.0 package root {package_dir}')
+                f'{artifact.name}: the 1.0.2 inputs must not come from the {version} package root {package_dir}')
         require(not (package.get('sha256sums') and os.path.samefile(sums, package['sha256sums'])),
-                '--release-sums is the SHA256SUMS of the 1.1.0 candidate, not of the published 1.0.2 release')
+                f'--release-sums is the SHA256SUMS of the {version} candidate; use the published 1.0.2 release')
         require(artifact.name not in {a['file'] for a in package['artifacts']}
                 and candidate_lib.digest_file(artifact) not in {a['sha256'] for a in package['artifacts']},
-                f'{artifact.name} is a 1.1.0 candidate package, not a published 1.0.2 asset')
+                f'{artifact.name} is a {version} candidate package')
     listed = candidate_lib.parse_sha256sums(sums).get(artifact.name)
     actual = candidate_lib.digest_file(artifact)
     require(listed is not None, f'{artifact.name} is not listed in {sums.name}')
@@ -561,8 +561,9 @@ def step_cycles(ctx):
         require((ctx.results / name).is_file(), 'missing ' + name)
     cycles = [json.loads((ctx.results / f'cycle-{index}.json').read_bytes()) for index in range(3)]
     require(all(cycle.get('Mode') == 'observe' for cycle in cycles), 'cycle result is not an observe restart')
-    require(all(cycle.get('CurrentVersion') == f'{EXPECTED_VERSION}+{ctx.sha}' for cycle in cycles),
-            'a restart result is not stamped with the candidate revision')
+    expected_stamp = f"{ctx.candidate['version']}+{ctx.sha}"
+    require(all(cycle.get('CurrentVersion') == expected_stamp for cycle in cycles),
+            f'a restart result does not have the candidate stamp {expected_stamp}')
     require(len({cycle.get('Profile') for cycle in cycles}) == 1, 'restart results do not use one profile')
     summary = [line for line in text.splitlines() if line.startswith('Passed!')]
     return f"tests={len(outcomes)} upgrade=Passed cycles=3 {summary[0] if summary else ''}".strip()
@@ -582,9 +583,10 @@ def step_migrated_check(ctx):
                                        '--expect-revision', ctx.sha, *[a for path in statuses for a in ('--status', path)]], timeout=300)
     line = first_line(text, 'MIGRATED OK')
     require(f'current={ctx.sha} revision=expected source=clean' in line, 'migrated check did not bind the revision and a clean source tree')
+    expected_stamp = f"{ctx.candidate['version']}+{ctx.sha}"
     for index in range(3):
         cycle = json.loads((ctx.results / f'cycle-{index}.json').read_bytes())
-        require(cycle['CurrentVersion'] == f'{EXPECTED_VERSION}+{ctx.sha}', f"cycle-{index} was built as {cycle['CurrentVersion']}")
+        require(cycle['CurrentVersion'] == expected_stamp, f"cycle-{index} was built as {cycle['CurrentVersion']}, expected {expected_stamp}")
     return line
 
 
@@ -639,7 +641,12 @@ def step_readbacks(ctx):
 
 
 def step_post_check(ctx):
-    lines = check_writes.check_writes(ctx.profile, ctx.results, ctx.writes, ctx.sha, EXPECTED_VERSION)
+    version = ctx.candidate['version']
+    lines = check_writes.check_writes(ctx.profile, ctx.results, ctx.writes, ctx.sha, version)
+    shutil.copyfile(ctx.profile / 'chan-sources.json', ctx.writes / 'chan-sources-before-opt-in.json')
+    for name, mode in (('opt-in-dobrochan', 'opt-in-dobrochan'), ('opt-in-readback', 'readback')):
+        run(ctx, name, ctx.consumer_command(ctx.writes / f'{name}.json', mode), cwd=ctx.consumer_dir, timeout=300)
+    lines.append(check_writes.check_dobrochan_activation(ctx.profile, ctx.writes, ctx.sha, version))
     (ctx.evidence / 'post-check.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     return ' | '.join(lines)
 
@@ -666,7 +673,7 @@ STEPS = (('preflight', step_preflight), ('candidate', step_candidate), ('release
 # ---- report ------------------------------------------------------------------------------------------------
 
 def verdict(records, final_problems, package_bound, sums_checked, network_isolated=True):
-    """PASS needs every step PASS, an unchanged frozen candidate and the bound 1.1.0 package set: the Linux package
+    """PASS needs every step PASS, an unchanged frozen candidate and its bound package set: the Linux package
     manifest whose source_commit is the candidate AND the SHA256SUMS of the same stable-candidate run. A complete run
     without them is SOURCE-ONLY, a diagnosis and never an acceptance; --allow-no-package only permits running it."""
     if final_problems or any(r['status'] == 'FAIL' for r in records):
@@ -726,7 +733,7 @@ def dry_run(ctx):
         ('migrated-check', 'python3 -I check_migrated.py --profile ... --results ... --expect-revision ' + ctx.sha),
         ('writes', shlex.join(map(str, ctx.consumer_command(ctx.writes / 'write-host.json', 'write-host'))) + '\n      copy private-tags.json (version 1), then mode write-local-tag'),
         ('readbacks', shlex.join(map(str, ctx.consumer_command(ctx.writes / 'readback-N.json', 'readback'))) + '  (N = 1, 2)'),
-        ('post-check', 'check_writes.check_writes (plugins active, writes readable, private-tags.v1.bak byte-identical)'),
+        ('post-check', 'check writes and backup bytes, confirm Dobrochan opt-in and verify it after restart'),
         ('downgrade-notes', 'docs/releases/v1.1.0.md phrases + restore-of-backup on bytes'),
     ]
     for name, text in show:
@@ -768,7 +775,7 @@ def main(argv=None):
     if bool(args.linux_package_dir) != bool(args.sha256sums):
         parser.error('--linux-package-dir and --sha256sums belong together: the package manifest and SHA256SUMS of one stable-candidate run')
     if not args.dry_run and not args.linux_package_dir and not args.allow_no_package:
-        parser.error('no 1.1.0 package set: pass --linux-package-dir and --sha256sums of the stable-candidate run, '
+        parser.error('no candidate package set: pass --linux-package-dir and --sha256sums of the stable-candidate run, '
                      'or --allow-no-package for a source-only diagnosis that can never PASS')
     ctx = Context(args)
     if args.dry_run:

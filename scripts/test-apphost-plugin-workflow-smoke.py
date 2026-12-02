@@ -113,7 +113,7 @@ class PluginWorkflowRunnerTests(unittest.TestCase):
         self.assertEqual(5, len(filters))
         self.assertEqual(12, len(chan))
         sources = {site for value in chan for site in runner.FAMILY_SITES.get(value, (value.rsplit('.', 1)[1],))}
-        self.assertEqual(16, len(sources))
+        self.assertEqual(17, len(sources))
         self.assertEqual(sources, cs_array('ApphostChanSourceIds'))
         self.assertEqual(16, len(runner.FIXTURE_ENABLED_PLUGIN_IDS))
         self.assertTrue(booru.keys() <= runner.FIXTURE_ENABLED_PLUGIN_IDS)
