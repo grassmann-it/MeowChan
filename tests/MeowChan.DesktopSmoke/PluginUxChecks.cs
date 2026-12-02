@@ -243,10 +243,14 @@ internal static class PluginUxChecks
         // Return to the source before right-clicking the different filter row.
         // The hit-tested routed pointer path must target that row, not Selected.
         page.Select(PluginUxFixture.SourceKey);
+        var cards = C<PluginSelectionList>(page, "PluginCards");
+        string? sourceRowId = cards.Current?.Id;
+        var sourceDraft = page.CurrentDraft;
         await SelectionChecks.PressAsync(window, filterItem, right: true);
         await Program.WaitUntilAsync(() => page.PluginActionMenu?.IsOpen == true);
-        Require(page.Selected?.Key == PluginUxFixture.FilterKey,
-            "Right-clicking another row retained the old source as action target.");
+        Require(cards.Current?.Id == sourceRowId && page.Selected?.Key == PluginUxFixture.SourceKey
+            && C<Border>(page, "PluginDetailCard").IsEffectivelyVisible,
+            "Right-clicking another row changed the selected plugin or its open detail.");
         MenuItem enable = page.PluginActionMenu!.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, "plugins.enable"));
         await ActivateAsync(enable);
         await Program.WaitUntilAsync(() => !page.IsBusy);
@@ -254,11 +258,11 @@ internal static class PluginUxChecks
         Require(after.Plugins.Single(p => p.PluginId == PluginUxFixture.FilterPluginId).Enabled
             && !after.Plugins.Single(p => p.PluginId == PluginUxFixture.SourcePluginId).Enabled,
             "Filter Enable targeted a previous source or failed to execute.");
-        Require(page.CurrentDraft == null || !page.CurrentDraft.Dirty,
-            "The filter action unexpectedly modified its settings draft.");
-        page.Select(PluginUxFixture.SourceKey);
-        Require(page.CurrentDraft?.Sources[PluginUxFixture.SourceId].Text("limit") == "1.5 unfinished ü",
-            "A quick action on another plugin discarded the retained source draft.");
+        Require(cards.Current?.Id == sourceRowId && page.Selected?.Key == PluginUxFixture.SourceKey
+            && C<Border>(page, "PluginDetailCard").IsEffectivelyVisible
+            && ReferenceEquals(page.CurrentDraft, sourceDraft)
+            && page.CurrentDraft?.Sources[PluginUxFixture.SourceId].Text("limit") == "1.5 unfinished ü",
+            "A quick action on another plugin changed the open detail or its retained draft.");
         sourceItem = MergedSourcesSmoke.SelectedPluginRow(page);
         page.OpenPluginActionMenu(PluginUxFixture.SourceKey, sourceItem);
         await Program.WaitUntilAsync(() => page.PluginActionMenu?.IsOpen == true);

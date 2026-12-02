@@ -778,6 +778,92 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     });
 
     [Theory]
+    [InlineData(850d, false, false)]
+    [InlineData(880d, true, false)]
+    [InlineData(1100d, true, true)]
+    public void MergedPluginsBackFollowsTheVisibleListAndReturnsToTheOwningSource(
+        double width, bool sourceListVisible, bool pluginListVisible) => OnUi(async () =>
+    {
+        using TempDirectory temp = new();
+        SourcesPage sources = new();
+        PluginsPage plugins = sources.PluginManagement;
+        plugins.Attach(await TwoSourcePluginAsync(temp.Path, includeOneSource: true));
+        Window window = Show(sources, width);
+        try
+        {
+            string sourceA = TwoSourcePluginSource + "-a", sourceC = TwoSourcePluginSource + "-c";
+            var sourceCards = sources.FindControl<PluginSelectionList>("SourceCards")!;
+            var pluginCards = plugins.FindControl<PluginSelectionList>("PluginCards")!;
+            var sourceBack = sources.FindControl<Button>("SourceBackButton")!;
+            var pluginBack = plugins.FindControl<Button>("PluginBack")!;
+            var sourceHeading = sources.FindControl<TextBlock>("SourceHeading")!;
+            var pluginHeading = plugins.FindControl<TextBlock>("PluginHeading")!;
+            await sources.ActivateAsync();
+            sources.SelectSource(sourceA);
+            Layout(window);
+            Assert.Equal(sourceListVisible, sourceCards.IsEffectivelyVisible);
+            Assert.Equal(sourceListVisible, plugins.FindControl<WrapPanel>("PluginListTools")!.IsEffectivelyVisible);
+            Assert.Equal(!sourceListVisible, sourceBack.IsEffectivelyVisible);
+            Assert.True(sourceHeading.Focus());
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(sourceListVisible, sourceHeading.IsEffectivelyVisible);
+            Assert.Equal(sourceA, sourceCards.Current?.Id);
+            Assert.True(sourceListVisible ? sourceHeading.IsFocused : sourceCards.Realized(sourceA)?.IsFocused == true);
+
+            if (sourceListVisible)
+            {
+                var other = Assert.IsType<ListBoxItem>(sourceCards.Realized(sourceC));
+                Assert.True(sources.OpenSourceContextMenu(other, sourceC));
+                Assert.Equal(sourceA, sourceCards.Current?.Id);
+                Assert.Equal("Fixture source a", sourceHeading.Text);
+                ContextMenu menu = other.ContextMenu!;
+                MenuItem details = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "plugins.details"));
+                Assert.True(details.Command!.CanExecute(details.CommandParameter));
+                details.Command!.Execute(details.CommandParameter);
+                Layout(window);
+                Assert.Equal(OneSourcePluginKey, plugins.Selected?.Key);
+                Assert.True(pluginBack.IsEffectivelyVisible);
+                Assert.False(sourceCards.IsEffectivelyVisible);
+                pluginBack.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Layout(window);
+                Assert.Equal(sourceC, sourceCards.Current?.Id);
+                Assert.True(sourceCards.Realized(sourceC)?.IsFocused == true);
+                Assert.Equal("Fixture source c", sourceHeading.Text);
+            }
+
+            await sources.ShowPlugin(sourceA, "toggle.two-sources");
+            Layout(window);
+            Assert.True(plugins.ShowingSourcePluginDetails && pluginBack.IsEffectivelyVisible && pluginHeading.IsFocused);
+            Assert.Equal(Texts.T("sources.backToSource"), AutomationProperties.GetName(pluginBack));
+            Assert.False(sourceHeading.IsEffectivelyVisible);
+            PressAtFocus(window, Key.Escape);
+            Assert.True(sourceHeading.IsEffectivelyVisible && !plugins.ShowingSourcePluginDetails);
+            Assert.Equal(sourceA, sourceCards.Current?.Id);
+            Assert.True(sourceListVisible ? sourceCards.Realized(sourceA)?.IsFocused == true : sourceHeading.IsFocused);
+
+            plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+            plugins.Select(TwoSourcePluginKey);
+            Layout(window);
+            string? pluginRowId = pluginCards.Current?.Id;
+            Assert.NotNull(pluginRowId);
+            Assert.Equal(pluginListVisible, pluginCards.IsEffectivelyVisible);
+            Assert.Equal(!pluginListVisible, pluginBack.IsEffectivelyVisible);
+            pluginHeading.Focusable = true;
+            Assert.True(pluginHeading.Focus());
+            PressAtFocus(window, Key.Escape);
+            Assert.Equal(pluginListVisible, pluginHeading.IsEffectivelyVisible);
+            Assert.Equal(TwoSourcePluginKey, plugins.Selected?.Key);
+            Assert.Equal(pluginRowId, pluginCards.Current?.Id);
+            Assert.True(pluginListVisible ? pluginHeading.IsFocused : pluginCards.Realized(pluginRowId)?.IsFocused == true);
+        }
+        finally
+        {
+            window.Close();
+            sources.EndLifetime();
+        }
+    });
+
+    [Theory]
     [InlineData(ShortcutPlatform.MacOS, KeyModifiers.Meta)]
     [InlineData(ShortcutPlatform.Windows, KeyModifiers.Control)]
     [InlineData(ShortcutPlatform.Linux, KeyModifiers.Control)]

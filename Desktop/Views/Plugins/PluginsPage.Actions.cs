@@ -29,7 +29,11 @@ public partial class PluginsPage
         "plugins.select-candidate", "plugins.rollback", "plugins.show-grants", "plugins.show-developer-tools", "plugins.actions"
     };
 
-    private sealed record ListActionContext(PluginSelectionList List, string RowId);
+    private sealed record ListActionContext(PluginSelectionList List, string RowId, ListBoxItem? MenuRow = null)
+    {
+        internal PluginListRow? ResolveRow() => MenuRow is null ? List.Current
+            : ReferenceEquals(List.Realized(RowId), MenuRow) ? MenuRow.DataContext as PluginListRow : null;
+    }
     private sealed record PluginActionInvocation(string CommandId, PluginActionTarget Target, long OperationGeneration,
         string? SourceId = null, ListActionContext? ListContext = null);
     private PluginActionInvocation CapturePluginActionInvocation(string id, PluginActionTarget target) =>
@@ -88,7 +92,7 @@ public partial class PluginsPage
 
     private bool IsCurrentActionTarget(PluginActionTarget target, ListActionContext? listContext) =>
         listContext is { List: var list, RowId: var id }
-            ? ReferenceEquals(ActiveList, list) && list.IsEffectivelyVisible && list.Current is { IsGroup: false } row
+            ? ReferenceEquals(ActiveList, list) && list.IsEffectivelyVisible && listContext.ResolveRow() is { IsGroup: false } row
                 && row.Id == id && ListActionEntry(list, row)?.Key == target.Key
             : _selectedKey == target.Key;
 
@@ -235,6 +239,9 @@ public partial class PluginsPage
         { OpenPluginSourcesMenu(action, origin); return; }
 
         ClosePluginActionMenu();
+        if (action.ListContext is { List: var list, RowId: var rowId } && list == _sourceList
+            && action.CommandId is "plugins.details" or "plugins.show-settings" or "plugins.show-grants" or "plugins.show-developer-tools")
+            OpenSourceWatches?.Invoke(rowId);
         switch (action.CommandId)
         {
             case "plugins.enable":
@@ -255,7 +262,7 @@ public partial class PluginsPage
                     action.Target.PluginId!, action.Target.ProfileRevision, token));
                 RestorePluginActionFocus(action, origin);
                 break;
-            case "plugins.details": Select(action.Target.Key); break;
+            case "plugins.details": Select(action.Target.Key); FocusPluginHeading(); break;
             case "plugins.show-settings":
                 Select(action.Target.Key);
                 RevealPluginActionSection(action.Target, C<Expander>("PluginSettingsExpander"));
@@ -332,8 +339,11 @@ public partial class PluginsPage
             || _entries.GetValueOrDefault(key) is not { } entry || !Included(entry)) return;
         if (anchor == null && TryClosePluginMenu(origin, key, openerCommand)) return;
         ClosePluginActionMenu();
-        // Inspecting another row while busy must not call SelectCore, which cancels the operation.
-        if (!_busy && _selectedKey != key) SelectCore(key, openDetails: false);
+        // A row menu carries its own target while the current detail stays open.
+        var list = ActiveList;
+        ListActionContext? listContext = origin is ListBoxItem { DataContext: PluginListRow { IsGroup: false } row } item
+            && ReferenceEquals(list.Realized(row.Id), item) ? new(list, row.Id, item) : null;
+        if (!_busy && listContext == null && _selectedKey != key) SelectCore(key, openDetails: false);
         var target = PluginActionTarget.Capture(entry, _catalog.Profile.Revision);
         var reasons = new List<string>();
         ContextMenuBuilder builder = new ContextMenuBuilder().Named(Texts.T("plugins.actions"));
@@ -366,13 +376,13 @@ public partial class PluginsPage
         {
             watches.Command = null;
             watches.ItemsSource = ContextMenuBuilder.BuildItems(BuildPluginSourcesMenu(
-                CapturePluginActionInvocation("plugins.watches", target), origin, sources).ToModel());
+                CapturePluginActionInvocation("plugins.watches", target) with { ListContext = listContext }, origin, sources).ToModel());
         }
-        OpenPreparedPluginMenu(menu, target, origin, openerCommand, anchor);
+        OpenPreparedPluginMenu(menu, target, origin, openerCommand, anchor, listContext);
 
         void Add(string id)
         {
-            PluginActionInvocation action = CapturePluginActionInvocation(id, target);
+            PluginActionInvocation action = CapturePluginActionInvocation(id, target) with { ListContext = listContext };
             bool CanExecute() => PluginActionUnavailableReason(action) == null;
             string? Reason() => PluginActionUnavailableReason(action);
             bool available = CanExecute();
@@ -531,7 +541,7 @@ public partial class PluginsPage
             if (_ended || !IsEffectivelyVisible || IsDiscardConfirmationOpen) return;
             if (listContext is { List: var list, RowId: var id })
             {
-                if (ActiveList == list && list.Current?.Id == id) list.FocusId(id);
+                if (ActiveList == list && (listContext.MenuRow != null || list.Current?.Id == id)) list.FocusCursor();
                 return;
             }
             if (_selectedKey == key && origin is ListBoxItem { DataContext: PluginListRow data } && data.Id != CardKey(key)

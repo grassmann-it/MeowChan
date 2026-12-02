@@ -24,7 +24,7 @@
                 <StackPanel Spacing="{StaticResource Workspace.Space.12}">
                     <!-- The way back at the far left, then the heading (HeaderBar back slot, Tom's rule 14.11.). -->
                     <controls:HeaderBar>
-                        <Button x:Name="SourceBackButton" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" Click="OnBackClick" />
+                        <Button x:Name="SourceBackButton" controls:HeaderBar.IsBack="True" VerticalAlignment="Top" IsVisible="False" Click="OnBackClick" />
                         <TextBlock x:Name="SourceHeading" Classes="section-title" TextWrapping="Wrap" Focusable="True" />
                     </controls:HeaderBar>
                     <TextBlock x:Name="SourceMeta" Classes="workspace-meta" TextWrapping="Wrap" />

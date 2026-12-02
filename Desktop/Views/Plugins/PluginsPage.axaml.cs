@@ -95,11 +95,8 @@ public partial class PluginsPage : UserControl, IDisposable
         C<Grid>("PluginDetailLayout").LayoutUpdated += FitPluginDraftFooter;
         KeyDown += (_, args) =>
         {
-            if (args.Handled || args.Key != Key.Escape) return;
-            if (PluginActionMenu?.IsOpen == true) { ClosePluginActionMenu(restoreFocus: true); args.Handled = true; return; }
-            if (_busy) { OnCancelClick(this, new RoutedEventArgs()); args.Handled = true; }
-            else if (ShowingSourcePluginDetails) { ReturnToSourceOverview(); args.Handled = true; }
-            else if (_showDetails && IsFocusInPluginDetail()) { OnBackClick(this, new RoutedEventArgs()); args.Handled = true; }
+            if (!args.Handled && args.Key == Key.Escape && args.KeyModifiers == KeyModifiers.None)
+                args.Handled = TryDismissMergedLayer();
         };
         InitializeLists();
         AttachTypeAhead();
@@ -153,13 +150,13 @@ public partial class PluginsPage : UserControl, IDisposable
     /// <summary>
     /// Where focus goes when nothing is selected (after activation or Back): the list itself, never the "Show" filter in front of
     /// it. A source list is the Sources page's own (its selected card); the plugin list focuses its selected or first card. The
-    /// dropdown is only the last resort, when no card exists.
+    /// dropdown is the fallback when the list cannot take focus.
     /// </summary>
-    private void FocusListOrFilter()
+    internal void FocusListOrFilter()
     {
         if (SourceContent != null && Filter == SourcesPluginsFilter.Sources && FocusSourceCard?.Invoke() == true) return;
-        if (PluginList.FocusCursor()) return;
-        C<ComboBox>("PluginCategory").Focus();
+        if (PluginList.IsEffectivelyEnabled && PluginList.FocusCursor()) return;
+        if (!C<ComboBox>("PluginCategory").Focus()) C<Button>("PluginCancel").Focus();
     }
     private void FitStatusRow()
     {
@@ -424,14 +421,15 @@ public partial class PluginsPage : UserControl, IDisposable
         bool hasSelection = Selected != null && Included(Selected);
         bool sources = SourceContent != null && Filter == SourcesPluginsFilter.Sources;
         FitListTools();
-        C<Grid>("PluginListPane").IsVisible = !sources && (!_narrow || !_showDetails || !hasSelection);
+        Grid list = C<Grid>("PluginListPane");
+        list.IsVisible = !sources && (!_narrow || !_showDetails || !hasSelection);
         C<ContentControl>("SourceContentHost").IsVisible = sources && !ShowingSourcePluginDetails;
         Border detail = C<Border>("PluginDetailCard");
         detail.IsVisible = hasSelection && _showDetails;
         FitHeaderActions();
         Grid.SetColumn(detail, sources ? 0 : 1);
         Grid.SetColumnSpan(detail, sources ? 2 : 1);
-        C<Button>("PluginBack").IsVisible = detail.IsVisible;
+        C<Button>("PluginBack").IsVisible = detail.IsVisible && !list.IsVisible;
         if (ShowingSourcePluginDetails) CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "sources.back", Texts.T("sources.backToSource"));
         else CommandBindings.ApplyLabeled(C<Button>("PluginBack"), "plugins.back", Texts.T("plugins.back"));
     }
@@ -465,13 +463,17 @@ public partial class PluginsPage : UserControl, IDisposable
             else FocusListOrFilter();
         }
     }
-    private void OnBackClick(object? sender, RoutedEventArgs e)
+    private void OnBackClick(object? sender, RoutedEventArgs e) => TryNavigateBack();
+
+    private bool TryNavigateBack()
     {
-        if (ShowingSourcePluginDetails) { ReturnToSourceOverview(); return; }
+        if (!C<Button>("PluginBack").IsEffectivelyVisible || IsDiscardConfirmationOpen) return false;
+        if (ShowingSourcePluginDetails) return ReturnToSourceOverview();
         _showDetails = false;
         ApplyPaneVisibility();
         PluginList.SelectId(CardKey(Selected?.Key), reveal: true);
         FocusListOrFilter();
+        return true;
     }
     private void OnCategoryChanged(object? sender, SelectionChangedEventArgs e)
     {

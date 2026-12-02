@@ -83,15 +83,7 @@ public partial class SourcesPage
         Add("rules.edit-scope", () => _editRules?.Invoke(source.Id), _editRules != null);
         Add("navigation.diagnostics", () => _openDiagnostics?.Invoke(source.Id), _openDiagnostics != null);
         if (source.Plugin is { } plugin)
-        {
-            if (!IsBusy)
-            {
-                SetSelectedSource(sourceId);
-                if (_showDetails) RenderDetails();
-                else SourcePluginManagement.SelectSourcePlugin(plugin.Key);
-            }
-            SourcePluginManagement.AppendSourcePluginActions(builder, plugin.Key, button);
-        }
+            SourcePluginManagement.AppendSourcePluginActions(builder, plugin.Key, sourceId, button);
         builder.Populate(menu);
         return true;
     }

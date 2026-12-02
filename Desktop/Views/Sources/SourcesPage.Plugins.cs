@@ -30,14 +30,14 @@ public partial class SourcesPage
         {
             if (_ended) return;
             RenderDetails();
-            FocusSelectedSource();
+            SourcePluginManagement.FocusListOrFilter();
         };
         SourcePluginManagement.FocusSourceCard = FocusSelectedSource;
         SourcePluginManagement.FocusedSourcePluginKey = () => FocusInSourceDetails() ? Selected?.Plugin?.Key : null;
         SourcePluginManagement.OpenSourceWatches = SelectSource;
         SourcePluginManagement.RowStatusChanged += (_, _) => PresentSourceRows();
         SourcePluginManagement.ResolveSourcePlugin = id => _rows.FirstOrDefault(row => row.Id == id)?.Plugin;
-        SourcePluginManagement.AttachSourceList(SourceList, () => { if (_narrow && _showDetails) OnBackClick(this, new RoutedEventArgs()); });
+        SourcePluginManagement.AttachSourceList(SourceList, () => TryReturnToSourceList());
         AutomationProperties.SetName(SourceList, Texts.T("plugins.sources"));
         SourceList.Opened += row => SelectSource(row.Id);
         SourceList.AddHandler(KeyDownEvent, OnSourceListKeyDown, RoutingStrategies.Tunnel);
@@ -45,8 +45,8 @@ public partial class SourcesPage
         SourceList.AddHandler(ContextRequestedEvent, (sender, e) => { if (e.TryGetPosition(SourceList, out _)) e.Handled = true; }, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (e.Handled || e.Key != Key.Escape || IsBusy || SourcePluginManagement.ShowingSourcePluginDetails) return;
-            if (_showDetails && FocusInSourceDetails()) { OnBackClick(this, new RoutedEventArgs()); e.Handled = true; }
+            if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+                e.Handled = TryDismissSourceDetail();
         }, RoutingStrategies.Bubble);
     }
 
@@ -57,16 +57,21 @@ public partial class SourcesPage
     private bool FocusSelectedSource()
     {
         if (_ended) return false;
-        if (_narrow && _showDetails) { FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!); return true; }
-        return SourceList.FocusCursor();
+        if (this.FindControl<Button>("SourceBackButton")!.IsEffectivelyVisible)
+        {
+            FocusSourceControlAfterLayout(this.FindControl<TextBlock>("SourceHeading")!);
+            return true;
+        }
+        return SourceList.IsEffectivelyEnabled && (SourceList.FocusId(_selectedId) || SourceList.FocusCursor());
     }
 
     internal bool TryDismissMergedLayer()
     {
-        if (SourcePluginManagement.TryDismissMergedLayer()) return true;
-        if (!IsBusy && _showDetails && FocusInSourceDetails()) { OnBackClick(this, new RoutedEventArgs()); return true; }
-        return false;
+        return SourcePluginManagement.TryDismissMergedLayer() || TryDismissSourceDetail();
     }
+
+    private bool TryDismissSourceDetail() => !IsBusy && !SourcePluginManagement.IsDiscardConfirmationOpen
+        && FocusInSourceDetails() && TryReturnToSourceList();
 
     internal Task ActivateAsync(SourcesPluginsFilter filter = SourcesPluginsFilter.Sources) => SourcePluginManagement.ActivateMergedAsync(filter);
     internal async Task ShowPlugin(string sourceId, string? owner = null)

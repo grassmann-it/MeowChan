@@ -37,7 +37,8 @@ public partial class PluginsPage
     internal Func<string?>? FocusedSourcePluginKey { get; set; }
     internal IReadOnlyList<PluginCatalogEntry> CatalogEntries => _catalog?.Entries ?? Array.Empty<PluginCatalogEntry>();
     internal SourcesPluginsFilter Filter => (SourcesPluginsFilter)Math.Max(0, C<ComboBox>("PluginCategory").SelectedIndex);
-    internal bool ShowingSourcePluginDetails => SourceContent != null && Filter == SourcesPluginsFilter.Sources && _showDetails;
+    internal bool ShowingSourcePluginDetails => SourceContent != null && Filter == SourcesPluginsFilter.Sources
+        && _showDetails && Selected is { } entry && Included(entry);
 
     /// <summary>The source overview supplied by SourcesPage. It shares this control's header, operations and inventory banners.</summary>
     public Control? SourceContent
@@ -63,9 +64,7 @@ public partial class PluginsPage
     {
         if (PluginActionMenu?.IsOpen == true) { ClosePluginActionMenu(restoreFocus: true); return true; }
         if (_busy) { OnCancelClick(this, new Avalonia.Interactivity.RoutedEventArgs()); return true; }
-        if (ShowingSourcePluginDetails) { ReturnToSourceOverview(); return true; }
-        if (_showDetails && IsFocusInPluginDetail()) { OnBackClick(this, new Avalonia.Interactivity.RoutedEventArgs()); return true; }
-        return false;
+        return (ShowingSourcePluginDetails || IsFocusInPluginDetail()) && TryNavigateBack();
     }
 
     internal void SetFilter(SourcesPluginsFilter filter)
@@ -96,12 +95,13 @@ public partial class PluginsPage
         heading.Focusable = true; heading.BringIntoView(); heading.Focus();
     }, DispatcherPriority.Loaded);
 
-    internal void ReturnToSourceOverview()
+    private bool ReturnToSourceOverview()
     {
-        if (_busy || IsDiscardConfirmationOpen) return;
+        if (_busy || IsDiscardConfirmationOpen) return false;
         _showDetails = false;
         ApplyPaneVisibility();
         SourceOverviewRequested?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     internal void CopySourcePluginPresentation(TextBlock summary, WrapPanel steps, TextBlock next, TextBlock shared,
@@ -144,17 +144,23 @@ public partial class PluginsPage
     internal Task ExecuteSourcePluginActionAsync(Button action) => action.Tag is PluginActionInvocation invocation
         ? ExecutePluginActionAsync(invocation, action) : Task.CompletedTask;
 
-    internal void AppendSourcePluginActions(ContextMenuBuilder menu, string key, Control origin)
+    internal void AppendSourcePluginActions(ContextMenuBuilder menu, string key, string sourceId, ListBoxItem origin)
     {
-        if (_catalog == null || _entries.GetValueOrDefault(key) is not { } entry) return;
+        if (_catalog == null || _sourceList == null || _entries.GetValueOrDefault(key) is not { } entry) return;
         var target = PluginActionTarget.Capture(entry, _catalog.Profile.Revision);
+        var listContext = new ListActionContext(_sourceList, sourceId, origin);
+        ContextMenu? sourceMenu = origin.ContextMenu;
         menu.Section();
         foreach (string id in new[] { "plugins.details", entry.Activation?.Enabled == true ? "plugins.disable" : "plugins.enable",
             "plugins.show-settings", "plugins.select-candidate", "plugins.rollback", "plugins.show-grants", "plugins.show-developer-tools" })
         {
-            var invocation = CapturePluginActionInvocation(id, target);
+            var invocation = CapturePluginActionInvocation(id, target) with { ListContext = listContext };
             bool CanExecute() => PluginActionUnavailableReason(invocation) == null;
-            menu.Command(id, () => _ = ExecutePluginActionAsync(invocation, origin),
+            menu.Command(id, () =>
+            {
+                sourceMenu?.Close();
+                _ = ExecutePluginActionAsync(invocation, origin);
+            },
                 CanExecute(), PluginActionUnavailableReason(invocation), availableWhen: CanExecute,
                 reasonWhen: () => PluginActionUnavailableReason(invocation));
         }
