@@ -109,42 +109,53 @@ internal static class TaggingPageChecks
 
             // The menu exposes the stored suggestions for a single queue entry alongside the existing tagging commands.
             MeowChan.Desktop.Controls.ContextMenuModel model = tagging.ListMenuModel() ?? throw new InvalidOperationException("No menu model for a selected entry.");
-            string[] labels = model.Entries.Select(item => item.Label).ToArray();
-            string[] expectedLabels =
-            {
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.continue-here"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("media.tags.edit"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.tag-together"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tags.quick.stamp-apply"),
-                Texts.T("tagging.page.suggestions.open"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.mark-done"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.mark-open"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.mark-skipped"),
-                Texts.T("tagging.page.group.assign"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("gallery.open"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("gallery.show-in-thread"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.show-in-media"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("media.show-in-folder"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("media.copy-path"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("media.copy-file-name"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.move-up"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.move-down"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.move-first"),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.move-last"),
-                // Package I2 adds "Reverse image search" and "Copy tags as Booru text" to media context menus.
-                Texts.T(MediaSourceMenu.SearchId),
-                CommandCatalog.Label(MediaSourceMenu.CopyId),
-                MeowChan.Desktop.Commands.CommandCatalog.Label("tagging.remove")
-            };
-            Require(labels.SequenceEqual(expectedLabels), "Context menu: " + string.Join(" | ", labels));
-            Require(model.OversizedSections.Count == 0 && model.Entries.Where(item => !item.Available).All(item => !string.IsNullOrEmpty(item.Reason)),
+            const string suggestionsId = "tagging.suggestions";
+            bool expectsMd5Lookup = MainWindow.Md5LookupFor(tagging) != null;
+            static (string Id, string Label) CommandLabel(string id) => (id, CommandCatalog.Label(id));
+            List<(string Id, string Label)> expectedSingle =
+            [
+                CommandLabel("tagging.continue-here"),
+                CommandLabel("media.tags.edit"),
+                CommandLabel("tagging.tag-together"),
+                CommandLabel("tags.quick.stamp-apply"),
+                (suggestionsId, Texts.T("tagging.page.suggestions.open")),
+                CommandLabel("tagging.mark-done"),
+                CommandLabel("tagging.mark-open"),
+                CommandLabel("tagging.mark-skipped"),
+                (TaggingCommands.GroupMenu, Texts.T("tagging.page.group.assign")),
+                CommandLabel("gallery.open"),
+                CommandLabel("gallery.show-in-thread"),
+                CommandLabel("tagging.show-in-media"),
+                CommandLabel("media.show-in-folder"),
+                CommandLabel("media.copy-path"),
+                CommandLabel("media.copy-file-name"),
+                CommandLabel("tagging.move-up"),
+                CommandLabel("tagging.move-down"),
+                CommandLabel("tagging.move-first"),
+                CommandLabel("tagging.move-last"),
+                (MediaSourceMenu.SearchId, Texts.T(MediaSourceMenu.SearchId))
+            ];
+            if (expectsMd5Lookup) expectedSingle.Add((MediaSourceMenu.Md5Id, Texts.T(MediaSourceMenu.Md5Id)));
+            expectedSingle.Add(CommandLabel(MediaSourceMenu.CopyId));
+            expectedSingle.Add(CommandLabel("tagging.remove"));
+            var actualSingle = model.Entries.Select(item => (item.Id, item.Label)).ToArray();
+            Require(actualSingle.SequenceEqual(expectedSingle), "Context menu: " + string.Join(" | ", actualSingle));
+            if (expectsMd5Lookup)
+                Require(model.Entries.Single(item => item.Id == MediaSourceMenu.Md5Id)
+                    is { Kind: ContextMenuEntryKind.Submenu, Available: false, Children.Count: 0 },
+                    "MD5 lookup should wait for a digest before offering a source.");
+            Require(model.OversizedSections.Count == 0 && model.Entries.Where(item => !item.Available && item.Id != MediaSourceMenu.Md5Id)
+                .All(item => !string.IsNullOrEmpty(item.Reason)),
                 "A disabled entry of the tagging menu has no reason, or a section is too long.");
             Require(!model.Entries.Single(item => item.Id == "tagging.tag-together").Available, "Tag together is on for a single entry.");
             await ReviewArtifacts.GestureAsync(window, "tagging-open-list-menu", () => tagging.ShowListMenu(),
                 () => tagging.OpenListMenu is { IsOpen: true }, () => SettleAsync(window));
             Require(tagging.OpenListMenu is { IsOpen: true }, "The context menu did not open on the list.");
-            MenuItem copyTags = tagging.OpenListMenu!.Items.OfType<MenuItem>()
-                .Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
+            MenuItem[] listItems = tagging.OpenListMenu!.Items.OfType<MenuItem>().ToArray();
+            MenuItem? md5 = listItems.SingleOrDefault(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
+            Require(expectsMd5Lookup ? md5 is { IsVisible: false, IsEnabled: false, ItemCount: 0 } : md5 == null,
+                "A queue entry without a saved original offered MD5 lookup.");
+            MenuItem copyTags = listItems.Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
             Require(!copyTags.IsEnabled && ToolTip.GetShowOnDisabled(copyTags), "The untagged fixture can copy tags or has no disabled tooltip.");
             await ReviewArtifacts.GestureAsync(window, "tagging-close-list-menu", () => tagging.OpenListMenu!.Close(),
                 () => tagging.OpenListMenu is not { IsOpen: true }, () => SettleAsync(window));
@@ -216,8 +227,10 @@ internal static class TaggingPageChecks
                 }
                 if (gridTile.SelectedMark.IsVisible) Require(slot.Inflate(0.5).Contains(check), "The selection check " + check + " is outside the slot " + slot + ".");
             }
-            Require(tagging.ListMenuModel() is { } gridMenu && gridMenu.Entries.Select(item => item.Label).SequenceEqual(expectedLabels),
-                "The grid and list offer different commands for their media.");
+            var expectedMultiple = expectedSingle.Where(item => item.Id is not (suggestionsId or MediaSourceMenu.Md5Id));
+            Require(tagging.ListMenuModel() is { } gridMenu
+                && gridMenu.Entries.Select(item => (item.Id, item.Label)).SequenceEqual(expectedMultiple),
+                "The two-item grid menu has an unexpected command roster.");
             await Program.WaitUntilAsync(() => Config.LoadConfig().TaggingPageView == "Grid", () => "saved view " + Config.LoadConfig().TaggingPageView);
             Program.CaptureWindow(window, "smoke-tagging-page-grid.png");
             Press((Control)tagging.TileGrid.ContainerFromIndex(0)!, Key.Escape);

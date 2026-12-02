@@ -7,8 +7,10 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 
@@ -40,6 +42,12 @@ internal static class ArchiveMediaCommandChecks
             ArchiveAttachmentView current = posts.GetVisualDescendants().OfType<ArchiveAttachmentView>()
                 .First(view => view.DataContext is ArchiveAttachmentRow);
             Require(current.DataContext is ArchiveAttachmentRow, "Current inline media has no attachment context.");
+            ArchiveAttachmentRow attachment = (ArchiveAttachmentRow)current.DataContext!;
+            GalleryEntry? saved = attachment.ResolveEntry is { } resolve ? await resolve(CancellationToken.None) : null;
+            string? query = BooruMd5Lookup.Query(MediaSourceMenu.Md5(saved?.Asset, attachment.Attachment));
+            string[] md5Sources = query != null && MainWindow.Md5LookupFor(current) is { } lookup
+                ? lookup.Sources(query).Select(source => $"{MediaSourceMenu.Md5Id}.{source.Search.ProviderId}.{source.Search.InstanceId}").ToArray()
+                : [];
             Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
             Require(current.GetVisualAncestors().Contains(readerPane), "Current inline media is not in the reader pane.");
             // Native context input originates on the attachment. The detached reader pane is
@@ -57,11 +65,20 @@ internal static class ArchiveMediaCommandChecks
             [
                 "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
                 "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details",
-                "gallery.show-in-thread", "media.menu.reverseSearch", "media.copy-booru-tags"
+                "gallery.show-in-thread", MediaSourceMenu.SearchId,
+                .. (md5Sources.Length > 0 ? new[] { MediaSourceMenu.Md5Id } : Array.Empty<string>()),
+                MediaSourceMenu.CopyId
             ];
             string[] actualCommands = items.SkipLast(1).Select(item => AutomationProperties.GetAutomationId(item) ?? "").ToArray();
             Require(actualCommands.SequenceEqual(expectedCommands),
                 "Inline media menu lacks the shared media actions or order: " + string.Join(", ", actualCommands));
+            if (md5Sources.Length > 0)
+            {
+                MenuItem md5 = items.Single(item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
+                Require(md5.IsVisible && md5.IsEffectivelyEnabled && md5.Items.OfType<MenuItem>()
+                    .Select(item => AutomationProperties.GetAutomationId(item)).SequenceEqual(md5Sources),
+                    "Inline MD5 lookup did not offer the active sources that accept the original digest.");
+            }
             MenuItem bookmark = items[^1];
             var editBookmark = page.EditPostBookmark;
             Require(editBookmark != null && bookmark.Tag == null
