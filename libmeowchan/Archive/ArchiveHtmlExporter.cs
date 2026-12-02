@@ -36,8 +36,9 @@ public sealed record ArchiveHtmlExportResult(string Directory, string IndexPath,
     public ArchiveExportMetadata? Metadata { get; init; }
     public string? BackupDirectory { get; init; }
 }
+internal sealed record ArchiveExportManifestProof(ProfileDirectoryIdentity Directory, string Generation);
 internal sealed record ArchiveExportSnapshot(ArchivedThreadView View, IReadOnlyList<CandidateDecision> Decisions,
-    IReadOnlyDictionary<string, ProfileDirectoryIdentity> ExclusiveMediaDirectories);
+    IReadOnlyDictionary<string, ArchiveExportManifestProof> ExclusiveManifests);
 
 /// <summary>Exports a consistent local catalog read to a new independent offline thread folder.
 /// Never fetches, repairs media, reevaluates rules, or overwrites an existing export.</summary>
@@ -160,15 +161,7 @@ public static class ArchiveHtmlExporter
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    snapshot.ExclusiveMediaDirectories.TryGetValue(directory, out ProfileDirectoryIdentity? identity);
-                    Task<MediaAssetSnapshot> opening;
-                    if (identity == null)
-                        opening = MediaAssetReader.OpenAsync(directory, token);
-                    else if (VirtualMediaManifests.TryOpen(Path.GetFullPath(directory), token, out opening))
-                        identity = null;
-                    else
-                        opening = MediaAssetReader.OpenInDirectoryAsync(directory, identity, token);
-                    MediaAssetSnapshot manifest = await opening.ConfigureAwait(false);
+                    (MediaAssetSnapshot manifest, ProfileDirectoryIdentity? identity) = await OpenManifestAsync(directory).ConfigureAwait(false);
                     if (manifest.Warning != null) warnings.Add(manifest.Warning);
                     if (manifest.Status == MediaManifestStatus.Missing) warnings.Add("A saved media manifest is unavailable.");
                     if (manifest.Count == 0) continue;
@@ -291,6 +284,26 @@ public static class ArchiveHtmlExporter
 
         return new ArchiveHtmlExportResult(stage, Path.Combine(stage, pagePath), posts, files,
             Array.AsReadOnly(omissions.ToArray())) { Warnings = warnings.Distinct().ToArray() };
+
+        async Task<(MediaAssetSnapshot Manifest, ProfileDirectoryIdentity? Exclusive)> OpenManifestAsync(string directory)
+        {
+            if (snapshot.ExclusiveManifests.TryGetValue(directory, out ArchiveExportManifestProof? proof))
+            {
+                string path = Path.GetFullPath(directory);
+                if (VirtualMediaManifests.TryOpen(path, token, out Task<MediaAssetSnapshot> virtualManifest))
+                    return (await virtualManifest.ConfigureAwait(false), null);
+                try
+                {
+                    using var root = proof.Directory.OpenMatchingDirectory(path);
+                    MediaAssetSnapshot physical = await MediaAssetReader.OpenInDirectoryAsync(path, root, token).ConfigureAwait(false);
+                    // A matching directory key alone cannot authorize later manifest contents.
+                    return (physical, physical.Generation == proof.Generation ? proof.Directory : null);
+                }
+                catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error))
+                { /* Losing the optional proof does not disqualify an explicit attachment binding. */ }
+            }
+            return (await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false), null);
+        }
 
         async Task AttachmentAsync(string? postId, CapturedAttachment attachment,
             (MediaAssetSnapshot Manifest, MediaAssetReference Asset)? mediaOnly = null)
