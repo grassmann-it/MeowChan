@@ -63,7 +63,8 @@ internal static class PluginLifecycleSteps
 
         PluginStepState installed = facts.FileMissing || facts.FileProblem ? PluginStepState.Problem : PluginStepState.Done;
         PluginNextAction next;
-        if (facts.FileMissing) next = PluginNextAction.FileMissing;
+        if (presentation.HasBundledChangeReview) next = PluginNextAction.ReviewRepair;
+        else if (facts.FileMissing) next = PluginNextAction.FileMissing;
         else if (facts.FileProblem) next = PluginNextAction.FixProblem;
         else if (!facts.Registered) next = PluginNextAction.RestartToRegister;
         else if (presentation.HasAutomaticSdkTransition) next = PluginNextAction.ApproveSdkTransition;

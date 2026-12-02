@@ -86,9 +86,18 @@ public partial class PluginsPage
             lines.Add(PluginChangeReviewCatalog.T("plugins.changeReview.domains", string.Join(", ",
                 source.HttpHosts.Select(host => host.Host + " [" + host.Purpose + "]"))));
             if (source.Account is { } account)
+            {
                 lines.Add(PluginChangeReviewCatalog.T("plugins.changeReview.account",
                     PluginChangeReviewCatalog.T(account.Access == BooruAccountAccess.Required
                         ? "plugins.changeReview.accountRequired" : "plugins.changeReview.accountOptional"), account.Operations));
+                lines.Add(account.Scheme + ": " + string.Join(", ", account.Fields.Select(field =>
+                    field.Label + " (" + field.Id + (field.QueryParameter is { } key ? " → " + key : "") + ")")));
+            }
+            if (source.BooruProfile is { } profile)
+                foreach (BooruEndpoint endpoint in profile.Endpoints)
+                    lines.Add(endpoint.Kind + ": " + endpoint.PathTemplate + (endpoint.Parameters.Count == 0 ? "" : "?" +
+                        string.Join("&", endpoint.Parameters.Select(parameter => parameter.Name + "=" +
+                            (parameter.FixedValue ?? "{" + parameter.Kind + "}") + (parameter.Required ? "*" : "")))));
             lines.AddRange(source.Routes.Select(route => route.Kind + ": " + route.Host + route.PathTemplate));
         }
         lines.Add(PluginChangeReviewCatalog.T("plugins.changeReview.filters"));

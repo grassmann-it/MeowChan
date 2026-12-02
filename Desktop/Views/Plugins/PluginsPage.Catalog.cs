@@ -263,7 +263,8 @@ public partial class PluginsPage
     {
         if (!_listPresentations.TryGetValue(entry.Key, out var view))
         {
-            view = PluginEntryPresentation.Create(entry, WorkersFor(entry), sdkMismatch: _services?.HasSdkMismatch);
+            view = PluginEntryPresentation.Create(entry, WorkersFor(entry), profileRevision: _catalog?.Profile.Revision,
+                sdkMismatch: _services?.HasSdkMismatch);
             _listPresentations.Add(entry.Key, view);
         }
         return view;
