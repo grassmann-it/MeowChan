@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia;
@@ -60,18 +61,19 @@ internal static class ReaderGroupVisualChecks
                 Capture(dialog, scenario, "members", new Control[] { members }.Concat(footer).ToArray());
 
                 // The list itself can fit while its editing actions are below the scroll fold.
-                // Reach those real controls without changing membership or order, then measure
-                // the scrolled viewport rather than treating IsEffectivelyVisible as sufficient.
+                // Keyboard focus must bring the real actions into the viewport without changing membership or order.
                 Button[] memberActions = dialog.FindControl<WrapPanel>("MemberActions")!.Children.OfType<Button>().ToArray();
                 Require(memberActions.Length == 3, "Member editing actions are incomplete.");
-                dialog.Activate();
-                await Program.WaitUntilAsync(() => dialog.IsActive);
+                if (!HasNativeKeyboardFocus(dialog)) dialog.Activate();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                await Program.WaitUntilAsync(() => HasNativeKeyboardFocus(dialog), () =>
+                    "Reader group manager has no native keyboard focus: " + JsonSerializer.Serialize(KeyboardFocusState(dialog)));
                 foreach (Button action in memberActions.Where(button => button.IsEffectivelyEnabled))
                 {
                     Require(action.Focus(NavigationMethod.Tab), "Member action cannot receive keyboard focus: " + action.Name);
-                    action.BringIntoView();
                     await SettleAsync(dialog);
-                    Require(action.IsKeyboardFocusWithin && FullyVisible(dialog, action),
+                    Require(action.IsKeyboardFocusWithin, "Member action lost keyboard focus: " + action.Name);
+                    Require(FullyVisible(dialog, action),
                         "Focused member action is outside its scroll viewport: " + action.Name);
                 }
                 Button focusedMemberAction = memberActions.Single(button => button.IsKeyboardFocusWithin);
@@ -286,17 +288,42 @@ internal static class ReaderGroupVisualChecks
             window.MinWidth, window.MinHeight, window.MaxWidth, window.MaxHeight,
             focused = (window.FocusManager?.GetFocusedElement() as Control)?.Name,
             focusedType = window.FocusManager?.GetFocusedElement()?.GetType().Name };
+        ScrollViewer editor = dialog.FindControl<ScrollViewer>("GroupEditorScroll")!;
         Console.WriteLine("SMOKE group manager state: " + JsonSerializer.Serialize(new
         {
             stage, window = WindowStateOf(dialog), owner = dialog.Owner is Window owner ? WindowStateOf(owner) : null,
+            keyboard = KeyboardFocusState(dialog),
+            editor = new { bounds = BoundsIn(dialog, editor).ToString(), viewport = editor.Viewport.ToString(),
+                extent = editor.Extent.ToString(), offset = editor.Offset.ToString() },
             controls = dialog.GetVisualDescendants().OfType<Control>()
                 .Where(control => control is ListBox || control is Button { Command: not null })
                 .Select(control => new { control.Name, control.IsVisible, control.IsEnabled, control.IsEffectivelyEnabled,
-                    bounds = BoundsIn(dialog, control).ToString(), fullyVisible = FullyVisible(dialog, control),
+                    bounds = BoundsIn(dialog, control).ToString(), fullyVisible = FullyVisible(dialog, control), control.IsKeyboardFocusWithin,
                     selectedIndex = (control as ListBox)?.SelectedIndex, itemCount = (control as ListBox)?.ItemCount,
                     commandCanExecute = control is Button button ? button.Command?.CanExecute(button.CommandParameter) : null })
         }, new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals }));
     }
+
+    private static bool HasNativeKeyboardFocus(Window window)
+    {
+        if (!window.IsActive) return false;
+        if (!OperatingSystem.IsWindows()) return true;
+        // Win32 reports activation and keyboard focus separately, including when switching modal windows.
+        nint handle = window.TryGetPlatformHandle()?.Handle ?? 0;
+        return handle != 0 && GetForegroundWindow() == handle && GetFocus() == handle;
+    }
+
+    private static object KeyboardFocusState(Window window) => new
+    {
+        window.IsActive,
+        managedFocus = (window.FocusManager?.GetFocusedElement() as Control)?.Name,
+        handle = window.TryGetPlatformHandle()?.Handle.ToString("x"),
+        foreground = OperatingSystem.IsWindows() ? GetForegroundWindow().ToString("x") : null,
+        keyboardFocus = OperatingSystem.IsWindows() ? GetFocus().ToString("x") : null
+    };
+
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern nint GetFocus();
 
     private static void TryFailureDiagnostic(Action diagnostic, string name)
     {
