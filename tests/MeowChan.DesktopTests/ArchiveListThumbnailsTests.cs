@@ -73,9 +73,14 @@ public sealed class ArchiveListThumbnailsTests
     {
         var page = Source("Views/Archive/ArchivePage.axaml.cs");
         var list = page.Method("LoadListThumbnailAsync");
-        Assert.Single(list.Calls(nameof(ArchivePage.SelectListPreview)));
+        var resolveList = Assert.Single(list.Calls(nameof(ArchivePage.ReadListPreviewAsync)));
+        Assert.IsType<AwaitExpressionSyntax>(resolveList.Parent);
+        var readList = page.Method(nameof(ArchivePage.ReadListPreviewAsync));
+        Assert.Single(readList.Calls(nameof(MediaAssetReader.OpenAsync), nameof(MediaAssetReader)));
+        Assert.Single(readList.Calls(nameof(ArchivePage.SelectListPreview)));
         Assert.Single(page.Method(nameof(ArchivePage.SelectListPreview)).Calls("Resolve", "MediaAttachmentResolver"));
         var loadList = Assert.Single(list.Calls(nameof(ArchiveListThumbnails.LoadAsync), nameof(ArchiveListThumbnails)));
+        Assert.True(resolveList.Span.End < loadList.SpanStart);
         Assert.Contains(loadList.ArgumentList.Arguments, argument => argument.Expression is IdentifierNameSyntax { Identifier.ValueText: "_thumbnailGate" });
         Assert.Empty(list.Calls("WaitAsync", "_thumbnailGate"));
         Assert.Single(Source("ArchiveListThumbnails.cs").Method(nameof(ArchiveListThumbnails.LoadAsync))
