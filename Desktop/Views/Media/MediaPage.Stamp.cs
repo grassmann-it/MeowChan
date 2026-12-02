@@ -3,13 +3,16 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
-using MeowChan.Desktop.WorkViews;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -17,7 +20,25 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private MediaStampBar? _mediaStampBar;
+    private readonly Button _tagAllMatches = new() { Name = "MediaStampTagAll" };
+    private readonly Button _stampAllMatches = new() { Name = "MediaStampStampAll" };
+    private readonly Button _selStamp = new() { Name = "MediaStampApply" };
+    private readonly Button _stampUndo = new() { Name = "MediaStampUndo", IsVisible = false };
+    private readonly TextBlock _stampStatus = new() { Name = "MediaStampStatus", Classes = { "muted" },
+        TextWrapping = TextWrapping.Wrap, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _stampScope = new() { Name = "MediaMatchesScope", Classes = { "muted", "tnum" },
+        TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Button _stampYes = new() { Name = "MediaStampConfirmYes" };
+    private readonly Button _stampNo = new() { Name = "MediaStampConfirmNo" };
+    private readonly TextBlock _stampQuestion = new() { Name = "MediaStampConfirmText",
+        TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly WrapPanel _stampAsk = new() { Name = "MediaStampConfirm", ItemSpacing = 8, LineSpacing = 4, IsVisible = false };
+    private readonly StackPanel _stampFeedback = new() { Spacing = 2, IsVisible = false };
+    private sealed record StampRequest(IReadOnlyList<MediaLibraryTile> Projection, MediaLibraryTile[] Tiles, int Total, long Boundary,
+        MediaSelectionTagServices Services, TagId[] Tags);
+    private StampRequest? _stampRequest;
+    private bool _stampHasTags;
     private MediaStampRun? _mediaStampRun;
     private QuickTagStamp? _mediaStamp;
     private CancellationTokenSource? _mediaStampWrite;
@@ -27,10 +48,36 @@ public sealed partial class MediaPage
     internal MediaSelectionTagServices? ViewTagServices { get; init; }
     internal int StampScopeTotal => _tiles.Count + _stampOmittedTiles;
 
-    private MediaStampBar BuildMediaStampBar()
+    private Control BuildMediaStampFeedback()
     {
-        _mediaStampBar = new("MediaStamp", "media", StartMediaStampCommand, StartMediaStampUndo) { IsVisible = false };
-        return _mediaStampBar;
+        foreach (Control control in new Control[] { _selStamp, _stampUndo, _stampStatus, _stampScope, _stampAsk, _stampQuestion, _stampYes, _stampNo })
+            AutomationProperties.SetAutomationId(control, control.Name);
+        AutomationProperties.SetLiveSetting(_stampStatus, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_stampQuestion, AutomationLiveSetting.Polite);
+        _tagAllMatches.Click += (_, _) =>
+        {
+            if (_more.Flyout?.IsOpen != true) StartMediaStampCommand(MediaStampBar.TagAll, _more);
+            else
+            {
+                IReadOnlyList<MediaLibraryTile> projection = _tiles;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ReferenceEquals(projection, _tiles) && _more.IsEffectivelyVisible)
+                        StartMediaStampCommand(MediaStampBar.TagAll, _more);
+                }, DispatcherPriority.Background);
+            }
+        };
+        _stampAllMatches.Click += (_, _) => StartMediaStampCommand(MediaStampBar.StampAll, _more);
+        _selStamp.Click += (_, _) => StartMediaStampCommand(QuickTagCommands.StampApply, _selStamp);
+        _stampUndo.Click += (_, _) => StartMediaStampUndo();
+        _stampYes.Click += (_, _) => ConfirmStampAll();
+        _stampNo.Click += (_, _) => DismissStampAsk();
+        _stampAsk.Children.AddRange([_stampQuestion, _stampYes, _stampNo]);
+        CommandBindings.EnsureIconBeforeText(_selStamp, CommandCatalog.Get(QuickTagCommands.StampApply).Icon);
+        CommandBindings.EnsureIconBeforeText(_stampUndo, "corner-up-left");
+        _stampFeedback.Children.Add(_stampAsk);
+        _stampFeedback.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 4, Children = { _stampStatus, _stampUndo } });
+        return _stampFeedback;
     }
 
     private static bool CanTagTile(MediaLibraryTile tile) =>
@@ -40,9 +87,7 @@ public sealed partial class MediaPage
 
     private void UpdateMediaStampBar(int notSaved)
     {
-        if (_mediaStampBar == null || _lifetime.IsCancellationRequested) return;
-        RefreshMediaStampVisibility();
-        if (!_mediaStampBar.IsVisible) return;
+        if (_lifetime.IsCancellationRequested) return;
         if (_mediaStamp == null && TagPopoverOptions?.Invoke(TagContext.Empty).Stamp is { } stamp)
         {
             _mediaStamp = stamp;
@@ -54,38 +99,67 @@ public sealed partial class MediaPage
             _taggableTiles = _tiles.Where(CanTagTile).ToArray();
         }
 
-        PrivateTagLoadSnapshot? loaded = TagServices?.Load();
+        PrivateTagLoadSnapshot? loaded = TagServices?.Load(), allLoaded = ViewTagServices?.Load() ?? loaded;
         string? reason = MediaStampBlocked(loaded);
-        string? allReason = reason ?? (_taggableTiles.Length == 0 ? Texts.T("media.selection.note.noneSaved") : null);
+        string? allReason = MediaStampBlocked(allLoaded, all: true)
+            ?? (_taggableTiles.Length == 0 ? Texts.T("media.selection.note.noneSaved") : null);
         int selected = _grid.Selection.Count;
         string? selectionReason = reason ?? (selected == 0 ? Texts.T("media.selection.reason.none")
             : notSaved == selected ? Texts.T("media.selection.note.noneSaved") : null);
-        _mediaStampBar.Show(MediaStampRun.ScopeLabel(_taggableTiles.Length, StampScopeTotal),
-            _mediaStamp?.Resolve(loaded?.Snapshot).Count ?? 0, allReason, selectionReason, _mediaStampRun, _selectionBusy);
+        int selectionTags = _mediaStamp?.Resolve(loaded?.Snapshot).Count ?? 0;
+        int allTags = _mediaStamp?.Resolve(allLoaded?.Snapshot).Count ?? 0;
+        string empty = Texts.T("tags.quick.archive.emptyStamp");
+        SetStampAction(_tagAllMatches, MediaStampBar.TagAll, Texts.T("media.matches.tag"), allReason, MatchTaggableScope());
+        SetStampAction(_stampAllMatches, MediaStampBar.StampAll, Texts.T("media.matches.stamp"),
+            allReason ?? (allTags == 0 ? empty : null), MatchTaggableScope());
+        string stampLabel = selectionTags == 0 ? CommandCatalog.Label(QuickTagCommands.StampApply)
+            : Texts.T("media.selection.stampCount", GroupCount(selectionTags));
+        bool fitChanged = _stampHasTags != (selectionTags > 0) || !Equals(_selStamp.Content, stampLabel);
+        _stampHasTags = selectionTags > 0;
+        SetStampAction(_selStamp, QuickTagCommands.StampApply, stampLabel, selectionReason ?? (selectionTags == 0 ? empty : null));
+        _stampScope.Text = (ViewTagServices ?? TagServices) != null ? MatchTaggableScope() : Texts.T("media.matches.count", GroupCount(StampScopeTotal));
+        _stampScope.IsVisible = !(_building != null || _presentPending || _filterFailed) && (StampScopeTotal > 0 || _filterActive);
+        ToolTip.SetTip(_stampScope, _stampScope.Text);
+        UpdateChipRowVisibility();
+        bool undoFocused = _stampUndo.IsKeyboardFocusWithin;
+        _stampUndo.Content = Texts.T("tags.quick.undo");
+        _stampUndo.IsVisible = _mediaStampRun?.HasUndo == true;
+        _stampUndo.IsEnabled = !_selectionBusy && _mediaStampRun?.CanUndo == true;
+        if (undoFocused && !_stampUndo.IsVisible) FocusStampOrigin();
+        _stampStatus.Text = _mediaStampRun?.StatusText;
+        _stampStatus.IsVisible = !string.IsNullOrEmpty(_stampStatus.Text);
+        if (fitChanged) { ResetSelectionFit(); RefreshWorkView(); }
+        if (_stampRequest is { } pending)
+        {
+            if (allReason != null || !SameStamp(pending, _mediaStamp, allLoaded?.Snapshot)) DismissStampAsk();
+            else LocalizeStampAsk(pending);
+        }
+        UpdateStampFeedbackVisibility();
     }
 
-    private void RefreshMediaStampVisibility()
+    private static string GroupCount(int count) => count.ToString("N0", Texts.Culture);
+
+    private string MatchTaggableScope() => Texts.T("media.matches.taggable", GroupCount(_taggableTiles.Length), GroupCount(StampScopeTotal));
+
+    private static void SetStampAction(Button button, string command, string label, string? reason, string? scope = null)
     {
-        if (_mediaStampBar is not { } bar) return;
-        bool active = _grid.Selection.Count > 0 || _mediaStampRun != null;
-        bool hadFocus = bar.IsKeyboardFocusWithin;
-        WorkViewGate.Apply(bar, _workView, stateVisible: TagServices != null
-            && (StampScopeTotal > 0 || _mediaStampRun != null) && (!_focusMode || active), nonDefaultState: active);
-        if (hadFocus && !bar.IsVisible) FocusGrid();
+        button.Content = label;
+        button.IsEnabled = reason == null;
+        button.Tag = reason;
+        string tip = CommandBindings.Tooltip(command, reason, label, keyContext: "media");
+        if (scope != null && reason == null) tip = scope + " · " + tip;
+        ToolTip.SetTip(button, tip);
+        ToolTip.SetShowOnDisabled(button, true);
+        AutomationProperties.SetName(button, label);
+        AutomationProperties.SetHelpText(button, tip);
     }
 
-    private void ApplyMediaStampView()
-    {
-        bool wasVisible = _mediaStampBar?.IsVisible == true;
-        RefreshMediaStampVisibility();
-        if (!wasVisible && _mediaStampBar?.IsVisible == true) UpdateMediaStampBar();
-    }
-
-    private string? MediaStampBlocked(PrivateTagLoadSnapshot? loaded)
+    private string? MediaStampBlocked(PrivateTagLoadSnapshot? loaded, bool all = false)
     {
         if (_lifetime.IsCancellationRequested || _selectionBusy || loaded?.State != PrivateTagLoadState.Ready)
             return Texts.T("media.selection.reason.unavailable");
-        return _building != null || (_presentPending && !_presentPendingKeepsView)
+        return _building != null || (_presentPending && (all || !_presentPendingKeepsView))
+            || (all && (SoundFilterActive && _audioProgress != null || _breakdownText != (_nameFilter.Text ?? string.Empty)))
             ? Texts.T("media.selection.reason.building") : null;
     }
 
@@ -106,9 +180,10 @@ public sealed partial class MediaPage
     private void StartMediaStampCommand(string command, Control origin)
     {
         RefreshContentBoundary();
-        if (TagServices is not { } services || MediaStampBlocked(services.Load()) != null) return;
         bool all = command != QuickTagCommands.StampApply;
-        if (all && ViewTagServices is { } viewServices) services = viewServices;
+        if ((all ? ViewTagServices ?? TagServices : TagServices) is not { } services) return;
+        PrivateTagLoadSnapshot loaded = services.Load();
+        if (MediaStampBlocked(loaded, all) != null) return;
         IReadOnlyList<MediaLibraryTile> scope = all ? _tiles : SelectedTiles;
         MediaLibraryTile[] tiles = all && ReferenceEquals(_stampProjection, scope)
             ? _taggableTiles : scope.Where(CanTagTile).ToArray();
@@ -122,16 +197,91 @@ public sealed partial class MediaPage
         string CountLabel() => MediaStampRun.ScopeLabel(files, total);
         if (command == MediaStampBar.TagAll)
         {
+            DismissStampAsk();
             OpenActions.Start(() => OpenSelectionTagPopoverAsync(tiles, origin, QuickTagInitialFocus.TagInput, services, CountLabel()), command);
             return;
         }
         QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(TagContext.Empty) ?? new();
-        MediaSelectionTagSession target = NewSelectionTagSession(tiles, services);
-        if (options.Stamp?.Resolve(target.Snapshot).Count is not > 0) return;
-        _mediaStampRun?.Dispose();
-        Func<StampCompletionCheck>? completion = all && services.AllowsWrite is { } allows
+        TagId[] tags = options.Stamp?.Resolve(loaded.Snapshot).Select(tag => tag.Id).ToArray() ?? [];
+        if (tags.Length == 0) return;
+        if (all)
+        {
+            // Freeze the projection and stamp before showing the question. No write is started here.
+            DismissExportAllAsk();
+            DismissQueueAsk();
+            StampRequest request = new(scope, tiles, total, _stampBoundaryVersion, services, tags);
+            _stampRequest = request;
+            LocalizeStampAsk(request);
+            _stampAsk.IsVisible = true;
+            UpdateStampFeedbackVisibility();
+            // Let the menu close and restore its anchor first. Cancel, not Write, gets the initial focus.
+            Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_stampRequest, request)) _stampNo.Focus(NavigationMethod.Tab); }, DispatcherPriority.Background);
+            return;
+        }
+        StartStampRun(options, NewSelectionTagSession(tiles, services), CountLabel, command);
+    }
+
+    private void LocalizeStampAsk(StampRequest request)
+    {
+        _stampQuestion.Text = Texts.T("media.matches.stampQuestion", GroupCount(request.Tiles.Length), GroupCount(request.Total), GroupCount(request.Tags.Length));
+        _stampYes.Content = Texts.T("media.matches.stampConfirm");
+        _stampNo.Content = Texts.T("media.exportAll.confirm.no");
+        AutomationProperties.SetHelpText(_stampYes, _stampQuestion.Text);
+        AutomationProperties.SetHelpText(_stampNo, _stampQuestion.Text);
+    }
+
+    private void FocusStampOrigin()
+    {
+        if (_more.IsEffectivelyVisible && _more.Focus(NavigationMethod.Tab)) return;
+        FocusGrid();
+    }
+
+    private void DismissStampAsk()
+    {
+        bool focused = _stampAsk.IsKeyboardFocusWithin;
+        _stampRequest = null;
+        _stampAsk.IsVisible = false;
+        UpdateStampFeedbackVisibility();
+        if (focused && !_lifetime.IsCancellationRequested) FocusStampOrigin();
+    }
+
+    private void UpdateStampFeedbackVisibility() => _stampFeedback.IsVisible = _stampAsk.IsVisible || _stampStatus.IsVisible || _stampUndo.IsVisible;
+
+    private bool DismissStampOnEscape(KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || _stampRequest == null) return false;
+        DismissStampAsk();
+        e.Handled = true;
+        return true;
+    }
+
+    private static bool SameStamp(StampRequest request, QuickTagStamp? stamp, PrivateTagStoreSnapshot? snapshot) =>
+        stamp != null && request.Tags.SequenceEqual(stamp.Resolve(snapshot).Select(tag => tag.Id));
+
+    private void ConfirmStampAll()
+    {
+        StampRequest? request = _stampRequest;
+        DismissStampAsk();
+        if (request == null) return;
+        RefreshContentBoundary();
+        if (!ReferenceEquals(request.Projection, _tiles) || request.Total != StampScopeTotal ||
+            request.Boundary != _stampBoundaryVersion || !ReferenceEquals(request.Services, ViewTagServices ?? TagServices) ||
+            MediaStampBlocked(request.Services.Load(), all: true) != null) return;
+        QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(TagContext.Empty) ?? new();
+        MediaSelectionTagSession target = NewSelectionTagSession(request.Tiles, request.Services);
+        if (options.Stamp is not { } stamp || !SameStamp(request, stamp, target.Snapshot)) return;
+        // The confirmation's stamp also stays fixed during the joined write and its completion check.
+        options = options with { Stamp = new QuickTagStamp(stamp.ToNames(), stamp.Capacity) };
+        Func<StampCompletionCheck>? completion = request.Services.AllowsWrite is { } allows
             ? () => CaptureViewStampCompletion(target.Subjects(), allows) : null;
-        MediaStampRun run = new(options, QuickTagTarget.For(target, completion), CountLabel);
+        StartStampRun(options, target, () => MediaStampRun.ScopeLabel(request.Tiles.Length, request.Total), MediaStampBar.StampAll, completion);
+    }
+
+    private void StartStampRun(QuickTagPopoverOptions options, MediaSelectionTagSession target, Func<string> scope,
+        string command, Func<StampCompletionCheck>? completion = null)
+    {
+        _mediaStampRun?.Dispose();
+        MediaStampRun run = new(options, QuickTagTarget.For(target, completion), scope);
         _mediaStampRun = run;
         OpenActions.Start(() => ApplyMediaStampAsync(run), command);
     }
@@ -181,6 +331,7 @@ public sealed partial class MediaPage
 
     private void EndMediaStamp()
     {
+        DismissStampAsk();
         if (_mediaStamp != null) _mediaStamp.Changed -= UpdateMediaStampBar;
         _mediaStampRun?.Dispose();
     }

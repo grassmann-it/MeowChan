@@ -1365,9 +1365,16 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private async void OnStamp(object? sender, RoutedEventArgs e) => await OpenActions.RunAsync(() => ApplyStampAsync(), "tags.quick.stamp.click");
 
+    internal Action? ConfirmStamp { get; set; }
+
     /// <summary>Gives the stamp set to the shown medium or selection (Ctrl+Shift+Enter, the footer button).</summary>
     internal async Task<QuickTagStampResult> ApplyStampAsync(bool reportAlreadyComplete = false)
     {
+        if (ConfirmStamp is { } confirm)
+        {
+            if (!_disposed && StampButton.IsEnabled && !WriteToken.IsCancellationRequested) confirm();
+            return QuickTagStampResult.None;
+        }
         QuickTagStampResult result = QuickTagStampResult.None;
         await Guard(async () =>
         {

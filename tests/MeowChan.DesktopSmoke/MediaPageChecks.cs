@@ -688,12 +688,19 @@ internal static partial class MediaPageChecks
             Require(Selected().SequenceEqual(["sel-z.png"]) && bar.Text == Texts.T("media.selection.count", 1), "A plain click must select one tile: " + string.Join(",", Selected()));
             // The row appears with the first selected tile, counter and actions on one line; the how-to is the tag action's tooltip.
             Require(selectionRow.IsVisible && bar.IsEffectivelyVisible && tag.IsEffectivelyVisible && clear.IsEffectivelyVisible, "The action row must appear with a selection.");
-            Require(new Control[] { bar, tag, gallery, export, clear }.Select(control => (int)Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), page)!.Value.Y)).Distinct().Count() == 1,
+            Button selectionMore = C<Button>(page, "MediaSelectionMore");
+            Require(!export.IsEffectivelyVisible && selectionMore.IsEffectivelyVisible, "Selection export belongs in selection More.");
+            Require((string?)tag.Content == Texts.T("media.tags.edit") && (string?)gallery.Content == Texts.T("media.selection.openGallery"),
+                "The single-item selection must use single-item labels.");
+            Require(new Control[] { bar, tag, gallery, selectionMore, clear }.Where(control => control.IsEffectivelyVisible)
+                .Select(control => (int)Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), page)!.Value.Y)).Distinct().Count() == 1,
                 "The counter and the actions must share one line.");
-            Require((ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.howTo")) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.tag.hint")),
+            Require((ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.howTo")) && (ToolTip.GetTip(tag) as string)!.Contains(Texts.T("media.selection.editTags.hint")),
                 "The tag action's tooltip must carry the how-to sentence.");
             await ClickTileAsync(page, window, 2, KeyModifiers.Shift);
             Require(Selected().SequenceEqual(order[..3]) && bar.Text == Texts.T("media.selection.count", 3), "Shift+click must select the range: " + string.Join(",", Selected()));
+            Require((string?)tag.Content == Texts.T("command.tagging.tag-together") && (string?)gallery.Content == Texts.T("media.selection.gallery"),
+                "The multi-item selection must use batch labels.");
             await UntilAsync(() => Marked(0) && Marked(1) && Marked(2) && !Marked(3));
             grid.Focus();
             grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -803,7 +810,13 @@ internal static partial class MediaPageChecks
             Require(Selected().SequenceEqual(chosen), "Closing the tag dialog must keep the selection.");
 
             // Originale exportieren: the three originals, once each, from the shown occurrence of the pair only.
-            ClickRaise(export);
+            MenuFlyout selectionFlyout = (MenuFlyout)selectionMore.Flyout!;
+            selectionFlyout.ShowAt(selectionMore);
+            Require(selectionFlyout.IsOpen, "Selection More did not open.");
+            MenuItem exportItem = selectionFlyout.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.selection.export");
+            Require(exportItem.IsEnabled && exportItem.Command?.CanExecute(null) == true, "Selection export is not available in More.");
+            selectionFlyout.Hide();
+            exportItem.Command!.Execute(null);
             await UntilAsync(() => exported.Count == 1);
             (FavoriteExportAsset[] assets, int unavailable, FavoriteExportResult result) = exported[0];
             Require(assets.Length == 3 && unavailable == 0 && result.Copied == 3, "Export must offer and copy exactly three originals.");

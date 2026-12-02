@@ -91,7 +91,7 @@ public sealed partial class MediaPage
         _sidebarToggles.Children.Add(_panelToggle);
         // Keep the independent switches together, after the focus-mode button.
         foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _booruOpen,
-            _queueWalk, _taggingPageOpen, _queueAll, _mediaFolders, _more })
+            _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _more })
         {
             control.VerticalAlignment = VerticalAlignment.Center;
             // Buttons match the 32 dip combo box beside them (Workspace.Size.Input) instead of sitting 1 dip inside its edges at 30 (G3).

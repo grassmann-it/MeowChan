@@ -82,6 +82,7 @@ public sealed partial class MediaPage
     internal async Task ExportAllAsync()
     {
         if (!_exportAll.IsEnabled || ExportOriginals == null) return;
+        DismissStampAsk();
         IReadOnlyList<MediaLibraryTile> tiles = _tiles; // Replaced, never changed in place: a frozen view of what is shown now.
         MediaLibraryExportSize size = MediaLibraryExport.Measure(tiles);
         if (size.Exceeds(ExportAllConfirmAbove.Files, ExportAllConfirmAbove.Bytes))

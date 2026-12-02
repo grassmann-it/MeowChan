@@ -60,8 +60,10 @@ internal sealed class MediaStampRun : IDisposable
     }
 
     internal static string ScopeLabel(int files, int total) => files < total
-        ? Texts.T("tags.quick.scope.filesOfTotal", files, total)
-        : Texts.Count("tags.quick.files", files);
+        ? Texts.T("tags.quick.scope.filesOfTotal", Group(files), Group(total))
+        : Texts.Count("tags.quick.files", files, Group(files));
+
+    private static string Group(int value) => value.ToString("N0", Texts.Culture);
 
     internal Task ApplyAsync(CancellationToken token) => _session.ApplyStampJoinedAsync(token);
 

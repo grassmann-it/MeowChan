@@ -205,7 +205,11 @@ public sealed partial class MediaPage
     {
         // TextChanged is deferred until rendering: IME/accessibility/paste must revoke the handoff now,
         // even while QueryChanged is debounced. Programmatic term/control synchronization is _localizing.
-        _nameFilter.TextChanging += (_, _) => NoteBooruHandoffInteraction();
+        _nameFilter.TextChanging += (_, _) =>
+        {
+            NoteBooruHandoffInteraction();
+            DismissStampAsk();
+        };
         // Click can be delivered by accessibility/commands without a page pointer/key event. These
         // actions change the ordering, not the filter terms, so they do not go through FilterEdited.
         _sortDirection.Click += (_, _) => NoteBooruHandoffInteraction();

@@ -66,7 +66,7 @@ public sealed class MediaWorkViewTests
             foreach (string id in new[] { "media.selection.status", "media.selection.gallery", "media.selection.clear", "media.selection.more" })
                 Assert.Equal(Presence.Required, P(id, view));
         Assert.Equal([Presence.Overflow, Presence.Direct, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.tag", view)));
-        Assert.Equal([Presence.Overflow, Presence.Overflow, Presence.Direct], WorkViewSetting.All.Select(view => P("media.selection.export", view)));
+        Assert.All(WorkViewSetting.All, view => Assert.Equal(Presence.Overflow, P("media.selection.export", view)));
     }
 
     [Fact]

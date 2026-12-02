@@ -448,7 +448,7 @@ public static class CommandCatalog
         new("media.filter.edit", "media.filter.chip.edit", "Edit…", "Bearbeiten…", "edit-2", null, CommandScope.Media, new[] { "media-filter-chip" }),
         new("media.filter.copy-query", "media.filter.chip.copyText", "Copy filters as text", "Filter als Text kopieren", "clipboard", null, CommandScope.Media, new[] { "media-filter-chip", "media-filter-row" }),
         new("media.filter.reset-all", "media.filter.resetAll", "Reset all", "Alle zurücksetzen", "rotate-ccw", null, CommandScope.Archive | CommandScope.Media, new[] { "media-filter-chip", "media-filter-row", "archive-active-filter-chip" }),
-        new("media.queue.all", "media.queue.all", "Add all shown to the tagging queue…", "Alle angezeigten zur Tagging-Warteschlange hinzufügen…", "plus", null, CommandScope.Media, new[] { "media-filter-chip" }),
+        new("media.queue.all", "media.queue.all", "Add all matches to the tagging queue…", "Alle Treffer zur Tagging-Warteschlange hinzufügen…", "plus", null, CommandScope.Media, new[] { "media-filter-chip" }),
         new("feedback.copy-text", "command.feedback.copy-text", "Copy message text", "Meldungstext kopieren", "copy", null, CommandScope.Application, new[] { "notification" }),
         new("feedback.dismiss", "feedback.dismiss", "Dismiss message", "Meldung ausblenden", "x", null, CommandScope.Application, new[] { "notification" }),
         new("feedback.dismiss-all", "command.feedback.dismiss-all", "Close all notifications", "Alle Benachrichtigungen schließen", "x", null, CommandScope.Application, new[] { "notification" }),

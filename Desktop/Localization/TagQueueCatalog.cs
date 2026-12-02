@@ -10,7 +10,7 @@ internal static class TagQueueCatalog
     {
         ("media.selection.queue", "Add to tagging queue", "Zur Tagging-Warteschlange"),
         ("media.selection.queue.hint", "Adds the selected media files to the tagging queue. Nothing is tagged by adding.", "Fügt die ausgewählten Mediendateien der Tagging-Warteschlange hinzu. Beim Hinzufügen wird nichts getaggt."),
-        ("media.queue.all", "Add all shown to the tagging queue…", "Alle angezeigten zur Tagging-Warteschlange hinzufügen…"),
+        ("media.queue.all", "Add all matches to the tagging queue…", "Alle Treffer zur Tagging-Warteschlange hinzufügen…"),
         ("media.queue.group", "Add to tagging queue in group", "Zur Tagging-Warteschlange in Gruppe"),
         ("command.media.queue.add", "Add to tagging queue", "Zur Tagging-Warteschlange hinzufügen"),
         ("command.media.queue.open", "Walk through tagging queue", "Tagging-Warteschlange durchgehen"),

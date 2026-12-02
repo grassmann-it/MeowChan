@@ -81,6 +81,8 @@ internal sealed record QuickTagPopoverOptions
     internal TagRecentList? Recent { get; init; }
     /// <summary>The profile's stamp set (PT5), the same one the gallery panel shows; null gives the popover an empty stamp.</summary>
     internal QuickTagStamp? Stamp { get; init; }
+    /// <summary>When supplied, applying a stamp hands off to the host's confirmation instead of writing in the popover.</summary>
+    internal Action? ConfirmStamp { get; init; }
 
     /// <summary>A session over <paramref name="target"/> with these limits (undo depth) and this stamp.</summary>
     internal QuickTagSession NewSession(IQuickTagTarget target) =>
@@ -293,6 +295,7 @@ internal sealed class QuickTagPopover
             popover = new(anchor, options, createdSurface, session, createdSurface, unsubscribe, decisionRow);
             popover.WireDecision(decisionRow);
             createdSurface.CloseRequested += () => popover.Close(QuickTagPopoverCloseReason.Closed);
+            createdSurface.ConfirmStamp = options.ConfirmStamp;
             createdSurface.AdvancedRequested += () => popover.Close(QuickTagPopoverCloseReason.Advanced);
             return popover;
         }

@@ -14,7 +14,7 @@ using System.IO;
 namespace MeowChan;
 
 // "Add to tagging queue" on the media page: the selection (button, menu, shortcut), the tile of a menu, and everything the filter shows
-// ("Add all shown to the tagging queue…"). Above the confirmation limit (a setting) the page asks first, inline and without blocking,
+// ("Add all matches to the tagging queue…"). Above the confirmation limit (a setting) the page asks first, inline and without blocking,
 // like "export all"; the tiles are frozen when the user clicks, and a pending question is dropped when the grid changes under it.
 // The queue only remembers which media to walk through; nothing is tagged, favorited or rated by adding.
 public sealed partial class MediaPage
@@ -57,7 +57,7 @@ public sealed partial class MediaPage
     internal Func<bool>? OpenTaggingPage { get; set; }
     private readonly Button _queueWalk = new() { Name = "MediaQueueWalk", IsVisible = false };
     private readonly Button _taggingPageOpen = new() { Name = "MediaTaggingPageOpen", IsVisible = false };
-    // QW-A #10: "Add all shown to the tagging queue…" under More; the executor is the chip menu's (AddAllShownToQueueAsync), which asks above the limit.
+    // Header More and the chip menu share AddAllShownToQueueAsync, which asks above the limit.
     private readonly Button _queueAll = new() { Name = "MediaQueueAll", IsVisible = false };
     private TagQueueSnapshot? _queueSnapshot;
     // The keys of the queue (every state) for the badges and the queue term; null while the queue is unreadable.
@@ -203,6 +203,7 @@ public sealed partial class MediaPage
     private async Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles)
     {
         if (AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || tiles.Count == 0) return;
+        DismissStampAsk();
         IReadOnlyList<MediaLibraryEntry> entries = tiles.Select(tile => tile.Entry).ToArray();
         if (entries.Count > TagQueueConfirmAbove)
         {

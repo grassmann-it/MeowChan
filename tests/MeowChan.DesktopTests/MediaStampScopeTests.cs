@@ -85,26 +85,32 @@ public sealed class MediaStampScopeTests
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
         await page.BuildTask;
         await page.PresentTask;
-        Button tagAll = ById<Button>(page, "MediaStampTagAll");
         page.ApplyWorkView(WorkView.Barebones, viewChanged: true);
-        Assert.False(tagAll.IsEffectivelyVisible);
+        Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         page.ApplyWorkView(WorkView.Simple, viewChanged: true);
-        Assert.True(tagAll.IsEffectivelyVisible);
-        Assert.Contains("3 of 5", tagAll.Content?.ToString());
+        Assert.Contains("3 of 5", ById<TextBlock>(page, "MediaMatchesScope").Text);
+        Button more = ById<Button>(page, "MediaMore");
+        Assert.True(more.IsEffectivelyVisible);
         page.SetFocusMode(true);
         Assert.True(page.IsFocusMode);
-        Assert.False(tagAll.IsEffectivelyVisible);
+        Assert.False(more.IsEffectivelyVisible);
         page.SetFocusMode(false);
-        Assert.True(tagAll.IsEffectivelyVisible);
+        Assert.True(more.IsEffectivelyVisible);
         Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Favorite)));
         await page.PresentTask;
         ListBox grid = ById<ListBox>(page, "MediaGrid");
         Assert.Equal(2, grid.ItemCount);
         grid.SelectedIndex = 0;
 
-        AssertTagAll(page, "MediaStamp");
+        InvokeMediaMatchAction(page, "MediaStampTagAll");
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        Assert.Equal(2, popover.Surface!.Session.Target.Coverage().Total);
+        Assert.Contains("2 of 3", popover.Surface.TargetLabel);
+        popover.Close();
         Assert.Equal(0, grid.SelectedIndex);
+        grid.Selection.Clear();
         await AssertStampAndUndoAsync(page, session, fixture, "MediaStamp");
+        grid.SelectedIndex = 0;
 
         PrivateTagStoreSnapshot before = Snapshot(session);
         MediaLibraryTileRow selected = Assert.IsType<MediaLibraryTileRow>(grid.SelectedItem);
@@ -152,12 +158,55 @@ public sealed class MediaStampScopeTests
         MediaLibraryTileRow row = Assert.IsType<MediaLibraryTileRow>(Assert.Single(grid.Items));
         Assert.Equal(MediaLibraryPresence.Missing, row.Entry.Presence);
         grid.SelectedIndex = 0;
-        Assert.False(ById<Button>(page, "MediaStampTagAll").IsEnabled);
-        Assert.False(ById<Button>(page, "MediaStampStampAll").IsEnabled);
+        MenuFlyout flyout = OpenMediaMatchMenu(page);
+        Assert.False(MatchItem(flyout, "MediaStampTagAll").IsEnabled);
+        Assert.False(MatchItem(flyout, "MediaStampStampAll").IsEnabled);
+        flyout.Hide();
         Assert.False(ById<Button>(page, "MediaStampApply").IsEnabled);
         PressMediaStamp(grid);
         Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
         AssertInitialTags(session, fixture);
+    });
+
+    [Fact]
+    public void MediaPageStampConfirmationCannotWriteAfterCancelOrFilterChange() => WithProfile(async (window, session, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        long revision = Snapshot(session).Revision;
+        Button yes = ById<Button>(page, "MediaStampConfirmYes");
+        Button no = ById<Button>(page, "MediaStampConfirmNo");
+        InvokeMediaMatchAction(page, "MediaStampStampAll");
+        Assert.True(yes.IsEffectivelyVisible);
+        Assert.Equal(revision, Snapshot(session).Revision);
+        await BooruTestSupport.WaitAsync(() => no.IsFocused, "Cancel to receive focus");
+        no.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Assert.False(yes.IsEffectivelyVisible);
+        Assert.Equal(revision, Snapshot(session).Revision);
+
+        InvokeMediaMatchAction(page, "MediaStampStampAll");
+        Assert.True(yes.IsEffectivelyVisible);
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Favorite)));
+        Assert.False(yes.IsEffectivelyVisible);
+        await page.PresentTask;
+        Click(yes); // An already queued activation cannot confirm the retired question.
+        Assert.Equal(revision, Snapshot(session).Revision);
+        InvokeMediaMatchAction(page, "MediaStampStampAll");
+        Assert.Contains("2 of 3", ById<TextBlock>(page, "MediaStampConfirmText").Text);
+        Assert.Equal(revision, Snapshot(session).Revision);
+        QuickTagStamp stamp = Assert.IsType<QuickTagStamp>(page.TagPopoverOptions?.Invoke(TagContext.Empty).Stamp);
+        Assert.True(stamp.Clear());
+        Assert.False(yes.IsEffectivelyVisible);
+        Click(yes);
+        Assert.Equal(revision, Snapshot(session).Revision);
+
+        MenuFlyout flyout = OpenMediaMatchMenu(page);
+        MenuItem emptyStamp = MatchItem(flyout, "MediaStampStampAll");
+        Assert.False(emptyStamp.IsEnabled);
+        Assert.Contains(Texts.T("tags.quick.archive.emptyStamp"), AutomationProperties.GetHelpText(emptyStamp));
+        flyout.Hide();
     });
 
     [Fact]
@@ -833,28 +882,35 @@ public sealed class MediaStampScopeTests
         {
             MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]);
             var (entered, release) = HoldStampWrite(session, blocked);
-            Button stamp = ById<Button>(page, "MediaStampStampAll");
+            Button stampSource = MediaMatchStampSource(page);
             try
             {
-                Click(stamp);
+                ConfirmMediaMatchStamp(page);
                 CancellationToken write = await entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
-                Assert.False(stamp.IsEnabled);
+                Assert.False(stampSource.IsEnabled);
                 SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
                 Assert.False(write.IsCancellationRequested);
             }
             finally { release.TrySetResult(); }
-            await BooruTestSupport.WaitAsync(() => stamp.IsEnabled, "the rejected media stamp to finish");
+            await BooruTestSupport.WaitAsync(() => stampSource.IsEnabled, "the rejected media stamp to finish");
             Assert.Equal(Texts.T("tags.media.error.unavailable"), ById<TextBlock>(page, "MediaStampStatus").Text);
         }
         else
         {
-            Click(ById<Button>(page, "MediaStampTagAll"));
+            InvokeMediaMatchAction(page, "MediaStampTagAll");
             QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
             QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
             Assert.Equal(3, surface.Session.Target.Coverage().Total);
+            long revision = Snapshot(session).Revision;
+            Click(surface.StampButton);
+            Button yes = ById<Button>(page, "MediaStampConfirmYes");
+            await BooruTestSupport.WaitAsync(() => yes.IsEffectivelyVisible, "the popover to hand off to confirmation");
+            Assert.False(popover.IsOpen);
+            Assert.Equal(revision, Snapshot(session).Revision);
             SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
-            Assert.True(popover.IsOpen);
-            Assert.Equal(QuickTagStampOutcome.Refused, (await surface.ApplyStampAsync()).Outcome);
+            Click(yes);
+            await page.PresentTask;
+            Assert.Equal(revision, Snapshot(session).Revision);
         }
         AssertInitialTags(session, fixture);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
@@ -882,10 +938,11 @@ public sealed class MediaStampScopeTests
         ListBox grid = ById<ListBox>(page, "MediaGrid");
         Assert.Equal(new[] { "101", "103" }, grid.Items.Cast<MediaLibraryTileRow>().Select(row => row.Entry.BooruPostId).Order());
         Assert.Equal(-1, grid.SelectedIndex);
-        Button stamp = ById<Button>(page, "MediaStampStampAll");
+        Button stamp = MediaMatchStampSource(page);
         Button undo = ById<Button>(page, "MediaStampUndo");
         TextBlock status = ById<TextBlock>(page, "MediaStampStatus");
-        Assert.True(stamp.IsEffectivelyVisible && stamp.IsEnabled);
+        Assert.False(stamp.IsEffectivelyVisible);
+        Assert.True(stamp.IsEnabled);
 
         PrivateTagStoreSnapshot before = Snapshot(session);
         LocalMediaTagTarget blockedRevision = Assert.IsType<LocalMediaTagTarget>(before.ResolveLocal(blocked.Observation).Target);
@@ -894,7 +951,7 @@ public sealed class MediaStampScopeTests
         // Keep the admitted projection for the click only. The write and completion checks read the live profile.
         SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
         page.ReadContentProfile = () => displayed;
-        try { Click(stamp); }
+        try { ConfirmMediaMatchStamp(page); }
         finally { page.ReadContentProfile = readProfile; }
 
         string refusal = Texts.T("menu.unavailable.selection");
@@ -913,7 +970,7 @@ public sealed class MediaStampScopeTests
             Assert.False(undo.IsVisible);
             Assert.Equal(before.Fingerprint, after.Fingerprint);
             SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
-            Click(stamp);
+            ConfirmMediaMatchStamp(page);
             await BooruTestSupport.WaitAsync(() => stamp.IsEnabled &&
                 status.Text?.EndsWith(Texts.T("tags.quick.stamp.complete"), StringComparison.Ordinal) == true, "the admitted whole-view no-op");
             Assert.False(undo.IsVisible);
@@ -967,9 +1024,13 @@ public sealed class MediaStampScopeTests
 
     private static async Task AssertStampAndUndoAsync(Visual view, DesktopSessionHost session, Fixture fixture, string prefix)
     {
-        Button stamp = ById<Button>(view, prefix + "StampAll");
-        Assert.True(stamp.IsEnabled);
-        Click(stamp);
+        if (view is MediaPage page) ConfirmMediaMatchStamp(page);
+        else
+        {
+            Button stamp = ById<Button>(view, prefix + "StampAll");
+            Assert.True(stamp.IsEnabled);
+            Click(stamp);
+        }
         Button undo = ById<Button>(view, prefix + "Undo");
         await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "the joined Undo action");
         Assert.Contains("2 of 3", ById<TextBlock>(view, prefix + "Status").Text);
@@ -979,6 +1040,39 @@ public sealed class MediaStampScopeTests
         Click(undo);
         await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the entire stamp to be undone");
         AssertInitialTags(session, fixture);
+    }
+
+    private static MenuFlyout OpenMediaMatchMenu(MediaPage page)
+    {
+        Button more = ById<Button>(page, "MediaMore");
+        Assert.True(more.IsEffectivelyVisible && more.Focus());
+        MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
+        flyout.ShowAt(more);
+        Assert.True(flyout.IsOpen);
+        return flyout;
+    }
+
+    private static Button MediaMatchStampSource(MediaPage page) =>
+        Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == "MediaStampStampAll");
+
+    private static MenuItem MatchItem(MenuFlyout flyout, string id) =>
+        Assert.Single(flyout.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == id);
+
+    private static void InvokeMediaMatchAction(MediaPage page, string id)
+    {
+        MenuFlyout flyout = OpenMediaMatchMenu(page);
+        MenuItem item = MatchItem(flyout, id);
+        Assert.True(item.IsEnabled && item.Command!.CanExecute(null));
+        flyout.Hide();
+        item.Command!.Execute(null);
+    }
+
+    private static void ConfirmMediaMatchStamp(MediaPage page)
+    {
+        InvokeMediaMatchAction(page, "MediaStampStampAll");
+        Button yes = ById<Button>(page, "MediaStampConfirmYes");
+        Assert.True(yes.IsEffectivelyVisible);
+        Click(yes);
     }
 
     private static void AssertInitialTags(DesktopSessionHost session, Fixture fixture)

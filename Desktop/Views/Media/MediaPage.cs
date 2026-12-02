@@ -210,6 +210,7 @@ public sealed partial class MediaPage : UserControl
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
         _headerBody.Children.Add(filterSurface);
         _headerBody.Children.Add(BuildExportAllAsk()); _headerBody.Children.Add(BuildSelectionBar());
+        header.Children.Add(BuildMediaStampFeedback());
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {
             ItemHeight = _tileAppearance.CellHeight, ColumnWidth = _tileAppearance.CellWidth, FillColumns = true
@@ -269,7 +270,7 @@ public sealed partial class MediaPage : UserControl
 
     internal bool IsAvailable
     {
-        set { _available = value; UpdateStatus(); }
+        set { _available = value; if (!value) DismissStampAsk(); UpdateStatus(); }
     }
 
     internal MediaLibrarySort Sort => SelectedSort;
@@ -445,6 +446,7 @@ public sealed partial class MediaPage : UserControl
     /// </param>
     private void Present(bool keepView = false, bool boundaryChanged = false)
     {
+        DismissStampAsk();
         _presenting?.Cancel();
         _presenting = null;
         // A query presentation that is still being computed is not turned into a data one by a refresh that replaces it.
@@ -674,6 +676,7 @@ public sealed partial class MediaPage : UserControl
         InvalidateSharedMediaMenu();
         DismissExportAllAsk(); // A pending "export all" question was about tiles that may no longer be shown.
         DismissQueueAsk();
+        DismissStampAsk();
         _filterActive = result.FilterActive;
         _filterFailed = result.ErrorKey != null;
         _untaggedTiles = result.UntaggedTiles;
@@ -1159,7 +1162,7 @@ public sealed partial class MediaPage : UserControl
 
     private void OnGridPageShortcut(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || RouteMediaStampKey(e)) return;
+        if (e.Handled || DismissStampOnEscape(e) || RouteMediaStampKey(e)) return;
         if (IsPageMediaShortcut(e)) OnGridKeyDown(sender, e);
     }
 

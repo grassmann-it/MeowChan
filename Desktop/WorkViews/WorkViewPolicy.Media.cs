@@ -33,6 +33,8 @@ public static partial class WorkViewPolicy
         // QW-A #10: the mass action of the tagging way was only in the chip menu and the context menus; it is an entry under More as well.
         // It confirms above the queue limit of Settings (Storage and limits), like the chip menu entry.
         new("media.toolbar.queue-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.queue.all", OverflowOrder: 36),
+        new("media.toolbar.tag-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "thread.tag-media", OverflowOrder: 37),
+        new("media.toolbar.stamp-all", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "thread.stamp-media", OverflowOrder: 38),
         // QW-A #1: the way to the folder sources (Settings, Storage and limits, Media folders) from the page they feed.
         new("media.toolbar.folders", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, "media.folders", OverflowOrder: 60),
         // The existing Booru workbench is optional; when available its launcher is appended to this same More surface.
@@ -70,11 +72,11 @@ public static partial class WorkViewPolicy
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.more", WorkViewPage.Media, WorkViewKind.Element, Required),
-        new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Element, Hidden, Direct, Direct,
-            CommandId: "thread.stamp-media", Alternative: "thread.stamp-media"),
+        new("media.selection.stamp", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct,
+            CommandId: "tags.quick.stamp-apply", OverflowOrder: 16),
         new("media.selection.tag", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 10),
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.
         new("media.selection.queue", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 5),
-        new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Direct, OverflowOrder: 20),
+        new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
     ];
 }

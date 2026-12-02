@@ -41,7 +41,7 @@ public sealed partial class TaggingPage
         _selDone.Click += (_, _) => OpenActions.Start(() => ExecuteRowCommandAsync(TaggingCommands.MarkDone), "tagging.selection.done");
         _selSuggestions.Click += (_, _) =>
         {
-            if (Lead?.Item is { } item) OpenActions.Start(() => ShowTagSuggestionsAsync(item), "tagging.suggestions");
+            if (SelectedCount == 1 && Lead?.Item is { } item) OpenActions.Start(() => ShowTagSuggestionsAsync(item), "tagging.suggestions");
         };
         AutomationProperties.SetAutomationId(_selSuggestions, "tagging.selection.suggestions");
         CommandBindings.ShowIconBeforeText(_selSuggestions, "search",
@@ -111,7 +111,7 @@ public sealed partial class TaggingPage
     private void UpdateSelectionBar()
     {
         int count = SelectedCount;
-        _selectionText.Text = count == 0 ? string.Empty : Texts.T("media.selection.count", count.ToString("N0", Texts.Culture));
+        _selectionText.Text = count == 0 ? string.Empty : MediaLibraryCatalog.SelectionCount(count);
         TaggingCommandContext context = CommandContext();
         SetSelectionAction(_selTag, SelectionTagCommand, context);
         SetSelectionAction(_selDone, TaggingCommands.MarkDone, context);
