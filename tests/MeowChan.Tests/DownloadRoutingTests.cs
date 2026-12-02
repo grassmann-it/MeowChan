@@ -12,7 +12,7 @@ using MeowChan.Storage;
 
 namespace MeowChan.Tests;
 
-public sealed class DownloadRoutingTests
+public sealed partial class DownloadRoutingTests
 {
     private const string Url = "https://boards.4chan.org/g/thread/123";
     private static readonly ResourceId ThreadId = new("4chan", "g", "123");

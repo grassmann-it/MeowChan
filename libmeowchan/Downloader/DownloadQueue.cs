@@ -856,7 +856,7 @@ public partial class DownloadQueue
                     if (route != null)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        item = route.RouteObservedMedia(item, route.MediaOutputRoot);
+                        item = route.RouteObservedMedia(item, route.MediaOutputRoot).WithConfirmedChanRoot(route.ConfirmedChanRoot);
                         prepared = Prepare(item);
                         lock (_stateLock) cleanup = CleanupWaitLocked(item);
                     }
@@ -990,7 +990,7 @@ public partial class DownloadQueue
         if (expected != null && !WorkStateComparison.Equal(previous, expected)) return false;
         // Only a first acceptance may capture a volume implicitly. Reobservations (including a
         // provider revision at the same path) inherit the existing binding, even if it is absent.
-        string? volume = previous == null ? _targets.ReadVolume(TargetPath(item)) : previous.TargetVolume;
+        string? volume = previous == null ? FirstChanVolume(item) : previous.TargetVolume;
         item = item.WithTargetVolume(volume);
         // A pre-revision journal row may acquire host revision evidence on its
         // next observation. The same provider retrieval keeps its retry budget.
@@ -1053,6 +1053,21 @@ public partial class DownloadQueue
             _scheduled.Remove(prepared.Job);
         }
         return true;
+    }
+
+    private string? FirstChanVolume(DownloadItem item)
+    {
+        string directory = TargetPath(item);
+        if (item.ConfirmedChanRoot is not { } root) return _targets.ReadVolume(directory);
+        // An older catalog decision can still supply its own path. A different configured
+        // root cannot authorize that path, even if it is an ancestor on the same filesystem.
+        if (!ProfileSnapshot.PathComparer.Equals(StorageLayout.FindThreadRoot(directory, item.Thread), root.Path)) return null;
+        string? observed = _targets.ReadVolume(directory);
+        if (observed != null && observed != root.Volume && _targets.ReadVolume(root.Path) == root.Volume)
+            return null; // A separate child mount needs its own explicit confirmation.
+        // A missing root can expose its writable parent. Park work on the confirmed
+        // volume so it resumes only when the target directory resolves there again.
+        return root.Volume;
     }
 
     /// <summary>True while the thread still owns the same durable resource generation and is not being cancelled.</summary>

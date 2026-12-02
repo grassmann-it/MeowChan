@@ -153,8 +153,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (readOnlyStartupSource != null)
                 ValidateReadOnlyStartupSource(readOnlyStartupSource, store, workStore);
             MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.host.ctor", "stores-done");
-            _registry = new Registry(sources, queue, Path.GetFullPath(Config.DownloadPath),
-                TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore);
+            _registry = new Registry(sources, queue, Config.CanonicalDownloadPath,
+                TimeSpan.FromSeconds(Config.RecheckTimer), Config.RecheckTimer, store, Config.SaveUrlsOnExit, _logger, _content, workStore)
+            { ConfirmedDownloadRoot = Config.ConfirmedDownloadRoot };
             _registry.PrepareProfileProducers(_profileLease);
             ApplyBooruCatalogLimit();
             _booruProducers = new MeowChan.Booru.BooruProducerLifecycle(_profileLease.Admission);
@@ -687,7 +688,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 CheckBoardAdmissionSizeLimit(candidate.BoardAdmissionSizeMiB);
             SessionOptions options = new SessionOptions
             {
-                DownloadPath = candidate.DownloadPath,
+                DownloadPath = candidate.CanonicalDownloadPath, ConfirmedDownloadRoot = candidate.ConfirmedDownloadRoot,
                 RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
@@ -748,7 +749,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             candidate.Validate();
             SessionOptions options = new()
             {
-                DownloadPath = candidate.DownloadPath, RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
+                DownloadPath = candidate.CanonicalDownloadPath, ConfirmedDownloadRoot = candidate.ConfirmedDownloadRoot,
+                RecheckInterval = TimeSpan.FromSeconds(candidate.RecheckTimer),
                 MaxParallelDownloads = candidate.MaxParallelDownloads,
                 ParallelDownloadsSafetyLimit = candidate.ParallelDownloadsSafetyLimit,
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter

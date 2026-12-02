@@ -183,16 +183,19 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     public string DownloadDirectory => StorageLayout.GetThreadDirectory(OutputDirectory, this);
     protected string OutputDirectory { get; private set; } = "Downloads";
     private Func<string>? _mediaOutputRoot;
+    private Func<DownloadRootBinding?>? _readConfirmedChanRoot;
     private Func<CancellationToken, Task<IDisposable>>? _enterChanMediaAdmission;
     private Func<CancellationToken, Task>? _beforeChanMediaAdmission;
     private bool _durableFinalSnapshot;
     private readonly Dictionary<(string MediaId, string Variant), (string Destination, string? Legacy)> _journalDestinations = new();
     private readonly Dictionary<(string MediaId, string Variant), string> _finalDestinations = new();
 
-    internal void SetChanMediaRouting(Func<string> readRoot, Func<CancellationToken, Task<IDisposable>> enter,
+    internal void SetChanMediaRouting(Func<string> readRoot, Func<DownloadRootBinding?> readConfirmedRoot,
+        Func<CancellationToken, Task<IDisposable>> enter,
         Func<CancellationToken, Task> beforeAdmission, bool durableFinalSnapshot)
     {
         _mediaOutputRoot = readRoot;
+        _readConfirmedChanRoot = readConfirmedRoot;
         _enterChanMediaAdmission = enter;
         _beforeChanMediaAdmission = beforeAdmission;
         _durableFinalSnapshot = durableFinalSnapshot;
@@ -254,6 +257,8 @@ public abstract class BaseThread : IThread, ICheckRequestSource
             item.LegacyPath, outputRoot);
         return item.WithObservedPaths(destination, legacy);
     }
+
+    internal DownloadRootBinding? ConfirmedChanRoot => _readConfirmedChanRoot?.Invoke();
 
     private CapturedThreadSnapshot RouteObservedCapture(CapturedThreadSnapshot snapshot, string outputRoot) =>
         snapshot with { Posts = snapshot.Posts.Select(post => post.Attachments == null ? post : post with
@@ -983,7 +988,10 @@ public abstract class BaseThread : IThread, ICheckRequestSource
         Activity = MediaFailures.Count > 0 ? ThreadActivity.Error : TotalMediaCount == 0
             ? SourceState == ThreadSourceState.NotFound ? ThreadActivity.NotFound : ThreadActivity.NoMedia
             : selectedCount == 0 || DownloadedMediaCount >= selectedCount ? ThreadActivity.Finished : ThreadActivity.Downloading;
-        return selected;
+        // Selection reconstructs descriptors from catalog metadata. Freeze the same settings
+        // that governed the durable path before releasing the Chan admission gate.
+        return root != null && content != null && ConfirmedChanRoot is { } confirmedRoot
+            ? selected.Select(item => item.WithConfirmedChanRoot(confirmedRoot)).ToArray() : selected;
     }
 
     internal async Task EnqueueSelectedMediaAsync(DownloadQueue queue, IReadOnlyList<DownloadItem>? selected,

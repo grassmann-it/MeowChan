@@ -59,6 +59,14 @@ public class DownloadItem
     // Booru originals derive it from the provider extension and validate it before publication.
     internal string? ExpectedMimeType { get; init; }
     internal string? ExpectedTargetVolume { get; private set; }
+    internal DownloadRootBinding? ConfirmedChanRoot { get; private set; }
+    internal DownloadItem WithConfirmedChanRoot(DownloadRootBinding? root)
+    {
+        if (ConfirmedChanRoot == root) return this;
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.ConfirmedChanRoot = root;
+        return copy;
+    }
     // Unbound work supplies this and requires an initial volume probe. Execution never reroutes an accepted descriptor.
     internal Func<bool>? IsAdmissionTargetCurrent { get; init; }
     internal DownloadItem WithTargetVolume(string? volume)

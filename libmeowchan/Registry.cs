@@ -58,6 +58,12 @@ public sealed partial class Registry : IAsyncDisposable
     // additive Booru catalog used by the later search/queue slices.
     private BooruCatalogStore? _booruCatalog;
     private string _outputDirectory;
+    private DownloadRootBinding? _confirmedDownloadRoot;
+    internal DownloadRootBinding? ConfirmedDownloadRoot
+    {
+        get => _confirmedDownloadRoot;
+        init => _confirmedDownloadRoot = value;
+    }
     private TimeSpan _threadInterval;
     private TimeSpan _boardInterval;
     private bool _persistSession;
@@ -530,6 +536,7 @@ public sealed partial class Registry : IAsyncDisposable
                 throw;
             }
             Volatile.Write(ref _outputDirectory, nextRoot);
+            _confirmedDownloadRoot = options.ConfirmedDownloadRoot;
             _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit);
             _queue.UpdateMaxBandwidth(options.BandwidthBytesPerSecond);
             Watch[] active;
@@ -601,7 +608,7 @@ public sealed partial class Registry : IAsyncDisposable
             if (resource.Thread != null)
             {
                 if (resource.Thread is BaseThread { RoutesChanMedia: true } routedThread)
-                    routedThread.SetChanMediaRouting(() => Volatile.Read(ref _outputDirectory), _chanMediaAdmission.EnterAsync,
+                    routedThread.SetChanMediaRouting(() => Volatile.Read(ref _outputDirectory), () => ConfirmedDownloadRoot, _chanMediaAdmission.EnterAsync,
                         token => BeforeChanMediaAdmission?.Invoke(token) ?? Task.CompletedTask, _durableWork);
                 if (_workStore != null)
                 {

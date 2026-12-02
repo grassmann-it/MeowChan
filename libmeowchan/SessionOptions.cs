@@ -7,6 +7,7 @@ using MeowChan.Downloader;
 public sealed class SessionOptions
 {
     public string DownloadPath { get; init; } = string.Empty;
+    internal DownloadRootBinding? ConfirmedDownloadRoot { get; init; }
     public TimeSpan RecheckInterval { get; init; } = TimeSpan.FromSeconds(60);
     public int MaxParallelDownloads { get; init; } = 5;
     public int ParallelDownloadsSafetyLimit { get; init; } = DownloadQueue.ProtectiveParallelDownloadsCeiling;
