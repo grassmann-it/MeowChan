@@ -51,7 +51,7 @@ public partial class MainWindow
         var menu = new MenuFlyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
-            ItemsSource = new Control[] { _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _lastAdmissionItem, new Separator(), _downloadStorageItem }
+            ItemsSource = new Control[] { _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _downloadStorageItem, new Separator(), _lastAdmissionItem }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
         DownloadsIntakeMenuButton.Flyout = menu;

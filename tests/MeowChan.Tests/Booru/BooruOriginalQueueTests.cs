@@ -21,7 +21,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(1);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("42", bytes, cdn);
         BooruOriginalDownloadOutcome outcome;
         int links = 0, catalogWrites = 0;
@@ -74,7 +74,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(2);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("77", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
         int links = 0;
@@ -112,7 +113,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task MissingRestrictedOrUnsafeOriginalsAreVisibleWithoutAnyTransferOrSampleFallback()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         await using Session session = new(directory.Path, cdn);
         BooruPostClaim sampleOnly = new("danbooru", "5", BooruPostClaimPresence.Media, Media:
         [
@@ -153,7 +154,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(38);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("89", bytes, cdn);
         cdn.Responses[OriginalUrl("89")] = new FakeResponse(bytes) { ContentType = "image/jpeg" };
         await using Session session = new(directory.Path, cdn);
@@ -173,7 +174,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Enumerable.Range(0, 4096).Select(index => (byte)(index * 13 + 17)).ToArray();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("88", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
 
@@ -194,7 +195,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(3);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("90", bytes, cdn);
         cdn.Responses[OriginalUrl("90")] = truncate
             ? new FakeResponse(bytes[..(bytes.Length / 2)], DeclaredLength: bytes.Length)
@@ -228,7 +229,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(39);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("91", bytes, cdn);
         long providerSize = bytes.Length + sizeDelta;
         post = post with
@@ -267,7 +268,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(4);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("11", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
         await session.Queue.SetPausedAsync(true);
@@ -288,7 +289,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(5);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("12", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
 
@@ -310,7 +312,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(6);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("13", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
 
@@ -334,7 +337,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(7);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("21", bytes, cdn);
         await using (Session first = new(directory.Path, cdn))
         {
@@ -360,7 +363,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(9);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("41", bytes, cdn);
         await using (Session session = new(directory.Path, cdn))
         {
@@ -387,7 +391,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(10);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         // A sample-only post has no acceptable original; the provider data stays stored.
         BooruPostClaim post = Post("51", bytes, cdn) with
         {
@@ -421,7 +425,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(11);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("61", bytes, cdn);
         await using Session session = new(directory.Path, cdn);
         await session.Queue.StopAllAsync();
@@ -440,7 +445,8 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(12);
-        FakeCdn cdn = new() { Gate = new SemaphoreSlim(0) };
+        using SemaphoreSlim gate = new(0);
+        using FakeCdn cdn = new() { Gate = gate };
         BooruPostClaim post = Post("71", bytes, cdn);
         await using (Session session = new(directory.Path, cdn))
         {
@@ -471,7 +477,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(8);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("31", bytes, cdn);
         BooruOriginalDownloadOutcome failed;
         await using (Session first = new(directory.Path, cdn))
@@ -510,7 +516,7 @@ public sealed partial class BooruOriginalQueueTests
     {
         using TempDirectory directory = new();
         byte[] bytes = Bytes(9);
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("41", bytes, cdn);
         Directory.CreateDirectory(Path.Combine(directory.Path, "catalog-profile"));
         Directory.CreateDirectory(Path.Combine(directory.Path, "queue-profile"));
@@ -521,7 +527,8 @@ public sealed partial class BooruOriginalQueueTests
         BooruCatalogStore catalog = new(catalogLease.ProfileDirectory, catalogLease);
         catalogLease.Admission.CompleteStartup();
         queueLease.Admission.CompleteStartup();
-        BooruOriginalQueue booru = new(queue, catalog, Path.Combine(directory.Path, "media"), new HttpClient(cdn));
+        using HttpClient client = new(cdn, disposeHandler: false);
+        BooruOriginalQueue booru = new(queue, catalog, Path.Combine(directory.Path, "media"), client);
         try
         {
             BooruOriginalAdmission admission = await booru.AdmitAsync(post, BooruFindingKind.OneShot);
@@ -602,11 +609,14 @@ public sealed partial class BooruOriginalQueueTests
     private sealed class Session : IAsyncDisposable
     {
         private readonly ProfileLease _lease;
+        private readonly HttpClient _client;
 
-        internal Session(string root, FakeCdn cdn, int maxPendingDownloads = 256)
+        internal Session(string root, FakeCdn cdn, int maxPendingDownloads = 256, string? outputRoot = null,
+            Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null,
+            Func<string>? getOutputRoot = null)
         {
             ProfileDirectory = Path.Combine(root, "profile");
-            OutputRoot = Path.Combine(root, "media");
+            OutputRoot = outputRoot ?? Path.Combine(root, "media");
             Directory.CreateDirectory(ProfileDirectory);
             _lease = ProfileLease.Acquire(ProfileDirectory);
             ProfileDirectory = _lease.ProfileDirectory;
@@ -617,7 +627,12 @@ public sealed partial class BooruOriginalQueueTests
             // As in Registry startup: the additive catalog is read while startup owns the profile.
             Catalog.Read();
             _lease.Admission.CompleteStartup();
-            Booru = new BooruOriginalQueue(Queue, Catalog, OutputRoot, new HttpClient(cdn, disposeHandler: false));
+            _client = new HttpClient(cdn, disposeHandler: false);
+            Booru = getOutputRoot != null
+                ? new BooruOriginalQueue(Queue, Catalog, getOutputRoot, _client,
+                    isEnabled: isEnabled, allowsContent: allowsContent)
+                : new BooruOriginalQueue(Queue, Catalog, OutputRoot, _client,
+                    isEnabled: isEnabled, allowsContent: allowsContent);
         }
 
         internal string ProfileDirectory { get; }
@@ -630,7 +645,11 @@ public sealed partial class BooruOriginalQueueTests
         public async ValueTask DisposeAsync()
         {
             try { await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
-            finally { _lease.Dispose(); }
+            finally
+            {
+                _client.Dispose();
+                _lease.Dispose();
+            }
         }
     }
 }

@@ -18,7 +18,7 @@ using Serilog;
 
 namespace MeowChan;
 
-internal sealed class DownloadStorageWindow : Window
+internal sealed class DownloadStorageWindow : Window, IDisposable
 {
     private readonly string _destination;
     private readonly DownloadStorageActions? _actions;
@@ -47,12 +47,14 @@ internal sealed class DownloadStorageWindow : Window
     private readonly Button _move = Action("Move", "downloadStorage.move");
     private readonly Button _resume = Action("Resume", "downloadStorage.resume");
     private readonly Button _pause = Action("Pause", "downloadStorage.pause");
+    private readonly Button _end = Action("End", "downloadStorage.end");
     private readonly Button _release = Action("Release", "downloadStorage.release");
     private DownloadStoragePreview? _preview;
     private DownloadStorageStatus? _status;
     private DownloadStorageThread[]? _candidates;
-    private CancellationTokenSource? _transfer;
-    private bool _reading, _statusKnown, _busy, _committingSettings, _closed;
+    private Action? _cancelTransfer;
+    private bool _transferCancelRequested;
+    private bool _reading, _statusKnown, _busy, _committingSettings, _closed, _disposed;
 
     internal bool DestinationSaved { get; private set; }
 
@@ -90,7 +92,7 @@ internal sealed class DownloadStorageWindow : Window
         _all.IsCheckedChanged += (_, _) => InvalidatePreview();
         _booru.IsCheckedChanged += (_, _) => InvalidatePreview();
 
-        var statusActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _resume, _pause, _release } };
+        var statusActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _resume, _pause, _end, _release } };
         var body = new StackPanel { Margin = new Thickness(16, 0, 16, 16), Spacing = 12,
             Children = { _target, _statusText, statusActions, _destinationBlocked, _choices, _previewText } };
         Button close = Action("Close", "action.close");
@@ -105,8 +107,7 @@ internal sealed class DownloadStorageWindow : Window
         {
             _closed = true;
             _timer.Stop();
-            _reads.Cancel();
-            _reads.Dispose();
+            if (!_disposed) _reads.Cancel();
         };
         Opened += async (_, _) =>
         {
@@ -125,9 +126,21 @@ internal sealed class DownloadStorageWindow : Window
             if (_statusKnown && _status?.CanResume == true && _actions != null) await RunTransferAsync(_actions.Resume);
         };
         _pause.Click += async (_, _) => await PauseAsync();
+        _end.Click += async (_, _) => await ConfirmEndAsync();
         _release.Click += async (_, _) => await ConfirmReleaseAsync();
         RenderStatus();
         UpdateControls();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _closed = true;
+        _timer.Stop();
+        try { _reads.Cancel(); }
+        catch (ObjectDisposedException) { }
+        _reads.Dispose();
     }
 
     private Control ThreadRow(DownloadStorageThread row)
@@ -199,8 +212,10 @@ internal sealed class DownloadStorageWindow : Window
         _copy.IsVisible = _move.IsVisible = previewReady;
         _resume.IsVisible = _status?.CanResume == true;
         _resume.IsEnabled = _statusKnown && !_busy;
-        _pause.IsVisible = _transfer is { IsCancellationRequested: false } || _status?.CanPause == true;
-        _pause.IsEnabled = _transfer is { IsCancellationRequested: false } || (_statusKnown && !_busy);
+        _pause.IsVisible = (_cancelTransfer != null && !_transferCancelRequested) || _status?.CanPause == true;
+        _pause.IsEnabled = (_cancelTransfer != null && !_transferCancelRequested) || (_statusKnown && !_busy);
+        _end.IsVisible = _status?.CanEnd == true && _actions?.End != null;
+        _end.IsEnabled = _statusKnown && !_busy;
         _release.IsVisible = _status?.CanRelease == true && _actions?.Release != null;
         _release.IsEnabled = _statusKnown && !_busy;
         _working.IsVisible = _busy;
@@ -263,6 +278,15 @@ internal sealed class DownloadStorageWindow : Window
         await RunTransferAsync(token => start(move, token));
     }
 
+    private async Task ConfirmEndAsync()
+    {
+        if (_busy || !_statusKnown || _status is not { CanEnd: true } status || _actions?.End is not { } end) return;
+        if (!await DialogPrompt.ConfirmAsync(this, Title!, Texts.T("downloadStorage.endConfirm", status.Destination),
+            (string)_end.Content!, Texts.T("action.cancel"), automationId: "DownloadStorageEndConfirm")) return;
+        if (_closed || _busy || !_statusKnown || _status is not { CanEnd: true } current || current.OperationId != status.OperationId) return;
+        await RunTransferAsync(end);
+    }
+
     private async Task ConfirmReleaseAsync()
     {
         if (_busy || !_statusKnown || _status is not { CanRelease: true } status || _actions?.Release is not { } release) return;
@@ -276,14 +300,16 @@ internal sealed class DownloadStorageWindow : Window
     {
         if (_busy) return;
         using var transfer = new CancellationTokenSource();
-        _transfer = transfer;
+        _transferCancelRequested = false;
+        _cancelTransfer = transfer.Cancel;
         try
         {
             await RunAsync("downloadStorage.working", "downloadStorage.operationFailed", () => execute(transfer.Token));
         }
         finally
         {
-            _transfer = null;
+            _cancelTransfer = null;
+            _transferCancelRequested = false;
             UpdateControls();
         }
         await RefreshStatusAsync();
@@ -291,9 +317,10 @@ internal sealed class DownloadStorageWindow : Window
 
     private async Task PauseAsync()
     {
-        if (_transfer is { IsCancellationRequested: false } transfer)
+        if (_cancelTransfer is { } cancel && !_transferCancelRequested)
         {
-            transfer.Cancel();
+            _transferCancelRequested = true;
+            cancel();
             UpdateControls();
         }
         else if (_statusKnown && _status?.CanPause == true && _actions != null)
@@ -311,7 +338,7 @@ internal sealed class DownloadStorageWindow : Window
         _working.Text = Texts.T(activity);
         UpdateControls();
         try { await execute(); }
-        catch (OperationCanceledException) when (_closed || _transfer?.IsCancellationRequested == true) { }
+        catch (OperationCanceledException) when (_closed || _transferCancelRequested) { }
         catch (DownloadStoragePreviewChangedException)
         {
             if (!_closed) _error.Text = Texts.T("downloadStorage.previewChanged");

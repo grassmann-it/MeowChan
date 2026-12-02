@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -232,7 +231,8 @@ internal sealed partial class DesktopSessionHost
                 return;
             }
             BooruSessionComposition composition = BooruSessionComposition.Create(binding, _downloadQueue, catalog,
-                Path.GetFullPath(Config.DownloadPath), _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests);
+                () => (Volatile.Read(ref _confirmedConfig) ?? Config).DownloadPath,
+                _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests);
             // Recovery may hand originals to the shared queue before StartAsync completes. The session owns
             // their transport even if this composition never publishes. Stop/availability drain only producer
             // ingress; the only proven transport retirement point remains after the shared queue has stopped.

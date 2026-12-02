@@ -114,7 +114,7 @@ internal sealed class BooruOriginalQueue
     private readonly BooruAsyncPermits _admissionGate = new(1);
     private readonly DownloadQueue _queue;
     private readonly BooruCatalogStore _catalog;
-    private readonly string _outputRoot;
+    private readonly Func<string> _getOutputRoot;
     private readonly HashSet<string> _allowedMediaHosts;
     private readonly TimeProvider _timeProvider;
     private readonly OwnerProvider _provider;
@@ -150,11 +150,18 @@ internal sealed class BooruOriginalQueue
         HttpClient? mediaClient = null, IEnumerable<string>? allowedMediaHosts = null, TimeProvider? timeProvider = null,
         string sourceId = DanbooruPostReference.ProviderId, string instanceId = BooruPostKey.DefaultInstance,
         Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null)
+        : this(queue, catalog, FixedOutputRoot(outputRoot), mediaClient, allowedMediaHosts, timeProvider,
+            sourceId, instanceId, isEnabled, allowsContent)
+    { }
+
+    internal BooruOriginalQueue(DownloadQueue queue, BooruCatalogStore catalog, Func<string> getOutputRoot,
+        HttpClient? mediaClient = null, IEnumerable<string>? allowedMediaHosts = null, TimeProvider? timeProvider = null,
+        string sourceId = DanbooruPostReference.ProviderId, string instanceId = BooruPostKey.DefaultInstance,
+        Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputRoot);
-        _outputRoot = Path.GetFullPath(outputRoot);
+        _getOutputRoot = getOutputRoot ?? throw new ArgumentNullException(nameof(getOutputRoot));
         _sourceId = sourceId;
         _instanceId = instanceId;
         _isEnabled = isEnabled;
@@ -170,6 +177,20 @@ internal sealed class BooruOriginalQueue
         _timeProvider = timeProvider ?? TimeProvider.System;
         // The existing media transport: no redirects, shared provider admission and cooldown.
         _provider = new OwnerProvider(mediaClient ?? ProviderHttpClientFactory.GetDefaultClient("danbooru-media"), sourceId, legacy);
+    }
+
+    private static Func<string> FixedOutputRoot(string outputRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputRoot);
+        string normalized = ProfileLease.NormalizeDirectory(outputRoot);
+        return () => normalized;
+    }
+
+    private string CurrentOutputRoot()
+    {
+        string? root = _getOutputRoot();
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        return ProfileLease.NormalizeDirectory(root);
     }
 
     /// <summary>Raised outside locks whenever a post's visible download state changes.</summary>
@@ -435,23 +456,23 @@ internal sealed class BooruOriginalQueue
             BooruOriginalDownloadPlan? plan = null;
             BooruOriginalSelectionError error = default;
             bool wasRequested = false;
+            string? boundOutputRoot = null;
             BooruPostRecord record;
             if (observation is { } seen)
             {
-                // One durable write for the claim, its finding and the decided intent (write-ahead Requested or
-                // Unavailable). The decision runs on the merged record inside the catalog write. Only this
-                // persistence boundary is translated; an IOException later returned by the shared queue must stay
-                // an admission_failed result for the watcher.
+                // One durable write for the claim, its finding and the decided intent (rootless write-ahead
+                // Requested or Unavailable). The download root is bound only at final queue admission.
                 try
                 {
                     record = _catalog.RecordObservation(seen.Post, seen.ObservedAtUtc, seen.Kind, seen.WatcherId, seen.Query,
                         merged =>
                         {
                             wasRequested = merged.OriginalIntent == BooruOriginalIntent.Requested;
+                            boundOutputRoot = wasRequested ? merged.OriginalOutputRoot : null;
                             step = Decide(merged, mode, existing, refusalPending, out plan, out error);
                             return step switch
                             {
-                                AdmissionStep.SaveRefusal => BooruOriginalIntent.NotAdmitted,
+                                AdmissionStep.SaveRefusal => (BooruOriginalIntentUpdate)BooruOriginalIntent.NotAdmitted,
                                 AdmissionStep.Unavailable => BooruOriginalIntent.Unavailable,
                                 AdmissionStep.Admit when !wasRequested => BooruOriginalIntent.Requested,
                                 _ => null
@@ -472,6 +493,7 @@ internal sealed class BooruOriginalQueue
             {
                 record = FindRecord(identity) ?? throw new InvalidOperationException("The provider post is not stored locally.");
                 wasRequested = record.OriginalIntent == BooruOriginalIntent.Requested;
+                boundOutputRoot = wasRequested ? record.OriginalOutputRoot : null;
                 step = Decide(record, mode, existing, refusalPending, out plan, out error);
                 if (step == AdmissionStep.SaveRefusal)
                 {
@@ -488,11 +510,8 @@ internal sealed class BooruOriginalQueue
                 if (step == AdmissionStep.Unavailable)
                     _catalog.SetOriginalIntent(identity.Post,
                         BooruOriginalIntent.Unavailable, cancellationToken);
-                // Write-ahead: the explicit request is durable before it becomes visible as Queued and before
-                // the queue may start the transfer. A process crash between the queue accept and the
-                // acknowledgement therefore leaves a Requested record that recovery re-admits, exactly like an
-                // interrupted request, instead of an accepted (possibly already transferring) job whose request
-                // silently vanishes. A successful refusal, cancel or link replaces it with its durable outcome.
+                // Rootless write-ahead: the explicit request is durable before it becomes visible as Queued.
+                // The output root is bound durably only when DownloadQueue admits the job via TryCommitAdmission.
                 else if (step == AdmissionStep.Admit && !wasRequested)
                     _catalog.SetOriginalIntent(identity.Post,
                         BooruOriginalIntent.Requested, cancellationToken);
@@ -526,7 +545,8 @@ internal sealed class BooruOriginalQueue
                     publishAfterGate = unavailable;
                     break;
                 default:
-                    owner = new PostOwner(this, record.Post, plan!, wasRequested);
+                    string targetRoot = boundOutputRoot ?? CurrentOutputRoot();
+                    owner = new PostOwner(this, record.Post, plan!, wasRequested, targetRoot, isAlreadyBound: boundOutputRoot is not null);
                     lock (_sync)
                     {
                         _active.Add(identity, owner);
@@ -560,23 +580,22 @@ internal sealed class BooruOriginalQueue
     private async Task<BooruOriginalAdmission> EnqueueAsync(PostOwner owner, CancellationToken cancellationToken)
     {
         BooruMediaKey identity = owner.Plan.Identity;
+        if (owner.CancelRequested)
+            return await SettleCancelledBeforeAdmissionAsync(owner).ConfigureAwait(false);
         if (!IsEnabled)
-        {
-            BooruOriginalAdmission unavailable = SourceUnavailable(identity);
-            Settle(owner, await unavailable.Completion.ConfigureAwait(false), durable: null);
-            return unavailable;
-        }
+            return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.SourceUnavailable,
+                owner.WasRequested
+                    ? new(BooruOriginalDownloadState.Interrupted, identity)
+                    : new(BooruOriginalDownloadState.NotAdmitted, identity, Failure: "The Booru source is unavailable."))
+                .ConfigureAwait(false);
         if (!AllowsContent(owner.Post))
-        {
-            BooruOriginalAdmission blocked = ContentBlocked(identity);
-            Settle(owner, await blocked.Completion.ConfigureAwait(false), durable: null);
-            return blocked;
-        }
+            return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.ContentBlocked,
+                new(BooruOriginalDownloadState.ContentBlocked, identity)).ConfigureAwait(false);
         bool accepted;
         string? failure = null;
         try
         {
-            accepted = await _queue.EnqueueAsync(owner.CreateItem(_outputRoot, _catalog.ProfileLease), cancellationToken)
+            accepted = await _queue.EnqueueAsync(owner.CreateItem(_catalog.ProfileLease), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -594,7 +613,18 @@ internal sealed class BooruOriginalQueue
         }
         if (!accepted)
         {
-            SettleRefused(owner, failure ?? (_queue.IsStopping
+            if (owner.CancelRequested || owner.CommitRejection == AdmissionRejection.Cancelled)
+                return await SettleCancelledBeforeAdmissionAsync(owner).ConfigureAwait(false);
+            if (owner.CommitRejection == AdmissionRejection.SourceUnavailable)
+                return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.SourceUnavailable,
+                    owner.WasRequested
+                        ? new(BooruOriginalDownloadState.Interrupted, identity)
+                        : new(BooruOriginalDownloadState.NotAdmitted, identity, Failure: owner.CommitRejectionFailure))
+                    .ConfigureAwait(false);
+            if (owner.CommitRejection == AdmissionRejection.ContentBlocked)
+                return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.ContentBlocked,
+                    new(BooruOriginalDownloadState.ContentBlocked, identity)).ConfigureAwait(false);
+            SettleRefused(owner, owner.CommitRejectionFailure ?? failure ?? (_queue.IsStopping
                 ? "The download queue is stopping."
                 : "The download queue refused the original."), callerCancelled: cancellationToken.IsCancellationRequested);
             BooruOriginalDownloadOutcome outcome = await owner.Completion.ConfigureAwait(false);
@@ -607,6 +637,79 @@ internal sealed class BooruOriginalQueue
         if (AfterQueueAcceptedForTests is { } hook) await hook(identity.Post.PostId).ConfigureAwait(false);
         await RecordAcceptedAsync(owner).ConfigureAwait(false);
         return new(BooruOriginalAdmissionStatus.Queued, identity, owner.Completion);
+    }
+
+    private async Task<BooruOriginalAdmission> SettleCancelledBeforeAdmissionAsync(PostOwner owner)
+    {
+        BooruMediaKey identity = owner.Plan.Identity;
+        Settle(owner, new(BooruOriginalDownloadState.Cancelled, identity), BooruOriginalIntent.Cancelled);
+        _ = await owner.Completion.ConfigureAwait(false);
+        return new(BooruOriginalAdmissionStatus.NotAdmitted, identity, owner.Completion);
+    }
+
+    private async Task<BooruOriginalAdmission> SettlePreAdmissionRejectionAsync(PostOwner owner,
+        BooruOriginalAdmissionStatus status, BooruOriginalDownloadOutcome outcome)
+    {
+        BooruMediaKey identity = owner.Plan.Identity;
+        BooruOriginalIntent? durable = owner.CancelRequested
+            ? BooruOriginalIntent.Cancelled
+            : owner.WasRequested ? null : BooruOriginalIntent.NotAdmitted;
+        if (durable == BooruOriginalIntent.Cancelled)
+            outcome = new(BooruOriginalDownloadState.Cancelled, identity);
+        Settle(owner, outcome, durable);
+        BooruOriginalDownloadOutcome settled = await owner.Completion.ConfigureAwait(false);
+        BooruOriginalAdmissionStatus effective = settled.State switch
+        {
+            BooruOriginalDownloadState.RefusalPending => BooruOriginalAdmissionStatus.RefusalPending,
+            BooruOriginalDownloadState.Cancelled => BooruOriginalAdmissionStatus.NotAdmitted,
+            _ => status
+        };
+        return new(effective, identity, owner.Completion);
+    }
+
+    /// <summary>
+    /// Single durable admission point called from <see cref="DownloadQueue"/> right after capacity, target,
+    /// stop and cancel checks and before any worker starts. Re-verifies cancel, source availability and
+    /// content rules under <see cref="PostOwner.Gate"/> and binds <see cref="PostOwner.OutputRoot"/> durably.
+    /// </summary>
+    private bool TryCommitAdmission(PostOwner owner, ProfileAdmissionToken? admission)
+    {
+        lock (owner.Gate)
+        {
+            if (owner.Completion.IsCompleted || owner.CancelRequested)
+            {
+                owner.SetCommitRejection(AdmissionRejection.Cancelled, null);
+                return false;
+            }
+            if (!IsEnabled)
+            {
+                owner.SetCommitRejection(AdmissionRejection.SourceUnavailable, "The Booru source is unavailable.");
+                return false;
+            }
+            if (!AllowsContent(owner.Post))
+            {
+                owner.SetCommitRejection(AdmissionRejection.ContentBlocked, "Booru content is blocked.");
+                return false;
+            }
+            if (owner.IsAlreadyBound) return true;
+            if (admission is null)
+            {
+                owner.SetCommitRejection(AdmissionRejection.WriteFailed, "The profile is not accepting catalog writes.");
+                return false;
+            }
+            try
+            {
+                _catalog.SetOriginalIntentAdmitted(owner.Plan.Identity.Post,
+                    new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, owner.OutputRoot), admission);
+                owner.MarkBound();
+                return true;
+            }
+            catch (Exception exception) when (BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+            {
+                owner.SetCommitRejection(AdmissionRejection.WriteFailed, exception.Message);
+                return false;
+            }
+        }
     }
 
     /// <summary>
@@ -639,7 +742,7 @@ internal sealed class BooruOriginalQueue
                         or BooruOriginalIntent.Linked)
                         return;
                     _catalog.SetOriginalIntentAdmitted(owner.Plan.Identity.Post,
-                        BooruOriginalIntent.Requested, admission);
+                        new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, owner.OutputRoot), admission);
                 }
                 catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException
                     or IOException or UnauthorizedAccessException or InvalidDataException)
@@ -710,7 +813,7 @@ internal sealed class BooruOriginalQueue
                 // A verified committed file is linked even if a cancel overtook the commit: the media exists
                 // and an unlinked asset would only be relinked by a later request.
                 BooruPostRecord linked = _catalog.LinkLocalAssetAdmitted(identity.Post,
-                    assetId, committed.Path, token);
+                    assetId, committed.Path, token, outputRoot: owner.OutputRoot);
                 owner.Result = new(BooruOriginalDownloadState.Linked, identity, AssetId: linked.LocalAssetId,
                     LocalPath: linked.LocalPath, Sha256: committed.Sha256, Length: committed.Length);
             }
@@ -777,6 +880,11 @@ internal sealed class BooruOriginalQueue
             lock (owner.Gate)
             {
                 if (owner.Completion.IsCompleted) return false;
+                if (owner.CancelRequested && durable == BooruOriginalIntent.NotAdmitted)
+                {
+                    durable = BooruOriginalIntent.Cancelled;
+                    outcome = new(BooruOriginalDownloadState.Cancelled, owner.Plan.Identity);
+                }
                 if (durable is { } intent)
                 {
                     ProfileAdmissionToken? writer = admission ?? entered;
@@ -854,6 +962,8 @@ internal sealed class BooruOriginalQueue
         catch (Exception) { /* Observers cannot change the admission or download result. */ }
     }
 
+    private enum AdmissionRejection { None, Cancelled, SourceUnavailable, ContentBlocked, WriteFailed }
+
     /// <summary>
     /// Runtime-only queue job owner for exactly one provider post. It implements the queue's owner
     /// contract, but it is not a chan thread: it never claims a URL, cannot be monitored or checked and
@@ -867,12 +977,18 @@ internal sealed class BooruOriginalQueue
         private readonly OwnerProvider _provider;
         private int _committed;
         private volatile bool _cancelRequested;
+        private bool _isAlreadyBound;
+        private AdmissionRejection _commitRejection;
+        private string? _commitRejectionFailure;
 
-        internal PostOwner(BooruOriginalQueue owner, BooruPostClaim post, BooruOriginalDownloadPlan plan, bool wasRequested)
+        internal PostOwner(BooruOriginalQueue owner, BooruPostClaim post, BooruOriginalDownloadPlan plan,
+            bool wasRequested, string outputRoot, bool isAlreadyBound)
         {
             _owner = owner;
             Plan = plan;
             WasRequested = wasRequested;
+            OutputRoot = outputRoot;
+            _isAlreadyBound = isAlreadyBound;
             Post = post;
             _provider = owner._allowsContent is null && owner._isEnabled is null ? owner._provider
                 : owner._provider.ForPost(AuthorizeTransfer);
@@ -887,6 +1003,19 @@ internal sealed class BooruOriginalQueue
 
         internal BooruPostClaim Post { get; }
         internal BooruOriginalDownloadPlan Plan { get; }
+        internal string OutputRoot { get; }
+        /// <summary>Guarded by <see cref="Gate"/>.</summary>
+        internal bool IsAlreadyBound => _isAlreadyBound;
+        /// <summary>Guarded by <see cref="Gate"/>.</summary>
+        internal void MarkBound() => _isAlreadyBound = true;
+        internal AdmissionRejection CommitRejection { get { lock (Gate) return _commitRejection; } }
+        internal string? CommitRejectionFailure { get { lock (Gate) return _commitRejectionFailure; } }
+        /// <summary>Caller holds <see cref="Gate"/>.</summary>
+        internal void SetCommitRejection(AdmissionRejection reason, string? failure)
+        {
+            _commitRejection = reason;
+            _commitRejectionFailure = failure;
+        }
 
         private void AuthorizeTransfer()
         {
@@ -905,11 +1034,11 @@ internal sealed class BooruOriginalQueue
         /// <summary>Caller holds <see cref="Gate"/>.</summary>
         internal bool TryComplete(BooruOriginalDownloadOutcome outcome) => _completion.TrySetResult(outcome);
 
-        internal DownloadItem CreateItem(string outputRoot, ProfileLease lease)
+        internal DownloadItem CreateItem(ProfileLease lease)
         {
             string name = Plan.Identity.UsesLegacyLayout ? Plan.PostId : Plan.MediaIdentifier;
             string root = Plan.Identity.UsesLegacyLayout ? ProviderDirectoryName : "booru";
-            string destination = Path.Combine(outputRoot, root, name, name + Plan.Extension);
+            string destination = Path.Combine(OutputRoot, root, name, name + Plan.Extension);
             return new DownloadItem(Plan.DownloadUri, destination, Board.ImageBoard, this, Plan.MediaIdentifier,
                 Plan.ExpectedSize, Plan.ExpectedMd5, originalFileName: null, legacyPath: null, BooruOriginalDownloadPlan.Variant)
             {
@@ -918,6 +1047,11 @@ internal sealed class BooruOriginalQueue
                 ExpectedMimeType = Plan.ExpectedMimeType
             };
         }
+
+        bool IExternalMediaWorkOwner.TryCommitAdmission(DownloadItem item, ProfileAdmissionToken? admission) =>
+            ReferenceEquals(item.Thread, this) && item.MediaIdentifier == Plan.MediaIdentifier
+                && item.Variant == BooruOriginalDownloadPlan.Variant
+            && _owner.TryCommitAdmission(this, admission);
 
         void IExternalMediaWorkOwner.OnMediaCommitted(DownloadItem item, MediaCommitResult committed,
             ProfileAdmissionToken? admission)

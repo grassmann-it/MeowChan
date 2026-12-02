@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -86,6 +87,8 @@ public sealed class DownloadStorageWorkflowTests
             await BooruTestSupport.WaitAsync(() => threads.ItemsSource != null, "eligible threads from the live projection");
             Assert.Equal(new[] { live.Snapshot.Id, watched.Snapshot.Id },
                 threads.ItemsSource!.Cast<DownloadStorageThread>().Select(thread => thread.Id).OrderBy(id => id.Thread));
+            Assert.DoesNotContain(Texts.T("downloadStorage.finding.UnsafePath"),
+                Find<TextBlock>(management, "DownloadStoragePreview").Text ?? string.Empty);
             Assert.False(Find<Button>(management, "DownloadStorageCopy").IsVisible);
         }
         finally { management.Close(); }
@@ -110,7 +113,7 @@ public sealed class DownloadStorageWorkflowTests
         }, _ => Task.FromResult<DownloadStorageStatus?>(null), _ => Task.CompletedTask, _ => Task.CompletedTask, null);
         Window owner = new() { Width = 900, Height = 750 };
         owner.Show();
-        var dialog = new DownloadStorageWindow(destination, actions, () => { commands.Add("save"); return Task.CompletedTask; });
+        using var dialog = new DownloadStorageWindow(destination, actions, () => { commands.Add("save"); return Task.CompletedTask; });
         try
         {
             Task shown = dialog.ShowDialog(owner);
@@ -167,22 +170,34 @@ public sealed class DownloadStorageWorkflowTests
             {
                 Assert.True(move);
                 status = new(operation, Texts.T("downloadStorage.phase.WaitingForTransfers"), destination, Texts.T("downloadStorage.allWithBooru"),
-                    20, 10, 5, 5, true, ["fixture protected reference"], true, true, true, false);
+                    20, 10, 5, 5, true, ["fixture protected reference"], true, true, true, false, CanEnd: true);
                 return Task.CompletedTask;
             }));
         }, _ => Task.FromResult(status), _ =>
         {
             Assert.Equal(operation, status?.OperationId);
-            status = status! with { Phase = Texts.T("downloadStorage.phase.Blocked"), CanResume = false };
+            status = status! with { Phase = Texts.T("downloadStorage.phase.Blocked"), CanResume = false, CanEnd = true };
             return Task.CompletedTask;
         }, _ =>
         {
-            status = status! with { Phase = Texts.T("downloadStorage.phase.Paused"), CanPause = false };
+            status = status! with { Phase = Texts.T("downloadStorage.phase.Paused"), CanPause = false, CanEnd = true };
             return Task.CompletedTask;
-        }, null);
+        }, null, _ =>
+        {
+            status = status! with
+            {
+                Phase = Texts.T("downloadStorage.phase.Completed"),
+                BlocksNewOperation = false,
+                CanResume = false,
+                CanPause = false,
+                CanEnd = false,
+                Findings = [.. status.Findings, Texts.T("downloadStorage.finding.StoppedByUser")]
+            };
+            return Task.CompletedTask;
+        });
         Window owner = new() { Width = 900, Height = 750 };
         owner.Show();
-        var dialog = new DownloadStorageWindow(destination, actions);
+        using var dialog = new DownloadStorageWindow(destination, actions);
         try
         {
             Task shown = dialog.ShowDialog(owner);
@@ -213,7 +228,7 @@ public sealed class DownloadStorageWorkflowTests
             dialog.Close();
             await shown;
 
-            var reopened = new DownloadStorageWindow(destination, actions);
+            using var reopened = new DownloadStorageWindow(destination, actions);
             shown = reopened.ShowDialog(owner);
             Button resume = Find<Button>(reopened, "DownloadStorageResume");
             await BooruTestSupport.WaitAsync(() => resume.IsVisible && resume.IsEffectivelyEnabled, "recorded request after reopening");
@@ -221,6 +236,14 @@ public sealed class DownloadStorageWorkflowTests
             await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
                 .Contains(Texts.T("downloadStorage.phase.Blocked"), StringComparison.Ordinal) == true,
                 "recorded blocked status after resume");
+            Button end = Find<Button>(reopened, "DownloadStorageEnd");
+            Assert.True(end.IsVisible && end.IsEffectivelyEnabled);
+            Click(end);
+            Click(Find<Button>(await OwnedAsync(reopened, "DownloadStorageEndConfirm"), "DownloadStorageEndConfirm.accept"));
+            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
+                .Contains(Texts.T("downloadStorage.finding.StoppedByUser"), StringComparison.Ordinal) == true,
+                "ended transfer unblocks new operations");
+            Assert.True(Find<RadioButton>(reopened, "DownloadStorageAllManaged").IsEnabled);
             reopened.Close();
             await shown;
         }

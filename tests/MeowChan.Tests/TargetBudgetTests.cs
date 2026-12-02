@@ -14,7 +14,8 @@ public sealed class TargetBudgetTests
         using TempDirectory directory = new();
         byte[] payload = [4, 3, 2, 1];
         int requests = 0;
-        using StubImageBoard board = Provider(() => Interlocked.Increment(ref requests), payload);
+        using StubProvider provider = new(() => Interlocked.Increment(ref requests), payload);
+        StubImageBoard board = provider.Board;
         DownloadQueue queue = new(1, 1L << 30, 1);
         bool full = true;
         queue.TargetGate.ProbeOverride = (path, reserve, size, token) => Task.FromResult<string?>(path.EndsWith("full") && full ? "free-space-reserve" : null);
@@ -47,7 +48,8 @@ public sealed class TargetBudgetTests
     {
         using TempDirectory directory = new();
         BudgetTime clock = new();
-        using StubImageBoard board = Provider(() => { }, [1]);
+        using StubProvider provider = new(() => { }, [1]);
+        StubImageBoard board = provider.Board;
         DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
         int probes = 0;
         bool offline = true;
@@ -88,7 +90,8 @@ public sealed class TargetBudgetTests
     public async Task PreTransferBlockReleasesWorkerWhileKeepingBoundedJobForRecovery()
     {
         using TempDirectory directory = new();
-        using StubImageBoard board = Provider(() => { }, [1, 2, 3]);
+        using StubProvider provider = new(() => { }, [1, 2, 3]);
+        StubImageBoard board = provider.Board;
         DownloadQueue queue = new(1, 1L << 30, 1);
         bool full = true;
         queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult<string?>(path.EndsWith("full") && full ? "disk-full" : null);
@@ -115,7 +118,8 @@ public sealed class TargetBudgetTests
     {
         using TempDirectory directory = new();
         byte[] payload = [4, 3, 2, 1];
-        using StubImageBoard board = Provider(() => { }, payload);
+        using StubProvider provider = new(() => { }, payload);
+        StubImageBoard board = provider.Board;
         DownloadItem active = Item(board, directory, "full", 1);
         DownloadItem pending = Item(board, directory, "full", 2);
         DownloadItem healthy = Item(board, directory, "healthy", 3);
@@ -170,7 +174,8 @@ public sealed class TargetBudgetTests
     public async Task UnavailableFilterCapacityDoesNotBlockOrdinaryTransferAndWakeStartsFilter()
     {
         using TempDirectory directory = new();
-        using StubImageBoard board = Provider(() => { }, [1]);
+        using StubProvider provider = new(() => { }, [1]);
+        StubImageBoard board = provider.Board;
         DownloadQueue queue = new(1, 1L << 30, 2);
         CapacityFilter filter = new();
         DownloadItem filtered = Item(board, directory, "filtered", 1);
@@ -221,7 +226,8 @@ public sealed class TargetBudgetTests
         using TempDirectory destination = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         WorkStateStore store = new(profile.Path, lease);
-        using StubImageBoard board = Provider(() => { }, [7, 8, 9]);
+        using StubProvider provider = new(() => { }, [7, 8, 9]);
+        StubImageBoard board = provider.Board;
         DownloadItem first = Item(board, destination, "full", 1);
         DateTimeOffset ended = DateTimeOffset.UtcNow.AddHours(-1);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = first.Thread.Url, OutputRoot = Path.GetDirectoryName(first.DestinationPath)!,
@@ -268,7 +274,8 @@ public sealed class TargetBudgetTests
         WorkStateStore store = new(directory.Path, lease);
         BudgetTime clock = new();
         int requests = 0;
-        using StubImageBoard board = Provider(() => requests++, [1]);
+        using StubProvider provider = new(() => requests++, [1]);
+        StubImageBoard board = provider.Board;
         DownloadItem item = Item(board, directory, "offline", 1);
         DateTimeOffset ended = clock.GetUtcNow().AddHours(-12).AddSeconds(30);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = item.Thread.Url, OutputRoot = directory.Path,
@@ -308,7 +315,8 @@ public sealed class TargetBudgetTests
         using TempDirectory directory = new();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         WorkStateStore store = new(directory.Path, lease);
-        using StubImageBoard board = Provider(() => { }, [1, 2]);
+        using StubProvider provider = new(() => { }, [1, 2]);
+        StubImageBoard board = provider.Board;
         DownloadItem item = Item(board, directory, "media", 1);
         item.Filter = new OmitFilter(noMatch);
         WorkResource owner = store.CommitIntent(new WorkResource { Url = item.Thread.Url, OutputRoot = directory.Path,
@@ -337,8 +345,21 @@ public sealed class TargetBudgetTests
         finally { await queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
     }
 
-    private static StubImageBoard Provider(Action requested, byte[] payload) => new(new DelegateHandler((_, _) =>
-    { requested(); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) }); }));
+    private sealed class StubProvider : IDisposable
+    {
+        private readonly DelegateHandler _handler;
+        internal StubImageBoard Board { get; }
+        internal StubProvider(Action requested, byte[] payload)
+        {
+            _handler = new((_, _) =>
+            {
+                requested();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
+            });
+            Board = new(_handler);
+        }
+        public void Dispose() { Board.Dispose(); _handler.Dispose(); }
+    }
     private static DownloadItem Item(StubImageBoard board, TempDirectory directory, string target, int id)
     {
         IThread thread = board.GetThread(new Uri($"https://stub.test/g/thread/{id}"));

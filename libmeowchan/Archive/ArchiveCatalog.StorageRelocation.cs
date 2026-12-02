@@ -13,6 +13,10 @@ public sealed partial class ArchiveCatalog
     internal long StorageRelocationRevision => Volatile.Read(ref _storageRelocationRevision);
     internal void NotifyStorageRelocation() => Interlocked.Increment(ref _storageRelocationRevision);
 
+    internal System.Threading.Tasks.Task<string> ResolveRelocatedDirectoryAsync(ResourceId id, string directory,
+        CancellationToken cancellationToken = default) =>
+        ReadAsync(connection => RelocatedRegistrationDirectory(connection, null, id, directory), cancellationToken);
+
     private static CapturedPost KeepRelocatedAttachmentPaths(SqliteConnection connection, SqliteTransaction transaction,
         ResourceId id, CapturedPost previous, CapturedPost next)
     {
@@ -48,7 +52,7 @@ public sealed partial class ArchiveCatalog
         command.ExecuteNonQuery();
     }
 
-    private static string RelocatedRegistrationDirectory(SqliteConnection connection, SqliteTransaction transaction,
+    private static string RelocatedRegistrationDirectory(SqliteConnection connection, SqliteTransaction? transaction,
         ResourceId id, string directory)
     {
         using SqliteCommand lookup = ArchiveSql.Command(connection, transaction, """

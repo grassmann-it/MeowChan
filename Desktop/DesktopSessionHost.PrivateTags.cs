@@ -39,6 +39,21 @@ internal sealed partial class DesktopSessionHost
     /// <summary>The own-tag write limits the profile's tag store currently enforces (diagnostics, tests).</summary>
     internal (int Tags, long DocumentBytes) PrivateTagLimitValues => (_privateTagLimits.TagLimit, _privateTagLimits.DocumentLimitBytes);
 
+    private PrivateTagStore EnsurePrivateTagStore()
+    {
+        lock (_privateTagsSync) return _privateTagStore ??= new(_profileLease.ProfileDirectory, _profileLease, _privateTagLimits);
+    }
+
+    private void AdoptRelocatedPrivateTags(PrivateTagStoreSnapshot snapshot)
+    {
+        lock (_privateTagsSync)
+        {
+            if (_publishedPrivateTags.Snapshot is not { } current || snapshot.Revision >= current.Revision)
+                Volatile.Write(ref _publishedPrivateTags, new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, snapshot, null));
+        }
+        SignalChanged();
+    }
+
     /// <summary>Last committed or revalidated view; never touches the disk.</summary>
     internal PrivateTagLoadSnapshot GetPublishedPrivateTagSnapshot() => Volatile.Read(ref _publishedPrivateTags);
 

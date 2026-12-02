@@ -94,8 +94,8 @@ public sealed class DownloadRoutingTests
                 Assert.Equal(a, Assert.Single(queue.TargetWaitStates).Path);
                 Assert.False(File.Exists(FilePath(a, 778)));
                 Assert.Equal(1, transport.Requests["778"]);
-                await using ArchiveReader reader = await runtime.OpenReaderAsync();
-                ArchiveHtmlExportResult partial = await ArchiveHtmlExporter.ExportAsync(reader, ThreadId,
+                await using ArchiveReader lockedReader = await runtime.OpenReaderAsync();
+                ArchiveHtmlExportResult partial = await ArchiveHtmlExporter.ExportAsync(lockedReader, ThreadId,
                     Path.Combine(profile.Path, "export-while-locked"));
                 Assert.Equal(1, partial.FileCount);
                 Assert.Equal(3, partial.Omissions.Count);

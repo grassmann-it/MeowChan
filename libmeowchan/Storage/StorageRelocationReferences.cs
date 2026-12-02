@@ -7,6 +7,7 @@ using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.FolderSources;
+using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Persistence;
 using MeowChan.Tags;
@@ -18,10 +19,13 @@ internal sealed record RelocationArchiveOwner(ResourceId Id, string Url, string 
 internal sealed record RelocationWorkEntry(WorkResource Resource, IReadOnlyList<MediaWork> Media);
 internal sealed record RelocationReferences(RelocationArchiveOwner[] Archives, RelocationWorkEntry[] Work,
     BooruPostRecord[] Booru, ManualImportBatch[] Imports, string[] ExternalRoots, string[] ProfileRoots);
+internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue);
 
 internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
-    BooruCatalogStore booru, ManualImportCatalogStore imports)
+    BooruCatalogStore booru, ManualImportCatalogStore imports, PrivateTagStore? privateTags = null, TagQueueStore? tagQueue = null)
 {
+    private readonly PrivateTagStore _privateTags = privateTags ?? new(lease.ProfileDirectory, lease);
+    private readonly TagQueueStore _tagQueue = tagQueue ?? new(lease.ProfileDirectory, lease);
     internal RelocationReferences Read(CancellationToken token) => lease.RunExclusive(() =>
     {
         token.ThrowIfCancellationRequested();
@@ -59,11 +63,11 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             token.ThrowIfCancellationRequested();
             return new RelocationWorkEntry(resource, work.LoadMedia(resource.Url, resource.Generation));
         }).ToArray();
-        return new(owners.ToArray(), entries, booru.ReadStorageRelocationSnapshot().Posts.ToArray(),
+        return new RelocationReferences(owners.ToArray(), entries, booru.ReadStorageRelocationSnapshot().Posts.ToArray(),
             imports.Read(token).Batches.ToArray(), external, profileRoots);
     });
 
-    internal void Switch(ProfileAdmissionToken admission, RelocationStage stage, string target)
+    internal RelocationSwitchUpdates Switch(ProfileAdmissionToken admission, RelocationStage stage, string target)
     {
         HashSet<string> allowed = stage.RequestedNames.Concat(stage.Files.Select(file => file.Name))
             .ToHashSet(StorageRelocationPaths.Comparer);
@@ -81,7 +85,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         if (stage.Threads.Length != 0) archive.NotifyStorageRelocation();
         work.SwitchCompletedStoragePaths(admission, stage.WorkUrls.ToHashSet(StringComparer.Ordinal),
             stage.Source, target, allowed);
-        if (stage.Booru.Length != 0) booru.SwitchStoragePaths(admission, files, stage.Booru.ToHashSet());
+        if (stage.Booru.Length != 0) booru.SwitchStoragePaths(admission, files, stage.Booru.ToHashSet(), Path.GetDirectoryName(target));
         foreach (Guid batchId in stage.Imports)
         {
             ManualImportCatalogSnapshot current = imports.Read();
@@ -89,6 +93,19 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
+        HashSet<ResourceId> switchedThreads = stage.Threads
+            .Concat(stage.Imports.Select(ManualImportIdentity.Thread))
+            .Concat(stage.Booru.Select(BooruMediaIdentity.Thread))
+            .ToHashSet();
+        PrivateTagStoreSnapshot? updatedTags = null;
+        TagQueueSnapshot? updatedQueue = null;
+        if (switchedThreads.Count != 0)
+        {
+            PrivateTagCommit tagCommit = _privateTags.SwitchStorageDirectoryAdmitted(switchedThreads, stage.Source, target, allowed, admission);
+            if (tagCommit.Changed) updatedTags = tagCommit.Snapshot;
+            updatedQueue = _tagQueue.SwitchStorageDirectoryAdmitted(switchedThreads, stage.Source, target, allowed, admission);
+        }
+        return new(updatedTags, updatedQueue);
     }
 
     internal string? FindProtection(RelocationStage stage, CancellationToken token)

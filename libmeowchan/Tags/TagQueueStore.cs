@@ -303,6 +303,43 @@ internal sealed class TagQueueStore
         });
     }
 
+    /// <summary>Replaces matching media directories after a verified storage relocation.</summary>
+    internal TagQueueSnapshot? SwitchStorageDirectoryAdmitted(IReadOnlySet<ResourceId> threads, string source,
+        string destination, IReadOnlySet<string> allowedNames, ProfileAdmissionToken admission, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(threads);
+        ArgumentNullException.ThrowIfNull(allowedNames);
+        ArgumentNullException.ThrowIfNull(admission);
+        return _lease.RunStoreWrite(admission, () =>
+        {
+            token.ThrowIfCancellationRequested();
+            TagQueueSnapshot current = ReadWritable();
+            if (current.Items.Count == 0) return null;
+            List<TagQueueItem> items = new(current.Items.Count);
+            HashSet<TagQueueKey> seen = new();
+            bool changed = false;
+            foreach (TagQueueItem item in current.Items)
+            {
+                TagQueueItem next = item;
+                if (threads.Contains(item.Thread)
+                    && (item.LocalSlot is null || allowedNames.Contains(item.LocalSlot))
+                    && Path.IsPathFullyQualified(item.Directory)
+                    && StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(item.Directory), source)
+                    && !string.Equals(item.Directory, destination, StringComparison.Ordinal))
+                {
+                    next = item with { Directory = destination };
+                    if (next.Validate() is { } problem)
+                        throw new InvalidDataException("The relocated tagging queue entry is invalid: " + problem + ".");
+                    changed = true;
+                }
+                if (!seen.Add(next.Key))
+                    throw new InvalidDataException("Relocating the tagging queue produced a duplicate entry.");
+                items.Add(next);
+            }
+            return changed ? Commit(current, items, current.Cursor, current.Stamp, token, current.Groups, ignoreConfiguredLimit: true) : null;
+        });
+    }
+
     private static int GroupIndex(TagQueueSnapshot snapshot, string groupId)
     {
         int index = snapshot.Groups.ToList().FindIndex(group => string.Equals(group.Id, groupId, StringComparison.Ordinal));
@@ -352,7 +389,7 @@ internal sealed class TagQueueStore
     }
 
     private TagQueueSnapshot Commit(TagQueueSnapshot current, List<TagQueueItem> items, int cursor, IReadOnlyList<string> stamp, CancellationToken token,
-        IReadOnlyList<TagQueueGroup>? groups = null)
+        IReadOnlyList<TagQueueGroup>? groups = null, bool ignoreConfiguredLimit = false)
     {
         long revision = checked(current.Revision + 1);
         cursor = Math.Clamp(cursor, 0, items.Count);
@@ -360,7 +397,8 @@ internal sealed class TagQueueStore
         string json = Serialize(revision, cursor, stamp, items, savedGroups);
         long written = StrictUtf8.GetByteCount(json);
         // Only growth is refused: a smaller or equal file is always written.
-        if (written > _lease.StoreLimits.TagQueueFileBytes && written > ProfileStoreLimits.FileLength(_path))
+        if (written > ProfileStoreLimits.TagQueueFileCeilingBytes
+            || !ignoreConfiguredLimit && written > _lease.StoreLimits.TagQueueFileBytes && written > ProfileStoreLimits.FileLength(_path))
             throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.TagQueueFile, _lease.StoreLimits.TagQueueFileBytes,
                 "The tagging queue has reached its size limit.");
         PrepareBackupForRotation();

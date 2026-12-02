@@ -643,6 +643,27 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Equal(ordinaryLink, error.Path);
     }
 
+    [UnixLinksFact]
+    public void BoundBooruRootsFromTheCatalogBackupMustBeOrdinaryProfileSubdirectories()
+    {
+        using TempDirectory root = new();
+        string profile = CreateSource(root.Path);
+        string historicalRoot = Directory.CreateDirectory(Path.Combine(profile, "historical-media")).FullName;
+        string external = Directory.CreateDirectory(Path.Combine(root.Path, "external")).FullName;
+        string externalChild = Directory.CreateDirectory(Path.Combine(external, "child")).FullName;
+        string link = Path.Combine(profile, "ordinary-link");
+        Directory.CreateSymbolicLink(link, external);
+        string ordinaryFile = Path.Combine(profile, "notes.txt");
+        File.WriteAllText(ordinaryFile, "profile data");
+        string[] candidates = [historicalRoot, profile, externalChild, ordinaryFile, Path.Combine(link, "child")];
+        File.WriteAllText(Path.Combine(profile, BooruCatalogStore.FileName + ".bak"),
+            JsonSerializer.Serialize(new { posts = candidates.Select(originalOutputRoot => new { originalOutputRoot }) }));
+
+        Assert.Equal(historicalRoot, Assert.Single(ProfileMediaRelocation.ProfileMediaDirectories(profile)));
+        var error = Assert.Throws<ProfileLinkedEntryException>(() => ProfileSnapshot.CheckProfileTree(profile, root.Path, default));
+        Assert.Equal(link, error.Path);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

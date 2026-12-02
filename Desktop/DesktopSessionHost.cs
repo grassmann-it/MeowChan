@@ -926,7 +926,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         { try { await task.ConfigureAwait(false); } catch (Exception error) { errors.Add(error); } }
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
-        if (Volatile.Read(ref _storageRelocation) is { } relocation)
+        if (_storageRelocation is { } relocation)
             await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);
         await Drain(StopFolderSourcesAsync()).ConfigureAwait(false);
@@ -1008,6 +1008,11 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         await _commands.WaitAsync().ConfigureAwait(false);
         try
         {
+            if (_storageRelocation != null)
+            {
+                try { await _storageRelocation.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception error) { errors.Add(error); quiescent = false; }
+            }
             try { await _registry.DisposeAsync().ConfigureAwait(false); }
             catch (Exception error) { errors.Add(error); quiescent = false; }
             try { await _content.DisposeAsync().ConfigureAwait(false); }

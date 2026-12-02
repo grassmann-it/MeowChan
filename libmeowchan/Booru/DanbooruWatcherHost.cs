@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using Serilog;
@@ -38,8 +39,16 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     private const string CatalogUnreadableFault = "catalog_unreadable";
     private readonly BooruOriginalQueue _originals;
     private readonly BooruProducerLifecycle? _lifecycle;
-    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+    private readonly bool _startWatchers;
+    private readonly Channel<byte> _lifecycleGate = CreateLifecycleGate();
     // Guards the recovery run bookkeeping against the lifecycle's Changed callback, which can run on any thread.
+
+    private static Channel<byte> CreateLifecycleGate()
+    {
+        Channel<byte> gate = Channel.CreateBounded<byte>(1);
+        gate.Writer.TryWrite(0);
+        return gate;
+    }
     private readonly object _recoverySync = new();
     private CancellationTokenSource? _recoveryCancellation;
     private Task<IReadOnlyList<BooruOriginalAdmission>> _recovery = Task.FromResult<IReadOnlyList<BooruOriginalAdmission>>([]);
@@ -54,11 +63,12 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     internal DanbooruWatcherHost(BooruCatalogStore catalog, BooruOriginalQueue originals,
         IDanbooruWatcherSearchPort search, TimeProvider? timeProvider = null,
         DanbooruWatcherSchedulerOptions? options = null, BooruProducerLifecycle? lifecycle = null,
-        string sourceId = DanbooruWatcher.ProviderId)
+        string sourceId = DanbooruWatcher.ProviderId, bool startWatchers = true)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         _originals = originals ?? throw new ArgumentNullException(nameof(originals));
         _lifecycle = lifecycle;
+        _startWatchers = startWatchers;
         Scheduler = new DanbooruWatcherScheduler(catalog, search,
             new DanbooruWatcherQueueAdmission(originals, catalog, timeProvider), timeProvider, options, lifecycle, sourceId);
     }
@@ -77,17 +87,21 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     /// <summary>The transient global session pause gate of the scheduler (F3); see <see cref="DanbooruWatcherScheduler.SetSessionPaused"/>.</summary>
     internal void SetSessionPaused(bool paused) => Scheduler.SetSessionPaused(paused);
 
-    internal async Task StartAsync(CancellationToken cancellationToken = default)
+    private CancellationTokenSource? CreateStartupCancellation(CancellationToken cancellationToken)
     {
-        CancellationTokenSource startup;
         lock (_recoverySync)
         {
-            if (_startupStop is null) return;
-            startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _startupStop.Token);
+            if (_startupStop is null) return null;
+            return CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _startupStop.Token);
         }
-        using CancellationTokenSource start = startup;
+    }
+
+    internal async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        using CancellationTokenSource? start = CreateStartupCancellation(cancellationToken);
+        if (start is null) return;
         CancellationToken startToken = start.Token;
-        await _lifecycleGate.WaitAsync(startToken).ConfigureAwait(false);
+        await _lifecycleGate.Reader.ReadAsync(startToken).ConfigureAwait(false);
         try
         {
             if (_started || _stopped) return;
@@ -95,20 +109,26 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
             // must stay retryable; otherwise a transient failure permanently disables the watchers.
             // With a lifecycle the load (its restart-recovery writes) is a counted use of an open generation; an
             // exclusive operation in progress delays the start instead of failing it.
-            BooruProducerUse? load = _lifecycle is null ? null : await _lifecycle.EnterAsync(startToken).ConfigureAwait(false);
-            try { Scheduler.Load(startToken, load); }
-            finally { load?.Dispose(); }
+            if (_startWatchers)
+            {
+                BooruProducerUse? load = _lifecycle is null ? null : await _lifecycle.EnterAsync(startToken).ConfigureAwait(false);
+                try { Scheduler.Load(startToken, load); }
+                finally { load?.Dispose(); }
+            }
             startToken.ThrowIfCancellationRequested();
             // An unreadable catalog is already the scheduler's visible load fault; a recovery would only fail on the
             // same read and report it a second time.
-            bool recover = Scheduler.GetSnapshot().FaultCode != CatalogUnreadableFault;
+            bool recover = !_startWatchers || Scheduler.GetSnapshot().FaultCode != CatalogUnreadableFault;
             if (_lifecycle != null) _lifecycle.Changed += OnLifecycleChanged;
             lock (_recoverySync)
             {
                 _recoveryEnabled = recover;
                 if (recover) StartRecoveryLocked();
             }
-            try { await Scheduler.StartAsync(startToken).ConfigureAwait(false); }
+            try
+            {
+                if (_startWatchers) await Scheduler.StartAsync(startToken).ConfigureAwait(false);
+            }
             catch
             {
                 await EndRecoveryAsync().ConfigureAwait(false);
@@ -116,7 +136,7 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
             }
             _started = true;
         }
-        finally { _lifecycleGate.Release(); }
+        finally { _lifecycleGate.Writer.TryWrite(0); }
     }
 
     private void OnLifecycleChanged()
@@ -130,26 +150,35 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     private void StartRecoveryLocked()
     {
         BooruProducerUse? use = null;
-        if (_lifecycle != null)
+        CancellationTokenSource? recovery = null;
+        try
         {
-            if (_lifecycle.Generation == _recoveryGeneration) return;
-            use = _lifecycle.TryEnter();
-            if (use is null) return;
-            if (use.Generation == _recoveryGeneration)
+            if (_lifecycle != null)
             {
-                use.Dispose();
-                return;
+                if (_lifecycle.Generation == _recoveryGeneration) return;
+                use = _lifecycle.TryEnter();
+                if (use is null) return;
+                if (use.Generation == _recoveryGeneration) return;
+                _recoveryGeneration = use.Generation;
             }
-            _recoveryGeneration = use.Generation;
+            else if (_recoveryCancellation != null) return;
+            recovery = use is null ? new() : CancellationTokenSource.CreateLinkedTokenSource(use.Cut);
+            CancellationTokenSource? previous = _recoveryCancellation;
+            _recoveryCancellation = recovery;
+            CancellationToken recoveryToken = recovery.Token;
+            BooruProducerUse? ownedUse = use;
+            Task<IReadOnlyList<BooruOriginalAdmission>> started = Task.Run(() => RecoverAsync(recoveryToken, ownedUse), CancellationToken.None);
+            use = null;
+            recovery = null;
+            Volatile.Write(ref _recovery, started);
+            // The previous run belonged to a drained generation, so it has already ended.
+            previous?.Dispose();
         }
-        else if (_recoveryCancellation != null) return;
-        CancellationTokenSource recovery = use is null ? new() : CancellationTokenSource.CreateLinkedTokenSource(use.Cut);
-        CancellationTokenSource? previous = _recoveryCancellation;
-        _recoveryCancellation = recovery;
-        Task<IReadOnlyList<BooruOriginalAdmission>> started = Task.Run(() => RecoverAsync(recovery.Token, use), CancellationToken.None);
-        Volatile.Write(ref _recovery, started);
-        // The previous run belonged to a drained generation, so it has already ended.
-        previous?.Dispose();
+        finally
+        {
+            recovery?.Dispose();
+            use?.Dispose();
+        }
     }
 
     private async Task<IReadOnlyList<BooruOriginalAdmission>> RecoverAsync(CancellationToken cancellationToken,
@@ -218,7 +247,7 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
             try { startupStop.Cancel(); }
             finally { startupStop.Dispose(); }
         }
-        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        await _lifecycleGate.Reader.ReadAsync().ConfigureAwait(false);
         try
         {
             if (_stopped) return;
@@ -227,8 +256,22 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
             try { await Scheduler.StopAsync().ConfigureAwait(false); }
             finally { await AwaitRecoveryAsync(recovery).ConfigureAwait(false); }
         }
-        finally { _lifecycleGate.Release(); }
+        finally { _lifecycleGate.Writer.TryWrite(0); }
     }
 
-    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        CancellationTokenSource? recovery;
+        CancellationTokenSource? startupStop;
+        lock (_recoverySync)
+        {
+            recovery = _recoveryCancellation;
+            _recoveryCancellation = null;
+            startupStop = _startupStop;
+            _startupStop = null;
+        }
+        recovery?.Dispose();
+        startupStop?.Dispose();
+    }
 }

@@ -259,8 +259,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             var (collection, field) = PathField(name);
             if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
                 foreach (JsonElement row in rows.EnumerateArray())
-                    if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty(field!, out JsonElement value))
-                        AddRoot(value);
+                {
+                    if (row.ValueKind != JsonValueKind.Object) continue;
+                    if (row.TryGetProperty(field!, out JsonElement value)) AddRoot(value);
+                    // Bound originals can outlive both copies of the configured download path.
+                    if (name == BooruCatalogStore.FileName && row.TryGetProperty("originalOutputRoot", out JsonElement outputRoot))
+                        AddRoot(outputRoot);
+                }
         }
         catch (FileNotFoundException) { }
         catch (JsonException) { } // The store owns document recovery.

@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using MeowChan.OfficialSources.EightKun;
@@ -19,8 +20,15 @@ namespace MeowChan.Boards.EightKun;
 public class EightKunThread : BaseThread, IThread
 {
     private readonly Dictionary<string, DownloadItem> _knownMedia = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _checkGate = new(1, 1);
+    private readonly Channel<byte> _checkGate = CreateCheckGate();
     private DateTimeOffset? _lastModified;
+
+    private static Channel<byte> CreateCheckGate()
+    {
+        Channel<byte> gate = Channel.CreateBounded<byte>(1);
+        gate.Writer.TryWrite(0);
+        return gate;
+    }
     private bool _hasSnapshot;
 
     private string _catalogOpeningText = string.Empty;
@@ -47,14 +55,14 @@ public class EightKunThread : BaseThread, IThread
     public override async Task checkThreadAsync(DownloadQueue queue, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(queue);
-        await _checkGate.WaitAsync(cancellationToken);
+        await _checkGate.Reader.ReadAsync(cancellationToken);
         try
         {
             await CheckCoreAsync(queue, cancellationToken);
         }
         finally
         {
-            _checkGate.Release();
+            _checkGate.Writer.TryWrite(0);
         }
     }
 

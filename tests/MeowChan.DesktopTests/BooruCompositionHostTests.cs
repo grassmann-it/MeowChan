@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Reflection;
+using System.Text.Json;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -17,6 +18,7 @@ using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
+using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -42,6 +44,146 @@ public sealed class BooruCompositionHostTests
         Assert.Equal("danbooru", host.BooruServices!.Search.ProviderId);
         Assert.Empty(stub.Requests);
         Assert.Equal(0, binding.Worker.SearchCalls);
+    }
+
+    [Fact]
+    public async Task SavedDownloadRootRoutesManualAndExistingWatcherFindsAndSurvivesRestart()
+    {
+        using TempDirectory profile = new();
+        using DanbooruStub stub = new();
+        using DanbooruTestBinding binding = new(stub);
+        const string query = "cat_ears";
+        const string oldPost = "5001", manualPost = "5002", watcherPost = "5003";
+        stub.Add(new(5001));
+        stub.Add(new(5002));
+        stub.Add(new(5003));
+        stub.Publish(query, 5001);
+        string rootA = Path.Combine(profile.Path, "media");
+        string rootB = Path.Combine(profile.Path, "new-media");
+
+        await using (DesktopSessionHost host = await StartAsync(profile.Path, stub, () => binding.Binding, paused: true))
+        {
+            BooruWorkbenchServices services = host.BooruServices!;
+            Assert.Equal(BooruWatcherCommandStatus.Done, (await services.Watchers.CreateAsync(query, CancellationToken.None)).Status);
+            string watcherId = Assert.Single(await services.Watchers.ListAsync(CancellationToken.None)).WatcherId;
+            Assert.Equal(BooruWatcherCommandStatus.Done,
+                (await services.Watchers.CheckNowAsync(watcherId, CancellationToken.None).WaitAsync(Deadline)).Status);
+            Assert.True(Assert.Single(await services.Watchers.ListAsync(CancellationToken.None)).BaselineEstablished);
+            await LoadOneShotAsync(services, oldPost);
+            Assert.Equal(rootA, ReadCatalog(host).TryGetPost("danbooru", oldPost)!.OriginalOutputRoot);
+
+            Directory.CreateDirectory(rootB);
+            Config draft = host.Config.Clone();
+            draft.DownloadPath = Path.Combine(rootB, "..", "new-media") + Path.DirectorySeparatorChar;
+            Assert.True(await host.ApplySettingsAsync(draft).WaitAsync(Deadline));
+            Assert.Same(services, host.BooruServices);
+            await LoadOneShotAsync(services, manualPost);
+            stub.Publish(query, 5003);
+            BooruWatcherCommandResult found = await services.Watchers.CheckNowAsync(watcherId, CancellationToken.None).WaitAsync(Deadline);
+            Assert.Equal((BooruWatcherCommandStatus.Done, 1, 1), (found.Status, found.NewPosts, found.Queued));
+            Assert.Equal(BooruWatcherCommandStatus.Done, (await services.Watchers.PauseAsync(watcherId, CancellationToken.None)).Status);
+
+            Assert.Equal(rootA, ReadCatalog(host).TryGetPost("danbooru", oldPost)!.OriginalOutputRoot);
+            Assert.Equal(rootB, ReadCatalog(host).TryGetPost("danbooru", manualPost)!.OriginalOutputRoot);
+            BooruPostRecord watched = ReadCatalog(host).TryGetPost("danbooru", watcherPost)!;
+            Assert.Equal(rootB, watched.OriginalOutputRoot);
+            Assert.Contains(watched.Findings, finding => finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcherId);
+            Assert.Equal(0, stub.OriginalRequests);
+        }
+
+        using DanbooruTestBinding reopenedBinding = new(stub);
+        await using DesktopSessionHost reopened = await StartAsync(profile.Path, stub, () => reopenedBinding.Binding, writeConfig: false);
+        var recovered = await reopened.BooruComposition!.WatcherHost.Recovery.WaitAsync(Deadline);
+        Assert.Equal(3, recovered.Count);
+        Assert.Equal(0, stub.OriginalRequests);
+        await reopened.SetPausedAsync(false).WaitAsync(Deadline);
+        await Task.WhenAll(recovered.Select(admission => admission.Completion)).WaitAsync(Deadline);
+
+        foreach (var (id, root, otherRoot) in new[] { (oldPost, rootA, rootB), (manualPost, rootB, rootA), (watcherPost, rootB, rootA) })
+        {
+            BooruPostRecord linked = ReadCatalog(reopened).TryGetPost("danbooru", id)!;
+            Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
+            Assert.Equal(root, linked.OriginalOutputRoot);
+            string mediaDirectory = Path.Combine(root, "danbooru", id);
+            string fileName = id + ".png";
+            Assert.Equal(Path.Combine(mediaDirectory, fileName), linked.LocalPath);
+            Assert.True(File.Exists(linked.LocalPath));
+            Assert.False(Directory.Exists(Path.Combine(otherRoot, "danbooru", id)));
+            using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(mediaDirectory, MediaStore.ManifestFileName)));
+            JsonElement asset = manifest.RootElement.GetProperty("Assets").GetProperty(linked.LocalAssetId!);
+            Assert.Equal(fileName, asset.GetProperty("Entry").GetProperty("FileName").GetString());
+        }
+        Assert.Equal(3, stub.OriginalRequests);
+    }
+
+    [Fact]
+    public async Task ManualBackupExcludesHistoricalBoundMediaAfterRestart()
+    {
+        using TempDirectory directory = new();
+        string profile = Directory.CreateDirectory(Path.Combine(directory.Path, "profile")).FullName;
+        string rootA = Path.Combine(profile, "media");
+        string rootB = Path.Combine(profile, "new-media");
+        string original = Path.Combine(rootA, "danbooru", "5004", "5004.png");
+        string manifest = Path.Combine(Path.GetDirectoryName(original)!, MediaStore.ManifestFileName);
+        string journal = Path.Combine(profile, "notes", "unfinished.journal");
+        using DanbooruStub stub = new();
+        stub.Add(new(5004));
+        using (DanbooruTestBinding binding = new(stub))
+        await using (DesktopSessionHost host = await StartAsync(profile, stub, () => binding.Binding, paused: true))
+        {
+            await LoadOneShotAsync(host.BooruServices!, "5004");
+            Assert.Equal(rootA, Assert.Single(ReadCatalog(host).Posts).OriginalOutputRoot);
+            Directory.CreateDirectory(rootB);
+            Config draft = host.Config.Clone();
+            draft.DownloadPath = rootB;
+            await host.ApplySettingsAsync(draft).WaitAsync(Deadline);
+            await host.ApplySettingsAsync(host.Config.Clone()).WaitAsync(Deadline);
+            var settings = ProfileMediaRelocation.ReadDownloadValues(profile);
+            Assert.Equal(rootB, settings["settings.json"].GetString());
+            Assert.Equal(rootB, settings["settings.json.bak"].GetString());
+            Assert.Equal(0, stub.OriginalRequests);
+        }
+
+        using (DanbooruTestBinding binding = new(stub))
+        await using (DesktopSessionHost host = await StartAsync(profile, stub, () => binding.Binding, writeConfig: false))
+        {
+            var recovered = Assert.Single(await host.BooruComposition!.WatcherHost.Recovery.WaitAsync(Deadline));
+            await host.SetPausedAsync(false).WaitAsync(Deadline);
+            var linked = await recovered.Completion.WaitAsync(Deadline);
+            Assert.Equal(BooruOriginalDownloadState.Linked, linked.State);
+            Assert.Equal(original, linked.LocalPath);
+            Assert.Equal(1, stub.OriginalRequests);
+            Assert.True(File.Exists(original));
+            Assert.True(File.Exists(manifest));
+            Directory.CreateDirectory(Path.GetDirectoryName(journal)!);
+            await File.WriteAllTextAsync(journal, "profile data");
+            ProfileUpgrade.Complete(host.ProfileLeaseForTests, []);
+            await host.ScheduleProfileBackupAsync().WaitAsync(Deadline);
+        }
+
+        using ProfileLease opened = ProfileUpgrade.Open(profile, rootB, availableBytes: _ => long.MaxValue);
+        ProfileSnapshotStatus status = ProfileSnapshotRequest.ReadStatus(opened.ProfileDirectory);
+        Assert.False(status.Pending);
+        ProfileSnapshotEntry entry = Assert.Single(status.Entries);
+        Assert.False(entry.BeforeUpgrade);
+        ProfileSnapshot snapshot = ProfileSnapshot.Read(entry.Path);
+        snapshot.VerifyData(entry.Path);
+        string data = Path.Combine(entry.Path, ProfileSnapshot.DataName);
+        Assert.DoesNotContain("media", snapshot.Directories);
+        Assert.False(Directory.Exists(Path.Combine(data, "media")));
+        Assert.Contains(snapshot.Files, file => file.Name == BooruCatalogStore.FileName);
+        Assert.Equal("profile data", await File.ReadAllTextAsync(Path.Combine(data, Path.GetRelativePath(profile, journal))));
+        Assert.True(File.Exists(original));
+        Assert.True(File.Exists(manifest));
+    }
+
+    private static async Task LoadOneShotAsync(BooruWorkbenchServices services, string id)
+    {
+        BooruCallResult<BooruPostView> post = await services.Search.ReadPostAsync(id, CancellationToken.None).WaitAsync(Deadline);
+        Assert.Equal(BooruCallStatus.Ok, post.Status);
+        BooruLoadResult admission = await services.Queue.LoadOriginalAsync(post.Value!, BooruLoadOrigin.OneShot,
+            CancellationToken.None).WaitAsync(Deadline);
+        Assert.Equal(BooruLoadStatus.Queued, admission.Status);
     }
 
     [Fact]
