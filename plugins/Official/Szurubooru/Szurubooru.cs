@@ -159,7 +159,7 @@ public sealed class SzurubooruPlugin : IBooruSourcePlugin
         string id = number.ToString(CultureInfo.InvariantCulture);
         if (!ValidId(id)) return null;
 
-        BooruFieldPresence fields = BooruFieldPresence.Media;
+        BooruFieldPresence fields = BooruFieldPresence.None;
         string? safety = Text(row, "safety");
         BooruRating rating = safety switch
         {
@@ -185,9 +185,11 @@ public sealed class SzurubooruPlugin : IBooruSourcePlugin
         else provenance = null;
         IReadOnlyList<BooruTag>? tags = ReadTags(row);
         if (tags is not null) fields |= BooruFieldPresence.Tags;
+        IReadOnlyList<BooruMediaVariant>? media = ReadMedia(source.BaseUri, row);
+        if (media is not null) fields |= BooruFieldPresence.Media;
 
         return new(new(source.SourceId, id), fields, new Uri(source.BaseUri, "post/" + id),
-            created, rating, safety, score, favorites, tags, ReadMedia(source.BaseUri, row), provenance);
+            created, rating, safety, score, favorites, tags, media, provenance);
     }
 
     private static IReadOnlyList<BooruTag>? ReadTags(JsonElement row)
@@ -213,23 +215,25 @@ public sealed class SzurubooruPlugin : IBooruSourcePlugin
         return result;
     }
 
-    private static IReadOnlyList<BooruMediaVariant> ReadMedia(Uri origin, JsonElement row)
+    private static IReadOnlyList<BooruMediaVariant>? ReadMedia(Uri origin, JsonElement row)
     {
+        // The SDK's Media flag covers the original as well as its preview. A thumbnail alone cannot
+        // establish whether this partial response still offers the original.
+        if (!row.TryGetProperty("contentUrl", out JsonElement content) ||
+            content.ValueKind is not (JsonValueKind.String or JsonValueKind.Null)) return null;
+
         List<BooruMediaVariant> media = [];
-        if (row.TryGetProperty("contentUrl", out _))
-        {
-            Uri? original = MediaUrl(origin, Text(row, "contentUrl"));
-            string? extension = original is null ? null : Path.GetExtension(original.AbsolutePath).ToLowerInvariant();
-            long? size = Number(row, "fileSize");
-            string? md5 = Text(row, "checksumMD5");
-            if (Text(row, "type") is ("image" or "animation" or "video") && size is > 0
-                && md5 is { Length: 32 } && md5.All(char.IsAsciiHexDigit)
-                && extension is (".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".avif" or ".mp4" or ".webm"))
-                media.Add(new(BooruMediaRole.Original, original, extension, size,
-                    PositiveInteger(row, "canvasWidth"), PositiveInteger(row, "canvasHeight"),
-                    Convert.ToBase64String(Convert.FromHexString(md5))));
-            else media.Add(new(BooruMediaRole.Original, null));
-        }
+        Uri? original = MediaUrl(origin, content.GetString());
+        string? extension = original is null ? null : Path.GetExtension(original.AbsolutePath).ToLowerInvariant();
+        long? size = Number(row, "fileSize");
+        string? md5 = Text(row, "checksumMD5");
+        if (Text(row, "type") is ("image" or "animation" or "video") && size is > 0
+            && md5 is { Length: 32 } && md5.All(char.IsAsciiHexDigit)
+            && extension is (".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".avif" or ".mp4" or ".webm"))
+            media.Add(new(BooruMediaRole.Original, original, extension, size,
+                PositiveInteger(row, "canvasWidth"), PositiveInteger(row, "canvasHeight"),
+                Convert.ToBase64String(Convert.FromHexString(md5))));
+        else media.Add(new(BooruMediaRole.Original, null));
         if (MediaUrl(origin, Text(row, "thumbnailUrl")) is { } preview
             && preview.AbsolutePath.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase))
             media.Add(new(BooruMediaRole.Preview, preview, ".jpg"));

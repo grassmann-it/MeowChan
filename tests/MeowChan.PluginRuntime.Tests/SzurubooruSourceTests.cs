@@ -111,6 +111,28 @@ public sealed class SzurubooruSourceTests
     }
 
     [Theory]
+    [InlineData("""{"id":42,"safety":"safe"}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","thumbnailUrl":"/thumb.jpg"}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":false}""", false)]
+    [InlineData("""{"id":42,"safety":"safe","contentUrl":null}""", true)]
+    public async Task PartialPostOnlyReportsMissingOriginalWhenTheSourceProvidesItsField(string body, bool mediaKnown)
+    {
+        using FixtureTransport transport = new(json: body);
+        using HttpClient client = new(transport, disposeHandler: false);
+        using BooruHostHttp http = new(client, new RequestPolicyState(), [Source]);
+        BooruHostServices services = new(new NoInner(), http);
+        BooruSearchService search = new(services);
+        await using InProcessDanbooruWorker worker = new(Plugin, services);
+
+        BooruPostSnapshot result = Assert.IsType<BooruPostSnapshot>(await search.ReadPostAsync(worker, new(Source.SourceId, "42")));
+        BooruPostClaim claim = BooruClaimMapper.Map(result.Post, Source.SourceId);
+        Assert.Equal(BooruPostClaimRating.General, claim.Rating);
+        Assert.Equal(mediaKnown, claim.Fields.HasFlag(BooruPostClaimPresence.Media));
+        if (mediaKnown) Assert.Null(Assert.Single(claim.Media, media => media.Role == BooruPostClaimMediaRole.Original).Url);
+        else Assert.Null(result.Post.Media);
+    }
+
+    [Theory]
     [InlineData("missing.json", HttpStatusCode.NotFound, null)]
     [InlineData("post.json", HttpStatusCode.NotFound, "http-404")]
     [InlineData("gateway-error.html", HttpStatusCode.NotFound, "http-404")]
@@ -222,7 +244,8 @@ public sealed class SzurubooruSourceTests
     private static string Fixture(string name) =>
         File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "szurubooru", name));
 
-    private sealed class FixtureTransport(string fixture, HttpStatusCode status = HttpStatusCode.OK, byte[]? original = null) : HttpMessageHandler
+    private sealed class FixtureTransport(string fixture = "post.json", HttpStatusCode status = HttpStatusCode.OK, byte[]? original = null,
+        string? json = null) : HttpMessageHandler
     {
         internal List<string> Requests { get; } = [];
 
@@ -241,7 +264,7 @@ public sealed class SzurubooruSourceTests
             Assert.Contains(request.Headers.Accept, type => type.MediaType == "application/json");
             string contentType = fixture.EndsWith(".html", StringComparison.Ordinal) ? "text/html" : "application/json";
             return Task.FromResult(new HttpResponseMessage(status)
-            { Content = new StringContent(Fixture(fixture), Encoding.UTF8, contentType) });
+            { Content = new StringContent(json ?? Fixture(fixture), Encoding.UTF8, contentType) });
         }
     }
 
