@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Plugins;
@@ -23,24 +22,27 @@ public sealed class VichanFamilyExpansionTests
     private static readonly string[] ReleasedSites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan"];
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Active113FamilyCanReviewTheSamePathUpgradeWithoutEnablingDobrochan(bool startupAcceptance)
+    [InlineData("1.1.0", false)]
+    [InlineData("1.1.0", true)]
+    [InlineData("1.2.0", false)]
+    [InlineData("1.2.0", true)]
+    public async Task ActiveVichanFamilyCanReviewTheSamePathUpgradeWithoutEnablingDobrochan(
+        string predecessorSdk, bool startupAcceptance)
     {
         await WithSessionAsync(async (session, install) =>
         {
             var store = session.ProfileStore;
             var switches = session.SiteSwitches;
             Assert.True(switches.EnableBundledDefaultsForNewProfile());
-            Assert.True(switches.SetEnabled(Family, "lainchan", true));
-            Assert.True(switches.SetEnabled(Family, "wizchan", false));
+            foreach (string id in ReleasedSites)
+                Assert.True(switches.SetEnabled(Family, id, id != "wizchan"));
             Assert.True(switches.SetEnabled(Family, Added, true)); // An unscoped preference is not repair consent.
             string profile = Path.GetDirectoryName(install)!;
             string switchPath = Path.Combine(profile, ChanSiteSwitches.FileName);
             byte[] switchFile = File.ReadAllBytes(switchPath);
             string[] oldRestrictions = ["lainchan"];
             PluginDescription target = new VichanFamilyPlugin().Describe();
-            var old = await StageAsync(install, Predecessor(target));
+            var old = await StageAsync(install, Predecessor(predecessorSdk));
             var prior = await store.ApplyBundledStartupAsync([old.Observation], [old.Proof], oldRestrictions, 0);
             prior = await store.SelectCandidateAsync(Family, old.Observation.CandidateId, prior.Revision);
             var previous = Assert.Single(prior.Plugins);
@@ -48,6 +50,7 @@ public sealed class VichanFamilyExpansionTests
             Assert.Null(previous.Pinned);
             Assert.Equal(ReleasedSites, Assert.IsType<PluginReleaseSnapshot>(previous.Active).Description.Sources.Select(s => s.SourceId));
             Assert.Equal(Family, prior.SelectedSourceOwners["lainchan"]);
+            AssertRetainedSiteStates(previous);
 
             var next = await StageAsync(install, target);
             Assert.Equal(old.Observation.CandidateId, next.Observation.CandidateId);
@@ -58,6 +61,8 @@ public sealed class VichanFamilyExpansionTests
             var row = Assert.Single((await store.PreviewBundledRepairsAsync()).Rows);
             Assert.True(PluginsPage.TryReadBundledChangeReview(row, out var review));
             Assert.Equal(Added, review.AddedSourceId);
+            Assert.Equal(predecessorSdk, review.PreviousDescription.SdkVersion);
+            Assert.Equal("1.2.0", review.NewDescription.SdkVersion);
             Assert.Equal(oldRestrictions, review.Permissions.SourceIds);
             Assert.Empty(review.Permissions.FilterGrants);
             Assert.False(row.CanConfirm);
@@ -110,18 +115,29 @@ public sealed class VichanFamilyExpansionTests
                 Assert.Equal(SdkJson.Serialize(prior.SelectedSourceOwners), SdkJson.Serialize(snapshot.SelectedSourceOwners));
                 Assert.DoesNotContain(Added, snapshot.SelectedSourceOwners.Keys);
                 Assert.Empty(snapshot.Grants);
-                Assert.Equal(PluginSourceUnavailableReason.None, session.AdapterState(plugin, true, "lainchan", out _));
-                Assert.Equal(PluginSourceUnavailableReason.SiteDisabled, session.AdapterState(plugin, true, "wizchan", out _));
+                AssertRetainedSiteStates(plugin);
                 Assert.Equal(PluginSourceUnavailableReason.SiteDisabled, session.AdapterState(plugin, true, Added, out _));
+            }
+
+            void AssertRetainedSiteStates(PluginActivationSnapshot plugin)
+            {
+                foreach (string id in ReleasedSites)
+                {
+                    var expected = id == "wizchan" ? PluginSourceUnavailableReason.SiteDisabled : PluginSourceUnavailableReason.None;
+                    Assert.Equal(expected, session.AdapterState(plugin, plugin.Enabled, id, out _));
+                }
             }
         }, retainRight: true);
     }
 
     [Theory]
     [InlineData("added-route")]
+    [InlineData("retained-origin")]
+    [InlineData("retained-capability")]
     [InlineData("retained-host-purpose")]
     [InlineData("prior-right")]
     [InlineData("foreign-slot")]
+    [InlineData("older-sdk")]
     public async Task VichanExpansionDoesNotReviewUnexpectedDeclarationsOrPriorDobrochanRights(string variant)
     {
         await WithSessionAsync(async (session, install) =>
@@ -129,7 +145,8 @@ public sealed class VichanFamilyExpansionTests
             var store = session.ProfileStore;
             PluginDescription target = new VichanFamilyPlugin().Describe();
             string manifest = variant == "foreign-slot" ? "Foreign.plugin.json" : Manifest;
-            var old = await StageAsync(install, Predecessor(target), manifest);
+            string predecessorSdk = variant == "older-sdk" ? "1.0.0" : "1.2.0";
+            var old = await StageAsync(install, Predecessor(predecessorSdk), manifest);
             var prior = await store.ApplyBundledStartupAsync([old.Observation], [old.Proof], [], 0);
             Assert.NotNull(Assert.Single(prior.Plugins).Active);
             target = target with
@@ -141,6 +158,8 @@ public sealed class VichanFamilyExpansionTests
                         Routes = source.Routes.Select(route => route.Kind == SourceResourceKind.Thread
                             ? route with { NormalizeDecimalThreadId = false } : route).ToArray()
                     },
+                    ("retained-origin", "lainchan") => source with { BaseUri = new Uri("https://lainchan.org/other/") },
+                    ("retained-capability", "lainchan") => source with { Capabilities = source.Capabilities | SourceCapabilities.Previews },
                     ("retained-host-purpose", "lainchan") => source with
                     {
                         HttpHosts = source.HttpHosts.Select(host => host with
@@ -165,14 +184,43 @@ public sealed class VichanFamilyExpansionTests
         });
     }
 
-    // The released 1.1.3 declaration used SDK 1.1.0 and had the same five retained source
-    // declarations. This is a store-level predecessor, not a replay of a released executable.
-    private static PluginDescription Predecessor(PluginDescription current) => current with
+    // Frozen declaration from INT-D (f6d415af9). The 1.1.3 source declares the same five sites with SDK 1.1.0.
+    private static PluginDescription Predecessor(string sdkVersion)
     {
-        SdkVersion = "1.1.0",
-        Sources = ReleasedSites.Select(id => current.Sources.Single(source => source.SourceId == id)).ToArray(),
-        Information = current.Information.Where(entry => entry.SourceId != Added).ToArray()
-    };
+        (string Id, string Name, string Host)[] sites =
+        [
+            ("lainchan", "Lainchan", "lainchan.org"),
+            ("leftypol", "Leftypol", "leftypol.org"),
+            ("sushichan", "SushiChan", "sushigirl.cafe"),
+            ("uboachan", "Uboachan", "uboachan.net"),
+            ("wizchan", "Wizchan", "wizchan.org")
+        ];
+        SettingsSchema schema = new("1", []);
+        SourceDescription[] sources = sites.Select(site =>
+        {
+            bool lainchan = site.Id == "lainchan";
+            List<UrlRoute> routes = [new(SourceResourceKind.Board, site.Host, "/{board}/", IsCanonical: true)];
+            if (site.Id == "wizchan")
+                routes.Add(new(SourceResourceKind.Board, site.Host, "/{board}/index.html", AllowTrailingSlash: false));
+            routes.Add(new(SourceResourceKind.Thread, site.Host, "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false)
+            { ThreadIdentifierKind = lainchan ? RouteIdentifierKind.PortableSegment : RouteIdentifierKind.Decimal });
+            return new SourceDescription(site.Id, site.Name, new Uri($"https://{site.Host}/"),
+                SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+                routes, [new(site.Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)], schema, PostOrderKind.DecimalPostId)
+            { Maturity = lainchan ? SourceMaturity.Unspecified : SourceMaturity.Experimental };
+        }).ToArray();
+        return new(Family, "vichan family", "1.0.0", sdkVersion,
+            "Reads threads and board catalogs of vichan-based imageboards, including post text and original-file links.",
+            sources, [], schema,
+            [
+                new("support", "Accepted links", InformationKind.Text,
+                    "Accepts board and thread links from " + string.Join(", ", sites.Select(site => site.Host)) + "."),
+                new("limitations", "Limitations", InformationKind.Text,
+                    "No automatic board list or previews. Catalogs may be incomplete. Archived threads are not detected."),
+                .. sites.Select(site => new InformationEntry("site." + site.Id, site.Name, InformationKind.Text,
+                    "Accepts board and thread links from " + site.Host + ".", SourceId: site.Id))
+            ], Author: "MeowChan contributors", DocumentationUrl: new Uri("https://github.com/vichan-devel/vichan"));
+    }
 
     private static async Task WithSessionAsync(Func<PluginSession, string, Task> test, bool retainRight = false)
     {
@@ -202,7 +250,7 @@ public sealed class VichanFamilyExpansionTests
     {
         Directory.CreateDirectory(install);
         const string assembly = "fixture.dll";
-        byte[] bytes = Encoding.UTF8.GetBytes("Vichan family fixture SDK " + description.SdkVersion);
+        byte[] bytes = SdkJson.Serialize(description);
         string sha = CompilerWire.Hash(bytes), sdk = new('b', 64), compiler = new('c', 64);
         string compilation = CompilerWire.HashParts("prebuilt-v1", sha, sdk, compiler);
         string execution = CompilerWire.HashParts("artifact-v1", compilation);

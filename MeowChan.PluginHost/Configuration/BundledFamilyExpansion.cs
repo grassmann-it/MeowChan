@@ -108,10 +108,10 @@ internal static class BundledFamilyExpansion
 
     private static string? AddedVichanSource(string? slot, PluginDescription previous, PluginDescription target)
     {
-        // The released 1.1.3 family already owned these five sites. Recognize only the
-        // verified family slot, the exact new site's declaration and unchanged old sites.
+        // Both 1.1.3 (SDK 1.1.0) and INT-D (SDK 1.2.0) shipped these five sites.
+        // Require the verified family slot, the exact new site's declaration and unchanged old sites.
         if (slot != BundledCandidateMigration.Slot(VichanManifest) || target.PluginId != Vichan ||
-            previous.SdkVersion != "1.1.0" || target.SdkVersion != "1.2.0" ||
+            previous.SdkVersion is not ("1.1.0" or "1.2.0") || target.SdkVersion != "1.2.0" ||
             previous.DeclarationStatus != PluginDeclarationStatus.Available ||
             target.DeclarationStatus != PluginDeclarationStatus.Available ||
             previous.Filters.Count != 0 || target.Filters.Count != 0 ||
