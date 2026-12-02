@@ -267,7 +267,7 @@ internal sealed partial class BooruWorkbenchView
     }
 
     private static string? ExecutedSearchText(BooruSearchView view) =>
-        view.ExecutedQuery is { } query ? Texts.T("booru.ui.query.sent", query)
+        view.EffectiveExecutedQuery is { } query ? Texts.T("booru.ui.query.sent", query)
         : view.ExecutedPostId is { } postId ? Texts.T("booru.ui.post.sent", postId) : null;
 
     private static string? DraftSearchText(BooruSearchView view)

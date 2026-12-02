@@ -41,12 +41,8 @@ internal static class BooruSearchLinks
         BooruPostLinks.Host(search.ProviderId, search.InstanceId) is not null && search.Page > 0 && BrowserQuery(search) is not null;
 
     private static string? BrowserQuery(BooruSearchView search) =>
-        search.ExecutedQuery is not { Length: > 0 } query ? null : search.ProviderId switch
-        {
-            AIBooruSource.Id when search.AIBooruGeneralOnly => AIBooruSource.RestrictToGeneral(query),
-            DerpibooruRules.SourceId => DerpibooruRules.ToWireQuery(query),
-            _ => query
-        };
+        search.EffectiveExecutedQuery is not { Length: > 0 } query ? null
+            : search.ProviderId == DerpibooruRules.SourceId ? DerpibooruRules.ToWireQuery(query) : query;
 
     internal static string? ForSearch(BooruSearchView search)
     {
@@ -76,7 +72,7 @@ internal static class BooruSearchLinks
         int pageStart = pageParameter + DerpibooruPageParameter.Length;
         int pageEnd = url.IndexOf('&', pageStart);
         if (pageEnd < 0 || !int.TryParse(url.AsSpan(pageStart, pageEnd - pageStart), NumberStyles.None,
-            CultureInfo.InvariantCulture, out int page) || page <= 0) return false;
+            CultureInfo.InvariantCulture, out int page) || page is < 1 or > DerpibooruRules.MaximumPage) return false;
 
         string wireQuery = Uri.UnescapeDataString(url.Substring(DerpibooruSearchPrefix.Length, escapedLength));
         return DerpibooruRules.FromWireQuery(wireQuery) is { Length: > 0 } canonical
