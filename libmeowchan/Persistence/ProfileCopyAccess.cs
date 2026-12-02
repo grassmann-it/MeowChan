@@ -103,6 +103,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
         {
             FileSecurity staged = new FileInfo(stagedPath).GetAccessControl(ReplacementSecurity);
             if (!HasInheritedOwnerRestriction(staged)) return false;
+            if (Path.GetDirectoryName(currentPath) is not string directory || !Instance.Inspect(directory).ProtectedOwnerOnly) return false;
             FileSecurity current = new FileInfo(currentPath).GetAccessControl(ReplacementSecurity);
             if (!staged.GetSecurityDescriptorBinaryForm().AsSpan().SequenceEqual(current.GetSecurityDescriptorBinaryForm())) return false;
         }
@@ -112,7 +113,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
         }
 
         // The migrated profile's owner may change file contents but lacks WRITE_DAC. The staged file
-        // already has the destination's security descriptor. Keep the native merge for other metadata.
+        // already matches the destination's owner, group and DACL. Keep the native merge for other metadata.
         if (!ReplaceFileW(ExtendedPath(currentPath), ExtendedPath(stagedPath), ExtendedPath(backupPath),
             IgnoreAclMergeErrors, IntPtr.Zero, IntPtr.Zero))
         {

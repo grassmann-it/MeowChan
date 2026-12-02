@@ -167,6 +167,38 @@ public sealed class ProfileSnapshotCopyAccessTests
         Assert.Equal("metadata", File.ReadAllText(stream));
     }
 
+    [WindowsProfileAclFact]
+    public void EquivalentFileAclsInASharedDirectoryDoNotSelectThePrivateReplacement()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        using WindowsIdentity identity = WindowsIdentity.GetCurrent();
+        SecurityIdentifier user = Assert.IsType<SecurityIdentifier>(identity.User);
+        SecurityIdentifier everyone = new(WellKnownSidType.WorldSid, null);
+        var shared = new DirectoryInfo(Path.Combine(temp.Path, "shared"));
+        DirectorySecurity acl = OwnerOnly(user, FileSystemRights.Modify);
+        acl.AddAccessRule(Rule(everyone, FileSystemRights.ReadAndExecute));
+        shared.Create(acl);
+
+        string primary = Path.Combine(shared.FullName, "settings.json");
+        string staged = Path.Combine(shared.FullName, "stage.json");
+        string backup = primary + ".bak";
+        File.WriteAllText(primary, "current");
+        File.WriteAllText(staged, "proposed");
+        File.WriteAllText(backup, "previous");
+        Assert.Equal(ReadSecurity(primary), ReadSecurity(staged));
+        SecurityIdentifier ownerRights = new(WellKnownSidType.WinCreatorOwnerRightsSid, null);
+        Assert.Contains(new FileInfo(staged).GetAccessControl().GetAccessRules(false, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>(), rule => rule.IdentityReference.Equals(ownerRights)
+                && rule.FileSystemRights == (FileSystemRights.ReadPermissions | FileSystemRights.Synchronize));
+
+        Assert.False(WindowsProfileCopyAccess.TryReplaceWithEquivalentAcl(staged, primary, backup));
+
+        Assert.Equal("current", File.ReadAllText(primary));
+        Assert.Equal("proposed", File.ReadAllText(staged));
+        Assert.Equal("previous", File.ReadAllText(backup));
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static byte[] ReadSecurity(string path) => new FileInfo(path)
         .GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group)
