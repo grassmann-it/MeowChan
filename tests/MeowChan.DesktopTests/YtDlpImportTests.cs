@@ -334,7 +334,7 @@ public sealed class YtDlpImportTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Deadline));
         Assert.False(Directory.Exists(stage));
         Assert.Empty(host.ReadManualImportCatalog()!.Batches);
-        await AssertChildStoppedAsync(child);
+        await AssertProcessStoppedAsync(child);
     }
 
     [Fact]
@@ -353,8 +353,9 @@ public sealed class YtDlpImportTests
         string stage = Assert.Single(Workspaces(stub));
         int parent = int.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(stub)!, "parent")), CultureInfo.InvariantCulture);
         int child = int.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(stub)!, "child")), CultureInfo.InvariantCulture);
-        await AssertChildStoppedAsync(parent);
+        await AssertProcessStoppedAsync(parent);
         using (Process orphan = Process.GetProcessById(child)) Assert.False(orphan.HasExited);
+        if (OperatingSystem.IsLinux()) Assert.False(await IsLinuxZombieAsync(child, cancellation.Token));
         Assert.False(running.IsCompleted);
         Assert.True(File.Exists(Path.Combine(stage, "video.mp4.part")));
 
@@ -362,7 +363,7 @@ public sealed class YtDlpImportTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Deadline));
         Assert.False(Directory.Exists(stage));
         Assert.Empty(host.ReadManualImportCatalog()!.Batches);
-        await AssertChildStoppedAsync(child);
+        await AssertProcessStoppedAsync(child);
     }
 
     [Fact]
@@ -556,25 +557,40 @@ public sealed class YtDlpImportTests
         return executable;
     }
 
-    private static async Task AssertChildStoppedAsync(int child)
+    private static async Task AssertProcessStoppedAsync(int processId)
     {
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));
-        while (!timeout.IsCancellationRequested)
+        try
         {
-            try
+            while (true)
             {
-                using Process process = Process.GetProcessById(child);
-                if (process.HasExited) return;
+                try
+                {
+                    using Process process = Process.GetProcessById(processId);
+                    if (process.HasExited) return;
+                }
+                catch (ArgumentException) { return; }
+
                 if (OperatingSystem.IsLinux())
                 {
-                    string status = await File.ReadAllTextAsync($"/proc/{child}/stat", timeout.Token);
-                    if (status.AsSpan(status.LastIndexOf(')') + 1).StartsWith(" Z ")) return;
+                    try { if (await IsLinuxZombieAsync(processId, timeout.Token)) return; }
+                    catch (IOException)
+                    {
+                        // Reaping can race even with an open /proc stat. Recheck the process before declaring it stopped.
+                    }
                 }
+                await Task.Delay(20, timeout.Token);
             }
-            catch (Exception error) when (error is ArgumentException or FileNotFoundException or DirectoryNotFoundException) { return; }
-            await Task.Delay(20, CancellationToken.None);
         }
-        Assert.Fail("The fixture child process was still running after cancellation.");
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        { Assert.Fail($"Fixture process {processId} did not exit."); }
+    }
+
+    private static async Task<bool> IsLinuxZombieAsync(int processId, CancellationToken token)
+    {
+        string status = await File.ReadAllTextAsync($"/proc/{processId}/stat", token);
+        int commandEnd = status.LastIndexOf(')');
+        return commandEnd >= 0 && status.AsSpan(commandEnd + 1).StartsWith(" Z ", StringComparison.Ordinal);
     }
 
     private sealed class RecordingProgress : IProgress<YtDlpImportProgress>
