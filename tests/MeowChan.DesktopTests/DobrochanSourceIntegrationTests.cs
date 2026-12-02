@@ -4,7 +4,6 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
-using MeowChan.Persistence;
 using MeowChan.PluginHost.Sources;
 using MeowChan.Rules;
 
@@ -59,12 +58,18 @@ public sealed class DobrochanSourceIntegrationTests
         Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(ThreadUrl)).Status);
         await host.SetPausedAsync(false);
         using CancellationTokenSource timeout = new(Deadline);
-        while (host.GetThreadWorkSnapshots().SingleOrDefault()?.Media.Count(item => item.Status == MediaWorkStatus.Excluded) != 2)
+        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+        ResourceId thread = new(SourceId, "demo", "123");
+        ArchiveExportSnapshot? captured;
+        // Type exclusions are persisted in the archive before a job can enter the download queue.
+        while ((captured = await reader.ReadExportAsync(thread, timeout.Token, includeMedia: false)) is null || captured.Decisions.Count < 2)
             await Task.Delay(25, timeout.Token);
         await host.SetPausedAsync(true);
 
-        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
-        ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(new(SourceId, "demo", "123")));
+        Assert.Equal(new[] { "123-0", "123-2" }, captured.Decisions.Select(decision => decision.Metadata.Key.MediaId));
+        Assert.All(captured.Decisions, decision => Assert.Equal((MediaSelectionOutcome.Excluded, MediaSelectionReason.TypeExcluded),
+            (decision.Selection.Outcome, decision.Selection.Reason)));
+        ArchivedThreadView archived = captured.View;
         Assert.Equal(ThreadSourceState.Active, archived.Summary.SourceState);
         var posts = archived.GetPosts();
         Assert.Equal(new[] { "123", "124" }, posts.Select(post => post.PostId));
