@@ -224,8 +224,10 @@ public sealed class MotionPolicyTests
         Assert.Contains("ConditionalWeakTable<TopLevel", policy);
         Assert.Contains("WeakReference<TopLevel>", policy);
         string appearance = File.ReadAllText(Root("Desktop/Shell/MainWindow.axaml.cs"));
-        Assert.Contains("MotionPolicy.WhileThemeChanges(() => app.RequestedThemeVariant = next)", appearance);
-        Assert.Contains("ThemeChangeNeeded(app.RequestedThemeVariant, ThemeForPreference(_config.Theme))", appearance);
+        Assert.Contains("if (next != null || recolor)", appearance);
+        Assert.Contains("MotionPolicy.WhileThemeChanges(() =>", appearance);
+        Assert.Contains("app.RequestedThemeVariant = next", appearance);
+        Assert.Contains("ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config))", appearance);
     }
 
     [Fact]

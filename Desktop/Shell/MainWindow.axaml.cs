@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Theming;
 using Avalonia.Styling;
 using Avalonia.Media;
 using Serilog;
@@ -95,8 +96,8 @@ public partial class MainWindow : Window
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
-                Application.Current.RequestedThemeVariant = ThemeForPreference(_config.Theme);
-                MeowChan.Desktop.Theming.ThemeRuntime.ApplyOverrides(_config.ThemeOverrides); // TH2: the user's colours
+                ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
+                Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
             // After the saved theme, so the first logo decoded is the one shown. The header has one
@@ -1271,11 +1272,16 @@ public partial class MainWindow : Window
     {
         if (_isClosing) return;
         // Motion is switched off only for a real theme change; saving other settings must not cut running transitions short.
-        if (Application.Current is { } app && ThemeChangeNeeded(app.RequestedThemeVariant, ThemeForPreference(_config.Theme)) is { } next)
-            MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() => app.RequestedThemeVariant = next);
-        // TH2: changed colour overrides recolour live, like a theme change without transitions; an unchanged set is skipped.
-        if (MeowChan.Desktop.Theming.ThemeRuntime.NeedsApply(_config.ThemeOverrides))
-            MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() => MeowChan.Desktop.Theming.ThemeRuntime.ApplyOverrides(_config.ThemeOverrides));
+        Application? app = Application.Current;
+        ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
+        ThemeColorOverrides overrides = _config.EffectiveThemeOverrides;
+        bool recolor = ThemeRuntime.NeedsApply(overrides);
+        if (next != null || recolor)
+            MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() =>
+            {
+                if (recolor) ThemeRuntime.ApplyOverrides(overrides);
+                if (app != null && next != null) app.RequestedThemeVariant = next;
+            });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);

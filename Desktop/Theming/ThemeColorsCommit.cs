@@ -22,7 +22,7 @@ internal static class ThemeColorsCommit
         else
         {
             candidate.SaveConfig();
-            ThemeRuntime.ApplyOverrides(candidate.ThemeOverrides);
+            ThemeRuntime.ApplyOverrides(candidate.EffectiveThemeOverrides);
         }
         committed.ThemeOverrides = candidate.ThemeOverrides;
     }

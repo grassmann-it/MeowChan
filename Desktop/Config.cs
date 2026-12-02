@@ -1135,7 +1135,9 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceStringConverter))]
         public string Theme
         {
-            get => _theme;
+            // JSON can present the selection before its library. Resolve only after both values are available.
+            get => Desktop.Theming.ThemePreference.TryGetUserId(_theme, out _) && ActiveUserTheme == null
+                ? Desktop.Theming.ThemePreference.Dark : _theme;
             set => _theme = Desktop.Theming.ThemePreference.Normalize(value);
         }
 
@@ -2480,6 +2482,7 @@ namespace MeowChan
                 TaggingCards = (string[])TaggingCards.Clone(),
                 TaggingCardCount = TaggingCardCount,
                 Theme = Theme,
+                UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
                 Animations = Animations,
                 Language = Language,
@@ -2804,6 +2807,7 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
             Language = source.Language;
@@ -3095,6 +3099,7 @@ namespace MeowChan
 
             ShortcutBindings = source.ShortcutBindings.Clone();
             Theme = source.Theme;
+            UserThemes = source.UserThemes;
             ThemeOverrides = source.ThemeOverrides;
             Animations = source.Animations;
             Language = source.Language;

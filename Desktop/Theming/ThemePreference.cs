@@ -9,28 +9,43 @@ namespace MeowChan.Desktop.Theming;
 /// </summary>
 internal static class ThemePreference
 {
-    internal const string System = "System", Light = "Light", Dark = "Dark", Oled = "Oled", Sepia = "Sepia";
+    internal const string System = "System", Light = "Light", Dark = "Dark", Sepia = "Sepia";
+    private const string UserPrefix = "User:";
 
-    internal static readonly ThemeVariant OledVariant = new(Oled, ThemeVariant.Dark);
     internal static readonly ThemeVariant SepiaVariant = new(Sepia, ThemeVariant.Light);
 
-    internal static string Normalize(string? preference) => preference?.Trim().ToUpperInvariant() switch
+    internal static string Normalize(string? preference)
     {
-        "LIGHT" => Light,
-        "SYSTEM" => System,
-        "OLED" => Oled,
-        "SEPIA" => Sepia,
-        _ => Dark
-    };
+        string? text = preference?.Trim();
+        return TryGetUserId(text, out Guid id) ? ForUser(id) : text?.ToUpperInvariant() switch
+        {
+            "LIGHT" => Light,
+            "SYSTEM" => System,
+            "DARK" or "OLED" => Dark,
+            "SEPIA" => Sepia,
+            _ => Dark
+        };
+    }
+
+    internal static string ForUser(Guid id) => UserPrefix + id.ToString("N");
+
+    internal static bool TryGetUserId(string? preference, out Guid id)
+    {
+        id = Guid.Empty;
+        return preference?.StartsWith(UserPrefix, StringComparison.OrdinalIgnoreCase) == true &&
+            Guid.TryParseExact(preference.AsSpan(UserPrefix.Length), "N", out id) && id != Guid.Empty;
+    }
 
     internal static ThemeVariant Variant(string? preference) => Normalize(preference) switch
     {
         Light => ThemeVariant.Light,
         System => ThemeVariant.Default,
-        Oled => OledVariant,
         Sepia => SepiaVariant,
         _ => ThemeVariant.Dark
     };
+
+    internal static ThemeVariant Variant(Config config) => config.ActiveUserTheme is { } theme
+        ? ThemeRuntime.Variant(theme.BaseTheme) : Variant(config.Theme);
 
     internal static bool IsDark(ThemeVariant? variant)
     {

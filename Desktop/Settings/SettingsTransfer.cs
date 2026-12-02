@@ -318,6 +318,7 @@ public static class SettingsTransfer
             GalleryFitUpscaleLimited = source.GalleryFitUpscaleLimited,
             PluginEditorExecutable = source.PluginEditorExecutable,
             Theme = source.Theme,
+            UserThemes = source.UserThemes, // immutable like the built-in overrides
             ThemeOverrides = source.ThemeOverrides, // immutable: sharing the instance is a detached value copy
             Animations = source.Animations,
             Language = source.Language,
