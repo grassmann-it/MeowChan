@@ -37,6 +37,38 @@ public sealed class TitlePatternMinerTests
             TitlePatternMiner.Mine(rows, "p", Now, 3, 12).Items.Select(item => item.RuleText));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void FourAndFiveRulesCountOverlappingCaseFoldedLiteralsOncePerThread(
+        bool withFifthRule, bool excessOutsideMatch)
+    {
+        List<BoardTitleHistory> rows = [
+            Row(1, "Café photo thread #1", 6), Row(2, "CAFÉ PHOTO THREAD #2", 4), Row(3, "Café Photo Thread #3", 2),
+            Row(4, "Weekly CAFÉ PHOTO THREAD. Café photo thread details", 5),
+            Row(5, "Weekly café PHOTO thread, northern field", 3), Row(6, "Weekly Café Photo Thread for winter", 1),
+            Row(7, "/scan/ #7", 3), Row(8, "/SCAN/ #8", 2), Row(9, "/scan/ #9", 1),
+            Row(10, "/lab/ #10", 3), Row(11, "/LAB/ #11", 2), Row(12, "/lab/ #12", 1)
+        ];
+        // The extra slash group changes the matching path while keeping the same total title count.
+        rows.AddRange(withFifthRule
+            ? [Row(13, "/gear/ #13", 3), Row(14, "/GEAR/ #14", 2), Row(15, "/gear/ #15", 1)]
+            : [Row(13, "A question about repairs", 3), Row(14, "An evening development", 2), Row(15, "Has anyone tried this", 1)]);
+        // The short phrase already occurs in three of its twelve outside titles, one at two positions.
+        if (excessOutsideMatch) rows.Add(Row(16, "Overview: CAFÉ PHOTO THREAD requests", 1));
+
+        BoardTitleSuggestions result = TitlePatternMiner.Mine(rows, "p", Now, 3, 12);
+
+        List<string> expected = ["/lab/", "/scan/", "weekly café photo thread"];
+        if (withFifthRule) expected.Add("/gear/");
+        if (!excessOutsideMatch) expected.Add("café photo thread");
+        Assert.Equal(rows.Count, result.Scanned);
+        Assert.Equal(expected.Order(StringComparer.Ordinal), result.Items.Select(item => item.RuleText).Order(StringComparer.Ordinal));
+        Assert.All(result.Items, suggestion => Assert.Equal(3, suggestion.Count));
+    }
+
     [Fact]
     public void RejectsBroadAndNonliteralPatternsAndOrdersTiesDeterministically()
     {
