@@ -157,7 +157,7 @@ internal static class TaggingQueueView
     {
         TaggingQueueCounts counts = Counts(queue, groupId, ungrouped, scope);
         int decided = counts.Done + counts.Skipped;
-        return Texts.Count("tagging.page.progress.results", counts.Count, decided, counts.Count);
+        return Texts.T("tagging.page.progress.reviewed", decided, counts.Count);
     }
 
     internal static string ProgressText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null)

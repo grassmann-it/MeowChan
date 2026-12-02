@@ -430,7 +430,7 @@ internal static class TaggingPageChecks
         int total = open + finished + skipped;
         int decided = finished + skipped;
         Require(tagging.ProgressText.IsEffectivelyVisible
-            && tagging.ProgressText.Text == Texts.Count("tagging.page.progress.results", total, decided, total),
+            && tagging.ProgressText.Text == Texts.T("tagging.page.progress.reviewed", decided, total),
             "Progress: " + tagging.ProgressText.Text);
         Require(Equals(ToolTip.GetTip(tagging.ProgressText), Texts.T("tagging.page.progress", open, finished, skipped)), "Missing progress breakdown.");
         double expected = total == 0 ? 0 : (double)decided / total * 100;

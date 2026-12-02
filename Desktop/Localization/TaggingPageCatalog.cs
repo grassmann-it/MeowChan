@@ -36,7 +36,7 @@ internal static class TaggingPageCatalog
         ("tagging.page.progress", "Open: {0} · Finished: {1} · Skipped: {2}", "Offen: {0} · Erledigt: {1} · Übersprungen: {2}"),
         ("tagging.page.progress.results", "{0:N0} of {1:N0} results", "{0:N0} von {1:N0} Treffern"),
         ("tagging.page.progress.results.one", "{0:N0} of {1:N0} result", "{0:N0} von {1:N0} Treffer"),
-        ("tagging.page.progress.done", "{0} of {1} done", "{0} von {1} erledigt"),
+        ("tagging.page.progress.reviewed", "{0:N0} of {1:N0} reviewed", "{0:N0} von {1:N0} bearbeitet"),
         ("tagging.page.filter.untagged", "Without tags", "Ohne Tags"),
         ("tagging.page.tags.unknown", "unknown", "unbekannt"),
         ("tagging.page.percent", "{0:P0}", "{0:P0}"),
