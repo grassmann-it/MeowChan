@@ -61,7 +61,10 @@ internal static class DownloadsFeedbackChecks
                 Button anchor = window.FindControl<Button>("DownloadsIntakeMenuButton")!;
                 var menu = (MenuFlyout)anchor.Flyout!;
                 menu.ShowAt(anchor);
-                SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().Last());
+                MenuItem lastResults = menu.Items.OfType<MenuItem>().Single(item =>
+                    AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
+                Require(lastResults.IsEnabled, "The last import results command is disabled.");
+                SmokeActionClick.Execute(lastResults);
                 menu.Hide();
             }
         }

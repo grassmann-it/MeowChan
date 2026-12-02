@@ -90,6 +90,7 @@ public partial class MainWindow
         _importVideoLinkItem.Header = Texts.T("ytdlp.menu");
         AutomationProperties.SetAutomationId(_importVideoLinkItem, "DownloadsImportVideoLink");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
+        AutomationProperties.SetAutomationId(_lastAdmissionItem, "DownloadsLastAdmissionResults");
         _downloadStorageItem.Header = Texts.T("downloadStorage.manage");
         AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
         LocalizeAdmissionFlyout();

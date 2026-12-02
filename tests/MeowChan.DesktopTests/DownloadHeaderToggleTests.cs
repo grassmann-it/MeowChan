@@ -142,9 +142,10 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         Button menuButton = fixture.Find<Button>("DownloadsIntakeMenuButton");
         var menu = Assert.IsType<MenuFlyout>(menuButton.Flyout);
         menu.ShowAt(menuButton);
-        MenuItem last = menu.Items.OfType<MenuItem>().Last();
-        Assert.True(last.IsEnabled);
-        last.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        MenuItem lastResults = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+            AutomationProperties.GetAutomationId(item) == "DownloadsLastAdmissionResults");
+        Assert.True(lastResults.IsEnabled);
+        lastResults.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         menu.Hide();
         fixture.Layout();
         Assert.True(flyout.IsOpen);
