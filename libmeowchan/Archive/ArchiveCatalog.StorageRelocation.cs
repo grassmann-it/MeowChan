@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
@@ -65,14 +66,19 @@ public sealed partial class ArchiveCatalog
     }
 
     internal static void SwitchStorageDirectory(SqliteConnection connection, SqliteTransaction transaction,
-        ResourceId id, string source, string destination, IReadOnlySet<string> names)
+        ResourceId id, RelocationStage stage, string destination, IReadOnlySet<string> names)
     {
+        string source = stage.Source;
+        // The switch (including replay) uses a verified copy. Transfer only proof
+        // for its exact source identity and manifest, before deleting the old directory row.
+        RelocationFile? manifest = stage.Files.FirstOrDefault(file => file.Name == MediaStore.ManifestFileName)
+            ?? stage.Files.FirstOrDefault(file => file.Name == ".ochan-manifest.json");
         connection.CreateFunction("relocated_media_path", (string? path) =>
         {
             if (path == null || !Path.IsPathFullyQualified(path)) return path;
             string full = Path.GetFullPath(path);
             string name = Path.GetFileName(full);
-            return MeowChan.Storage.StorageRelocationPaths.Equal(Path.GetDirectoryName(full), source) && names.Contains(name)
+            return StorageRelocationPaths.Equal(Path.GetDirectoryName(full), source) && names.Contains(name)
                 ? Path.Combine(destination, name) : path;
         });
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
@@ -84,6 +90,10 @@ public sealed partial class ArchiveCatalog
             INSERT INTO archive_media_directories(source,board,thread,directory)
                 SELECT source,board,thread,$new FROM archive_media_directories
                 WHERE source=$source AND board=$board AND thread=$thread AND directory=$old ON CONFLICT DO NOTHING;
+            INSERT INTO archive_export_media_registrations(source,board,thread,directory,directory_identity,manifest_generation)
+                SELECT source,board,thread,$new,$targetIdentity,manifest_generation FROM archive_export_media_registrations
+                WHERE source=$source AND board=$board AND thread=$thread AND directory=$old
+                    AND directory_identity=$sourceIdentity AND manifest_generation=$generation ON CONFLICT DO NOTHING;
             DELETE FROM archive_media_directories
                 WHERE source=$source AND board=$board AND thread=$thread AND directory=$old;
             UPDATE archive_attachments SET planned_path=relocated_media_path(planned_path)
@@ -102,6 +112,9 @@ public sealed partial class ArchiveCatalog
         ArchiveSql.AddId(command, id);
         command.Parameters.AddWithValue("$old", source);
         command.Parameters.AddWithValue("$new", destination);
+        command.Parameters.AddWithValue("$sourceIdentity", stage.SourceIdentity);
+        command.Parameters.AddWithValue("$targetIdentity", stage.TargetIdentity);
+        command.Parameters.AddWithValue("$generation", (object?)manifest?.Sha256.ToLowerInvariant() ?? DBNull.Value);
         command.ExecuteNonQuery();
     }
 }

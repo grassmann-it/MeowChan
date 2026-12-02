@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
+using MeowChan.Rules;
 using MeowChan.Storage;
 using MeowChan.Tests.Tags;
 using Microsoft.Data.Sqlite;
@@ -231,6 +232,69 @@ public sealed partial class ArchiveCollectionHtmlExportTests
             reduced.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal)));
         AssertExportedBytes(destination, Bytes);
         AssertExportedBytes(backup, Bytes);
+    }
+
+    [Fact]
+    public async Task CollectionKeepsBackupWhenOnePostLosesItsLinkToTheSameImage()
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string media = Path.Combine(dir.Path, "originals");
+        byte[] png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, ("first.png", "one", png), ("second.png", "two", png));
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        string firstPost = First.Thread!, secondPost = "124";
+        await catalog.CapturePreservingRevisionsAsync(Snapshot(First, media) with
+        {
+            Posts =
+            [
+                new(firstPost, 0, PostFieldPresence.Attachments, Attachments: [new(0, "one", ExpectedSize: png.Length)]),
+                new(secondPost, 1, PostFieldPresence.Attachments, Attachments: [new(0, "two", ExpectedSize: png.Length)])
+            ]
+        });
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        ResourceId[] members = [First];
+        string destination = Path.Combine(dir.Path, "collection");
+        var initial = await ArchiveCollectionHtmlExporter.ExportAsync(reader, members, destination);
+        Assert.Equal(2, initial.PostCount);
+        Assert.Equal(1, initial.FileCount);
+        var before = await ArchiveCollectionHtmlExporter.InspectAsync(destination, members);
+        string page = Assert.Single(before.Metadata.Members).PagePath;
+        string pagePath = Path.Combine(destination, page);
+        byte[] oldPage = await File.ReadAllBytesAsync(pagePath);
+        string oldHtml = await File.ReadAllTextAsync(pagePath);
+        string link = "<a class=\"thumb\" href=\"../media/" + Digest(png) + ".png\"";
+        Assert.Contains(link, Article(oldHtml, firstPost));
+        Assert.Contains(link, Article(oldHtml, secondPost));
+
+        MediaRuleStore rules = new(profile, lease);
+        await rules.LoadAsync();
+        await rules.SaveAsync([new MediaRule(MediaRuleScope.Global, types: new MediaTypeSelection(MediaTypeSelectionMode.Selected))]);
+        await catalog.GetOrCreateDecisionAsync(new CandidateMetadata(new CandidateKey(First, "one"),
+            new Uri("https://offline.invalid/first.png"), Path.Combine(media, "first.png"), png.Length, extension: ".png"), rules);
+        IOException confirmation = await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(
+            reader, members, destination, before.Metadata.ExportId, before.Metadata.Generation, before.ObservedFingerprint));
+        Assert.Contains("Confirm keeping its backup", confirmation.Message);
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(pagePath));
+
+        var updated = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
+            before.Metadata.ExportId, before.Metadata.Generation, before.ObservedFingerprint, confirmPreserveBackup: true);
+        string backup = Assert.IsType<string>(updated.BackupDirectory);
+        Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(backup, page)));
+        Assert.Equal(initial.PostCount, updated.PostCount);
+        Assert.Equal(initial.FileCount, updated.FileCount);
+        Assert.Equal(new ArchiveCollectionExportOmission(First, firstPost, "one", ArchiveExportOmissionReason.ExcludedByRule),
+            Assert.Single(updated.Omissions));
+        string newHtml = await File.ReadAllTextAsync(pagePath);
+        Assert.DoesNotContain(link, Article(newHtml, firstPost));
+        Assert.Contains(link, Article(newHtml, secondPost));
+        AssertExportedBytes(destination, png);
+        AssertExportedBytes(backup, png);
+
+        static string Article(string html, string postId) =>
+            html.Split("<article id=\"" + ArchiveHtmlExporter.PostAnchor(postId) + "\"")[1].Split("</article>")[0];
     }
 
     private sealed class SingleExportProgress(Action<ArchiveHtmlExportProgress> report) : IProgress<ArchiveHtmlExportProgress>

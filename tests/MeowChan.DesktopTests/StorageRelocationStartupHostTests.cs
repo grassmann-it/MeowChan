@@ -240,7 +240,7 @@ public sealed class StorageRelocationStartupHostTests
         // The legacy implementation had already committed the archive before refusing the queue entry.
         using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(lease.ProfileDirectory, "archive.db"), SqliteOpenMode.ReadWrite);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
-        ArchiveCatalog.SwitchStorageDirectory(connection, transaction, thread, source, target, stage.Files.Select(file => file.Name).ToHashSet());
+        ArchiveCatalog.SwitchStorageDirectory(connection, transaction, thread, stage, target, stage.Files.Select(file => file.Name).ToHashSet());
         transaction.Commit();
         return target;
 

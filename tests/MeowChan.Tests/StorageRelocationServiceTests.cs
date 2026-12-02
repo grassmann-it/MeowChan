@@ -7,6 +7,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Tests.Tags;
 
 namespace MeowChan.Tests;
 
@@ -61,6 +62,47 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(Bytes, File.ReadAllBytes(moved));
         Assert.Equal(Bytes, File.ReadAllBytes(second));
         Assert.Equal("keep", File.ReadAllText(foreign));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PostlessExportsKeepOnlyTheRegisteredManifestAcrossVerifiedRelocation(bool manifestChanged)
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = StorageLayout.GetThreadDirectory(f.Source, First.Source, First.Board, First.Thread!);
+        const string name = "gallery.png";
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(source, (name, "41", Bytes));
+        await f.RegisterAsync(First, source);
+        await AssertExportsAsync("before", expectedFiles: 1);
+
+        if (manifestChanged)
+            await File.AppendAllTextAsync(Path.Combine(source, MediaStore.ManifestFileName), "\n");
+        f.CurrentRoot = f.Target;
+        StorageRelocationStatus moved = await f.Service.StartAsync(f.Select(First));
+        Assert.Equal(StorageRelocationState.Completed, moved.State);
+        string target = await f.DirectoryOfAsync(First);
+        Assert.NotEqual(source, target);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(Path.Combine(target, name)));
+
+        await AssertExportsAsync("after", expectedFiles: manifestChanged ? 0 : 1);
+
+        async Task AssertExportsAsync(string phase, int expectedFiles)
+        {
+            await using ArchiveReader reader = await ArchiveReader.OpenAsync(f.Profile);
+            string singlePath = Path.Combine(temp.Path, "single-" + phase);
+            string collectionPath = Path.Combine(temp.Path, "collection-" + phase);
+            var single = await ArchiveHtmlExporter.ExportAsync(reader, First, singlePath);
+            var collection = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First], collectionPath);
+            Assert.Equal(0, single.PostCount);
+            Assert.Equal(0, collection.PostCount);
+            Assert.Equal(expectedFiles, single.FileCount);
+            Assert.Equal(expectedFiles, collection.FileCount);
+            if (expectedFiles != 0)
+                foreach (string path in new[] { singlePath, collectionPath })
+                    Assert.Equal(Bytes, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(path, "media")))));
+        }
     }
 
     [Theory]

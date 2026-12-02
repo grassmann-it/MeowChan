@@ -95,7 +95,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         using (SqliteTransaction transaction = connection.BeginTransaction(deferred: false))
         {
             foreach (ResourceId id in stage.Threads)
-                ArchiveCatalog.SwitchStorageDirectory(connection, transaction, id, stage.Source, target, allowed);
+                ArchiveCatalog.SwitchStorageDirectory(connection, transaction, id, stage, target, allowed);
             transaction.Commit();
         }
         if (stage.Threads.Length != 0) archive.NotifyStorageRelocation();

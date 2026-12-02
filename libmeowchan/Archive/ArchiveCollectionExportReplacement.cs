@@ -183,8 +183,11 @@ internal static class ArchiveCollectionExportReplacement
         return new ArchiveExportPublication(Directory.Exists(backup) ? backup : null, warning);
     }
 
-    // Older receipts list media collection-wide, not per thread. Compare the links
-    // emitted by the thread page renderer, whose checksums also cover the export timestamp.
+    // Receipts list media collection-wide. Compare links within each rendered
+    // post (or media-only gallery), including repeated links to one deduplicated file.
+    private static readonly Regex PageArticle = new(
+        @"^<article id=""(?<id>p-[0-9a-f]*|saved-media)""",
+        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     private static readonly Regex PageMediaLink = new(
         @"<a class=""(?:thumb|name)"" href=""\.\./(?<path>media/[0-9a-f]{64}\.[a-z0-9]+)""",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
@@ -197,23 +200,37 @@ internal static class ArchiveCollectionExportReplacement
         if (oldMedia.Count == 0) return false;
         foreach (ArchiveCollectionMember member in current.Metadata.Members)
         {
-            HashSet<string> before = await ReadLinksAsync(current.Directory, member.PagePath).ConfigureAwait(false);
-            before.IntersectWith(oldMedia);
+            var before = await ReadLinksAsync(current.Directory, member.PagePath).ConfigureAwait(false);
             if (before.Count == 0) continue;
-            HashSet<string> after = await ReadLinksAsync(stage, member.PagePath).ConfigureAwait(false);
-            if (!before.IsSubsetOf(after)) return true;
+            var after = await ReadLinksAsync(stage, member.PagePath).ConfigureAwait(false);
+            if (before.Any(link => after.GetValueOrDefault(link.Key) < link.Value)) return true;
         }
         return false;
 
-        async Task<HashSet<string>> ReadLinksAsync(string root, string page)
+        async Task<Dictionary<(string Article, string Media), int>> ReadLinksAsync(string root, string page)
         {
             string path = Path.Combine(root, page);
             ArchiveCollectionExportMetadataFile.RejectLinks(path);
             using StreamReader reader = File.OpenText(path);
-            var links = new HashSet<string>(StringComparer.Ordinal);
+            var links = new Dictionary<(string Article, string Media), int>();
+            string? article = null;
             while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
-                foreach (Match match in PageMediaLink.Matches(line))
-                    links.Add(match.Groups["path"].Value);
+            {
+                if (line.StartsWith("<article ", StringComparison.Ordinal))
+                {
+                    Match start = PageArticle.Match(line);
+                    article = start.Success ? start.Groups["id"].Value : null;
+                }
+                if (article != null)
+                    foreach (Match match in PageMediaLink.Matches(line))
+                    {
+                        string media = match.Groups["path"].Value;
+                        if (!oldMedia.Contains(media)) continue;
+                        var key = (article, media);
+                        links[key] = links.GetValueOrDefault(key) + 1;
+                    }
+                if (line.EndsWith("</article>", StringComparison.Ordinal)) article = null;
+            }
             return links;
         }
     }
