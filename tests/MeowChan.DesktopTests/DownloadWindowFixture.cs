@@ -86,13 +86,14 @@ internal sealed class DownloadWindowFixture(MainWindow window, DesktopSessionHos
         typeof(DesktopSessionHost).GetField("_published", PrivateInstance)!.SetValue(host, projection);
 
     internal static DesktopThreadEntry Thread(long id, string? url = null, string directory = "",
-        MediaWorkStatus? status = null)
+        MediaWorkStatus? status = null, string? targetVolume = null)
     {
         url ??= "https://downloads.invalid/a/thread/" + id;
         ThreadWorkSnapshot? work = status is { } mediaStatus ? new(url, WorkIntent.Watching,
             ThreadSourceStateValue.Active, null, false, [new MediaWork
             {
-                ResourceUrl = url, Generation = 1, MediaIdentifier = "media", DestinationPath = "media.png",
+                ResourceUrl = url, Generation = 1, MediaIdentifier = "media", DestinationPath = Path.Combine(directory, "media.png"),
+                TargetVolume = targetVolume,
                 DownloadUrl = "https://downloads.invalid/media.png", Status = mediaStatus
             }]) : null;
         return new DesktopThreadEntry(id, new ThreadSnapshot(new("offline", "a", id.ToString()), url, "Thread " + id,

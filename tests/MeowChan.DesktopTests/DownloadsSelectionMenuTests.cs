@@ -66,17 +66,20 @@ public sealed class DownloadsSelectionMenuTests
     [InlineData(true, true)]
     public void ActivationSkipsRemovedAndNewlyIneligibleTargetsAndNeverAddsNewOnes(bool keyboard, bool retry) => RunWithGrid(async fixture =>
     {
+        // The menu revalidates the targets of an ordinary retry on an already confirmed volume.
+        DesktopThreadEntry Row(long id, bool eligible) =>
+            Thread(id, directory: Path.Combine(fixture.Window.SessionHost.Config.DownloadPath, "thread-" + id),
+                status: eligible ? MediaWorkStatus.NeedsIntervention : MediaWorkStatus.Excluded, targetVolume: "fixture-volume");
+
         long[] ids = Enumerable.Range(1, 10).Select(id => (long)id).ToArray();
-        fixture.ShowThreads(ids.Select(id => Thread(id, status: id <= 3
-            ? MediaWorkStatus.NeedsIntervention : MediaWorkStatus.Excluded)).ToArray(), 1, 2, 3);
+        fixture.ShowThreads(ids.Select(id => Row(id, id <= 3)).ToArray(), 1, 2, 3);
         fixture.Select(ids[..9]);
         MenuItem action = FindItem(OpenMenu(fixture, keyboard), retry ? "watch.retry-media" : "watch.check");
         Assert.EndsWith("(3 of 9)", (string)action.Header!);
 
         // Remove the menu lead, revoke another target's eligibility, and make two other rows
         // eligible, including one that was outside the selection when the menu opened.
-        fixture.ShowThreads(ids[1..].Select(id => Thread(id, status: id is 2 or 4 or 10
-            ? MediaWorkStatus.NeedsIntervention : MediaWorkStatus.Excluded)).ToArray(), 2, 4, 10);
+        fixture.ShowThreads(ids[1..].Select(id => Row(id, id is 2 or 4 or 10)).ToArray(), 2, 4, 10);
         fixture.Select(ids[1..]);
 
         using PerformanceDiagnostics.DiagnosticRun trace = PerformanceDiagnostics.BeginRun("downloads-menu", "fixture", "offline-rows");
