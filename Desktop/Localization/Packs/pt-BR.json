@@ -3742,6 +3742,7 @@
     "booru.deferred.booru-cooldown": "O provedor pediu ao MeowChan que esperasse. A próxima requisição é possível em {0:g}.",
     "booru.deferred.provider-throttled": "O provedor está limitando as requisições. O MeowChan espera até {0:g} antes de perguntar de novo.",
     "booru.deferred.provider-unavailable": "O provedor está temporariamente indisponível. A próxima tentativa é possível em {0:g}.",
+    "booru.deferred.provider-challenge": "O provedor não pôde atender à solicitação. O MeowChan espera até {0:g} antes de tentar novamente.",
     "booru.deferred.unknown": "A requisição foi adiada até {0:g}.",
     "booru.watcher.state.Active": "Ativo",
     "booru.watcher.state.Paused": "Pausado",

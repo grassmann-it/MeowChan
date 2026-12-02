@@ -3764,6 +3764,7 @@
     "booru.deferred.booru-cooldown": "Poskytovatel požádal MeowChan o čekání. Další požadavek je možný v {0:g}.",
     "booru.deferred.provider-throttled": "Poskytovatel omezuje požadavky. MeowChan čeká do {0:g}, než se zeptá znovu.",
     "booru.deferred.provider-unavailable": "Poskytovatel je dočasně nedostupný. Další pokus je možný v {0:g}.",
+    "booru.deferred.provider-challenge": "Poskytovatel nemohl požadavek vyřídit. MeowChan počká do {0:g}, než požadavek pošle znovu.",
     "booru.deferred.unknown": "Požadavek je odložen do {0:g}.",
     "booru.watcher.state.Active": "Aktivní",
     "booru.watcher.state.Paused": "Pozastaveno",

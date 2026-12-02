@@ -62,6 +62,10 @@ internal static class BooruText
     internal static string Time(DateTimeOffset? value, string fallbackKey) =>
         value is { } time ? Time(time) : Texts.T(fallbackKey);
 
+    internal static string Cooldown(string? reason, DateTimeOffset retryAt, string providerName) =>
+        reason == BooruMessages.ProviderChallengeReason ? BooruMessages.Deferred(reason, retryAt)
+            : Texts.T("booru.ui.status.cooldown", Time(retryAt), providerName);
+
     // ---- notices ----------------------------------------------------------------------------
 
     private static readonly HashSet<string> KnownRejections = new(StringComparer.Ordinal)
@@ -104,7 +108,7 @@ internal static class BooruText
             BooruSearchStatus.RateLimited => paused && view.RetryAt is { } until
                 ? Texts.T("booru.ui.status.rateLimited", Time(until), view.ProviderName) : Texts.T("booru.ui.status.pauseOver"),
             BooruSearchStatus.Cooldown => paused && view.RetryAt is { } stop
-                ? Texts.T("booru.ui.status.cooldown", Time(stop), view.ProviderName) : Texts.T("booru.ui.status.pauseOver"),
+                ? Cooldown(view.Code, stop, view.ProviderName) : Texts.T("booru.ui.status.pauseOver"),
             BooruSearchStatus.Denied => Texts.T("booru.ui.status.denied"),
             BooruSearchStatus.NotFound => Texts.T("booru.ui.status.notFound"),
             BooruSearchStatus.Unavailable => Texts.T("booru.ui.status.unavailable"),

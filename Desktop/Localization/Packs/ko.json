@@ -3575,6 +3575,7 @@
     "booru.deferred.booru-cooldown": "제공자가 MeowChan에 대기를 요청했습니다. 다음 요청은 {0:g}부터 가능합니다.",
     "booru.deferred.provider-throttled": "제공자가 요청을 제한하고 있습니다. MeowChan은 {0:g}까지 기다린 후 다시 요청합니다.",
     "booru.deferred.provider-unavailable": "제공자를 일시적으로 사용할 수 없습니다. 다음 시도는 {0:g}부터 가능합니다.",
+    "booru.deferred.provider-challenge": "제공자가 요청을 처리하지 못했습니다. MeowChan은 {0:g}까지 기다린 후 다시 요청합니다.",
     "booru.deferred.unknown": "요청이 {0:g}까지 연기되었습니다.",
     "booru.watcher.state.Active": "활성",
     "booru.watcher.state.Paused": "일시 중지됨",

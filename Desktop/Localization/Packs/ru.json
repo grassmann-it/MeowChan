@@ -3783,6 +3783,7 @@
     "booru.deferred.booru-cooldown": "Поставщик попросил MeowChan подождать. Следующий запрос возможен с {0:g}.",
     "booru.deferred.provider-throttled": "Поставщик ограничивает число запросов. MeowChan подождёт до {0:g}, прежде чем спрашивать снова.",
     "booru.deferred.provider-unavailable": "Поставщик временно недоступен. Следующая попытка возможна с {0:g}.",
+    "booru.deferred.provider-challenge": "Поставщик не смог обработать запрос. MeowChan подождёт до {0:g}, прежде чем повторить запрос.",
     "booru.deferred.unknown": "Запрос отложен до {0:g}.",
     "booru.watcher.state.Active": "Активен",
     "booru.watcher.state.Paused": "Приостановлен",
