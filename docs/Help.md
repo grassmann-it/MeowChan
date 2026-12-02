@@ -2244,8 +2244,37 @@ tile only selects it; a double-click or Enter opens the **gallery** at that tile
 (600–3000). On a narrower page it hides automatically and returns when the page is wide
 enough; the saved choice remains. Drag the sidebar edge to change its width, or choose its
 left/right side in Layout.
-**Export all matches** (German: **Alle Treffer exportieren**) and **Manage saved
-ratings…** (**Gespeicherte Bewertungen verwalten…**) stay under **More** (**Mehr**).
+The toolbar's **More** menu groups **Add all matches to the tagging queue…**,
+**Tag all matches…**, **Stamp all matches…** and **Export all matches**. These
+actions use the current filters, not the selection. The filter chip row shows
+the result count and, where tagging is available, how many matches can be tagged.
+Before stamping all matches, review the file and tag counts and choose **Apply
+stamp now**. Cancel or Escape writes nothing. If the results or stamp change,
+open the action again to review the new scope. Applying the stamp from **Tag all
+matches…** also asks first. The result and **Undo**, when available, stay below
+the header even when nothing is selected.
+
+The selection has its own count and actions: **Edit tags…** and **Open in
+gallery** for one item; **Tag together…** and **Selection as gallery** for several.
+Use selection **More** for **Export** and for actions that do not fit. An empty
+stamp is disabled there with an explanation. On the Tagging page the same
+selection wording applies; queue and group controls remain separate, and model
+suggestions in the selection bar refer to a single selected item.
+
+**Deutsch:** **Mehr** in der Medien-Werkzeugleiste bündelt die Aktionen für
+**alle Treffer** des aktuellen Filters, unabhängig von der Auswahl. Die
+Filterzeile zeigt die Trefferzahl und, sofern verfügbar, die Zahl der taggbaren
+Treffer. Vor **Alle Treffer stempeln…** müssen Datei- und Tag-Anzahl mit
+**Stempel jetzt anwenden** ausdrücklich bestätigt werden. Abbrechen oder Esc
+schreibt nichts. Ändern sich Treffer oder Stempel, muss der Umfang erneut
+geprüft werden. Ergebnis und **Rückgängig** bleiben auch ohne Auswahl erreichbar.
+Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
+für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
+**Exportieren** steht unter **Mehr** in der Auswahlzeile, ebenso die Aktionen,
+die bei wenig Platz nicht direkt hineinpassen.
+
+**Manage saved ratings…** (**Gespeicherte Bewertungen verwalten…**) also stays
+under toolbar **More** (**Mehr**).
 In narrow windows the focus button, Refresh and Shuffle again move under More;
 Order stays visible. **Show captured but missing files** (**Erfasste, aber fehlende
 Dateien zeigen**) is in Filters, with the active chip **Including missing files**

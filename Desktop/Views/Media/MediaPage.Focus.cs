@@ -128,13 +128,13 @@ public sealed partial class MediaPage
         // The control that has the keyboard focus may be hidden by the change: the focus goes on where the user's attention is.
         bool inHeader = FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
         _focusMode = on;
+        if (on) DismissStampAsk();
         _focusRow.IsVisible = on;
         _topRows!.IsVisible = _bottomRows!.IsVisible = !on;
         // The page title and the subtitle go too: the grid gets the whole page. The counter lives on in the focus row. MP5: the rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
         _title.IsVisible = !on;
         ApplyLayoutPlan();
-        ApplyMediaStampView();
         if (!on) ToolTip.SetIsOpen(_focusFilters, false);
         RefreshFocusRow();
         if (announce) _focusAnnouncement.Text = MediaFocusMode.Announcement(on);

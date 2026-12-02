@@ -26,7 +26,7 @@ namespace MeowChan;
 public sealed partial class MediaPage
 {
     // UX review 17.11.2026: the line reads "N selected", the actions, then (only while the index is being built) the muted reason after the last
-    // action. The counter keeps room for as many digits as the shown tile count has (at most four, tabular figures), so the actions keep their x
+    // action. The counter keeps room for as many digits as the shown tile count has (tabular figures), so actions keep their x
     // whether the reason shows or the count grows. The line never wraps (a second line at the first selection moved the grid): where the actions do
     // not fit with "Clear selection", that button says "Clear" (full text as tooltip and accessible name), then actions move under its More
     // (FitSelectionLine).
@@ -72,7 +72,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = Avalonia.Media.FontWeight.SemiBold; // the anchor of the line
         _selClear.Classes.Add("subtle"); // the way out weighs less than the actions (last in the row, as before)
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selectionText, _selQueue, _selTag, _selGallery, _selExport, _selMore, _selClear })
+        foreach (Control control in new Control[] { _selectionText, _selQueue, _selTag, _selGallery, _selStamp, _selExport, _selMore, _selClear })
         { control.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         DockPanel.SetDock(_selectionActions, Dock.Left);
         _selectionRow.Children.Add(_selectionActions);
@@ -89,14 +89,12 @@ public sealed partial class MediaPage
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selClear.Click += (_, _) => ClearSelection();
         // Escape that left the media panel unhandled: its level of the page's ladder (after the focus mode, which MediaPage.Focus.cs ends here first).
-        AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);
-        return new StackPanel { Spacing = 2, Children = { _selectionRow, BuildMediaStampBar(), _selectionNote, BuildQueueAsk() } };
+        AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled && !DismissStampOnEscape(e)) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);
+        return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
     }
 
     private void LocalizeSelection()
     {
-        _selTag.Content = Texts.T("media.selection.tag");
-        _selGallery.Content = Texts.T("media.selection.gallery");
         _selExport.Content = Texts.T("media.selection.export");
         ApplyClearLabel();
         ResetSelectionFit();
@@ -110,6 +108,7 @@ public sealed partial class MediaPage
     // Escape (fixed) ends the focus mode, then dismisses the "export all" question, then clears (the panel's level is OnPanelEscape); media.select-all (Ctrl/Cmd+A by default) selects every shown tile; clicks and Shift/Ctrl ranges are the ListBox's own.
     private bool OnSelectionKey(KeyEventArgs e)
     {
+        if (DismissStampOnEscape(e)) return true;
         // PT1: a pending "add to tagging queue" question is dismissed before the levels below.
         if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && _queueAsk.IsVisible)
         {
@@ -169,16 +168,29 @@ public sealed partial class MediaPage
         bool building = _building != null;
         string? reason = count == 0 ? Texts.T("media.selection.reason.none") : building ? Texts.T("media.selection.reason.building") : null;
         bool hasSelection = count > 0;
+        bool rowFocused = _selectionRow.IsKeyboardFocusWithin;
+        if (!hasSelection) _selMore.Flyout?.Hide();
         _selectionRow.IsVisible = hasSelection;
+        if (!hasSelection && rowFocused) FocusGrid();
         if (hasSelection != _selectionShown)
         {
             // The actions take the place of the summary line (or give it back): MediaPage.Layout.cs decides which rows show.
             _selectionShown = hasSelection;
             ApplyLayoutPlan();
         }
-        _selectionText.ReserveText = Texts.T("media.selection.count", CounterReserveSample(_tiles.Count));
+        _selectionText.ReserveText = MediaLibraryCatalog.SelectionCount(CounterReserveSample(_tiles.Count));
         _selectionText.Text = count == 0 ? string.Empty
-            : notSaved > 0 ? Texts.T("media.selection.countNotSaved", count, notSaved) : Texts.T("media.selection.count", count);
+            : notSaved > 0 ? count == 1 ? Texts.T("media.selection.oneNotSaved", GroupCount(count))
+                : Texts.T("media.selection.countNotSaved", GroupCount(count), GroupCount(notSaved))
+            : MediaLibraryCatalog.SelectionCount(count);
+        string tagLabel = CommandCatalog.Label(count == 1 ? "media.tags.edit" : "tagging.tag-together");
+        string galleryLabel = Texts.T(count == 1 ? "media.selection.openGallery" : "media.selection.gallery");
+        bool labelsChanged = !Equals(_selTag.Content, tagLabel) || !Equals(_selGallery.Content, galleryLabel);
+        _selTag.Content = tagLabel;
+        _selGallery.Content = galleryLabel;
+        AutomationProperties.SetName(_selTag, tagLabel);
+        AutomationProperties.SetName(_selGallery, galleryLabel);
+        if (labelsChanged) ResetSelectionFit();
         // After the last action, never before the actions: they keep their place whether the index is being built or not. The full sentence is the
         // tooltip of the (possibly cut) reason and the accessible description of the disabled actions (SetAction).
         string? buildingReason = count > 0 && building ? Texts.T("media.selection.reason.building") : null;
@@ -186,27 +198,28 @@ public sealed partial class MediaPage
         _selectionReason.IsVisible = buildingReason != null;
         ToolTip.SetTip(_selectionReason, buildingReason);
         bool ready = reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested;
-        SetAction(_selTag, ready && TagServices != null, reason, TagServices != null, "media.selection.tag.hint", Texts.T("media.selection.howTo"));
+        SetAction(_selTag, ready && TagServices != null, reason, TagServices != null, count == 1 ? "media.selection.editTags.hint" : "media.selection.tag.hint", Texts.T("media.selection.howTo"));
         UpdateQueueActions(ready, reason);
-        SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, "media.selection.gallery.hint");
+        SetAction(_selGallery, ready && OpenGallery != null, reason, OpenGallery != null, count == 1 ? "media.selection.openGallery" : "media.selection.gallery.hint");
         SetAction(_selExport, ready && ExportOriginals != null, reason, ExportOriginals != null, "media.selection.export.hint");
         _selClear.IsEnabled = count > 0;
         UpdateExportAll();
-        RefreshWorkView();
         if (count == 0 && !_selectionBusy) { _folderNoteShown = false; ShowSelectionNote(null); }
         UpdateFolderVersionNote(count);
         UpdateMediaStampBar(notSaved);
+        RefreshWorkView();
     }
 
-    /// <summary>The widest count the counter keeps room for: as many 8s as the shown tile count has digits (a selection cannot be larger), 1 to 4.</summary>
+    /// <summary>Reserve room for the grouped count without shifting actions as a selection grows.</summary>
     internal static int CounterReserveSample(int shownTiles)
     {
-        int digits = Math.Clamp(Math.Max(0, shownTiles).ToString(System.Globalization.CultureInfo.InvariantCulture).Length, 1, 4);
-        return digits switch { 1 => 8, 2 => 88, 3 => 888, _ => 8888 };
+        int sample = 8;
+        for (int remaining = shownTiles; remaining >= 10; remaining /= 10)
+            sample = sample > int.MaxValue / 10 ? int.MaxValue : sample * 10 + 8;
+        return sample;
     }
 
-    // How far the line gave way to its width (FitSelectionLine): 0 all actions with "Clear selection", 1 "Clear", 2 Export under More, 3 Tag together
-    // too, 4 Add to tagging queue too. Never more than the line needs, decided from the full widths, not from what shows now.
+    // Shrink Clear first, then move stamp, gallery, tag and queue into More as needed.
     private int _selectionLevel;
     private readonly Dictionary<Control, double> _selectionWidths = new();
 
@@ -219,9 +232,10 @@ public sealed partial class MediaPage
     private List<Control> SelectionMovedByWidth(int level)
     {
         List<Control> moved = new();
-        if (level >= 2) moved.Add(_selExport);
-        if (level >= 3) moved.Add(_selTag);
-        if (level >= 4) moved.Add(_selQueue);
+        if (level >= 2) moved.Add(_selStamp);
+        if (level >= 3) moved.Add(_selGallery);
+        if (level >= 4) moved.Add(_selTag);
+        if (level >= 5) moved.Add(_selQueue);
         return moved;
     }
 
@@ -250,8 +264,7 @@ public sealed partial class MediaPage
     }
 
     // The selection line stays one line (a second line at the first selection moved the grid): the counter and the actions must fit the line's width.
-    // Where they do not, the line gives way in steps: "Clear selection" says "Clear" (full text as tooltip and accessible name), then Export, Tag
-    // together and Add to tagging queue move under the line's More (⋯). Every step is computed from the full widths (remembered while each part showed),
+    // Where they do not, the line gives way in steps. Every step is computed from the full widths (remembered while each part showed),
     // whichever step shows now, so it cannot switch back and forth.
     private void FitSelectionLine()
     {
@@ -269,14 +282,14 @@ public sealed partial class MediaPage
         {
             List<Control> moved = SelectionMovedByWidth(level);
             List<double> parts = new() { Width(_selectionText) };
-            foreach (Control action in new Control[] { _selQueue, _selTag, _selGallery, _selExport })
-                if (!_selectionViewOverflow.Contains(action) && !moved.Contains(action)) parts.Add(Width(action));
+            foreach (Control action in new Control[] { _selQueue, _selTag, _selGallery, _selStamp })
+                if (WorkViewElement.GetStateVisible(action) && !_selectionViewOverflow.Contains(action) && !moved.Contains(action)) parts.Add(Width(action));
             if (viewOverflow || moved.Count > 0) parts.Add(_selectionWidths.TryGetValue(_selMore, out double more) ? more : 32);
             parts.Add(level >= 1 ? clearShort : clearFull);
             return parts.Sum() + _selectionActions.Spacing * (parts.Count - 1);
         }
         int level = 0;
-        while (level < 4 && Needed(level) > available + 0.5) level++;
+        while (level < 5 && Needed(level) > available + 0.5) level++;
         if (level == _selectionLevel) return;
         _selectionLevel = level;
         ApplyClearLabel();
@@ -411,8 +424,10 @@ public sealed partial class MediaPage
     {
         if (tiles.Count == 0 || _selectionBusy) return;
         long boundary = _stampBoundaryVersion;
+        IReadOnlyList<MediaLibraryTile> projection = _tiles;
+        bool confirmStamp = false;
         static bool Usable(Control? control) => control != null && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
-        Control host = Usable(anchor) ? anchor! : Usable(_selTag) ? _selTag : _grid;
+        Control host = Usable(anchor) ? anchor! : Usable(_selTag) ? _selTag : scopeLabel == null && Usable(_selMore) ? _selMore : _grid;
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
         MediaLibraryTileRow? lead = SelectedRow;
         TagContext context = QuickTagPopoverContext.ContextOf(lead?.Entry ?? tiles[0].Entry, _shown, lead?.Index ?? -1, selection: true);
@@ -437,7 +452,7 @@ public sealed partial class MediaPage
         try
         {
             if (quick is not { } sessionForPopover) throw new InvalidOperationException("The quick tag session was unavailable.");
-            QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, scopeLabel ?? Texts.T("media.selection.count", tiles.Count), options with
+            QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, scopeLabel ?? MediaLibraryCatalog.SelectionCount(tiles.Count), options with
             {
                 ReadSourceTags = ReadBooruCatalog,
                 IsCurrent = () => !_lifetime.IsCancellationRequested && IsEffectivelyVisible,
@@ -445,6 +460,11 @@ public sealed partial class MediaPage
                 RestoreFocus = true,
                 FocusFallback = () => FocusGridNow(),
                 TooltipKeyContext = "media",
+                ConfirmStamp = scopeLabel == null ? null : () =>
+                {
+                    confirmStamp = true;
+                    shown?.Close();
+                },
                 // The rating (and favourite where the shell offers it) of every selected tile rides on top of the tag field.
                 Decision = DecisionForEntries?.Invoke(tiles.Select(tile => tile.Entry).ToArray(), initialFocus)
             });
@@ -471,6 +491,8 @@ public sealed partial class MediaPage
                     RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen() && QuickTagPopover.Current == null);
             }
         }
+        if (confirmStamp && boundary == _stampBoundaryVersion && ReferenceEquals(projection, _tiles))
+            StartMediaStampCommand(MediaStampBar.StampAll, _more);
         if (reason != QuickTagPopoverCloseReason.Advanced || _lifetime.IsCancellationRequested) return;
         if (scopeLabel == null) await TagSelectionDialogAsync();
         else await OpenSelectionTagDialogAsync(tiles, services, () => boundary == _stampBoundaryVersion);

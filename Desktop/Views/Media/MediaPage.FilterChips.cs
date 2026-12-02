@@ -90,7 +90,7 @@ public sealed partial class MediaPage
         _filterAdd.IsVisible = false;
         // "+ Filter" and "Reset all" follow the last chip directly (M1): the columns are Auto, so the chips are held to the row width
         // minus both by hand; they wrap there, and the two stay on the first line at the chip height.
-        Grid row = new() { Name = "MediaFilterChipRow", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 8, Background = Avalonia.Media.Brushes.Transparent };
+        Grid row = new() { Name = "MediaFilterChipRow", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = 8, Background = Avalonia.Media.Brushes.Transparent };
         // M3: a right click on the row (or the Menu key on "+ Filter" or "Reset all") writes the whole filter as a query and resets it;
         // every chip's menu offers the same two.
         WorkspaceChips.AttachMenu(row, () => _lifetime.IsCancellationRequested || ActiveFilterCount == 0 ? null
@@ -99,17 +99,20 @@ public sealed partial class MediaPage
         row.Children.Add(_filterChips);
         row.Children.Add(_filterAdd); Avalonia.Controls.Grid.SetColumn(_filterAdd, 1);
         row.Children.Add(_filterResetAll); Avalonia.Controls.Grid.SetColumn(_filterResetAll, 2);
+        row.Children.Add(_stampScope); Avalonia.Controls.Grid.SetColumn(_stampScope, 3);
         _filterResetAll.HorizontalAlignment = HorizontalAlignment.Left;
         void FitChips()
         {
             double add = _filterAdd.IsVisible ? Math.Ceiling(_filterAdd.DesiredSize.Width) + row.ColumnSpacing : 0;
-            double width = row.Bounds.Width - row.ColumnSpacing - add - Math.Ceiling(_filterResetAll.DesiredSize.Width);
+            double scope = _stampScope.IsVisible ? Math.Min(row.Bounds.Width * 0.42, Math.Ceiling(_stampScope.DesiredSize.Width) + row.ColumnSpacing) : 0;
+            double width = row.Bounds.Width - 2 * row.ColumnSpacing - add - Math.Ceiling(_filterResetAll.DesiredSize.Width) - scope;
             if (width < 120) width = 120;
             if (double.IsInfinity(_filterChips.MaxWidth) || Math.Abs(_filterChips.MaxWidth - width) > 0.5) _filterChips.MaxWidth = width;
         }
         row.SizeChanged += (_, _) => FitChips();
         _filterResetAll.SizeChanged += (_, _) => FitChips();
         _filterAdd.SizeChanged += (_, _) => FitChips();
+        _stampScope.SizeChanged += (_, _) => FitChips();
         return row;
     }
 

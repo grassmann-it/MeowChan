@@ -36,7 +36,7 @@ public sealed class MediaPageSelectionLayoutTests
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             TextBlock reason = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaSelectionReason");
             ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
-            Assert.Equal(new[] { "MediaSelectionStatus", "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaSelectionExport", "MediaSelectionMore", "MediaSelectionClear" },
+            Assert.Equal(new[] { "MediaSelectionStatus", "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaStampApply", "MediaSelectionExport", "MediaSelectionMore", "MediaSelectionClear" },
                 actions.Children.Select(child => child.Name));
             Assert.Equal(Dock.Left, DockPanel.GetDock(actions));
             Assert.Equal("MediaSelectionReason", row.Children.Last().Name);
@@ -58,7 +58,7 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
             Assert.Equal(0, actions.Bounds.X);
             Assert.True(actions.Bounds.Right <= row.Bounds.Right);
-            Assert.Equal(Texts.T("media.selection.count", MediaPage.CounterReserveSample(fixture.Rows.Length)), count.ReserveText);
+            Assert.Equal(MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(fixture.Rows.Length)), count.ReserveText);
             double reserved = count.DesiredSize.Width;
             fixture.Grid.Selection.SelectRange(0, 2);
             Layout();
@@ -66,13 +66,13 @@ public sealed class MediaPageSelectionLayoutTests
             Assert.Equal(32, row.Bounds.Height);
             // Exercise digit boundaries on the actual status control with the four-digit
             // reservation used for larger libraries, without manufacturing thousands of tiles.
-            count.ReserveText = Texts.T("media.selection.count", MediaPage.CounterReserveSample(1000));
-            count.Text = Texts.T("media.selection.count", 1);
+            count.ReserveText = MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(1000));
+            count.Text = MediaLibraryCatalog.SelectionCount(1);
             Layout();
             double fourDigitWidth = count.DesiredSize.Width;
             foreach (int selected in new[] { 9, 10, 99, 100, 999, 1000 })
             {
-                count.Text = Texts.T("media.selection.count", selected);
+                count.Text = MediaLibraryCatalog.SelectionCount(selected);
                 Layout();
                 Assert.Equal(fourDigitWidth, count.DesiredSize.Width);
                 Assert.Equal(32, row.Bounds.Height);

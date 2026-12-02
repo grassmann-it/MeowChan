@@ -29,6 +29,7 @@ namespace MeowChan
             if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !(active && localRatingsChanged)) return;
             _contentProfile = profile;
             _stampBoundaryVersion++;
+            DismissStampAsk();
             _mediaStampWrite?.Cancel();
             _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
             _selectionTag?.CloseForLifetime();

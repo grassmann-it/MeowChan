@@ -177,7 +177,7 @@ public sealed class MediaMultiSelectionCommandTests
     [InlineData(10, 88)]
     [InlineData(144, 888)]
     [InlineData(1000, 8888)]
-    [InlineData(250_000, 8888)]
-    public void TheCounterReservesTheDigitsOfTheShownTileCountUpToFour(int shown, int sample) =>
+    [InlineData(250_000, 888888)]
+    public void TheCounterReservesTheDigitsOfTheShownTileCount(int shown, int sample) =>
         Assert.Equal(sample, MediaPage.CounterReserveSample(shown));
 }

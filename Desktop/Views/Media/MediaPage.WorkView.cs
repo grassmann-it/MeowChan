@@ -48,7 +48,6 @@ public sealed partial class MediaPage
         _workView = view;
         if (viewChanged) _moreFilters.IsChecked = false;
         RefreshWorkView();
-        ApplyMediaStampView();
     }
 
     private void RegisterWorkViewIds()
@@ -57,6 +56,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_filters, "media.filter.toggle");
         WorkViewElement.SetId(_sort, "media.sort");
         WorkViewElement.SetId(_more, "media.toolbar.more");
+        AutomationProperties.SetAutomationId(_more, _more.Name);
         WorkViewElement.SetId(_focus, "media.toolbar.focus");
         WorkViewElement.SetId(_refresh, "media.toolbar.refresh");
         WorkViewElement.SetId(_shuffle, "media.toolbar.shuffle");
@@ -92,13 +92,17 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selGallery, "media.selection.gallery");
         WorkViewElement.SetId(_selClear, "media.selection.clear");
         WorkViewElement.SetId(_selMore, "media.selection.more");
+        AutomationProperties.SetAutomationId(_selMore, _selMore.Name);
         WorkViewElement.SetId(_selTag, "media.selection.tag");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
-        WorkViewElement.SetId(_mediaStampBar!, "media.selection.stamp");
+        WorkViewElement.SetId(_selStamp, "media.selection.stamp");
+        WorkViewElement.SetId(_tagAllMatches, "media.toolbar.tag-all");
+        WorkViewElement.SetId(_stampAllMatches, "media.toolbar.stamp-all");
         ((MenuFlyout)_more.Flyout!).Opening += (_, _) =>
         {
             // Availability may change without a view switch. Keep the count and menu in the same projection.
+            UpdateMediaStampBar();
             RefreshWorkView();
             List<Control> items = HeaderOverflow();
             UpdateMore(_more, items);
@@ -184,6 +188,8 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: OpenTaggingPage != null);
         WorkViewGate.Apply(_queueAll, view, stateVisible: AddToTagQueue != null);
+        WorkViewGate.Apply(_tagAllMatches, view, stateVisible: (ViewTagServices ?? TagServices) != null);
+        WorkViewGate.Apply(_stampAllMatches, view, stateVisible: (ViewTagServices ?? TagServices) != null);
         WorkViewGate.Apply(_mediaFolders, view, stateVisible: OpenMediaFoldersRequested != null);
         ApplyToolbarLevel(); // what the page width moves under More as well (MediaPage.Toolbar.cs)
         UpdateMore(_more, HeaderOverflow());
@@ -200,21 +206,30 @@ public sealed partial class MediaPage
         // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
         WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));
         // Selection bar: the row itself is state (something is selected), so its More needs no state of its own.
+        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         WorkViewGate.Apply(_selTag, view);
         WorkViewGate.Apply(_selExport, view);
         WorkViewGate.Apply(_selQueue, view);
-        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selExport); // taken before the width hides more (a hidden control reads as "hidden by view")
+        WorkViewGate.Apply(_selGallery, view);
+        WorkViewGate.Apply(_selStamp, view, stateVisible: TagServices != null);
+        if (!_stampHasTags) _selStamp.IsVisible = false;
+        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport); // taken before the width hides more
         ApplySelectionLevel(); // what the selection line's width moves under its More as well (MediaPage.Selection.cs)
         UpdateMore(_selMore, SelectionOverflow());
+        if (previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible)
+        {
+            if (!_selMore.IsEffectivelyVisible || !_selMore.Focus()) FocusGrid();
+        }
     }
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
-    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _mediaFolders)
+    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders)
         .Where(control => MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
 
     // The selection line's More: what the view moved there and what the line's width moved there (FitSelectionLine), in policy order.
     private List<Control> SelectionOverflow() => _selectionViewOverflow.Union(SelectionMovedByWidth(_selectionLevel))
+        .Where(WorkViewElement.GetStateVisible)
         .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
 
     // What the view itself moved under the selection line's More, as RefreshWorkView found it before the line's width hid more.
@@ -245,7 +260,24 @@ public sealed partial class MediaPage
             if (ReferenceEquals(control, _layoutButton)) { flyout.Items.Add(LayoutSubmenu()); continue; }
             if (control is Button button && entry.CommandId != null)
             {
-                flyout.Items.Add(WorkViewOverflow.CreateForwardingItem(button, entry.CommandId));
+                bool stampAction = control == _selStamp || control == _tagAllMatches || control == _stampAllMatches;
+                MenuItem commandItem;
+                if (stampAction)
+                {
+                    commandItem = CommandBindings.CreateMenuItem(entry.CommandId, () => WorkViewActionStateGuard.Invoke(button),
+                        () => WorkViewActionStateGuard.CanInvoke(button),
+                        () => button.Tag as string,
+                        () => (string)button.Content!, showShortcut: true, keyContext: "media");
+                    commandItem.Name = button.Name;
+                    AutomationProperties.SetAutomationId(commandItem, button.Name);
+                    if (button.IsEnabled)
+                        AutomationProperties.SetHelpText(commandItem, AutomationProperties.GetHelpText(button));
+                    if (button.IsEnabled && ToolTip.GetTip(button) is string commandTip)
+                        ToolTip.SetTip(commandItem, commandTip);
+                }
+                else commandItem = WorkViewOverflow.CreateForwardingItem(button, entry.CommandId,
+                    label: button.Content is string ? () => (string)button.Content! : null);
+                flyout.Items.Add(commandItem);
                 continue;
             }
             MenuItem item = new()

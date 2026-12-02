@@ -3,6 +3,8 @@ namespace MeowChan.Desktop.Localization;
 /// <summary>Texts of the media page. Registered in BuiltInCatalog.</summary>
 internal static class MediaLibraryCatalog
 {
+    internal static string SelectionCount(int count) => Texts.T("media.selection.count", count.ToString("N0", Texts.Culture));
+
     internal static string ContentBoundaryCount(int count) =>
         Texts.T("media.contentBoundaryCount", count.ToString("N0", Texts.Culture));
 
@@ -128,13 +130,23 @@ internal static class MediaLibraryCatalog
         ("media.selection.howTo", "Ctrl/Cmd+click adds a tile, Shift+click selects a range, Ctrl/Cmd+A selects all, Esc clears.", "Strg/Cmd+Klick fügt eine Kachel hinzu, Umschalt+Klick wählt einen Bereich, Strg/Cmd+A alle, Esc hebt die Auswahl auf."),
         ("media.selection.count", "{0} selected", "{0} ausgewählt"),
         ("media.selection.countNotSaved", "{0} selected, {1} of them not saved", "{0} ausgewählt, davon {1} nicht gespeichert"),
+        ("media.selection.oneNotSaved", "{0} selected · not saved", "{0} ausgewählt · nicht gespeichert"),
         ("media.selection.reason.none", "Select at least one tile first.", "Wähle zuerst mindestens eine Kachel aus."),
         ("media.selection.reason.building", "The index is being built. Actions are available when it is done.", "Der Index wird aufgebaut. Die Aktionen stehen danach zur Verfügung."),
         ("media.selection.reason.unavailable", "Not available here.", "Hier nicht verfügbar."),
         ("media.selection.tag", "Tag together…", "Gemeinsam taggen…"),
         ("media.selection.tag.hint", "Add or remove one tag on the selected media", "Einen Tag für die ausgewählten Medien hinzufügen oder entfernen"),
+        ("media.selection.editTags.hint", "Add or remove tags on the selected file", "Tags für die ausgewählte Datei hinzufügen oder entfernen"),
         ("media.selection.gallery", "Selection as gallery", "Auswahl als Galerie"),
         ("media.selection.gallery.hint", "Open exactly the selected files in the gallery", "Genau die ausgewählten Dateien in der Galerie öffnen"),
+        ("media.selection.openGallery", "Open in gallery", "In Galerie öffnen"),
+        ("media.selection.stampCount", "Apply stamp ({0})", "Stempel anwenden ({0})"),
+        ("media.matches.count", "Matches: {0}", "Treffer: {0}"),
+        ("media.matches.taggable", "Taggable matches: {0} of {1}", "Taggbare Treffer: {0} von {1}"),
+        ("media.matches.tag", "Tag all matches…", "Alle Treffer taggen…"),
+        ("media.matches.stamp", "Stamp all matches…", "Alle Treffer stempeln…"),
+        ("media.matches.stampQuestion", "Apply the stamp to all taggable matches? Files: {0} of {1} · Tags in stamp: {2}.", "Stempel auf alle taggbaren Treffer anwenden? Dateien: {0} von {1} · Tags im Stempel: {2}."),
+        ("media.matches.stampConfirm", "Apply stamp now", "Stempel jetzt anwenden"),
         ("media.selection.export", "Export", "Exportieren"),
         ("media.selection.export.hint", "Copy the originals of the selected files, one per tile", "Die Originale der ausgewählten Dateien kopieren, eines je Kachel"),
         ("media.selection.exportScope", "Selection", "Auswahl"),
