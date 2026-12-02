@@ -802,6 +802,7 @@ class CycleEvidenceGateTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.ctx = unittest.mock.Mock()
         self.ctx.sha = SHA
+        self.ctx.candidate = {'version': '1.2.0'}
         self.ctx.out = Path(self.temp.name)
         self.ctx.results = self.ctx.out / 'cycles'
         self.ctx.results.mkdir()
@@ -833,7 +834,7 @@ class CycleEvidenceGateTests(unittest.TestCase):
         for index in range(3):
             (self.ctx.results / f'cycle-{index}.json').write_text(json.dumps({
                 'Mode': 'observe',
-                'CurrentVersion': f'{run.EXPECTED_VERSION}+{SHA}',
+                'CurrentVersion': f'1.2.0+{SHA}',
                 'Profile': 'synthetic-profile',
             }))
         for name in ('current-result.json', 'released-receipt.json'):
@@ -858,6 +859,14 @@ class CycleEvidenceGateTests(unittest.TestCase):
                 self.write_trx('Passed', name)
                 with self.assertRaisesRegex(run.StepFailed, 'upgrade test did not pass or was skipped: absent$'):
                     run.step_cycles(self.ctx)
+
+    def test_correct_revision_with_wrong_product_version_is_refused(self):
+        self.write_trx('Passed')
+        self.write_receipts()
+        cycle = self.ctx.results / 'cycle-2.json'
+        cycle.write_text(cycle.read_text().replace('1.2.0+', '1.1.0+'))
+        with self.assertRaisesRegex(run.StepFailed, 'does not have the candidate stamp 1.2.0'):
+            run.step_cycles(self.ctx)
 
     def test_both_short_and_qualified_names_are_refused_even_when_both_pass(self):
         for other_outcome in ('Passed', 'Failed', 'NotExecuted'):
@@ -1101,6 +1110,29 @@ class PostCheckTests(unittest.TestCase):
                 self.edit(path, lambda d: d['Plugins']['DobrochanOptIn'].update(changes))
                 with self.assertRaisesRegex(ValueError, 'cycle-0: Dobrochan opt-in or strict media policy mismatch'):
                     self.check()
+
+    def test_explicit_dobrochan_opt_in_must_survive_restart_with_strict_media_policy(self):
+        baseline = (self.writes / 'readback-2.json').read_bytes()
+        for name, mode in (('opt-in-dobrochan', 'opt-in-dobrochan'), ('opt-in-readback', 'readback')):
+            result = self.writes / f'{name}.json'
+            result.write_bytes(baseline)
+            self.edit(result, lambda d: d.update(Mode=mode, Writes={'Activation': 'Succeeded'}))
+            self.edit(result, lambda d: d['Plugins']['DobrochanOptIn'].update(Status='NotRequired'))
+            self.edit(result, lambda d: next(
+                row for row in d['Plugins']['FamilySites'] if row['SourceId'] == 'dobrochan').update(IsEnabledNow=True))
+        switches = self.profile / 'chan-sources.json'
+        self.edit(switches, lambda d: d['Enabled'].update(dobrochan=True))
+        def verify():
+            return cw.check_dobrochan_activation(self.profile, self.writes, SHA, '1.1.0')
+        self.assertIn('explicit opt-in persisted after restart', verify())
+        restart = self.writes / 'opt-in-readback.json'
+        starting_bytes = restart.read_bytes()
+        for changes in ({'Status': 'ConfirmationRequired'}, {'IsGranted': True}, {'RequestsMismatchPermission': True}):
+            with self.subTest(changes=changes):
+                restart.write_bytes(starting_bytes)
+                self.edit(restart, lambda d: d['Plugins']['DobrochanOptIn'].update(changes))
+                with self.assertRaisesRegex(ValueError, 'opt-in-readback: Dobrochan opt-in or strict media policy mismatch'):
+                    verify()
 
     def test_chan_inventory_rejects_missing_dobrochan_and_duplicate_source_ids(self):
         path = self.results / 'cycle-1.json'

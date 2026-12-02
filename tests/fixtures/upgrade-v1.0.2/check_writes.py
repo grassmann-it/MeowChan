@@ -77,7 +77,7 @@ def check_plugins(cycles, required=REQUIRED_PLUGINS):
     return f'starts={len(cycles)} plugins={len(reference)} enabled-active={len(enabled)} required={len(required)}'
 
 
-def check_chan_family_migration(profile, cycles):
+def check_chan_family_migration(profile, cycles, *, dobrochan_enabled=False, switch_snapshot=None):
     """The families take ownership and the retirement backup preserves the old switches."""
     profile = Path(profile)
     state_path = profile / PLUGIN_STATE
@@ -90,14 +90,16 @@ def check_chan_family_migration(profile, cycles):
     require(backup.name == f'state.pre-retirement-{digest(backup_bytes)[:16]}.json', 'chan plugin retirement backup digest mismatch')
     check_legacy_chan_states(plugin_rows(backup_bytes, backup.name), backup.name)
 
-    switches = document(profile / 'chan-sources.json')
+    switches = document(switch_snapshot if switch_snapshot is not None else profile / 'chan-sources.json')
     require(switches.get('Version') == 1, 'chan site switch version mismatch')
     require(switches.get('BundledDefaults') is False, 'upgraded profile uses bundled site defaults')
     migrated_switches = {pid.removeprefix('meowchan.source.'): state for pid, state in LEGACY_CHAN_STATES.items()}
+    if dobrochan_enabled:
+        migrated_switches['dobrochan'] = True
     enabled = switches.get('Enabled')
     require(isinstance(enabled, dict) and enabled.keys() == migrated_switches.keys()
             and all(enabled[site] is state for site, state in migrated_switches.items()),
-            'chan site switch state was not taken over from 1.0.2')
+            'chan site switch state was not taken over from 1.0.2 or disagrees with the Dobrochan opt-in')
     require(switches.get('Migrated') == sorted(LEGACY_CHAN_STATES), 'chan site migration markers mismatch')
     family_owners = {site: family for family, sites in CHAN_FAMILIES.items() for site in sites}
     expected_sources = sorted([*family_owners, '2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
@@ -125,7 +127,8 @@ def check_chan_family_migration(profile, cycles):
             require(site['IsEnabledNow'] is migrated_switches.get(source_id, False),
                     f'{name}: incorrect effective site switch: {source_id}')
         opt_in = plugins.get('DobrochanOptIn')
-        require(isinstance(opt_in, dict) and opt_in.get('Status') == 'ConfirmationRequired'
+        expected_status = 'NotRequired' if dobrochan_enabled else 'ConfirmationRequired'
+        require(isinstance(opt_in, dict) and opt_in.get('Status') == expected_status
                 and opt_in.get('PluginOwnerId') == family_owners['dobrochan'] and opt_in.get('SourceId') == 'dobrochan'
                 and opt_in.get('RequestsMismatchPermission') is False and opt_in.get('IsGranted') is False,
                 f'{name}: Dobrochan opt-in or strict media policy mismatch')
@@ -147,7 +150,7 @@ def parse_json_file(path):
     return json.loads(Path(path).read_bytes())
 
 
-def check_writes(profile, results, writes, revision, version):
+def check_writes(profile, results, writes, revision, version, *, switch_snapshot=None):
     """The write and read-back phases. Returns (summary lines, observed notes)."""
     profile, results, writes = Path(profile), Path(results), Path(writes)
     cycle2 = load(results / 'cycle-2.json')
@@ -237,7 +240,7 @@ def check_writes(profile, results, writes, revision, version):
                   ('cycle-2', cycle2), ('write-host', host), ('write-local-tag', local),
                   ('readback-1', readbacks[0]), ('readback-2', readbacks[1])]
     plugin_line = check_plugins(all_cycles)
-    check_chan_family_migration(profile, all_cycles)
+    check_chan_family_migration(profile, all_cycles, switch_snapshot=switch_snapshot)
     # Unchanged until the very end, after all read-backs.
     require(backup.read_bytes() == v1_bytes, V1_BACKUP + ' changed during the read-back restarts')
     leftovers = sorted(p.name for p in profile.iterdir() if p.name.removeprefix('.').startswith(FORBIDDEN_PREFIXES))
@@ -251,6 +254,19 @@ def check_writes(profile, results, writes, revision, version):
     return lines
 
 
+def check_dobrochan_activation(profile, writes, revision, version):
+    baseline = load(writes / 'readback-2.json')
+    enabled = load(writes / 'opt-in-dobrochan.json')
+    reopened = load(writes / 'opt-in-readback.json')
+    check_cycle_shape('opt-in-dobrochan', enabled, profile, revision, version, 'opt-in-dobrochan')
+    check_cycle_shape('opt-in-readback', reopened, profile, revision, version, 'readback')
+    require(enabled['Writes']['Activation'] == 'Succeeded', 'Dobrochan confirmation did not succeed')
+    after_opt_in = [('opt-in-dobrochan', enabled), ('opt-in-readback', reopened)]
+    check_plugins([('readback-2', baseline), *after_opt_in])
+    check_chan_family_migration(profile, after_opt_in, dobrochan_enabled=True)
+    return 'DOBROCHAN OK explicit opt-in persisted after restart; original switches kept; strict media policy'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', type=Path, required=True)
@@ -260,7 +276,14 @@ def main():
     parser.add_argument('--expect-version', required=True)
     args = parser.parse_args()
     require(re.fullmatch(r'[0-9a-f]{40}', args.expect_revision), 'expected revision must be a full commit id')
-    for line in check_writes(args.profile, args.results, args.writes, args.expect_revision, args.expect_version):
+    switch_snapshot = args.writes / 'chan-sources-before-opt-in.json'
+    has_opt_in = any(path.exists() or path.is_symlink() for path in
+                     (switch_snapshot, args.writes / 'opt-in-dobrochan.json', args.writes / 'opt-in-readback.json'))
+    lines = check_writes(args.profile, args.results, args.writes, args.expect_revision, args.expect_version,
+                         switch_snapshot=switch_snapshot if has_opt_in else None)
+    if has_opt_in:
+        lines.append(check_dobrochan_activation(args.profile, args.writes, args.expect_revision, args.expect_version))
+    for line in lines:
         print(line)
     print('NOT AN AUTHENTIC USER PROFILE; NOT A UI/PACKAGE/PLATFORM/RELEASE ACCEPTANCE')
 

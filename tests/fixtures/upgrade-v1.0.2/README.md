@@ -214,8 +214,9 @@ python3 tests/fixtures/upgrade-v1.0.2/ap04_run.py --candidate-sha "$SHA" \
   --sha256sums <run>/stable-candidate-"$SHA"/SHA256SUMS
 ```
 
-* `VERDICT=PASS` needs the 1.1.0 package set of the `stable-candidate` run for the same commit: the
-  Linux package manifest (`source_commit` = candidate, version 1.1.0, all three assets re-hashed)
+* `VERDICT=PASS` needs the package set of the `stable-candidate` run for the same commit: the
+  Linux package manifest (`source_commit` = candidate, version from that commit's
+  `Directory.Build.props`, all three assets re-hashed)
   **and** that run's `SHA256SUMS` listing the same checksums; the two options are only accepted
   together. `--allow-no-package` merely permits a source-only diagnosis (`pkg=none`): with every step
   PASS its verdict is `SOURCE-ONLY` (exit 1), never `PASS`.
@@ -237,7 +238,9 @@ python3 tests/fixtures/upgrade-v1.0.2/ap04_run.py --candidate-sha "$SHA" \
   creates `private-tags.json` version 1), `write-local-tag` (**store level**: one real manifest asset
   is tagged as a loose file, because the synthetic profile has no loose file; this converts to version
   2 and writes `private-tags.v1.bak`; host revalidation of loose files is therefore not exercised) and
-  `readback` (two more offline restarts). Unpausing is deliberately not done: it starts the watch producers.
+  `readback` (two more offline restarts). Finally, `opt-in-dobrochan` confirms the previously
+  disabled source through the host's experimental-source activation and another `readback` checks
+  the persisted choice, the six migrated switches and the strict media policy. The watch stays paused.
 * `check_writes.py` asserts: required plugins (`4chan`, `8kun`, `danbooru`) enabled and active with no
   problem, the two chan families active, all six old switches preserved in the retirement backup and
   migrated to `chan-sources.json`, identical plugin state, effective family switches and unique source

@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 import shutil
+import subprocess
 
 import ap04_candidate as candidate
 import ap04_run as runner
@@ -25,13 +26,13 @@ def write_new(path, data):
         stream.write(json.dumps(data, indent=2, sort_keys=True) + '\n')
 
 
-def binding(inventory, sums, sha, run_id, package):
+def binding(inventory, sums, sha, version, run_id, package):
     candidate.require(candidate.SHA1.fullmatch(sha), 'full candidate SHA required')
     candidate.require(str(run_id).isdigit() and int(run_id) > 0, 'positive Actions run ID required')
     info = read(inventory)
     candidate.require(info.get('schema') in ('meowchan.stable-candidate.v1', 'meowchan.prerelease-candidate.v1'),
                       'unsupported inventory schema')
-    candidate.require(info.get('source_commit') == sha and info.get('version') == runner.EXPECTED_VERSION
+    candidate.require(info.get('source_commit') == sha and info.get('version') == version
                       and str(info.get('actions_run_id')) == str(run_id),
                       'inventory run/source mismatch')
     sums_map = candidate.parse_sha256sums(candidate.ordinary_path(sums, 'checksums'))
@@ -47,6 +48,7 @@ def binding(inventory, sums, sha, run_id, package):
 
 
 def stage(args):
+    version = candidate.product_version(runner.ROOT, args.candidate_sha)
     source = candidate.ordinary_path(args.linux_input, 'directory')
     if (source / 'linux-packages').is_dir():
         source = candidate.ordinary_path(source / 'linux-packages', 'directory')
@@ -60,13 +62,13 @@ def stage(args):
                       'stage receipt must stay outside package root')
     manifest = candidate.ordinary_path(source / 'linux-x64-package-manifest.json', 'manifest')
     # Filenames are derived, never accepted as paths from untrusted JSON.
-    names = [f'MeowChan-{runner.EXPECTED_VERSION}-linux-x64{suffix}' for _, suffix in candidate.FLAVORS]
+    names = [f'MeowChan-{version}-linux-x64{suffix}' for _, suffix in candidate.FLAVORS]
     inputs = [candidate.ordinary_path(source / name, 'asset') for name in names] + [manifest]
     output.mkdir()
     for path in inputs:
         shutil.copyfile(path, output / path.name)
-    package = candidate.package_set(output, args.candidate_sha, runner.EXPECTED_VERSION, sha256sums=sums)
-    binding(args.inventory, sums, args.candidate_sha, args.run_id, package)
+    package = candidate.package_set(output, args.candidate_sha, version, sha256sums=sums)
+    binding(args.inventory, sums, args.candidate_sha, version, args.run_id, package)
     receipt = {'schema': 'meowchan.ap04-stage.v1', 'source_commit': args.candidate_sha,
                'actions_run_id': str(args.run_id), 'package': package,
                'inventory': str(Path(args.inventory).absolute()),
@@ -76,22 +78,23 @@ def stage(args):
 
 
 def check(args):
+    version = candidate.product_version(runner.ROOT, args.candidate_sha)
     receipt = read(args.stage_receipt)
     candidate.require(receipt.get('schema') == 'meowchan.ap04-stage.v1'
                       and receipt.get('source_commit') == args.candidate_sha
                       and receipt.get('actions_run_id') == str(args.run_id), 'stage run/source mismatch')
     package = receipt['package']
-    current = candidate.package_set(package['directory'], args.candidate_sha, runner.EXPECTED_VERSION,
+    current = candidate.package_set(package['directory'], args.candidate_sha, version,
                                     sha256sums=package['sha256sums'])
     candidate.require(current == package, 'staged package or checksums changed')
     candidate.require(candidate.digest_file(candidate.ordinary_path(receipt['inventory'], 'inventory'))
                       == receipt['inventory_sha256'], 'inventory changed')
-    binding(receipt['inventory'], package['sha256sums'], args.candidate_sha, args.run_id, current)
+    binding(receipt['inventory'], package['sha256sums'], args.candidate_sha, version, args.run_id, current)
     out = candidate.ordinary_path(args.out, 'directory')
     report = read(out / 'report.json')
     frozen = read(out / 'candidate.json')
     candidate.require(frozen.get('schema') == candidate.SCHEMA and frozen.get('commit') == args.candidate_sha and frozen.get('branch') is None
-                      and frozen.get('clean') is True and frozen.get('version') == runner.EXPECTED_VERSION
+                      and frozen.get('clean') is True and frozen.get('version') == version
                       and set(frozen.get('trees', {})) == {'consumer', 'tests'}
                       and frozen.get('package') == package, 'AP04 candidate/package mismatch')
     candidate.require(report.get('candidate') == candidate.tokens(frozen), 'report candidate tokens mismatch')
@@ -134,7 +137,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = stage(args) if args.command == 'stage' else check(args)
-    except (ValueError, OSError, KeyError, TypeError) as error:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as error:
         parser.exit(1, 'AP04 refused: ' + str(error) + '\n')
     print(json.dumps(result, sort_keys=True))
     return 0
