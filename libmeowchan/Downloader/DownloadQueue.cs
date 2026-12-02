@@ -201,8 +201,8 @@ public partial class DownloadQueue
     public Task CheckTargetsAsync(CancellationToken cancellationToken = default) => _targets.CheckBlockedAsync(true, cancellationToken);
     internal DownloadTargetGate TargetGate => _targets;
 
-    private static string TargetPath(DownloadItem item) =>
-        item.WorkTargetRoot ?? Path.GetDirectoryName(item.DestinationPath)!;
+    // Probe the same filesystem as the file-write fence, including mounts below the watch root.
+    private static string TargetPath(DownloadItem item) => Path.GetDirectoryName(item.DestinationPath)!;
 
     private bool IsTargetBlocked(DownloadItem item) => _targets.IsBlocked(TargetPath(item), item.ExpectedTargetVolume);
 
@@ -525,9 +525,10 @@ public partial class DownloadQueue
             if (current == null || current.Generation != resource.Generation || current.Intent == WorkIntent.Suppressed) return;
             saved = store.LoadMedia(resource.Url, resource.Generation);
             // Filter binding can invoke provider code: construct outside the queue state lock.
-            ScheduledWork[] restored = saved.Where(media => media.Status is not (MediaWorkStatus.Succeeded
-                or MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded))
-                .Select(media => new ScheduledWork(RestoreItem(thread, media, current.OutputRoot), media)).ToArray();
+            ScheduledWork[] restored = saved.Where(media => !media.RequiresTargetConfirmation
+                && media.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.NeedsIntervention
+                    or MediaWorkStatus.Expired or MediaWorkStatus.Excluded))
+                .Select(media => new ScheduledWork(RestoreItem(thread, media), media)).ToArray();
             lock (_stateLock)
             {
                 if (_stopping || _cancelledThreads.TryGetValue(thread, out _)) return;
@@ -549,7 +550,8 @@ public partial class DownloadQueue
     public int RequestMediaRetry(IThread thread, string? mediaIdentifier = null)
         => RequestMediaRetryAdmitted(thread, mediaIdentifier, null);
 
-    internal int RequestMediaRetryAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission)
+    internal int RequestMediaRetryAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
     {
         ArgumentNullException.ThrowIfNull(thread);
         IWorkStateStore? store = _workStore;
@@ -566,28 +568,39 @@ public partial class DownloadQueue
         foreach (MediaWork media in store.LoadMedia(owner.Url, owner.Generation))
         {
             if (mediaIdentifier != null && media.MediaIdentifier != mediaIdentifier) continue;
-            if (media.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded || media.ManualAttempt) continue;
-            if (RequestMediaRetryItem(thread, owner, store, media, admission)) count++;
+            if (media.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded
+                || media.ManualAttempt && !media.RequiresTargetConfirmation) continue;
+            string? confirmedVolume = confirmedTargets?.GetValueOrDefault(media);
+            if (media.RequiresTargetConfirmation && string.IsNullOrWhiteSpace(confirmedVolume)) continue;
+            if (RequestMediaRetryItem(thread, owner, store, media, admission, confirmedVolume)) count++;
         }
         if (count > 0) _changes.Signal();
         return count;
     }
 
     private bool RequestMediaRetryItem(IThread thread, WorkResource owner, IWorkStateStore store, MediaWork media,
-        ProfileAdmissionToken? admission)
+        ProfileAdmissionToken? admission, string? confirmedVolume)
     {
         using IDisposable resourceFence = WorkStateAccess.For(store).Enter(owner.Url);
         MediaWork? current = WorkStateAccess.For(store).FindMedia(MediaWorkKey.Of(media));
-        if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt
+        if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt && !current.RequiresTargetConfirmation
             || current.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) return false;
-        DownloadItem item = RestoreItem(thread, current, owner.OutputRoot, explicitRetry: true);
+        DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
         using Transition retryItemTransition = BeginTransition(item, admission);
         PreparedDownload prepared = Prepare(item);
         lock (_stateLock)
         {
             if (!ItemOwnerCurrentLocked(item, owner) || CleanupWaitLocked(item) != null || _jobs.ContainsKey(prepared.Job)) return false;
         }
-        MediaWork manual = current with { ManualAttempt = true, DueAt = _timeProvider.GetUtcNow(), Status = MediaWorkStatus.Ready };
+        if (current.RequiresTargetConfirmation)
+        {
+            // Confirm the exact saved row and the volume seen before consent; never bind a different
+            // volume if the mount changed while the prompt was open.
+            if (string.IsNullOrWhiteSpace(confirmedVolume) || _targets.ReadVolume(TargetPath(item)) != confirmedVolume) return false;
+            item = item.WithTargetVolume(confirmedVolume);
+        }
+        MediaWork manual = current with { TargetVolume = item.ExpectedTargetVolume,
+            ManualAttempt = true, DueAt = _timeProvider.GetUtcNow(), Status = MediaWorkStatus.Ready };
         if (!WorkStateAccess.For(store).TryCommitMedia(manual, current, admission)) return false;
         lock (_stateLock)
         {
@@ -599,7 +612,7 @@ public partial class DownloadQueue
         return true;
     }
 
-    private static DownloadItem RestoreItem(IThread thread, MediaWork media, string watchRoot, bool explicitRetry = false)
+    private static DownloadItem RestoreItem(IThread thread, MediaWork media, bool explicitRetry = false)
     {
         DownloadItem item = new(new Uri(media.DownloadUrl), media.DestinationPath, thread.Board.ImageBoard, thread, media.MediaIdentifier,
             media.ExpectedSize, media.ExpectedMd5, media.OriginalFileName, media.LegacyPath, media.Variant)
@@ -608,7 +621,7 @@ public partial class DownloadQueue
             AttachmentReferences = media.AttachmentReferences
         };
         if (thread is Boards.Base.BaseThread baseThread) item = baseThread.BindRestoredMediaFilter(item, explicitRetry);
-        return item.WithWorkAuthority(media.ResourceUrl, media.Generation, watchRoot);
+        return item.WithWorkAuthority(media.ResourceUrl, media.Generation).WithTargetVolume(media.TargetVolume);
     }
 
     private void SignalScheduleLocked()
@@ -958,9 +971,13 @@ public partial class DownloadQueue
             owner = found;
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
         }
-        item = item.WithWorkAuthority(owner.Url, owner.Generation, owner.OutputRoot);
+        item = item.WithWorkAuthority(owner.Url, owner.Generation);
         MediaWork? previous = FindMedia(store, owner, item);
         if (expected != null && !WorkStateComparison.Equal(previous, expected)) return false;
+        // Only a first acceptance may capture a volume implicitly. Reobservations (including a
+        // provider revision at the same path) inherit the existing binding, even if it is absent.
+        string? volume = previous == null ? _targets.ReadVolume(TargetPath(item)) : previous.TargetVolume;
+        item = item.WithTargetVolume(volume);
         // A pre-revision journal row may acquire host revision evidence on its
         // next observation. The same provider retrieval keeps its retry budget.
         bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
@@ -970,7 +987,7 @@ public partial class DownloadQueue
         MediaWork next = previous == null || newRevision ? new MediaWork
         {
             ResourceUrl = owner.Url, Generation = owner.Generation, MediaIdentifier = item.MediaIdentifier, Variant = item.Variant,
-            DestinationPath = item.DestinationPath, DownloadUrl = item.DownloadUri.AbsoluteUri,
+            DestinationPath = item.DestinationPath, TargetVolume = volume, DownloadUrl = item.DownloadUri.AbsoluteUri,
             ExpectedSize = item.ExpectedSize, ExpectedMd5 = item.ExpectedMd5, ExpectedSha256 = item.ExpectedSha256, ExpectedSha1 = item.ExpectedSha1, ProviderSizeHint = item.ProviderSizeHint,
             AcquisitionRevisionKey = item.AcquisitionRevisionKey, AttachmentReferences = item.AttachmentReferences,
             OriginalFileName = item.OriginalFileName, LegacyPath = item.LegacyPath,
@@ -985,6 +1002,16 @@ public partial class DownloadQueue
             Status = legacyEvidenceUpgrade && previous.Status == MediaWorkStatus.Succeeded ? MediaWorkStatus.Ready : previous.Status,
             CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId
         };
+        if (next.RequiresTargetConfirmation)
+        {
+            // Do not rewrite an unresolved historical retry on passive observations.
+            if (previous == null || !previous.RequiresTargetConfirmation)
+            {
+                if (WorkStateAccess.For(store).TryCommitMedia(next with { Status = MediaWorkStatus.NeedsIntervention }, previous, admission))
+                    _changes.Signal();
+            }
+            return false;
+        }
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
         if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
@@ -1833,7 +1860,7 @@ public partial class DownloadQueue
         WorkResource? current = WorkStateAccess.For(store).FindResource(owner.Url);
         if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed) return false;
         MediaWork? media = FindMedia(store, owner, item);
-        if (media == null || !SameRetrieval(media, item)) return false;
+        if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume) || !SameRetrieval(media, item)) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!media.ManualAttempt && media.HttpStatus == 404 && current.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))
@@ -2076,6 +2103,7 @@ public partial class DownloadQueue
         && first.DownloadUrl == second.DownloadUri.AbsoluteUri && first.OriginalFileName == second.OriginalFileName;
 
     private static bool SameRetrieval(MediaWork first, DownloadItem second) => SameProviderRetrieval(first, second)
+        && first.TargetVolume == second.ExpectedTargetVolume
         && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
         && SameReferences(first.AttachmentReferences.Select(reference => reference.RevisionKey), second.AttachmentReferences.Select(reference => reference.RevisionKey));
 

@@ -742,7 +742,8 @@ public sealed partial class Registry : IAsyncDisposable
         return RetryMissingMediaAdmitted(thread, mediaIdentifier, admission);
     }
 
-    internal int RetryMissingMediaAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission)
+    internal int RetryMissingMediaAdmitted(IThread thread, string? mediaIdentifier, ProfileAdmissionToken? admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
     {
         ValidateRegistryAdmission(admission);
         ArgumentNullException.ThrowIfNull(thread);
@@ -751,7 +752,7 @@ public sealed partial class Registry : IAsyncDisposable
             if (_stopping || !_watches.TryGetValue(Key(thread), out Watch? watch) || !ReferenceEquals(watch.Thread, thread)
                 || watch.Stopping || !watch.Ready) return 0;
         }
-        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission);
+        return _queue.RequestMediaRetryAdmitted(thread, mediaIdentifier, admission, confirmedTargets);
     }
 
     /// <summary>Repairs a completed thread from saved retrieval metadata without polling its endpoint.</summary>
@@ -1156,7 +1157,7 @@ public sealed partial class Registry : IAsyncDisposable
         DateTimeOffset now = _queue.UtcNow;
         if (state.Intent == WorkIntent.Repairing)
         {
-            if (media.Any(item => item.ManualAttempt)) return false;
+            if (media.Any(item => item.ManualAttempt && !item.RequiresTargetConfirmation)) return false;
         }
         else
         {

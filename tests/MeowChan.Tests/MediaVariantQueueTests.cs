@@ -128,6 +128,7 @@ public sealed class MediaVariantQueueTests
         => new(new Uri($"https://stub.test/{variant}.bin"), Path.Combine(directory.Path, path), board, thread, id, null, null, null, null, variant);
     private static MediaWork Work(DownloadItem item) => new() { ResourceUrl = Url, Generation = 1,
         MediaIdentifier = item.MediaIdentifier, Variant = item.Variant, DestinationPath = item.DestinationPath,
+        TargetVolume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(item.DestinationPath)!),
         DownloadUrl = item.DownloadUri.AbsoluteUri, Status = MediaWorkStatus.Ready };
     private sealed class OmitFilter : IOriginalMediaFilter, IOriginalMediaFilterLease
     {

@@ -402,6 +402,7 @@ public sealed class WorkStateLifecycleTests
             Source = ThreadSourceStateValue.NotFound, EndObservedAt = ended });
         work.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Failure = "Not found",
             Attempts = 5, ConsecutiveNotFound = 5, DueAt = DateTimeOffset.UtcNow.AddHours(2) });
         SessionStore sessions = new(directory.Path, lease);
@@ -555,6 +556,7 @@ public sealed class WorkStateLifecycleTests
             Source = ThreadSourceStateValue.NotFound, EndObservedAt = clock.GetUtcNow().AddHours(-12).AddMinutes(10) });
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Attempts = 1, ConsecutiveNotFound = 1,
             DueAt = clock.GetUtcNow().AddMinutes(15) });
         int requests = 0;
@@ -685,6 +687,7 @@ public sealed class WorkStateLifecycleTests
             EndObservedAt = DateTimeOffset.UtcNow.AddMinutes(-1) });
         work.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "final",
             DestinationPath = Path.Combine(directory.Path, "final.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Ready, ExpectedSize = 3 });
         int requests = 0;
         using StubImageBoard provider = new(new DelegateHandler((_, _) =>
@@ -792,7 +795,8 @@ public sealed class WorkStateLifecycleTests
         store.CommitIntent(new WorkResource { Url = ThreadUrl, OutputRoot = directory.Path,
             Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "verified",
-            DestinationPath = target, DownloadUrl = item.DownloadUri.AbsoluteUri, ExpectedSize = 3, Status = MediaWorkStatus.Ready });
+            DestinationPath = target, TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
+            DownloadUrl = item.DownloadUri.AbsoluteUri, ExpectedSize = 3, Status = MediaWorkStatus.Ready });
         DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
         await using Registry registry = new([provider], queue, directory.Path, TimeSpan.FromHours(1), 3600, workStore: store);
@@ -831,6 +835,7 @@ public sealed class WorkStateLifecycleTests
             Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
         store.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(directory.Path, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(directory.Path),
             Status = MediaWorkStatus.Ready });
         DownloadQueue queue = new(1, 1L << 30);
         queue.SetPaused(true);
@@ -907,6 +912,7 @@ public sealed class WorkStateLifecycleTests
             Source = ThreadSourceStateValue.NotFound, EndObservedAt = DateTimeOffset.UtcNow.AddDays(-1) });
         Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = ThreadUrl, Generation = 1,
             MediaIdentifier = "missing", DestinationPath = Path.Combine(directory, "missing.bin"),
+            TargetVolume = DownloadVolumeIdentity.Read(directory),
             DownloadUrl = "https://stub.test/media.bin", Status = MediaWorkStatus.Expired,
             HttpStatus = 404, Failure = "Not found", ConsecutiveNotFound = 1 }));
     }

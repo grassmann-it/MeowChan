@@ -165,6 +165,7 @@ public sealed class DownloadQueueLoopFailureTests
             EndObservedAt = DateTimeOffset.UtcNow.AddHours(-13) });
         store.CommitMedia(new MediaWork { ResourceUrl = Url, Generation = 1, MediaIdentifier = "missing",
             DestinationPath = Path.Combine(root, "missing.bin"), DownloadUrl = "https://stub.test/media.bin",
+            TargetVolume = DownloadVolumeIdentity.Read(root),
             Status = MediaWorkStatus.Waiting, HttpStatus = 404, Failure = "Not found",
             Attempts = 1, ConsecutiveNotFound = 1, DueAt = DateTimeOffset.UtcNow.AddHours(2) });
         return owner;

@@ -35,6 +35,7 @@ internal sealed class DownloadTargetGate
     private Task? _shutdown;
     internal Func<string, long, long?, CancellationToken, Task<string?>>? ProbeOverride { get; set; }
     internal Func<string, string?> VolumeOverride { get; set; } = DownloadVolumeIdentity.Read;
+    internal string? ReadVolume(string path) => VolumeOverride(path);
     internal readonly record struct ProbeResult(bool Ready, string? Volume);
     public event Action? Changed;
     public long Reserve { get { lock (_sync) return _reserve; } }
@@ -156,7 +157,7 @@ internal sealed class DownloadTargetGate
             await _probes.WaitAsync(_lifetime).ConfigureAwait(false);
             entered = true;
             string? expectedVolume = entry.ExpectedVolume ?? entry.ObservedVolume;
-            string? volume = entry.RequiresIdentity ? VolumeOverride(entry.Path) : null;
+            string? volume = entry.RequiresIdentity ? ReadVolume(entry.Path) : null;
             // Once a waiting request sees its volume, a retry must not silently adopt the
             // parent filesystem exposed by an unmount (or another volume at the same path).
             if (entry.CaptureVolume) entry.ObservedVolume ??= volume;

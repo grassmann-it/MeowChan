@@ -50,7 +50,7 @@ public sealed class DownloadRoutingTests
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
             DownloadQueue queue = new(3, 1L << 30);
             queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult(
-                path == a && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
+                path == ThreadDirectory(a) && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
             await using Registry registry = CreateRegistry(client, a, lease, runtime, work, queue);
             await registry.StartAsync(lease);
             IThread thread = (await registry.AddAsync(Url)).Thread!;
@@ -66,7 +66,7 @@ public sealed class DownloadRoutingTests
             transport.SetSnapshot([776, 777, 778, 779]);
             await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
             await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "779" && item.Status == MediaWorkStatus.Succeeded));
-            Assert.Equal(a, Assert.Single(queue.TargetWaitStates).Path);
+            Assert.Equal(ThreadDirectory(a), Assert.Single(queue.TargetWaitStates).Path);
             Assert.Equal(a, Assert.Single(work.LoadResources()).OutputRoot);
             Assert.Equal(FilePath(a, 778), work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "778").DestinationPath);
             Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 779)));
@@ -82,7 +82,7 @@ public sealed class DownloadRoutingTests
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
             DownloadQueue queue = new(3, 1L << 30);
             queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult(
-                path == a && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
+                path == ThreadDirectory(a) && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
             await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
             using (FileStream oldManifest = new(Path.Combine(ThreadDirectory(a), MediaStore.ManifestFileName),
                 FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -91,7 +91,7 @@ public sealed class DownloadRoutingTests
                 await registry.StartAsync(lease);
                 await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "780" && item.Status == MediaWorkStatus.Succeeded));
                 Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 780)));
-                Assert.Equal(a, Assert.Single(queue.TargetWaitStates).Path);
+                Assert.Equal(ThreadDirectory(a), Assert.Single(queue.TargetWaitStates).Path);
                 Assert.False(File.Exists(FilePath(a, 778)));
                 Assert.Equal(1, transport.Requests["778"]);
                 await using ArchiveReader lockedReader = await runtime.OpenReaderAsync();
@@ -143,6 +143,72 @@ public sealed class DownloadRoutingTests
     }
 
     [Fact]
+    public async Task DueChanRetryAfterRestartWaitsForItsJournaledVolumeAtTheSamePath()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        string a = Path.Combine(downloads.Path, "a");
+        string b = Path.Combine(downloads.Path, "b");
+        Directory.CreateDirectory(a);
+        Directory.CreateDirectory(b);
+        string volumeA = Assert.IsType<string>(DownloadVolumeIdentity.Read(a));
+        BudgetTime clock = new();
+        bool restarted = false;
+        using RoutingTransport transport = new([777], (_, _) =>
+            Task.FromResult(restarted ? HttpStatusCode.OK : HttpStatusCode.NotFound));
+        using HttpClient client = new(transport, disposeHandler: false);
+        MediaWork accepted;
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore work = new(profile.Path, lease);
+            await using ThreadContentRuntime runtime = new(profile.Path, lease);
+            DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+            queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+            await using Registry registry = CreateRegistry(client, a, lease, runtime, work, queue);
+            await registry.StartAsync(lease);
+            await registry.AddAsync(Url);
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(media => media.Status == MediaWorkStatus.Waiting));
+            accepted = Assert.Single(work.LoadMedia(Url, 1));
+            Assert.Equal(volumeA, accepted.TargetVolume);
+            Assert.Equal(FilePath(a, 777), accepted.DestinationPath);
+            await registry.ApplyOptionsAsync(new SessionOptions { DownloadPath = b, RecheckInterval = TimeSpan.FromHours(1),
+                MaxParallelDownloads = 1, BandwidthBytesPerSecond = 1L << 30 }, persistSession: true);
+            await registry.StopAsync().WaitAsync(TestWait.Timeout);
+        }
+
+        restarted = true;
+        clock.Advance(accepted.DueAt!.Value - clock.GetUtcNow());
+        transport.SetSnapshot([777, 778]);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore work = new(profile.Path, lease);
+            await using ThreadContentRuntime runtime = new(profile.Path, lease);
+            DownloadQueue queue = new(1, 1L << 30, timeProvider: clock);
+            int replaced = 1;
+            queue.TargetGate.VolumeOverride = path => path == ThreadDirectory(a) && Volatile.Read(ref replaced) == 1
+                ? "exposed-parent" : DownloadVolumeIdentity.Read(path);
+            // Both paths otherwise look writable and have room; only identity may block A.
+            queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+            await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
+            await registry.StartAsync(lease);
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.Any(entry => entry.Path == ThreadDirectory(a))
+                && work.LoadMedia(Url, 1).Any(media => media.MediaIdentifier == "778" && media.Status == MediaWorkStatus.Succeeded));
+            Assert.Equal("target-unavailable", Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.Equal(accepted, work.LoadMedia(Url, 1).Single(media => media.MediaIdentifier == "777"));
+            Assert.Equal(1, transport.Requests["777"]);
+            Assert.False(Directory.Exists(ThreadDirectory(a)));
+            Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 778)));
+
+            Volatile.Write(ref replaced, 0);
+            await queue.CheckTargetsAsync();
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).All(media => media.Status == MediaWorkStatus.Succeeded));
+            Assert.Equal(2, transport.Requests["777"]);
+            Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(a, 777)));
+            Assert.False(File.Exists(FilePath(b, 777)));
+        }
+    }
+
+    [Fact]
     public async Task LegacyJournalAndCandidateOnlyAdmissionsKeepTheirPathsWhenRestoredWithNewDefault()
     {
         using TempDirectory profile = new();
@@ -155,12 +221,12 @@ public sealed class DownloadRoutingTests
         await runtime.InitializeAsync();
         await runtime.Catalog.RegisterThreadAsync(new ArchiveThreadRegistration(ThreadId, Url, "Legacy", ThreadDirectory(a), false));
         work.CommitIntent(new WorkResource { Url = Url, OutputRoot = a, Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
-        DateTimeOffset due = DateTimeOffset.UtcNow.AddHours(1);
+        DateTimeOffset due = DateTimeOffset.UtcNow.AddHours(-1);
         Assert.True(work.CommitMedia(new MediaWork
         {
             ResourceUrl = Url, Generation = 1, MediaIdentifier = "777", DestinationPath = FilePath(a, 777),
             DownloadUrl = "https://i.4cdn.org/g/777.png", OriginalFileName = "fixture.png", ExpectedSize = Bytes.Length, ExpectedMd5 = Md5,
-            Attempts = 1, ConsecutiveNotFound = 1, HttpStatus = 404, Status = MediaWorkStatus.Waiting, DueAt = due
+            Attempts = 1, ConsecutiveNotFound = 1, HttpStatus = 404, Status = MediaWorkStatus.Waiting, DueAt = due, ManualAttempt = true
         }));
         await runtime.Catalog.GetOrCreateDecisionAsync(new CandidateMetadata(new CandidateKey(ThreadId, "778"),
             new Uri("https://i.4cdn.org/g/778.png"), FilePath(a, 778), Bytes.Length, Md5, "fixture.png", extension: ".png"), runtime.Rules);
@@ -185,8 +251,18 @@ public sealed class DownloadRoutingTests
         ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(ThreadId));
         Assert.Empty(archived.Posts);
         Assert.Contains(ThreadDirectory(b), archived.MediaDirectories);
-        Assert.Equal(1, registry.RetryMissingMedia(thread, "777"));
+        Assert.Equal(0, registry.RetryMissingMedia(thread, "777"));
+        string volume = Assert.IsType<string>(DownloadVolumeIdentity.Read(ThreadDirectory(a)));
+        using (ProfileAdmissionToken admission = lease.Admission.EnterOrdinaryWriter())
+        {
+            Assert.Equal(0, registry.RetryMissingMediaAdmitted(thread, "777", admission,
+                new Dictionary<MediaWork, string> { [waiting] = "stale-volume" }));
+            Assert.Equal(waiting, work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777"));
+            Assert.Equal(1, registry.RetryMissingMediaAdmitted(thread, "777", admission,
+                new Dictionary<MediaWork, string> { [waiting] = volume }));
+        }
         await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).All(item => item.Status == MediaWorkStatus.Succeeded));
+        Assert.Equal(volume, work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777").TargetVolume);
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(a, 777)));
         Assert.False(File.Exists(FilePath(b, 777)));
         Assert.False(File.Exists(FilePath(b, 778)));

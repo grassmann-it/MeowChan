@@ -300,6 +300,7 @@ public sealed class TargetBudgetTests
         DateTimeOffset due = DateTimeOffset.UtcNow.AddSeconds(-1);
         MediaWork previous = new() { ResourceUrl = owner.Url, Generation = 1, MediaIdentifier = first.MediaIdentifier,
             DestinationPath = first.DestinationPath, DownloadUrl = first.DownloadUri.AbsoluteUri,
+            TargetVolume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(first.DestinationPath)!),
             Status = MediaWorkStatus.Waiting, Attempts = 2, ConsecutiveNotFound = 2, HttpStatus = 404,
             LastAttemptAt = due.AddMinutes(-30), DueAt = due };
         Assert.True(store.CommitMedia(previous));
@@ -347,6 +348,7 @@ public sealed class TargetBudgetTests
             Generation = 1, Intent = WorkIntent.Watching, IsThread = true, Source = ThreadSourceStateValue.NotFound, EndObservedAt = ended });
         MediaWork previous = new() { ResourceUrl = owner.Url, Generation = 1, MediaIdentifier = item.MediaIdentifier,
             DestinationPath = item.DestinationPath, DownloadUrl = item.DownloadUri.AbsoluteUri,
+            TargetVolume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(item.DestinationPath)!),
             Status = MediaWorkStatus.Waiting, Attempts = 3, ConsecutiveNotFound = 3, HttpStatus = 404,
             LastAttemptAt = clock.GetUtcNow().AddMinutes(-60), DueAt = clock.GetUtcNow().AddSeconds(-1) };
         store.CommitMedia(previous);
