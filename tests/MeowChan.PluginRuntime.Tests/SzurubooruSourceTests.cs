@@ -112,7 +112,9 @@ public sealed class SzurubooruSourceTests
 
     [Theory]
     [InlineData("missing.json", HttpStatusCode.NotFound, null)]
-    [InlineData("post.json", HttpStatusCode.NotFound, "http-status")]
+    [InlineData("post.json", HttpStatusCode.NotFound, "http-404")]
+    [InlineData("gateway-error.html", HttpStatusCode.NotFound, "http-404")]
+    [InlineData("gateway-error.html", (HttpStatusCode)523, "http-523")]
     [InlineData("post.json", HttpStatusCode.Forbidden, "access-denied")]
     [InlineData("post.json", HttpStatusCode.OK, "wrong-post")]
     public async Task SinglePostDistinguishesProviderAbsenceFromAnUnusableResponse(string fixture, HttpStatusCode status, string? code)
@@ -128,8 +130,33 @@ public sealed class SzurubooruSourceTests
         BooruPostResult result = await search.ReadPostAsync(worker, id);
 
         Assert.Equal(Origin + "api/post/43", Assert.Single(transport.Requests));
-        if (code is null) Assert.Equal(id, Assert.IsType<BooruPostNotFound>(result).Post);
-        else Assert.Equal(code, Assert.IsType<BooruPostFailure>(result).Failure.Code);
+        if (code is null)
+        {
+            Assert.Equal(new BooruPostNotFound(id, 404), Assert.IsType<BooruPostNotFound>(result));
+            return;
+        }
+        FailureDetail failure = Assert.IsType<BooruPostFailure>(result).Failure;
+        Assert.Equal(code, failure.Code);
+        if (status != HttpStatusCode.OK) Assert.Equal((int)status, failure.HttpStatusCode);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, "http-404")]
+    [InlineData((HttpStatusCode)523, "http-523")]
+    public async Task SearchReturnsTheHttpStatusWhenTheGatewayFails(HttpStatusCode status, string code)
+    {
+        using FixtureTransport transport = new("gateway-error.html", status);
+        using HttpClient client = new(transport, disposeHandler: false);
+        using BooruHostHttp http = new(client, new RequestPolicyState(), [Source]);
+        BooruHostServices services = new(new NoInner(), http);
+        BooruSearchService search = new(services);
+        await using InProcessDanbooruWorker worker = new(Plugin, services);
+
+        BooruSearchFailure result = Assert.IsType<BooruSearchFailure>(await search.SearchAsync(worker, Source.SourceId, "cat", 1));
+
+        Assert.Single(transport.Requests);
+        Assert.Equal(code, result.Failure.Code);
+        Assert.Equal((int)status, result.Failure.HttpStatusCode);
     }
 
     [Fact]
@@ -212,8 +239,9 @@ public sealed class SzurubooruSourceTests
 
             Assert.StartsWith(Origin + "api/", url, StringComparison.Ordinal);
             Assert.Contains(request.Headers.Accept, type => type.MediaType == "application/json");
+            string contentType = fixture.EndsWith(".html", StringComparison.Ordinal) ? "text/html" : "application/json";
             return Task.FromResult(new HttpResponseMessage(status)
-            { Content = new StringContent(Fixture(fixture), Encoding.UTF8, "application/json") });
+            { Content = new StringContent(Fixture(fixture), Encoding.UTF8, contentType) });
         }
     }
 

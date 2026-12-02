@@ -151,7 +151,7 @@ public sealed class SzurubooruPlugin : IBooruSourcePlugin
     private static FailureDetail Malformed() => new("malformed", "Szurubooru returned invalid post metadata.");
     private static FailureDetail HttpFailure(int status) => status is 401 or 403
         ? new("access-denied", "The instance denied anonymous access.", status)
-        : new("http-status", "The Szurubooru request failed.", status);
+        : new("http-" + status.ToString(CultureInfo.InvariantCulture), "The Szurubooru request failed.", status);
 
     private static BooruPost? ReadPost(SourceDescription source, JsonElement row)
     {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -45,14 +46,17 @@ internal static class BooruSdkMapper
 
     private static BooruCallResult<T> Failure<T>(FailureDetail failure)
     {
+        // Previously installed Szurubooru templates carry the number separately from their generic code.
+        string code = failure.Code == "http-status" && failure.HttpStatusCode is int http and >= 100 and <= 599
+            ? "http-" + http.ToString(CultureInfo.InvariantCulture) : failure.Code;
         BooruCallStatus status = failure.HttpStatusCode is 401 or 403 || failure.Code == "access-denied" ? BooruCallStatus.Denied
-            : failure.HttpStatusCode == 404 || failure.Code == "not-found" ? BooruCallStatus.NotFound
+            : code == "not-found" || (failure.HttpStatusCode == 404 && code != "http-404") ? BooruCallStatus.NotFound
             : failure.Code is "http-network" or "http-timeout" ? BooruCallStatus.Offline
             : failure.Code is "capability" ? BooruCallStatus.Unavailable
             : failure.Code is BooruSearchService.InvalidQueryCode or BooruSearchService.InvalidPostIdCode or "invalid_page"
                 or "invalid-request" or "post-id" ? BooruCallStatus.InvalidInput
             : BooruCallStatus.Failed;
-        return BooruCallResult<T>.Of(status, failure.Code, failure.RetryAt, failure.HttpStatusCode);
+        return BooruCallResult<T>.Of(status, code, failure.RetryAt, failure.HttpStatusCode);
     }
 }
 

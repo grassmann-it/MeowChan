@@ -59,7 +59,8 @@ public sealed class BooruAdapterTests
         {
             ("http-network", null, BooruCallStatus.Offline), ("http-timeout", null, BooruCallStatus.Offline),
             ("access-denied", 403, BooruCallStatus.Denied), ("x", 401, BooruCallStatus.Denied),
-            ("not-found", 404, BooruCallStatus.NotFound), ("capability", null, BooruCallStatus.Unavailable),
+            ("not-found", 404, BooruCallStatus.NotFound), ("legacy-missing", 404, BooruCallStatus.NotFound),
+            ("http-404", 404, BooruCallStatus.Failed), ("capability", null, BooruCallStatus.Unavailable),
             (BooruSearchService_InvalidQuery, null, BooruCallStatus.InvalidInput), ("something", 500, BooruCallStatus.Failed)
         })
         {
@@ -80,6 +81,23 @@ public sealed class BooruAdapterTests
         Assert.Equal(BooruCallStatus.RateLimited, BooruSdkMapper.Map(new BooruPostDeferred(new BooruPostId("danbooru", "5"), Now, "x", 429)).Status);
         Assert.Equal(BooruCallStatus.Offline, BooruSdkMapper.Map(new BooruPostFailure(new BooruPostId("danbooru", "5"),
             new FailureDetail("http-network", "m"))).Status);
+    }
+
+    [Theory]
+    [InlineData("http-status", 404, "http-404")]
+    [InlineData("http-404", 404, "http-404")]
+    [InlineData("http-status", 523, "http-523")]
+    [InlineData("http-523", 523, "http-523")]
+    public void SzurubooruHttpFailuresKeepTheirStatusAndDoNotDeclareThePostMissing(string code, int http, string expectedCode)
+    {
+        BooruPostId id = new("szurubooru.booru.example", "43");
+        var result = BooruSdkMapper.Map(new BooruPostFailure(id, new FailureDetail(code, "gateway error", http)));
+        Assert.Equal(BooruCallStatus.Failed, result.Status);
+        Assert.Equal(expectedCode, result.Code);
+        Assert.Equal(http, result.HttpStatus);
+
+        var missing = BooruSdkMapper.Map(new BooruPostNotFound(id, 404));
+        Assert.Equal(BooruCallStatus.NotFound, missing.Status);
     }
 
     // ---- catalog reads ----------------------------------------------------------------------------------------------
