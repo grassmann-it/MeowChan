@@ -50,6 +50,8 @@ internal sealed record ThemePresetMarks(string? LightFavorite, string? DarkFavor
 /// </summary>
 internal static class ThemeAccentPresets
 {
+    private static readonly ThemeTokenTheme[] BothVariants = { ThemeTokenTheme.Light, ThemeTokenTheme.Dark };
+
     internal static IReadOnlyList<ThemeAccentPreset> All { get; } = Array.AsReadOnly(new ThemeAccentPreset[]
     {
         // Dark's orange accent sits next to the red and the gold: the heart moves to a rose, the stars to a pale yellow.
@@ -78,16 +80,17 @@ internal static class ThemeAccentPresets
     /// brings is the user's own and stays.
     /// </summary>
     internal static ThemeColorOverrides Apply(ThemeColorOverrides overrides, ThemeAccentPreset preset,
-        Func<ThemeTokenTheme, Color> builtInAccent)
+        Func<ThemeTokenTheme, Color> builtInAccent, IReadOnlyList<ThemeTokenTheme>? variants = null)
     {
         ArgumentNullException.ThrowIfNull(overrides);
         ArgumentNullException.ThrowIfNull(preset);
         ArgumentNullException.ThrowIfNull(builtInAccent);
-        foreach (ThemeTokenTheme theme in new[] { ThemeTokenTheme.Light, ThemeTokenTheme.Dark })
+        variants ??= BothVariants;
+        foreach (ThemeTokenTheme theme in variants)
             overrides = preset.For(theme) is { } color && color != builtInAccent(theme)
                 ? overrides.WithRole(theme, ThemeUserColors.Accent, color)
                 : overrides.ResetRole(theme, ThemeUserColors.Accent);
-        foreach (ThemeTokenTheme theme in new[] { ThemeTokenTheme.Light, ThemeTokenTheme.Dark })
+        foreach (ThemeTokenTheme theme in variants)
             foreach (string roleId in MarkRoles)
             {
                 if (overrides.Get(theme, ThemeUserColors.Require(roleId).Seed) is { } stored && !All.Any(known => known.Mark(theme, roleId) == stored)) continue;
@@ -97,13 +100,14 @@ internal static class ThemeAccentPresets
     }
 
     /// <summary>The preset whose accent both variants show in <paramref name="overrides"/>, or null (none, or a hand-picked colour).</summary>
-    internal static ThemeAccentPreset? Active(ThemeColorOverrides overrides, Func<ThemeTokenTheme, Color> builtInAccent)
+    internal static ThemeAccentPreset? Active(ThemeColorOverrides overrides, Func<ThemeTokenTheme, Color> builtInAccent,
+        IReadOnlyList<ThemeTokenTheme>? variants = null)
     {
         ArgumentNullException.ThrowIfNull(overrides);
         ArgumentNullException.ThrowIfNull(builtInAccent);
         string accent = ThemeUserColors.Require(ThemeUserColors.Accent).Seed;
         Color Shown(ThemeTokenTheme theme) => overrides.Get(theme, accent) ?? builtInAccent(theme);
-        return All.FirstOrDefault(preset => new[] { ThemeTokenTheme.Light, ThemeTokenTheme.Dark }
+        return All.FirstOrDefault(preset => (variants ?? BothVariants)
             .All(theme => (preset.For(theme) ?? builtInAccent(theme)) == Shown(theme)));
     }
 }

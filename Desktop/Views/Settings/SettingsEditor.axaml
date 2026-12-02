@@ -130,7 +130,7 @@
                                 <TextBlock x:Name="ThemeFieldLabel" Text="{Binding ThemeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                             </StackPanel>
                             <ComboBox x:Name="ThemeInput" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ThemeFieldLabel}" AutomationProperties.Name="{Binding ThemeLabel}" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding ThemeChoices}" SelectedItem="{Binding SelectedTheme, Mode=TwoWay}">
-                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" /></DataTemplate></ComboBox.ItemTemplate>
+                                <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
                             </ComboBox>
                         </Grid>
                     </Border>
@@ -141,6 +141,20 @@
                                 <TextBlock Text="{Binding ThemeColorsHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
                             <Button x:Name="ThemeColorsButton" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Content="{Binding ThemeColorsOpenLabel}" AutomationProperties.Name="{Binding ThemeColorsOpenLabel}" AutomationProperties.HelpText="{Binding ThemeColorsHint}" Click="OnThemeColorsClick" IsEnabled="{Binding IsEditable}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider" x:Name="UserThemes">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.4}" Classes="settings-label">
+                                <TextBlock Text="{Binding UserThemesLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UserThemesHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="{StaticResource Workspace.Space.8}" LineSpacing="{StaticResource Workspace.Space.8}">
+                                <Button x:Name="CreateThemeButton" Content="{Binding CreateThemeLabel}" AutomationProperties.Name="{Binding CreateThemeLabel}" Click="OnCreateThemeClick" />
+                                <Button x:Name="ImportThemeButton" Content="{Binding ImportThemeLabel}" AutomationProperties.Name="{Binding ImportThemeLabel}" Click="OnImportThemeClick" />
+                                <Button x:Name="ExportThemeButton" Content="{Binding ExportThemeLabel}" AutomationProperties.Name="{Binding ExportThemeLabel}" Click="OnExportThemeClick" IsVisible="{Binding HasSelectedUserTheme}" />
+                                <Button x:Name="RemoveThemeButton" Content="{Binding RemoveThemeLabel}" AutomationProperties.Name="{Binding RemoveThemeLabel}" Click="OnRemoveThemeClick" IsVisible="{Binding HasSelectedUserTheme}" />
+                            </WrapPanel>
                         </Grid>
                     </Border>
                     <!-- Footer (F1): heading and explanation are the search entry "FooterLayoutSection"; the list below is built in code (FooterLayoutEditor). -->

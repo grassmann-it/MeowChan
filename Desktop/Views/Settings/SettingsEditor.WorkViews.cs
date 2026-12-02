@@ -48,9 +48,10 @@ public partial class SettingsEditor
     /// <summary>One group's live state, for the work-views smoke and the tests of the page.</summary>
     internal sealed record GroupState(string Id, bool Expanded, bool Flat, int Count, int Changed, bool HasError, string? Header);
 
-    /// <summary>Tracks drafts in the download fields and settings groups, including shortcuts.</summary>
+    /// <summary>Tracks drafts in the download fields, theme selection, and settings groups, including shortcuts.</summary>
     internal bool HasUnsavedChanges => !_isClosed && (
         _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
+        || (SelectedTheme is { } theme && theme.Value != _config.Theme)
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);

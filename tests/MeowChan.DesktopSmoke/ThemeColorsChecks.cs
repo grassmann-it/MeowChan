@@ -158,22 +158,21 @@ internal static class ThemeColorsChecks
             Click(Answer(dialog.OwnedWindows.Single(), "dialog.discardChanges"));
             await Program.WaitUntilAsync(() => !dialog.IsVisible && editor.ThemeColorsWindow == null, () => "Discard changes did not close the dialog");
             Require(!host.Config.ThemeOverrides.IsEmpty && SmokeThemeResources.Color(window, "Workspace.Accent") == green, "Discarding changed the saved colours.");
-            Console.WriteLine("SMOKE theme colors: dialog, presets, hex, gate, apply, live resources and four captures passed.");
+            await CheckNamedThemesAsync(window);
+            Console.WriteLine("SMOKE theme colors: dialog, presets, hex, gate, apply, live resources, named library and four captures passed.");
         }
         finally
         {
             try
             {
-                if (editor.ThemeColorsWindow is { } leftover)
-                {
-                    leftover.Model.ResetAll();
-                    if (leftover.IsVisible) leftover.Close();
-                }
+                editor.ThemeColorsWindow?.CloseWithOwner();
                 Config restored = host.Config.Clone();
                 restored.ThemeOverrides = original.ThemeOverrides;
+                restored.UserThemes = original.UserThemes;
                 restored.Theme = original.Theme;
                 await host.ApplySettingsAsync(restored);
-                ThemeRuntime.ApplyOverrides(original.ThemeOverrides);
+                ThemeRuntime.ApplyOverrides(original.EffectiveThemeOverrides);
+                editor.RefreshConfirmedAppearance(theme: true, workspaceMode: false);
             }
             finally
             {
@@ -181,6 +180,84 @@ internal static class ThemeColorsChecks
                 Texts.SetLanguage(language);
             }
         }
+    }
+
+    private static async Task CheckNamedThemesAsync(MainWindow window)
+    {
+        const string firstName = "Night violet", copyName = "Night slate";
+        SettingsEditor editor = window.SettingsEditor;
+        DesktopSessionHost host = window.SessionHost;
+        ThemeColorOverrides legacy = host.Config.ThemeOverrides;
+        bool autoplay = host.Config.VideoAutoplay;
+        editor.VideoAutoplay = !autoplay;
+        ComboBox choice = editor.FindControl<ComboBox>("ThemeInput")!;
+        Button create = editor.FindControl<Button>("CreateThemeButton")!;
+        Button edit = editor.FindControl<Button>("ThemeColorsButton")!;
+        choice.SelectedItem = editor.ThemeChoices.Single(item => item.Value == ThemePreference.Dark);
+        await Program.WaitUntilAsync(() => editor.SelectedTheme?.Value == ThemePreference.Dark && Shown(create));
+
+        Click(create);
+        ThemeColorsDialog dialog = await WaitForThemeDialogAsync(editor);
+        Require(dialog.Variant == ThemeTokenTheme.Dark && !dialog.VariantToggle.IsVisible, "Create theme did not follow the chosen Dark base.");
+        Require(Shown(dialog.ThemeNameInput) && !dialog.ApplyButton.IsEnabled, "A new theme can be applied without a name.");
+        dialog.ThemeNameInput.Text = firstName;
+        Click(dialog.PresetButtons[4]);
+        Color violet = ThemeAccentPresets.Find("violet")!.For(ThemeTokenTheme.Dark)!.Value;
+        Require(AccentOfPreview(dialog) == violet && dialog.ApplyButton.IsEnabled, "A new theme does not preview its chosen accent.");
+        dialog.TryCheckBox.IsChecked = true;
+        await Program.WaitUntilAsync(() => window.ActualThemeVariant == ThemeVariant.Dark && SmokeThemeResources.Color(window, "Workspace.Accent") == violet);
+        Require(host.Config.Theme == ThemePreference.Light && host.Config.UserThemes.Find(host.Config.Theme) == null, "Trial changed the saved choice.");
+        Click(dialog.ApplyButton);
+        await Program.WaitUntilAsync(() => editor.ThemeColorsWindow == null && host.Config.ActiveUserTheme?.Name == firstName);
+        UserTheme first = host.Config.ActiveUserTheme!;
+        Require(editor.SelectedTheme?.Value == first.Preference && first.Overrides.Light.Count == 0, "The created theme was not selected or has an extra base.");
+        Require(Config.LoadConfig().ActiveUserTheme == first && host.Config.ThemeOverrides.Equals(legacy), "Creating the theme did not preserve the independent saved colors.");
+        Require(editor.VideoAutoplay != autoplay && host.Config.VideoAutoplay == autoplay, "Creating the theme changed an unrelated draft or saved setting.");
+
+        Require(AutomationName(create) == Texts.T("settings.userThemes.saveAs"), "The selected theme does not offer Save as theme.");
+        Click(create);
+        dialog = await WaitForThemeDialogAsync(editor);
+        Require(AccentOfPreview(dialog) == violet, "Save as theme did not start with the selected theme's colors.");
+        dialog.ThemeNameInput.Text = firstName;
+        await Program.WaitUntilAsync(() => !dialog.ApplyButton.IsEnabled && dialog.StatusText.Text == Texts.T("settings.userThemes.duplicateName"));
+        dialog.ThemeNameInput.Text = copyName;
+        await Program.WaitUntilAsync(() => dialog.ApplyButton.IsEnabled);
+        Click(dialog.ApplyButton);
+        await Program.WaitUntilAsync(() => editor.ThemeColorsWindow == null && host.Config.ActiveUserTheme?.Name == copyName);
+        UserTheme copy = host.Config.ActiveUserTheme!;
+        Require(copy.Id != first.Id && copy.Overrides.Equals(first.Overrides), "Save as theme did not make an independent copy.");
+
+        Click(edit);
+        dialog = await WaitForThemeDialogAsync(editor);
+        Click(dialog.PresetButtons[1]);
+        Click(dialog.ApplyButton);
+        await Program.WaitUntilAsync(() => editor.ThemeColorsWindow == null && host.Config.ActiveUserTheme?.Overrides.Equals(copy.Overrides) == false);
+        Require(host.Config.ActiveUserTheme?.Id == copy.Id && host.Config.UserThemes.Find(first.Preference) == first, "Editing the copy changed another theme.");
+        Color slate = ThemeAccentPresets.Find("mila")!.For(ThemeTokenTheme.Dark)!.Value;
+        Require(SmokeThemeResources.Color(window, "Workspace.Accent") == slate, "Editing the copy did not change the live accent.");
+
+        choice.SelectedItem = editor.ThemeChoices.Single(item => item.Value == first.Preference);
+        await Program.WaitUntilAsync(() => editor.SelectedTheme?.Value == first.Preference);
+        Click(edit);
+        dialog = await WaitForThemeDialogAsync(editor);
+        Require(AccentOfPreview(dialog) == violet, "Edit colors did not use the theme selected in Settings.");
+        dialog.TryCheckBox.IsChecked = true;
+        await Program.WaitUntilAsync(() => SmokeThemeResources.Color(window, "Workspace.Accent") == violet);
+        Click(dialog.CancelButton);
+        await Program.WaitUntilAsync(() => editor.ThemeColorsWindow == null && SmokeThemeResources.Color(window, "Workspace.Accent") == slate);
+        Require(host.Config.ActiveUserTheme?.Id == copy.Id, "Cancel changed the active theme.");
+
+        editor.VideoAutoplay = autoplay;
+        Click(editor.FindControl<Button>("SaveSettingsButton")!);
+        await Program.WaitUntilAsync(() => !editor.IsBusy && host.Config.ActiveUserTheme?.Id == first.Id);
+        Require(Config.LoadConfig().ActiveUserTheme == first && SmokeThemeResources.Color(window, "Workspace.Accent") == violet,
+            "Settings Save did not durably switch to the chosen theme and restore its colors.");
+    }
+
+    private static async Task<ThemeColorsDialog> WaitForThemeDialogAsync(SettingsEditor editor)
+    {
+        await Program.WaitUntilAsync(() => editor.ThemeColorsWindow is { IsVisible: true } dialog && dialog.Bounds.Width > 0);
+        return editor.ThemeColorsWindow!;
     }
 
     private static Button Answer(Window question, string textKey) =>

@@ -73,7 +73,8 @@ namespace MeowChan
         // A success message describes the saved draft only; a later real edit must not keep promising it.
         private void RetireSavedStatus()
         {
-            if (_statusMessageState?.Key == "settings.saved") SetStatusMessage("settings.unsaved");
+            if (_statusMessageState?.Key is "settings.saved" or "settings.userThemes.saved" or "settings.userThemes.exported")
+                SetStatusMessage("settings.unsaved");
         }
 
         private void SetStatusMessage(string? key, params object?[] arguments)
@@ -542,7 +543,12 @@ namespace MeowChan
         public SettingsChoice? SelectedTheme
         {
             get => _selectedTheme;
-            set => SetField(ref _selectedTheme, value, nameof(SelectedTheme));
+            set
+            {
+                if (_selectedTheme == value) return;
+                SetField(ref _selectedTheme, value, nameof(SelectedTheme));
+                RaiseSelectedThemeActions();
+            }
         }
 
         public SettingsChoice? SelectedReadingFontSize
@@ -785,6 +791,7 @@ namespace MeowChan
             _destinationWait?.Dispose();
             _destinationWait = null;
             EndSettingsTransferLifetime();
+            EndThemeEditorLifetime();
             EndBooruAccounts();
             EndSearchVisit();
             _conditionalReveal.Release(keepEdited: false);
@@ -801,7 +808,7 @@ namespace MeowChan
         internal void RefreshConfirmedAppearance(bool theme, bool workspaceMode)
         {
             if (_isClosed) return;
-            if (theme) SelectedTheme = ThemeChoices.First(item => item.Value == _config.Theme);
+            if (theme) RefreshThemeChoices(_config.Theme);
             if (workspaceMode) SelectedWorkspaceMode = WorkspaceChoices.First(item => item.Value == _config.WorkspaceMode);
         }
 
@@ -992,7 +999,7 @@ namespace MeowChan
                     nameof(BehaviorTitle), nameof(DownloadPathLabel), nameof(BrowseLabel), nameof(PathHint),
                     nameof(RecheckLabel), nameof(BandwidthLabel), nameof(BandwidthHint), nameof(ParallelLabel), nameof(ParallelHint), nameof(ParallelSafetyLabel), nameof(ParallelSafetyHint), nameof(RestoreSessionLabel),
                     nameof(MonitorClipboardLabel), nameof(MonitorClipboardHint), nameof(SubmitUrlsOnPasteLabel), nameof(SubmitUrlsOnPasteHint),
-                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(ThemeColorsLabel), nameof(ThemeColorsHint), nameof(ThemeColorsOpenLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
+                    nameof(BoardAdmissionWizardLabel), nameof(CloseToTrayLabel), nameof(MinimizeToTrayLabel), nameof(ThemeLabel), nameof(AnimationsLabel), nameof(AnimationsHint),
                     nameof(LanguageLabel), nameof(LanguagePacksLabel), nameof(LanguagePacksHint), nameof(WorkspaceModeLabel),
                     nameof(DensityLabel), nameof(CompactLabel), nameof(ModeHint), nameof(SaveLabel),
                     nameof(CancelLabel), nameof(RememberReadingPositionLabel), nameof(ReadingPositionHint), nameof(ForgetReadingPositionLabel),
@@ -1023,6 +1030,7 @@ namespace MeowChan
                 RaiseAdaptiveRecheckTextsChanged();
                 RaiseFooterTextsChanged();
                 RaiseTransferTextsChanged();
+                RaiseThemeEditorTextsChanged();
                 RefreshWorkViewOverviewTexts();
                 RaiseResetTextsChanged();
                 _refreshingLanguageLabels = true;
@@ -1089,14 +1097,7 @@ namespace MeowChan
 
         private void RefreshChoices(string theme, string mode, string language, string? readingFontSize = null, string? animations = null, string? statsHeaderGraph = null, string? readerPostWidth = null, string? headerTagline = null, string? headerTaglineFixed = null)
         {
-            ThemeChoices = new SettingsChoice[]
-            {
-                new SettingsChoice("Dark", Texts.T("theme.dark")),
-                new SettingsChoice("Light", Texts.T("theme.light")),
-                new SettingsChoice("System", Texts.T("r08d.settings.systemTheme")),
-                new SettingsChoice(MeowChan.Desktop.Theming.ThemePreference.Oled, Texts.T("theme.oled")),
-                new SettingsChoice(MeowChan.Desktop.Theming.ThemePreference.Sepia, Texts.T("theme.sepia"))
-            };
+            RefreshThemeChoices(theme);
             AnimationsChoices = new SettingsChoice[]
             {
                 new SettingsChoice(MeowChan.Desktop.Motion.MotionPolicy.System, Texts.T("settings.animations.system")),
@@ -1139,13 +1140,11 @@ namespace MeowChan
             if (!languages.Any(item => string.Equals(item.Code, language, StringComparison.OrdinalIgnoreCase)))
                 languages.Add(new LanguageInfo(language, Texts.T("settings.unavailableLanguage", language)));
             LanguageChoices = languages;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ThemeChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AnimationsChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReadingFontSizeChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReaderPostWidthChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WorkspaceChoices)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LanguageChoices)));
-            SelectedTheme = ThemeChoices.First(item => item.Value == theme);
             SelectedAnimations = AnimationsChoices.First(item => item.Value == (animations ?? _config.Animations));
             SelectedReadingFontSize = ReadingFontSizeChoices.First(item => item.Value == (readingFontSize ?? _config.ReadingFontSize));
             SelectedReaderPostWidth = ReaderPostWidthChoices.First(item => item.Value == (readerPostWidth ?? _config.ReaderPostWidth));
@@ -1387,7 +1386,11 @@ namespace MeowChan
                     || await Task.Run(candidate.TryCleanUpReadingPositionAfterOptOut);
 
                 if (_applySettings == null)
+                {
+                    bool changedTheme = _config.Theme != candidate.Theme;
                     _config.CopyFrom(candidate);
+                    if (changedTheme) ApplyTrialVariant(null);
+                }
                 else
                     _config.CopySettingsFieldsFrom(candidate);
                 _initialCompactDensity = _config.CompactDensity;

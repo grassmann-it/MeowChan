@@ -18,18 +18,20 @@ using Serilog;
 namespace MeowChan.Desktop.Views.Settings;
 
 /// <summary>
-/// TH3 + TH4: "Customize colors…" of Settings › Appearance. A modal dialog (modals plan MD1, size step XL) over a <see cref="ThemeConfiguratorModel"/>:
-/// six accent presets, the Light | Dark choice (starting on the variant shown now), one <see cref="ThemeColorRow"/> per role, and a live
-/// <see cref="ThemeColorPreviewCard"/> of the chosen variant painted from the draft's own palette. Apply (primary, right-most) is enabled
-/// only while the draft differs from what is saved and both variants pass the contrast gate; the reason it is not shows as a sentence in the footer.
-/// "Reset all" returns both variants to the built-in colors. Escape first closes an open picker or takes back a hex entry that is no colour,
-/// then closes like × and the Cancel button: with unsaved changes it asks first (Discard changes, Continue editing).
-/// Nothing is saved or applied until Apply; the dialog itself does not touch the settings, it hands the draft to <c>commit</c>.
+/// Edit the named theme's base or the separate built-in Light and Dark colors. The dialog owns the draft, its contrast gate,
+/// and the preview. Apply hands the draft to <c>commit</c>. Escape first dismisses a picker or restores invalid hex text,
+/// then follows the same discard behavior as Cancel and the window close button.
 /// </summary>
 internal sealed class ThemeColorsDialog : Window
 {
+    /// <summary>A single-base theme. Name validation is supplied when creating a new library entry.</summary>
+    internal sealed record NamedTheme(string TitleKey, string? Name, Func<string?, string?>? NameError = null);
+
     private readonly ThemeConfiguratorModel _model;
-    private readonly Func<ThemeColorOverrides, Task> _commit;
+    private readonly Func<string?, ThemeColorOverrides, Task> _commit;
+    private readonly NamedTheme? _namedTheme;
+    private readonly TextBlock _nameLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
+    private readonly TextBox _name = new() { Name = "ThemeNameInput" };
     private readonly TwoWayToggle _variant = new() { Name = "ThemeColorsVariant" };
     private readonly TextBlock _intro = new() { Name = "ThemeColorsIntro", TextWrapping = TextWrapping.Wrap, Classes = { "muted" } };
     private readonly TextBlock _presetsLabel = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
@@ -54,9 +56,17 @@ internal sealed class ThemeColorsDialog : Window
 
     internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<ThemeColorOverrides, Task> commit,
         Action<ThemeColorOverrides>? applyLive = null, Action<ThemeTokenTheme?>? applyTrialVariant = null)
+        : this(model, initialVariant, (_, overrides) => commit(overrides), null, applyLive, applyTrialVariant)
+    {
+        ArgumentNullException.ThrowIfNull(commit);
+    }
+
+    internal ThemeColorsDialog(ThemeConfiguratorModel model, ThemeTokenTheme initialVariant, Func<string?, ThemeColorOverrides, Task> commit,
+        NamedTheme? namedTheme, Action<ThemeColorOverrides>? applyLive, Action<ThemeTokenTheme?>? applyTrialVariant)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _commit = commit ?? throw new ArgumentNullException(nameof(commit));
+        _namedTheme = namedTheme;
         if (applyLive != null) _trial = new ThemeTrialSession(model, applyLive, ScheduleTrialApply, applyTrialVariant);
         _theme = initialVariant;
         _trial?.SetVariant(_theme);
@@ -81,8 +91,10 @@ internal sealed class ThemeColorsDialog : Window
         Grid.SetColumn(_help, 1); introRow.Children.Add(_help);
         // The variant choice and "Try in window" share a row: what is edited, and whether the window shows it.
         Grid variantRow = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 16 };
+        _variant.IsVisible = namedTheme == null;
         variantRow.Children.Add(_variant);
         _try.HorizontalAlignment = HorizontalAlignment.Right; _try.VerticalAlignment = VerticalAlignment.Center; _try.IsVisible = _trial != null;
+        variantRow.IsVisible = _variant.IsVisible || _try.IsVisible;
         Grid.SetColumn(_try, 1); variantRow.Children.Add(_try);
         StackPanel header = new()
         {
@@ -94,6 +106,13 @@ internal sealed class ThemeColorsDialog : Window
                 variantRow
             }
         };
+        if (namedTheme?.NameError != null)
+        {
+            _name.Text = namedTheme.Name;
+            AutomationProperties.SetLabeledBy(_name, _nameLabel);
+            header.Children.Insert(1, new StackPanel { Spacing = 4, Children = { _nameLabel, _name } });
+            _name.TextChanged += (_, _) => RefreshApplyState();
+        }
         StackPanel rows = new() { Name = "ThemeColorRows", Margin = new Thickness(0, 0, 8, 0) };
         foreach (ThemeColorRow row in _rows) rows.Children.Add(row);
         ScrollViewer list = new()
@@ -103,7 +122,12 @@ internal sealed class ThemeColorsDialog : Window
         };
         Grid body = new() { Margin = new Thickness(16, 0, 16, 16), ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = ThemeColorsMetrics.ColumnGap };
         body.Children.Add(list);
-        Grid.SetColumn(_preview, 1); body.Children.Add(_preview);
+        Control preview = _namedTheme == null ? _preview : new ScrollViewer
+        {
+            Content = _preview, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        };
+        Grid.SetColumn(preview, 1);
+        body.Children.Add(preview);
         // The reason Apply is off is a full-width line above the actions, so a long sentence never squeezes the buttons.
         Border footer = DialogFooter.Build(_apply, new Control[] { _resetAll, _cancel }, _status, statusAbove: true);
         DialogWindow.Frame(this, DialogFrame.Build(header, body, footer, DialogFrame.ErrorStrip(_error), fillBody: true), modal: true, captionName: "ThemeColorsChrome");
@@ -111,6 +135,7 @@ internal sealed class ThemeColorsDialog : Window
         _variant.SelectedIndex = initialVariant == ThemeTokenTheme.Light ? 0 : 1;
         _variant.SelectionChanged += (_, _) =>
         {
+            if (_namedTheme != null) return;
             _theme = _variant.SelectedIndex == 0 ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
             _trial?.SetVariant(_theme);
             RefreshAll();
@@ -121,6 +146,7 @@ internal sealed class ThemeColorsDialog : Window
         _resetAll.Click += (_, _) => _model.ResetAll();
         _try.IsCheckedChanged += (_, _) => _trial?.SetOn(_try.IsChecked == true);
         AutomationProperties.SetControlTypeOverride(_presetRow, Avalonia.Automation.Peers.AutomationControlType.Group);
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         DialogEscape.Attach(this, TryCancelLocal, () => _busy);
         Texts.Changed += OnLanguageChanged;
         Closed += (_, _) =>
@@ -128,7 +154,12 @@ internal sealed class ThemeColorsDialog : Window
             _closed = true; Texts.Changed -= OnLanguageChanged; _model.Changed -= OnModelChanged;
             _trial?.Close(); // TH5: Cancel, Escape, × and the owner closing all end up here: the saved colours go back on the window
         };
-        Opened += (_, _) => (_variant.SelectedIndex == 0 ? _variant.First : _variant.Second).Focus();
+        Opened += (_, _) =>
+        {
+            if (_namedTheme?.NameError != null) { _name.Focus(); _name.SelectAll(); }
+            else if (_namedTheme != null) _presets[0].Button.Focus();
+            else (_variant.SelectedIndex == 0 ? _variant.First : _variant.Second).Focus();
+        };
         ApplyTexts();
         RefreshAll();
     }
@@ -147,6 +178,7 @@ internal sealed class ThemeColorsDialog : Window
     internal ThemeTrialSession? Trial => _trial;
     internal TextBlock StatusText => _status;
     internal TextBlock ErrorText => _error;
+    internal TextBox ThemeNameInput => _name;
     internal IReadOnlyList<ToggleButton> PresetButtons => _presets.Select(preset => preset.Button).ToArray();
     internal bool IsAsking => _asking;
 
@@ -164,12 +196,25 @@ internal sealed class ThemeColorsDialog : Window
     /// <summary>Applies the draft like the Apply button; completes when the commit has finished.</summary>
     internal Task ApplyNowAsync() => ApplyAsync();
 
+    internal void CloseWithOwner()
+    {
+        if (_closed) return;
+        _closeConfirmed = true;
+        Close();
+    }
+
     private PresetButton BuildPreset(ThemeAccentPreset preset)
     {
         Border light = new() { Name = "ThemeAccentPresetLight_" + preset.Id }, dark = new() { Name = "ThemeAccentPresetDark_" + preset.Id };
-        Grid halves = new() { ColumnDefinitions = new ColumnDefinitions("*,*"), Width = ThemeColorsMetrics.Swatch, Height = ThemeColorsMetrics.PresetSwatchHeight, ClipToBounds = true };
-        halves.Children.Add(light);
-        Grid.SetColumn(dark, 1); halves.Children.Add(dark);
+        Grid halves = new() { Width = ThemeColorsMetrics.Swatch, Height = ThemeColorsMetrics.PresetSwatchHeight, ClipToBounds = true };
+        if (_namedTheme == null)
+        {
+            halves.ColumnDefinitions = new ColumnDefinitions("*,*");
+            halves.Children.Add(light);
+            Grid.SetColumn(dark, 1);
+            halves.Children.Add(dark);
+        }
+        else halves.Children.Add(_theme == ThemeTokenTheme.Light ? light : dark);
         Border swatch = new() { Child = halves, ClipToBounds = true, BorderThickness = new Thickness(1) };
         swatch[!Border.CornerRadiusProperty] = new DynamicResourceExtension("Workspace.Radius.Control");
         swatch[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.ControlBorder");
@@ -217,10 +262,13 @@ internal sealed class ThemeColorsDialog : Window
 
     private void ApplyTexts()
     {
-        Title = Texts.T("theme.colors.title");
-        _intro.Text = Texts.T("theme.colors.intro");
+        Title = _namedTheme is { } named ? Texts.T(named.TitleKey, named.Name) : Texts.T("theme.colors.title");
+        _intro.Text = _namedTheme == null ? Texts.T("theme.colors.intro")
+            : Texts.T("settings.userThemes.base", ThemeColorsText.VariantName(_theme));
+        _nameLabel.Text = Texts.T("settings.userThemes.name");
+        AutomationProperties.SetName(_name, _nameLabel.Text);
         _presetsLabel.Text = Texts.T("theme.colors.presets");
-        _presetsHint.Text = Texts.T("theme.colors.presetsHint");
+        _presetsHint.Text = Texts.T(_namedTheme == null ? "theme.colors.presetsHint" : "settings.userThemes.presetHint");
         AutomationProperties.SetName(_presetRow, _presetsLabel.Text);
         AutomationProperties.SetName(_variant, Texts.T("theme.colors.variantLabel"));
         _variant.SetItems(ThemeColorsText.VariantName(ThemeTokenTheme.Light), ThemeColorsText.VariantName(ThemeTokenTheme.Dark));
@@ -260,24 +308,39 @@ internal sealed class ThemeColorsDialog : Window
             preset.Dark.Background = new SolidColorBrush(preset.Preset.For(ThemeTokenTheme.Dark) ?? _model.BuiltInAccent(ThemeTokenTheme.Dark));
             preset.Button.IsChecked = preset.Preset == active;
         }
-        string? block = ThemeColorsText.BlockText(_model.Block);
+        RefreshApplyState();
+        _name.IsEnabled = !_busy;
+        _presetRow.IsEnabled = !_busy;
+        _variant.IsEnabled = !_busy;
+        _try.IsEnabled = !_busy;
+        _cancel.IsEnabled = !_busy;
+        foreach (ThemeColorRow row in _rows) row.IsEnabled = !_busy;
+        _resetAll.IsEnabled = !_model.Draft.IsEmpty && !_busy;
+    }
+
+    private void RefreshApplyState()
+    {
+        string? nameError = _namedTheme?.NameError?.Invoke(_name.Text);
+        string? block = ThemeColorsText.BlockText(_model.Block) ?? (nameError == null ? null : Texts.T(nameError));
         _status.Text = block ?? string.Empty;
         _status.IsVisible = block != null;
-        _apply.IsEnabled = _model.CanApply && !_busy;
+        _apply.IsEnabled = !_busy && block == null && (_namedTheme?.NameError != null || _model.IsDirty);
         AutomationProperties.SetHelpText(_apply, block ?? string.Empty);
-        _resetAll.IsEnabled = !_model.Draft.IsEmpty && !_busy;
     }
 
     private async Task ApplyAsync()
     {
-        if (_busy || !_model.CanApply) return;
+        if (_closed || _busy) return;
+        RefreshApplyState();
+        if (!_apply.IsEnabled) return;
         _busy = true;
         _error.Text = string.Empty;
         RefreshAll();
         ThemeColorOverrides draft = _model.Draft;
         try
         {
-            await _commit(draft);
+            await _commit(_name.Text, draft);
+            if (_closed) return;
             _model.MarkSaved(draft);
             _closeConfirmed = true;
             Close();
@@ -316,7 +379,7 @@ internal sealed class ThemeColorsDialog : Window
         // Apply closes the dialog itself once its commit has finished, while it still counts as busy: that close is confirmed and goes through.
         if (_closeConfirmed) return;
         if (_busy) { e.Cancel = true; return; }
-        if (!_model.IsDirty) return;
+        if (!_model.IsDirty && (_namedTheme?.NameError == null || _name.Text == _namedTheme.Name)) return;
         e.Cancel = true;
         if (!_asking) _ = AskBeforeDiscardingAsync();
     }
@@ -326,7 +389,8 @@ internal sealed class ThemeColorsDialog : Window
         _asking = true;
         try
         {
-            bool discard = await DialogPrompt.ConfirmAsync(this, Title ?? string.Empty, Texts.T("theme.colors.discardQuestion"),
+            string question = _namedTheme == null ? "theme.colors.discardQuestion" : "settings.userThemes.discardQuestion";
+            bool discard = await DialogPrompt.ConfirmAsync(this, Title ?? string.Empty, Texts.T(question),
                 Texts.T("dialog.discardChanges"), Texts.T("dialog.keepEditing"));
             if (discard && !_busy && !_closed) { _closeConfirmed = true; Close(); }
         }

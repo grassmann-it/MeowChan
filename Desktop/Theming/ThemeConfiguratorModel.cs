@@ -26,22 +26,22 @@ internal sealed record ThemeApplyBlock(ThemeTokenTheme Theme, string? RoleId, in
 internal enum ThemeHexResult { Changed, Unchanged, Invalid }
 
 /// <summary>
-/// TH3: the state behind the colour dialog, free of any control so it can be tested: the saved overrides (<c>Config.ThemeOverrides</c>),
-/// the draft being edited, and for each variant the preview and the per-role reading of it. Every edit builds a new immutable draft
-/// (<see cref="ThemeColorOverrides"/>); a role set to its built-in colour is reset instead of stored, so "equal to the default" never
-/// reaches the settings. The draft can be applied only when both variants pass the gate (<see cref="Block"/> is null) and it differs
-/// from what is saved. Nothing is applied or saved here.
+/// Keeps the saved overrides, the draft and a preview for each editable base. Every edit builds a new immutable draft.
+/// A role set to its built-in colour is reset. A draft can be committed once every editable base passes the contrast gate.
 /// </summary>
 internal sealed class ThemeConfiguratorModel
 {
+    private static readonly ThemeTokenTheme[] BothVariants = { ThemeTokenTheme.Light, ThemeTokenTheme.Dark };
     private readonly Func<ThemeTokenTheme, ThemePaletteBase> _baseOf;
+    private readonly IReadOnlyList<ThemeTokenTheme> _variants;
     private readonly Dictionary<ThemeTokenTheme, ThemePreview> _previews = new();
     private ThemeColorOverrides _draft;
 
-    internal ThemeConfiguratorModel(ThemeColorOverrides saved, Func<ThemeTokenTheme, ThemePaletteBase> baseOf)
+    internal ThemeConfiguratorModel(ThemeColorOverrides saved, Func<ThemeTokenTheme, ThemePaletteBase> baseOf, ThemeTokenTheme? fixedVariant = null)
     {
         Saved = saved ?? throw new ArgumentNullException(nameof(saved));
         _baseOf = baseOf ?? throw new ArgumentNullException(nameof(baseOf));
+        _variants = fixedVariant is { } variant ? new[] { variant } : BothVariants;
         _draft = saved;
     }
 
@@ -127,18 +127,18 @@ internal sealed class ThemeConfiguratorModel
     /// <summary>"Reset all": both variants back to the built-in colours.</summary>
     internal bool ResetAll() => Replace(ThemeColorOverrides.Empty);
 
-    /// <summary>Sets the accent of both variants to a preset (TH4).</summary>
-    internal bool ApplyPreset(ThemeAccentPreset preset) => Replace(ThemeAccentPresets.Apply(_draft, preset, BuiltInAccent));
+    /// <summary>Sets the accent of the editable variants to a preset.</summary>
+    internal bool ApplyPreset(ThemeAccentPreset preset) => Replace(ThemeAccentPresets.Apply(_draft, preset, BuiltInAccent, _variants));
 
-    /// <summary>The preset the draft's accent matches in both variants, or null.</summary>
-    internal ThemeAccentPreset? ActivePreset => ThemeAccentPresets.Active(_draft, BuiltInAccent);
+    /// <summary>The preset the draft's accent matches in the editable variants, or null.</summary>
+    internal ThemeAccentPreset? ActivePreset => ThemeAccentPresets.Active(_draft, BuiltInAccent, _variants);
 
-    /// <summary>Null while both variants pass the gate; otherwise why Apply is refused.</summary>
+    /// <summary>Null while the edited variants pass the gate. Otherwise describes the first refusal.</summary>
     internal ThemeApplyBlock? Block
     {
         get
         {
-            foreach (ThemeTokenTheme theme in new[] { ThemeTokenTheme.Light, ThemeTokenTheme.Dark })
+            foreach (ThemeTokenTheme theme in _variants)
             {
                 ThemePreview preview = Preview(theme);
                 if (preview.Accepted) continue;
@@ -156,7 +156,7 @@ internal sealed class ThemeConfiguratorModel
         }
     }
 
-    /// <summary>The draft differs from what is saved and both variants pass the gate.</summary>
+    /// <summary>The draft differs from what is saved and the edited variants pass the gate.</summary>
     internal bool CanApply => IsDirty && Block == null;
 
     /// <summary>The draft was saved: it is now the baseline.</summary>
