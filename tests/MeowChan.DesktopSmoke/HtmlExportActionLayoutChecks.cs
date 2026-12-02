@@ -239,6 +239,7 @@ internal static class HtmlExportActionLayoutChecks
         object? previousExport = history.SelectedItem;
         ThemeVariant? previousTheme = host.RequestedThemeVariant;
         using MediaNativeInput native = new(host);
+        Exception? failure = null;
         try
         {
             foreach (string language in new[] { "de", "en" })
@@ -279,11 +280,15 @@ internal static class HtmlExportActionLayoutChecks
             }
             Console.WriteLine($"SMOKE HTML export header passed: {(collection ? "collection (2)" : "single")}, 640 × 480, DE/EN, Light/Dark.");
         }
+        catch (Exception error) { failure = error; throw; }
         finally
         {
-            host.RequestedThemeVariant = previousTheme;
-            host.Height = 800;
-            await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(host, 640, 800));
+            await SmokeCleanup.RunAsync(failure, async () =>
+            {
+                host.RequestedThemeVariant = previousTheme;
+                host.Height = 800;
+                await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(host, 640, 800));
+            }, error => Console.Error.WriteLine("SMOKE HTML small web copy cleanup failed: " + error));
         }
 
         static bool Fits(Control control, Control container) =>
