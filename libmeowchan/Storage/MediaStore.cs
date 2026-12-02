@@ -807,7 +807,7 @@ public sealed partial class MediaStore
         => AcquireDirectoryLeaseAsync(directory, DirectoryLeaseFileName, cancellationToken, item);
 
     private async Task<FileStream> AcquireDirectoryLeaseAsync(string directory, string fileName, CancellationToken cancellationToken,
-        DownloadItem? item = null)
+        DownloadItem? item = null, LocalImportTargetVolume? localImportTarget = null)
     {
         string lockPath = Path.Combine(directory, fileName);
         Stopwatch elapsed = Stopwatch.StartNew();
@@ -815,6 +815,7 @@ public sealed partial class MediaStore
         {
             cancellationToken.ThrowIfCancellationRequested();
             item?.RequireTargetVolume();
+            localImportTarget?.Require(directory);
             try
             {
                 // Keep the empty lock file after disposing this handle. Deleting it can let a
@@ -885,7 +886,8 @@ public sealed partial class MediaStore
 
     // Called only while the new directory lease is held. The legacy lease spans the entire
     // adoption, including a failed publish, so an old owner cannot change the source mid-copy.
-    private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken)
+    private async Task<ManifestRead> ReadWriterManifestAsync(string directory, CancellationToken cancellationToken,
+        LocalImportTargetVolume? localImportTarget = null)
     {
         ManifestRead current = await ReadManifestAsync(directory, ManifestFileName, cancellationToken).ConfigureAwait(false);
         if (current.Corrupt && (current.SourceVersion >= 3 || current.HasRepresentationFields || current.HasStructuredCorruption))
@@ -909,7 +911,7 @@ public sealed partial class MediaStore
             throw new InvalidDataException("The legacy media manifest path is not a regular file.");
 
         using FileStream legacyLease = await AcquireDirectoryLeaseAsync(directory,
-            LegacyDirectoryLeaseFileName, cancellationToken).ConfigureAwait(false);
+            LegacyDirectoryLeaseFileName, cancellationToken, localImportTarget: localImportTarget).ConfigureAwait(false);
         // Recheck after acquiring the old lease; only a valid old manifest may be adopted.
         ManifestRead legacy = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken).ConfigureAwait(false);
         if (legacy.Missing) return current;
@@ -926,7 +928,7 @@ public sealed partial class MediaStore
                 || asset.Key != GetAssetId(asset.Value.RequestedFileName, asset.Value.Entry))
                 throw new InvalidDataException("The legacy media manifest contains an invalid asset inventory.");
         }
-        await SaveManifestAsync(directory, legacy, CancellationToken.None).ConfigureAwait(false);
+        await SaveManifestAsync(directory, legacy, CancellationToken.None, localImportTarget).ConfigureAwait(false);
         return legacy;
     }
 
@@ -1075,7 +1077,8 @@ public sealed partial class MediaStore
         return contents.ToArray();
     }
 
-    private async Task SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken)
+    private async Task SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
+        LocalImportTargetVolume? localImportTarget = null)
     {
         // Old active-only writers retain their original v4 contract. A passive binding must
         // never be published under a schema whose readers could misinterpret its provenance.
@@ -1083,6 +1086,7 @@ public sealed partial class MediaStore
         manifestRead.Manifest.Version = manifestRead.Manifest.OriginalEvidence != null ? RepresentationManifestVersion
             : System.Linq.Enumerable.Any(manifestRead.Manifest.AttachmentBindings.Values,
                 binding => binding.Acceptance.Kind == MediaAcceptanceKind.PassiveImport) ? ManifestVersion : 4;
+        localImportTarget?.Require(directory);
         Directory.CreateDirectory(directory);
         string destination = Path.Combine(directory, ManifestFileName);
         string temporaryPath = Path.Combine(directory, ".meowchan-manifest-" + Guid.NewGuid().ToString("N") + ".part");
@@ -1104,11 +1108,12 @@ public sealed partial class MediaStore
                 File.Copy(destination, destination + ".corrupt-" + Guid.NewGuid().ToString("N"), false);
             }
 
+            localImportTarget?.Require(directory);
             _moveFile(temporaryPath, destination, true);
         }
         finally
         {
-            DeleteOwnTemporaryFile(temporaryPath);
+            if (localImportTarget?.Matches(directory) != false) DeleteOwnTemporaryFile(temporaryPath);
         }
     }
 

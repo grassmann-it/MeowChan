@@ -5,15 +5,26 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
 using MeowChan.Import;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
+
+internal sealed record YtDlpImportTarget(string DownloadRoot, LocalImportTargetVolume Volume);
 
 internal sealed partial class DesktopSessionHost
 {
     internal string? YtDlpExecutableForTests { get; set; }
+    internal Func<string, string?>? YtDlpReadVolumeForTests { get; set; }
 
-    internal Task<ManualImportBatch> ImportVideoLinkAsync(string? input, string confirmedDownloadRoot,
+    internal YtDlpImportTarget CaptureVideoImportTarget()
+    {
+        string root = ManualImportDownloadRoot;
+        return new(root, new(ManualImportIdentity.ImportRoot(root), YtDlpReadVolumeForTests ?? DownloadVolumeIdentity.Read));
+    }
+
+    internal Task<ManualImportBatch> ImportVideoLinkAsync(string? input, YtDlpImportTarget target,
         IProgress<YtDlpImportProgress>? progress, CancellationToken token)
     {
         if (YtDlpVideoUrl.Parse(input) is not { } url)
@@ -24,7 +35,7 @@ internal sealed partial class DesktopSessionHost
             CancellationToken run = lifetime.Token;
             run.ThrowIfCancellationRequested();
             EnsureReady();
-            if (ManualImportDownloadRoot != confirmedDownloadRoot) throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
+            RequireVideoImportTarget(target);
             if (ManualImportBlocked() is { } blocked) throw new ManualImportException(blocked);
             string executable = YtDlpExecutableForTests ?? YtDlpDownload.FindExecutable()
                 ?? throw new YtDlpImportException(YtDlpImportError.MissingTool);
@@ -52,13 +63,13 @@ internal sealed partial class DesktopSessionHost
                 await _commands.WaitAsync(run).ConfigureAwait(false);
                 try
                 {
-                    if (ManualImportDownloadRoot != confirmedDownloadRoot)
-                        throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
+                    RequireVideoImportTarget(target);
                     ManualImportOptions options = new(uploader == null ? title : title + " — " + uploader, [],
-                        Math.Max(0, Config.MinimumFreeSpaceGiB) * 1024L * 1024 * 1024) { SourceUrl = url };
+                        Math.Max(0, Config.MinimumFreeSpaceGiB) * 1024L * 1024 * 1024)
+                    { SourceUrl = url, TargetVolume = target.Volume };
                     ManualImportExecutor executor = new(ManualImportStore, ManualImportMedia, freeSpace: ManualImportFreeSpaceForTests);
                     progress?.Report(new(YtDlpImportStage.Importing));
-                    ManualImportResult result = await executor.ExecuteAsync(plan, options, confirmedDownloadRoot, admission,
+                    ManualImportResult result = await executor.ExecuteAsync(plan, options, target.DownloadRoot, admission,
                         null, run).ConfigureAwait(false);
                     // The existing executor can commit the file just before a cancellation. A committed receipt wins.
                     if (result.Copied != 1)
@@ -71,6 +82,10 @@ internal sealed partial class DesktopSessionHost
                     SignalChanged();
                     return result.Batch;
                 }
+                catch (LocalImportTargetChangedException)
+                {
+                    throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
+                }
                 finally { _commands.Release(); }
             }
             finally
@@ -80,6 +95,13 @@ internal sealed partial class DesktopSessionHost
                 { _logger.Warning("yt-dlp temporary workspace cleanup failed: {ErrorType}.", error.GetType().Name); }
             }
         });
+    }
+
+    private void RequireVideoImportTarget(YtDlpImportTarget target)
+    {
+        if (ManualImportDownloadRoot != target.DownloadRoot ||
+            !target.Volume.Matches(ManualImportIdentity.ImportRoot(target.DownloadRoot)))
+            throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
     }
 
     private static string? CleanVideoMetadata(string? value, int maximum)

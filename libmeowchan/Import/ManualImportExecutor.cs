@@ -17,6 +17,7 @@ namespace MeowChan.Import;
 internal sealed record ManualImportOptions(string BatchName, IReadOnlyList<string> Tags, long ReserveBytes = 0)
 {
     internal Uri? SourceUrl { get; init; }
+    internal LocalImportTargetVolume? TargetVolume { get; init; }
 }
 
 /// <summary>Progress of the copy: files finished (copied or failed) of the new files.</summary>
@@ -82,6 +83,10 @@ internal sealed class ManualImportExecutor
         if (fresh.Length == 0 && linked.Length == 0) throw new ManualImportException(ManualImportError.InvalidRequest);
         token.ThrowIfCancellationRequested();
 
+        Guid batchId = Guid.NewGuid();
+        string directory = ManualImportIdentity.BatchDirectory(downloadRoot, batchId);
+        LocalImportTargetVolume? targetVolume = options.TargetVolume;
+        targetVolume?.Require(directory);
         // Finish whatever an earlier stop left half done before counting room for this batch.
         await FinishInterruptedAsync(admission, token).ConfigureAwait(false);
         ManualImportCatalogSnapshot catalog = _catalog.Read(token);
@@ -89,11 +94,12 @@ internal sealed class ManualImportExecutor
             throw new ManualImportException(ManualImportError.TooManyImportedFiles);
         if (catalog.Batches.Count >= _catalog.MaximumBatchCount) throw new ManualImportException(ManualImportError.TooManyBatches);
         long needed = fresh.Sum(item => item.Length);
-        if (needed > 0 && _freeSpace(downloadRoot) is long free && free - Math.Max(0, options.ReserveBytes) < needed)
+        targetVolume?.Require(directory);
+        long? free = needed > 0 ? _freeSpace(targetVolume == null ? downloadRoot : directory) : null;
+        targetVolume?.Require(directory);
+        if (free is long available && available - Math.Max(0, options.ReserveBytes) < needed)
             throw new ManualImportException(ManualImportError.NotEnoughSpace);
 
-        Guid batchId = Guid.NewGuid();
-        string directory = ManualImportIdentity.BatchDirectory(downloadRoot, batchId);
         List<ManualImportItem> items = new();
         Dictionary<Guid, ManualImportCandidate> sources = new();
         // Same-selection twins are linked only once their first file is published; if it fails, the twin's own source is copied instead.
@@ -109,11 +115,13 @@ internal sealed class ManualImportExecutor
         }
         ManualImportBatch batch = new(batchId, name, Now(), null, ManualImportBatchState.Copying, directory, plan.SourceLabel,
             plan.IncludeOtherFiles, false, tags, tags.Length == 0, items.ToArray());
+        targetVolume?.Require(directory);
         catalog = _catalog.PutBatchAdmitted(batch, catalog.Revision, admission, token);
 
         int done = 0, unflushed = 0;
         long bytesDone = 0;
         bool cancelled = false, stopped = false;
+        LocalImportTargetChangedException? targetChanged = null;
         Stopwatch sinceFlush = Stopwatch.StartNew();
         progress?.Report(new(0, sources.Count, 0, needed));
         for (int index = 0; index < items.Count; index++)
@@ -127,7 +135,14 @@ internal sealed class ManualImportExecutor
             ManualImportItem outcome;
             try
             {
-                outcome = await CopyAsync(item, source, directory, options.SourceUrl, token).ConfigureAwait(false);
+                outcome = await CopyAsync(item, source, directory, options.SourceUrl, targetVolume, token).ConfigureAwait(false);
+            }
+            catch (LocalImportTargetChangedException error)
+            {
+                // Close the admitted batch without recording an asset or leaving it for recovery on another volume.
+                targetChanged = error;
+                outcome = item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Store };
+                stopped = true;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -166,14 +181,16 @@ internal sealed class ManualImportExecutor
         catalog = _catalog.PutBatchAdmitted(batch, catalog.Revision, admission, CancellationToken.None);
         if (!final.Any(item => item.State == ManualImportItemState.Committed))
         {
-            TryDeleteEmptyDirectory(directory);
-            TryDeleteEmptyDirectory(ManualImportIdentity.ImportRoot(downloadRoot));
+            if (targetVolume?.Matches(directory) != false) TryDeleteEmptyDirectory(directory);
+            string importRoot = ManualImportIdentity.ImportRoot(downloadRoot);
+            if (targetVolume?.Matches(importRoot) != false) TryDeleteEmptyDirectory(importRoot);
         }
+        if (targetChanged != null) throw targetChanged;
         return new ManualImportResult(batch, catalog);
     }
 
     private async Task<ManualImportItem> CopyAsync(ManualImportItem item, ManualImportCandidate source, string directory,
-        Uri? sourceUrl, CancellationToken token)
+        Uri? sourceUrl, LocalImportTargetVolume? targetVolume, CancellationToken token)
     {
         FileStream? stream = null;
         try
@@ -185,9 +202,12 @@ internal sealed class ManualImportExecutor
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
             { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Unreadable }; }
             MediaCommitResult committed = await _media.CommitLocalFileAsync(directory, item.RequestedFileName, item.MediaIdentifier,
-                item.Name, stream, item.Sha256, item.Length, token, sourceUrl).ConfigureAwait(false);
+                item.Name, stream, item.Sha256, item.Length, token, sourceUrl, targetVolume).ConfigureAwait(false);
             return item with { State = ManualImportItemState.Committed, AssetId = committed.AssetId };
         }
+        catch (Exception error) when ((error is IOException or UnauthorizedAccessException) &&
+            targetVolume?.Matches(directory) == false)
+        { throw new LocalImportTargetChangedException(); }
         catch (InvalidDataException) { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Changed }; }
         catch (ManagedImportFolderException) { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Store }; }
         catch (IOException error) when (IsDiskFull(error))

@@ -13,8 +13,8 @@ public partial class MainWindow
     {
         if (!CanOpenManualImport || _videoImportDialog != null) return;
         DesktopSessionHost session = _session;
-        string target = session.ManualImportDownloadRoot;
-        YtDlpImportDialog dialog = new(ManualImportIdentity.ImportRoot(target), async (url, progress, token) =>
+        YtDlpImportTarget target = session.CaptureVideoImportTarget();
+        YtDlpImportDialog dialog = new(ManualImportIdentity.ImportRoot(target.DownloadRoot), async (url, progress, token) =>
         {
             ManualImportBatch batch = await session.ImportVideoLinkAsync(url, target, progress, token);
             if (!_isClosing && ReferenceEquals(session, _session)) _ = _mediaPage?.RebuildAsync();
