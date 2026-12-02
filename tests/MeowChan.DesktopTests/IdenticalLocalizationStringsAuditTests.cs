@@ -14,15 +14,15 @@ public sealed class IdenticalLocalizationStringsAuditTests
     private static readonly IReadOnlyDictionary<string, (int Entries, int ExactEnglish, string Digest)> Expected =
         new Dictionary<string, (int, int, string)>(StringComparer.Ordinal)
         {
-            ["cs"] = (6113, 110, "5959f6dfa9f173969af6307fde1b27f8086873c3ca985f61f349b4e8904cf597"),
-            ["es"] = (6052, 103, "43dbffb71664fb3941d662dfa39cf5fe4e1a752597436467fcc505ab5592caaf"),
-            ["fr"] = (6052, 138, "7164d9f964142168cbfef49d37398ecf10e4b3d364ea48b52a37b07c4ac99d89"),
-            ["it"] = (6058, 147, "fe918dbe18757c3629e2883870ae56dc7059f8b76c5b250bbdbd594332d0926e"),
+            ["cs"] = (6114, 110, "5959f6dfa9f173969af6307fde1b27f8086873c3ca985f61f349b4e8904cf597"),
+            ["es"] = (6053, 103, "43dbffb71664fb3941d662dfa39cf5fe4e1a752597436467fcc505ab5592caaf"),
+            ["fr"] = (6053, 138, "7164d9f964142168cbfef49d37398ecf10e4b3d364ea48b52a37b07c4ac99d89"),
+            ["it"] = (6059, 147, "fe918dbe18757c3629e2883870ae56dc7059f8b76c5b250bbdbd594332d0926e"),
             ["ja"] = (5931, 76, "654d7c632e2671216bc61cb2a2cbab53347e5cc88874475df888d9e64a785b41"),
             ["ko"] = (5931, 73, "24cbdc9f58aaf7cabf9213f66d3b0294b8572a3269746fc139788c46da6a2a3f"),
-            ["pl"] = (6114, 115, "e8974d270985fb0633f5ce51cf3f2005f8b80349cdb236ce88b31b599420c764"),
-            ["pt-BR"] = (6058, 160, "61e5c88956c1060b0eebe1a62a55384c8a8c513a244f65d34e862e4dc473847c"),
-            ["ru"] = (6091, 78, "164cd8da9baf297d0d0b41314a8739dab61ebd724b68130c32415e90defff1ea"),
+            ["pl"] = (6115, 115, "e8974d270985fb0633f5ce51cf3f2005f8b80349cdb236ce88b31b599420c764"),
+            ["pt-BR"] = (6059, 160, "61e5c88956c1060b0eebe1a62a55384c8a8c513a244f65d34e862e4dc473847c"),
+            ["ru"] = (6092, 78, "164cd8da9baf297d0d0b41314a8739dab61ebd724b68130c32415e90defff1ea"),
             ["zh-Hans"] = (5931, 67, "f57bc31784a7b680307854a2b7e988c969f034d3048e435ae903ab1693474caf"),
         };
 
@@ -45,7 +45,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
     public void EnglishSourceCatalogHasTheAuditedUniqueInventory()
     {
         // Includes the 1.2.0 catalog additions and Tom's approved 95 taglines for 1.1.3.
-        Assert.Equal(6053, BuiltInCatalog.English.Count);
+        Assert.Equal(6054, BuiltInCatalog.English.Count);
         Assert.Equal(BuiltInCatalog.English.Count, BuiltInCatalog.English.Keys.Distinct(StringComparer.Ordinal).Count());
     }
 

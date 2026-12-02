@@ -364,9 +364,21 @@ public sealed class BooruListLayoutTests
     });
 
     [Fact]
-    public void FrenchLoadFilterRendersOneTwoAndZeroMatchingResults() => Run(() =>
+    public void FrenchLoadFilterRendersOneTwoAndZeroMatchingResults() =>
+        AssertLoadFilterStatus("fr", "Résultats affichés sur cette page : {0} sur 3.",
+            "Aucun résultat de cette page ne correspond au filtre de téléchargement.");
+
+    [Theory]
+    [InlineData("en", "Results shown on this page: {0} of 3.")]
+    [InlineData("cs", "Výsledky zobrazené na této stránce: {0} z 3.")]
+    [InlineData("pl", "Wyniki widoczne na tej stronie: {0} z 3.")]
+    [InlineData("ru", "Результаты на этой странице: показано {0} из 3.")]
+    public void LoadFilterRendersTheShownAndTotalCountsInTheResultsLine(string language, string countFormat) =>
+        AssertLoadFilterStatus(language, countFormat, expectedEmpty: null);
+
+    private static void AssertLoadFilterStatus(string language, string countFormat, string? expectedEmpty) => Run(() =>
     {
-        Texts.SetLanguage("fr");
+        Texts.SetLanguage(language);
         BooruUiHarness harness = new();
         BooruPostView[] posts = new[] { "101", "102", "103" }.Select(id => BooruUiFixtures.Post(id, preview: false)).ToArray();
         harness.Queue.States["101"] = BooruLocalState.Loaded;
@@ -384,14 +396,14 @@ public sealed class BooruListLayoutTests
             ComboBox filter = Find<ComboBox>(page, "BooruLoadFilter");
 
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
-            AssertStatus(["101"], "Résultats affichés sur cette page : 1 sur 3.");
+            AssertStatus(["101"], string.Format(Texts.Culture, countFormat, 1));
             Assert.Equal(Texts.T("booru.ui.tile.local"), Find<TextBlock>(page, "BooruListStatus:101").Text);
             filter.SelectedIndex = (int)BooruLoadFilter.ToLoad;
-            AssertStatus(["102", "103"], "Résultats affichés sur cette page : 2 sur 3.");
+            AssertStatus(["102", "103"], string.Format(Texts.Culture, countFormat, 2));
 
             BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "dog"));
             filter.SelectedIndex = (int)BooruLoadFilter.Saved;
-            AssertStatus([], "Aucun résultat de cette page ne correspond au filtre de téléchargement.");
+            AssertStatus([], expectedEmpty ?? Texts.T("booru.ui.loadFilter.empty"));
         }
         finally { window.Close(); }
 

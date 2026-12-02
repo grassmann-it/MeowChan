@@ -44,7 +44,7 @@ public sealed class PluralCountTextTests : IDisposable
         "downloads.searchShowBoards", "downloads.searchShowThreads", "media.count.media", "media.count.threads",
         "archive.delete.threads", "archive.delete.files",
         "archive.delete.bytes", "import.done.tags", "export.collectionSelection", "media.filter.count", "media.untagged.hint",
-        "diagnostics.groupEntries", "diagnostics.retryableTargets"
+        "diagnostics.groupEntries", "diagnostics.retryableTargets", "booru.accounts.cleanupPending"
     };
 
     // Catalog texts of the shape "{n} noun" with no singular form. Every one is either count-neutral for the number in the
@@ -203,6 +203,20 @@ public sealed class PluralCountTextTests : IDisposable
         Texts.SetLanguage(code);
         Assert.Equal(pager, Texts.T("booru.ui.page.info", 1, pages, results));
         Assert.StartsWith(limit, Texts.T("booru.ui.page.limit", pages, results), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("en", 1, "Keyring deletion is pending for 1 account entry. Unlock the system keyring and retry.")]
+    [InlineData("en", 2, "Keyring deletion is pending for 2 account entries. Unlock the system keyring and retry.")]
+    [InlineData("de", 1, "Für 1 Kontoeintrag steht eine Löschung im Schlüsselbund aus. Entsperre den Systemschlüsselbund und versuche es erneut.")]
+    [InlineData("fr", 1, "1 compte est en attente de suppression du trousseau. Déverrouillez le trousseau système, puis réessayez.")]
+    [InlineData("fr", 2, "2 comptes sont en attente de suppression du trousseau. Déverrouillez le trousseau système, puis réessayez.")]
+    [InlineData("es", 1, "Hay 1 cuenta pendiente de eliminar del llavero. Desbloquea el llavero del sistema y vuelve a intentarlo.")]
+    [InlineData("pt-BR", 1, "Há 1 conta com exclusão pendente no chaveiro. Desbloqueie o chaveiro do sistema e tente novamente.")]
+    public void BooruKeyringCleanupFormatsThePendingCountAndKeepsTheRetryInstruction(string code, int pending, string expected)
+    {
+        Texts.SetLanguage(code);
+        Assert.Equal(expected, Texts.Count("booru.accounts.cleanupPending", pending));
     }
 
     [Fact]
