@@ -46,6 +46,9 @@ source and host. Dobrochan uses strict provider size and MD5 checks.
 ## Routes and limits
 
 Use the board or a single decimal thread URL under `/vichan/` in Downloads.
+For manually entered thread URLs, MeowChan removes leading zeroes from the
+decimal ID before contacting the canonical JSON endpoint. Provider IDs in
+metadata are not rewritten.
 The catalog is a partial observation. Thread state comes from the requested
 thread JSON endpoint. Board discovery, historical archives, previews, posting
 and login are outside the adapter's scope.

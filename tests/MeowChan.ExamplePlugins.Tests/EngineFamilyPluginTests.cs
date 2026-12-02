@@ -142,6 +142,24 @@ public sealed class EngineFamilyPluginTests
     }
 
     [Fact]
+    public async Task DobrochanAdapterRequiresCanonicalRequestAndPayloadIdentities()
+    {
+        const string sourceId = "dobrochan";
+        (ISourcePlugin plugin, _) = Site(sourceId);
+        Http unused = new([]);
+        ThreadFailure invalidRequest = Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            new(new SourceThreadId(sourceId, "demo", "000123")), Context(sourceId, unused)));
+        Assert.Equal("invalid_resource", invalidRequest.Failure.Code);
+        Assert.Empty(unused.Requests);
+
+        Http paddedPayload = new("""{"posts":[{"no":"000123","resto":0}]}"""u8.ToArray());
+        ThreadFailure invalidPayload = Assert.IsType<ThreadFailure>(await plugin.ReadThreadAsync(
+            new(new SourceThreadId(sourceId, "demo", "123")), Context(sourceId, paddedPayload)));
+        Assert.Equal("invalid_payload", invalidPayload.Failure.Code);
+        Assert.Equal("https://rf.dobrochan.net/vichan/demo/res/123.json", Assert.Single(paddedPayload.Requests).Url.AbsoluteUri);
+    }
+
+    [Fact]
     public async Task DobrochanOnlyAcceptsNotFoundAndValidatorsFromThePrefixedEndpoint()
     {
         SourceThreadId id = new("dobrochan", "demo", "123");

@@ -67,8 +67,11 @@ Constraints apply to the extracted identity, excluding a template's fixed prefix
 or suffix. They do not authorize dot-segment traversal or change declared board
 case normalization. The official source routes use AsciiWord boards and Decimal
 thread IDs; new sources should declare only constraints their own evidence
-supports. Decimal routing does not imply a fixed-width integer or strip leading
-zeros.
+supports. Decimal routing does not imply a fixed-width integer and preserves
+leading zeros by default. A canonical decimal thread route can set
+`NormalizeDecimalThreadId` if leading zeros in URLs are only padding. The host
+then trims them from the validated URL identity (keeping a single `0`) before
+passing it to the adapter. Board IDs and provider metadata are not rewritten.
 
 The host uses this data locally. There is no `CanHandle` plugin delegate, regular
 expression or synchronous worker call while admitting a URL. Test aliases,
