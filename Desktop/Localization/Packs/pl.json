@@ -3765,6 +3765,7 @@
     "booru.deferred.booru-cooldown": "Dostawca poprosił MeowChan o odczekanie. Następne żądanie będzie możliwe {0:g}.",
     "booru.deferred.provider-throttled": "Dostawca ogranicza żądania. MeowChan czeka do {0:g}, zanim zapyta ponownie.",
     "booru.deferred.provider-unavailable": "Dostawca jest tymczasowo niedostępny. Następna próba będzie możliwa {0:g}.",
+    "booru.deferred.provider-challenge": "Dostawca nie mógł obsłużyć żądania. MeowChan poczeka do {0:g}, zanim ponowi żądanie.",
     "booru.deferred.unknown": "Żądanie zostało odłożone do {0:g}.",
     "booru.watcher.state.Active": "Aktywna",
     "booru.watcher.state.Paused": "Wstrzymana",

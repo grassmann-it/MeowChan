@@ -49,6 +49,7 @@ internal static class BooruStatusCatalog
         ("booru.deferred.booru-cooldown", "The provider asked MeowChan to wait. The next request is possible at {0:g}.", "Der Anbieter hat MeowChan um Wartezeit gebeten. Die nächste Anfrage ist ab {0:g} möglich."),
         ("booru.deferred.provider-throttled", "The provider is limiting requests. MeowChan waits until {0:g} before asking again.", "Der Anbieter begrenzt Anfragen. MeowChan wartet bis {0:g}, bevor es erneut anfragt."),
         ("booru.deferred.provider-unavailable", "The provider is temporarily unavailable. The next attempt is possible at {0:g}.", "Der Anbieter ist vorübergehend nicht verfügbar. Der nächste Versuch ist ab {0:g} möglich."),
+        ("booru.deferred.provider-challenge", "The provider could not serve the request. MeowChan waits until {0:g} before asking again.", "Der Anbieter konnte die Anfrage nicht bearbeiten. MeowChan wartet bis {0:g}, bevor es erneut anfragt."),
         ("booru.deferred.unknown", "The request is postponed until {0:g}.", "Die Anfrage ist bis {0:g} zurückgestellt."),
         ("booru.watcher.state.Active", "Active", "Aktiv"),
         ("booru.watcher.state.Paused", "Paused", "Pausiert"),

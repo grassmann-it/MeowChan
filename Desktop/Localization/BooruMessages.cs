@@ -55,11 +55,14 @@ internal static class BooruMessages
         ["stopped"] = "booru.failure.stopped"
     };
 
+    internal const string ProviderChallengeReason = "provider-challenge";
+
     private static readonly IReadOnlyDictionary<string, string> DeferredKeys = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["booru-cooldown"] = "booru.deferred.booru-cooldown",
         ["provider-throttled"] = "booru.deferred.provider-throttled",
-        ["provider-unavailable"] = "booru.deferred.provider-unavailable"
+        ["provider-unavailable"] = "booru.deferred.provider-unavailable",
+        [ProviderChallengeReason] = "booru.deferred.provider-challenge"
     };
 
     /// <summary>Text for a <c>FailureDetail.Code</c>. Unlisted <c>http-NNN</c> codes show their status.</summary>

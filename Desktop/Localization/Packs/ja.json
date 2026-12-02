@@ -3575,6 +3575,7 @@
     "booru.deferred.booru-cooldown": "プロバイダーがMeowChanに待機を求めました。次のリクエストは {0:g} 以降に可能です。",
     "booru.deferred.provider-throttled": "プロバイダーがリクエストを制限しています。MeowChanは {0:g} まで待ってから再度問い合わせます。",
     "booru.deferred.provider-unavailable": "プロバイダーは一時的に利用できません。次の試行は {0:g} 以降に可能です。",
+    "booru.deferred.provider-challenge": "プロバイダーはリクエストに対応できませんでした。MeowChan は {0:g} まで待ってから再度リクエストします。",
     "booru.deferred.unknown": "リクエストは {0:g} まで延期されています。",
     "booru.watcher.state.Active": "アクティブ",
     "booru.watcher.state.Paused": "一時停止",

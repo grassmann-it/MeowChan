@@ -3575,6 +3575,7 @@
     "booru.deferred.booru-cooldown": "提供方要求 MeowChan 等待。下一次请求可在 {0:g} 进行。",
     "booru.deferred.provider-throttled": "提供方正在限制请求。MeowChan 将等到 {0:g} 再次请求。",
     "booru.deferred.provider-unavailable": "提供方暂时不可用。下一次尝试可在 {0:g} 进行。",
+    "booru.deferred.provider-challenge": "提供方未能处理请求。MeowChan 将等到 {0:g} 后再发送请求。",
     "booru.deferred.unknown": "请求已推迟到 {0:g}。",
     "booru.watcher.state.Active": "活动",
     "booru.watcher.state.Paused": "已暂停",
