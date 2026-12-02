@@ -146,6 +146,23 @@ def without(settings, names):
     return {k: v for k, v in settings.items() if k not in names}
 
 
+def check_settings_preserved(before, after):
+    expected = without(before, CHANGED_SETTINGS)
+    if 'LayoutProfiles' in expected:
+        # A pre-revision-1 profile stored the former default width as 270.
+        # The first current save also materializes the two new collapse defaults.
+        migrate_width = before.get('PreferenceDefaultsRevision', 0) < 1
+        layouts = {}
+        for name, old in expected['LayoutProfiles'].items():
+            layout = {'DiagnosticsProblemsCollapsed': False, 'DiagnosticsActivityCollapsed': False, **old}
+            if migrate_width and layout.get('ArchiveSplitWidth') == 270:
+                layout['ArchiveSplitWidth'] = 330
+            layouts[name] = layout
+        expected['LayoutProfiles'] = layouts
+    for key, value in expected.items():
+        require(key in after and after[key] == value, f'settings.json lost or changed an unrelated value: {key}')
+
+
 def parse_json_file(path):
     return json.loads(Path(path).read_bytes())
 
@@ -179,7 +196,7 @@ def check_writes(profile, results, writes, revision, version, *, switch_snapshot
     before = parse_json_file(writes / 'snapshot-before' / 'settings.json')
     after = parse_json_file(profile / 'settings.json')
     require(after['VideoVolume'] == 47 and after['MaxParallelDownloads'] == w['Settings']['ParallelAfter'], 'settings.json lacks the written values')
-    require(all(after.get(k) == v for k, v in without(before, CHANGED_SETTINGS).items()), 'settings.json lost or changed unrelated values')
+    check_settings_preserved(before, after)
     urls_before = parse_json_file(writes / 'snapshot-before' / 'saved_urls.json')
     urls_after = parse_json_file(profile / 'saved_urls.json')
     for key in ('ThreadUrls', 'BoardUrls', 'DownloadDirectories', 'SuppressedThreadUrls'):

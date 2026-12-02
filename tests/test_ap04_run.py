@@ -1057,6 +1057,26 @@ class PostCheckTests(unittest.TestCase):
         self.assertTrue(lines[2].startswith('PLUGINS OK') and 'starts=7' in lines[2])
         self.assertIn('legacy-retired=6,backed-up sources=17,unique dobrochan=opt-in', lines[2])
 
+    def test_writeback_requires_the_new_layout_default_and_preserves_a_custom_width(self):
+        before = self.writes / 'snapshot-before/settings.json'
+        after = self.profile / 'settings.json'
+        layouts = {'Simple': {'ArchiveSplitWidth': 270, 'CompactDensity': False},
+                   'Barebones': {'ArchiveSplitWidth': 431, 'CompactDensity': True}}
+        self.edit(before, lambda d: d.update(LayoutProfiles=layouts))
+        migrated = {name: dict(layout, DiagnosticsProblemsCollapsed=False, DiagnosticsActivityCollapsed=False)
+                    for name, layout in layouts.items()}
+        migrated['Simple']['ArchiveSplitWidth'] = 330
+        self.edit(after, lambda d: d.update(LayoutProfiles=migrated))
+        self.check()
+        good = after.read_bytes()
+        for name, change in (('Simple', {'ArchiveSplitWidth': 270}), ('Barebones', {'ArchiveSplitWidth': 330}),
+                             ('Simple', {'CompactDensity': True}), ('Barebones', {'DiagnosticsProblemsCollapsed': True})):
+            with self.subTest(name=name, change=change):
+                after.write_bytes(good)
+                self.edit(after, lambda d: d['LayoutProfiles'][name].update(change))
+                with self.assertRaisesRegex(ValueError, 'unrelated value: LayoutProfiles'):
+                    self.check()
+
     def test_retired_plugins_must_be_absent_from_active_state_and_preserved_in_the_backup(self):
         self.state.write_bytes(plugin_envelope(self.current_rows + self.legacy_rows))
         with self.assertRaisesRegex(ValueError, 'active profile still contains legacy chan plugins'):
