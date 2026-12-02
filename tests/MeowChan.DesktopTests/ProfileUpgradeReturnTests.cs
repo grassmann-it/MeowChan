@@ -326,26 +326,42 @@ public sealed class ProfileUpgradeReturnTests
         using TempDirectory root = new();
         string source = Path.Combine(root.Path, "legacy");
         string originalDownloads = Path.Combine(source, "downloads");
+        string currentDownloads = Path.Combine(source, "new-downloads");
+        string missingDownloads = Path.Combine(source, "missing-downloads");
+        string externalDownloads = Directory.CreateDirectory(Path.Combine(root.Path, "external-downloads")).FullName;
         string backup = Path.Combine(root.Path, "old-generation", "before-upgrade");
         string data = Path.Combine(backup, "data");
         string mediaName = Path.Combine("downloads", "original.png");
         byte[] image = BooruUiFixtures.Png(7);
-        byte[] settings = JsonSerializer.SerializeToUtf8Bytes(new { DownloadPath = originalDownloads });
+        byte[] settings = JsonSerializer.SerializeToUtf8Bytes(new { DownloadPath = currentDownloads });
         byte[] catalog = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            posts = new[] { new { localPath = Path.Combine(source, mediaName), localAssetId = "original" } }
+            posts = new JsonObject[]
+            {
+                new() { ["localPath"] = Path.Combine(source, mediaName), ["localAssetId"] = "original",
+                    ["originalOutputRoot"] = originalDownloads },
+                new() { ["originalOutputRoot"] = originalDownloads },
+                new() { ["originalOutputRoot"] = missingDownloads },
+                new() { ["originalOutputRoot"] = externalDownloads },
+                new()
+            }
         });
         Directory.CreateDirectory(Path.Combine(data, "downloads"));
+        Directory.CreateDirectory(Path.Combine(data, "new-downloads"));
         File.WriteAllBytes(Path.Combine(data, "settings.json"), settings);
-        File.WriteAllBytes(Path.Combine(data, "booru-catalog.json"), catalog);
+        string catalogName = BooruCatalogStore.FileName;
+        string catalogBackup = catalogName + ".bak";
+        File.WriteAllBytes(Path.Combine(data, catalogName), catalog);
+        File.WriteAllBytes(Path.Combine(data, catalogBackup), catalog);
         File.WriteAllBytes(Path.Combine(data, mediaName), image);
 
         var manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Preparing, new(), []);
-        var snapshot = new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest, ["downloads"],
-            [Entry("booru-catalog.json", catalog), Entry(mediaName, image), Entry("settings.json", settings)],
-            LegacyDownloads: originalDownloads, ManagedMedia: [], MediaRelocationVersion: 1,
-            SettingsDownloadRoots: new() { ["settings.json"] = originalDownloads },
-            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(originalDownloads) });
+        var snapshot = new ProfileSnapshot(ProfileSnapshot.UpgradeVersion, source, DateTimeOffset.UtcNow, manifest,
+            ["downloads", "new-downloads"],
+            [Entry(catalogName, catalog), Entry(catalogBackup, catalog), Entry(mediaName, image), Entry("settings.json", settings)],
+            LegacyDownloads: currentDownloads, ManagedMedia: [], MediaRelocationVersion: 1,
+            SettingsDownloadRoots: new() { ["settings.json"] = currentDownloads },
+            SettingsDownloadValues: new() { ["settings.json"] = JsonValue.Create(currentDownloads) });
         if (hasRelocationMarker)
             snapshot.Write(backup);
         else
@@ -367,14 +383,26 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Empty(saved.ManagedMedia!);
         Assert.Equal(hasRelocationMarker ? 1 : 0, saved.MediaRelocationVersion);
         saved.Restore(backup, restored);
+        saved.VerifyData(backup);
 
         string restoredImage = Path.Combine(restored, mediaName);
         Assert.False(Directory.Exists(source));
-        Assert.Equal(hasRelocationMarker ? Path.Combine(restored, "downloads") : originalDownloads,
+        Assert.False(Directory.Exists(Path.Combine(restored, "missing-downloads")));
+        Assert.False(Directory.Exists(Path.Combine(restored, "upgrade-downloads")));
+        Assert.Equal(hasRelocationMarker ? Path.Combine(restored, "new-downloads") : currentDownloads,
             Config.LoadConfig(restored).DownloadPath);
-        Assert.Equal(hasRelocationMarker ? restoredImage : Path.Combine(source, mediaName),
-            JsonNode.Parse(File.ReadAllText(Path.Combine(restored, "booru-catalog.json")))!
-            ["posts"]![0]!["localPath"]!.GetValue<string>());
+        foreach (string name in new[] { catalogName, catalogBackup })
+        {
+            JsonArray posts = JsonNode.Parse(File.ReadAllText(Path.Combine(restored, name)))!["posts"]!.AsArray();
+            string boundRoot = hasRelocationMarker ? Path.Combine(restored, "downloads") : originalDownloads;
+            Assert.Equal(hasRelocationMarker ? restoredImage : Path.Combine(source, mediaName), (string?)posts[0]!["localPath"]);
+            Assert.Equal("original", (string?)posts[0]!["localAssetId"]);
+            Assert.Equal(boundRoot, (string?)posts[0]!["originalOutputRoot"]);
+            Assert.Equal(boundRoot, (string?)posts[1]!["originalOutputRoot"]);
+            Assert.Equal(missingDownloads, (string?)posts[2]!["originalOutputRoot"]);
+            Assert.Equal(externalDownloads, (string?)posts[3]!["originalOutputRoot"]);
+            Assert.False(posts[4]!.AsObject().ContainsKey("originalOutputRoot"));
+        }
         Assert.Equal(image, File.ReadAllBytes(restoredImage));
 
         static ProfileSnapshotFile Entry(string name, byte[] bytes) =>
