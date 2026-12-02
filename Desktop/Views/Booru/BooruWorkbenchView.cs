@@ -1598,7 +1598,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = block == BooruWatcherBlock.None };
         CommandBindings.EnsureIconBeforeText(button, icon);
-        // Check now keeps its outline as the card's one findable action, Remove keeps its red one; the rest is quiet (UX round 3).
+        // Check now and Open search in MeowChan keep their outlines. Remove has its own danger style.
         if (ghost) button.Classes.Add("ghost");
         string accessible = Texts.T(nameKey, query);
         AutomationProperties.SetAutomationId(button, name);

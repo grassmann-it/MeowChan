@@ -582,7 +582,7 @@ public sealed class GalleryTagPanelTests : IDisposable
     public void EveryNewTextExistsInTheTwelveLanguages()
     {
         string[] keys = GalleryTagPanelCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(24, keys.Length);
+        Assert.Equal(25, keys.Length);
         foreach (string key in keys)
         {
             Assert.True(BuiltInCatalog.English.ContainsKey(key), key);

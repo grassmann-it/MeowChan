@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace MeowChan.DesktopTests;
 
@@ -42,17 +43,27 @@ public sealed class GhostButtonStyleTests
     }
 
     [Fact]
-    public void BooruCardsKeepTheirOneFindableActionOutlinedAndRemoveRed()
+    public void BooruCardsKeepCheckAndSearchOutlinedAndRemoveRed()
     {
         string booru = File.ReadAllText(Root("Desktop/Views/Booru/BooruWorkbenchView.cs"));
         Assert.Contains("open.Classes.Add(\"ghost\")", booru);
         Assert.Contains("copy.Classes.Add(\"ghost\")", booru);
-        Assert.Equal(3, booru.Split("ghost: true").Length - 1); // Resume, Pause, Restart
         Assert.Contains("remove.Classes.Add(\"danger\")", booru);
-        // Check now is not a ghost: its call does not pass the flag.
-        int check = booru.IndexOf("CheckPrefix + watcher.WatcherId", StringComparison.Ordinal);
-        string call = booru[check..booru.IndexOf(");", check, StringComparison.Ordinal)];
-        Assert.DoesNotContain("ghost", call);
+
+        var source = CSharpSource.Parse(booru);
+        var factory = source.Method("WatcherButton");
+        Assert.Contains("if (ghost) button.Classes.Add(\"ghost\");", factory.ToString());
+        var defaultGhost = Assert.Single(factory.ParameterList.Parameters, parameter => parameter.Identifier.ValueText == "ghost").Default;
+        InvocationExpressionSyntax[] actions = source.Calls("WatcherButton").ToArray();
+        string? GhostFlag(string key) => Assert.Single(actions, action =>
+                action.ArgumentList.Arguments[1].Expression is LiteralExpressionSyntax literal && literal.Token.ValueText == key)
+            .ArgumentList.Arguments.SingleOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == "ghost")
+            ?.Expression.ToString() ?? defaultGhost?.Value.ToString();
+
+        Assert.Equal("false", GhostFlag("booru.ui.watcher.checkNow"));
+        Assert.Equal("false", GhostFlag("downloads.watcher.openSearch"));
+        foreach (string key in new[] { "booru.ui.watcher.resume", "booru.ui.watcher.pause", "booru.ui.watcher.restart", "downloads.watcher.findings" })
+            Assert.Equal("true", GhostFlag(key));
     }
 
     [Fact]
