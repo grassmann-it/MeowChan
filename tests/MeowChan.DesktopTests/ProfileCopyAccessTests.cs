@@ -199,6 +199,29 @@ public sealed class ProfileSnapshotCopyAccessTests
         Assert.Equal("previous", File.ReadAllText(backup));
     }
 
+    [WindowsProfileAclFact]
+    public void OnlyAnEmptyResourcePropertyDescriptorAllowsThePrivateReplacement()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var noAcl = new RawSecurityDescriptor(ControlFlags.SelfRelative, null, null, null, null);
+        var emptyAcl = new RawSecurityDescriptor(ControlFlags.SystemAclPresent, null, null, new RawAcl(GenericAcl.AclRevision, 0), null);
+        var resourceProperty = new RawSecurityDescriptor("""S:(RA;;;;;S-1-1-0;("Project",TS,0,"Fixture"))""");
+
+        Assert.True(IsEmpty(noAcl));
+        Assert.True(IsEmpty(emptyAcl));
+        Assert.Equal(1, resourceProperty.SystemAcl?.Count);
+        Assert.False(IsEmpty(resourceProperty));
+        Assert.False(WindowsProfileCopyAccess.IsResourcePropertyDescriptorEmpty([]));
+
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+        static bool IsEmpty(RawSecurityDescriptor security)
+        {
+            byte[] binary = new byte[security.BinaryLength];
+            security.GetBinaryForm(binary, 0);
+            return WindowsProfileCopyAccess.IsResourcePropertyDescriptorEmpty(binary);
+        }
+    }
+
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static byte[] ReadSecurity(string path) => new FileInfo(path)
         .GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group)

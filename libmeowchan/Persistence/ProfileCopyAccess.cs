@@ -64,6 +64,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
 
     private const FileSystemRights CopyRights = FileSystemRights.Modify | FileSystemRights.Synchronize;
     private const AccessControlSections ReplacementSecurity = AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group;
+    private const uint AttributeSecurityInformation = 0x00000020;
     private const uint IgnoreAclMergeErrors = 0x00000004;
     private const int ErrorAccessDenied = 5;
     private static readonly SecurityIdentifier OwnerRights = new(WellKnownSidType.WinCreatorOwnerRightsSid, null);
@@ -106,6 +107,7 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
             if (Path.GetDirectoryName(currentPath) is not string directory || !Instance.Inspect(directory).ProtectedOwnerOnly) return false;
             FileSecurity current = new FileInfo(currentPath).GetAccessControl(ReplacementSecurity);
             if (!staged.GetSecurityDescriptorBinaryForm().AsSpan().SequenceEqual(current.GetSecurityDescriptorBinaryForm())) return false;
+            if (!HasNoResourceProperties(currentPath) || !HasNoResourceProperties(stagedPath)) return false;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -134,6 +136,20 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
         return false;
     }
 
+    private static bool HasNoResourceProperties(string path)
+    {
+        // This query needs READ_CONTROL. A descriptor that does not fit, or cannot be read, keeps the standard merge.
+        byte[] descriptor = new byte[128];
+        return GetFileSecurityW(ExtendedPath(path), AttributeSecurityInformation, descriptor, descriptor.Length, out int length)
+            && length > 0 && length <= descriptor.Length && IsResourcePropertyDescriptorEmpty(descriptor[..length]);
+    }
+
+    internal static bool IsResourcePropertyDescriptorEmpty(byte[] descriptor)
+    {
+        try { return new RawSecurityDescriptor(descriptor, 0).SystemAcl is null or { Count: 0 }; }
+        catch (ArgumentException) { return false; }
+    }
+
     private static string ExtendedPath(string path)
     {
         if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)) return path;
@@ -145,6 +161,12 @@ internal sealed class WindowsProfileCopyAccess : IProfileCopyAccess
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool ReplaceFileW(string currentName, string replacementName, string backupName,
         uint flags, IntPtr exclude, IntPtr reserved);
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileSecurityW(string fileName, uint information, [Out] byte[] securityDescriptor,
+        int length, out int requiredLength);
 
     private static bool HasGrant(AuthorizationRuleCollection rules, SecurityIdentifier sid, FileSystemRights rights)
     {
