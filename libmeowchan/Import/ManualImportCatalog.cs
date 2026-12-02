@@ -59,6 +59,9 @@ internal sealed record ManualImportBatch(Guid Id, string Name, DateTimeOffset Cr
     ManualImportBatchState State, string Directory, string? SourceLabel, bool OtherFiles, bool Cancelled,
     IReadOnlyList<string> Tags, bool TagsApplied, IReadOnlyList<ManualImportItem> Items)
 {
+    /// <summary>The destination volume captured before a guarded copy was admitted.</summary>
+    internal string? TargetVolume { get; init; }
+
     internal ResourceId Thread => ManualImportIdentity.Thread(Id);
     internal int Count(ManualImportItemState state) => Items.Count(item => item.State == state);
     internal ManualImportItem? Find(Guid item) => Items.FirstOrDefault(candidate => candidate.Id == item);
@@ -137,7 +140,8 @@ internal sealed class ManualImportException : Exception
 internal sealed class ManualImportCatalogStore
 {
     internal const string FileName = "local-imports.json";
-    internal const int CurrentVersion = 1;
+    internal const int CurrentVersion = 2;
+    private const int LegacyVersion = 1;
     /// <summary>Technical ceiling for reading and for the configurable write limit.</summary>
     internal const int MaximumDocumentBytes = 128 * 1024 * 1024;
     internal const int DefaultDocumentLimitBytes = 32 * 1024 * 1024;
@@ -383,20 +387,22 @@ internal sealed class ManualImportCatalogStore
         catch (ManualImportException error) when (error.Error == ManualImportError.CatalogDamaged) { /* A damaged backup may be replaced. */ }
     }
 
-    // ---- Wire format (version 1) ----
+    // ---- Wire format ----
 
     private static readonly string[] RootFields = { "Version", "Revision", "Batches" };
     private static readonly string[] BatchFields = { "Id", "Name", "CreatedAtUtc", "CompletedAtUtc", "State", "Directory", "SourceLabel",
         "OtherFiles", "Cancelled", "Tags", "TagsApplied", "Items" };
+    private static readonly string[] BoundBatchFields = [.. BatchFields, "TargetVolume"];
     private static readonly string[] ItemFields = { "Id", "State", "Sha256", "Length", "Name", "Kind", "Extension", "AssetId", "Failure" };
 
     internal static byte[] Serialize(ManualImportCatalogSnapshot snapshot)
     {
+        bool hasVolumeBindings = snapshot.Batches.Any(batch => batch.TargetVolume != null);
         using MemoryStream stream = new();
         using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartObject();
-            writer.WriteNumber("Version", CurrentVersion);
+            writer.WriteNumber("Version", hasVolumeBindings ? CurrentVersion : LegacyVersion);
             writer.WriteNumber("Revision", snapshot.Revision);
             writer.WriteStartArray("Batches");
             foreach (ManualImportBatch batch in snapshot.Batches)
@@ -409,6 +415,7 @@ internal sealed class ManualImportCatalogStore
                 else writer.WriteNull("CompletedAtUtc");
                 writer.WriteString("State", batch.State.ToString());
                 writer.WriteString("Directory", batch.Directory);
+                if (hasVolumeBindings) writer.WriteString("TargetVolume", batch.TargetVolume);
                 if (batch.SourceLabel != null) writer.WriteString("SourceLabel", batch.SourceLabel); else writer.WriteNull("SourceLabel");
                 writer.WriteBoolean("OtherFiles", batch.OtherFiles);
                 writer.WriteBoolean("Cancelled", batch.Cancelled);
@@ -496,13 +503,13 @@ internal sealed class ManualImportCatalogStore
                 || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int schema))
                 throw Damaged();
             if (schema > CurrentVersion) { newer = true; return null; }
-            if (schema != CurrentVersion) throw Damaged();
+            if (schema != LegacyVersion && schema != CurrentVersion) throw Damaged();
             Dictionary<string, JsonElement> fields = Fields(root, RootFields);
             long revision = Long(fields["Revision"]);
             if (revision < 0) throw Damaged();
             JsonElement batches = fields["Batches"];
             if (batches.ValueKind != JsonValueKind.Array || batches.GetArrayLength() > MaximumBatchesCeiling) throw Damaged();
-            ManualImportCatalogSnapshot snapshot = new(revision, batches.EnumerateArray().Select(ParseBatch).ToArray());
+            ManualImportCatalogSnapshot snapshot = new(revision, batches.EnumerateArray().Select(batch => ParseBatch(batch, schema)).ToArray());
             Validate(snapshot);
             return snapshot;
         }
@@ -511,9 +518,10 @@ internal sealed class ManualImportCatalogStore
         { throw new ManualImportException(ManualImportError.CatalogDamaged, error); }
     }
 
-    private static ManualImportBatch ParseBatch(JsonElement element)
+    private static ManualImportBatch ParseBatch(JsonElement element, int schema)
     {
-        Dictionary<string, JsonElement> fields = Fields(element, BatchFields);
+        bool hasVolumeBindings = schema == CurrentVersion;
+        Dictionary<string, JsonElement> fields = Fields(element, hasVolumeBindings ? BoundBatchFields : BatchFields);
         JsonElement tags = fields["Tags"], items = fields["Items"];
         if (tags.ValueKind != JsonValueKind.Array || items.ValueKind != JsonValueKind.Array || items.GetArrayLength() > MaximumItemsPerBatch)
             throw Damaged();
@@ -521,7 +529,8 @@ internal sealed class ManualImportCatalogStore
             fields["CompletedAtUtc"].ValueKind == JsonValueKind.Null ? null : Instant(fields["CompletedAtUtc"]),
             State<ManualImportBatchState>(fields["State"]), Text(fields["Directory"]), OptionalText(fields["SourceLabel"]),
             Bool(fields["OtherFiles"]), Bool(fields["Cancelled"]), tags.EnumerateArray().Select(Text).ToArray(),
-            Bool(fields["TagsApplied"]), items.EnumerateArray().Select(ParseItem).ToArray());
+            Bool(fields["TagsApplied"]), items.EnumerateArray().Select(ParseItem).ToArray())
+        { TargetVolume = hasVolumeBindings ? OptionalText(fields["TargetVolume"]) : null };
     }
 
     private static ManualImportItem ParseItem(JsonElement element)
@@ -590,6 +599,7 @@ internal sealed class ManualImportCatalogStore
                 || (batch.State == ManualImportBatchState.Completed) != (batch.CompletedAtUtc != null)
                 || batch.CompletedAtUtc is { } completed && (completed.Offset != TimeSpan.Zero || completed < batch.CreatedAtUtc)
                 || !ValidDirectory(batch.Directory)
+                || batch.TargetVolume != null && !ValidName(batch.TargetVolume, 128)
                 || batch.SourceLabel != null && (!ValidName(batch.SourceLabel, MaximumNameLength) || batch.SourceLabel.IndexOfAny(new[] { '/', '\\' }) >= 0)
                 || batch.Tags == null || batch.Tags.Count > MaximumTagsCeiling || batch.Items == null || batch.Items.Count > MaximumItemsPerBatch)
                 throw Damaged();

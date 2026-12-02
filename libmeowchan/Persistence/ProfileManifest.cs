@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.FolderSources;
+using MeowChan.Import;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Persistence;
@@ -47,7 +48,7 @@ internal sealed record ProfileManifest(int Version, Guid ProfileId, Guid Generat
             ["reader-groups.json"] = (1, 1, 1),
             ["archive-searches.json"] = (1, 1, 1),
             ["media_rules.json"] = (1, 1, 1),
-            ["local-imports.json"] = (1, 1, 1),
+            [ManualImportCatalogStore.FileName] = (1, ManualImportCatalogStore.CurrentVersion, 1),
             ["export-history.json"] = (1, 1, 1),
             ["collection-export-history.json"] = (1, 1, 1),
         };

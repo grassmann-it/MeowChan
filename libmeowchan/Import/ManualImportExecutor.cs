@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -48,18 +49,21 @@ internal sealed class ManualImportExecutor
     private readonly MediaStore _media;
     private readonly TimeProvider _clock;
     private readonly Func<string, long?> _freeSpace;
+    private readonly Func<string, string?> _readRecoveryVolume;
 
     /// <param name="catalog">The profile's import catalog.</param>
     /// <param name="media">The media store that publishes the copies.</param>
     /// <param name="clock">Time source of batch timestamps.</param>
     /// <param name="freeSpace">Free bytes of the volume of a folder; null when unknown (then no space check).</param>
+    /// <param name="readRecoveryVolume">Volume probe used to recheck interrupted batches.</param>
     internal ManualImportExecutor(ManualImportCatalogStore catalog, MediaStore media, TimeProvider? clock = null,
-        Func<string, long?>? freeSpace = null)
+        Func<string, long?>? freeSpace = null, Func<string, string?>? readRecoveryVolume = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _media = media ?? throw new ArgumentNullException(nameof(media));
         _clock = clock ?? TimeProvider.System;
         _freeSpace = freeSpace ?? AvailableFreeSpace;
+        _readRecoveryVolume = readRecoveryVolume ?? DownloadVolumeIdentity.Read;
     }
 
     /// <summary>Test seam: runs before every catalog write after the plan (progress and completion); throwing simulates a stop.</summary>
@@ -114,7 +118,8 @@ internal sealed class ManualImportExecutor
             else if (candidate.Disposition == ManualImportDisposition.DuplicateInSelection) twins[id] = candidate;
         }
         ManualImportBatch batch = new(batchId, name, Now(), null, ManualImportBatchState.Copying, directory, plan.SourceLabel,
-            plan.IncludeOtherFiles, false, tags, tags.Length == 0, items.ToArray());
+            plan.IncludeOtherFiles, false, tags, tags.Length == 0, items.ToArray())
+        { TargetVolume = targetVolume?.Identity };
         targetVolume?.Require(directory);
         catalog = _catalog.PutBatchAdmitted(batch, catalog.Revision, admission, token);
 
@@ -228,7 +233,8 @@ internal sealed class ManualImportExecutor
     /// Completes batches a stop left in <see cref="ManualImportBatchState.Copying"/>: a planned item whose file the batch
     /// manifest records with exactly its id, length and SHA-256 becomes committed; any other planned item failed as
     /// interrupted, and any unreferenced copy matching that item's exact name, length and SHA-256 (plus store temp parts)
-    /// is removed under the directory lease. Never copies, guesses from file names, or touches foreign files. Idempotent.
+    /// is removed under the directory lease. A batch with a confirmed volume stays pending until that volume is visible.
+    /// Never copies, guesses from file names, or touches foreign files. Idempotent.
     /// </summary>
     internal async Task<int> FinishInterruptedAsync(ProfileAdmissionToken admission, CancellationToken token)
     {
@@ -237,11 +243,18 @@ internal sealed class ManualImportExecutor
         foreach (ManualImportBatch interrupted in catalog.Batches.Where(batch => batch.State == ManualImportBatchState.Copying).ToArray())
         {
             token.ThrowIfCancellationRequested();
+            LocalImportTargetVolume? targetVolume = null;
+            if (interrupted.TargetVolume is { } expectedVolume)
+            {
+                targetVolume = new(interrupted.Directory, _readRecoveryVolume);
+                if (targetVolume.Identity != expectedVolume) continue;
+            }
             MediaAssetSnapshot? manifest = null;
             try { manifest = await MediaAssetReader.OpenAsync(interrupted.Directory, token).ConfigureAwait(false); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { }
             // A damaged or unreadable manifest hides what was published: leave the batch for a later attempt.
             if (manifest == null || manifest.Status == MediaManifestStatus.Corrupt) continue;
+            if (targetVolume?.Matches(interrupted.Directory) == false) continue;
             MediaAssetReference[] assets = AllAssets(manifest);
             List<(string RequestedFileName, string Sha256, long Length)> unpublished = new();
             ManualImportItem[] items = interrupted.Items.Select(item =>
@@ -260,26 +273,30 @@ internal sealed class ManualImportExecutor
             {
                 try
                 {
-                    await _media.CleanupUnpublishedLocalImportFilesAsync(interrupted.Directory, unpublished, token)
+                    await _media.CleanupUnpublishedLocalImportFilesAsync(interrupted.Directory, unpublished, token, targetVolume)
                         .ConfigureAwait(false);
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+                    or LocalImportTargetChangedException)
                 {
                     // Target folder is temporarily inaccessible: leave the batch for a later recovery attempt.
                     continue;
                 }
             }
+            if (targetVolume?.Matches(interrupted.Directory) == false) continue;
+            bool anyCommitted = items.Any(item => item.State == ManualImportItemState.Committed);
             ManualImportBatch completed = interrupted with
             {
                 Items = items, State = ManualImportBatchState.Completed, CompletedAtUtc = Max(Now(), interrupted.CreatedAtUtc),
-                TagsApplied = interrupted.TagsApplied || !items.Any(item => item.State == ManualImportItemState.Committed)
+                TagsApplied = interrupted.TagsApplied || !anyCommitted
             };
             catalog = _catalog.PutBatchAdmitted(completed, catalog.Revision, admission, CancellationToken.None);
-            if (!items.Any(item => item.State == ManualImportItemState.Committed))
+            if (!anyCommitted)
             {
-                TryDeleteEmptyDirectory(interrupted.Directory);
+                if (targetVolume?.Matches(interrupted.Directory) != false) TryDeleteEmptyDirectory(interrupted.Directory);
                 if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(interrupted.Directory)) is { } parent
-                    && string.Equals(Path.GetFileName(parent), ManualImportIdentity.FolderName, StringComparison.OrdinalIgnoreCase))
+                    && string.Equals(Path.GetFileName(parent), ManualImportIdentity.FolderName, StringComparison.OrdinalIgnoreCase)
+                    && targetVolume?.Matches(parent) != false)
                     TryDeleteEmptyDirectory(parent);
             }
             finished++;

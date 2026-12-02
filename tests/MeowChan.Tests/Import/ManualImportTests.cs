@@ -153,7 +153,7 @@ public sealed class ManualImportTests
         fixture.Store.PutBatchAdmitted(batch, 0, admission);
         fixture.Store.PutBatchAdmitted(batch with { TagsApplied = true }, 1, admission);
         fixture.Store.PutBatchAdmitted(batch, 2, admission);
-        string newer = "{\"Version\": 2, \"Anything\": true}";
+        string newer = "{\"Version\": 3, \"Anything\": true}";
         File.WriteAllText(fixture.Store.FilePath + ".bak", newer);
         Assert.Equal(ManualImportError.CatalogNewer, Assert.Throws<ManualImportException>(
             () => fixture.Store.PutBatchAdmitted(batch with { TagsApplied = true }, 3, admission)).Error);
@@ -194,7 +194,7 @@ public sealed class ManualImportTests
         File.WriteAllText(fixture.Store.FilePath, text.Replace(item.Sha256, item.Sha256.ToUpperInvariant()));
         Assert.Equal(ManualImportError.CatalogDamaged, Assert.Throws<ManualImportException>(() => fixture.Store.Read()).Error);
 
-        string newer = "{\"Version\": 2, \"Anything\": true}";
+        string newer = "{\"Version\": 3, \"Anything\": true}";
         File.WriteAllText(fixture.Store.FilePath, newer);
         Assert.Equal(ManualImportError.CatalogNewer, Assert.Throws<ManualImportException>(() => fixture.Store.Read()).Error);
         Assert.Throws<ManualImportException>(() => fixture.Store.PutBatchAdmitted(Batch(items: Item()), 0, admission));
@@ -627,6 +627,72 @@ public sealed class ManualImportTests
         Assert.All(finished.Items.Where(item => item.State == ManualImportItemState.Committed), item => Assert.NotNull(manifest.FindById(item.AssetId!)));
         Assert.Equal(ManualImportFailure.Interrupted, finished.Find(unpublished.Id)!.Failure);
         Assert.Equal(0, await fixture.Executor().FinishInterruptedAsync(admission, default));
+    }
+
+    [Fact]
+    public async Task InterruptedImportWaitsForItsSavedVolumeWhileOtherImportsContinue()
+    {
+        using Fixture fixture = new();
+        fixture.Write("a.webm", Webm);
+        ManualImportPlan plan = await fixture.PlanAsync();
+        ManualImportExecutor crashing = fixture.Executor();
+        crashing.BeforeCatalogUpdateForTests = _ => throw new IOException("simulated stop after manifest publication");
+        ManualImportOptions bound = new("Video", [])
+        {
+            SourceUrl = new Uri("https://example.test/video"),
+            TargetVolume = new(ManualImportIdentity.ImportRoot(fixture.Downloads), _ => "volume-a")
+        };
+        using ProfileAdmissionToken admission = fixture.Lease.Admission.EnterStoreWriter();
+        await Assert.ThrowsAsync<IOException>(() => crashing.ExecuteAsync(plan, bound, fixture.Downloads, admission, null, default));
+
+        ManualImportCatalogStore reopened = new(fixture.Profile, fixture.Lease);
+        ManualImportBatch interrupted = Assert.Single(reopened.Read().Batches);
+        ManualImportItem planned = Assert.Single(interrupted.Items);
+        Assert.Equal("volume-a", interrupted.TargetVolume);
+        Assert.Equal(ManualImportBatchState.Copying, interrupted.State);
+        Assert.Equal(ManualImportItemState.Planned, planned.State);
+        Assert.Equal(new ProfilePartFormat(2, "1.2.0", "1.2.0"),
+            ProfileManifest.Inspect(fixture.Profile)[ManualImportCatalogStore.FileName]);
+        MediaAssetSnapshot original = await MediaAssetReader.OpenAsync(interrupted.Directory);
+        MediaAssetReference committed = Assert.Single(original.GetPage());
+
+        string offline = Path.Combine(fixture.Temp.Path, "unmounted");
+        Directory.Move(fixture.Downloads, offline);
+        string? visibleVolume = null;
+        ManualImportExecutor recovery = new(reopened, new MediaStore(), freeSpace: _ => null,
+            readRecoveryVolume: _ => visibleVolume);
+        Assert.Equal(0, await recovery.FinishInterruptedAsync(admission, default));
+        Assert.False(Directory.Exists(interrupted.Directory));
+        Assert.Equal(ManualImportBatchState.Copying, reopened.Read().Find(interrupted.Id)!.State);
+
+        // A replacement may expose the old directory but must not be used to cancel or clean the old receipt.
+        visibleVolume = "volume-b";
+        Directory.CreateDirectory(interrupted.Directory);
+        string foreignPart = Path.Combine(interrupted.Directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        File.WriteAllText(foreignPart, "foreign");
+        string secondRoot = Path.Combine(fixture.Temp.Path, "other-downloads");
+        ManualImportResult second = await recovery.ExecuteAsync(plan, new ManualImportOptions("Other", []),
+            secondRoot, admission, null, default);
+        Assert.Equal(1, second.Copied);
+        ManualImportCatalogSnapshot mixed = new ManualImportCatalogStore(fixture.Profile, fixture.Lease).Read();
+        Assert.Null(mixed.Find(second.Batch.Id)!.TargetVolume);
+        ManualImportBatch waiting = mixed.Find(interrupted.Id)!;
+        Assert.Equal(ManualImportBatchState.Copying, waiting.State);
+        Assert.Null(waiting.CompletedAtUtc);
+        Assert.Equal(planned, Assert.Single(waiting.Items));
+        Assert.Equal("foreign", File.ReadAllText(foreignPart));
+
+        Directory.Move(fixture.Downloads, Path.Combine(fixture.Temp.Path, "replacement"));
+        Directory.Move(offline, fixture.Downloads);
+        visibleVolume = "volume-a";
+        Assert.Equal(1, await recovery.FinishInterruptedAsync(admission, default));
+        ManualImportBatch restored = reopened.Read().Find(interrupted.Id)!;
+        Assert.Equal(ManualImportBatchState.Completed, restored.State);
+        ManualImportItem recovered = Assert.Single(restored.Items);
+        Assert.Equal(ManualImportItemState.Committed, recovered.State);
+        Assert.Equal(committed.AssetId, recovered.AssetId);
+        Assert.Equal(Webm, File.ReadAllBytes(committed.Path));
+        Assert.Equal(0, await recovery.FinishInterruptedAsync(admission, default));
     }
 
     [Fact]
