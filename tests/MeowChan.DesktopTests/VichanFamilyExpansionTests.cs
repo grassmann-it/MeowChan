@@ -45,10 +45,16 @@ public sealed class VichanFamilyExpansionTests
             var old = await StageAsync(install, Predecessor(predecessorSdk));
             var prior = await store.ApplyBundledStartupAsync([old.Observation], [old.Proof], oldRestrictions, 0);
             prior = await store.SelectCandidateAsync(Family, old.Observation.CandidateId, prior.Revision);
+            Assert.Equal(old.Proof.ExecutionRevision, Assert.Single(prior.Plugins).Pending?.ExecutionRevision);
+            // Start the selected predecessor before replacing its manifest at the same path.
+            prior = await store.ApplyBundledStartupAsync([old.Observation], [old.Proof], oldRestrictions, prior.Revision);
             var previous = Assert.Single(prior.Plugins);
             Assert.True(previous.Enabled);
             Assert.Null(previous.Pinned);
-            Assert.Equal(ReleasedSites, Assert.IsType<PluginReleaseSnapshot>(previous.Active).Description.Sources.Select(s => s.SourceId));
+            Assert.Null(previous.Pending);
+            var activePredecessor = Assert.IsType<PluginReleaseSnapshot>(previous.Active);
+            Assert.Equal(old.Proof.ExecutionRevision, activePredecessor.ExecutionRevision);
+            Assert.Equal(ReleasedSites, activePredecessor.Description.Sources.Select(s => s.SourceId));
             Assert.Equal(Family, prior.SelectedSourceOwners["lainchan"]);
             AssertRetainedSiteStates(previous);
 
@@ -86,7 +92,7 @@ public sealed class VichanFamilyExpansionTests
                     row, configuration, true, false, blocked.Revision));
                 var pending = await store.ConfirmBundledChangeAsync(row, configuration, true, true, blocked.Revision);
                 Assert.Null(Assert.Single(pending.Plugins).Active);
-                Assert.NotNull(Assert.Single(pending.Plugins).Pending);
+                Assert.Equal(next.Proof.ExecutionRevision, Assert.Single(pending.Plugins).Pending?.ExecutionRevision);
                 repaired = await store.ApplyBundledStartupAsync([next.Observation], [next.Proof], oldRestrictions, pending.Revision);
             }
 
