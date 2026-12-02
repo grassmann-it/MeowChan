@@ -239,6 +239,30 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(create.Focus());
             PressCommand(window, "menu.context-open");
             Assert.False(menu.IsOpen);
+
+            ComboBox filter = page.FilterBox;
+            Assert.True(filter.Focus());
+            filter.IsDropDownOpen = true;
+            Layout(window);
+            PressCommand(window, TaggingPage.StampCommandId);
+            Assert.True(filter.IsDropDownOpen);
+            Assert.False(page.StampOpen);
+            filter.IsDropDownOpen = false;
+            Layout(window);
+
+            foreach (ComboBox combo in new[] { filter, groups })
+            {
+                Assert.True(combo.Focus());
+                using (ShortcutService.BeginCapture())
+                    PressCommand(window, TaggingPage.StampCommandId);
+                Assert.False(page.StampOpen);
+                PressCommand(window, TaggingPage.StampCommandId);
+                Assert.True(page.StampOpen);
+                Assert.True(page.StampInput.IsFocused);
+                PressAtFocus(window, Key.Escape);
+                Assert.False(page.StampOpen);
+            }
+
             foreach (string id in new[] { "tagging.stamp", "TaggingEmptyHow", "TaggingHelp" })
             {
                 Button opener = Find<Button>(window, id);

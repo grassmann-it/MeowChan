@@ -132,7 +132,8 @@ public sealed partial class TaggingPage
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Handled || !_stampButton.IsEffectivelyVisible || !_stampButton.IsEffectivelyEnabled
-                || !CommandBindings.Matches(e, StampCommandId)) return;
+                || _filter.IsDropDownOpen || _group.IsDropDownOpen
+                || !MatchesStampShortcut(e)) return;
             if (StampOpen) CloseStamp(restoreFocus: true);
             else _stampFlyout.ShowAt(_stampButton);
             e.Handled = true;
@@ -162,6 +163,16 @@ public sealed partial class TaggingPage
             e.Handled = true;
             await AddStampAsync(_stampInput.Text);
         };
+    }
+
+    private bool MatchesStampShortcut(KeyEventArgs e)
+    {
+        if (CommandBindings.Matches(e, StampCommandId)) return true;
+        // An empty group leaves focus on the filter; a non-editing chord can still open its stamp.
+        return !ShortcutService.IsCapturing && CommandBindings.IsTextSafeChord(e)
+            && e.Source is ComboBox combo
+            && (ReferenceEquals(combo, _filter) || ReferenceEquals(combo, _group))
+            && ShortcutService.Current.Matches(e, StampCommandId);
     }
 
     internal bool DismissStampByEscape()
