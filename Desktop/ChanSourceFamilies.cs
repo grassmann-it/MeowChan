@@ -17,7 +17,7 @@ internal static class ChanSourceFamilies
     /// <summary>Known sites per family. A site that a (local, edited) family build adds beyond this list starts off.</summary>
     private static readonly IReadOnlyDictionary<string, string[]> Sites = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        [Vichan] = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan"],
+        [Vichan] = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan"],
         [Jschan] = ["zzzchan"]
     };
 

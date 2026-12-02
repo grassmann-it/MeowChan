@@ -43,6 +43,8 @@
     <EmbeddedResource Include="Fixtures/Booru112/*.json"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Booru112.%(Filename)%(Extension)" />
+    <None Include="../MeowChan.ExamplePlugins.Tests/Fixtures/dobrochan-thread.json"
+          Link="Fixtures/dobrochan-thread.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

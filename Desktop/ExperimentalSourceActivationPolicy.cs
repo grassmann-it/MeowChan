@@ -27,21 +27,16 @@ internal static class ExperimentalSourceActivationPolicy
     };
 
     // Engine-family plugins (one plugin, several sites): the experimental sites of each family.
-    // A family itself is enabled by default; each of these sites starts off behind its own switch
-    // (ChanSiteSwitches), so a family never turns on an experimental site by itself.
+    // Each site has its own switch (ChanSiteSwitches). Profiles using bundled defaults start with these sites on.
     private static readonly IReadOnlyDictionary<string, string[]> FamilySources = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        [ChanSourceFamilies.Vichan] = ["leftypol", "sushichan", "uboachan", "wizchan"],
+        [ChanSourceFamilies.Vichan] = ["leftypol", "sushichan", "uboachan", "wizchan", "dobrochan"],
         [ChanSourceFamilies.Jschan] = ["zzzchan"]
     };
 
-    // Experimental describes delivery maturity, not operator approval or a
-    // third-party/product-origin tier. The five bundled 1.0.3 adapters are
-    // MeowChan-maintained and opt-in, but they do not inherit this separate
-    // strict mismatch policy merely from that label. These four existing
-    // sources retain strict comparisons.
+    // Strict provider-integrity checks are configured per source independently of maturity.
     internal static bool IsStrictExperimentalSource(string pluginOwnerId, string sourceId) =>
-        IsEligible(pluginOwnerId, sourceId) && sourceId is "2ch" or "uboachan" or "zzzchan" or "sushichan";
+        IsEligible(pluginOwnerId, sourceId) && sourceId is "2ch" or "uboachan" or "zzzchan" or "sushichan" or "dobrochan";
 
     internal static bool RequestsMismatchPermission(string pluginOwnerId, string sourceId) =>
         IsEligible(pluginOwnerId, sourceId) && !IsStrictExperimentalSource(pluginOwnerId, sourceId);

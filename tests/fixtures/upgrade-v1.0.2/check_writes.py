@@ -29,7 +29,7 @@ LEGACY_CHAN_STATES = {
     'meowchan.source.zzzchan': True,
 }
 CHAN_FAMILIES = {
-    'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan'),
+    'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan', 'dobrochan'),
     'meowchan.source.jschan': ('zzzchan',),
 }
 THREAD_TAG, LOCAL_TAG = 'ap04-thread-tag', 'ap04-local-tag'

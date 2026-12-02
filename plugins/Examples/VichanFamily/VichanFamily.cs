@@ -47,9 +47,10 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
 
     // Adding a site: one entry here, plus evidence under Sites/<Site>/ and fixture tests.
     // Source IDs are persistent identities (watches, archives, rules): never rename one.
-    private sealed record Site(string SourceId, string Name, string Host, SourceMaturity Maturity, Quirks Quirks)
+    private sealed record Site(string SourceId, string Name, string Host, SourceMaturity Maturity, Quirks Quirks,
+        string PathPrefix = "")
     {
-        internal Uri Origin { get; } = new Uri("https://" + Host + "/");
+        internal Uri BaseUri { get; } = new Uri("https://" + Host + PathPrefix + "/");
     }
 
     private static readonly Site[] Sites =
@@ -63,7 +64,9 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
             Quirks.DecimalThreadRoute | Quirks.DeletedExtensionMarker | Quirks.Md5OrSha1Digest
             | Quirks.EmptyFileNameIsAbsent | Quirks.LeadingZeroIds),
         new Site("wizchan", "Wizchan", "wizchan.org", SourceMaturity.Experimental,
-            Quirks.BoardIndexRoute | Quirks.DecimalThreadRoute)
+            Quirks.BoardIndexRoute | Quirks.DecimalThreadRoute),
+        new Site("dobrochan", "Dobrochan Refuge", "rf.dobrochan.net", SourceMaturity.Experimental,
+            Quirks.DecimalThreadRoute | Quirks.DeletedExtensionMarker, PathPrefix: "/vichan")
     ];
 
     private static readonly IReadOnlyDictionary<string, (Site Site, SourceDescription Description)> BySource =
@@ -85,12 +88,13 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
 
     private static SourceDescription Describe(Site site)
     {
-        List<UrlRoute> routes = new List<UrlRoute> { new UrlRoute(SourceResourceKind.Board, site.Host, "/{board}/", IsCanonical: true) };
+        string boardPath = site.PathPrefix + "/{board}/";
+        List<UrlRoute> routes = new List<UrlRoute> { new UrlRoute(SourceResourceKind.Board, site.Host, boardPath, IsCanonical: true) };
         if (site.Quirks.HasFlag(Quirks.BoardIndexRoute))
-            routes.Add(new UrlRoute(SourceResourceKind.Board, site.Host, "/{board}/index.html", AllowTrailingSlash: false));
-        UrlRoute thread = new UrlRoute(SourceResourceKind.Thread, site.Host, "/{board}/res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false);
+            routes.Add(new UrlRoute(SourceResourceKind.Board, site.Host, boardPath + "index.html", AllowTrailingSlash: false));
+        UrlRoute thread = new UrlRoute(SourceResourceKind.Thread, site.Host, boardPath + "res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false);
         routes.Add(site.Quirks.HasFlag(Quirks.DecimalThreadRoute) ? thread with { ThreadIdentifierKind = RouteIdentifierKind.Decimal } : thread);
-        return new SourceDescription(site.SourceId, site.Name, site.Origin,
+        return new SourceDescription(site.SourceId, site.Name, site.BaseUri,
             SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
             routes.ToArray(), [new HttpHostDeclaration(site.Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
             EmptySchema, PostOrderKind.DecimalPostId) { Maturity = site.Maturity };
@@ -325,14 +329,14 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         // Use the supplied original path, never thumb_path or a guessed tim URL.
         // Only the observed same-board /src/ layout is declared; a foreign URL,
         // query, encoded separator or traversal is not a new media grant.
-        string prefix = "/" + Uri.EscapeDataString(board) + "/src/";
+        string prefix = site.PathPrefix + "/" + Uri.EscapeDataString(board) + "/src/";
         if (!path.StartsWith(prefix, StringComparison.Ordinal)) throw new JsonException("Unsupported original path.");
         string name = path[prefix.Length..];
         if (name.Length == 0 || name is "." or ".."
             || name.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '_'))
             throw new JsonException("Invalid original filename token.");
-        Uri url = new Uri(site.Origin, path);
-        if (url.Scheme != site.Origin.Scheme || url.IdnHost != site.Host || url.Port != site.Origin.Port
+        Uri url = new Uri(site.BaseUri, path);
+        if (url.Scheme != site.BaseUri.Scheme || url.IdnHost != site.Host || url.Port != site.BaseUri.Port
             || url.Query.Length != 0 || url.Fragment.Length != 0 || url.UserInfo.Length != 0
             || url.AbsolutePath != path) throw new JsonException("Unsupported original origin.");
         return url;
@@ -340,7 +344,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
 
     private static DateTimeOffset? PostedAt(JsonElement item) => Integer(item, "time") is long seconds ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
 
-    private static Uri Endpoint(Site site, string board, string suffix) => new Uri(site.Origin, Uri.EscapeDataString(board) + "/" + suffix);
+    private static Uri Endpoint(Site site, string board, string suffix) => new Uri(site.BaseUri, Uri.EscapeDataString(board) + "/" + suffix);
     private static Uri ThreadUri(Site site, SourceThreadId thread) => Endpoint(site, thread.BoardId, "res/" + Uri.EscapeDataString(thread.ThreadId) + ".html");
     private static bool SameEndpoint(Uri expected, Uri actual) => actual.IsAbsoluteUri && actual.Scheme == expected.Scheme
         && actual.IdnHost == expected.IdnHost && actual.Port == expected.Port && actual.AbsolutePath == expected.AbsolutePath

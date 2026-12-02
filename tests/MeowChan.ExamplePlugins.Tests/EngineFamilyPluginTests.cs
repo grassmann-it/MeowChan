@@ -8,24 +8,24 @@ namespace MeowChan.ExamplePlugins.Tests;
 
 /// <summary>
 /// One engine-family plugin serves several sites. Source IDs are persistent identities (watches, archives,
-/// rules and per-source permissions use them), so every site keeps exactly the declaration it had as a
-/// single-site plugin; only the owning plugin identity changes.
+/// rules and per-source permissions use them), so the former single-site plugins keep their exact declarations.
 /// </summary>
 public sealed class EngineFamilyPluginTests
 {
-    public static TheoryData<string> VichanSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan" };
-    public static TheoryData<string> AllSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    public static TheoryData<string> LegacyVichanSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan" };
+    public static TheoryData<string> FormerSingleSiteSources => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    public static TheoryData<string> AllSites => new() { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan", "dobrochan" };
 
     [Fact]
-    public void FamiliesDeclareExactlyTheFormerSingleSiteSourceIdentities()
+    public void FamiliesDeclareExactlyTheRegisteredSiteIdentities()
     {
         PluginDescription vichan = new VichanFamilyPlugin().Describe();
         PluginDescription jschan = new JschanFamilyPlugin().Describe();
         Assert.Equal("meowchan.source.vichan", vichan.PluginId);
         Assert.Equal("meowchan.source.jschan", jschan.PluginId);
-        Assert.Equal(new[] { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan" }, vichan.Sources.Select(source => source.SourceId));
+        Assert.Equal(new[] { "lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan" }, vichan.Sources.Select(source => source.SourceId));
         Assert.Equal(new[] { "zzzchan" }, jschan.Sources.Select(source => source.SourceId));
-        Assert.Equal(new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan" }, vichan.Sources.Select(source => source.Name));
+        Assert.Equal(new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Dobrochan Refuge" }, vichan.Sources.Select(source => source.Name));
         Assert.Equal("ZZZchan", Assert.Single(jschan.Sources).Name);
         // Both families together with an unrelated single-site plugin are free of identity and route conflicts.
         Assert.Empty(SdkValidation.ValidateDescriptions([vichan, jschan, new KohlchanPlugin().Describe()]));
@@ -48,7 +48,7 @@ public sealed class EngineFamilyPluginTests
     }
 
     [Theory]
-    [MemberData(nameof(AllSites))]
+    [MemberData(nameof(FormerSingleSiteSources))]
     public void EverySiteKeepsItsFormerSingleSiteDeclarationByteForByte(string sourceId)
     {
         // The literal declarations of the former single-site plugins (1.0.2/1.0.3), kept here as the
@@ -87,7 +87,7 @@ public sealed class EngineFamilyPluginTests
         Assert.Empty(SdkValidation.ValidateThreadResult(request, result, source));
         Assert.Equal(sourceId, result.Snapshot.Thread.SourceId);
         Assert.Equal("123", result.Snapshot.Posts[0].PostId);
-        Assert.StartsWith("https://" + source.BaseUri.Host + "/demo/", result.Snapshot.Url.AbsoluteUri);
+        Assert.StartsWith(source.BaseUri.AbsoluteUri + "demo/", result.Snapshot.Url.AbsoluteUri);
         Assert.All(result.Snapshot.Posts.SelectMany(post => post.Attachments ?? []).Where(file => file.Url is not null),
             file => Assert.Equal(source.BaseUri.Host, file.Url!.Host));
         HostHttpRequest sent = Assert.Single(http.Requests);
@@ -106,15 +106,66 @@ public sealed class EngineFamilyPluginTests
         Assert.Empty(SdkValidation.ValidateCatalogResult(request, result, source));
         Assert.NotEmpty(result.Snapshot.Threads);
         Assert.All(result.Snapshot.Threads, thread => Assert.Equal(sourceId, thread.Id.SourceId));
-        Assert.Equal("https://" + source.BaseUri.Host + "/demo/catalog.json", Assert.Single(http.Requests).Url.AbsoluteUri);
+        Assert.Equal(source.BaseUri.AbsoluteUri + "demo/catalog.json", Assert.Single(http.Requests).Url.AbsoluteUri);
+    }
+
+    [Fact]
+    public async Task DobrochanKeepsThePrefixAndTheDeletedSlotAcrossThreadAndCatalog()
+    {
+        const string prefix = "https://rf.dobrochan.net/vichan/demo/";
+        SourceThreadId id = new("dobrochan", "demo", "123");
+        (ISourcePlugin plugin, SourceDescription source) = Site(id.SourceId);
+        Assert.Equal(SourceMaturity.Experimental, source.Maturity);
+        Assert.Equal("https://rf.dobrochan.net/vichan/", source.BaseUri.AbsoluteUri);
+        Assert.Equal(new HttpHostDeclaration("rf.dobrochan.net", HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia),
+            Assert.Single(source.HttpHosts));
+
+        Http threadHttp = new(File.ReadAllBytes(Fixture(id.SourceId, "thread")));
+        ThreadSnapshot thread = Assert.IsType<ThreadSnapshot>(await plugin.ReadThreadAsync(new(id), Context(id.SourceId, threadHttp)));
+        Assert.Equal(prefix + "res/123.json", Assert.Single(threadHttp.Requests).Url.AbsoluteUri);
+        Assert.Equal(prefix + "res/123.html", thread.Snapshot.Url.AbsoluteUri);
+        Assert.Equal(new[] { "123", "124" }, thread.Snapshot.Posts.Select(post => post.PostId));
+        Assert.Null(thread.Snapshot.Posts[1].Attachments);
+        Assert.Collection(thread.Snapshot.Posts[0].Attachments!,
+            first => Assert.Equal((0, "123-0", prefix + "src/1700000000000-0.png", 125L, "AAAAAAAAAAAAAAAAAAAAAA=="),
+                (first.Position, first.MediaId, first.Url?.AbsoluteUri, first.ExpectedSize.GetValueOrDefault(), first.ExpectedMd5)),
+            deleted => Assert.Equal(new SourceAttachment(1, null, IsDeleted: true), deleted),
+            last => Assert.Equal((2, "123-2", prefix + "src/1700000000000-2.png"),
+                (last.Position, last.MediaId, last.Url?.AbsoluteUri)));
+
+        Http catalogHttp = new(File.ReadAllBytes(Fixture(id.SourceId, "catalog")));
+        CatalogSnapshot catalog = Assert.IsType<CatalogSnapshot>(
+            await plugin.ReadCatalogAsync(new(new SourceBoardId(id.SourceId, id.BoardId)), Context(id.SourceId, catalogHttp)));
+        Assert.Equal(prefix + "catalog.json", Assert.Single(catalogHttp.Requests).Url.AbsoluteUri);
+        Assert.Equal(new[] { prefix + "res/123.html", prefix + "res/120.html" }, catalog.Snapshot.Threads.Select(row => row.Url.AbsoluteUri));
+        Assert.False(catalog.Snapshot.IsComplete);
+    }
+
+    [Fact]
+    public async Task DobrochanOnlyAcceptsNotFoundAndValidatorsFromThePrefixedEndpoint()
+    {
+        SourceThreadId id = new("dobrochan", "demo", "123");
+        (ISourcePlugin plugin, _) = Site(id.SourceId);
+        SourceValidators validators = new(EntityTag: "\"fixture\"");
+        ThreadReadRequest accepted = new(id, validators, HasSnapshot: true);
+        Http conditional = new([], statusCode: 304);
+        Assert.Equal(validators, Assert.IsType<ThreadUnchanged>(
+            await plugin.ReadThreadAsync(accepted, Context(id.SourceId, conditional))).Validators);
+        Assert.Equal(validators, Assert.Single(conditional.Requests).Validators);
+
+        ThreadReadRequest firstRead = new(id);
+        Http missing = new([], statusCode: 404);
+        Assert.IsType<ThreadNotFound>(await plugin.ReadThreadAsync(firstRead, Context(id.SourceId, missing)));
+        Http wrongPath = new([], statusCode: 404, finalUri: new Uri("https://rf.dobrochan.net/demo/res/123.json"));
+        Assert.Equal("unexpected_endpoint", Assert.IsType<ThreadFailure>(
+            await plugin.ReadThreadAsync(firstRead, Context(id.SourceId, wrongPath))).Failure.Code);
     }
 
     [Theory]
-    [MemberData(nameof(VichanSites))]
-    public async Task ASiteQuirkStaysWithItsSite(string sourceId)
+    [MemberData(nameof(LegacyVichanSites))]
+    public async Task FormerVichanSitesKeepTheirHandlingOfTheUboachanFixture(string sourceId)
     {
-        // The Uboachan thread fixture uses the MD5-or-SHA-1 digest field and ext:"deleted" slots. Only Uboachan reads
-        // them that way; on any other site the 20-byte digest stays an opaque provider MD5 and the slot is a file.
+        // Of the original five sites, Uboachan interprets both the MD5-or-SHA-1 digest and the ext:"deleted" slot.
         (ISourcePlugin plugin, _) = Site(sourceId);
         ThreadReadRequest request = new(new SourceThreadId(sourceId, "demo", "123"));
         ThreadReadResult result = await plugin.ReadThreadAsync(request, Context(sourceId, new Http(File.ReadAllBytes(Fixture("uboachan", "thread")))));
@@ -126,7 +177,7 @@ public sealed class EngineFamilyPluginTests
         }
         if (sourceId != "uboachan")
         {
-            // "tim":"" in the deleted slot is not a valid provider token outside Uboachan's marker rule.
+            // These sites require a valid provider token in the slot.
             Assert.Equal("invalid_payload", Assert.IsType<ThreadFailure>(result).Failure.Code);
             return;
         }
@@ -175,14 +226,14 @@ public sealed class EngineFamilyPluginTests
         return new(new PluginConfiguration("fixture", empty, new Dictionary<string, SettingsSnapshot> { [sourceId] = empty }), http, none, none, none);
     }
 
-    private sealed class Http(byte[] body) : IHostHttp
+    private sealed class Http(byte[] body, int statusCode = 200, Uri? finalUri = null) : IHostHttp
     {
         internal List<HostHttpRequest> Requests { get; } = new();
         public Task<HostHttpResult> SendAsync(HostHttpRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Requests.Add(request);
-            return Task.FromResult<HostHttpResult>(new HostHttpResponse(200, request.Url, new Dictionary<string, string>(), body,
+            return Task.FromResult<HostHttpResult>(new HostHttpResponse(statusCode, finalUri ?? request.Url, new Dictionary<string, string>(), body,
                 new SourceValidators(EntityTag: "\"fixture\"")));
         }
     }

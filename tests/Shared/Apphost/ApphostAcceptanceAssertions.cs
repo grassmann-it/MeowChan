@@ -12,7 +12,7 @@ namespace MeowChan.Desktop;
 // Shared test oracles: compiled into the Debug apphost or the external test executables, never Release MeowChan.
 internal static class ApphostAcceptanceAssertions
 {
-    // Exact current delivery contract, not an enabled-plugin count: 12 chan plugins serving 16 chan sources
+    // Exact delivery inventory: 12 chan plugins serving 17 chan sources
     // (two engine families with several sites each), five post-search bundles serving nine Booru sites, and five filters.
     internal static readonly string[] ApphostBundledPluginIds =
     {
@@ -30,7 +30,7 @@ internal static class ApphostAcceptanceAssertions
         "meowchan.source.kohlchan", "meowchan.source.endchan", "meowchan.source.2ch", "meowchan.source.sevenchan",
         "meowchan.source.bbwchan", "meowchan.source.eightchanmoe", "meowchan.source.fchan", "meowchan.source.capybarachan",
     };
-    internal static readonly string[] ApphostChanSourceIds = { "2ch", "4chan", "8kun", "bbwchan", "capybarachan", "eightchanmoe", "endchan", "fchan", "kohlchan", "lainchan", "leftypol", "sevenchan", "sushichan", "uboachan", "wizchan", "zzzchan" };
+    internal static readonly string[] ApphostChanSourceIds = { "2ch", "4chan", "8kun", "bbwchan", "capybarachan", "dobrochan", "eightchanmoe", "endchan", "fchan", "kohlchan", "lainchan", "leftypol", "sevenchan", "sushichan", "uboachan", "wizchan", "zzzchan" };
 
     private static readonly IReadOnlyDictionary<string, string[]> ApphostBooruSources = new Dictionary<string, string[]>
     {
@@ -46,8 +46,8 @@ internal static class ApphostAcceptanceAssertions
         || id is "meowchan.source.kohlchan" or "meowchan.source.endchan";
 
     /// <summary>The plugin that serves a delivered chan source: its family for a family site, else its own plugin.</summary>
-    internal static string ApphostSourceOwner(string sourceId) => ChanSourceFamilies.Replaced
-        .FirstOrDefault(pair => pair.Value.SourceId == sourceId).Value.Family ?? "meowchan.source." + sourceId;
+    internal static string ApphostSourceOwner(string sourceId) => sourceId == "dobrochan" ? ChanSourceFamilies.Vichan
+        : ChanSourceFamilies.Replaced.FirstOrDefault(pair => pair.Value.SourceId == sourceId).Value.Family ?? "meowchan.source." + sourceId;
 
     internal static void RequireApphostBundledInventory(PluginSession plugins, PluginProfileSnapshot installed,
         string? deliveredPluginDirectory = null)

@@ -65,7 +65,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             Assert.True(ExperimentalSourceActivationPolicy.InitiallyEnabled(family));
             Assert.True(ChanSourceFamilies.IsFamily(family));
         }
-        foreach (string site in new[] { "leftypol", "sushichan", "uboachan", "wizchan" })
+        foreach (string site in new[] { "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan" })
         {
             Assert.True(ExperimentalSourceActivationPolicy.IsEligible(ChanSourceFamilies.Vichan, site));
             Assert.False(ChanSourceFamilies.DefaultEnabled(ChanSourceFamilies.Vichan, site));
@@ -82,7 +82,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.False(ChanSourceFamilies.IsFamily("meowchan.source.kohlchan"));
         // Strict provider-hash policy is a property of the source and follows it into the family.
         foreach ((string owner, string source, bool strict) in new[] { (ChanSourceFamilies.Vichan, "uboachan", true),
-            (ChanSourceFamilies.Vichan, "sushichan", true), (ChanSourceFamilies.Jschan, "zzzchan", true),
+            (ChanSourceFamilies.Vichan, "sushichan", true), (ChanSourceFamilies.Vichan, "dobrochan", true), (ChanSourceFamilies.Jschan, "zzzchan", true),
             (ChanSourceFamilies.Vichan, "wizchan", false), (ChanSourceFamilies.Vichan, "leftypol", false) })
         {
             Assert.Equal(strict, ExperimentalSourceActivationPolicy.IsStrictExperimentalSource(owner, source));
@@ -532,7 +532,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         // Danbooru, the e621/e926 family, Gelbooru 0.2, Moebooru and Philomena are official post-search bundles.
         // The vichan and jschan family bundles replace the six single-site bundles of 1.0.x.
         Assert.Equal(22, manifests.Length);
-        foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Zzzchan", "AnonImageboards", "GuroCx" })
+        foreach (string name in new[] { "Lainchan", "Leftypol", "SushiChan", "Uboachan", "Wizchan", "Dobrochan", "Zzzchan", "AnonImageboards", "GuroCx" })
             Assert.DoesNotContain(manifests, path => Path.GetFileName(path) == "MeowChan.Plugin." + name + ".plugin.json");
         foreach (string name in new[] { "SevenChan", "BbwChan", "EightchanMoe", "Fchan", "CapybaraChan", "Danbooru", "E621",
             "Gelbooru02", "Moebooru", "Philomena", "VichanFamily", "JschanFamily" })
@@ -551,7 +551,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
         Assert.NotNull(host.Plugins);
         Assert.Empty(host.Plugins.Warnings);
         // A booru post-search source is served by the booru host services, never as a chan board adapter.
-        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
+        Assert.Equal("2ch,4chan,8kun,bbwchan,capybarachan,dobrochan,eightchanmoe,endchan,fchan,kohlchan,lainchan,leftypol,sevenchan,sushichan,uboachan,wizchan,zzzchan", string.Join(",", host.Plugins.Sources.Select(source => source.Name).Order()));
         AssertNewSourceRouting(host);
         Assert.Empty(fixture.Requests);
         Assert.Equal(0, fixture.Unexpected);
@@ -596,7 +596,7 @@ public sealed class DesktopPluginSessionIntegrationTests(ITestOutputHelper outpu
             {
                 "4chan" => "meowchan.official.4chan",
                 "8kun" => "meowchan.official.8kun",
-                "lainchan" or "wizchan" or "leftypol" or "uboachan" or "sushichan" => ChanSourceFamilies.Vichan,
+                "lainchan" or "wizchan" or "leftypol" or "uboachan" or "sushichan" or "dobrochan" => ChanSourceFamilies.Vichan,
                 "zzzchan" => ChanSourceFamilies.Jschan,
                 "kohlchan" => "meowchan.source.kohlchan",
                 "endchan" => "meowchan.source.endchan",
