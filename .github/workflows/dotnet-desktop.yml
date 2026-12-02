@@ -65,7 +65,7 @@ on:
         type: number
         default: 5
       macos_shards:
-        description: Native workers per architecture for full validation or GUI-only (8–12)
+        description: Native workers per macOS architecture (8–12, up to 16 for manual validate all or GUI-only)
         type: number
         default: 9
       scenario:

@@ -198,9 +198,37 @@ class DotnetDesktopWorkflowContractTests(unittest.TestCase):
             self.assertEqual(1, sum(r["full"] for r in rows))
             self.assertCountEqual(["upgrade_replay", "upgrade_102_replay"],
                                   [task for r in rows for task in r["tasks"] if task.startswith("upgrade")])
-        for options in (dict(portable_shards=3), dict(macos_shards=13)):
+        for options in (dict(portable_shards=3), dict(portable_shards=13, macos_shards=16), dict(macos_shards=17)):
             with self.assertRaises(ValueError):
                 self.matrix(**options)
+
+    def test_extended_manual_macos_counts_reassign_only_the_existing_native_scope(self):
+        for scenario in ("all", "gui-only"):
+            previous = self.matrix(scenario=scenario, portable_shards=12, macos_shards=12)
+            for count in (14, 16):
+                with self.subTest(scenario=scenario, count=count):
+                    rows = self.matrix(scenario=scenario, portable_shards=12, macos_shards=count)
+                    self.assertEqual(36 + 2 * count, len(rows))
+                    self.assertEqual([r for r in previous if not r["mac_shard"]],
+                                     [r for r in rows if not r["mac_shard"]])
+                    for platform in ("macos-15", "macos-15-intel"):
+                        old = [r for r in previous if r["os"] == platform]
+                        new = [r for r in rows if r["os"] == platform]
+                        self.assertEqual(list(range(1, count + 1)), [r["mac_shard"] for r in new])
+                        self.assertEqual(f"native-{count:02}", new[-1]["lane"])
+                        self.assertEqual(["native"], [r["lane"] for r in new if r["full"]])
+                        self.assertTrue(all(r["workers"] == count for r in new))
+                        self.assertCountEqual([s for r in old if r["scenes"] for s in r["scenes"].split(",")],
+                                              [s for r in new if r["scenes"] for s in r["scenes"].split(",")])
+                        self.assertCountEqual([task for r in old for task in r["tasks"]],
+                                              [task for r in new for task in r["tasks"]])
+                        for row in new:
+                            self.assertEqual(scenario == "all", "mac_tests" in row["required"].split(","))
+        for options in (dict(event="push"), dict(event="pull_request"), dict(mode="stable-candidate"),
+                        dict(mode="prerelease-candidate"), dict(mode="offline-retest"),
+                        dict(scenario="media-input"), dict(platform="windows-2022")):
+            with self.subTest(**options), self.assertRaisesRegex(ValueError, "Invalid macOS shard count"):
+                self.matrix(macos_shards=16, **options)
 
     def test_focused_native_input_scenarios_do_not_expand_mac_shards(self):
         for scenario in ("media-input", "gallery-features", "gallery-errors", "gif-playback", "selection"):

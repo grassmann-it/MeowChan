@@ -25,7 +25,8 @@ SPEC = importlib.util.spec_from_file_location('mac_watchdog', Path(__file__).wit
 watchdog = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(watchdog)
 SHARD_COUNT = 8
-MAX_WORKERS = 12
+MAX_REGULAR_WORKERS = 12
+MAX_WORKERS = 16
 PLATFORMS = ('macos-15', 'macos-15-intel')
 ARCHITECTURES = {'macos-15': 'arm64', 'macos-15-intel': 'x86_64'}
 SCHEMA = 1
@@ -265,7 +266,8 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
 
 
 def run_worker(shard, platform, source, output, candidate=False, shard_count=SHARD_COUNT):
-    require(SHARD_COUNT <= shard_count <= MAX_WORKERS and 1 <= shard <= shard_count and platform in PLATFORMS,
+    max_workers = MAX_REGULAR_WORKERS if candidate else MAX_WORKERS
+    require(SHARD_COUNT <= shard_count <= max_workers and 1 <= shard <= shard_count and platform in PLATFORMS,
             'Invalid shard/count/platform')
     require(sys.platform == 'darwin' and host_platform.machine() == ARCHITECTURES[platform],
             'Worker must run on the requested native macOS architecture')
@@ -295,7 +297,8 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
     require(re.fullmatch('[0-9a-f]{40}', source), 'Expected full source commit')
     require(platforms and len(platforms) == len(set(platforms)) and set(platforms) <= set(PLATFORMS),
             'Invalid aggregate platforms')
-    require(SHARD_COUNT <= shard_count <= MAX_WORKERS, 'Invalid shard count')
+    max_workers = MAX_REGULAR_WORKERS if candidate else MAX_WORKERS
+    require(SHARD_COUNT <= shard_count <= max_workers, 'Invalid shard count')
     manifests = {}
     for path in root.rglob('manifest.json'):
         manifest = json.loads(path.read_text())
@@ -305,6 +308,7 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
         require(key not in manifests, f'Duplicate worker: {key}')
         require(manifest['schema'] == SCHEMA and manifest['shard_count'] == shard_count, 'Wrong manifest version/count')
         require(candidate is None or manifest['candidate'] is candidate, 'Wrong timeout profile')
+        require(shard_count <= MAX_REGULAR_WORKERS or not manifest['candidate'], 'Invalid candidate shard count')
         require(manifest['source'] == source, 'Wrong source commit')
         require(manifest['passed'] is True, f'Failed worker: {key}')
         manifests[key] = (manifest, path.parent)

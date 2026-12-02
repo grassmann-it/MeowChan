@@ -79,10 +79,13 @@ def balanced_rows(platform, count, scenario, mode, timing):
 def matrix(event, mode, scenario, platform, offline_lane, portable_shards, macos_shards):
     native.require(mode in ('', 'validate', 'offline-retest', *CANDIDATES), 'Unknown validation mode')
     native.require(platform == 'all' or platform in PLATFORMS, 'Unknown platform')
-    native.require(native.SHARD_COUNT <= macos_shards <= native.MAX_WORKERS, 'Invalid macOS shard count')
-    offline.lanes(portable_shards)
     scenario = gates.effective_scenario(event, scenario)
     native.require(scenario in ('all', *gates.TARGETED_STEPS), 'Unknown scenario')
+    extended_mac = (event == 'workflow_dispatch' and mode == 'validate' and scenario in ('all', 'gui-only')
+                    and (platform == 'all' or platform in native.PLATFORMS))
+    max_macos_shards = native.MAX_WORKERS if extended_mac else native.MAX_REGULAR_WORKERS
+    native.require(native.SHARD_COUNT <= macos_shards <= max_macos_shards, 'Invalid macOS shard count')
+    offline.lanes(portable_shards)
     selected = PLATFORMS if platform == 'all' else (platform,)
     if mode in CANDIDATES:
         native.require(platform == 'all' and scenario == 'all', 'Candidates require all platforms and checks')

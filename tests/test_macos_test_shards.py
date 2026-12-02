@@ -299,6 +299,17 @@ class ShardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Missing/extra workers'):
             runner.aggregate(self.root, ['macos-15'], SOURCE, 9)
 
+    def test_extended_native_gate_requires_worker_sixteen_and_preserves_candidate_bound(self):
+        self.matrix(runner.PLATFORMS, count=16)
+        result = runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
+        self.assertTrue(result['passed'])
+        self.assertEqual(4, len(result['coverage']))
+        with self.assertRaisesRegex(ValueError, 'Invalid shard count'):
+            runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=True)
+        (self.root / 'macos-15-intel/shard-16/manifest.json').unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing/extra workers'):
+            runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
+
     def test_aggregate_rejects_source_inventory_assignment_status_and_suite_tampering(self):
         mutations = [lambda m: m.update(source='b'*40), lambda m: m.update(passed=False),
                      lambda m: m['suites'].pop(), lambda m: m['suites'][0].update(assigned=[]),

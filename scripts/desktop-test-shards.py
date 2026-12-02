@@ -20,6 +20,7 @@ SPEC = importlib.util.spec_from_file_location('desktop_pure_planner', Path(__fil
 planner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(planner)
 LANES = ('lane-a', 'lane-b', 'lane-c', 'lane-d')
+MAX_PORTABLE_SHARDS = 12
 ARCHITECTURES = {'ubuntu-24.04': 'x64', 'ubuntu-24.04-arm': 'arm64', 'windows-2022': 'x64'}
 PROJECT = 'tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj'
 BUDGET = 1800
@@ -28,7 +29,7 @@ write_json = planner.write_json
 
 
 def lanes(shard_count):
-    require(len(LANES) <= shard_count <= planner.MAX_WORKERS, 'Invalid portable shard count')
+    require(len(LANES) <= shard_count <= MAX_PORTABLE_SHARDS, 'Invalid portable shard count')
     return tuple('lane-' + chr(ord('a') + index) for index in range(shard_count))
 
 

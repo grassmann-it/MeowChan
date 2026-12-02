@@ -62,10 +62,12 @@ Worker-Watchdog lief bei diesen Fehlern nicht ab.
   Die übrigen Projekte durchlaufen weiterhin ihre vorhandenen Projektgruppen
   genau einmal. `offline-retest` mit demselben Wert für `portable_shards`
   reproduziert die Klassenzuordnung einer Lane des Volllaufs.
-- `macos_shards` steuert 8 bis 12 Worker je nativer Architektur. Standard sind
-  **9**. Die Core- und Desktop-Klassen werden je Suite auf alle Worker
-  verteilt. Die Upgrade-Replays bilden zwei eigenständige Schritte. Beim
-  Standardplan gehen sie auf Intel an `native-02` und `native-03`.
+- `macos_shards` steuert 8 bis 12 Worker je nativer Architektur. Manuelle
+  `validate`-Läufe mit `all` oder `gui-only` unterstützen bis zu 16 Worker
+  je gewählter Mac-Architektur. Standard sind **9**. Die Core- und Desktop-Klassen
+  werden je Suite auf alle Worker verteilt. `gui-only` verteilt ausschließlich
+  die bisherigen GUI-Aufgaben. Die Upgrade-Replays bilden zwei eigenständige
+  Schritte. Beim Standardplan gehen sie auf Intel an `native-02` und `native-03`.
 - `scripts/balance-validation.py` platziert zuerst die längsten Aufgaben auf
   dem Worker mit der aktuell geringsten geschätzten Last. Die Grundlage sind
   `build/validate-ci-timings.json` für Szenen, dedizierte Checks und feste
@@ -111,11 +113,18 @@ Der Standard erhöht die Validate-Matrix von 28 auf 33 Worker plus Planner.
 Der Gewinn an aktiver Zeit kann auf ausgelasteten Intel-Runnern durch
 zusätzliche Wartezeit schrumpfen.
 
+Mit dem portablen Standard erzeugen 14 oder 16 Mac-Worker für alle Plattformen
+43 bzw. 47 Validate-Jobs. Auch mit zwölf portablen Workern je Plattform ergibt
+das Maximum von 16 Mac-Workern je Architektur 68 Validate-Jobs. Ein höherer Count
+verteilt die bestehenden Szenen und Prüfungen auf mehr Jobs. Jeder zusätzliche
+Job benötigt weiterhin seine regulären Vorbereitungen. Die Mac-Prozessfristen
+bleiben unverändert.
+
 Plan und Testinventare lassen sich ohne Testausführung prüfen.
 
 ```bash
 python3 scripts/balance-validation.py matrix --event workflow_dispatch \
-  --mode validate --platform macos-15-intel --macos-shards 10
+  --mode validate --platform macos-15-intel --macos-shards 16
 
 nice -n 10 dotnet test tests/MeowChan.Tests/MeowChan.Tests.csproj -c Release \
   --list-tests --diag /tmp/core-vstest.log
