@@ -137,11 +137,29 @@ internal static class SettingsPageChecks
             editor.FindControl<ScrollViewer>("SettingsScrollViewer")!.Offset = new Vector(0, 0);
             window.UpdateLayout();
             Program.CaptureWindow(window, "smoke-settings-page-top-light.png");
-            timer.Text = "120";
-            Click(editor.FindControl<Button>("SaveSettingsButton")!);
-            await Program.WaitUntilAsync(() => editor.IsAvailable && !editor.IsBusy && Config.LoadConfig().RecheckTimer == 120);
-            Require(window.SettingsPageVisible && !editor.HasError && Config.LoadConfig().Theme == nextTheme
-                && Config.LoadConfig().WorkspaceMode == nextMode, "Save closed the page or rolled back footer preferences.");
+            // Save drains pending preference writes before merging the form. Now that the path is writable,
+            // the failed toggle is retried and an unedited Theme field must retain that newly confirmed choice.
+            string retriedTheme = nextTheme == "Dark" ? "Light" : "Dark";
+            bool saved = false;
+            void OnSaved(object? sender, EventArgs args) => saved = true;
+            editor.Saved += OnSaved;
+            try
+            {
+                timer.Text = "120";
+                Click(editor.FindControl<Button>("SaveSettingsButton")!);
+                await Program.WaitUntilAsync(() => editor.IsAvailable && !editor.IsBusy && (saved || editor.HasError));
+                Require(saved && window.SettingsPageVisible && !editor.HasError, $"Save did not complete on the Settings page. Error: {editor.ErrorMessage}");
+            }
+            finally { editor.Saved -= OnSaved; }
+            Config persisted = Config.LoadConfig();
+            Require(persisted.RecheckTimer == 120 && persisted.Theme == retriedTheme && editor.SelectedTheme?.Value == retriedTheme
+                && Application.Current?.RequestedThemeVariant == (retriedTheme == "Light" ? ThemeVariant.Light : ThemeVariant.Dark)
+                && persisted.WorkspaceMode == nextMode && editor.SelectedWorkspaceMode?.Value == nextMode
+                && persisted.Language == initial.Language && editor.SelectedLanguage?.Code == initial.Language && Texts.Language == initial.Language,
+                $"Save changed the wrong settings. Interval={persisted.RecheckTimer}, theme={persisted.Theme} (expected {retriedTheme}), "
+                + $"theme field={editor.SelectedTheme?.Value}, live theme={Application.Current?.RequestedThemeVariant}, "
+                + $"mode={persisted.WorkspaceMode}/{editor.SelectedWorkspaceMode?.Value} (expected {nextMode}), "
+                + $"language={persisted.Language}/{editor.SelectedLanguage?.Code}/{Texts.Language} (expected {initial.Language}).");
             window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.L,
                 KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control });
             Require(!window.SettingsPageVisible && urls.IsFocused && urls.Text == "https://unsupported.invalid/retained-page-input",
