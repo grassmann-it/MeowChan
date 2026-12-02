@@ -190,8 +190,8 @@
                     <!-- The reader uses Card over Background and AccentSurface with the accent edge for the active card. -->
                     <!-- Greentext ('>' lines) is used in post bodies. -->
                     <SolidColorBrush x:Key="Workspace.ReaderGreentext">#9CCB6A</SolidColorBrush>
-                    <!-- Code runs and spoilers have their own reader surfaces. -->
-                    <SolidColorBrush x:Key="Workspace.ReaderCodeSurface">#19191F</SolidColorBrush>
+                    <!-- Code runs stay distinct from both the reader card and its hover surface. -->
+                    <SolidColorBrush x:Key="Workspace.ReaderCodeSurface">#1D1D23</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.ReaderSpoiler">#32323E</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.Hover">#272730</SolidColorBrush>
                     <SolidColorBrush x:Key="Workspace.OnAccent">#07070A</SolidColorBrush>
@@ -433,7 +433,7 @@
                     <SolidColorBrush x:Key="Reader.Author">#AAA9B7</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Link">#82B3FF</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Greentext">#9CCB6A</SolidColorBrush>
-                    <SolidColorBrush x:Key="Reader.Code">#19191F</SolidColorBrush>
+                    <SolidColorBrush x:Key="Reader.Code">#1D1D23</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Spoiler">#32323E</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.Border">#858596</SolidColorBrush>
                     <SolidColorBrush x:Key="Reader.OnLink">#07070A</SolidColorBrush>
