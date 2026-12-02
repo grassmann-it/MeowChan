@@ -38,6 +38,7 @@ public class EightKunThread : BaseThread, IThread
         set { _catalogOpeningText = value; SetOpeningTitle(value); }
     }
     public override bool SupportsContent => true;
+    internal override bool RoutesChanMedia => true;
     public override IBoard Board { get; }
     public override string ThreadId { get; }
     public override string NiceName => $"{Title} ({ThreadId})";
@@ -121,6 +122,7 @@ public class EightKunThread : BaseThread, IThread
                 throw new JsonReaderException(exception.Message, exception);
             }
             string outputRoot = MediaOutputRoot;
+            await LoadSavedMediaDestinationsAsync(cancellationToken);
             Dictionary<string, DownloadItem> media = new Dictionary<string, DownloadItem>(StringComparer.Ordinal);
             List<CapturedPost> capturedPosts = new List<CapturedPost>();
             foreach (EightKunParser.Post post in parsed.Posts)
@@ -143,15 +145,16 @@ public class EightKunThread : BaseThread, IThread
             // supplies a source title; missing subjects retain known metadata.
             string? sourceTitle = capturedPosts.Find(post => post.PostId == ThreadId
                 && post.Fields.HasFlag(PostFieldPresence.Subject))?.Subject;
-            foreach (KeyValuePair<string, DownloadItem> item in media) _knownMedia[item.Key] = item.Value;
-            await CaptureContentAsync(new CapturedThreadSnapshot(
+            CapturedThreadSnapshot capturedSnapshot = new(
                 new ResourceId(Board.ImageBoard.Name, Board.BoardCode, ThreadId), Url,
                 string.IsNullOrWhiteSpace(sourceTitle) ? SourceTitle : sourceTitle,
                 SourceState, DateTimeOffset.UtcNow, DownloadDirectory,
-                capturedPosts.AsReadOnly()), cancellationToken);
+                capturedPosts.AsReadOnly());
+            IReadOnlyList<DownloadItem>? selected = await AcceptChanObservationAsync(_knownMedia, media,
+                capturedSnapshot, archived: false, cancellationToken);
             _lastModified = response.Content.Headers.LastModified;
             _hasSnapshot = true;
-            await EnqueueKnownMediaAsync(queue, _knownMedia, cancellationToken);
+            await EnqueueSelectedMediaAsync(queue, selected, cancellationToken);
         }
         finally
         {
@@ -163,7 +166,7 @@ public class EightKunThread : BaseThread, IThread
     {
         string destination = StorageLayout.GetMediaPath(outputRoot, Board.ImageBoard.Name,
             Board.BoardCode, ThreadId, file.Id!, file.Extension!);
-        var (boundDestination, legacy) = ResolveObservedMediaPath(_knownMedia, file.Id!, file.Id!, "original",
+        var (boundDestination, legacy) = ResolveStandaloneMediaPath(_knownMedia, file.Id!, file.Id!, "original",
             destination, GetLegacyPath(outputRoot, file.Id + file.Extension));
         return new DownloadItem(file.Url!, boundDestination, Board.ImageBoard, this, file.Id!,
             file.Size, file.Md5, file.FileName, legacy);

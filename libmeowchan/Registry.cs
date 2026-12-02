@@ -66,6 +66,7 @@ public sealed partial class Registry : IAsyncDisposable
     private bool _restored;
     private bool _hasMutations;
     private readonly OperationGate _pauseTransitions = new();
+    private readonly OperationGate _chanMediaAdmission = new();
     private readonly OperationGate _gate = new();
     private readonly object _state = new object();
     private readonly Dictionary<ResourceKey, Watch> _watches = new Dictionary<ResourceKey, Watch>();
@@ -79,6 +80,7 @@ public sealed partial class Registry : IAsyncDisposable
 
     // Deterministic completion/admission interleaving seam; invoked before taking Registry locks.
     internal Func<Task>? BeforeCompletionScan { get; set; }
+    internal Func<CancellationToken, Task>? BeforeChanMediaAdmission { get; set; }
 
     /// <summary>Asynchronous coalesced invalidation. Subscribe first, then read GetSnapshot; intermediate transitions may coalesce.</summary>
     public event Action? StateChanged
@@ -499,6 +501,9 @@ public sealed partial class Registry : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
         options.Validate();
         string nextRoot = Path.GetFullPath(options.DownloadPath);
+        // A final Chan snapshot can enter _gate to save its terminal state.
+        // Settings take the two gates in that same order.
+        using IDisposable mediaAdmission = await _chanMediaAdmission.EnterAsync(CancellationToken.None).ConfigureAwait(false);
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -595,8 +600,9 @@ public sealed partial class Registry : IAsyncDisposable
         {
             if (resource.Thread != null)
             {
-                if (resource.Thread is BaseThread routedThread)
-                    routedThread.SetMediaOutputRoot(() => Volatile.Read(ref _outputDirectory));
+                if (resource.Thread is BaseThread { RoutesChanMedia: true } routedThread)
+                    routedThread.SetChanMediaRouting(() => Volatile.Read(ref _outputDirectory), _chanMediaAdmission.EnterAsync,
+                        token => BeforeChanMediaAdmission?.Invoke(token) ?? Task.CompletedTask, _durableWork);
                 if (_workStore != null)
                 {
                     durable ??= _workResources[resource.Key];
@@ -1205,6 +1211,7 @@ public sealed partial class Registry : IAsyncDisposable
             _stateChanges.Dispose();
             _producerTransitions.Dispose();
             _pauseTransitions.Dispose();
+            _chanMediaAdmission.Dispose();
             _gate.Dispose();
         }
     }

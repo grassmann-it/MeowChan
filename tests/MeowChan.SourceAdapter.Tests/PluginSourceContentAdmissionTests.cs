@@ -28,7 +28,7 @@ public sealed class PluginSourceContentAdmissionTests
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     [Fact]
-    public async Task WatchResultThatArrivesAfterSettingsSaveKeepsKnownPathAndBindsNewAttachmentToNewRoot()
+    public async Task SwitchAfterPluginSnapshotPathsArePreparedKeepsKnownPathAndBindsNewAttachmentToNewRoot()
     {
         ReadGate first = new("first"), next = new("next", false, "777", "778");
         await using Fixture f = await Fixture.OpenAsync(true, first, next);
@@ -43,13 +43,29 @@ public sealed class PluginSourceContentAdmissionTests
         CandidateDecision accepted = Assert.Single(await f.Content.Catalog.GetDecisionsAsync(Id));
         Assert.Equal(Path.Combine(oldDirectory, "777.png"), accepted.Metadata.DestinationPath);
 
-        Task recheck = thread.checkThreadAsync(Assert.Single(f.Queues));
-        await next.Entered.Task.WaitAsync(Deadline);
+        TaskCompletionSource prepared = Signal(), release = Signal();
+        SetAdmissionHook(registry, token =>
+        {
+            prepared.TrySetResult();
+            return release.Task.WaitAsync(token);
+        });
         string newRoot = Path.Combine(f.Lease.ProfileDirectory, "new-root");
-        await registry.ApplyOptionsAsync(new SessionOptions { DownloadPath = newRoot, RecheckInterval = TimeSpan.FromHours(1) },
-            persistSession: false).WaitAsync(Deadline);
-        next.Release.TrySetResult();
-        await recheck.WaitAsync(Deadline);
+        Task recheck = thread.checkThreadAsync(Assert.Single(f.Queues));
+        try
+        {
+            await next.Entered.Task.WaitAsync(Deadline);
+            next.Release.TrySetResult();
+            await prepared.Task.WaitAsync(Deadline);
+            Assert.Single(await f.Content.Catalog.GetDecisionsAsync(Id));
+            await registry.ApplyOptionsAsync(new SessionOptions { DownloadPath = newRoot, RecheckInterval = TimeSpan.FromHours(1) },
+                persistSession: false).WaitAsync(Deadline);
+        }
+        finally
+        {
+            next.Release.TrySetResult();
+            release.TrySetResult();
+            await recheck.WaitAsync(Deadline);
+        }
 
         string newDirectory = Path.Combine(newRoot, "4chan", "g", "123");
         IReadOnlyList<CandidateDecision> decisions = await f.Content.Catalog.GetDecisionsAsync(Id);
@@ -60,6 +76,66 @@ public sealed class PluginSourceContentAdmissionTests
             captured.Attachments!.Select(attachment => attachment.PlannedPath));
         Assert.Equal(0, f.HttpRequests);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PluginFirstDurableWriteHoldsSettingsCommitUntilItsPathIsAccepted(bool captureEnabled)
+    {
+        ReadGate first = new("first"), next = new("first", false, "777", "778");
+        await using Fixture f = await Fixture.OpenAsync(captureEnabled, first, next);
+        Registry registry = f.NewRegistry();
+        BaseThread thread = await AddAsync(registry);
+        using (Completion settled = new(thread))
+        {
+            first.Release.TrySetResult();
+            await settled.Task.WaitAsync(Deadline);
+        }
+        await thread.StopMonitoringAsync().WaitAsync(Deadline);
+
+        TaskCompletionSource writeStarted = Signal();
+        using ManualResetEventSlim releaseWrite = new();
+        SetHook(f.Content.Catalog, "BeforeWriteDispatchForTests", _ =>
+        {
+            if (writeStarted.TrySetResult() && !releaseWrite.Wait(Deadline))
+                throw new TimeoutException("The first durable write was not released.");
+        });
+        Task check = thread.checkThreadAsync(Assert.Single(f.Queues));
+        Task? change = null;
+        bool confirmed = false;
+        try
+        {
+            await next.Entered.Task.WaitAsync(Deadline);
+            next.Release.TrySetResult();
+            await writeStarted.Task.WaitAsync(Deadline);
+            Assert.Single(await f.Content.Catalog.GetDecisionsAsync(Id));
+            change = registry.ApplyOptionsAsync(new SessionOptions
+            {
+                DownloadPath = Path.Combine(f.Lease.ProfileDirectory, "new-root"), RecheckInterval = TimeSpan.FromHours(1)
+            }, persistSession: false, commitSettings: () => confirmed = true);
+            Assert.False(change.IsCompleted);
+            Assert.False(confirmed);
+        }
+        finally
+        {
+            next.Release.TrySetResult();
+            releaseWrite.Set();
+            await check.WaitAsync(Deadline);
+            if (change != null) await change.WaitAsync(Deadline);
+            SetHook(f.Content.Catalog, "BeforeWriteDispatchForTests", null);
+        }
+
+        Assert.True(confirmed);
+        string expected = Path.Combine(thread.DownloadDirectory, "778.png");
+        Assert.Equal(expected, (await f.Content.Catalog.GetDecisionsAsync(Id))
+            .Single(decision => decision.Metadata.Key.MediaId == "778").Metadata.DestinationPath);
+        if (captureEnabled)
+            Assert.Equal(expected, Assert.Single((await f.ReadAsync()).GetPosts()).Attachments![1].PlannedPath);
+        Assert.Equal(0, f.HttpRequests);
+    }
+
+    private static void SetAdmissionHook(Registry registry, Func<CancellationToken, Task> hook) =>
+        typeof(Registry).GetProperty("BeforeChanMediaAdmission", Hidden)!.SetValue(registry, hook);
 
     [Fact]
     public async Task RestoredPluginWatchReadsSourceWhileHistoricalManifestIsLocked()

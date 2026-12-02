@@ -80,6 +80,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     private CapturedThreadSnapshot? _restoredFinalSnapshot;
     /// <summary>Providers opt in when their poll path supplies captured posts and uses durable selection.</summary>
     public virtual bool SupportsContent => false;
+    internal virtual bool RoutesChanMedia => false;
 
     protected BaseThread()
     {
@@ -108,8 +109,8 @@ public abstract class BaseThread : IThread, ICheckRequestSource
         OutputDirectory = resource.OutputRoot;
         _firstEndObservation = resource.EndObservedAt;
         if (resource.FinalSnapshotJson != null)
-            _restoredFinalSnapshot = JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
-                ?? throw new InvalidDataException("The durable final snapshot contains null.");
+            RememberFinalSnapshot(JsonSerializer.Deserialize<CapturedThreadSnapshot>(resource.FinalSnapshotJson)
+                ?? throw new InvalidDataException("The durable final snapshot contains null."));
         if (resource.Source != ThreadSourceStateValue.Active)
             MarkPollingTerminal(resource.Source == ThreadSourceStateValue.Archived ? ThreadSourceState.Archived : ThreadSourceState.NotFound);
     }
@@ -182,24 +183,95 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     public string DownloadDirectory => StorageLayout.GetThreadDirectory(OutputDirectory, this);
     protected string OutputDirectory { get; private set; } = "Downloads";
     private Func<string>? _mediaOutputRoot;
+    private Func<CancellationToken, Task<IDisposable>>? _enterChanMediaAdmission;
+    private Func<CancellationToken, Task>? _beforeChanMediaAdmission;
+    private bool _durableFinalSnapshot;
     private readonly Dictionary<(string MediaId, string Variant), (string Destination, string? Legacy)> _journalDestinations = new();
+    private readonly Dictionary<(string MediaId, string Variant), string> _finalDestinations = new();
 
-    internal void SetMediaOutputRoot(Func<string> readRoot) => _mediaOutputRoot = readRoot;
+    internal void SetChanMediaRouting(Func<string> readRoot, Func<CancellationToken, Task<IDisposable>> enter,
+        Func<CancellationToken, Task> beforeAdmission, bool durableFinalSnapshot)
+    {
+        _mediaOutputRoot = readRoot;
+        _enterChanMediaAdmission = enter;
+        _beforeChanMediaAdmission = beforeAdmission;
+        _durableFinalSnapshot = durableFinalSnapshot;
+    }
+
     internal string MediaOutputRoot => _mediaOutputRoot?.Invoke() ?? OutputDirectory;
+    internal bool HasChanMediaRouting => _enterChanMediaAdmission != null;
+    internal async ValueTask<IDisposable?> EnterChanMediaAdmissionAsync(CancellationToken token) =>
+        _enterChanMediaAdmission == null ? null : await _enterChanMediaAdmission(token).ConfigureAwait(false);
+
     internal Task LoadSavedMediaDestinationsAsync(CancellationToken cancellationToken) =>
         _content?.LoadSavedDestinationsAsync(cancellationToken) ?? Task.CompletedTask;
 
-    // Take one default for each accepted source observation. The chosen paths
-    // then travel with it through final capture, selection and queue admission.
-    internal (string Destination, string? Legacy) ResolveObservedMediaPath(
+    internal void RememberJournalDestination(DownloadItem item)
+    {
+        lock (_stateLock)
+            _journalDestinations.TryAdd((item.MediaIdentifier, item.Variant), (item.DestinationPath, item.LegacyPath));
+    }
+
+    internal (string Destination, string? Legacy) ResolveStandaloneMediaPath(
         IReadOnlyDictionary<string, DownloadItem> known, string key, string mediaId, string variant,
         string destination, string? legacy)
     {
+        if (HasChanMediaRouting) return (destination, legacy);
         lock (_stateLock)
             if (_journalDestinations.TryGetValue((mediaId, variant), out var saved)) return saved;
         if (known.TryGetValue(key, out DownloadItem? previous))
             return (previous.DestinationPath, previous.LegacyPath);
         return (_content?.FindPreviouslySavedDestination(mediaId, variant) ?? destination, legacy);
+    }
+
+    private (string Destination, string? Legacy) ResolveObservedMediaPath(string mediaId, string variant,
+        string destination, string? legacy, string outputRoot)
+    {
+        string? final;
+        lock (_stateLock)
+        {
+            if (_journalDestinations.TryGetValue((mediaId, variant), out var saved)) return saved;
+            final = _finalDestinations.GetValueOrDefault((mediaId, variant));
+        }
+        if (_content?.FindDecision(mediaId, variant) is { } decision)
+            return (decision.Metadata.DestinationPath, decision.Metadata.LegacyPath);
+        string? accepted = final ?? _content?.FindPreviouslySavedDestination(mediaId, variant)
+            ?? _content?.FindCapturedDestination(mediaId, variant);
+        string directory = Path.GetDirectoryName(destination)!;
+        string? previousRoot = StorageLayout.FindThreadRoot(directory, this);
+        if (previousRoot == null) return (accepted ?? destination, legacy);
+        if (accepted != null)
+            outputRoot = StorageLayout.FindThreadRoot(Path.GetDirectoryName(accepted)!, this) ?? previousRoot;
+        if (DestinationComparer.Equals(previousRoot, outputRoot)) return (accepted ?? destination, legacy);
+        if (legacy != null)
+            legacy = Path.Combine(outputRoot, Path.GetRelativePath(previousRoot, legacy));
+        return (accepted ?? Path.Combine(StorageLayout.GetThreadDirectory(outputRoot, this), Path.GetFileName(destination)), legacy);
+    }
+
+    internal DownloadItem RouteObservedMedia(DownloadItem item, string outputRoot)
+    {
+        var (destination, legacy) = ResolveObservedMediaPath(item.MediaIdentifier, item.Variant, item.DestinationPath,
+            item.LegacyPath, outputRoot);
+        return item.WithObservedPaths(destination, legacy);
+    }
+
+    private CapturedThreadSnapshot RouteObservedCapture(CapturedThreadSnapshot snapshot, string outputRoot) =>
+        snapshot with { Posts = snapshot.Posts.Select(post => post.Attachments == null ? post : post with
+        {
+            Attachments = post.Attachments.Select(attachment => attachment is { MediaId: { } id, PlannedPath: { } path }
+                ? attachment with { PlannedPath = ResolveObservedMediaPath(id, attachment.Variant, path, null, outputRoot).Destination }
+                : attachment).ToArray()
+        }).ToArray() };
+
+    private void RememberFinalSnapshot(CapturedThreadSnapshot? snapshot)
+    {
+        _restoredFinalSnapshot = snapshot;
+        if (snapshot == null || !_durableFinalSnapshot) return;
+        lock (_stateLock)
+            foreach (CapturedPost post in snapshot.Posts)
+                foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
+                    if (attachment.MediaId != null && attachment.PlannedPath != null)
+                        _finalDestinations.TryAdd((attachment.MediaId, attachment.Variant), attachment.PlannedPath);
     }
     protected virtual TimeSpan MinimumRecheckInterval => TimeSpan.FromMilliseconds(1);
 
@@ -682,7 +754,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
         if (finalSnapshot != null) finalSnapshot = ArchiveCatalog.StampObservedAttachments(finalSnapshot);
         if (_endSink != null) await _endSink(state, first, finalSnapshot, cancellationToken).ConfigureAwait(false);
         _firstEndObservation ??= first;
-        _restoredFinalSnapshot = finalSnapshot;
+        RememberFinalSnapshot(finalSnapshot);
         MarkPollingTerminal(state);
     }
 
@@ -730,7 +802,9 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     private async Task SetCaptureEnabledCoreAsync(ProfileAdmissionToken admission, ThreadContentContext content,
         bool enabled, CancellationToken cancellationToken)
     {
-        await content.SetCaptureEnabledAdmittedAsync(admission, enabled, cancellationToken).ConfigureAwait(false);
+        using IDisposable? routing = await EnterChanMediaAdmissionAsync(cancellationToken).ConfigureAwait(false);
+        await content.SetCaptureEnabledAdmittedAsync(admission, enabled, cancellationToken,
+            CaptureRoute(routing == null ? null : MediaOutputRoot)).ConfigureAwait(false);
         OnPropertyChanged();
     }
 
@@ -778,17 +852,33 @@ public abstract class BaseThread : IThread, ICheckRequestSource
 
     internal Task CaptureContentAsync(CapturedThreadSnapshot? observed, CancellationToken cancellationToken,
         ContentCancellationScope? scope)
+        => CaptureContentAsync(observed, cancellationToken, scope, null);
+
+    private Task CaptureContentAsync(CapturedThreadSnapshot? observed, CancellationToken cancellationToken,
+        ContentCancellationScope? scope, string? admittedRoot)
     {
         ThreadContentContext? content = _content;
         ProfileAdmissionToken? admission = ContentAdmissionFor(cancellationToken, scope);
         CancellationToken monitorToken = scope?.MonitorToken ?? cancellationToken;
-        if (content == null) return CaptureContentCoreAsync(null, null, observed, cancellationToken, monitorToken);
-        if (admission != null) return CaptureContentCoreAsync(admission, content, observed, cancellationToken, monitorToken);
-        return content.WithStoreWriterAsync(owner => CaptureContentCoreAsync(owner, content, observed, cancellationToken, monitorToken), cancellationToken);
+        if (content == null) return CaptureContentCoreAsync(null, null, observed, cancellationToken, monitorToken, null);
+        if (admission != null) return CaptureAsync(admission);
+        return content.WithStoreWriterAsync(CaptureAsync, cancellationToken);
+
+        async Task CaptureAsync(ProfileAdmissionToken owner)
+        {
+            using IDisposable? routing = admittedRoot == null
+                ? await EnterChanMediaAdmissionAsync(cancellationToken).ConfigureAwait(false) : null;
+            await CaptureContentCoreAsync(owner, content, observed, cancellationToken, monitorToken,
+                CaptureRoute(admittedRoot ?? (routing == null ? null : MediaOutputRoot))).ConfigureAwait(false);
+        }
     }
 
+    private Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? CaptureRoute(string? root) =>
+        root == null ? null : snapshot => RouteObservedCapture(snapshot, root);
+
     private async Task CaptureContentCoreAsync(ProfileAdmissionToken? admission, ThreadContentContext? content,
-        CapturedThreadSnapshot? observed, CancellationToken cancellationToken, CancellationToken monitorToken)
+        CapturedThreadSnapshot? observed, CancellationToken cancellationToken, CancellationToken monitorToken,
+        Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? route)
     {
         if (content != null) content.ValidateAdmission(admission!);
         bool restoredObservation = observed == null;
@@ -810,7 +900,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
             }
         }
         if (content != null) await content.CaptureAdmittedAsync(admission!, observed, cancellationToken,
-            restoredObservation: restoredObservation).ConfigureAwait(false);
+            restoredObservation: restoredObservation, route: route).ConfigureAwait(false);
         if (!restoredObservation && observed != null) ObserveAdaptivePosts(observed.Posts, monitorToken);
         OnPropertyChanged();
     }
@@ -845,6 +935,35 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     internal async Task EnqueueKnownMediaAsync(DownloadQueue queue, IReadOnlyDictionary<string, DownloadItem> media,
         CancellationToken cancellationToken, ContentCancellationScope? scope)
     {
+        IReadOnlyList<DownloadItem>? selected;
+        using (IDisposable? routing = _content == null ? null
+            : await EnterChanMediaAdmissionAsync(cancellationToken).ConfigureAwait(false))
+            selected = await SelectKnownMediaAsync(media, cancellationToken, scope,
+                routing == null ? null : MediaOutputRoot).ConfigureAwait(false);
+        await EnqueueSelectedMediaAsync(queue, selected, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal async Task<IReadOnlyList<DownloadItem>?> AcceptChanObservationAsync(Dictionary<string, DownloadItem> known,
+        Dictionary<string, DownloadItem> observed, CapturedThreadSnapshot snapshot, bool archived,
+        CancellationToken token, ContentCancellationScope? scope = null)
+    {
+        if (_beforeChanMediaAdmission != null) await _beforeChanMediaAdmission(token).ConfigureAwait(false);
+        using IDisposable? routing = await EnterChanMediaAdmissionAsync(token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        // The freshly built paths and failed earlier attempts are provisional.
+        // Rebase them here and hold the default through the first durable write.
+        string? root = routing == null ? null : MediaOutputRoot;
+        if (archived)
+            await ObserveSourceEndWithCancellationAsync(ThreadSourceState.Archived,
+                root == null ? snapshot : RouteObservedCapture(snapshot, root), token).ConfigureAwait(false);
+        foreach (KeyValuePair<string, DownloadItem> item in observed) known[item.Key] = item.Value;
+        await CaptureContentAsync(snapshot, token, scope, root).ConfigureAwait(false);
+        return await SelectKnownMediaAsync(known, token, scope, root).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<DownloadItem>?> SelectKnownMediaAsync(IReadOnlyDictionary<string, DownloadItem> media,
+        CancellationToken cancellationToken, ContentCancellationScope? scope, string? root)
+    {
         ProfileAdmissionToken? admission = ContentAdmissionFor(cancellationToken, scope);
         cancellationToken.ThrowIfCancellationRequested();
         HashSet<(string MediaId, string Variant)> known = media.Values.Select(item => (item.MediaIdentifier, item.Variant)).ToHashSet();
@@ -855,18 +974,27 @@ public abstract class BaseThread : IThread, ICheckRequestSource
         }
         TotalMediaCount = known.Count;
         ThreadContentContext? content = _content;
+        IEnumerable<DownloadItem> candidates = root == null ? media.Values : media.Values.Select(item => RouteObservedMedia(item, root));
         IReadOnlyList<DownloadItem>? selected = content == null ? media.Values.ToArray()
-            : admission != null ? await content.SelectAdmittedAsync(admission, this, media.Values, cancellationToken).ConfigureAwait(false)
-            : await content.SelectAsync(this, media.Values, cancellationToken).ConfigureAwait(false);
-        if (selected == null) { Activity = ThreadActivity.Error; OnPropertyChanged(); return; }
+            : admission != null ? await content.SelectAdmittedAsync(admission, this, candidates, cancellationToken).ConfigureAwait(false)
+            : await content.SelectAsync(this, candidates, cancellationToken).ConfigureAwait(false);
+        if (selected == null) { Activity = ThreadActivity.Error; OnPropertyChanged(); return null; }
         int selectedCount = TotalMediaCount - (_content?.Snapshot.ExcludedMedia ?? 0);
         Activity = MediaFailures.Count > 0 ? ThreadActivity.Error : TotalMediaCount == 0
             ? SourceState == ThreadSourceState.NotFound ? ThreadActivity.NotFound : ThreadActivity.NoMedia
             : selectedCount == 0 || DownloadedMediaCount >= selectedCount ? ThreadActivity.Finished : ThreadActivity.Downloading;
+        return selected;
+    }
+
+    internal async Task EnqueueSelectedMediaAsync(DownloadQueue queue, IReadOnlyList<DownloadItem>? selected,
+        CancellationToken cancellationToken)
+    {
+        if (selected == null) return;
         foreach (DownloadItem item in selected)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await queue.EnqueueObservedMediaAsync(item, cancellationToken).ConfigureAwait(false);
+            await queue.EnqueueObservedMediaAsync(item, cancellationToken,
+                _content == null && HasChanMediaRouting ? this : null).ConfigureAwait(false);
         }
         OnPropertyChanged();
     }
