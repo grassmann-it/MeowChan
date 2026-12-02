@@ -29,7 +29,7 @@ internal static class ThemeFile
     {
         // Read one byte past the limit so the same bound applies to portal and other non-seekable streams.
         var buffer = new byte[MaximumBytes + 1];
-        int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwIfEndOfStream: false, cancellationToken)
+        int length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
             .ConfigureAwait(false);
         if (length > MaximumBytes) throw new ThemeFileException(ThemeFileError.TooLarge);
         cancellationToken.ThrowIfCancellationRequested();
