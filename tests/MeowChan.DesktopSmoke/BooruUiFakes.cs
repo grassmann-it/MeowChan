@@ -204,6 +204,8 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     internal Func<string, BooruWatcherCommandResult>? OnRemove { get; set; }
     internal Func<string, BooruPostKey, bool>? OnOpenFinding { get; set; }
 
+    public long FindingsRevision { get; set; }
+
     public event Action? Changed;
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
 

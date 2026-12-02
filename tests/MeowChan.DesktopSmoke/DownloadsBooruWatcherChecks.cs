@@ -9,6 +9,7 @@ using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 
@@ -23,6 +24,8 @@ internal static class DownloadsBooruWatcherChecks
         const string query = "landscape";
         const string latest = "940000010";
         const string oldest = "940000001";
+        const string staleLatest = "940000013";
+        const long currentFindingsRevision = 1;
         BooruUiHarness fixture = new();
         FakeBooruSearchPort search = new() { ProviderId = "e926", ProviderName = "e926" };
         var targetFindings = Enumerable.Range(1, 10).Select(n => BooruPostKey.FromLegacy(search.ProviderId,
@@ -35,12 +38,23 @@ internal static class DownloadsBooruWatcherChecks
                 BooruPostView.From(post.Post with { Id = new(search.ProviderId, id), RawRating = "s" })));
         };
         BooruWorkbenchServices services = new(search, fixture.Queue, fixture.Watchers, fixture.Previews, fixture.Clock, fixture.Links.Actions);
+        fixture.Watchers.FindingsRevision = currentFindingsRevision;
         fixture.Watchers.Seed(
-            BooruUiFixtures.Watcher("w-first", query, clock: fixture.Clock, baseline: false),
-            BooruUiFixtures.Watcher("w-target", query, BooruWatcherStatus.Paused, fixture.Clock) with { LatestPostId = latest },
+            BooruUiFixtures.Watcher("w-first", query, clock: fixture.Clock, baseline: false) with
+            { FindingsRevision = currentFindingsRevision },
+            BooruUiFixtures.Watcher("w-target", query, BooruWatcherStatus.Paused, fixture.Clock) with
+            {
+                LatestPostId = latest,
+                FindingsRevision = currentFindingsRevision
+            },
             BooruUiFixtures.Watcher("w-wait", "flowers", BooruWatcherStatus.Cooldown, fixture.Clock,
-                cooldownUntil: fixture.Clock.GetUtcNow().AddMinutes(6), errorCode: "provider-throttled"),
-            BooruUiFixtures.Watcher("w-error", "sky", BooruWatcherStatus.Error, fixture.Clock, errorCode: "http-network"));
+                cooldownUntil: fixture.Clock.GetUtcNow().AddMinutes(6), errorCode: "provider-throttled") with
+            { FindingsRevision = currentFindingsRevision },
+            BooruUiFixtures.Watcher("w-error", "sky", BooruWatcherStatus.Error, fixture.Clock, errorCode: "http-network") with
+            {
+                LatestPostId = staleLatest,
+                FindingsRevision = currentFindingsRevision - 1
+            });
         var overrideField = typeof(MeowChan.Desktop.DesktopSessionHost).GetField("_booruServicesOverride", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var reconcile = typeof(MainWindow).GetMethod("OnBooruChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var originalService = (BooruWorkbenchServices?)overrideField.GetValue(window.SessionHost);
@@ -187,7 +201,9 @@ internal static class DownloadsBooruWatcherChecks
             Require(page.View.TryShowQueryInNewTab("unfinished_draft", search), "The existing draft could not be opened.");
             int draft = page.View.SearchTabs.ActiveId!.Value;
             page.View.ShowWatchers(search);
-            await ClickAsync(await WatcherActionAsync(BooruWorkbenchView.WatcherOpenPrefix));
+            await CheckWatcherBrowserActionAsync(page, "w-error", canOpen: false);
+            await CheckWatcherBrowserActionAsync(page, "w-target", canOpen: true);
+            await Program.WaitUntilAsync(() => fixture.Links.Opened.Count > 0, () => "The authorized e926 browser action did not run.");
             Require(fixture.Links.Opened.SequenceEqual([$"https://e926.net/posts/{latest}"]) && search.Requests == 0,
                 "The browser action changed or started an internal lookup.");
             await ClickAsync(await WatcherActionAsync(BooruWorkbenchView.WatcherSearchPrefix));
@@ -269,6 +285,7 @@ internal static class DownloadsBooruWatcherChecks
             }
             catalog.RecordObservation(Claim("940000011"), now.AddMinutes(11), BooruFindingKind.Watcher, "w-first", query);
             catalog.RecordObservation(Claim("940000012"), now.AddMinutes(12), BooruFindingKind.Search, null, query);
+            catalog.RecordObservation(Claim(staleLatest), now.AddMinutes(13), BooruFindingKind.Watcher, "w-error", "sky");
             BooruPostKey key = BooruPostKey.FromLegacy("e926", latest);
             string directory = Path.Combine(profile, "watcher-fixture", latest);
             string fileName = latest + ".png";
@@ -287,6 +304,40 @@ internal static class DownloadsBooruWatcherChecks
                 return action is not null;
             });
             return action!;
+        }
+
+        async Task CheckWatcherBrowserActionAsync(BooruPage page, string watcherId, bool canOpen)
+        {
+            Border? card = null;
+            await Program.WaitUntilAsync(() => (card = page.View.GetVisualDescendants().OfType<Border>().FirstOrDefault(candidate =>
+                candidate.Name == "BooruWatcher:" + watcherId && candidate.IsEffectivelyVisible)) is not null,
+                () => "No visible watcher card for " + watcherId);
+            Border target = card!;
+            Button? open = target.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                button.Name == BooruWorkbenchView.WatcherOpenPrefix + watcherId);
+            Require((open is not null) == canOpen, "The watcher browser control did not match the current findings revision for " + watcherId);
+            if (open is not null && WorkViewPolicy.Resolve("booru.result.open", page.View.CurrentWorkView) != Presence.Overflow)
+            {
+                Require(open.IsEffectivelyVisible && open.IsEffectivelyEnabled, "The watcher browser control was not available inline.");
+                await ClickAsync(open);
+                return;
+            }
+            Require(open is null || !open.IsEffectivelyVisible, "The overflow browser action was visible inline.");
+
+            target.BringIntoView();
+            if (native is null) target.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent });
+            else await native.RightClickAsync(target, new Point(12, 12));
+            ContextMenu menu = await OpenMenuAsync(target);
+            try
+            {
+                MenuItem? entry = menu.Items.OfType<MenuItem>().SingleOrDefault(item => Equals(item.Tag, BooruWorkbenchView.MenuOpenPost));
+                Require((entry is not null) == canOpen, "The watcher menu did not match the current findings revision for " + watcherId);
+                if (entry is null) return;
+                Require(entry.IsEffectivelyVisible && entry.IsEffectivelyEnabled, "The watcher browser entry was unavailable.");
+                if (native is null) SmokeActionClick.Execute(entry);
+                else await native.ClickAsync(entry);
+            }
+            finally { menu.Close(); }
         }
 
         async Task ClickAsync(Button button)
@@ -311,11 +362,11 @@ internal static class DownloadsBooruWatcherChecks
         return (ListBoxItem)list.ContainerFromIndex(index)!;
     }
 
-    private static async Task<ContextMenu> OpenMenuAsync(ListBoxItem row)
+    private static async Task<ContextMenu> OpenMenuAsync(Control origin)
     {
-        await Program.WaitUntilAsync(() => row.ContextMenu is { IsOpen: true } menu && menu.Bounds.Width > 0,
-            () => "No context menu opened on the watcher row.");
-        return row.ContextMenu!;
+        await Program.WaitUntilAsync(() => origin.ContextMenu is { IsOpen: true } menu && menu.Bounds.Width > 0,
+            () => "No context menu opened for " + (origin.Name ?? "the watcher row") + ".");
+        return origin.ContextMenu!;
     }
 
     private static MenuItem Item(ContextMenu menu, string id) => menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, id));
