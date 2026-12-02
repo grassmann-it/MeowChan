@@ -350,13 +350,12 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             string.Equals(file.Name, StorageRelocationOwnership.ReceiptName, StringComparison.OrdinalIgnoreCase)))
             throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, stage.Source,
                 "A manifest member occupies the private receipt name. Copy without the exclusive assignment instead.");
+        if (journal.Request.PrivateDestination)
+            stage = stage with { PublishedOwnership = _ownership.OpenPrivateEpoch(admission) };
         Directory.CreateDirectory(part);
         stage = stage with { TargetIdentity = StorageRelocationPaths.DirectoryIdentity(part).RelocationToken };
-        if (journal.Request.PrivateDestination)
-        {
-            stage = stage with { PublishedOwnership = _ownership.OpenPrivateEpoch(admission) };
+        if (stage.PublishedOwnership is not null)
             StorageRelocationOwnership.MarkPrivateTarget(journal, stage);
-        }
         return stage;
     }
 

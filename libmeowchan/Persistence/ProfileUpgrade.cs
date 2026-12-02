@@ -41,9 +41,30 @@ internal static class ProfileUpgrade
         ProfileSnapshot.CheckProfileEntry(directory);
         string manifestPath = Path.Combine(directory, ProfileManifest.FileName);
         ProfileSnapshot.CheckProfileEntry(manifestPath);
-        // Acquiring the lease can create protocol and lock files in the original profile.
-        if (!temporary && Directory.Exists(directory) && !File.Exists(manifestPath))
+        bool existingWithoutManifest = !temporary && Directory.Exists(directory) && !File.Exists(manifestPath);
+        if (existingWithoutManifest)
             ProfileSnapshot.CheckProfileTree(directory, ProfileLease.NormalizeDirectory(legacyDownloads), token);
+        // Never acquire a writable lease for a legacy source, even if its lock
+        // and protocol files are missing. Only the working copy is adopted.
+        if (existingWithoutManifest && !HasOnlyLeaseMetadata(directory))
+        {
+            ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(directory);
+            using (ProfileLease.LockUpgradeSource(directory))
+            using (ProfileLease.LockUpgradeSource(directory, legacy: true))
+            {
+                identity.EnsureMatches(directory);
+                ProfileLease.ThrowIfDiscarding(directory);
+                ArchiveExportMetadataFile.RejectLinks(generation);
+                if (!Directory.Exists(generation))
+                {
+                    if (ProfileManifest.Read(directory) is not null)
+                        throw new IOException("The upgrade source changed while it was being opened.");
+                    Prepare(directory, identity, generation, legacyDownloads, availableBytes, beforePublish, operation);
+                }
+            }
+            return OpenWorking(directory, generation, legacyDownloads, availableBytes, beforePublish, operation, backupFailed,
+                mediaLinksSkipped, out legacySourceChanged);
+        }
         ProfileLease? source = null;
         try
         {
@@ -64,9 +85,8 @@ internal static class ProfileUpgrade
                 return current;
             }
 
-            ArchiveExportMetadataFile.RejectLinks(generation);
-            if (!Directory.Exists(generation))
-                Prepare(source, generation, legacyDownloads, availableBytes, beforePublish, operation);
+            if (!HasPublishedGeneration(directory))
+                throw new IOException("The upgrade source changed while it was being opened.");
             return OpenWorking(directory, generation, legacyDownloads, availableBytes, beforePublish, operation, backupFailed, mediaLinksSkipped,
                 out legacySourceChanged);
         }
@@ -133,7 +153,7 @@ internal static class ProfileUpgrade
         && Directory.GetParent(profile) is { } parent && parent.Name.EndsWith(GenerationSuffix, PathComparison)
             ? parent.FullName : null;
 
-    private static void Prepare(ProfileLease source, string generation, string legacyDownloads,
+    private static void Prepare(string source, ProfileDirectoryIdentity identity, string generation, string legacyDownloads,
         Func<string, long>? availableBytes, Action? beforePublish, ProfileCopyOperation operation)
     {
         string staging = generation + ".pending-" + Guid.NewGuid().ToString("N");
@@ -142,17 +162,17 @@ internal static class ProfileUpgrade
             string snapshotPath = Path.Combine(staging, SnapshotDirectoryName);
             string prepared = Path.Combine(staging, WorkingDirectoryName);
             string stagingParent = Path.GetDirectoryName(staging)!;
-            ProfileSnapshot.CreatePrivateDirectory(staging, source.ProfileDirectory, copyAccess: operation.CopyAccess);
-            ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source.ProfileDirectory, stagingParent, operation.CopyAccess);
-            Guid id = ProfileInstanceIdentity.TryRead(source.ProfileDirectory)?.Id ?? Guid.NewGuid();
+            ProfileSnapshot.CreatePrivateDirectory(staging, source, copyAccess: operation.CopyAccess);
+            ProfileSnapshot.CreatePrivateDirectory(snapshotPath, source, stagingParent, operation.CopyAccess);
+            Guid id = ProfileInstanceIdentity.TryRead(source)?.Id ?? Guid.NewGuid();
             var initial = ProfileManifest.New(id, ProfileManifest.Preparing, new(), []);
             string defaultDownloads = ProfileLease.NormalizeDirectory(legacyDownloads);
-            ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, snapshotPath, initial, defaultDownloads,
-                availableBytes, operation);
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(source, () => identity.EnsureMatches(source),
+                snapshotPath, initial, defaultDownloads, availableBytes, operation);
             snapshot.RestoreData(snapshotPath, prepared, operation, privateStagingParent: stagingParent);
             var parts = ProfileManifest.Inspect(prepared, operation.Token);
             string[] roots = ProfileMediaRelocation.CurrentRoots(prepared, null, [],
-                sourceDirectory: source.ProfileDirectory, legacyDownloads: defaultDownloads);
+                sourceDirectory: source, legacyDownloads: defaultDownloads);
             var active = initial with { Parts = parts, ExternalMediaRoots = roots };
             snapshot = snapshot with { Profile = active };
             snapshot.Write(snapshotPath);
@@ -165,7 +185,7 @@ internal static class ProfileUpgrade
             snapshot.VerifyData(snapshotPath, operation);
             snapshot.VerifyExternalMedia(snapshotPath, operation);
             operation.Token.ThrowIfCancellationRequested();
-            source.EnsureDirectoryIdentity();
+            identity.EnsureMatches(source);
             Directory.Move(staging, generation);
         }
         finally

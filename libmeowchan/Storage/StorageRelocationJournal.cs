@@ -28,7 +28,7 @@ internal sealed record RelocationJournal(int Version, Guid Id, StorageRelocation
 internal sealed class StorageRelocationJournal(ProfileLease lease)
 {
     internal const string FileName = "storage-relocation.json";
-    internal static bool IsLocalMetadata(string name) => name == FileName || StorageRelocationOwnership.IsLocalMetadata(name)
+    internal static bool IsLocalMetadata(string name) => name == FileName
         || name.StartsWith(FileName + ".pending-", StringComparison.Ordinal)
             && Guid.TryParseExact(name.AsSpan(FileName.Length + ".pending-".Length), "N", out _);
 

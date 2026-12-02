@@ -26,10 +26,10 @@ internal static partial class RegularProfileFile
     private const int ErrorLoop = 40; // Linux ELOOP; lstat catches final links first.
     private static readonly bool FileLockingDisabled = ReadFileLockingDisabled();
 
-    internal static FileStream OpenRead(string path)
+    internal static FileStream OpenRead(string path, bool lockSharedOnUnix = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return OperatingSystem.IsWindows() ? OpenWindows(path) : OpenUnix(path);
+        return OperatingSystem.IsWindows() ? OpenWindows(path) : OpenUnix(path, lockSharedOnUnix);
     }
 
     internal static bool IsUnixRegularHandle(SafeFileHandle handle) => UnixFStat(handle, out FileStatus status) == 0
@@ -218,17 +218,17 @@ internal static partial class RegularProfileFile
         _ => new IOException("The profile file could not be read.")
     };
 
-    private static FileStream OpenUnix(string path)
+    private static FileStream OpenUnix(string path, bool lockShared)
     {
         if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
             || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
             throw new PlatformNotSupportedException("Safe profile reads are unavailable on this platform.");
-        try { return OpenUnixCore(path); }
+        try { return OpenUnixCore(path, lockShared); }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
         { throw new PlatformNotSupportedException("The runtime cannot safely inspect profile files."); }
     }
 
-    private static FileStream OpenUnixCore(string path)
+    private static FileStream OpenUnixCore(string path, bool lockShared)
     {
         FileStatus status;
         if (UnixLStat(path, out status) != 0)
@@ -258,7 +258,7 @@ internal static partial class RegularProfileFile
             // Match FileStream's cooperative sharing boundary. Constructing a
             // stream from an existing handle does not acquire its usual shared
             // advisory lock, so acquire a nonblocking PAL LOCK_SH ourselves.
-            if (!FileLockingDisabled && UnixFLock(handle, 1 | 4 /* LOCK_SH | LOCK_NB */) != 0)
+            if (lockShared && !FileLockingDisabled && UnixFLock(handle, 1 | 4 /* LOCK_SH | LOCK_NB */) != 0)
             {
                 int error = Marshal.GetLastPInvokeError();
                 // Like .NET FileStream, sharing locks are best-effort on Unix.

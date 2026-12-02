@@ -134,9 +134,36 @@ public sealed class ProfileLease : IDisposable
     internal static FileStream AcquireDiscardMarker(string marker) =>
         AcquireLock(marker, FileMode.Open, FileAccess.Read, FileShare.Delete);
 
+    // The upgrade source is not adopted. Lock only inodes already used by the
+    // old app; missing lock files must not be created in the source.
+    internal static FileStream? LockUpgradeSource(string directory, bool legacy = false)
+    {
+        if (legacy && RegularProfileFile.ReadBoundedText(Path.Combine(directory, MarkerName), MarkerValue.Length) is { } marker)
+        {
+            if (marker != MarkerValue) throw new InvalidDataException("The MeowChan profile protocol marker is invalid.");
+            return null;
+        }
+        string path = Path.Combine(directory, legacy ? LegacyLockName : LockName);
+        try
+        {
+            ProfileSnapshot.CheckProfileEntry(path);
+            return OperatingSystem.IsWindows()
+                ? AcquireLock(path, FileMode.Open, FileAccess.Read)
+                : TakeUnixLock(RegularProfileFile.OpenRead(path, lockSharedOnUnix: false));
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (IOException error)
+        {
+            IOException failure = new($"The profile '{directory}' could not be locked for upgrade.", error);
+            if (OperatingSystem.IsWindows() ? error.HResult == WindowsSharingViolation : IsUnixLockConflict(error.HResult))
+                failure.Data[LockConflictKey] = true;
+            throw failure;
+        }
+    }
+
     internal static bool IsLockConflict(IOException error) => error.Data[LockConflictKey] is true;
 
-    private static void ThrowIfDiscarding(string directory)
+    internal static void ThrowIfDiscarding(string directory)
     {
         try { File.GetAttributes(Path.Combine(directory, DiscardMarkerName)); }
         catch (FileNotFoundException) { return; }
@@ -231,7 +258,11 @@ public sealed class ProfileLease : IDisposable
         if (OperatingSystem.IsWindows())
             return new FileStream(path, mode, access, windowsShare);
 
-        FileStream stream = new FileStream(path, mode, access, FileShare.ReadWrite);
+        return TakeUnixLock(new FileStream(path, mode, access, FileShare.ReadWrite));
+    }
+
+    private static FileStream TakeUnixLock(FileStream stream)
+    {
         try
         {
             if (UnixFlock(stream.SafeFileHandle.DangerousGetHandle(), LockExclusive | LockNonBlocking) == 0)
