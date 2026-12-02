@@ -60,8 +60,11 @@ internal static class DownloadSearchChecks
             Require(input.IsVisible && search.IsChecked == true && input.IsKeyboardFocusWithin,
                 "The search button did not open the field.");
             Click(search);
-            Require(!input.IsVisible && search.IsChecked == false && grid.IsKeyboardFocusWithin && !search.Focusable,
-                "A second click did not close the search and return to the active list.");
+            Require(!input.IsVisible && search.IsChecked == false,
+                $"A second click did not close the search (field visible={input.IsVisible}, toggle checked={search.IsChecked}).");
+            Require(grid.IsKeyboardFocusWithin,
+                $"A second click did not return focus to the active list (focused={(window.FocusManager?.GetFocusedElement() as Control)?.Name}).");
+            Require(search.Focusable, "The search button is no longer keyboard focusable after closing the search.");
             RawInputModifiers primary = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             RawKeyboardInput.Press(window, Key.F, primary);
             Require(input.IsVisible && input.IsKeyboardFocusWithin, "The search shortcut did not open the field.");
