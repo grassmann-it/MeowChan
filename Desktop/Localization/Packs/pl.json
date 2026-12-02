@@ -3346,6 +3346,7 @@
     "media.selection.stampCount": "Zastosuj stempel ({0})",
     "media.matches.count": "Wyniki: {0}",
     "media.matches.taggable": "Wyniki, które można otagować: {0} z {1}",
+    "media.matches.updating": "Aktualizowanie wyników…",
     "media.matches.tag": "Otaguj wszystkie wyniki…",
     "media.matches.stamp": "Zastosuj stempel do wszystkich wyników…",
     "media.matches.stampQuestion": "Zastosować stempel do wszystkich wyników, które można otagować? Pliki: {0} z {1} · Tagi w stemplu: {2}.",

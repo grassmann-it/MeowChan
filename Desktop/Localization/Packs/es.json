@@ -3580,6 +3580,7 @@
     "media.selection.stampCount": "Aplicar sello ({0})",
     "media.matches.count": "Resultados: {0}",
     "media.matches.taggable": "Resultados que se pueden etiquetar: {0} de {1}",
+    "media.matches.updating": "Actualizando resultados…",
     "media.matches.tag": "Etiquetar todos los resultados…",
     "media.matches.stamp": "Aplicar sello a todos los resultados…",
     "media.matches.stampQuestion": "¿Aplicar el sello a todos los resultados que se pueden etiquetar? Archivos: {0} de {1} · Etiquetas del sello: {2}.",

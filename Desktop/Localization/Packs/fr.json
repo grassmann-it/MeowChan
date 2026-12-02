@@ -3575,6 +3575,7 @@
     "media.selection.stampCount": "Appliquer le tampon ({0})",
     "media.matches.count": "Résultats : {0}",
     "media.matches.taggable": "Résultats pouvant être tagués : {0} sur {1}",
+    "media.matches.updating": "Mise à jour des résultats…",
     "media.matches.tag": "Taguer tous les résultats…",
     "media.matches.stamp": "Appliquer le tampon à tous les résultats…",
     "media.matches.stampQuestion": "Appliquer le tampon à tous les résultats pouvant être tagués ? Fichiers : {0} sur {1} · Tags du tampon : {2}.",

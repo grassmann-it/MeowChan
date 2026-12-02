@@ -3386,6 +3386,7 @@
     "media.selection.stampCount": "스탬프 적용 ({0})",
     "media.matches.count": "검색 결과: {0}개",
     "media.matches.taggable": "태그를 지정할 수 있는 결과: {1}개 중 {0}개",
+    "media.matches.updating": "검색 결과 업데이트 중…",
     "media.matches.tag": "모든 검색 결과에 태그 지정…",
     "media.matches.stamp": "모든 검색 결과에 스탬프 적용…",
     "media.matches.stampQuestion": "태그를 지정할 수 있는 모든 결과에 스탬프를 적용할까요? 파일: {1}개 중 {0}개 · 스탬프의 태그: {2}개.",

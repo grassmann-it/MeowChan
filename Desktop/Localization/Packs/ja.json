@@ -3381,6 +3381,7 @@
     "media.selection.stampCount": "スタンプを適用（{0}）",
     "media.matches.count": "検索結果：{0}件",
     "media.matches.taggable": "タグ付け可能な結果：{1}件中{0}件",
+    "media.matches.updating": "検索結果を更新中…",
     "media.matches.tag": "すべての検索結果にタグ付け…",
     "media.matches.stamp": "すべての検索結果にスタンプを適用…",
     "media.matches.stampQuestion": "タグ付け可能な検索結果すべてにスタンプを適用しますか？ 対象ファイル：{1}件中{0}件 · スタンプのタグ：{2}件。",

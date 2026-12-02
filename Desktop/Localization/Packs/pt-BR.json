@@ -3326,6 +3326,7 @@
     "media.selection.stampCount": "Aplicar carimbo ({0})",
     "media.matches.count": "Resultados: {0}",
     "media.matches.taggable": "Resultados que podem receber tags: {0} de {1}",
+    "media.matches.updating": "Atualizando resultados…",
     "media.matches.tag": "Adicionar tags a todos os resultados…",
     "media.matches.stamp": "Aplicar carimbo a todos os resultados…",
     "media.matches.stampQuestion": "Aplicar o carimbo a todos os resultados que podem receber tags? Arquivos: {0} de {1} · Tags no carimbo: {2}.",

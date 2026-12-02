@@ -3340,6 +3340,7 @@
     "media.selection.stampCount": "Použít razítko ({0})",
     "media.matches.count": "Výsledky: {0}",
     "media.matches.taggable": "Výsledky, které lze označit: {0} z {1}",
+    "media.matches.updating": "Aktualizace výsledků…",
     "media.matches.tag": "Označit všechny výsledky…",
     "media.matches.stamp": "Použít razítko na všechny výsledky…",
     "media.matches.stampQuestion": "Použít razítko na všechny výsledky, které lze označit? Soubory: {0} z {1} · Štítky v razítku: {2}.",
