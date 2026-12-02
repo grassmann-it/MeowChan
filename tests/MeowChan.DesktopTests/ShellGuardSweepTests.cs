@@ -7,6 +7,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Theming;
 using MeowChan.Desktop.Updates;
 using MeowChan.Interfaces;
 
@@ -142,11 +143,109 @@ public sealed class ShellGuardSweepTests
             Assert.Equal(candidate.Language, Texts.Language);
         });
 
+    [Fact]
+    public void SettingsSaveCompletionKeepsTheThemeThatTheHeaderCommittedWhileItWasPending() =>
+        WithShell(async (window, session, profile) =>
+        {
+            TimeSpan timeout = TimeSpan.FromSeconds(10);
+            UserTheme theme = Assert.Single(session.Config.UserThemes.Themes);
+            Assert.Equal(theme.Preference, session.Config.Theme);
+            Click(window.FindControl<Button>("SettingsNavigationButton")!);
+            SettingsEditor editor = window.SettingsEditor;
+            Assert.Equal(theme.Preference, editor.SelectedTheme?.Value);
+            NumericUpDown interval = editor.FindControl<NumericUpDown>("RecheckTimerInput")!;
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+            await session.FlushPreferencesAsync().WaitAsync(timeout);
+
+            using var finishHeaderWrite = new ManualResetEventSlim();
+            TaskCompletionSource headerWriteStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource saved = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            editor.Saved += (_, _) => saved.TrySetResult();
+            session.BeforeFinalWriteIoForTests = unit =>
+            {
+                if (unit != "view") return;
+                headerWriteStarted.TrySetResult();
+                if (!finishHeaderWrite.Wait(timeout)) throw new TimeoutException("The concurrent settings save did not release the header write.");
+            };
+            try
+            {
+                Method<MainWindow>("ChooseThemePreference").Invoke(window, [ThemePreference.Light]);
+                await headerWriteStarted.Task.WaitAsync(timeout);
+
+                interval.Value = 91;
+                Click(save);
+                Assert.True(editor.IsBusy);
+                Assert.Equal(theme.Preference, session.Config.Theme);
+
+                finishHeaderWrite.Set();
+                await saved.Task.WaitAsync(timeout);
+                Assert.Equal(ThemePreference.Light, session.Config.Theme);
+                Assert.Equal(ThemePreference.Light, editor.SelectedTheme?.Value);
+                Assert.Equal(ThemePreference.Light, Config.LoadConfig(profile).Theme);
+
+                saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                interval.Value = 92;
+                Click(save);
+                await saved.Task.WaitAsync(timeout);
+
+                Config reloaded = Config.LoadConfig(profile);
+                Assert.Equal(92, reloaded.RecheckTimer);
+                Assert.Equal(ThemePreference.Light, reloaded.Theme);
+                Assert.Equal(theme, Assert.Single(reloaded.UserThemes.Themes));
+            }
+            finally
+            {
+                session.BeforeFinalWriteIoForTests = null;
+                finishHeaderWrite.Set();
+                await session.FlushPreferencesAsync().WaitAsync(timeout);
+            }
+        }, configure: config =>
+        {
+            config.Theme = AddTheme(config, "Night shift").Preference;
+        });
+
+    [Fact]
+    public void DirectThemeSaveKeepsTheMergedLibraryAndAnUnrelatedSettingsDraft() =>
+        WithShell(async (window, session, profile) =>
+        {
+            Click(window.FindControl<Button>("SettingsNavigationButton")!);
+            SettingsEditor editor = window.SettingsEditor;
+            editor.FindControl<NumericUpDown>("RecheckTimerInput")!.Value = 91;
+            int previousInterval = session.Config.RecheckTimer;
+            Config candidate = session.Config.Clone();
+            UserTheme draft = AddTheme(candidate, "Night shift");
+            candidate.Theme = draft.Preference;
+            Config other = session.Config.Clone();
+            UserTheme savedFirst = AddTheme(other, "Cloud cover");
+            await session.ApplySettingsAsync(other);
+
+            await (Task)Method<SettingsEditor>("CommitUserThemeSettingsAsync").Invoke(editor, [candidate])!;
+
+            Config reloaded = Config.LoadConfig(profile);
+            foreach (Config confirmed in new[] { session.Config, reloaded })
+            {
+                Assert.Equal(savedFirst, confirmed.UserThemes.Find(savedFirst.Preference));
+                Assert.Equal(draft, confirmed.ActiveUserTheme);
+                Assert.Equal(previousInterval, confirmed.RecheckTimer);
+            }
+            Assert.Equal(draft.Preference, editor.SelectedTheme?.Value);
+            Assert.Equal(91m, editor.RecheckTimer);
+        });
+
+    private static UserTheme AddTheme(Config config, string name)
+    {
+        Assert.Equal(UserThemeError.None, config.UserThemes.TryAdd(name, ThemeTokenTheme.Dark, ThemeColorOverrides.Empty,
+            out UserThemeLibrary library, out UserTheme? theme));
+        config.UserThemes = library;
+        return Assert.IsType<UserTheme>(theme);
+    }
+
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
     private static MethodInfo Method<T>(string name) => typeof(T).GetMethod(name, PrivateInstance)!;
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    private static void WithShell(Func<MainWindow, DesktopSessionHost, string, Task> test, bool useBoardArchive = false) =>
+    private static void WithShell(Func<MainWindow, DesktopSessionHost, string, Task> test, bool useBoardArchive = false,
+        Action<Config>? configure = null) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -156,11 +255,13 @@ public sealed class ShellGuardSweepTests
             {
                 using TempDirectory profile = new();
                 using BoardArchiveHostTests.ArchiveTransport transport = new() { EmptyLiveCatalog = true };
-                new Config
+                Config config = new()
                 {
                     DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1,
                     WorkspaceMode = "Advanced", Language = "en", DownloadsPaused = !useBoardArchive
-                }.SaveConfig(profile.Path);
+                };
+                configure?.Invoke(config);
+                config.SaveConfig(profile.Path);
                 await using DesktopSessionHost session = useBoardArchive
                     ? BoardArchiveHostTests.CreateHost(profile.Path, transport)
                     : new(profile.Path, Array.Empty<IImageBoard>(),

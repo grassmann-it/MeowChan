@@ -273,7 +273,7 @@ public partial class SettingsEditor
         IsBusy = true;
         try
         {
-            await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings);
+            await ThemeColorsCommit.CommitAsync(_config, draft, _applySettings, _applySettingsPublishesConfig);
             ClearThemeError();
         }
         finally { IsBusy = false; }
@@ -313,8 +313,11 @@ public partial class SettingsEditor
         {
             if (_applySettings == null) candidate.SaveConfig();
             else await _applySettings(candidate);
-            _config.UserThemes = candidate.UserThemes;
-            _config.Theme = candidate.Theme;
+            if (!_applySettingsPublishesConfig)
+            {
+                _config.UserThemes = candidate.UserThemes;
+                _config.Theme = candidate.Theme;
+            }
             if (_isClosed) return;
             if (_applySettings == null) ApplyTrialVariant(null);
             RefreshThemeChoices(_config.Theme);

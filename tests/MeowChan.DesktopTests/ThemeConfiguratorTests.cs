@@ -279,6 +279,22 @@ public sealed class ThemeConfiguratorTests : IDisposable
     }
 
     [Fact]
+    public async Task ASessionHostedColorCommitKeepsThePublishedColors()
+    {
+        Config committed = new();
+        ThemeColorOverrides draft = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Light, ThemeUserColors.Accent, C("#1C5C36"));
+        ThemeColorOverrides published = draft.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, C("#4CC38A"));
+        await ThemeColorsCommit.CommitAsync(committed, draft, candidate =>
+        {
+            Assert.Equal(draft, candidate.ThemeOverrides);
+            committed.ThemeOverrides = published;
+            return Task.CompletedTask;
+        }, applyPublishesConfig: true);
+
+        Assert.Equal(published, committed.ThemeOverrides);
+    }
+
+    [Fact]
     public async Task AFailingSettingsPathLeavesTheCommittedProfileAlone()
     {
         var committed = new Config();
