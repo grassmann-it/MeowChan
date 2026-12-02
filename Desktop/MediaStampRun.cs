@@ -70,14 +70,16 @@ internal sealed class MediaStampRun : IDisposable
 
     private static string Group(int value) => value.ToString("N0", Texts.Culture);
 
-    internal async Task<MediaStampRun> ApplyAsync(CancellationToken token)
+    internal async Task<MediaStampRun> ApplyAsync(CancellationToken token, Func<bool>? writeOutcomesKnown = null)
     {
         try
         {
             QuickTagStampResult result = await _session.ApplyStampJoinedAsync(token);
-            if (!result.Complete || result.Given != 0 || _previous is not { HasOwnUndo: true } previous) return this;
+            if (result.Given != 0 || HasOwnUndo || _previous is not { HasOwnUndo: true } previous ||
+                writeOutcomesKnown?.Invoke() == false) return this;
+            if (!result.Complete && (writeOutcomesKnown == null || !token.IsCancellationRequested)) return this;
 
-            // Report the checked no-op while keeping the original run and its frozen undo target.
+            // Report the new attempt while keeping the original run and its frozen undo target.
             previous._noOpResult = CurrentResult;
             _previous = null;
             Dispose();

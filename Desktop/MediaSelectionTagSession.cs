@@ -81,6 +81,8 @@ internal sealed class MediaSelectionTagSession
     internal bool Busy { get; private set; }
     internal string? MessageKey { get; private set; }
     internal bool Changed { get; private set; }
+    // A write can fail without an acknowledgement. A later write cannot resolve that earlier outcome.
+    internal bool HasUnconfirmedWrites { get; private set; }
     internal event Action? Updated;
 
     internal bool IsChosen(int index) => _chosen[index];
@@ -196,10 +198,20 @@ internal sealed class MediaSelectionTagSession
         IReadOnlyList<MediaTagSubject> targets = Subjects(tag, carrying: !assigned)
             .Select(subject => MediaTagSubjects.Freeze(subject, snapshot)).ToArray();
         if (targets.Count == 0) return false;
-        PrivateTagCommit commit = await _set(tag, targets, assigned, snapshot.Revision, token);
-        Adopt(commit.Snapshot);
-        Remember(commit, targets, assigned);
-        return commit.Changed;
+        try
+        {
+            PrivateTagCommit commit = await _set(tag, targets, assigned, snapshot.Revision, token);
+            Adopt(commit.Snapshot);
+            Remember(commit, targets, assigned);
+            return commit.Changed;
+        }
+        // A domain rejection and cancellation on the supplied command token occur before the atomic publication.
+        catch (Exception error) when (error is not PrivateTagStoreException &&
+            (error is not OperationCanceledException cancelled || cancelled.CancellationToken != token || !token.IsCancellationRequested))
+        {
+            HasUnconfirmedWrites = true;
+            throw;
+        }
     }
 
     private void Remember(PrivateTagCommit commit, IReadOnlyList<MediaTagSubject> subjects, bool assigned)

@@ -307,7 +307,7 @@ public sealed partial class MediaPage
     {
         MediaStampRun run = new(options, QuickTagTarget.For(target, completion), scope, _mediaStampRun);
         _mediaStampRun = run;
-        OpenActions.Start(() => ApplyMediaStampAsync(run, query), command);
+        OpenActions.Start(() => ApplyMediaStampAsync(run, target, query), command);
     }
 
     private static StampCompletionCheck CaptureViewStampCompletion(IReadOnlyList<MediaTagSubject> scope,
@@ -323,7 +323,7 @@ public sealed partial class MediaPage
         catch (ObjectDisposedException) when (token.IsCancellationRequested) { return null; }
     };
 
-    private async Task ApplyMediaStampAsync(MediaStampRun run, CancellationToken query)
+    private async Task ApplyMediaStampAsync(MediaStampRun run, MediaSelectionTagSession target, CancellationToken query)
     {
         using CancellationTokenSource write = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, query);
         _mediaStampWrite = write;
@@ -331,7 +331,7 @@ public sealed partial class MediaPage
         {
             await RunMediaStampAsync(async () =>
             {
-                _mediaStampRun = await run.ApplyAsync(write.Token);
+                _mediaStampRun = await run.ApplyAsync(write.Token, () => !target.HasUnconfirmedWrites);
             });
         }
         finally { _mediaStampWrite = null; }

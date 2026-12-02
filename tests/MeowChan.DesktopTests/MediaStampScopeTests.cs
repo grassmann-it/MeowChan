@@ -387,6 +387,99 @@ public sealed class MediaStampScopeTests
         Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void MatchStampCancelledByANameEditPreservesOnlyTheProvenUndo(bool firstTagApplied, bool lostAcknowledgement) =>
+        WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        page.ApplyWorkView(WorkView.Simple, viewChanged: true);
+        page.ShowOnlyThread(fixture.Entries[0].Key.Thread, string.Empty);
+        await page.PresentTask;
+        ListBox grid = ById<ListBox>(page, "MediaGrid");
+        Assert.Equal("101", Assert.IsType<MediaLibraryTileRow>(Assert.Single(grid.Items)).Entry.BooruPostId);
+        grid.SelectedIndex = 0;
+        PressMediaStamp(grid);
+        Button undo = ById<Button>(page, "MediaStampUndo");
+        await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo for the original selection");
+        PrivateTagStoreSnapshot original = Snapshot(session);
+        Assert.Equal(new[] { "cat", "dog" }, original.TagsOf(fixture.Subjects[0]).Select(tag => tag.Name.Display));
+        MediaTagSubject.Local next = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[1]);
+        Assert.Empty(original.TagsOf(next));
+
+        page.ShowOnlyThread(fixture.Entries[1].Key.Thread, string.Empty);
+        await page.PresentTask;
+        Assert.Equal("102", Assert.IsType<MediaLibraryTileRow>(Assert.Single(grid.Items)).Entry.BooruPostId);
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        TaskCompletionSource<CancellationToken> entered;
+        TaskCompletionSource release;
+        MediaSelectionTagServices services = Assert.IsType<MediaSelectionTagServices>(page.TagServices);
+        if (lostAcknowledgement)
+        {
+            entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.TagServices = services with
+            {
+                SetMany = async (tag, subjects, assigned, revision, token) =>
+                {
+                    await services.SetMany(tag, subjects, assigned, revision, token);
+                    entered.TrySetResult(token);
+                    await release.Task.WaitAsync(deadline);
+                    throw new OperationCanceledException(); // No acknowledgement of the already published write.
+                }
+            };
+        }
+        else
+        {
+            (entered, release) = HoldStampWrite(session, next, matchingWrite: firstTagApplied ? 2 : 1);
+        }
+
+        try
+        {
+            ConfirmMediaMatchStamp(page);
+            CancellationToken write = await entered.Task.WaitAsync(deadline);
+            Assert.False(undo.IsEnabled);
+            page.NameFilter.Debounce = TimeSpan.FromMinutes(1);
+            page.NameFilter.Text = "no-fixture-matches";
+            Assert.True(page.NameFilter.IsQueryPending);
+            await BooruTestSupport.WaitAsync(() => write.IsCancellationRequested, "the edit to cancel the confirmed stamp");
+        }
+        finally { release.TrySetResult(); }
+
+        page.ShowOnlyThread(fixture.Entries[1].Key.Thread, string.Empty);
+        await page.PresentTask;
+        Button stamp = MediaMatchStampSource(page);
+        await BooruTestSupport.WaitAsync(() => stamp.IsEnabled, "the cancelled stamp to finish");
+        page.TagServices = services;
+        session.LocalMediaChecksForTests = null;
+        PrivateTagStoreSnapshot cancelled = Snapshot(session);
+        bool newTagWritten = firstTagApplied || lostAcknowledgement;
+        Assert.Equal(original.Revision + (newTagWritten ? 1 : 0), cancelled.Revision);
+        Assert.Equal(new[] { "cat", "dog" }, cancelled.TagsOf(fixture.Subjects[0]).Select(tag => tag.Name.Display));
+        Assert.Equal(newTagWritten ? new[] { "cat" } : Array.Empty<string>(), cancelled.TagsOf(next).Select(tag => tag.Name.Display));
+        if (!newTagWritten) Assert.Equal(original.Fingerprint, cancelled.Fingerprint);
+        if (lostAcknowledgement)
+        {
+            Assert.False(undo.IsEffectivelyVisible);
+            return;
+        }
+
+        Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
+        Click(undo);
+        await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the proven stamp change to be undone");
+        PrivateTagStoreSnapshot restored = Snapshot(session);
+        Assert.Equal(cancelled.Revision + 1, restored.Revision);
+        Assert.Equal(firstTagApplied ? new[] { "cat", "dog" } : new[] { "cat" },
+            restored.TagsOf(fixture.Subjects[0]).Select(tag => tag.Name.Display));
+        Assert.Empty(restored.TagsOf(next));
+        Assert.All(fixture.Subjects[2..], subject => Assert.Empty(restored.TagsOf(subject)));
+    });
+
     [Fact]
     public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
     {
@@ -1375,14 +1468,15 @@ public sealed class MediaStampScopeTests
             DateTimeOffset.UnixEpoch.AddDays(1));
 
     private static (TaskCompletionSource<CancellationToken> Entered, TaskCompletionSource Release) HoldStampWrite(
-        DesktopSessionHost session, MediaTagSubject.Local blocked)
+        DesktopSessionHost session, MediaTagSubject.Local blocked, int matchingWrite = 1)
     {
         CancellationToken deadline = BooruComponentDispatcher.Cancellation;
         TaskCompletionSource<CancellationToken> entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int checks = 0;
         session.LocalMediaChecksForTests = async (observations, token) =>
         {
-            if (observations.Contains(blocked.Observation))
+            if (observations.Contains(blocked.Observation) && Interlocked.Increment(ref checks) >= matchingWrite)
             {
                 entered.TrySetResult(token);
                 await release.Task.WaitAsync(deadline);
