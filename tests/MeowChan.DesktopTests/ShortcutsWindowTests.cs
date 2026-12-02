@@ -215,16 +215,23 @@ public sealed class ShortcutsWindowTests : IDisposable
     {
         string fullscreen = Source("Desktop/Shell/MainWindow.Fullscreen.cs");
         string show = Between(fullscreen, "private void ShowShellHelp(", "private void OnShortcutsWindowClosed(");
+        Assert.Contains("ShortcutsWindow.For(this) is { IsVisible: true }", show);
+        Assert.Contains("DismissShellHelp();", show);
         Assert.Contains("ShortcutsWindow.Open(this, SettingsEditor, context", show);
         Assert.Contains("_gallery.ShortcutHelp() : ShellHelpContext()", show);
+        Assert.Contains("ShortcutHelpMenuItem.IsChecked = window.IsVisible;", show);
         Assert.Contains("ShortcutsWindow.IsPassive(window)", fullscreen);
         Assert.Contains("case \"viewer.shortcut-help\": ShowShellHelp(); return;", Source("Desktop/Shell/MainWindow.MacMenu.cs"));
         string settings = Source("Desktop/Views/Settings/SettingsEditor.axaml.cs");
         Assert.Contains("ShortcutBindingsCommit.ApplyTo(candidate, savedShortcuts);", settings);
+        Assert.Contains("if (!await SaveWithDownloadStorageChoiceAsync(candidate)) return;", settings);
         Assert.Contains("ShortcutsEditor.CommitSaved(savedShortcuts);", settings);
-        Assert.Contains("await ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);", settings);
         Assert.Contains("await ShortcutBindingsCommit.CommitAsync(_config, draft, _applySettings);", settings);
         Assert.Contains("ShortcutsEditor.Host = this;", settings);
+        string storage = Between(Source("Desktop/Views/Settings/SettingsEditor.DownloadStorage.cs"),
+            "private async Task<bool> SaveWithDownloadStorageChoiceAsync(", "private async void OnManageDownloadStorageClick(");
+        Assert.Contains("await ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);", storage);
+        Assert.Contains("return ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);", storage);
         string window = Source("Desktop/Views/Shortcuts/ShortcutsWindow.cs");
         Assert.Contains("DialogWindow.Configure(this, DialogSize.L, modal: false);", window);
         Assert.Contains("DialogEscape.Attach(this, Editor.TryCancelLocal, () => Editor.IsSaving);", window);
