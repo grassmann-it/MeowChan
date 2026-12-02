@@ -180,11 +180,23 @@ static async Task<object> PluginsAsync(DesktopSessionHost host, TimeSpan deadlin
     // The same plugin session the application uses; the consumer directory carries the delivered plugins/ tree.
     var session = host.Plugins ?? throw new InvalidOperationException("The plugin session is not available.");
     var snapshot = await session.ProfileStore.ReadAsync().WaitAsync(deadline);
+    var dobrochan = await host.ProjectExperimentalSourceActivationAsync("https://rf.dobrochan.net/vichan/d/res/1307.html")
+        .WaitAsync(deadline);
     return new
     {
         snapshot.Revision,
         Warnings = session.Warnings.ToArray(),
         Sources = session.Sources.Select(source => source.Name).OrderBy(name => name, StringComparer.Ordinal).ToArray(),
+        FamilySites = session.GetBundledSources().Where(site => site.Kind == BundledSourceKind.Chan && site.HasSiteSwitch)
+            .Select(site => new { site.SourceId, site.PluginId, site.IsEnabledNow }).ToArray(),
+        DobrochanOptIn = new
+        {
+            Status = dobrochan.Status.ToString(),
+            PluginOwnerId = dobrochan.Target?.PluginOwnerId,
+            SourceId = dobrochan.Target?.SourceId,
+            RequestsMismatchPermission = dobrochan.Target?.RequestsMismatchPermission,
+            IsGranted = dobrochan.Target?.IsGranted
+        },
         Plugins = snapshot.Plugins.OrderBy(plugin => plugin.PluginId, StringComparer.Ordinal).Select(plugin => new
         {
             plugin.PluginId, plugin.Enabled, Active = plugin.Active != null, ActiveExecutionRevision = plugin.Active?.ExecutionRevision,

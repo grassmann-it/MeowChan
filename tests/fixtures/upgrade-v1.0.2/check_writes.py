@@ -19,15 +19,12 @@ from pathlib import Path
 import re
 import sys
 
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from check import LEGACY_CHAN_STATES, PLUGIN_STATE, check_legacy_chan_states, document, plugin_rows, read  # noqa: E402
+
 REQUIRED_PLUGINS = ('meowchan.official.4chan', 'meowchan.official.8kun', 'meowchan.official.danbooru')
-LEGACY_CHAN_STATES = {
-    'meowchan.source.lainchan': False,
-    'meowchan.source.leftypol': False,
-    'meowchan.source.sushichan': False,
-    'meowchan.source.uboachan': False,
-    'meowchan.source.wizchan': True,
-    'meowchan.source.zzzchan': True,
-}
 CHAN_FAMILIES = {
     'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan', 'dobrochan'),
     'meowchan.source.jschan': ('zzzchan',),
@@ -74,12 +71,6 @@ def check_plugins(cycles, required=REQUIRED_PLUGINS):
             require(plugin['Enabled'] and plugin['Active'] and plugin['Problem'] is None,
                     f"{name}: plugin not active: {plugin_id} ({plugin['Problem']})")
         for plugin in by_id.values():
-            # A replaced 1.0.x record deliberately keeps Enabled=true in the profile while
-            # Active is cleared and Problem explains the family takeover. The dedicated
-            # migration check below validates those records instead of treating them as
-            # broken active plugins.
-            if plugin['PluginId'] in LEGACY_CHAN_STATES:
-                continue
             require(not plugin['Enabled'] or (plugin['Active'] and plugin['Problem'] is None),
                     f"{name}: enabled plugin without a working build: {plugin['PluginId']} ({plugin['Problem']})")
     enabled = [p for p in reference if p[1]]
@@ -87,31 +78,37 @@ def check_plugins(cycles, required=REQUIRED_PLUGINS):
 
 
 def check_chan_family_migration(profile, cycles):
-    """The released 1.0.2 single-site records are retained, but ownership moves once to families."""
+    """The families take ownership and the retirement backup preserves the old switches."""
     profile = Path(profile)
-    switch_path = profile / 'chan-sources.json'
-    switches = load(switch_path)
+    state_path = profile / PLUGIN_STATE
+    current = plugin_rows(read(state_path), 'active profile')
+    require(not current.keys() & LEGACY_CHAN_STATES.keys(), 'active profile still contains legacy chan plugins')
+    backups = list(state_path.parent.glob('state.pre-retirement-*.json'))
+    require(len(backups) == 1, 'expected exactly one chan plugin retirement backup')
+    backup = backups[0]
+    backup_bytes = read(backup)
+    require(backup.name == f'state.pre-retirement-{digest(backup_bytes)[:16]}.json', 'chan plugin retirement backup digest mismatch')
+    check_legacy_chan_states(plugin_rows(backup_bytes, backup.name), backup.name)
+
+    switches = document(profile / 'chan-sources.json')
     require(switches.get('Version') == 1, 'chan site switch version mismatch')
-    require(switches.get('Enabled') == {
-        'lainchan': False, 'leftypol': False, 'sushichan': False,
-        'uboachan': False, 'wizchan': True, 'zzzchan': True,
-    }, 'chan site switch state was not taken over from 1.0.2')
+    require(switches.get('BundledDefaults') is False, 'upgraded profile uses bundled site defaults')
+    migrated_switches = {pid.removeprefix('meowchan.source.'): state for pid, state in LEGACY_CHAN_STATES.items()}
+    enabled = switches.get('Enabled')
+    require(isinstance(enabled, dict) and enabled.keys() == migrated_switches.keys()
+            and all(enabled[site] is state for site, state in migrated_switches.items()),
+            'chan site switch state was not taken over from 1.0.2')
     require(switches.get('Migrated') == sorted(LEGACY_CHAN_STATES), 'chan site migration markers mismatch')
-    expected_sites = sorted(site for sites in CHAN_FAMILIES.values() for site in sites)
-    expected_sources = sorted(expected_sites + ['2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
-                                                 'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
+    family_owners = {site: family for family, sites in CHAN_FAMILIES.items() for site in sites}
+    expected_sources = sorted([*family_owners, '2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
+                               'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
     for name, cycle in cycles:
         plugins = cycle.get('Plugins')
         require(isinstance(plugins, dict), name + ': missing plugin projection')
         rows = plugins.get('Plugins')
         require(isinstance(rows, list), name + ': missing plugin rows')
         by_id = {row.get('PluginId'): row for row in rows}
-        for plugin_id, enabled in LEGACY_CHAN_STATES.items():
-            old = by_id.get(plugin_id)
-            require(old is not None, f'{name}: legacy plugin missing: {plugin_id}')
-            require(old.get('Enabled') is enabled, f'{name}: legacy enabled state changed: {plugin_id}')
-            require(not old.get('Active') and 'Replaced by the bundled plugin' in (old.get('Problem') or ''),
-                    f'{name}: legacy plugin still owns a source: {plugin_id}')
+        require(not by_id.keys() & LEGACY_CHAN_STATES.keys(), f'{name}: legacy chan plugin was not retired')
         for family_id in CHAN_FAMILIES:
             family = by_id.get(family_id)
             require(family is not None and family.get('Enabled') and family.get('Active') and family.get('Problem') is None,
@@ -119,6 +116,19 @@ def check_chan_family_migration(profile, cycles):
         sources = plugins.get('Sources')
         require(isinstance(sources, list) and sorted(sources) == expected_sources,
                 f'{name}: family source inventory is not unique/complete')
+        sites = plugins.get('FamilySites')
+        require(isinstance(sites, list) and sorted(row['SourceId'] for row in sites) == sorted(family_owners),
+                f'{name}: family site switch inventory is not unique/complete')
+        for site in sites:
+            source_id = site['SourceId']
+            require(site['PluginId'] == family_owners[source_id], f'{name}: incorrect family owner: {source_id}')
+            require(site['IsEnabledNow'] is migrated_switches.get(source_id, False),
+                    f'{name}: incorrect effective site switch: {source_id}')
+        opt_in = plugins.get('DobrochanOptIn')
+        require(isinstance(opt_in, dict) and opt_in.get('Status') == 'ConfirmationRequired'
+                and opt_in.get('PluginOwnerId') == family_owners['dobrochan'] and opt_in.get('SourceId') == 'dobrochan'
+                and opt_in.get('RequestsMismatchPermission') is False and opt_in.get('IsGranted') is False,
+                f'{name}: Dobrochan opt-in or strict media policy mismatch')
 
 
 def check_cycle_shape(name, cycle, profile, revision, version, mode):
@@ -236,7 +246,7 @@ def check_writes(profile, results, writes, revision, version):
         f"WRITES OK settings=volume {w['Settings']['VolumeBefore']}->47,parallel {w['Settings']['ParallelBefore']}->{w['Settings']['ParallelAfter']} "
         f"pause=kept thread-tag=created,v1 conversion=store-level,v2 backup={V1_BACKUP},byte-identical,sha256={digest(v1_bytes)[:16]} {rotating_note}",
         f'READBACK OK restarts=2 tags={",".join(expected_tags)} settings=47 archive/favorites/ratings/bookmarks/watch=unchanged',
-        'PLUGINS OK ' + plugin_line + ' chan-families=2 legacy-single-site-records=6,ownership-unique',
+        'PLUGINS OK ' + plugin_line + ' chan-families=2 legacy-retired=6,backed-up sources=17,unique dobrochan=opt-in',
     ]
     return lines
 

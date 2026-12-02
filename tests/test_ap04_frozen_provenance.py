@@ -3,6 +3,7 @@
 Run: python3 -m unittest discover -s tests -p test_ap04_frozen_provenance.py -v
 The main() harness substitutes heavy steps only; its green control is NOT AP04 evidence.
 """
+import base64
 import contextlib
 import hashlib
 import io
@@ -281,7 +282,6 @@ class FrozenProvenanceTests(unittest.TestCase):
         return {'Schema': 'meowchan.synthetic-upgrade-102.v1', 'Synthetic': True,
                 'SourceRevision': runner.RELEASE_REVISION, 'ProductVersion': '1.0.2+' + runner.RELEASE_REVISION,
                 'SourceManifestSha256': digest(manifest_path.read_bytes()),
-                'Files': {'synthetic-input.txt': digest(b'synthetic input, no user data')},
                 'Threads': [{'Id': item, 'Posts': [{'PostId': '123'}, {'PostId': '124'}], 'Asset': asset} for item in ids],
                 'Inventory': {
                     'MediaFavorites': [{'Length': asset['Length'], 'Key': {'Thread': item, 'Sha256': asset['Sha256']}} for item in ids],
@@ -300,22 +300,32 @@ class FrozenProvenanceTests(unittest.TestCase):
         generator = self.base / 'synthetic_generator.py'
         # Execute only a Python stand-in for the generator. Receipt/source validation and
         # subprocess exit handling remain the runner's real public path through check.py.
-        for field, bad in ((None, None), ('SourceRevision', self.sha),
-                           ('ProductVersion', '1.1.0+' + self.sha), ('SourceManifestSha256', '0' * 64)):
+        for field, bad in ((None, None), ('SourceRevision', self.sha), ('ProductVersion', '1.1.0+' + self.sha),
+                           ('SourceManifestSha256', '0' * 64), ('stored legacy switch', True)):
             with self.subTest(field=field):
                 document = dict(receipt)
-                if field:
+                states = dict(source_check.LEGACY_CHAN_STATES)
+                if field == 'stored legacy switch':
+                    states['meowchan.source.lainchan'] = bad
+                elif field:
                     document[field] = bad
+                payload = json.dumps({'plugins': [{'pluginId': pid, 'enabled': state} for pid, state in states.items()]}).encode()
+                envelope = json.dumps({'version': 1, 'sha256': digest(payload).upper(),
+                                       'payload': base64.b64encode(payload).decode('ascii')}).encode()
+                document['Files'] = {'plugin-state/state.json': digest(envelope)}
                 generator.write_text('from pathlib import Path\n'
                                      f'p = Path({str(ctx.profile)!r})\n'
-                                     'p.mkdir(parents=True, exist_ok=True)\n'
-                                     '(p / "synthetic-input.txt").write_bytes(b"synthetic input, no user data")\n'
+                                     '(p / "plugin-state").mkdir(parents=True, exist_ok=True)\n'
+                                     f'(p / "plugin-state/state.json").write_bytes({envelope!r})\n'
                                      f'(p / "v102-receipt.json").write_text({json.dumps(document)!r})\n')
                 with mock.patch.object(ctx, 'heavy', return_value=[sys.executable, '-I', str(generator)]):
                     if field:
                         with self.assertRaisesRegex(runner.StepFailed, 'released-receipt-check: exit 1'):
                             runner.step_released_generate(ctx)
-                        self.assertIn('CHECK FAILED:', (ctx.logs / 'released-receipt-check.log').read_text())
+                        log = (ctx.logs / 'released-receipt-check.log').read_text()
+                        self.assertIn('CHECK FAILED:', log)
+                        if field == 'stored legacy switch':
+                            self.assertIn('legacy enabled state changed: meowchan.source.lainchan', log)
                     else:
                         self.assertTrue(runner.step_released_generate(ctx).startswith('RECEIPT OK synthetic=true'))
                         self.assertEqual(document, json.loads((ctx.evidence / 'released-receipt.json').read_text()))

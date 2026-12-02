@@ -13,6 +13,7 @@ OVERLAY = 'tests/Upgrade102FixtureGenerator/'
 PNG = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nAAAAABJRU5ErkJggg==')
 PNG_SHA1 = base64.b64encode(hashlib.sha1(PNG).digest()).decode('ascii')
 URLS = {'https://boards.4chan.org/g/thread/123', 'https://8kun.top/g/res/123.html'}
+PLUGIN_STATE = 'plugin-state/state.json'
 LEGACY_CHAN_STATES = {
     'meowchan.source.lainchan': False,
     'meowchan.source.leftypol': False,
@@ -62,6 +63,25 @@ def safe(root, name):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def plugin_rows(data, label):
+    envelope = json.loads(data, object_pairs_hook=unique)
+    version = envelope['version']
+    require(type(version) is int and version in (1, 2), f'{label}: unknown plugin state version')
+    payload = base64.b64decode(envelope['payload'], validate=True)
+    require(envelope['sha256'] == digest(payload).upper(), f'{label}: plugin state payload digest mismatch')
+    document = json.loads(payload, object_pairs_hook=unique)
+    rows = (document if version == 1 else document['profile'])['plugins']
+    by_id = {row['pluginId']: row for row in rows}
+    require(len(by_id) == len(rows), f'{label}: duplicate plugin ID')
+    return by_id
+
+
+def check_legacy_chan_states(plugins, label):
+    for plugin_id, expected in LEGACY_CHAN_STATES.items():
+        require(plugin_id in plugins, f'{label}: legacy plugin missing: {plugin_id}')
+        require(plugins[plugin_id]['enabled'] is expected, f'{label}: legacy enabled state changed: {plugin_id}')
 
 
 def thread_id(value):
@@ -138,7 +158,11 @@ def main():
         require(thread['Asset']['Length'] == len(PNG) and thread['Asset']['Sha256'].lower() == digest(PNG) and
                 thread['Asset']['Sha1'] == PNG_SHA1, 'media integrity mismatch')
     legacy = receipt.get('LegacyChanPlugins')
-    require(legacy == LEGACY_CHAN_STATES, 'legacy chan plugin state mismatch')
+    require(isinstance(legacy, dict) and legacy.keys() == LEGACY_CHAN_STATES.keys()
+            and all(legacy[key] is state for key, state in LEGACY_CHAN_STATES.items()), 'legacy chan plugin state mismatch')
+    require(PLUGIN_STATE in expected, 'released receipt lacks the plugin state file')
+    check_legacy_chan_states(plugin_rows(read(profile / PLUGIN_STATE), 'released profile'), 'released profile')
+    require('chan-sources.json' not in actual, 'family site switches already exist in the released profile')
     inventory = receipt['Inventory']
     favorites = inventory['MediaFavorites']
     require(len(favorites) == 2 and {thread_id(f['Key']['Thread']) for f in favorites} == {'4chan', '8kun'}, 'favorites mismatch')
