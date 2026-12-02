@@ -44,12 +44,22 @@ public sealed class OpaqueIdentityTests
             using HttpClient media = new(new Images());
             using PluginSourceImageBoard source = new(description, sourceId, _ => Task.FromResult<IPluginWorkerClient>(worker), media);
             DownloadQueue queue = new(2, 1048576);
+            WorkStateStore work = new(profile.Path, lease);
             await using Registry registry = new(new[] { source }, queue, mediaRoot, TimeSpan.FromHours(1), 3600,
-                new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: new WorkStateStore(profile.Path, lease));
+                new SessionStore(profile.Path, lease), true, contentRuntime: content, workStore: work);
             await registry.StartAsync(lease);
             AdmissionResult admitted = await registry.AddAsync(canonical.AbsoluteUri);
             Assert.Equal(AdmissionStatus.Added, admitted.Status);
-            await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == attachments.Length);
+            try { await SourceAdapterTests.WaitUntilAsync(() => admitted.Thread!.DownloadedMediaCount == attachments.Length); }
+            catch (OperationCanceledException)
+            {
+                var journal = work.LoadResources().SelectMany(owner => work.LoadMedia(owner.Url, owner.Generation))
+                    .Select(item => $"{item.MediaIdentifier}/{item.Variant}={item.Status} (attempts={item.Attempts}, failure={item.Failure})");
+                var waits = queue.TargetWaitStates.Select(target => $"{target.Path} ({target.Reason})");
+                Assert.Fail($"Downloaded {admitted.Thread!.DownloadedMediaCount}/{attachments.Length}, " +
+                    $"thread error={admitted.Thread.LastCheckFailure}, queue={queue.GetCapacitySnapshot()}, " +
+                    $"target waits=[{string.Join(", ", waits)}], journal=[{string.Join(", ", journal)}].");
+            }
             mediaDirectory = admitted.Thread!.DownloadDirectory;
             Assert.Equal(boardId, admitted.Thread.Board.BoardCode);
             Assert.Equal(threadId, admitted.Thread.ThreadId);
