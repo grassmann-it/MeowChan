@@ -164,9 +164,8 @@ public sealed class ArchiveListThumbnailsTests
         Assert.Null(await Load());
         Assert.Equal(1, decodes);
         Assert.Equal(0, first.Disposals); // kept for other, still valid occurrences of those bytes
-        Preview other = cache.Add("another-video", new Preview());
+        cache.BudgetBytes = 0;
         Assert.Equal(1, first.Disposals); // failed verification did not acquire/leak an invisible lease
-        cache.Release(other);
     }
 
     [Fact]
@@ -196,18 +195,24 @@ public sealed class ArchiveListThumbnailsTests
     public async Task CanceledVerificationNeverLeasesOrDecodesAWarmPoster(bool canceledBeforeStart)
     {
         MediaThumbnailCache<Preview> cache = new(1);
-        Preview warm = cache.Add("video", new()); cache.Release(warm);
+        Preview warm = Assert.IsType<Preview>(await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video",
+            _ => Task.FromResult<byte[]?>([1]), (_, _) => Task.FromResult<Preview?>(new()), CancellationToken.None));
+        cache.Release(warm);
         using CancellationTokenSource canceled = new();
         if (canceledBeforeStart) canceled.Cancel();
-        int checks = 0;
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video", _ =>
+        try
         {
-            checks++; canceled.Cancel(); return Task.FromResult<byte[]?>([1]); // models a producer that returns despite cancellation
-        }, (_, _) => throw new InvalidOperationException("A canceled view must not decode."), canceled.Token));
-        Assert.Equal(canceledBeforeStart ? 0 : 1, checks);
-        Preview other = cache.Add("other", new());
+            Assert.Equal(1, cache.Count);
+            Assert.Equal(0, warm.Disposals);
+            int checks = 0;
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video", _ =>
+            {
+                checks++; canceled.Cancel(); return Task.FromResult<byte[]?>([1]); // models a producer that returns despite cancellation
+            }, (_, _) => throw new InvalidOperationException("A canceled view must not decode."), canceled.Token));
+            Assert.Equal(canceledBeforeStart ? 0 : 1, checks);
+        }
+        finally { cache.BudgetBytes = 0; }
         Assert.Equal(1, warm.Disposals);
-        cache.Release(other);
     }
 
     [Fact]
@@ -215,13 +220,13 @@ public sealed class ArchiveListThumbnailsTests
     {
         MediaThumbnailCache<Preview> cache = new(1);
         using CancellationTokenSource canceled = new();
-        Preview late = new();
+        Preview? late = null;
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => MediaTileThumbnails.KeepVerifiedPosterAsync(cache, "video",
             _ => Task.FromResult<byte[]?>([1]), (_, _) =>
             {
-                canceled.Cancel(); return Task.FromResult<Preview?>(late);
+                canceled.Cancel(); return Task.FromResult<Preview?>(late = new());
             }, canceled.Token));
-        Assert.Equal(1, late.Disposals);
+        Assert.Equal(1, Assert.IsType<Preview>(late).Disposals);
         Assert.Equal(0, cache.Count);
         Assert.Null(cache.TryAcquire("video"));
     }
@@ -230,12 +235,20 @@ public sealed class ArchiveListThumbnailsTests
     public async Task LargeUncachedPosterStillVerifiesAndRemainsOwnedByItsView()
     {
         MediaThumbnailCache<Preview> cache = new(1);
-        Preview preview = new(); int checks = 0;
-        Assert.Same(preview, await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, null,
+        Preview? decoded = null;
+        int checks = 0;
+        Preview preview = Assert.IsType<Preview>(await MediaTileThumbnails.KeepVerifiedPosterAsync(cache, null,
             _ => { checks++; return Task.FromResult<byte[]?>([1]); },
-            (_, _) => Task.FromResult<Preview?>(preview), CancellationToken.None));
-        Assert.Equal(1, checks); Assert.Equal(0, cache.Count);
-        cache.Release(preview); Assert.Equal(1, preview.Disposals);
+            (_, _) => Task.FromResult<Preview?>(decoded = new()), CancellationToken.None));
+        try
+        {
+            Assert.Same(decoded, preview);
+            Assert.Equal(1, checks);
+            Assert.Equal(0, cache.Count);
+            Assert.Equal(0, preview.Disposals);
+        }
+        finally { cache.Release(preview); }
+        Assert.Equal(1, preview.Disposals);
     }
 
     private static string RepositoryRoot([CallerFilePath] string path = "") =>
