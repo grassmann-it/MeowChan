@@ -16,22 +16,32 @@ internal static class BooruSecretReference
     internal static bool IsLocalProfileFile(string relativeName)
     {
         ReadOnlySpan<char> name = relativeName;
+        const string pendingSuffix = ".pending-";
+        // The backup must not publish consent even when a volume accepts an alternate spelling.
+        if (name.Equals(DanbooruUserAgentFileName, StringComparison.OrdinalIgnoreCase)) return true;
+        if (name.StartsWith(DanbooruUserAgentFileName + pendingSuffix, StringComparison.OrdinalIgnoreCase)
+            && IsHexId(name[(DanbooruUserAgentFileName.Length + pendingSuffix.Length)..], ignoreCase: true))
+            return true;
+
         bool ignoreCase = OperatingSystem.IsWindows();
         StringComparison comparison = ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        const string pendingSuffix = ".pending-";
         int pending = name.IndexOf(pendingSuffix, comparison);
         if (pending >= 0)
         {
-            ReadOnlySpan<char> id = name[(pending + pendingSuffix.Length)..];
-            if (id.Length != 32) return false;
-            foreach (char character in id)
-                if (!char.IsAsciiHexDigitLower(character) && !(ignoreCase && char.IsAsciiHexDigitUpper(character)))
-                    return false;
+            if (!IsHexId(name[(pending + pendingSuffix.Length)..], ignoreCase)) return false;
             name = name[..pending];
         }
         if (name.Equals(FileName, comparison)) return true;
-        if (name.Equals(DanbooruUserAgentFileName, comparison)) return true;
         return IsSelectionFile(name);
+    }
+
+    private static bool IsHexId(ReadOnlySpan<char> id, bool ignoreCase)
+    {
+        if (id.Length != 32) return false;
+        foreach (char character in id)
+            if (!char.IsAsciiHexDigitLower(character) && !(ignoreCase && char.IsAsciiHexDigitUpper(character)))
+                return false;
+        return true;
     }
 
     internal static bool IsSelectionFile(ReadOnlySpan<char> name)
