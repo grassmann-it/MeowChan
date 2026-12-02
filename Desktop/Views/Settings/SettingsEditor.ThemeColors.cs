@@ -22,7 +22,7 @@ public partial class SettingsEditor
 {
     private const string UserThemeText = "settings.userThemes.";
     private ThemeColorsDialog? _themeColorsDialog;
-    private CancellationTokenSource? _themeFileCancellation;
+    private Action? _cancelThemeFilePicker;
 
     private UserTheme? SelectedUserTheme => _config.UserThemes.Find(SelectedTheme?.Value ?? _config.Theme);
     public bool HasSelectedUserTheme => SelectedUserTheme != null;
@@ -67,7 +67,9 @@ public partial class SettingsEditor
 
     private void EndThemeEditorLifetime()
     {
-        _themeFileCancellation?.Cancel();
+        Action? cancelPicker = _cancelThemeFilePicker;
+        _cancelThemeFilePicker = null;
+        cancelPicker?.Invoke();
         _themeColorsDialog?.CloseWithOwner();
     }
 
@@ -240,13 +242,16 @@ public partial class SettingsEditor
 
     private async Task<T> PickThemeFileAsync<T>(Func<CancellationToken, Task<T>> picker)
     {
-        using var cancellation = new CancellationTokenSource();
-        _themeFileCancellation = cancellation;
-        IsBusy = true;
-        try { return await picker(cancellation.Token); }
+        using AsyncCancellationLink cancellation = new();
+        _cancelThemeFilePicker = cancellation.RequestCancellation;
+        try
+        {
+            IsBusy = true;
+            return await picker(cancellation.Token);
+        }
         finally
         {
-            _themeFileCancellation = null;
+            _cancelThemeFilePicker = null;
             IsBusy = false;
         }
     }
