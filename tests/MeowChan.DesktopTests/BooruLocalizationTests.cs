@@ -62,6 +62,73 @@ public sealed class BooruLocalizationTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(523, "httpOriginUnreachable")]
+    [InlineData(400, "httpUnexpected")]
+    [InlineData(500, "httpUnexpected")]
+    public void HttpFailureStatusIsRenderedDirectlyInAllTwelveLanguages(int status, string suffix)
+    {
+        string key = "booru.ui.status." + suffix;
+        var view = new BooruSearchView("e621", " e621 ", BooruInputMode.Tags, "cat",
+            new BooruParsedInput(BooruInputKind.Tags, "cat"), BooruSearchStatus.Failed,
+            "cat", null, 1, false, [], null, $"http-{status}", null);
+        string[] languages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).ToArray();
+        Assert.Equal(12, languages.Length);
+        foreach (string language in languages)
+        {
+            Texts.SetLanguage(language);
+            Assert.Equal(language, Texts.Language);
+            foreach ((string provider, string expectedKey, bool named) in new[]
+            {
+                (view.ProviderName, key + "Named", true),
+                (" ", key, false),
+                ("e621\nnot a display name", key, false)
+            })
+            {
+                string? own = Texts.Own(expectedKey);
+                Assert.False(string.IsNullOrWhiteSpace(own), language + " " + expectedKey);
+                Assert.Equal(named ? new[] { "{0}", "{1}" } : new[] { "{0}" }, Placeholders(own!));
+                if (language != "en") Assert.NotEqual(BuiltInCatalog.English[expectedKey], own);
+                string text = BooruText.SearchStatus(view with { ProviderName = provider }, paused: false);
+                Assert.Equal(Texts.T(expectedKey, status, "e621"), text);
+                Assert.Single(Regex.Matches(text, $"HTTP {status}"));
+                Assert.Equal(named, text.Contains("e621", StringComparison.Ordinal));
+                Assert.DoesNotMatch(@"[()（）]|\.\s*\.", text);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(429)]
+    public async Task DenialAndThrottlingKeepTheirOwnSearchStatus(int status)
+    {
+        var h = new BooruUiHarness();
+        using var model = new BooruSearchModel(h.Search, h.Queue, h.Previews, h.Clock);
+        DateTimeOffset retryAt = h.Clock.GetUtcNow().AddMinutes(1);
+        h.Search.OnSearch = (_, _, _) => Task.FromResult(status == 429
+            ? BooruSdkMapper.Map(new BooruSearchDeferred(h.Search.ProviderId, retryAt, "provider-throttled", status))
+            : BooruSdkMapper.Map(new BooruSearchFailure(h.Search.ProviderId, new FailureDetail("access-denied", "not UI text", status))));
+
+        await BooruTestSupport.SearchAsync(model, "cat");
+        Assert.False(model.View.CanRetry);
+        string text = BooruText.SearchStatus(model.View, model.IsPaused);
+        if (status == 429)
+        {
+            Assert.Equal(BooruSearchStatus.RateLimited, model.View.Status);
+            Assert.True(model.IsPaused);
+            Assert.Equal(retryAt, model.View.RetryAt);
+            Assert.Equal(Texts.T("booru.ui.status.rateLimited", BooruText.Time(retryAt), model.View.ProviderName), text);
+        }
+        else
+        {
+            Assert.Equal(BooruSearchStatus.Denied, model.View.Status);
+            Assert.False(model.IsPaused);
+            Assert.Equal(Texts.T("booru.ui.status.denied"), text);
+        }
+    }
+
     [BooruSharedTheory]
     [InlineData("en")]
     [InlineData("de")]

@@ -131,6 +131,7 @@ public sealed class BooruSearchModelTests : IDisposable
     [InlineData("offline")]
     [InlineData("failed")]
     [InlineData("cancelled")]
+    [InlineData("http-523")]
     public async Task APageAfterOneIsNeverADeadEndAndRecoveryRepeatsTheExactQueryAndPage(string kind)
     {
         _h.Serve(pages: 10);
@@ -139,9 +140,12 @@ public sealed class BooruSearchModelTests : IDisposable
         await _model.GoToPageAsync(3);
         TaskCompletionSource<BooruCallResult<BooruResultPage>> gate = new();
         bool fail = true;
+        var failure = kind == "http-523"
+            ? BooruSdkMapper.Map(new BooruSearchFailure(_h.Search.ProviderId, new FailureDetail(kind, "not UI text", 523)))
+            : BooruCallResult<BooruResultPage>.Of(kind == "offline" ? BooruCallStatus.Offline : BooruCallStatus.Failed, "x");
         _h.Search.OnSearch = (query, page, _) => kind == "cancelled" && fail ? gate.Task
             : Task.FromResult(kind != "cancelled" && fail
-                ? BooruCallResult<BooruResultPage>.Of(kind == "offline" ? BooruCallStatus.Offline : BooruCallStatus.Failed, "x")
+                ? failure
                 : BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, page, false, BooruUiFixtures.Post("7"))));
         Task running = _model.GoToPageAsync(4);
         if (kind == "cancelled")
@@ -152,6 +156,7 @@ public sealed class BooruSearchModelTests : IDisposable
         }
         await running;
         Assert.Empty(_model.View.Rows); // no stale or late result published
+        Assert.True(_model.View.CanRetry);
         Assert.Equal(4, _model.View.Page);
         Assert.True(_model.View.HasPreviousPage);
         int requests = _h.Search.Searches.Count;
