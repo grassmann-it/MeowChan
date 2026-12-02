@@ -125,7 +125,7 @@ internal sealed partial class BooruAccountBinding
         if (!TryReadLegacyReference(out Guid? reference) || reference is not Guid id) return BooruAccountState.Anonymous;
         try
         {
-            using SecretStoreRead read = _store.Read(BooruSecretReference.Address(_lease, id), token);
+            using SecretStoreRead read = ReadFromStore(id, token);
             return read.Status == SecretStoreStatus.Missing ? BooruAccountState.Anonymous
                 : read.Status == SecretStoreStatus.Available ? BooruAccountState.ConfirmationRequired : StateOf(read.Status);
         }
@@ -173,7 +173,7 @@ internal sealed partial class BooruAccountBinding
             if (selection.PendingDeletion.Length >= BooruAccountSelection.MaximumPending - 1)
                 return new(BooruAccountState.StoreUnavailable, SecretStoreStatus.Unavailable);
         }
-        Guid next = Guid.NewGuid();
+        Guid next = BooruSecretReference.CreateReference();
         string target = BooruSecretReference.Address(_lease, next);
         var staged = selection with { PendingDeletion = [.. selection.PendingDeletion, next] };
         lock (_gate)
@@ -258,7 +258,20 @@ internal sealed partial class BooruAccountBinding
 
     private SecretStoreStatus Delete(Guid id)
     {
-        try { return _store.Delete(BooruSecretReference.Address(_lease, id), CancellationToken.None); }
+        try
+        {
+            bool exactAddress = BooruSecretReference.UsesDirectoryAddress(id);
+            foreach (string target in BooruSecretReference.Addresses(_lease, id))
+            {
+                SecretStoreStatus status = _store.Delete(target, CancellationToken.None);
+                // macOS may report Unavailable for a miss in the current keychain.
+                if (exactAddress || status is not (SecretStoreStatus.Missing or SecretStoreStatus.Unavailable))
+                    return status;
+            }
+            // v1 did not record the path used at save time. Missing at the known
+            // spellings is not proof of deletion; keep the reference for a retry.
+            return SecretStoreStatus.Unavailable;
+        }
         catch (Exception error) when (IsProfileFailure(error)) { return SecretStoreStatus.Unavailable; }
     }
 

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,7 +12,8 @@ internal static class BooruSecretReference
 {
     internal const string FileName = "booru-account-ref";
     internal const string DanbooruUserAgentFileName = "booru-danbooru-user-agent.json";
-    private const string Namespace = "MeowChan.Booru.ApiKey.v1";
+    private const string LegacyNamespace = "MeowChan.Booru.ApiKey.v1";
+    private const string DirectoryNamespace = "MeowChan.Booru.ApiKey.v2";
 
     internal static bool IsLocalProfileFile(string relativeName)
     {
@@ -63,7 +65,60 @@ internal static class BooruSecretReference
         return ReadFile(lease);
     });
 
+    // All previously generated references were UUIDv4. UUIDv8 marks the new address
+    // without changing the selection format or losing the version on a pending deletion.
+    internal static Guid CreateReference()
+    {
+        byte[] bytes = Guid.NewGuid().ToByteArray();
+        bytes[7] = (byte)((bytes[7] & 0x0F) | 0x80);
+        return new Guid(bytes);
+    }
+
+    internal static bool UsesDirectoryAddress(Guid reference) => reference.Version == 8;
+
     internal static string Address(ProfileLease lease, Guid reference) => lease.RunExclusive(() =>
+    {
+        var (identity, directory) = ReadAddressIdentity(lease, reference);
+        return UsesDirectoryAddress(reference)
+            ? HashAddress(DirectoryNamespace, FormattableString.Invariant($"{identity.Id:N}:{directory.RelocationToken}:{reference:N}"))
+            : LegacyAddress(identity, directory, lease.ProfileDirectory, reference);
+    });
+
+    internal static IEnumerable<string> Addresses(ProfileLease lease, Guid reference)
+    {
+        string primary = Address(lease, reference);
+        yield return primary;
+        if (UsesDirectoryAddress(reference)) yield break;
+
+        foreach (string alias in LegacyAliasAddresses(lease, reference))
+            if (alias != primary) yield return alias;
+    }
+
+    private static HashSet<string> LegacyAliasAddresses(ProfileLease lease, Guid reference) => lease.RunExclusive(() =>
+    {
+        var (identity, directory) = ReadAddressIdentity(lease, reference);
+        string path = lease.ProfileDirectory;
+        HashSet<string> addresses = new(StringComparer.Ordinal);
+        if (directory.TryGetOnDiskSpelling(path) is { } spelling && spelling != path)
+            addresses.Add(LegacyAddress(identity, directory, spelling, reference));
+        // An ancestor may also be a link. A resolved path is only a candidate, not proof
+        // of the spelling formerly used to write the v1 entry.
+        try
+        {
+            var (physical, target) = ProfileDirectoryIdentity.ResolvePhysicalDirectory(path);
+            if (physical != path && directory.SameDirectory(target))
+            {
+                addresses.Add(LegacyAddress(identity, directory, physical, reference));
+                if (directory.TryGetOnDiskSpelling(physical) is { } physicalSpelling && physicalSpelling != physical)
+                    addresses.Add(LegacyAddress(identity, directory, physicalSpelling, reference));
+            }
+        }
+        catch (InvalidDataException) { }
+        lease.EnsureDirectoryIdentity();
+        return addresses;
+    });
+
+    private static (ProfileInstanceIdentity, ProfileDirectoryIdentity) ReadAddressIdentity(ProfileLease lease, Guid reference)
     {
         lease.EnsureDirectoryIdentity();
         if (reference == Guid.Empty || !ProfileDirectoryIdentity.IsOwnedByCurrentUser(lease.ProfileDirectory))
@@ -71,12 +126,17 @@ internal static class BooruSecretReference
 
         ProfileInstanceIdentity identity = ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)
             ?? throw new InvalidDataException("The profile account has no profile identity.");
-        string directoryToken = ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).DiscardToken;
+        var directory = ProfileDirectoryIdentity.Capture(lease.ProfileDirectory);
         lease.EnsureDirectoryIdentity();
-        string path = ProfileInstanceIdentity.PathFingerprint(lease.ProfileDirectory);
-        string fingerprint = FormattableString.Invariant($"{identity.Id:N}:{path}:{directoryToken}:{reference:N}");
-        return Namespace + "." + Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(fingerprint)));
-    });
+        return (identity, directory);
+    }
+
+    private static string LegacyAddress(ProfileInstanceIdentity identity, ProfileDirectoryIdentity directory, string path, Guid reference) =>
+        HashAddress(LegacyNamespace, FormattableString.Invariant(
+            $"{identity.Id:N}:{ProfileInstanceIdentity.PathFingerprint(path)}:{directory.DiscardToken}:{reference:N}"));
+
+    private static string HashAddress(string addressNamespace, string fingerprint) =>
+        addressNamespace + "." + Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(fingerprint)));
 
     internal static void Change(ProfileLease lease, Guid? expected, Guid? next)
     {

@@ -172,13 +172,6 @@ internal sealed partial class BooruAccountBinding
 
     private BooruAccountChange Revoke(Guid? previous)
     {
-        string? oldAddress = null;
-        if (previous is Guid id)
-        {
-            try { oldAddress = BooruSecretReference.Address(_lease, id); }
-            catch (Exception error) when (IsProfileFailure(error)) { }
-        }
-
         bool detached = false;
         try
         {
@@ -187,7 +180,7 @@ internal sealed partial class BooruAccountBinding
         }
         catch (Exception error) when (IsProfileFailure(error)) { }
 
-        SecretStoreStatus? cleanup = oldAddress is null ? null : _store.Delete(oldAddress, CancellationToken.None);
+        SecretStoreStatus? cleanup = previous is Guid id ? Delete(id) : null;
         bool revoked = detached || cleanup is SecretStoreStatus.Available or SecretStoreStatus.Missing;
         lock (_gate) _revocationPending = !revoked;
         return new(revoked ? BooruAccountState.Anonymous : BooruAccountState.ProfileUnavailable, cleanup);
@@ -196,8 +189,7 @@ internal sealed partial class BooruAccountBinding
     private BooruAccountChange Confirm(Guid? previous, byte[] secret, long generation, CancellationToken token)
     {
         ProfileInstanceIdentity.ReadOrCreate(_lease);
-        string? oldAddress = previous is Guid id ? BooruSecretReference.Address(_lease, id) : null;
-        Guid next = Guid.NewGuid();
+        Guid next = BooruSecretReference.CreateReference();
         string target = BooruSecretReference.Address(_lease, next);
         bool committed = false;
         try
@@ -220,7 +212,7 @@ internal sealed partial class BooruAccountBinding
             if (!committed) _store.Delete(target, CancellationToken.None);
         }
 
-        SecretStoreStatus? cleanup = oldAddress is null ? null : _store.Delete(oldAddress, CancellationToken.None);
+        SecretStoreStatus? cleanup = previous is Guid id ? Delete(id) : null;
         return new(BooruAccountState.Ready, cleanup);
     }
 
@@ -269,15 +261,14 @@ internal sealed partial class BooruAccountBinding
             return new(SecretStoreStatus.Missing);
         }
 
-        string target;
-        try { target = BooruSecretReference.Address(_lease, id); }
+        SecretStoreRead read;
+        try { read = ReadFromStore(id, token); }
         catch (Exception error) when (IsProfileFailure(error))
         {
             state = BooruAccountState.ProfileUnavailable;
             return new(SecretStoreStatus.Unavailable);
         }
 
-        SecretStoreRead read = _store.Read(target, token);
         if (read.Status != SecretStoreStatus.Available)
         {
             state = StateOf(read.Status);
@@ -301,6 +292,17 @@ internal sealed partial class BooruAccountBinding
         }
         state = BooruAccountState.Ready;
         return read;
+    }
+
+    private SecretStoreRead ReadFromStore(Guid reference, CancellationToken token)
+    {
+        foreach (string target in BooruSecretReference.Addresses(_lease, reference))
+        {
+            SecretStoreRead read = _store.Read(target, token);
+            if (read.Status != SecretStoreStatus.Missing) return read;
+            read.Dispose();
+        }
+        return new(SecretStoreStatus.Missing);
     }
 
     private static BooruAccountState StateOf(SecretStoreStatus status) => status switch

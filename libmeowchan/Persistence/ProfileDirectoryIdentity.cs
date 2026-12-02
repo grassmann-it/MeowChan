@@ -76,6 +76,35 @@ internal sealed class ProfileDirectoryIdentity
 
     internal bool SameDirectory(ProfileDirectoryIdentity other) => _volume == other._volume && _file == other._file;
 
+    // Keep ancestor links as spelled. Only accept a different case when it names the same entry.
+    internal string? TryGetOnDiskSpelling(string directory)
+    {
+        if (OperatingSystem.IsWindows()) return null; // Existing path fingerprints already normalize case.
+        string parent = Path.GetPathRoot(directory)!;
+        try
+        {
+            foreach (string part in directory[parent.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string requested = Path.Combine(parent, part);
+                string? found = null;
+                foreach (string entry in Directory.EnumerateFileSystemEntries(parent))
+                {
+                    string name = Path.GetFileName(entry);
+                    if (name == part) { found = entry; break; }
+                    if (found is null && name.Equals(part, StringComparison.OrdinalIgnoreCase)
+                        && TryCaptureEntry(requested) is { } requestedIdentity
+                        && TryCaptureEntry(entry) is { } entryIdentity
+                        && requestedIdentity.SameDirectory(entryIdentity))
+                        found = entry;
+                }
+                if (found is null) return null;
+                parent = found;
+            }
+            return Matches(parent) ? parent : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     // Follow the registered path (which may be an alias). Callers must identify the object and
     // open its children using this handle, not by resolving the registered path again.
     internal static SafeFileHandle OpenDirectory(string path)
