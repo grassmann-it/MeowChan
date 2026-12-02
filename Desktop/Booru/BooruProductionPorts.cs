@@ -62,7 +62,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
-        if (post.OriginalAccess != BooruOriginalAccess.Available && !post.WithdrawsOriginal)
+        if (post.OriginalAccess != BooruOriginalAccess.Available && (!post.WithdrawsOriginal || post.ObservationStamp == 0))
             return BooruLoadResult.ForUnavailableOriginal(post);
         BooruPostClaim claim;
         try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
@@ -84,7 +84,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                     return true;
                 }, operation.Token).ConfigureAwait(false);
                 if (!observed || !operation.IsCurrent) return Unavailable();
-                // The queue records the withdrawal even when there was no catalog entry to update.
                 RaiseLocalStatesChanged();
                 return BooruLoadResult.ForUnavailableOriginal(post);
             }

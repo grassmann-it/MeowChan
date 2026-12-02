@@ -166,7 +166,8 @@ internal sealed record BooruPostRecord(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstanceId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalOutputRoot = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalOutputVolume = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalAwaitingAdmission = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalAwaitingAdmission = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OriginalWasWithdrawn = false)
 {
     internal BooruPostKey Identity => new(SourceId, InstanceId ?? BooruPostKey.DefaultInstance, PostId);
     internal BooruMediaKey OriginalIdentity => BooruMediaKey.Original(Identity);
@@ -595,10 +596,11 @@ internal sealed class BooruCatalogStore
         });
     }
 
-    /// <summary>A negative provider observation can redact existing data even when new content is blocked.</summary>
+    /// <summary>Persists a provider withdrawal without adding a finding or admitting a download.</summary>
     internal bool WithdrawOriginal(BooruPostKey identity, DateTimeOffset observed, CancellationToken cancellationToken)
     {
         ValidateIdentity(identity);
+        DateTimeOffset observedAtUtc = observed.ToUniversalTime();
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
         return _lease.RunStoreWrite(admission, () =>
         {
@@ -607,11 +609,20 @@ internal sealed class BooruCatalogStore
                 cancellationToken.ThrowIfCancellationRequested();
                 Cache cache = LoadLocked();
                 int index = IndexOf(cache, identity);
-                if (index < 0) return false;
+                if (index < 0)
+                {
+                    string? instance = identity.InstanceId == BooruPostKey.DefaultInstance ? null : identity.InstanceId;
+                    BooruPostClaim claim = new(identity.SourceId, identity.PostId, BooruPostClaimPresence.None,
+                        InstanceId: instance);
+                    WritePostLocked(cache, index, new(identity.SourceId, identity.PostId, claim, observedAtUtc, observedAtUtc,
+                        OriginalIntent: BooruOriginalIntent.Unavailable, InstanceId: instance, OriginalWasWithdrawn: true),
+                        admission, cancellationToken);
+                    return true;
+                }
                 BooruPostRecord current = cache.Snapshot.Posts[index];
                 var media = current.Post.Media;
-                if (!current.HasPendingOriginal && !media.Any(item => item.Role == BooruPostClaimMediaRole.Original
-                    && item.Url != null)) return false;
+                if (current.OriginalWasWithdrawn && !current.HasPendingOriginal
+                    && !media.Any(item => item.Role == BooruPostClaimMediaRole.Original && item.Url != null)) return false;
                 BooruPostRecord next = current with
                 {
                     Post = current.Post with
@@ -619,10 +630,13 @@ internal sealed class BooruCatalogStore
                         Media = media.Select(item => item.Role == BooruPostClaimMediaRole.Original
                             ? item with { Url = null } : item).ToArray()
                     },
-                    LastSeenAtUtc = Latest(current.LastSeenAtUtc, observed.ToUniversalTime())
+                    LastSeenAtUtc = Latest(current.LastSeenAtUtc, observedAtUtc),
+                    OriginalWasWithdrawn = true
                 };
-                if (current.HasPendingOriginal) next = WithOriginalIntent(next, BooruOriginalIntent.Unavailable);
-                WritePostLocked(cache, index, next, admission, cancellationToken);
+                // Preserve both a committed receipt and an explicit cancellation (including its watcher semantics).
+                if (current.LocalAssetId is null && current.OriginalIntent != BooruOriginalIntent.Cancelled)
+                    next = WithOriginalIntent(next, BooruOriginalIntent.Unavailable);
+                WritePostLocked(cache, index, next, admission, cancellationToken, stateChangeOnly: true);
                 return true;
             }
         });
