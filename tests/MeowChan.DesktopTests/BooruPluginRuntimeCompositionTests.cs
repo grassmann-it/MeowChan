@@ -33,7 +33,7 @@ namespace MeowChan.DesktopTests;
 // plugin is delivered with the app (B8 packaging), it is installed as the user would: Danbooru.cs in the profile's
 // plugins folder. All traffic goes to the in-memory DanbooruStub through the session's transport seam.
 [Collection("Delivered plugin hosts")]
-public sealed class BooruPluginRuntimeCompositionTests
+public sealed partial class BooruPluginRuntimeCompositionTests
 {
     private const string PluginId = "meowchan.official.danbooru";
     private const string DanbooruManifest = "MeowChan.Plugin.Danbooru.plugin.json";
@@ -673,6 +673,26 @@ public sealed class BooruPluginRuntimeCompositionTests
         Directory.CreateDirectory(Path.GetDirectoryName(store.StorePath)!);
         File.Copy(releasedStore.StorePath, store.StorePath);
 
+        Assert.Equal("1.1.0", prior.Description.SdkVersion);
+        Assert.Equal("danbooru", Assert.Single(prior.Description.Sources).SourceId);
+        DesktopSessionHost reviewHost = Create(profile.Path, stub);
+        try
+        {
+            await reviewHost.StartAsync().WaitAsync(Deadline);
+            Assert.True(reviewHost.State == DesktopSessionState.Ready, reviewHost.StartupError);
+            Assert.Null(Danbooru(await store.ReadAsync()).Active);
+            var profileStore = reviewHost.Plugins!.ProfileStore;
+            var preview = await profileStore.PreviewBundledRepairsAsync();
+            var row = Assert.Single(preview.Rows, item => item.PluginId == PluginId);
+            Assert.True(PluginsPage.TryReadBundledChangeReview(row, out var review));
+            Assert.Equal("aibooru", review.AddedSourceId);
+            var configuration = new MeowChan.Desktop.Plugins.BundledPluginChangeDraft(review).Configuration(out var errors);
+            Assert.Empty(errors);
+            await profileStore.ConfirmBundledChangeAsync(row, configuration, true, true, preview.ProfileRevision);
+            Assert.Null(Danbooru(await store.ReadAsync()).Active);
+        }
+        finally { await StopAsync(reviewHost); }
+
         string? revision = null;
         for (int start = 0; start < 2; start++)
         {
@@ -686,12 +706,13 @@ public sealed class BooruPluginRuntimeCompositionTests
                 PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(current.Active);
                 Assert.Equal(newManifest, Assert.Single(current.Candidates, item => item.CandidateId == active.CandidateId).CandidatePath);
                 Assert.Equal(assemblyHash, active.Artifact.AssemblySha256);
-                Assert.Equal(active.CandidateId, current.SelectedCandidateId);
+                Assert.Equal(prior.CandidateId, current.SelectedCandidateId);
                 Assert.NotEqual(prior.ExecutionRevision, active.ExecutionRevision);
                 Assert.Equal(revision ??= active.ExecutionRevision, active.ExecutionRevision);
                 Assert.Equal(prior.ExecutionRevision, current.LastGood!.ExecutionRevision);
-                Assert.Equal(SdkJson.Serialize(prior.Description), SdkJson.Serialize(active.Description));
-                Assert.Equal(SdkJson.Serialize(prior.Configuration), SdkJson.Serialize(active.Configuration));
+                Assert.Equal("1.2.0", active.Description.SdkVersion);
+                Assert.Equal(["danbooru", "aibooru"], active.Description.Sources.Select(source => source.SourceId));
+                Assert.False(host.Plugins.BooruSources["aibooru"].IsSourceEnabled);
                 Assert.Null(current.Pinned);
                 Assert.Null(host.Plugins.StartupRepairWarning);
                 Assert.Empty(stub.Requests);

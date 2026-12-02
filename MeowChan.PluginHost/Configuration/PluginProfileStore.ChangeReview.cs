@@ -44,6 +44,7 @@ public sealed partial class PluginProfileStore
                     throw new InvalidOperationException("The declarations or permissions changed during verification. Review them again.");
                 PluginReleaseSnapshot basis = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin).Release
                     ?? throw new InvalidOperationException("No trusted pre-replacement configuration is retained.");
+                string? added = BundledBooruFamilyExpansion.AddedSource(current.SlotId, basis.Description, candidate.Description!);
                 string? permissionFingerprint = rights ? BundledRepairPermissionReview.Fingerprint(
                     BundledRepairPermissionReview.Json(document, plugin, candidate)) : null;
                 BundledRepairBinding binding = new(plugin.PluginId, plugin.SelectedCandidateId!, basis.ExecutionRevision,
@@ -51,7 +52,8 @@ public sealed partial class PluginProfileStore
                 {
                     OriginalRelease = Clone(basis),
                     ReauthorizedPermissionFingerprint = permissionFingerprint,
-                    ReviewedDescriptionFingerprint = BundledCandidateMigration.DescriptionHash(candidate.Description!)
+                    ReviewedDescriptionFingerprint = BundledCandidateMigration.DescriptionHash(candidate.Description!),
+                    AddedSourceId = added
                 };
                 // Only this exact, validated configuration is pending. The old release, enabled state,
                 // ownership, pins and grants remain unchanged; startup rechecks identity and rights.
@@ -60,6 +62,7 @@ public sealed partial class PluginProfileStore
                     Profile = Replace(document.Profile, plugin with
                     {
                         Pending = new(candidate.CandidateId, candidate.Artifact!, candidate.Description!, configuration),
+                        BundledSourceOptIn = added ?? plugin.BundledSourceOptIn,
                         AutomaticSdkTransition = null,
                         Problem = "Changed plugin and settings explicitly reviewed for next start; original state retained."
                     }),

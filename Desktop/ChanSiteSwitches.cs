@@ -79,8 +79,11 @@ internal sealed class ChanSiteSwitches
             or "gelbooru" or "gelbooru.com" or "safebooru" or "safebooruorg" or "konachan" or "yandere"
             or DerpibooruRules.SourceId;
 
-    internal bool IsBooruEnabled(string sourceId) => !HasBooruSwitch(sourceId)
-        || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
+    internal bool IsBooruEnabled(string sourceId, string? upgradeOwner = null) => upgradeOwner is not null
+        ? IsEnabled(UpgradeKey(upgradeOwner, sourceId), defaultEnabled: false)
+        : !HasBooruSwitch(sourceId) || IsEnabled(sourceId, DefaultBooruEnabled(sourceId, UsesBundledDefaults));
+
+    private static string UpgradeKey(string owner, string sourceId) => "bundled-opt-in:" + owner + ":" + sourceId;
 
     /// <summary>
     /// Fresh profiles use bundled defaults. Older profiles keep their original defaults.
@@ -104,7 +107,8 @@ internal sealed class ChanSiteSwitches
     internal bool SetEnabled(string pluginId, string sourceId, bool enabled) =>
         ChanSourceFamilies.IsFamily(pluginId) && SetEnabled(sourceId, enabled);
 
-    internal bool SetBooruEnabled(string sourceId, bool enabled) => HasBooruSwitch(sourceId) && SetEnabled(sourceId, enabled);
+    internal bool SetBooruEnabled(string sourceId, bool enabled, string? upgradeOwner = null) =>
+        HasBooruSwitch(sourceId) && SetEnabled(upgradeOwner is null ? sourceId : UpgradeKey(upgradeOwner, sourceId), enabled);
 
     private bool SetEnabled(string sourceId, bool enabled)
     {

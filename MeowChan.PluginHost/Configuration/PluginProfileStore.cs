@@ -272,6 +272,35 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         (binding.ReviewedDescriptionFingerprint is null || candidate.Description is not null &&
                             BundledCandidateMigration.DescriptionHash(candidate.Description) == binding.ReviewedDescriptionFingerprint) &&
                         document.Provenance.Any(p => p.SlotId == binding.SlotId && BundledCandidateMigration.Matches(p, candidate));
+                    if (bindingMatches && binding?.AddedSourceId is { } added)
+                    {
+                        // This consent names an exact, currently delivered expansion. A different
+                        // candidate, ambiguous inventory or newly discovered right cannot use it.
+                        var currentSlot = proofs?.Where(p => p.SlotId == binding.SlotId).ToArray();
+                        bindingMatches = old.BundledSourceOptIn == added && present.Length == 1 &&
+                            currentSlot is { Length: 1 } && BundledCandidateMigration.Matches(currentSlot[0], candidate!);
+                        if (bindingMatches && buildChanged)
+                        {
+                            // Do not fall back to generic settings migration if the reviewed Pending
+                            // release was replaced or lost before the first successful activation.
+                            bindingMatches = canSerializePermissions && MatchingBasis(old, candidate!.CandidateId) is { } reviewed &&
+                                reviewed.ExecutionRevision == binding.TargetExecutionRevision &&
+                                BundledCandidateMigration.DescriptionHash(reviewed.Description) == binding.ReviewedDescriptionFingerprint;
+                        }
+                        if (bindingMatches && buildChanged)
+                        {
+                            try
+                            {
+                                await PluginInstallationInventory.VerifyRepairTargetAsync(currentSlot![0], candidate!.Artifact!,
+                                    candidate.Description!, cancellationToken).ConfigureAwait(false);
+                                document = WithCurrentRepairRestrictions(document);
+                                bindingMatches = !BundledBooruFamilyExpansion.HasPriorAuthority(document, added) &&
+                                    !BundledCandidateMigration.HasOwnerConflict(state, pluginId, candidate.Description!);
+                            }
+                            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException)
+                            { bindingMatches = false; }
+                        }
+                    }
                     sdkUpgrade = !movedBundle && buildChanged && canSerializePermissions && candidate?.Description is { } sdkDescription &&
                         !startup.Any(other => other.PluginId != pluginId && other.Description is { } otherDescription &&
                             sdkDescription.Sources.Any(source => otherDescription.Sources.Any(item => item.SourceId == source.SourceId))) &&
@@ -321,6 +350,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                     // Keep an existing declaration review in sync with the verified target
                                     // so the binding still matches at the next start.
                                     automaticBinding = binding with { TargetExecutionRevision = candidate.Artifact!.ExecutionRevision,
+                                        AddedSourceId = null, // A later #130 update has its own independently verified authority.
                                         ReauthorizedPermissionFingerprint = null,
                                         ReviewedDescriptionFingerprint = binding.ReviewedDescriptionFingerprint is null
                                             ? null
@@ -1083,6 +1113,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         {
             RequireIdentity(plugin.PluginId);
             if (plugin.LifecycleRevision < 0 || plugin.Candidates is null) throw new ArgumentException("Invalid lifecycle state.");
+            if (plugin.BundledSourceOptIn is { } optIn && !BundledBooruFamilyExpansion.IsKnownAddition(plugin.PluginId, optIn))
+                throw new ArgumentException("Invalid bundled source opt-in identity.");
             foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
             {
                 if (!candidateOwners.Add(candidate.CandidateId) || candidate.PluginId != plugin.PluginId) throw new ArgumentException("Conflicting candidate ownership.");
