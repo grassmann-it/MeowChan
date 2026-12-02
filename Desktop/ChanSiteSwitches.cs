@@ -68,9 +68,10 @@ internal sealed class ChanSiteSwitches
     /// The site's own state. Sources of other plugins have no site switch and are always on here. With an unusable
     /// file every family site is off (fail safe): the stored choices are unknown, so no default may turn a site on.
     /// </summary>
-    internal bool IsEnabled(string pluginId, string sourceId)
+    internal bool IsEnabled(string pluginId, string sourceId, bool requiresOptIn = false)
     {
         if (!ChanSourceFamilies.IsFamily(pluginId)) return true;
+        if (requiresOptIn) return IsEnabled(UpgradeKey(pluginId, sourceId), defaultEnabled: false);
         return IsEnabled(sourceId, ChanSourceFamilies.DefaultEnabled(pluginId, sourceId, UsesBundledDefaults));
     }
 
@@ -104,8 +105,8 @@ internal sealed class ChanSiteSwitches
     }
 
     /// <summary>Stores the user's choice for one site of a family plugin. False for other plugins, an unreadable file or a write failure.</summary>
-    internal bool SetEnabled(string pluginId, string sourceId, bool enabled) =>
-        ChanSourceFamilies.IsFamily(pluginId) && SetEnabled(sourceId, enabled);
+    internal bool SetEnabled(string pluginId, string sourceId, bool enabled, bool requiresOptIn = false) =>
+        ChanSourceFamilies.IsFamily(pluginId) && SetEnabled(requiresOptIn ? UpgradeKey(pluginId, sourceId) : sourceId, enabled);
 
     internal bool SetBooruEnabled(string sourceId, bool enabled, string? upgradeOwner = null) =>
         HasBooruSwitch(sourceId) && SetEnabled(upgradeOwner is null ? sourceId : UpgradeKey(upgradeOwner, sourceId), enabled);

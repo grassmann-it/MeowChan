@@ -4,10 +4,26 @@ using MeowChan.PluginHost.Sources.Booru;
 namespace MeowChan.PluginHost.Configuration;
 
 /// <summary>Known additive transitions of shipped families, not general source-identity migration.</summary>
-internal static class BundledBooruFamilyExpansion
+internal static class BundledFamilyExpansion
 {
     private const string Danbooru = "meowchan.official.danbooru";
     private const string Gelbooru = "meowchan.official.gelbooru02";
+    private const string Vichan = "meowchan.source.vichan";
+    private const string VichanManifest = "MeowChan.Plugin.VichanFamily.plugin.json";
+    private const string Dobrochan = "dobrochan";
+    private const string DobrochanHost = "rf.dobrochan.net";
+    private static readonly string[] VichanPredecessorSites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan"];
+    private static readonly SourceDescription DobrochanDeclaration = new(
+        Dobrochan, "Dobrochan Refuge", new Uri("https://rf.dobrochan.net/vichan/"),
+        SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
+        [
+            new(SourceResourceKind.Board, DobrochanHost, "/vichan/{board}/", IsCanonical: true),
+            new UrlRoute(SourceResourceKind.Thread, DobrochanHost, "/vichan/{board}/res/{thread}.html",
+                IsCanonical: true, AllowTrailingSlash: false)
+            { ThreadIdentifierKind = RouteIdentifierKind.Decimal, NormalizeDecimalThreadId = true }
+        ],
+        [new(DobrochanHost, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],
+        new("1", []), PostOrderKind.DecimalPostId) { Maturity = SourceMaturity.Experimental };
     private const BooruAccountOperations AccountOperations =
         BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher;
 
@@ -46,10 +62,13 @@ internal static class BundledBooruFamilyExpansion
         AccountOperations, new Uri("https://gelbooru.com/index.php?page=account&s=options"));
 
     internal static bool IsKnownAddition(string pluginId, string sourceId) =>
-        (pluginId, sourceId) is (Danbooru, "aibooru") or (Gelbooru, "gelbooru");
+        (pluginId, sourceId) is (Danbooru, "aibooru") or (Gelbooru, "gelbooru") or (Vichan, Dobrochan);
 
     internal static string? AddedSource(string? slot, PluginDescription previous, PluginDescription target)
     {
+        if (previous.PluginId == Vichan)
+            return AddedVichanSource(slot, previous, target);
+
         var (manifest, retainedId, addedId, retainedOrigin, addedOrigin) = previous.PluginId switch
         {
             Danbooru => ("MeowChan.Plugin.Danbooru.plugin.json", "danbooru", "aibooru",
@@ -85,6 +104,33 @@ internal static class BundledBooruFamilyExpansion
         // Outside of sources and the supported SDK step, only ordinary display metadata may change.
         return BundledCandidateMigration.IsNonWideningDescriptionChange(previous,
             target with { SdkVersion = previous.SdkVersion, Sources = previous.Sources }) ? addedId : null;
+    }
+
+    private static string? AddedVichanSource(string? slot, PluginDescription previous, PluginDescription target)
+    {
+        // The released 1.1.3 family already owned these five sites. Recognize only the
+        // verified family slot, the exact new site's declaration and unchanged old sites.
+        if (slot != BundledCandidateMigration.Slot(VichanManifest) || target.PluginId != Vichan ||
+            previous.SdkVersion != "1.1.0" || target.SdkVersion != "1.2.0" ||
+            previous.DeclarationStatus != PluginDeclarationStatus.Available ||
+            target.DeclarationStatus != PluginDeclarationStatus.Available ||
+            previous.Filters.Count != 0 || target.Filters.Count != 0 ||
+            previous.Taggers is { Count: > 0 } || target.Taggers is { Count: > 0 } ||
+            previous.Sources.Count != VichanPredecessorSites.Length ||
+            target.Sources.Count != VichanPredecessorSites.Length + 1) return null;
+
+        foreach (string id in VichanPredecessorSites)
+        {
+            SourceDescription? before = previous.Sources.FirstOrDefault(source => source.SourceId == id);
+            SourceDescription? retained = target.Sources.FirstOrDefault(source => source.SourceId == id);
+            if (before is null || retained is null || !Same(before, retained)) return null;
+        }
+
+        SourceDescription? added = target.Sources.FirstOrDefault(source => source.SourceId == Dobrochan);
+        if (added is null || !Same(DobrochanDeclaration, added with { Name = DobrochanDeclaration.Name })) return null;
+
+        return BundledCandidateMigration.IsNonWideningDescriptionChange(previous,
+            target with { SdkVersion = previous.SdkVersion, Sources = previous.Sources }) ? Dobrochan : null;
     }
 
     internal static bool HasPriorAuthority(BundledProfileDocument document, string sourceId) =>

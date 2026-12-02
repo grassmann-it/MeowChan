@@ -199,7 +199,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 var changedDescription = declaration with
                 { Sources = declaration.Sources.Select(source => source.SourceId == newSource ? changed : source).ToArray() };
                 Assert.Empty(SdkValidation.ValidateDescription(changedDescription));
-                Assert.Null(BundledBooruFamilyExpansion.AddedSource(row.SlotId, review.PreviousDescription, changedDescription));
+                Assert.Null(BundledFamilyExpansion.AddedSource(row.SlotId, review.PreviousDescription, changedDescription));
                 // Feed the real startup acceptance path an otherwise delivery-bound observation
                 // (same installed bytes, independent reported description) to isolate the declaration check.
                 var observation = targetObservation with { Description = changedDescription };
@@ -419,12 +419,12 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         var (before, after) = (review.PreviousDescription, review.NewDescription);
         var retained = after.Sources.Single(source => source.SourceId != added);
         var addition = after.Sources.Single(source => source.SourceId == added);
-        Assert.Equal(added, BundledBooruFamilyExpansion.AddedSource(slot, before, after));
-        Assert.Null(BundledBooruFamilyExpansion.AddedSource(BundledCandidateMigration.Slot("Foreign.plugin.json"), before, after));
-        Assert.Null(BundledBooruFamilyExpansion.AddedSource(slot, before, after with { Sources = [addition] }));
-        Assert.Null(BundledBooruFamilyExpansion.AddedSource(slot, before, after with
+        Assert.Equal(added, BundledFamilyExpansion.AddedSource(slot, before, after));
+        Assert.Null(BundledFamilyExpansion.AddedSource(BundledCandidateMigration.Slot("Foreign.plugin.json"), before, after));
+        Assert.Null(BundledFamilyExpansion.AddedSource(slot, before, after with { Sources = [addition] }));
+        Assert.Null(BundledFamilyExpansion.AddedSource(slot, before, after with
             { Sources = [retained with { BaseUri = new("https://example.invalid/") }, addition] }));
-        Assert.Null(BundledBooruFamilyExpansion.AddedSource(slot, before, after with
+        Assert.Null(BundledFamilyExpansion.AddedSource(slot, before, after with
             { Settings = after.Settings with { Version = "incompatible" } }));
     }
 

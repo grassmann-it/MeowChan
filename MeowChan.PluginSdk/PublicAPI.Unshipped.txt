@@ -273,6 +273,8 @@ const MeowChan.PluginSdk.TaggerLimits.MaximumSuggestionsPerItem = 512 -> int
 const MeowChan.PluginSdk.TaggerLimits.MaximumTagNameBytes = 256 -> int
 const MeowChan.PluginSdk.TaggerLimits.MaximumTaggersPerPlugin = 16 -> int
 const MeowChan.PluginSdk.TaggerLimits.MaximumTimeRangeMilliseconds = 86400000 -> long
+MeowChan.PluginSdk.UrlRoute.NormalizeDecimalThreadId.get -> bool
+MeowChan.PluginSdk.UrlRoute.NormalizeDecimalThreadId.init -> void
 static MeowChan.PluginSdk.SdkValidation.ValidateBooruProfile(MeowChan.PluginSdk.SourceDescription! source) -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.ValidationIssue!>!
 static MeowChan.PluginSdk.SdkValidation.ValidateTaggerRequest(MeowChan.PluginSdk.TaggerBatchRequest! request, MeowChan.PluginSdk.TaggerDescription! tagger) -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.ValidationIssue!>!
 static MeowChan.PluginSdk.SdkValidation.ValidateTaggerResult(MeowChan.PluginSdk.TaggerBatchRequest! request, MeowChan.PluginSdk.TaggerBatchResult! result, MeowChan.PluginSdk.TaggerDescription! tagger) -> System.Collections.Generic.IReadOnlyList<MeowChan.PluginSdk.ValidationIssue!>!

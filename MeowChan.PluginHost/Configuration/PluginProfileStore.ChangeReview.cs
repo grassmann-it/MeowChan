@@ -44,7 +44,7 @@ public sealed partial class PluginProfileStore
                     throw new InvalidOperationException("The declarations or permissions changed during verification. Review them again.");
                 PluginReleaseSnapshot basis = BundledCandidateMigration.TrustedPreReplacementBasis(document, plugin).Release
                     ?? throw new InvalidOperationException("No trusted pre-replacement configuration is retained.");
-                string? added = BundledBooruFamilyExpansion.AddedSource(current.SlotId, basis.Description, candidate.Description!);
+                string? added = BundledFamilyExpansion.AddedSource(current.SlotId, basis.Description, candidate.Description!);
                 string? permissionFingerprint = rights ? BundledRepairPermissionReview.Fingerprint(
                     BundledRepairPermissionReview.Json(document, plugin, candidate)) : null;
                 BundledRepairBinding binding = new(plugin.PluginId, plugin.SelectedCandidateId!, basis.ExecutionRevision,

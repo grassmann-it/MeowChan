@@ -45,7 +45,7 @@ public partial class PluginsPage
                 candidate.PreviousConfiguration.SourceSettings.Any(pair => string.IsNullOrWhiteSpace(pair.Key) ||
                     pair.Value?.Values is null || pair.Value.Values.Any(value => value is null)) ||
                 (candidate.AddedSourceId is { } added
-                    ? added != BundledBooruFamilyExpansion.AddedSource(row.SlotId, candidate.PreviousDescription, candidate.NewDescription)
+                    ? added != BundledFamilyExpansion.AddedSource(row.SlotId, candidate.PreviousDescription, candidate.NewDescription)
                     : !candidate.PreviousDescription.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal)
                         .SequenceEqual(candidate.NewDescription.Sources.Select(source => source.SourceId).Order(StringComparer.Ordinal))) ||
                 candidate.Permissions.FilterGrants is null || candidate.Permissions.SourceIds is null ||

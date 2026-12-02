@@ -227,8 +227,8 @@ internal static class BundledCandidateMigration
                     (b.ReviewedDescriptionFingerprint is null || c.Description is not null &&
                         DescriptionHash(c.Description) == b.ReviewedDescriptionFingerprint) &&
                      (b.AddedSourceId is null || b.OriginalRelease is { } original && c.Description is { } targetDescription &&
-                         BundledBooruFamilyExpansion.AddedSource(b.SlotId, original.Description, targetDescription) == b.AddedSourceId &&
-                         !BundledBooruFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
+                          BundledFamilyExpansion.AddedSource(b.SlotId, original.Description, targetDescription) == b.AddedSourceId &&
+                          !BundledFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
                     !HasUnreviewedInheritedRights(document, plugin, c, previous.ExecutionRevision != c.Artifact.ExecutionRevision)))) continue;
             if (!previous.Missing && plugin.Active is not null && document.Bindings.Any(b => b.PluginId == plugin.PluginId &&
                 b.SelectedCandidateId == selected && b.TargetCandidateId == plugin.Active.CandidateId &&
@@ -265,8 +265,8 @@ internal static class BundledCandidateMigration
             {
                 bool sameSources = basis.Description.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal)
                     .SequenceEqual(targetDescription.Sources.Select(s => s.SourceId).Order(StringComparer.Ordinal));
-                string? added = changed ? BundledBooruFamilyExpansion.AddedSource(old?.SlotId, basis.Description, targetDescription) : null;
-                if (sameSources || added is not null && !BundledBooruFamilyExpansion.HasPriorAuthority(document, added) &&
+                string? added = changed ? BundledFamilyExpansion.AddedSource(old?.SlotId, basis.Description, targetDescription) : null;
+                if (sameSources || added is not null && !BundledFamilyExpansion.HasPriorAuthority(document, added) &&
                     PluginSettingsMigration.Migrate(basis, targetDescription).Configuration is not null)
                 {
                     // This is not a new owner or a reset. Keep the exact old settings and rights as evidence.
@@ -670,7 +670,7 @@ internal static class BundledCandidateMigration
                 string.IsNullOrWhiteSpace(b.SelectedCandidateId) ||
                 b.ReauthorizedPermissionFingerprint is { } fingerprint && !CompilerWire.IsHash(fingerprint) ||
                 b.ReviewedDescriptionFingerprint is { } descriptionFingerprint && !CompilerWire.IsHash(descriptionFingerprint) ||
-                b.AddedSourceId is { } added && (!BundledBooruFamilyExpansion.IsKnownAddition(b.PluginId, added) ||
+                 b.AddedSourceId is { } added && (!BundledFamilyExpansion.IsKnownAddition(b.PluginId, added) ||
                     b.ReviewedDescriptionFingerprint is null || b.OriginalRelease is null))
                 throw new ArgumentException("Unproven delivered repair binding.");
         foreach (BundledRepairBinding binding in document.Bindings.Where(b => b.OriginalRelease is not null))
