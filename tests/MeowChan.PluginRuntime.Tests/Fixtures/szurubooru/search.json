@@ -1,0 +1,43 @@
+{
+  "query": "cat -dog",
+  "offset": 2,
+  "limit": 2,
+  "total": 4,
+  "results": [
+    {
+      "id": 42,
+      "creationTime": "2026-11-01T10:00:00Z",
+      "safety": "safe",
+      "source": "https://artist.example/works/42",
+      "type": "image",
+      "mimeType": "image/png",
+      "checksumMD5": "b71b55d0ea995aaf79bfde695b65e88f",
+      "fileSize": 69,
+      "canvasWidth": 1,
+      "canvasHeight": 1,
+      "contentUrl": "data/posts/42_4567890123456789.png",
+      "thumbnailUrl": "/data/generated-thumbnails/42_4567890123456789.jpg",
+      "tags": [
+        {
+          "names": [
+            "cat",
+            "kitten"
+          ],
+          "category": "animal",
+          "usages": 5
+        }
+      ],
+      "score": 5,
+      "favoriteCount": 3
+    },
+    {
+      "id": 41,
+      "safety": "sketchy",
+      "contentUrl": "https://cdn.example/41.png",
+      "tags": [],
+      "type": "image",
+      "checksumMD5": "b71b55d0ea995aaf79bfde695b65e88f",
+      "fileSize": 69
+    }
+  ]
+}

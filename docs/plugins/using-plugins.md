@@ -10,10 +10,9 @@ are required for the corresponding plugin operations. See
 1. Open **Plugins** from the app menu or footer (under **More** in compact views).
    The package contains **22 plugins**, including **17 source-plugin entries**
    and **5 image filters**, with **15 editable example/filter source files**.
-   This includes six prebuilt official plugins and 15 example/filter plugins.
-   Example/filter `.cs` files are delivered under
-   `plugins/sources/`; official source code is available in the repository, not
-   in the application package. See the [packaging split](README.md#packaged-inventory)
+   This includes seven prebuilt official plugins and 15 example/filter plugins.
+   The editable examples, filters and [Szurubooru instance template](../../plugins/Official/Szurubooru/README.md)
+   are delivered under `plugins/sources/`. See the [packaging split](README.md#packaged-inventory)
    and [official authoring steps](../../plugins/Official/README.md#authoring-and-local-builds).
    **Danbooru**, **AIBooru**, **e621**, **e926**, **Safebooru.org**,
    **Gelbooru.com**, **Konachan**, **yande.re** and **Derpibooru** provide Booru post search. Filters include

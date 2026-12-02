@@ -1,8 +1,7 @@
 # Official source plugins
 
 Each plugin is maintained **in this repository** and consumes only .NET framework references plus
-`MeowChan.PluginSdk`. The application package delivers prebuilt official bundles,
-not their editable source files:
+`MeowChan.PluginSdk`. The application package delivers the following prebuilt official bundles.
 
 | Source | Plugin ID | Repository entry source | Delivered assembly | Editable source in package |
 | --- | --- | --- | --- | --- |
@@ -17,8 +16,8 @@ not their editable source files:
 [`PluginDelivery.targets`](../../packaging/PluginDelivery.targets) allowlists
 these projects for prebuilt delivery: each has a `.plugin.json` manifest under
 `plugins/` and its assembly under `plugins/assemblies/`. Its separate editable
-source allowlist contains only example/filter files under `plugins/Examples/`,
-copied to `plugins/sources/`. The [complete inventory](../../docs/plugins/README.md#packaged-inventory)
+source allowlist copies the example/filter files and the
+[Szurubooru instance template](Szurubooru/README.md) to `plugins/sources/`. The [complete inventory](../../docs/plugins/README.md#packaged-inventory)
 is checked against [`package-plugins.py`](../../scripts/package-plugins.py).
 
 4chan and 8kun are board/thread sources. The other official sources implement

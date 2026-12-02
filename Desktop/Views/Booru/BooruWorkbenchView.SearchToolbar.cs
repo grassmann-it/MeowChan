@@ -205,7 +205,8 @@ internal sealed partial class BooruWorkbenchView
 
         bool danbooru = view.ProviderId == DanbooruPostReference.ProviderId;
         bool sensitive = UsesSensitiveRating(view);
-        var familyRating = danbooru ? null : BooruRatingDraft.FamilySelection(view.Input, sensitive);
+        var familyRating = danbooru ? null : BooruRatingDraft.FamilySelection(view.Input, sensitive,
+            szurubooru: SzurubooruSource.Host(view.ProviderId) is not null);
         string selected = danbooru ? BooruRatingDraft.Selected(view.Input) : string.Empty;
         _ratingButtons.IsVisible = _ratings.Any(rating => SupportsRating(view, rating.Code));
         foreach (RatingSwitch rating in _ratings)
@@ -224,6 +225,8 @@ internal sealed partial class BooruWorkbenchView
         {
             's' when UsesSensitiveRating(view) => "sensitive",
             's' => "safe",
+            'q' when SzurubooruSource.Host(view.ProviderId) is not null => "sketchy",
+            'e' when SzurubooruSource.Host(view.ProviderId) is not null => "unsafe",
             'q' => "questionable",
             'e' => "explicit",
             _ => "general"
@@ -240,7 +243,8 @@ internal sealed partial class BooruWorkbenchView
         if (_closed || !CanRate(view) || !SupportsRating(view, rating)) return;
         _input.Text = view.ProviderId == DanbooruPostReference.ProviderId
             ? BooruRatingDraft.Toggle(view.Input, rating)
-            : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating), sensitive: UsesSensitiveRating(view));
+            : BooruRatingDraft.ToggleFamily(view.Input, rating, FamilyRatingTerm(view, rating), sensitive: UsesSensitiveRating(view),
+                szurubooru: SzurubooruSource.Host(view.ProviderId) is not null);
     }
 
     private static string AddSearchShortcut(string label, string command) =>

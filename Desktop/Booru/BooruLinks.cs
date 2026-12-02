@@ -14,7 +14,7 @@ internal static class BooruPostLinks
     internal const string MoebooruPostPath = BooruPostInput.MoebooruPostPath;
     internal const string SafebooruPostPath = BooruPostInput.DapiPostPath;
 
-    // Only the built-in public instances have canonical browser routes.
+    // Build browser routes only for sources with a known post path and a bound host.
     internal static bool TryCanonical(BooruPostView? post, out string url) =>
         TryCanonical(post?.Identity ?? default, out url);
 
@@ -45,6 +45,7 @@ internal static class BooruSearchLinks
         {
             AIBooruSource.Id when search.AIBooruGeneralOnly => AIBooruSource.RestrictToGeneral(query),
             DerpibooruRules.SourceId => DerpibooruRules.ToWireQuery(query),
+            _ when SzurubooruSource.Host(search.ProviderId) is not null => null,
             _ => query
         };
 

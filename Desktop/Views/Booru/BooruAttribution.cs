@@ -11,7 +11,7 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
-/// <summary>Derpibooru's artist credit and explicit link to the original source.</summary>
+/// <summary>Provider-specific attribution for Booru results.</summary>
 internal sealed class BooruAttribution : StackPanel
 {
     private readonly TextBlock _artist = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
@@ -34,10 +34,13 @@ internal sealed class BooruAttribution : StackPanel
     internal void Present(BooruPostView? post)
     {
         bool credited = post is { SourceId: DerpibooruRules.SourceId, IsDeleted: false, IsBanned: false };
+        bool szurubooru = post is { IsDeleted: false, IsBanned: false } && SzurubooruSource.Host(post.SourceId) is not null;
         string artists = credited ? string.Join(", ", post!.Tags
             .Where(tag => tag.Category == BooruTagCategory.Artist && tag.Name.StartsWith("artist:", StringComparison.OrdinalIgnoreCase))
             .Select(tag => tag.Name["artist:".Length..].Replace('_', ' '))) : string.Empty;
-        _artist.Text = artists.Length > 0 ? Texts.T("booru.ui.attribution.artist", artists) : null;
+        _artist.Text = szurubooru && post!.Post.SourceClaim is { Length: > 0 } claim
+            ? Texts.T("booru.media.provider.source", claim)
+            : artists.Length > 0 ? Texts.T("booru.ui.attribution.artist", artists) : null;
         _artist.IsVisible = _artist.Text is not null;
         _url = credited && post!.Post.SourceClaim is { } source && source.StartsWith("https://", StringComparison.Ordinal)
             ? MediaSourceMenu.PublicUrl(source) : null;

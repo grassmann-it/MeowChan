@@ -28,7 +28,7 @@ class PublicPackageInventoryTests(unittest.TestCase):
 
     def test_build_allowlist_is_explicit_and_matches_project_identities(self):
         self.assertEqual(len(package.PLUGINS), 22)
-        self.assertEqual(len(package.SOURCES), 15)
+        self.assertEqual(len(package.SOURCES), 16)
         self.assertEqual(set(package.PLUGINS), set(self.properties['_ShippedPluginAssemblies'].split(';')))
         self.assertEqual(set(package.SOURCES), set(self.properties['_PluginExampleSourceNames'].split(';')))
         self.assertEqual(len(self.projects), len(package.PLUGINS))
@@ -42,6 +42,11 @@ class PublicPackageInventoryTests(unittest.TestCase):
             assemblies.append(ET.parse(path).getroot().findtext('.//AssemblyName'))
         self.assertCountEqual(assemblies, package.PLUGINS)
         self.assertCountEqual([Path(path).name for path in self.sources], package.SOURCES)
+        source_paths = [path.removeprefix('$(_PluginRepositoryRoot)') for path in self.sources]
+        examples = [path for path in source_paths if path.startswith('plugins/Examples/')]
+        self.assertEqual(len(examples), 15)
+        self.assertEqual([path for path in source_paths if path not in examples],
+                         ['plugins/Official/Szurubooru/Szurubooru.cs'])
 
     def test_delivery_task_has_fail_closed_identity_inputs(self):
         task = ET.tostring(self.delivery, encoding='unicode')
@@ -64,7 +69,12 @@ class PublicPackageInventoryTests(unittest.TestCase):
         self.assertEqual(listed, set(package.PLUGINS))
         for source in package.SOURCES:
             self.assertIn(f'`{source}`', text)
-        self.assertIn('active-profile', text)
+        summary = ' '.join(text.split())
+        self.assertIn(f'{len(package.PLUGINS)} bundle identities', summary)
+        self.assertIn(f'{len(package.SOURCES)} editable source files', summary)
+        self.assertIn(f'{len(package.SOURCES) - 1} editable example/filter source files', summary)
+        self.assertIn('one instance template (`Szurubooru.cs`)', summary)
+        self.assertRegex(summary, r'\*\*Plugins → Add plugin…\*\* [^`]*`Szurubooru\.cs` in the active profile\b')
         self.assertNotIn('Coomer', text)
         self.assertNotIn('Kemono', text)
 

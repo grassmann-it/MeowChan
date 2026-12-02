@@ -137,6 +137,7 @@ internal static class BooruText
         "konachan" => "Konachan (konachan.com)",
         "yandere" => "yande.re",
         DerpibooruRules.SourceId => "Derpibooru",
+        _ when SzurubooruSource.Host(sourceId) is { } host => $"Szurubooru ({host})",
         _ => sourceId
     };
 
