@@ -2,13 +2,13 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
-// Unit/guard coverage for the real MediaPage handoff-interaction API. This deliberately does not
-// construct a window or a page host: native routed-input delivery remains a shell/GUI acceptance hook.
+// Unit and component coverage for MediaPage handoff interaction without a window or a page host.
 [Collection("Booru exact navigation")]
 public sealed class BooruMediaHandoffInteractionTests
 {
@@ -111,23 +111,28 @@ public sealed class BooruMediaHandoffInteractionTests
     [InlineData("shuffle")]
     public void FilterHooksRevokeBothActivationAndLateFocusGuardsWithoutPointerOrKeyEvents(string path) => OnDispatcher(() =>
     {
-        MediaPage page = NewPage(out CancellationTokenSource lifetime);
-        using var lifetimeLease = lifetime;
-        Set(page, "_nameFilter", new SearchBox());
-        Set(page, "_sortDirection", new Button());
-        Set(page, "_shuffle", new Button());
-        SetProperty(page, "BuildTask", Task.CompletedTask);
-        SetProperty(page, "PresentTask", Task.CompletedTask);
-        object run = new();
-        Set(page, "_returnRun", run);
-        Invoke(page, "InstallFilterHandoffInterruption");
-        Func<bool> activation = page.CaptureBooruHandoffInteraction();
-        Func<bool> focus = (Func<bool>)Invoke(page, "CaptureNavigationContext", run, false)!;
-        Assert.True(focus());
-        if (path == "text") page.NameFilter.SetTextSilently("IME/accessibility text"); // No QueryChanged: the synchronous text event must suffice.
-        else Get<Button>(page, path == "shuffle" ? "_shuffle" : "_sortDirection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.False(activation());
-        Assert.False(focus());
+        MediaPage page = new(_ => throw new InvalidOperationException("The filter fixture must not open archive data."));
+        try
+        {
+            object run = new();
+            Set(page, "_returnRun", run);
+            Func<bool> activation = page.CaptureBooruHandoffInteraction();
+            Func<bool> focus = (Func<bool>)Invoke(page, "CaptureNavigationContext", run, false)!;
+            CancellationToken matchQuery = Get<CancellationTokenSource>(page, "_matchQuery").Token;
+            Assert.True(activation());
+            Assert.True(focus());
+            if (path == "text") page.NameFilter.SetTextSilently("IME/accessibility text"); // No QueryChanged: the synchronous text event must suffice.
+            else Get<Button>(page, path == "shuffle" ? "_shuffle" : "_sortDirection").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(activation());
+            Assert.False(focus());
+            if (path == "text")
+            {
+                Assert.True(matchQuery.IsCancellationRequested);
+                Assert.False(Get<CancellationTokenSource>(page, "_matchQuery").IsCancellationRequested);
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+        finally { page.EndLifetime(); }
     });
 
     [Fact]
@@ -161,7 +166,16 @@ public sealed class BooruMediaHandoffInteractionTests
         string filters = Source("Desktop/Views/Media/MediaPage.Filters.cs");
         Assert.Contains("InstallFilterHandoffInterruption();", filters);
         Assert.Contains("_tagMode.SelectionChanged += (_, _) => FilterEdited();", filters);
-        Assert.Contains("_nameFilter.TextChanging += (_, _) => NoteBooruHandoffInteraction();", filters);
+        int textHookStart = filters.IndexOf("_nameFilter.TextChanging +=", StringComparison.Ordinal);
+        Assert.True(textHookStart >= 0, "The synchronous text handler must remain wired.");
+        int textHookEnd = filters.IndexOf("};", textHookStart, StringComparison.Ordinal);
+        Assert.True(textHookEnd > textHookStart, "The synchronous text handler must have a body.");
+        string textHook = filters[textHookStart..textHookEnd];
+        int noteTextInteraction = textHook.IndexOf("NoteBooruHandoffInteraction();", StringComparison.Ordinal);
+        int guardTextEdit = textHook.IndexOf("if (_localizing || _lifetime.IsCancellationRequested) return;", StringComparison.Ordinal);
+        int cancelMatchQuery = textHook.IndexOf("InvalidateMatchQuery();", StringComparison.Ordinal);
+        Assert.True(noteTextInteraction >= 0 && guardTextEdit > noteTextInteraction && cancelMatchQuery > guardTextEdit,
+            "The text hook must revoke the handoff synchronously and guard query cancellation during synchronization or after the page ends.");
         Assert.Contains("_nameFilter.QueryChanged += (_, _) =>", filters);
         foreach (string field in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating" })
             Assert.Contains(field + ".SelectionChanged +=", filters);
