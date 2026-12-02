@@ -437,7 +437,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         var arrow = fixture.Find<ToggleButton>("ContinueReadingHistoryButton");
         var book = fixture.Find<Button>("ContinueReadingButton");
         var history = window.ReadingHistoryList!;
-        Assert.False(arrow.Focusable);
+        Assert.True(arrow.Focusable);
         Click(fixture, arrow);
         Assert.True(history.IsOpen && arrow.IsChecked == true);
         Click(fixture, arrow);
