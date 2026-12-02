@@ -2339,6 +2339,7 @@ The toolbar's **More** menu groups **Add all matches to the tagging queue…**,
 **Tag all matches…**, **Stamp all matches…** and **Export all matches**. These
 actions use the current filters, not the selection. The filter chip row shows
 the result count and, where tagging is available, how many matches can be tagged.
+While the matches are refreshed, that count reads **Updating matches…**.
 Before stamping all matches, review the file and tag counts and choose **Apply
 stamp now**. Cancel or Escape writes nothing. If the results or stamp change,
 open the action again to review the new scope. Applying the stamp from **Tag all
@@ -2352,13 +2353,16 @@ stamp is disabled there with an explanation. On the Tagging page the same
 selection wording applies; queue and group controls remain separate, and model
 suggestions in the selection bar refer to a single selected item.
 
-**Deutsch:** **Mehr** in der Medien-Werkzeugleiste bündelt die Aktionen für
-**alle Treffer** des aktuellen Filters, unabhängig von der Auswahl. Die
+**Deutsch:** Unter **Mehr** in der Medien-Werkzeugleiste findest du
+**Alle Treffer zur Tagging-Warteschlange hinzufügen…**, **Alle Treffer taggen…**,
+**Alle Treffer stempeln…** und **Alle Treffer exportieren**. Die Aktionen gelten
+für alle Treffer des aktuellen Filters, unabhängig von der Auswahl. Die
 Filterzeile zeigt die Trefferzahl und, sofern verfügbar, die Zahl der taggbaren
-Treffer. Vor **Alle Treffer stempeln…** müssen Datei- und Tag-Anzahl mit
-**Stempel jetzt anwenden** ausdrücklich bestätigt werden. Abbrechen oder Esc
-schreibt nichts. Ändern sich Treffer oder Stempel, muss der Umfang erneut
-geprüft werden. Ergebnis und **Rückgängig** bleiben auch ohne Auswahl erreichbar.
+Treffer. Bei einer Aktualisierung steht dort **Treffer werden aktualisiert…**.
+Prüfe vor dem Stempeln die Datei- und Tag-Anzahl und bestätige mit
+**Stempel jetzt anwenden**. Mit **Abbrechen** oder Esc verwirfst du die Aktion.
+Ändern sich Treffer oder Stempel, prüfe den Umfang erneut. Ergebnis und
+**Rückgängig** bleiben auch ohne Auswahl erreichbar.
 Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
 für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
 **Exportieren** steht unter **Mehr** in der Auswahlzeile, ebenso die Aktionen,
@@ -2520,8 +2524,9 @@ Open the Reader toolbar’s **Settings** gear and choose **Reader color scheme**
 **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** and **Photon** change the
 post area and quote previews. The gear saves your choice immediately. The same
 setting is under **Settings → Reading & media → Display**, where it uses **Save**.
-From the full Reader, **All reader settings** opens the corresponding field in
-Settings. **Back to post** returns to the same reading position.
+From the full Reader, **All reader settings** opens Settings at the last field
+you changed in the panel. It opens at **Reader color scheme** by default.
+**Back to post** returns to the same reading position.
 Choose **App theme** to use the app's colors there again. The rest of the app,
 including the gallery interface, follows **Settings → Interface → Theme**.
 The gallery’s image background defaults to **Black**. Choose **Background → Theme**
@@ -2533,8 +2538,9 @@ in the gallery to use the app color behind images. See
 und **Photon** färben die Beitragsfläche und die Zitatvorschau. Das Zahnrad
 speichert deine Auswahl sofort. Unter **Einstellungen → Lesen & Medien →
 Darstellung** übernimmst du dieselbe Einstellung mit **Speichern**. Im großen
-Reader öffnet **Alle Reader-Einstellungen** das passende Feld in den
-Einstellungen. Mit **Zurück zum Post** liest du an derselben Stelle weiter.
+Reader öffnet **Alle Reader-Einstellungen** das zuletzt im Panel geänderte
+Feld. Standardmäßig öffnet sich **Farbschema des Readers**. Mit **Zurück zum Post**
+liest du an derselben Stelle weiter.
 Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
 der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
 Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.
