@@ -409,6 +409,10 @@
       "cases": 6,
       "milliseconds": 3637
     },
+    "MeowChan.DesktopTests.BooruMediaSidebarBooruDataTests": {
+      "cases": 22,
+      "milliseconds": 8000
+    },
     "MeowChan.DesktopTests.BooruMediaSidebarTests": {
       "cases": 31,
       "milliseconds": 17000
@@ -1321,6 +1325,10 @@
       "cases": 6,
       "milliseconds": 28
     },
+    "MeowChan.DesktopTests.GallerySourceTagHandoffTests": {
+      "cases": 6,
+      "milliseconds": 24000
+    },
     "MeowChan.DesktopTests.GalleryTagPanelTests": {
       "cases": 23,
       "milliseconds": 21000
@@ -2231,7 +2239,7 @@
     },
     "MeowChan.DesktopTests.QuickTagStampSourceTests": {
       "cases": 25,
-      "milliseconds": 6320
+      "milliseconds": 12000
     },
     "MeowChan.DesktopTests.QuickTagStripFitTests": {
       "cases": 37,
@@ -2686,8 +2694,8 @@
       "milliseconds": 1763
     },
     "MeowChan.DesktopTests.ShellGuardSweepTests": {
-      "cases": 6,
-      "milliseconds": 41
+      "cases": 10,
+      "milliseconds": 17000
     },
     "MeowChan.DesktopTests.ShellReachabilityTests": {
       "cases": 32,
@@ -2788,6 +2796,10 @@
     "MeowChan.DesktopTests.SourceMediaIntegrityPolicyTests": {
       "cases": 8,
       "milliseconds": 29
+    },
+    "MeowChan.DesktopTests.SourceOnboardingTests": {
+      "cases": 26,
+      "milliseconds": 36000
     },
     "MeowChan.DesktopTests.SourceScanGuardTests": {
       "cases": 4,
@@ -4055,6 +4067,13 @@
       "label": "run46970494622-artifact15666596317-macos-15-intel-native-06-desktop",
       "observed_ms": 662917,
       "sha256": "57f1323a18df7d62d760a1e979c4e809bb5fa7ee8d525e820f98780d832005f1"
+    },
+    {
+      "classes": 106,
+      "kind": "trx",
+      "label": "run46970494622-artifact15667257981-macos-15-native-02-desktop",
+      "observed_ms": 569558,
+      "sha256": "254d20f09dbb933ba5aab3382e6ab82a662f1901136632cf084e3d2fc9a9f88b"
     }
   ]
 }
