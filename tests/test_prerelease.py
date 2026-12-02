@@ -81,6 +81,32 @@ class WorkflowBashResolutionTests(unittest.TestCase):
             self.assertEqual('/bin/bash', workflow_bash())
 
 
+class SourceArchivePathTests(unittest.TestCase):
+    def test_windows_7z_display_uses_only_validated_stored_member_names(self):
+        video = A.retained.video
+        archive = Path('fixture.7z').resolve()
+        target = Path('destination')
+        header = 'Type = 7z\nMethod = LZMA2\nSolid = +\n\n----------\n'
+        display = header + 'Path = README.md\nPath = manifest.json\nPath = base\nPath = base\\COPYING\n'
+        stored = 'README.md\nmanifest.json\nbase/\n'
+        for member, error in [('base/COPYING', None), (r'base\COPYING', 'Unsafe source path'),
+                              ('base/../COPYING', 'Unsafe source path'), ('/COPYING', 'Unsafe source path'),
+                              ('base/other', 'listings disagree')]:
+            with self.subTest(member=member), \
+                    patch.object(video, 'os', SimpleNamespace(name='nt', environ={'SystemRoot': 'Windows'})), \
+                    patch.object(subprocess, 'check_output', side_effect=[display, stored + member + '\n']) as listing, \
+                    patch.object(subprocess, 'run') as extract:
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        video.unpack(archive, target)
+                    extract.assert_not_called()
+                else:
+                    video.unpack(archive, target)
+                    extract.assert_called_once()
+                self.assertEqual([str(Path('Windows/System32/tar.exe')), '-tf', str(archive)],
+                                 listing.call_args.args[0])
+
+
 class PrereleaseFixtures(unittest.TestCase):
     version = VERSION
     channel = 'prerelease'

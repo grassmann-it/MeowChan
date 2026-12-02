@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
@@ -400,19 +401,31 @@ def approved_windows(repository, commit):
 
 
 def unpack(archive, directory):
-    command = ['7z', 'l', '-slt', str(archive.resolve())]
-    listing = subprocess.check_output(command, text=True)
+    command = ['7z', 'l', '-slt', '-sccUTF-8', str(archive.resolve())]
+    listing = subprocess.check_output(command, encoding='utf-8')
     header, _, entries = listing.partition('\n----------\n')
     require('Type = 7z\n' in header and 'Method = LZMA2' in header and 'Solid = +\n' in header,
             'Corresponding source archive must be solid 7z with LZMA2')
-    paths = set()
     for line in entries.splitlines():
-        if line.startswith('Path = '):
-            name = safe_path(line.removeprefix('Path = '))
-            require(name not in paths, 'Duplicate source archive entry: ' + name)
-            paths.add(name)
         require(not line.startswith(('Symbolic Link = ', 'Hard Link = '))
                 and not re.search(r'^Attributes = .* [lpsbc][r-]', line), 'Unexpected source archive link or device')
+    displayed = [line.removeprefix('Path = ') for line in entries.splitlines() if line.startswith('Path = ')]
+    if os.name == 'nt':
+        # 7z renders both stored '/' and literal backslashes as Windows separators.
+        # Windows' libarchive tar lists the stored member names; it adds '/' to directories.
+        tar = Path(os.environ['SystemRoot']) / 'System32' / 'tar.exe'
+        stored = subprocess.check_output([str(tar), '-tf', str(archive.resolve())], text=True)
+        names = [line.removesuffix('/') for line in stored.splitlines()]
+    else:
+        names = displayed
+    paths = set()
+    for member in names:
+        name = safe_path(member)
+        require(name not in paths, 'Duplicate source archive entry: ' + name)
+        paths.add(name)
+    if os.name == 'nt':
+        require(len(displayed) == len(paths) and {name.replace('\\', '/') for name in displayed} == paths,
+                'Source archive member listings disagree')
     require({'manifest.json', 'README.md'} <= paths, 'Source archive lacks its manifest or instructions')
     subprocess.run(['7z', 'x', '-y', str(archive.resolve())], cwd=directory, check=True, stdout=subprocess.DEVNULL)
 
