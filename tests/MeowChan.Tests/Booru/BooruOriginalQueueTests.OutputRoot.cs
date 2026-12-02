@@ -11,6 +11,70 @@ namespace MeowChan.Tests.Booru;
 public sealed partial class BooruOriginalQueueTests
 {
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task UnidentifiedTargetWaitsUntilItCanBindVolume(bool watcher, bool recover)
+    {
+        using TempDirectory directory = new();
+        using FakeCdn cdn = new();
+        BooruPostClaim post = Post("139", Bytes(139), cdn);
+        await using Session session = new(directory.Path, cdn);
+        session.Queue.UpdateMinimumFreeSpaceBytes(0);
+        await session.Queue.SetPausedAsync(true);
+        string target = Path.Combine(session.OutputRoot, "danbooru", post.PostId);
+        string volume = Assert.IsType<string>(DownloadVolumeIdentity.Read(target));
+        bool available = false;
+        session.Queue.TargetGate.VolumeOverride = _ => Volatile.Read(ref available) ? volume : null;
+        TaskCompletionSource unavailable = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Queue.TargetGate.Changed += () =>
+        {
+            if (session.Queue.TargetWaitStates.Any(state => state.Path == target && state.Reason == "target-unavailable"))
+                unavailable.TrySetResult();
+        };
+        if (recover)
+            session.Catalog.RecordObservation(post, DateTimeOffset.UtcNow, BooruFindingKind.OneShot, null, null,
+                _ => new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
+
+        Task admission = AdmitAsync();
+        await unavailable.Task.WaitAsync(TestWait.Timeout);
+        Assert.False(admission.IsCompleted);
+        BooruPostRecord pending = session.Catalog.TryGetPost(post.Identity)!;
+        Assert.Equal(BooruOriginalIntent.Requested, pending.OriginalIntent);
+        Assert.True(pending.OriginalAwaitingAdmission);
+        Assert.Null(pending.OriginalOutputRoot);
+        Assert.Null(pending.OriginalOutputVolume);
+        Assert.Equal(0, session.Queue.GetCapacitySnapshot().Pending);
+        Assert.Empty(cdn.Requests);
+
+        Volatile.Write(ref available, true);
+        await session.Queue.CheckTargetsAsync().WaitAsync(TestWait.Timeout);
+        await admission.WaitAsync(TestWait.Timeout);
+        BooruPostRecord bound = session.Catalog.TryGetPost(post.Identity)!;
+        Assert.Equal(session.OutputRoot, bound.OriginalOutputRoot);
+        Assert.Equal(volume, bound.OriginalOutputVolume);
+        Assert.False(bound.OriginalAwaitingAdmission);
+        await session.Queue.SetPausedAsync(false);
+        await WaitUntilAsync(() => session.Catalog.TryGetPost(post.Identity)!.OriginalIntent == BooruOriginalIntent.Linked);
+        Assert.Equal(OriginalUrl(post.PostId), Assert.Single(cdn.Requests));
+
+        async Task AdmitAsync()
+        {
+            if (watcher)
+            {
+                DanbooruWatcherQueueAdmission adapter = new(session.Booru, session.Catalog);
+                Assert.Equal(DanbooruWatcherAdmissionResult.Queued, await adapter.AdmitAsync(post, "w-volume", "cat", default));
+            }
+            else
+            {
+                BooruOriginalAdmission accepted = recover ? Assert.Single(await session.Booru.RecoverPendingAsync())
+                    : await session.Booru.AdmitAsync(post, BooruFindingKind.OneShot);
+                Assert.Equal(BooruOriginalAdmissionStatus.Queued, accepted.Status);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task WaitingFirstOfferRechecksSwitchedTargetBeforeCapacityReturns(bool watcher)

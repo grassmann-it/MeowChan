@@ -58,9 +58,17 @@ public class DownloadItem
     // Runtime-only transport claim. It is intentionally not part of the persisted media identity;
     // Booru originals derive it from the provider extension and validate it before publication.
     internal string? ExpectedMimeType { get; init; }
-    internal string? ExpectedTargetVolume { get; init; }
-    // Only unbound work supplies this; execution never reroutes an accepted descriptor.
+    internal string? ExpectedTargetVolume { get; private set; }
+    // Unbound work supplies this and requires an initial volume probe. Execution never reroutes an accepted descriptor.
     internal Func<bool>? IsAdmissionTargetCurrent { get; init; }
+    internal DownloadItem WithTargetVolume(string? volume)
+    {
+        if (volume == ExpectedTargetVolume) return this;
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.ExpectedTargetVolume = volume;
+        return copy;
+    }
+
     internal void RequireTargetVolume()
     {
         if (ExpectedTargetVolume != null &&

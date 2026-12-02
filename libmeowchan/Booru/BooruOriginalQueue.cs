@@ -872,8 +872,10 @@ internal sealed class BooruOriginalQueue
             }
             try
             {
+                string volume = item.ExpectedTargetVolume
+                    ?? throw new InvalidDataException("A Booru original requires a verified download volume at admission.");
                 _catalog.SetOriginalIntentAdmitted(owner.Plan.Identity.Post,
-                    new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, owner.OutputRoot, item.ExpectedTargetVolume), admission,
+                    new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, owner.OutputRoot, volume), admission,
                     authorizeUpdate: current =>
                     {
                         if (current.OriginalIntent != BooruOriginalIntent.Requested)
@@ -1285,19 +1287,17 @@ internal sealed class BooruOriginalQueue
             string root = Plan.Identity.UsesLegacyLayout ? ProviderDirectoryName : "booru";
             string directory = Path.Combine(outputRoot, root, name);
             string destination = Path.Combine(directory, name + Plan.Extension);
-            string volume = BoundVolume ?? DownloadVolumeIdentity.Read(directory)
-                ?? throw new DriveNotFoundException("The current download volume could not be identified.");
             DownloadItem item = new(Plan.DownloadUri, destination, Board.ImageBoard, this, Plan.MediaIdentifier,
                 Plan.ExpectedSize, Plan.ExpectedMd5, originalFileName: null, legacyPath: null, BooruOriginalDownloadPlan.Variant)
             {
                 // The catalog's exact lease is the consumer identity; a different queue profile fails closed.
                 ContentProfileLease = lease,
                 ExpectedMimeType = Plan.ExpectedMimeType,
-                ExpectedTargetVolume = volume,
                 IsAdmissionTargetCurrent = CanChooseTarget
                     ? () => ProfileSnapshot.PathComparer.Equals(outputRoot, _owner.CurrentOutputRoot()) : null
             };
-            return item.WithPublicationAuthorization(AuthorizeTransfer).WithPublicationFence(PublicationGate.EnterAsync);
+            return item.WithTargetVolume(BoundVolume)
+                .WithPublicationAuthorization(AuthorizeTransfer).WithPublicationFence(PublicationGate.EnterAsync);
         }
 
         bool IExternalMediaWorkOwner.TryCommitAdmission(DownloadItem item, ProfileAdmissionToken? admission) =>

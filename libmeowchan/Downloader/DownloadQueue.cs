@@ -297,7 +297,7 @@ public partial class DownloadQueue
         }
     }
 
-    private async Task<bool> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken, bool parkBlocked)
+    private async Task<DownloadItem?> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken, bool parkBlocked)
     {
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         while (true)
@@ -305,7 +305,7 @@ public partial class DownloadQueue
             Task changed;
             lock (_stateLock)
             {
-                if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
+                if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return null;
                 changed = _capacityChanged.Task;
             }
             await WaitForProducerAsync(linked.Token).ConfigureAwait(false);
@@ -313,11 +313,13 @@ public partial class DownloadQueue
             RequireCurrentAdmissionTarget(item);
             try
             {
-                if (await CheckTargetAsync(item, linked.Token).ConfigureAwait(false)) return true;
+                DownloadTargetGate.ProbeResult target = await CheckTargetAsync(item, linked.Token).ConfigureAwait(false);
+                if (target.Ready)
+                    return item.IsAdmissionTargetCurrent != null ? item.WithTargetVolume(target.Volume!) : item;
                 if (parkBlocked)
                 {
                     ParkBlockedAdmission(item);
-                    return false;
+                    return null;
                 }
             }
             catch (ProducerSuspendedException) { continue; }
@@ -325,11 +327,11 @@ public partial class DownloadQueue
         }
     }
 
-    private async Task<bool> CheckTargetAsync(DownloadItem item, CancellationToken cancellationToken)
+    private async Task<DownloadTargetGate.ProbeResult> CheckTargetAsync(DownloadItem item, CancellationToken cancellationToken)
     {
         using Transition execution = BeginTransition(item);
-        return await _targets.CheckAsync(TargetPath(item), item.ExpectedSize, cancellationToken,
-            volume: item.ExpectedTargetVolume).ConfigureAwait(false);
+        return await _targets.ProbeTargetAsync(TargetPath(item), item.ExpectedSize, cancellationToken,
+            volume: item.ExpectedTargetVolume, captureVolume: item.IsAdmissionTargetCurrent != null).ConfigureAwait(false);
     }
 
     private void ParkBlockedAdmission(DownloadItem item)
@@ -869,9 +871,11 @@ public partial class DownloadQueue
         try
         {
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, waiter.Closed.Token);
-            if (!await WaitForTargetAsync(item, linked.Token, parkBlocked).ConfigureAwait(false)) return false;
+            DownloadItem? ready = await WaitForTargetAsync(item, linked.Token, parkBlocked).ConfigureAwait(false);
+            if (ready == null) return false;
+            item = ready;
             if (BeforeFinalAdmission != null) await BeforeFinalAdmission(item).ConfigureAwait(false);
-            lock (_stateLock) { waiter.TargetReady = true; PulseCapacityLocked(); }
+            lock (_stateLock) { waiter.Item = item; waiter.TargetReady = true; PulseCapacityLocked(); }
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1970,20 +1974,28 @@ public partial class DownloadQueue
     {
         try
         {
-            await waiterCancellation.ConfigureAwait(false);
-            List<Task> cancellations = new List<Task>(threads.Count);
-            foreach (ThreadState threadState in threads)
+            try
             {
-                cancellations.Add(CancelThreadStateAsync(threadState));
-            }
+                await waiterCancellation.ConfigureAwait(false);
+                List<Task> cancellations = new List<Task>(threads.Count);
+                foreach (ThreadState threadState in threads)
+                {
+                    cancellations.Add(CancelThreadStateAsync(threadState));
+                }
 
-            await Task.WhenAll(cancellations).ConfigureAwait(false);
-            await WaitForIdleAsync().ConfigureAwait(false);
-            if (_scheduleTask != null) await _scheduleTask.ConfigureAwait(false);
-            Task durableDrained;
-            lock (_stateLock) durableDrained = _durableDrained.Task;
-            await durableDrained.ConfigureAwait(false);
-            if (_targetPolling != null) await _targetPolling.ConfigureAwait(false);
+                await Task.WhenAll(cancellations).ConfigureAwait(false);
+                await WaitForIdleAsync().ConfigureAwait(false);
+                if (_scheduleTask != null) await _scheduleTask.ConfigureAwait(false);
+                Task durableDrained;
+                lock (_stateLock) durableDrained = _durableDrained.Task;
+                await durableDrained.ConfigureAwait(false);
+                if (_targetPolling != null) await _targetPolling.ConfigureAwait(false);
+            }
+            finally
+            {
+                _targets.Changed -= OnTargetsChanged;
+                await _targets.DisposeAsync().ConfigureAwait(false);
+            }
             if (_ownsProducerEpoch && _producerEpoch is { } epoch)
             {
                 await epoch.Close().ConfigureAwait(false);
@@ -2086,7 +2098,7 @@ public partial class DownloadQueue
     private sealed record ScheduledWork(DownloadItem Item, MediaWork Work);
     private sealed class AdmissionWaiter(DownloadItem item)
     {
-        public DownloadItem Item { get; } = item;
+        public DownloadItem Item { get; set; } = item;
         public IThread Thread => Item.Thread;
         public bool TargetReady { get; set; }
         public CancellationTokenSource Closed { get; } = new();
