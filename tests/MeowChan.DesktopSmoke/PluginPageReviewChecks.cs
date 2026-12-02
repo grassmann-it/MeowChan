@@ -119,10 +119,12 @@ internal static class PluginPageReviewChecks
         var original = fixture.Services;
         var writes = new List<(string Owner, string Source, bool Enabled, long Revision)>();
         var masterWrites = new List<(string Owner, bool Enabled, long Revision)>();
+        bool siblingDisabled = false;
         PluginManagementServices services = new(fixture.Store, original.Compiler, original.Inventory, original.PluginDirectory,
             original.DescribeTestAsync, original.StartTestWorkerAsync, original.ProbeAsync)
         {
-            GetSourceSiteEnabled = (_, _) => null,
+            GetSourceSiteEnabled = (owner, site) =>
+                owner == PluginUxFixture.SourcePluginId && site == siblingId && siblingDisabled ? false : null,
             SetPluginEnabledAsync = (owner, enabled, revision, token) =>
             {
                 masterWrites.Add((owner, enabled, revision));
@@ -196,8 +198,11 @@ internal static class PluginPageReviewChecks
                         "Cancelling All Plugins → Disable changed the marked row or its state.");
                 }
 
+                // The cancelled previews prove that the active-only sibling belongs to the union.
+                // Now turn its separate switch off: the same master action must list only the other site.
+                siblingDisabled = true;
                 await input.ClickButtonAsync(disable);
-                Window accepted = await ReadDialogAsync();
+                Window accepted = await ReadDialogAsync(includeSibling: false);
                 Require(masterWrites.Count == 0 && writes.Count == sourceWrites, "Bulk disable ran before acceptance.");
                 await input.ClickButtonAsync(accepted.GetVisualDescendants().OfType<Button>().Single(button =>
                     AutomationProperties.GetAutomationId(button) == dialogId + ".accept"));
@@ -255,7 +260,7 @@ internal static class PluginPageReviewChecks
                 return await ReadDialogAsync();
             }
 
-            async Task<Window> ReadDialogAsync()
+            async Task<Window> ReadDialogAsync(bool includeSibling = true)
             {
                 Window? modal = null;
                 await Program.WaitUntilAsync(() => (modal = window.OwnedWindows.SingleOrDefault(item =>
@@ -263,11 +268,11 @@ internal static class PluginPageReviewChecks
                 var message = modal!.GetVisualDescendants().OfType<TextBlock>().Single(text =>
                     AutomationProperties.GetAutomationId(text) == dialogId + ".message").Text!;
                 var lines = message.Split('\n');
-                Require(message.Contains(Texts.T("plugins.list.scope", 1, 2), StringComparison.Ordinal)
+                Require(lines[0] == Texts.T("plugins.list.scope", 1, includeSibling ? 2 : 1)
                     && lines.Count(line => line == description.Name + " · " + PluginUxFixture.SourcePluginId) == 1
                     && lines.Count(line => line == firstSite.Name + " · " + firstSite.SourceId) == 1
-                    && lines.Count(line => line == siblingName + " · " + siblingId) == 1,
-                    "The confirmation did not list one plugin and both affected sites exactly once.");
+                    && lines.Count(line => line == siblingName + " · " + siblingId) == (includeSibling ? 1 : 0),
+                    "The confirmation did not count and list exactly the affected plugin and sites.");
                 return modal!;
             }
         }

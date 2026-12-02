@@ -174,16 +174,36 @@ public sealed partial class BooruPluginRuntimeCompositionTests
     [Fact]
     public async Task DanbooruSessionUsesTheLocalUserAgentPreferenceIndependentlyOfAccountAccess()
     {
-        using TempDirectory profile = new();
-        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        await CheckDanbooruLocalUserAgentAsync(reopenWithAlternateSpelling: false);
+    }
+
+    [CaseInsensitiveProfileVolumeFact]
+    public async Task DanbooruFirstMetadataRequestUsesConsentAfterReopeningThroughAnotherSpelling()
+    {
+        await CheckDanbooruLocalUserAgentAsync(reopenWithAlternateSpelling: true);
+    }
+
+    private static async Task CheckDanbooruLocalUserAgentAsync(bool reopenWithAlternateSpelling)
+    {
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "Profile")).FullName;
+        if (reopenWithAlternateSpelling)
+        {
+            using ProfileLease original = ProfileLease.Acquire(profile);
+            new DanbooruUserAgentPreference(original, new object()).SetUserId("42");
+            string alternate = Path.Combine(root.Path, "PROFILE");
+            Assert.True(ProfileDirectoryIdentity.Capture(profile).Matches(alternate));
+            profile = alternate;
+        }
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        StageDanbooru(profile);
         using AccountTransport network = new();
         FakeTimeProvider clock = new();
-        StageDanbooru(profile.Path);
         Config config = new();
         DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
         try
         {
-            await using PluginSession session = new(profile.Path, lease, config, queue, Serilog.Core.Logger.None,
+            await using PluginSession session = new(profile, lease, config, queue, Serilog.Core.Logger.None,
                 transportFactory: network.Client, httpClock: clock);
             AccountStore store = new();
             session.ConfigureBooruAccounts(lease, () => store);
@@ -195,7 +215,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             BooruSearchService search = new(binding.Services);
             string generic = BooruUserAgent.Build(BooruUserAgent.ProductVersion());
             Assert.IsType<BooruSearchSnapshot>(await search.SearchAsync(worker, binding.Source.SourceId, "cat", 1).WaitAsync(Deadline));
-            Assert.Equal(generic, Assert.Single(network.Requests).UserAgent);
+            Assert.Equal(reopenWithAlternateSpelling ? generic + " (user #42)" : generic, Assert.Single(network.Requests).UserAgent);
 
             session.DanbooruUserAgent.SetUserId("42");
             clock.Advance(TimeSpan.FromSeconds(1));

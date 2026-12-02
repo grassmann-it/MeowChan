@@ -43,7 +43,7 @@ public partial class PluginsPage
         }
         (string Id, string Name)[] sites = changesPlugin
             ? affected.DistinctBy(site => site.SourceId, StringComparer.Ordinal)
-                .Where(site => site.SourceId == sourceId || sourceId == null && !enabled || pluginId == null
+                 .Where(site => site.SourceId == sourceId || pluginId == null
                     || _services?.GetSourceSiteEnabled?.Invoke(pluginId, site.SourceId) != false)
                 .Select(site => (site.SourceId, site.Name)).ToArray()
             : [];

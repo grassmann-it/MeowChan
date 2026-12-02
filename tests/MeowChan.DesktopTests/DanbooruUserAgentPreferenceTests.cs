@@ -38,23 +38,90 @@ public sealed class DanbooruUserAgentPreferenceTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SnapshotsExcludeConsent(bool upgrade)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void SnapshotsExcludeConsent(bool upgrade, bool alternateSpelling)
     {
         using TempDirectory root = new();
-        using ProfileLease lease = ProfileLease.Acquire(Path.Combine(root.Path, "profile"));
-        new DanbooruUserAgentPreference(lease, new object()).SetUserId("42");
+        string profile = Path.Combine(root.Path, "profile");
+        string fileName = BooruSecretReference.DanbooruUserAgentFileName;
+        using (ProfileLease original = ProfileLease.Acquire(profile))
+            new DanbooruUserAgentPreference(original, new object()).SetUserId("42");
 
+        if (alternateSpelling)
+        {
+            string staging = Path.Combine(profile, "rename-staging");
+            File.Move(Path.Combine(profile, fileName), staging);
+            fileName = fileName.ToUpperInvariant();
+            File.Move(staging, Path.Combine(profile, fileName));
+        }
+        string pendingName = fileName + ".pending-" + Guid.NewGuid().ToString("N");
+        if (alternateSpelling) pendingName = pendingName.ToUpperInvariant();
+        File.Copy(Path.Combine(profile, fileName), Path.Combine(profile, pendingName));
+        Assert.Contains(fileName, Directory.EnumerateFiles(profile).Select(Path.GetFileName));
+
+        using ProfileLease lease = ProfileLease.Acquire(profile);
         Guid profileId = ProfileInstanceIdentity.TryRead(lease.ProfileDirectory)!.Id;
         var manifest = ProfileManifest.New(profileId, ProfileManifest.Preparing, [], []);
         string backup = Path.Combine(root.Path, "snapshot");
         var snapshot = upgrade
             ? ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, root.Path, _ => long.MaxValue, default)
             : ProfileSnapshot.CaptureManual(lease, backup, manifest, root.Path, _ => long.MaxValue, default);
-        Assert.DoesNotContain(snapshot.Files, file => file.Name == BooruSecretReference.DanbooruUserAgentFileName);
-        Assert.False(File.Exists(Path.Combine(backup, ProfileSnapshot.DataName, BooruSecretReference.DanbooruUserAgentFileName)));
-        Assert.Equal("42", new DanbooruUserAgentPreference(lease, new object()).UserId);
+        Assert.DoesNotContain(snapshot.Files, file => file.Name == fileName || file.Name == pendingName);
+        Assert.False(File.Exists(Path.Combine(backup, ProfileSnapshot.DataName, fileName)));
+        Assert.False(File.Exists(Path.Combine(backup, ProfileSnapshot.DataName, pendingName)));
+        Assert.True(File.Exists(Path.Combine(profile, fileName)));
+        Assert.True(File.Exists(Path.Combine(profile, pendingName)));
+        if (!alternateSpelling || File.Exists(Path.Combine(profile, BooruSecretReference.DanbooruUserAgentFileName)))
+            Assert.Equal("42", new DanbooruUserAgentPreference(lease, new object()).UserId);
+    }
+
+    [CaseInsensitiveProfileVolumeFact]
+    public void ReopeningThroughAnotherSpellingRetainsConsentInBothDirections()
+    {
+        using TempDirectory root = new();
+        string original = Path.Combine(root.Path, "Parent", "Profile");
+        string alternate = Path.Combine(root.Path, "PARENT", "PROFILE");
+        string consent = Path.Combine(original, BooruSecretReference.DanbooruUserAgentFileName);
+        string v2;
+        using (ProfileLease lease = ProfileLease.Acquire(original))
+        {
+            Guid profileId = ProfileInstanceIdentity.ReadOrCreate(lease).Id;
+            v2 = JsonSerializer.Serialize(new
+            {
+                version = 2, userId = "42", profileId, directoryFingerprint = LegacyDirectoryFingerprint(original)
+            });
+            File.WriteAllText(consent, v2);
+        }
+
+        Assert.True(ProfileDirectoryIdentity.Capture(original).Matches(alternate));
+        using (ProfileLease alias = ProfileLease.Acquire(alternate))
+        {
+            var preference = new DanbooruUserAgentPreference(alias, new object());
+            Assert.Equal("42", preference.UserId);
+            Assert.Equal(v2, File.ReadAllText(consent));
+            preference.SetUserId("73");
+        }
+        using ProfileLease reopened = ProfileLease.Acquire(original);
+        Assert.Equal("73", new DanbooruUserAgentPreference(reopened, new object()).UserId);
+    }
+
+    [Fact]
+    public void MovingTheSamePhysicalProfileStillRequiresNewConsent()
+    {
+        using TempDirectory root = new();
+        string original = Path.Combine(root.Path, "Profile");
+        string moved = Path.Combine(root.Path, "Moved");
+        using (ProfileLease lease = ProfileLease.Acquire(original))
+            new DanbooruUserAgentPreference(lease, new object()).SetUserId("42");
+
+        var identity = ProfileDirectoryIdentity.Capture(original);
+        Directory.Move(original, moved);
+        Assert.True(identity.Matches(moved));
+        using ProfileLease reopened = ProfileLease.Acquire(moved);
+        Assert.Null(new DanbooruUserAgentPreference(reopened, new object()).UserId);
     }
 
     [Theory]
@@ -164,12 +231,7 @@ public sealed class DanbooruUserAgentPreferenceTests
         ProfileInstanceIdentity.ReadOrCreate(lease);
         string legacy = "\"42\"";
         if (directoryBound)
-        {
-            string pathHash = ProfileInstanceIdentity.PathFingerprint(root.Path);
-            string token = ProfileDirectoryIdentity.Capture(root.Path).DiscardToken;
-            string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(pathHash + ":" + token)));
-            legacy = JsonSerializer.Serialize(new { version = 1, userId = "42", directoryFingerprint = fingerprint });
-        }
+            legacy = JsonSerializer.Serialize(new { version = 1, userId = "42", directoryFingerprint = LegacyDirectoryFingerprint(root.Path) });
         File.WriteAllText(path, legacy);
 
         DanbooruUserAgentPreference preference = new(lease, new object());
@@ -177,5 +239,23 @@ public sealed class DanbooruUserAgentPreferenceTests
         Assert.Equal(legacy, File.ReadAllText(path));
         preference.SetUserId("42");
         Assert.Equal("42", new DanbooruUserAgentPreference(lease, new object()).UserId);
+    }
+
+    private static string LegacyDirectoryFingerprint(string directory)
+    {
+        string pathHash = ProfileInstanceIdentity.PathFingerprint(directory);
+        string token = ProfileDirectoryIdentity.Capture(directory).DiscardToken;
+        return Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(pathHash + ":" + token)));
+    }
+}
+
+public sealed class CaseInsensitiveProfileVolumeFactAttribute : FactAttribute
+{
+    public CaseInsensitiveProfileVolumeFactAttribute()
+    {
+        using TempDirectory root = new();
+        Directory.CreateDirectory(Path.Combine(root.Path, "Profile"));
+        if (!Directory.Exists(Path.Combine(root.Path, "PROFILE")))
+            Skip = "The test profile volume does not support reopening a directory with different casing.";
     }
 }
