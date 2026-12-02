@@ -205,10 +205,75 @@ public sealed class TargetBudgetTests
     }
 
     [Fact]
+    public async Task StopDrainsPhysicalProbeAfterItsCallerHasCancelled()
+    {
+        using TempDirectory directory = new();
+        using CancellationTokenSource caller = new();
+        DownloadQueue queue = new(1, 1L << 30);
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int probes = 0;
+        queue.TargetGate.ProbeOverride = async (_, _, _, _) =>
+        {
+            Interlocked.Increment(ref probes);
+            started.TrySetResult();
+            // Model a native filesystem call that has no cancellation operation.
+            await release.Task;
+            return null;
+        };
+        try
+        {
+            Task<bool> waiting = queue.TargetGate.CheckAsync(directory.Path, null, caller.Token);
+            await started.Task.WaitAsync(TestWait.Timeout);
+            await caller.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(TestWait.Timeout));
+
+            Task stop = queue.StopAllAsync();
+            Assert.Same(stop, queue.StopAllAsync());
+            Assert.False(stop.IsCompleted);
+            Assert.False(await queue.TargetGate.CheckAsync(Path.Combine(directory.Path, "late"), null, default)
+                .WaitAsync(TestWait.Timeout));
+            Assert.Equal(1, Volatile.Read(ref probes));
+            release.TrySetResult();
+            await stop.WaitAsync(TestWait.Timeout);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+        }
+    }
+
+    [Fact]
+    public async Task RecheckDoesNotReplaceTheVolumeSeenBeforeAReserveWait()
+    {
+        await using DownloadTargetGate gate = new(TimeProvider.System, default);
+        string path = Path.GetTempPath();
+        string volume = "initial-volume";
+        string? blocked = "free-space-reserve";
+        gate.VolumeOverride = _ => volume;
+        gate.ProbeOverride = (_, _, _, _) => Task.FromResult(blocked);
+
+        Assert.False((await gate.ProbeTargetAsync(path, null, default, captureVolume: true)).Ready);
+        Assert.Equal("free-space-reserve", Assert.Single(gate.Snapshot()).Reason);
+        blocked = null;
+        await gate.CheckBlockedAsync(force: true, cancellationToken: default);
+        Assert.Empty(gate.Snapshot());
+
+        volume = "replacement";
+        Assert.False((await gate.ProbeTargetAsync(path, null, default, captureVolume: true)).Ready);
+        Assert.Equal("target-unavailable", Assert.Single(gate.Snapshot()).Reason);
+        volume = "initial-volume";
+        DownloadTargetGate.ProbeResult restored = await gate.ProbeTargetAsync(path, null, default, force: true, captureVolume: true);
+        Assert.True(restored.Ready);
+        Assert.Equal("initial-volume", restored.Volume);
+    }
+
+    [Fact]
     public async Task RealDiskProbeHonorsReserveAndExpectedSize()
     {
         using TempDirectory directory = new();
-        DownloadTargetGate gate = new(TimeProvider.System, default);
+        await using DownloadTargetGate gate = new(TimeProvider.System, default);
         gate.UpdateReserve(long.MaxValue);
         Assert.False(await gate.CheckAsync(directory.Path, null, default));
         Assert.Equal("free-space-reserve", Assert.Single(gate.Snapshot()).Reason);
