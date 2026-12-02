@@ -57,7 +57,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             try
             {
                 ValidateDestination(request.DestinationRoot);
-                RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot ?? _currentRoot(), null, token);
+                RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot ?? _currentRoot(), null, token, includeRootEntries: true);
                 long available = _freeBytes(request.DestinationRoot);
                 long bytes = inventory.Plans.Sum(plan => plan.Bytes);
                 StorageRelocationIssue[] findings = inventory.Findings;

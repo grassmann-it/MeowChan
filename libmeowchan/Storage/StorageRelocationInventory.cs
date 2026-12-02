@@ -30,7 +30,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
 {
     internal RelocationInventory Read(StorageRelocationRequest request, string? currentRoot,
         IReadOnlyDictionary<string, string>? expectedIdentities, CancellationToken token,
-        RelocationSelection? confirmed = null, string? onlyDirectory = null)
+        RelocationSelection? confirmed = null, string? onlyDirectory = null, bool includeRootEntries = false)
     {
         RelocationReferences snapshot = references.Read(token);
         string destination = request.DestinationRoot;
@@ -180,6 +180,20 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
             }
         }
 
+        if (includeRootEntries && !findings.Any(issue => issue.BlocksStart))
+        {
+            string[] managedDirectories = archiveByDir.Keys.Concat(importByDir.Keys).Concat(booruByDir.Keys)
+                .Concat(workByDir.Select(group => group.Key)).Distinct(StorageRelocationPaths.Comparer).ToArray();
+            foreach (string root in roots.Where(root => !managedDirectories.Contains(root, StorageRelocationPaths.Comparer)))
+            {
+                token.ThrowIfCancellationRequested();
+                int unknown = Directory.EnumerateFileSystemEntries(root)
+                    .Count(entry => !managedDirectories.Any(directory => StorageRelocationPaths.Inside(entry, directory)));
+                if (unknown != 0)
+                    findings.Add(new(StorageRelocationIssueCode.UnmanagedEntries, root,
+                        FormattableString.Invariant($"{unknown} entries at the download root have no managed reference and will stay at the source.")));
+            }
+        }
         if (snapshot.Booru.Any(post => selectedBooru.Contains(post.Identity) && post.HasPendingOriginal))
             findings.Add(new(StorageRelocationIssueCode.PendingTransfer, destination, "A selected Booru original is still awaiting publication."));
         if (snapshot.Booru.Any(post => selectedBooru.Contains(post.Identity) && post.LocalAssetId != null && post.LocalPath == null))
@@ -201,6 +215,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
             {
                 StorageRelocationPaths.VerifySeparate(root, destination);
                 CheckIdentity(root, StorageRelocationPaths.DirectoryIdentity(root));
+                roots.Add(root);
             }
             catch (StorageRelocationFileException error) { findings.Add(error.Issue with { BlocksStart = true }); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)

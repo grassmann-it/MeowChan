@@ -118,12 +118,12 @@ public sealed class StorageRelocationServiceTests
         await using Fixture f = await Fixture.OpenAsync(temp.Path);
         Guid batchId = Guid.NewGuid(), itemId = Guid.NewGuid();
         string source = ManualImportIdentity.BatchDirectory(f.Source, batchId);
-        string name = ManualImportIdentity.RequestedFileName(itemId, ".bin");
+        string name = ManualImportIdentity.RequestedFileName(itemId, ".pdf");
         MediaCommitResult asset = await f.CommitAtAsync(First, Path.Combine(source, name), ManualImportIdentity.MediaIdentifier(itemId));
         f.PutImport(new(batchId, "Fixture import", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
             ManualImportBatchState.Completed, source, null, true, false, [], true, [
                 new(itemId, ManualImportItemState.Committed, asset.Sha256.ToLowerInvariant(), asset.Length,
-                    "image.bin", SavedMediaKind.Other, ".bin", asset.AssetId)
+                    "fixture.pdf", SavedMediaKind.Other, ".pdf", asset.AssetId)
             ]));
 
         f.CurrentRoot = f.Target;
