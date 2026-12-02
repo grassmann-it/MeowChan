@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using MeowChan.PluginHost.Activation;
@@ -520,7 +521,11 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
 
         internal ReferenceWorker(string sdk, string workspace)
         {
-            string assembly = PinnedFile(sdk, "plugin-worker/MeowChan.PluginWorker.dll");
+            // The released workers are architecture-specific managed executables. Their SDK bytes are identical.
+            string worker = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                ? "plugin-worker/MeowChan.PluginWorker.linux-arm64.dll"
+                : "plugin-worker/MeowChan.PluginWorker.dll";
+            string assembly = PinnedFile(sdk, worker);
             _ = PinnedFile(sdk, "plugin-worker/MeowChan.PluginSdk.dll");
             ProcessStartInfo start = new(PluginProbeEnvironment.ResolveDotnetHost())
             {
