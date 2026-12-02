@@ -2562,6 +2562,11 @@
         <Setter Property="Width" Value="10" /><Setter Property="Height" Value="10" />
         <Setter Property="Stretch" Value="Uniform" />
     </Style>
+    <!-- Uniform scales the 2:1 path into the top 5 DIP of its 10-DIP slot. Center the ink in
+         the intake chip without moving the slot, the other disclosure glyphs or any hit target. -->
+    <Style Selector="ContentControl#AdmissionStatusChevron Path.glyph-icon.disclosure-chevron">
+        <Setter Property="RenderTransform" Value="translateY(2.5px)" />
+    </Style>
     <Style Selector="Expander /template/ PathIcon#PART_PathIcon">
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="Margin" Value="0" />
