@@ -164,6 +164,14 @@ public sealed class ArchiveThreadStampTests
                 && status.Text?.Contains("40 of 42", StringComparison.Ordinal) == true, "Undo after the whole-thread stamp");
             PrivateTagStoreSnapshot stamped = store.ReadSnapshot();
             Assert.All(subjects, subject => Assert.True(stamped.Carries(tag, subject)));
+
+            Click(selectionStamp);
+            await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled
+                && status.Text?.Contains(Texts.T("tags.quick.stamp.complete"), StringComparison.Ordinal) == true,
+                "the selected file to report already complete and keep the whole-thread Undo");
+            Assert.Contains("1 media file", status.Text);
+            Assert.Equal(stamped.Revision, store.ReadSnapshot().Revision);
+
             Click(undo);
             await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "Undo to remove the whole-thread stamp");
             PrivateTagStoreSnapshot restored = store.ReadSnapshot();

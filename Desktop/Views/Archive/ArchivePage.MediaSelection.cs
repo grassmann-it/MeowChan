@@ -329,20 +329,29 @@ public partial class ArchivePage
             || MediaTagServices is not { } services || SelectionTagContext(thread, rows, entries) is not { } context) return;
         QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
         MediaSelectionTagSession target = NewMediaSelectionTagSession(thread, rows, entries, services);
-        ClearArchiveStampRun();
-        MediaStampRun? created = new(options, QuickTagTarget.For(target), () => count.Text);
-        MediaStampRun stamp;
+        ResourceId threadId = thread.Summary.Id;
+        if (_archiveStampRun is { } previous && previous.Thread != threadId) ClearArchiveStampRun();
+        MediaStampRun? created = new(options, QuickTagTarget.For(target), () => count.Text, _archiveStampRun?.Stamp);
+        ArchiveStampRun run;
         try
         {
-            _archiveStampRun = new(thread.Summary.Id, created);
-            stamp = created;
+            run = new(threadId, created);
+            _archiveStampRun = run;
             created = null;
         }
         finally
         {
             created?.Dispose();
         }
-        await RunArchiveStampAsync(() => stamp.ApplyAsync(_lifetime.Token));
+        await RunArchiveStampAsync(async () =>
+        {
+            MediaStampRun completed = await run.Stamp.ApplyAsync(_lifetime.Token);
+            if (ReferenceEquals(completed, run.Stamp)) return;
+            if (!_ended && _selectedThread == run.Thread && ReferenceEquals(_archiveStampRun, run))
+                _archiveStampRun = run with { Stamp = completed };
+            else
+                completed.Dispose();
+        });
     }
 
     private void OnMediaStampUndoClick(object? sender, RoutedEventArgs e)
