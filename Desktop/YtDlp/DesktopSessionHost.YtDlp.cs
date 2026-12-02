@@ -18,7 +18,7 @@ internal sealed partial class DesktopSessionHost
     {
         if (YtDlpVideoUrl.Parse(input) is not { } url)
             return Task.FromException<ManualImportBatch>(new YtDlpImportException(YtDlpImportError.InvalidUrl));
-        return RunInteractiveWithAdmissionAsync(nameof(ImportVideoLinkAsync), "yt-dlp", async admission =>
+        return RunInteractiveWithAdmissionAsync(ManualImportAdmissionAction, ManualImportAdmissionTarget, async admission =>
         {
             using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _startupCancellation.Token);
             CancellationToken run = lifetime.Token;
@@ -56,7 +56,7 @@ internal sealed partial class DesktopSessionHost
                         throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
                     ManualImportOptions options = new(uploader == null ? title : title + " — " + uploader, [],
                         Math.Max(0, Config.MinimumFreeSpaceGiB) * 1024L * 1024 * 1024) { SourceUrl = url };
-                    ManualImportExecutor executor = new(ManualImportStore, _manualImportMedia, freeSpace: ManualImportFreeSpaceForTests);
+                    ManualImportExecutor executor = new(ManualImportStore, ManualImportMedia, freeSpace: ManualImportFreeSpaceForTests);
                     progress?.Report(new(YtDlpImportStage.Importing));
                     ManualImportResult result = await executor.ExecuteAsync(plan, options, confirmedDownloadRoot, admission,
                         null, run).ConfigureAwait(false);

@@ -164,6 +164,11 @@ internal sealed class ManualImportExecutor
         // The completion is not cancellable: it records what really happened.
         BeforeCatalogUpdateForTests?.Invoke(batch);
         catalog = _catalog.PutBatchAdmitted(batch, catalog.Revision, admission, CancellationToken.None);
+        if (!final.Any(item => item.State == ManualImportItemState.Committed))
+        {
+            TryDeleteEmptyDirectory(directory);
+            TryDeleteEmptyDirectory(ManualImportIdentity.ImportRoot(downloadRoot));
+        }
         return new ManualImportResult(batch, catalog);
     }
 
@@ -202,7 +207,8 @@ internal sealed class ManualImportExecutor
     /// <summary>
     /// Completes batches a stop left in <see cref="ManualImportBatchState.Copying"/>: a planned item whose file the batch
     /// manifest records with exactly its id, length and SHA-256 becomes committed; any other planned item failed as
-    /// interrupted (nothing of it is published). Never copies, deletes or guesses from file names. Idempotent.
+    /// interrupted, and any unreferenced copy matching that item's exact name, length and SHA-256 (plus store temp parts)
+    /// is removed under the directory lease. Never copies, guesses from file names, or touches foreign files. Idempotent.
     /// </summary>
     internal async Task<int> FinishInterruptedAsync(ProfileAdmissionToken admission, CancellationToken token)
     {
@@ -217,6 +223,7 @@ internal sealed class ManualImportExecutor
             // A damaged or unreadable manifest hides what was published: leave the batch for a later attempt.
             if (manifest == null || manifest.Status == MediaManifestStatus.Corrupt) continue;
             MediaAssetReference[] assets = AllAssets(manifest);
+            List<(string RequestedFileName, string Sha256, long Length)> unpublished = new();
             ManualImportItem[] items = interrupted.Items.Select(item =>
             {
                 if (item.State != ManualImportItemState.Planned) return item;
@@ -225,15 +232,36 @@ internal sealed class ManualImportExecutor
                         && candidate.RequestedFileName == item.RequestedFileName && candidate.Variant == ManualImportIdentity.Variant
                         && candidate.Length == item.Length && string.Equals(candidate.Sha256, item.Sha256, StringComparison.Ordinal))
                     : null;
-                return asset != null ? item with { State = ManualImportItemState.Committed, AssetId = asset.AssetId }
-                    : item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Interrupted };
+                if (asset != null) return item with { State = ManualImportItemState.Committed, AssetId = asset.AssetId };
+                unpublished.Add((item.RequestedFileName, item.Sha256, item.Length));
+                return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Interrupted };
             }).ToArray();
+            if (unpublished.Count > 0 || manifest.Status == MediaManifestStatus.Missing)
+            {
+                try
+                {
+                    await _media.CleanupUnpublishedLocalImportFilesAsync(interrupted.Directory, unpublished, token)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    // Target folder is temporarily inaccessible: leave the batch for a later recovery attempt.
+                    continue;
+                }
+            }
             ManualImportBatch completed = interrupted with
             {
                 Items = items, State = ManualImportBatchState.Completed, CompletedAtUtc = Max(Now(), interrupted.CreatedAtUtc),
                 TagsApplied = interrupted.TagsApplied || !items.Any(item => item.State == ManualImportItemState.Committed)
             };
             catalog = _catalog.PutBatchAdmitted(completed, catalog.Revision, admission, CancellationToken.None);
+            if (!items.Any(item => item.State == ManualImportItemState.Committed))
+            {
+                TryDeleteEmptyDirectory(interrupted.Directory);
+                if (Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(interrupted.Directory)) is { } parent
+                    && string.Equals(Path.GetFileName(parent), ManualImportIdentity.FolderName, StringComparison.OrdinalIgnoreCase))
+                    TryDeleteEmptyDirectory(parent);
+            }
             finished++;
         }
         return finished;
@@ -291,6 +319,15 @@ internal sealed class ManualImportExecutor
         DateTimeOffset now = _clock.GetUtcNow().ToUniversalTime();
         // The catalog keeps round-trip text; drop sub-tick noise and keep UTC.
         return new DateTimeOffset(now.UtcDateTime, TimeSpan.Zero);
+    }
+
+    private static void TryDeleteEmptyDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private static DateTimeOffset Max(DateTimeOffset left, DateTimeOffset right) => left >= right ? left : right;

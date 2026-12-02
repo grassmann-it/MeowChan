@@ -1,12 +1,15 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Storage;
 
@@ -48,17 +51,21 @@ public sealed class YtDlpImportTests
     {
         ProcessStartInfo start = YtDlpDownload.CreateStartInfo("yt-dlp", "work folder", new Uri(SourceUrl), 123456);
         Assert.False(start.UseShellExecute);
+        Assert.True(start.CreateNewProcessGroup);
         Assert.True(start.RedirectStandardOutput && start.RedirectStandardError && start.RedirectStandardInput);
         Assert.Empty(start.Arguments);
         Assert.Equal("work folder", start.WorkingDirectory);
         Assert.Equal(new[] { "--", SourceUrl }, start.ArgumentList.TakeLast(2));
         foreach (string flag in new[]
         {
-            "--ignore-config", "--no-cookies", "--no-cookies-from-browser", "--no-netrc",
+            "--ignore-config", "--no-config-locations", "--no-cookies", "--no-cookies-from-browser",
             "--no-playlist", "--no-plugin-dirs", "--no-remote-components", "--no-exec", "--abort-on-unavailable-fragments"
         }) Assert.Contains(flag, start.ArgumentList);
         Assert.Contains("1:0", start.ArgumentList);
         Assert.Contains("123456", start.ArgumentList);
+        Assert.DoesNotContain("--no-netrc", start.ArgumentList);
+        Assert.DoesNotContain("--netrc", start.ArgumentList);
+        Assert.DoesNotContain("-n", start.ArgumentList);
         Assert.DoesNotContain("--exec", start.ArgumentList);
         Assert.DoesNotContain("--cookies", start.ArgumentList);
         Assert.DoesNotContain("--update", start.ArgumentList);
@@ -124,6 +131,8 @@ public sealed class YtDlpImportTests
     [InlineData("symlink", "NoFinishedVideo")]
     [InlineData("leftover", "NoFinishedVideo")]
     [InlineData("bad-content", "NoFinishedVideo")]
+    [InlineData("truncated-ftyp", "NoFinishedVideo")]
+    [InlineData("truncated-mdat", "NoFinishedVideo")]
     [InlineData("failed-after-marker", "ToolFailed")]
     public async Task ExternalFailuresLeaveNeitherAReceiptNorAWorkingFolder(string mode, string expected)
     {
@@ -200,6 +209,169 @@ public sealed class YtDlpImportTests
         Assert.False(Directory.Exists(stage));
         Assert.Empty(host.ReadManualImportCatalog()!.Batches);
         await AssertChildStoppedAsync(child);
+    }
+
+    [Fact]
+    public async Task CancellationStopsOrphanedChildAfterParentExitsAndDiscardsWorkspace()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        using TempDirectory folder = new();
+        string stub = InstallStub(folder.Path, "orphan-cancel");
+        using CancellationTokenSource cancellation = new(Deadline);
+        string destination = Path.Combine(folder.Path, "downloads");
+        await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub);
+        await host.StartAsync().WaitAsync(Deadline, cancellation.Token);
+        RecordingProgress progress = new();
+        Task<ManualImportBatch> running = host.ImportVideoLinkAsync(SourceUrl, destination, progress, cancellation.Token);
+        await progress.Downloading.Task.WaitAsync(Deadline, cancellation.Token);
+        string stage = Assert.Single(Workspaces(stub));
+        int parent = int.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(stub)!, "parent")), CultureInfo.InvariantCulture);
+        int child = int.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(stub)!, "child")), CultureInfo.InvariantCulture);
+        await AssertChildStoppedAsync(parent);
+        using (Process orphan = Process.GetProcessById(child)) Assert.False(orphan.HasExited);
+        Assert.False(running.IsCompleted);
+        Assert.True(File.Exists(Path.Combine(stage, "video.mp4.part")));
+
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running.WaitAsync(Deadline));
+        Assert.False(Directory.Exists(stage));
+        Assert.Empty(host.ReadManualImportCatalog()!.Batches);
+        await AssertChildStoppedAsync(child);
+    }
+
+    [Fact]
+    public async Task FileImportAndVideoImportShareAdmissionAndNeverInterruptEachOther()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string stub = InstallStub(folder.Path, "success");
+        string source = Directory.CreateDirectory(Path.Combine(folder.Path, "source")).FullName;
+        byte[] pngA = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3 };
+        byte[] pngB = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 4, 5, 6 };
+        File.WriteAllBytes(Path.Combine(source, "a.png"), pngA);
+        File.WriteAllBytes(Path.Combine(source, "b.png"), pngB);
+        using CancellationTokenSource lifetime = new(Deadline);
+        string profile = Path.Combine(folder.Path, "profile");
+        string destination = Path.Combine(folder.Path, "downloads");
+        await using DesktopSessionHost host = OpenHost(profile, destination, stub);
+        await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
+
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source]),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, lifetime.Token).WaitAsync(Deadline, lifetime.Token);
+        TaskCompletionSource enteredCopy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim releaseCopy = new(false);
+        SynchronousProgress<ManualImportCopyProgress> gate = new(value =>
+        {
+            if (value.FilesDone == 0 && enteredCopy.TrySetResult()) releaseCopy.Wait(Deadline);
+        });
+
+        Task<ManualImportOutcome> fileImport = host.RunManualImportAsync(plan,
+            new ManualImportOptions("Local batch", Array.Empty<string>()), gate, lifetime.Token);
+        try
+        {
+            await enteredCopy.Task.WaitAsync(Deadline, lifetime.Token);
+            await Assert.ThrowsAsync<DesktopSessionBusyException>(
+                () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+        }
+        finally
+        {
+            releaseCopy.Set();
+        }
+
+        ManualImportOutcome outcome = await fileImport.WaitAsync(Deadline, lifetime.Token);
+        Assert.Equal(ManualImportBatchState.Completed, outcome.Batch.State);
+        Assert.Equal(2, outcome.Batch.Items.Count);
+        Assert.All(outcome.Batch.Items, item =>
+        {
+            Assert.Equal(ManualImportItemState.Committed, item.State);
+            Assert.Null(item.Failure);
+        });
+
+        string catalogFile = Path.Combine(profile, ManualImportCatalogStore.FileName);
+        ManualImportCatalogSnapshot reopened = ManualImportCatalogStore.ReadFile(catalogFile, out bool newer)!;
+        Assert.False(newer);
+        ManualImportBatch persisted = Assert.Single(reopened.Batches);
+        Assert.Equal(ManualImportBatchState.Completed, persisted.State);
+        Assert.All(persisted.Items, item => Assert.Equal(ManualImportItemState.Committed, item.State));
+
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(persisted.Directory, lifetime.Token);
+        Assert.Equal(MediaManifestStatus.Available, manifest.Status);
+        foreach (ManualImportItem item in persisted.Items)
+        {
+            MediaAssetReference? asset = manifest.FindById(item.AssetId!);
+            Assert.NotNull(asset);
+            Assert.True(File.Exists(asset!.Path));
+        }
+
+        // Once the file import completes, the video import is admitted normally.
+        ManualImportBatch video = await host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token)
+            .WaitAsync(Deadline, lifetime.Token);
+        Assert.Equal(ManualImportBatchState.Completed, video.State);
+        Assert.Equal(ManualImportItemState.Committed, Assert.Single(video.Items).State);
+    }
+
+    [Fact]
+    public async Task ManifestSaveFailureRollsBackPublishedVideoAndLeavesTargetFolderClean()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string stub = InstallStub(folder.Path, "success");
+        using CancellationTokenSource lifetime = new(Deadline);
+        string profile = Path.Combine(folder.Path, "profile");
+        string destination = Path.Combine(folder.Path, "downloads");
+        await using (DesktopSessionHost host = OpenHost(profile, destination, stub))
+        {
+            host.ManualImportMediaForTests = new MediaStore((source, target, overwrite) =>
+            {
+                if (Path.GetFileName(target) == MediaStore.ManifestFileName)
+                    throw new IOException("Synthetic manifest publication failure.");
+                File.Move(source, target, overwrite);
+            });
+            await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
+
+            YtDlpImportException error = await Assert.ThrowsAsync<YtDlpImportException>(
+                () => host.ImportVideoLinkAsync(SourceUrl, destination, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+            Assert.Equal(YtDlpImportError.ImportFailed, error.Error);
+            Assert.False(Directory.Exists(Assert.Single(Workspaces(stub))));
+            Assert.Empty(Directory.Exists(destination)
+                ? Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories)
+                : Array.Empty<string>());
+            Assert.False(Directory.Exists(host.ManualImportFolder));
+        }
+
+        await using DesktopSessionHost reopened = OpenHost(profile, destination, stub);
+        await reopened.StartAsync().WaitAsync(Deadline, lifetime.Token);
+        MediaLibrarySnapshot index = await MediaLibraryIndexBuilder.BuildAsync(reopened.OpenArchiveReaderAsync,
+            MediaAssetReader.OpenAsync, readBooruCatalog: reopened.ReadBooruCatalog,
+            readImportCatalog: reopened.ReadManualImportCatalog);
+        Assert.Empty(index.Entries);
+        Assert.Empty(Directory.Exists(destination)
+            ? Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories)
+            : Array.Empty<string>());
+    }
+
+    [Fact]
+    public void VideoContainerValidationRejectsTruncatedFilesAndAcceptsCompleteContainers()
+    {
+        byte[] clip = ReadEmbeddedFixture("clip.mp4");
+        Assert.True(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(clip), ".mp4"));
+        Assert.True(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(clip), ".mov"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(clip[..12]), ".mp4"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(clip[..32]), ".mp4"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(clip[..848]), ".mp4"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(clip[..1000]), ".mp4"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream([.. clip, 1, 2, 3]), ".mp4"));
+
+        byte[] webm = BuildMinimalWebm();
+        Assert.True(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(webm), ".webm"));
+        Assert.True(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(webm), ".mkv"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(webm[..16]), ".webm"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(webm[..^1]), ".webm"));
+
+        byte[] avi = BuildMinimalAvi();
+        Assert.True(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(avi), ".avi"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(avi[..12]), ".avi"));
+        Assert.False(YtDlpVideoValidation.IsCompleteVideo(new MemoryStream(avi[..^1]), ".avi"));
     }
 
     [Fact]
@@ -284,5 +456,73 @@ public sealed class YtDlpImportTests
             Values.Enqueue(value);
             if (value.Stage == YtDlpImportStage.Downloading) Downloading.TrySetResult();
         }
+    }
+
+    private sealed class SynchronousProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
+    private static byte[] ReadEmbeddedFixture(string name)
+    {
+        using Stream stream = typeof(YtDlpImportTests).Assembly
+            .GetManifestResourceStream("MeowChan.DesktopTests.Fixtures.YtDlp." + name)!;
+        using MemoryStream copy = new();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    private static byte[] BuildMinimalWebm()
+    {
+        static byte[] Element(uint id, byte[] payload)
+        {
+            using MemoryStream ms = new();
+            if (id <= 0xFF) ms.WriteByte((byte)id);
+            else if (id <= 0xFFFF) { ms.WriteByte((byte)(id >> 8)); ms.WriteByte((byte)id); }
+            else if (id <= 0xFFFFFF) { ms.WriteByte((byte)(id >> 16)); ms.WriteByte((byte)(id >> 8)); ms.WriteByte((byte)id); }
+            else { ms.WriteByte((byte)(id >> 24)); ms.WriteByte((byte)(id >> 16)); ms.WriteByte((byte)(id >> 8)); ms.WriteByte((byte)id); }
+            if (payload.Length >= 127) throw new InvalidOperationException("Synthetic test element too large.");
+            ms.WriteByte((byte)(0x80 | payload.Length));
+            ms.Write(payload);
+            return ms.ToArray();
+        }
+
+        byte[] ebml = Element(0x1A45DFA3, Element(0x4282, Encoding.ASCII.GetBytes("webm")));
+        byte[] trackEntry = Element(0xAE, [.. Element(0x83, [1]), .. Element(0x86, Encoding.ASCII.GetBytes("V_VP9"))]);
+        byte[] tracks = Element(0x1654AE6B, trackEntry);
+        byte[] cluster = Element(0x1F43B675, Element(0xA3, [0x81, 0x00, 0x00, 0x80, 0x01]));
+        byte[] segment = Element(0x18538067, [.. tracks, .. cluster]);
+        return [.. ebml, .. segment];
+    }
+
+    private static byte[] BuildMinimalAvi()
+    {
+        static byte[] Chunk(string fourCC, byte[] payload)
+        {
+            byte[] data = new byte[8 + payload.Length + (payload.Length & 1)];
+            Encoding.ASCII.GetBytes(fourCC, data.AsSpan(0, 4));
+            BinaryPrimitives.WriteUInt32LittleEndian(data.AsSpan(4, 4), (uint)payload.Length);
+            payload.CopyTo(data.AsSpan(8));
+            return data;
+        }
+        static byte[] List(string type, params byte[][] children)
+        {
+            using MemoryStream ms = new();
+            ms.Write(Encoding.ASCII.GetBytes(type));
+            foreach (byte[] child in children) ms.Write(child);
+            return Chunk("LIST", ms.ToArray());
+        }
+
+        byte[] avih = Chunk("avih", new byte[56]);
+        byte[] strhPayload = new byte[56];
+        Encoding.ASCII.GetBytes("vids", strhPayload.AsSpan(0, 4));
+        byte[] strl = List("strl", Chunk("strh", strhPayload));
+        byte[] hdrl = List("hdrl", avih, strl);
+        byte[] movi = List("movi", Chunk("00dc", [1, 2, 3, 4]));
+        using MemoryStream body = new();
+        body.Write(Encoding.ASCII.GetBytes("AVI "));
+        body.Write(hdrl);
+        body.Write(movi);
+        return Chunk("RIFF", body.ToArray());
     }
 }

@@ -63,6 +63,7 @@ internal static class YtDlpDownload
             WorkingDirectory = directory,
             UseShellExecute = false,
             CreateNoWindow = true,
+            CreateNewProcessGroup = true,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -71,10 +72,11 @@ internal static class YtDlpDownload
         };
         // --no-playlist handles video-plus-list URLs. The empty range prevents playlist or multi-video results
         // from downloading any entry, including when a single social post resolves to several videos.
+        // --ignore-config and --no-config-locations keep yt-dlp's default usenetrc=false without passing the invalid --no-netrc flag.
         string[] arguments =
         [
-            "--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir",
-            "--no-cookies", "--no-cookies-from-browser", "--no-netrc", "--no-exec", "--no-mark-watched",
+            "--ignore-config", "--no-config-locations", "--no-plugin-dirs", "--no-remote-components", "--no-cache-dir",
+            "--no-cookies", "--no-cookies-from-browser", "--no-exec", "--no-mark-watched",
             "--no-playlist", "--playlist-items", "1:0", "--use-extractors", "youtube,twitter",
             "--match-filters", "!playlist_index & availability=?public & live_status!~=?'^(is_live|is_upcoming|post_live)$'",
             "--abort-on-error", "--abort-on-unavailable-fragments", "--socket-timeout", "20",
@@ -142,8 +144,10 @@ internal static class YtDlpDownload
 
     private static async Task WaitForStoppedTreeAsync(OwnedProcessTree tree)
     {
-        try { await tree.WaitForExitAsync(CancellationToken.None).WaitAsync(ProcessDrainTimeout).ConfigureAwait(false); }
-        catch (TimeoutException) { throw new YtDlpImportException(YtDlpImportError.ToolFailed); }
+        using CancellationTokenSource timeout = new(ProcessDrainTimeout);
+        try { await tree.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        { throw new YtDlpImportException(YtDlpImportError.ToolFailed); }
     }
 
     private static Process Start(ProcessStartInfo info)
@@ -158,7 +162,7 @@ internal static class YtDlpDownload
 
     private static OwnedProcessTree Own(Process process)
     {
-        try { return new OwnedProcessTree(process); }
+        try { return new OwnedProcessTree(process, ownProcessGroup: true); }
         catch (Win32Exception)
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
@@ -262,7 +266,7 @@ internal static class YtDlpDownload
                 if (!string.Equals(entry, path, comparison)) throw NoVideo();
             using FileStream stream = ManualImportPlanner.OpenSource(path);
             if (stream.Length > maximumBytes) throw new YtDlpImportException(YtDlpImportError.TooLarge);
-            if (!HasVideoContainerHeader(stream, extension.ToLowerInvariant())) throw NoVideo();
+            if (!YtDlpVideoValidation.IsCompleteVideo(stream, extension.ToLowerInvariant())) throw NoVideo();
             return new(path, Field(metadata, "title"), Field(metadata, "uploader"));
         }
         catch (Exception error) when (error is JsonException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
@@ -271,17 +275,4 @@ internal static class YtDlpDownload
 
     private static string? Field(JsonElement metadata, string name) =>
         metadata.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static bool HasVideoContainerHeader(Stream stream, string extension)
-    {
-        Span<byte> header = stackalloc byte[12];
-        if (stream.ReadAtLeast(header, header.Length, throwIfEndOfStream: false) != header.Length) return false;
-        return extension switch
-        {
-            ".mp4" or ".mov" => header[4..8].SequenceEqual("ftyp"u8),
-            ".webm" or ".mkv" => header[..4].SequenceEqual(new byte[] { 0x1a, 0x45, 0xdf, 0xa3 }),
-            ".avi" => header[..4].SequenceEqual("RIFF"u8) && header[8..].SequenceEqual("AVI "u8),
-            _ => false
-        };
-    }
 }
