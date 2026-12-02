@@ -257,25 +257,33 @@ public sealed class ProfileUpgradeLinkTests
         string downloads = Directory.CreateDirectory(Path.Combine(root.Path, "downloads")).FullName;
         string outside = Directory.CreateDirectory(Path.Combine(root.Path, "outside")).FullName;
         string junction = CreateJunction(Path.Combine(downloads, "FK"), outside);
-        string mainPath = Path.Combine(junction, "original.png");
-        string backupPath = Path.Combine(downloads, "fk", "original.png");
-        string source = WriteLegacyProfile(root.Path, downloads);
-        WriteBooruPath(source, mainPath);
-        WriteBooruPath(source, backupPath, backup: true);
-
-        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
-        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
-        string restored = Path.Combine(root.Path, "restored");
-        Directory.Move(outside, Path.Combine(root.Path, "detached"));
-        ProfileSnapshot.Read(backup).Restore(backup, restored);
-        foreach (string profile in new[] { working.ProfileDirectory, restored })
+        try
         {
-            Assert.Equal(downloads, ReadDownloadPath(profile));
-            Assert.Equal(mainPath, ReadBooruPath(profile));
-            Assert.Equal(backupPath, ReadBooruPath(profile, backup: true));
-            Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
+            string mainPath = Path.Combine(junction, "original.png");
+            string backupPath = Path.Combine(downloads, "fk", "original.png");
+            string source = WriteLegacyProfile(root.Path, downloads);
+            WriteBooruPath(source, mainPath);
+            WriteBooruPath(source, backupPath, backup: true);
+
+            using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            string restored = Path.Combine(root.Path, "restored");
+            Directory.Move(outside, Path.Combine(root.Path, "detached"));
+            ProfileSnapshot.Read(backup).Restore(backup, restored);
+            foreach (string profile in new[] { working.ProfileDirectory, restored })
+            {
+                Assert.Equal(downloads, ReadDownloadPath(profile));
+                Assert.Equal(mainPath, ReadBooruPath(profile));
+                Assert.Equal(backupPath, ReadBooruPath(profile, backup: true));
+                Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
+            }
+            Assert.NotNull(new DirectoryInfo(junction).LinkTarget);
         }
-        Assert.NotNull(new DirectoryInfo(junction).LinkTarget);
+        finally
+        {
+            // Recursive Windows cleanup passes nested junctions to DeleteVolumeMountPoint (dotnet/runtime#86249).
+            Directory.Delete(junction, recursive: false);
+        }
     }
 
     internal static string CreateJunction(string link, string target)
@@ -517,29 +525,44 @@ public sealed class ProfileUpgradeLinkTests
         File.WriteAllText(Path.Combine(physical, "original.png"), "original");
         File.WriteAllText(Path.Combine(outside, "private.png"), "private");
         string nestedLink = Path.Combine(physical, "FK");
-        if (OperatingSystem.IsWindows()) CreateJunction(nestedLink, outside);
+        bool windows = OperatingSystem.IsWindows();
+        if (windows) CreateJunction(nestedLink, outside);
         else Directory.CreateSymbolicLink(nestedLink, outside);
-        string downloads = linkDownloads(root.Path, physical);
-        string source = WriteLegacyProfile(root.Path, downloads);
-        WriteBooruPath(source, Path.Combine(downloads, "original.png"));
-        using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
-        string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
-        var snapshot = ProfileSnapshot.Read(backup);
-        Assert.Empty(snapshot.ManagedMedia!);
-        Assert.Equal(downloads, Assert.Single(snapshot.Profile.ExternalMediaRoots));
-        Assert.NotNull(new DirectoryInfo(nestedLink).LinkTarget);
-        Assert.Equal("original", File.ReadAllText(Path.Combine(physical, "original.png")));
-        Assert.Equal("private", File.ReadAllText(Path.Combine(outside, "private.png")));
-        Directory.Move(drive, Path.Combine(root.Path, "detached"));
-        string restored = Path.Combine(root.Path, "restored");
-        snapshot.Restore(backup, restored);
-        foreach (string profile in new[] { working.ProfileDirectory, restored })
+        string? downloads = null;
+        try
         {
-            Assert.Equal(downloads, ReadDownloadPath(profile));
-            Assert.Equal(Path.Combine(downloads, "original.png"), ReadBooruPath(profile));
-            Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
+            downloads = linkDownloads(root.Path, physical);
+            string source = WriteLegacyProfile(root.Path, downloads);
+            WriteBooruPath(source, Path.Combine(downloads, "original.png"));
+            using ProfileLease working = ProfileUpgrade.Open(source, root.Path);
+            string backup = Assert.IsType<string>(ProfileUpgrade.SnapshotFor(working.ProfileDirectory));
+            var snapshot = ProfileSnapshot.Read(backup);
+            Assert.Empty(snapshot.ManagedMedia!);
+            Assert.Equal(downloads, Assert.Single(snapshot.Profile.ExternalMediaRoots));
+            Assert.NotNull(new DirectoryInfo(nestedLink).LinkTarget);
+            Assert.Equal("original", File.ReadAllText(Path.Combine(physical, "original.png")));
+            Assert.Equal("private", File.ReadAllText(Path.Combine(outside, "private.png")));
+            string detached = Path.Combine(root.Path, "detached");
+            Directory.Move(drive, detached);
+            nestedLink = Path.Combine(detached, Path.GetRelativePath(drive, nestedLink));
+            string restored = Path.Combine(root.Path, "restored");
+            snapshot.Restore(backup, restored);
+            foreach (string profile in new[] { working.ProfileDirectory, restored })
+            {
+                Assert.Equal(downloads, ReadDownloadPath(profile));
+                Assert.Equal(Path.Combine(downloads, "original.png"), ReadBooruPath(profile));
+                Assert.False(Directory.Exists(Path.Combine(profile, "upgrade-downloads")));
+            }
+            Assert.Equal(downloads, ReadDownloadPath(source));
         }
-        Assert.Equal(downloads, ReadDownloadPath(source));
+        finally
+        {
+            if (windows)
+            {
+                if (downloads is not null) Directory.Delete(downloads, recursive: false);
+                Directory.Delete(nestedLink, recursive: false);
+            }
+        }
     }
 
     private static string WriteLegacyProfile(string parent, string downloads, string name = "legacy")
