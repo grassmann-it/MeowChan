@@ -3,6 +3,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
@@ -21,10 +22,12 @@ internal static class MediaRetryChecks
     {
         bool needsIntervention = status == MediaWorkStatus.NeedsIntervention;
         DesktopThreadEntry entry = SnapshotFixtures.Thread(watchId, "123", "Media pause fixture");
+        string volume = DownloadVolumeIdentity.Read(entry.Snapshot.DownloadDirectory)
+            ?? throw new InvalidOperationException("The private retry fixture has no identifiable download volume.");
         DateTimeOffset due = DateTimeOffset.UtcNow.AddMinutes(15);
         ThreadWorkSnapshot work = new(entry.Snapshot.Url, WorkIntent.Watching, ThreadSourceStateValue.Active, null, false,
             new[] { new MediaWork { ResourceUrl = entry.Snapshot.Url, Generation = 1, MediaIdentifier = "fixture",
-                DestinationPath = Path.Combine(entry.Snapshot.DownloadDirectory, "fixture.jpg"),
+                DestinationPath = Path.Combine(entry.Snapshot.DownloadDirectory, "fixture.jpg"), TargetVolume = volume,
                 DownloadUrl = "https://fixture.invalid/media.jpg", OriginalFileName = "fixture.jpg",
                 Status = status, HttpStatus = httpStatus, Attempts = 1, DueAt = due } });
         await using SyntheticShellRows synthetic = await SyntheticShellRows.CreateAsync(window,
