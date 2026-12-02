@@ -214,6 +214,30 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(Bytes, File.ReadAllBytes(source));
     }
 
+    [Fact]
+    public async Task UnboundV1EpochKeepsEvenAMatchingPrivateReceiptProtected()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        var (_, source) = await SeedPrivateCopyAsync(f);
+        string receipt = Path.Combine(Path.GetDirectoryName(source)!, StorageRelocationOwnership.ReceiptName);
+        string text = File.ReadAllText(receipt);
+        File.Delete(Path.Combine(f.Profile, StorageRelocationOwnership.EpochName));
+        string v1 = Path.Combine(f.Profile, ".meowchan-relocation-owner-v1");
+        File.WriteAllText(v1, text[..32]);
+
+        f.CurrentRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+        var request = new StorageRelocationRequest(f.CurrentRoot, StorageRelocationScope.AllManaged, PreviousRoot: f.Target);
+        Assert.False(Assert.Single((await f.Service.PreviewAsync(request)).Candidates).MayRelease);
+        StorageRelocationStatus result = await f.Service.StartAsync(request, releaseSources: true);
+        Assert.Equal(StorageRelocationState.Completed, result.State);
+        Assert.Equal(0, result.ReleasedBytes);
+        Assert.Equal(result.SwitchedBytes, result.ProtectedBytes);
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+        Assert.Equal(text, File.ReadAllText(receipt));
+        Assert.Equal(text[..32], File.ReadAllText(v1));
+    }
+
     private static async Task<(string Initial, string Private)> SeedPrivateCopyAsync(Fixture f)
     {
         string initial = await f.SeedAsync(First);
