@@ -1,5 +1,6 @@
 #if DEBUG
 using System;
+using System.Diagnostics;
 using System.Threading;
 using Avalonia;
 using MeowChan.Desktop;
@@ -43,9 +44,12 @@ internal static partial class Program
             : smoke.Workflow is { } workflow ? new MainWindow(workflow.CreateSession())
             : smoke.PluginWorkflow is { } plugins ? new MainWindow(plugins.CreateSession()) : new MainWindow();
         App.StartupWindowReady = smoke.Attach;
+        long watchdogStarted = Stopwatch.GetTimestamp();
         using Timer deadline = new(_ =>
         {
-            Console.Error.WriteLine("APPHOST STARTUP FAIL: lifecycle watchdog expired.");
+            double elapsed = Stopwatch.GetElapsedTime(watchdogStarted).TotalSeconds;
+            Console.Error.WriteLine(FormattableString.Invariant(
+                $"APPHOST STARTUP FAIL: lifecycle watchdog expired. milestone={smoke.LifecycleMilestone} elapsed={elapsed:F3}s"));
             Environment.Exit(124);
         }, null, TimeSpan.FromSeconds(smoke.Seconds + 30), Timeout.InfiniteTimeSpan);
         Log.Logger = DesktopLog.Configure(new LoggerConfiguration().MinimumLevel.Information().WriteTo.Console(DesktopLog.ConsoleFormatter),

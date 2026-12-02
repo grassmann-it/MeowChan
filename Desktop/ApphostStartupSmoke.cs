@@ -33,6 +33,8 @@ internal sealed class ApphostStartupSmoke
     private string? _errorMessage;
     private double _errorScaling;
     private bool _passed;
+    internal string LifecycleMilestone => _lifecycleMilestone;
+    private volatile string _lifecycleMilestone = "bootstrapping";
 
     private ApphostStartupSmoke(int seconds, string? playbackFixture = null, ApphostWorkflowSmoke? workflow = null,
         LinuxVideoPreflightErrorKind? expectedVideoError = null, string? errorProfile = null, ApphostPluginWorkflowSmoke? pluginWorkflow = null,
@@ -86,10 +88,12 @@ internal sealed class ApphostStartupSmoke
                 Dispatcher.UIThread.Post(() => desktop.Shutdown(1));
                 return;
             }
+            _lifecycleMilestone = "waiting-for-error-window";
             error.Opened += async (_, _) =>
             {
                 try
                 {
+                    _lifecycleMilestone = "verifying-error-window";
                     // Opened can fire inside lifetime.StartCore; defer acknowledgment
                     // until the native window's opening stack has returned.
                     await Task.Yield();
@@ -151,16 +155,20 @@ internal sealed class ApphostStartupSmoke
             Dispatcher.UIThread.Post(() => desktop.Shutdown(1));
             return;
         }
+        _lifecycleMilestone = "waiting-for-main-window-opened";
         main.Opened += async (_, _) =>
         {
             try
             {
+                _lifecycleMilestone = "running-acceptance";
                 if (IntegrityProcess != null) await main.CompleteApphostIntegrityProcessSmokeAsync(IntegrityProcess);
                 else if (PluginWorkflow != null) await main.CompleteApphostPluginWorkflowSmokeAsync(PluginWorkflow);
                 else if (Workflow != null) await main.CompleteApphostWorkflowSmokeAsync(Workflow);
                 else if (PlaybackFixture != null) await main.CompleteApphostMediaSmokeAsync(PlaybackFixture);
-                else await main.CompleteApphostStartupSmokeAsync(TimeSpan.FromSeconds(Seconds));
+                else await main.CompleteApphostStartupSmokeAsync(TimeSpan.FromSeconds(Seconds),
+                    milestone => _lifecycleMilestone = milestone);
                 _passed = true;
+                _lifecycleMilestone = "waiting-for-lifetime-exit";
                 if (PlaybackFixture != null || Workflow != null || PluginWorkflow != null || IntegrityProcess != null) desktop.Shutdown(0);
             }
             catch (Exception exception)
