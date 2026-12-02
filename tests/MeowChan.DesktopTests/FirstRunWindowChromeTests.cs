@@ -43,7 +43,8 @@ public sealed class FirstRunWindowChromeTests
         Assert.Contains("if (_committing && e.CloseReason == WindowCloseReason.WindowClosing) e.Cancel = true;", source);
         Assert.Contains("private void OnLaterClick(object? sender, RoutedEventArgs e) { if (!_committing) Close(); }", source);
         Assert.Contains("if (_closed) return;", source);
-        Assert.Contains("_commitTask = _accept(values!);", source);
+        Assert.Matches(@"_commitTask\s*=\s*_accept\(values!?\);", source);
+        Assert.Contains("FirstRunSetupCommitResult completion = await _commitTask;", source);
         Assert.DoesNotContain("+ 1", source);
         Assert.DoesNotContain("+1", source);
     }
