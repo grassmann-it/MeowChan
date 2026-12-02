@@ -254,23 +254,29 @@ internal sealed class BooruOriginalQueue
     internal async Task<bool> WithdrawOriginalAsync(BooruPostKey identity, CancellationToken cancellationToken)
     {
         if (!Owns(identity)) throw new ArgumentException("The post belongs to a different source.", nameof(identity));
-        PostOwner? owner;
-        bool changed;
-        using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
+        PostOwner? withdrawn = null;
+        try
         {
-            BooruMediaKey key = BooruMediaKey.Original(identity);
-            lock (_sync)
+            using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
             {
-                if (!_active.TryGetValue(key, out owner)) _acceptedAwaitingIntent.TryGetValue(key, out owner);
+                BooruMediaKey key = BooruMediaKey.Original(identity);
+                PostOwner? owner;
+                lock (_sync)
+                {
+                    if (!_active.TryGetValue(key, out owner)) _acceptedAwaitingIntent.TryGetValue(key, out owner);
+                }
+                using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+                owner?.WithdrawOriginal();
+                withdrawn = owner;
+                RecordUnavailableStamp(key);
+                return _catalog.WithdrawOriginal(identity, _timeProvider.GetUtcNow(), cancellationToken);
             }
-            using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
-            owner?.WithdrawOriginal();
-            changed = _catalog.WithdrawOriginal(identity, _timeProvider.GetUtcNow(), cancellationToken);
-            RecordUnavailableStamp(key);
         }
-        // Trigger queue cancellation outside _admissionGate without awaiting workers (avoids blocking on paused commit hooks).
-        if (owner != null) _queue.CancelDownloadsForThread(owner);
-        return changed;
+        finally
+        {
+            // Cancel outside _admissionGate even when persistence failed, without awaiting workers.
+            if (withdrawn != null) _queue.CancelDownloadsForThread(withdrawn);
+        }
     }
 
     internal long? UnavailableSince(string postId, bool knownUnavailable) =>
@@ -278,7 +284,7 @@ internal sealed class BooruOriginalQueue
 
     private long? UnavailableSince(BooruMediaKey identity, bool knownUnavailable)
     {
-        // The startup fallback protects persisted Unavailable records, not posts never seen by the queue.
+        // The startup fallback protects persisted withdrawals and Unavailable records from restored observations.
         lock (_sync)
             return _unavailableStamps.TryGetValue(identity, out long stamp) ? stamp
                 : knownUnavailable ? _startupStamp : null;
@@ -513,7 +519,7 @@ internal sealed class BooruOriginalQueue
                     refusalPending = _outcomes.TryGetValue(identity, out BooruOriginalDownloadOutcome? last)
                         && last.State == BooruOriginalDownloadState.RefusalPending;
                 }
-                // A withdrawal can precede the very first catalog entry. Check before writing the claim or intent.
+                // Never let an old observation write a claim or intent over a provider withdrawal.
                 if (observation is { } incoming && IsStaleUnavailable(identity, incoming.ObservationStamp))
                 {
                     BooruOriginalDownloadOutcome staleUnavailable = new(BooruOriginalDownloadState.Unavailable, identity,
@@ -691,7 +697,9 @@ internal sealed class BooruOriginalQueue
     private bool IsStaleUnavailable(BooruMediaKey identity, long observationStamp)
     {
         BooruPostRecord? record = FindRecord(identity);
-        bool storedUnavailable = record is { LocalAssetId: null, OriginalIntent: BooruOriginalIntent.Unavailable };
+        // Keep the fence even after a fresh claim is admitted: another tab can still hold the old URL.
+        bool storedUnavailable = record is { OriginalWasWithdrawn: true }
+            or { LocalAssetId: null, OriginalIntent: BooruOriginalIntent.Unavailable };
         return (record is null || storedUnavailable)
             && UnavailableSince(identity, storedUnavailable) is long stamp && observationStamp <= stamp;
     }

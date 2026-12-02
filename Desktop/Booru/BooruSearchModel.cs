@@ -318,7 +318,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruCallResult<BooruResultPage> result;
         try
         {
-            result = await binding.Search.SearchAsync(query, page, limits.PostsPerPage, token).ConfigureAwait(false);
+            result = await binding.Search.SearchObservedAsync(query, page, limits.PostsPerPage, binding.Queue, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -332,28 +332,20 @@ internal sealed partial class BooruSearchModel : IDisposable
             if (id != _requestId || _disposed) return;
             if (result.Status == BooruCallStatus.Ok && result.Value is { } value)
             {
-                if (value.Page != page || !string.Equals(value.Query, query, StringComparison.Ordinal)
-                    || value.Posts.Length > limits.PostsPerPage || value.Posts.Any(post => !MatchesView(post, _view)))
+                ImmutableArray<BooruResultRowView> rows = value.Posts
+                    .Select(post => new BooruResultRowView(post,
+                        Preview: post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Loading))
+                    .ToImmutableArray();
+                _view = FilterView(_view with
                 {
-                    _view = _view with { Status = BooruSearchStatus.Failed, Code = "page_binding" };
-                }
-                else
-                {
-                    ImmutableArray<BooruResultRowView> rows = value.Posts
-                        .Select(post => new BooruResultRowView(post,
-                            Preview: post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Loading))
-                        .ToImmutableArray();
-                    _view = FilterView(_view with
-                    {
-                        Status = value.Posts.IsEmpty ? BooruSearchStatus.Empty : BooruSearchStatus.Results,
-                        Rows = rows, IsEnd = value.IsEnd || value.Posts.IsEmpty,
-                        // A jump to an empty page cannot establish how many preceding pages have results.
-                        LastResultPage = value.Posts.IsEmpty ? null : value.IsEnd ? page
-                            : _view.LastResultPage > page ? _view.LastResultPage : null,
-                        Code = null, RetryAt = null
-                    });
-                    follow = !_view.Rows.IsEmpty;
-                }
+                    Status = value.Posts.IsEmpty ? BooruSearchStatus.Empty : BooruSearchStatus.Results,
+                    Rows = rows, IsEnd = value.IsEnd || value.Posts.IsEmpty,
+                    // A jump to an empty page cannot establish how many preceding pages have results.
+                    LastResultPage = value.Posts.IsEmpty ? null : value.IsEnd ? page
+                        : _view.LastResultPage > page ? _view.LastResultPage : null,
+                    Code = null, RetryAt = null
+                });
+                follow = !_view.Rows.IsEmpty;
             }
             else _view = ApplyFailure(_view, result);
         }

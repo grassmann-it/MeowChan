@@ -54,6 +54,28 @@ internal interface IBooruSearchPort
     /// <summary>One bounded search page for an already canonical query. Page is 1-based and bounded by the configured search limit.</summary>
     Task<BooruCallResult<BooruResultPage>> SearchAsync(string canonicalQuery, int page, int limit, CancellationToken cancellationToken);
 
+    async Task<BooruCallResult<BooruResultPage>> SearchObservedAsync(string canonicalQuery, int page, int limit,
+        IBooruQueuePort queue, CancellationToken cancellationToken)
+    {
+        var result = await SearchAsync(canonicalQuery, page, limit, cancellationToken).ConfigureAwait(false);
+        if (result.Status != BooruCallStatus.Ok || result.Value is not { } value) return result;
+        if (value.Page != page || !string.Equals(value.Query, canonicalQuery, StringComparison.Ordinal)
+            || value.Posts.Length > limit || value.Posts.Any(post => post.SourceId != ProviderId
+                || post.Identity.InstanceId != InstanceId || !post.Identity.IsValid))
+            return BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed, "page_binding");
+
+        BooruCallResult<BooruResultPage>? failure = null;
+        foreach (var post in value.Posts)
+        {
+            if (!post.WithdrawsOriginal) continue;
+            // A validated withdrawal is independent of the tab's lifetime. The queue port still checks source availability.
+            var observation = await queue.ObserveOriginalWithdrawalAsync(post, CancellationToken.None).ConfigureAwait(false);
+            if (observation.Status == BooruLoadStatus.Failed)
+                failure ??= ObservationFailure<BooruResultPage>(observation);
+        }
+        return failure ?? result;
+    }
+
     /// <summary>One post read for the one-shot flow.</summary>
     Task<BooruCallResult<BooruPostView>> ReadPostAsync(string postId, CancellationToken cancellationToken);
 
@@ -66,11 +88,14 @@ internal interface IBooruSearchPort
         {
             var observation = await queue.ObserveOriginalWithdrawalAsync(post, cancellationToken).ConfigureAwait(false);
             if (observation.Status == BooruLoadStatus.Failed)
-                return BooruCallResult<BooruPostView>.Of(observation.Code == BooruCodes.SourceUnavailable
-                    ? BooruCallStatus.Unavailable : BooruCallStatus.Failed, observation.Code);
+                return ObservationFailure<BooruPostView>(observation);
         }
         return result;
     }
+
+    private static BooruCallResult<T> ObservationFailure<T>(BooruLoadResult observation) =>
+        BooruCallResult<T>.Of(observation.Code == BooruCodes.SourceUnavailable
+            ? BooruCallStatus.Unavailable : BooruCallStatus.Failed, observation.Code);
 }
 
 internal enum BooruLoadStatus { Queued, AlreadyQueued, AlreadyLoaded, NoOriginal, Restricted, Offline, Failed, RefusalPending }
@@ -96,7 +121,7 @@ internal interface IBooruQueuePort
     Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
         CancellationToken cancellationToken) => LoadOriginalAsync(post, origin, cancellationToken);
 
-    /// <summary>Retract a known provider URL without admitting work or recording a new finding.</summary>
+    /// <summary>Persists a provider withdrawal without admitting work or recording a finding.</summary>
     Task<BooruLoadResult> ObserveOriginalWithdrawalAsync(BooruPostView post, CancellationToken cancellationToken) =>
         Task.FromResult(BooruLoadResult.ForUnavailableOriginal(post));
 

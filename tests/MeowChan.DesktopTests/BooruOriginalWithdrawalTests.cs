@@ -148,50 +148,122 @@ public sealed class BooruOriginalWithdrawalTests
         Assert.Single(cdn.Requests);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WithdrawalBeforeFirstDownloadBlocksTheRestoredTabAndAllowsFreshApproval(bool deleted)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruPostKey key = new("e621", "second-instance", "42");
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn);
+            using BooruSearchModel search = target.Workbench();
+            BooruSearchTabs tabs = new(search);
+
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the original to become loadable");
+            BooruPostView stalePost = Assert.Single(search.View.Rows).Post;
+            Assert.Null(first.Catalog.TryGetPost(key));
+            Assert.True(tabs.Add(copyCurrent: false) > 0);
+            target.SetWithdrawal(deleted);
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            Assert.Equal(BooruSearchStatus.Results, search.View.Status);
+            AssertWithdrawn(first, key);
+            Assert.Empty(first.Catalog.TryGetPost(key)!.Findings);
+            Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
+            Assert.Equal(BooruLoadStatus.Restricted,
+                (await target.Port.LoadOriginalAsync(stalePost, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+            first.Tabs.Write(tabs.CaptureTargets());
+        }
+
+        await using Session session = new(root.Path);
+        using Source reopened = new(session, key, cdn);
+        using BooruSearchModel restored = reopened.Workbench();
+        BooruSearchTabs reopenedTabs = new(restored);
+        reopenedTabs.RestoreTargets(Assert.IsType<BooruSearchTabState>(await session.Tabs.RestoreAsync().WaitAsync(Deadline)));
+        await restored.RefreshLocalStatesAsync().WaitAsync(Deadline);
+        BooruResultRowView oldRow = Assert.Single(restored.View.Rows);
+        Assert.Equal(reopened.Url, oldRow.Post.Original?.Url?.AbsoluteUri);
+        Assert.Equal(0L, oldRow.Post.ObservationStamp);
+        Assert.Equal(BooruLocalState.Unavailable, oldRow.LocalState);
+        Assert.False(oldRow.CanLoad);
+
+        Assert.Equal(BooruLoadStatus.Restricted,
+            (await reopened.Port.LoadOriginalAsync(oldRow.Post, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+        Assert.Empty(await reopened.Originals.RecoverPendingAsync().WaitAsync(Deadline));
+        AssertWithdrawn(session, key);
+        Assert.Single(session.Catalog.Read().Posts);
+        foreach (BooruPostKey other in new[] { key with { SourceId = "e926" }, key with { InstanceId = "default" } })
+        {
+            using Source sibling = new(session, other, cdn);
+            BooruPostView cached = BooruPostView.From(sibling.Answer, other.InstanceId, cached: true);
+            Assert.Equal(BooruLocalState.NotLoaded,
+                (await sibling.Port.GetResultLocalStatesAsync([cached], default).WaitAsync(Deadline))["42"].State);
+        }
+        Assert.Empty(cdn.Requests);
+
+        await BooruTestSupport.SearchAsync(restored, "42", BooruInputMode.Post).WaitAsync(Deadline);
+        await BooruTestSupport.WaitAsync(() => restored.View.Rows is [{ CanLoad: true }], "the fresh original to become loadable");
+        BooruResultRowView freshRow = Assert.Single(restored.View.Rows);
+        await restored.LoadOriginalAsync("42", BooruResultTarget.From(restored.View, freshRow)).WaitAsync(Deadline);
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        BooruPostRecord linked = session.Catalog.TryGetPost(key)!;
+        Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
+        Assert.Equal(Image, File.ReadAllBytes(linked.LocalPath!));
+        Assert.Equal(BooruLoadStatus.Restricted,
+            (await reopened.Port.LoadOriginalAsync(oldRow.Post, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+        Assert.Equal(reopened.Url, Assert.Single(cdn.Requests));
+    }
+
     [Fact]
-    public async Task WithdrawalBeforeFirstDownloadBlocksTheOldTabAndAllowsFreshApproval()
+    public async Task TagSearchWithdrawalRetiresAnAcceptedOriginalBeforePublishingResults()
     {
         using TempDirectory root = new();
         using Cdn cdn = new();
         await using Session session = new(root.Path);
-        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn);
-        using BooruSearchModel search = new(target.Services.Search, target.Port, target.Services.Previews, target.Services.Clock);
-        BooruSearchTabs tabs = new(search);
+        using Source target = new(session, BooruPostKey.FromLegacy("yandere", "42"), cdn);
+        using BooruSearchModel search = target.Workbench();
+        await session.Queue.SetPausedAsync(true);
+        Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+        Assert.True(session.Catalog.TryGetPost(target.Key)!.HasPendingOriginal);
 
-        await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
-        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the original to become loadable");
-        BooruPostView stalePost = Assert.Single(search.View.Rows).Post;
-        Assert.Null(session.Catalog.TryGetPost(target.Key));
-
-        Assert.True(tabs.Add(copyCurrent: false) > 0);
-        target.SetWithdrawal(deleted: true);
-        await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+        BooruPost original = target.Answer;
+        // A partial response with no Media observation must not revoke the pending claim.
+        target.Answer = new(original.Id, BooruFieldPresence.None);
+        await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
         Assert.Equal(BooruSearchStatus.Results, search.View.Status);
-        Assert.Null(session.Catalog.TryGetPost(target.Key));
+        Assert.True(session.Catalog.TryGetPost(target.Key)!.HasPendingOriginal);
 
-        Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
-        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ LocalState: BooruLocalState.Unavailable }],
-            "the old tab to reflect the withdrawal");
-        BooruResultRowView oldRow = Assert.Single(search.View.Rows);
-        Assert.False(oldRow.CanLoad);
+        // Moebooru can report status=deleted while still supplying the old file URL.
+        target.Answer = original with { Fields = original.Fields | BooruFieldPresence.IsDeleted, IsDeleted = true };
+        target.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            new(query, page, [BooruPostView.From(target.Answer, "second-instance")], true)));
+        await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+        Assert.Equal("page_binding", search.View.Code);
+        Assert.True(session.Catalog.TryGetPost(target.Key)!.HasPendingOriginal);
 
-        // Even bypassing the UI cannot hand the still-serving old URL to the download queue.
-        Assert.Equal(BooruLoadStatus.Restricted,
-            (await target.Port.LoadOriginalAsync(stalePost, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+        target.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            new(query, page, [BooruPostView.From(target.Answer), BooruPostView.From(target.Available("43"))], true)));
+        BooruPostRecord? atPublication = null;
+        search.Changed += () =>
+        {
+            if (search.View.Status == BooruSearchStatus.Results)
+                atPublication ??= session.Catalog.TryGetPost(target.Key);
+        };
+        await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+        Assert.Equal(BooruSearchStatus.Results, search.View.Status);
+        Assert.Equal(BooruOriginalIntent.Unavailable, atPublication?.OriginalIntent);
+        AssertWithdrawn(session, target.Key);
+        Assert.Single(session.Catalog.Read().Posts);
+        Assert.Single(session.Catalog.TryGetPost(target.Key)!.Findings);
+
+        await session.Queue.SetPausedAsync(false);
         await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
-        Assert.Null(session.Catalog.TryGetPost(target.Key));
+        AssertWithdrawn(session, target.Key);
         Assert.Empty(cdn.Requests);
-
-        target.SetAvailable(target.Url, Image);
-        await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
-        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the fresh original to become loadable");
-        BooruResultRowView freshRow = Assert.Single(search.View.Rows);
-        await search.LoadOriginalAsync("42", BooruResultTarget.From(search.View, freshRow)).WaitAsync(Deadline);
-        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
-        BooruPostRecord linked = session.Catalog.TryGetPost(target.Key)!;
-        Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
-        Assert.Equal(Image, File.ReadAllBytes(linked.LocalPath!));
-        Assert.Equal(target.Url, Assert.Single(cdn.Requests));
+        Assert.Empty(await target.Originals.RecoverPendingAsync().WaitAsync(Deadline));
     }
 
     [Fact]
@@ -310,6 +382,7 @@ public sealed class BooruOriginalWithdrawalTests
     private static void AssertWithdrawn(Session session, BooruPostKey key)
     {
         BooruPostRecord stored = session.Catalog.TryGetPost(key)!;
+        Assert.True(stored.OriginalWasWithdrawn);
         Assert.Equal(BooruOriginalIntent.Unavailable, stored.OriginalIntent);
         Assert.DoesNotContain(stored.Post.Media, m => m.Role == BooruPostClaimMediaRole.Original && m.Url != null);
         Assert.Null(stored.LocalAssetId);
@@ -330,6 +403,7 @@ public sealed class BooruOriginalWithdrawalTests
             _lease.Admission.CompleteStartup();
         }
         internal string Media { get; }
+        internal BooruSearchTabStore Tabs => new(_lease);
         internal BooruCatalogStore Catalog { get; }
         internal DownloadQueue Queue { get; }
         public async ValueTask DisposeAsync()
@@ -351,21 +425,25 @@ public sealed class BooruOriginalWithdrawalTests
             Originals = new(session.Queue, session.Catalog, session.Media, _client, [host],
                 sourceId: key.SourceId, instanceId: key.InstanceId, allowsContent: _ => AllowContent);
             Port = new(Originals, session.Catalog, key.SourceId, instanceId: key.InstanceId);
-            FakeBooruSearchPort search = new()
+            Search = new()
             {
                 ProviderId = key.SourceId, InstanceId = key.InstanceId,
+                OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                    new(query, page, [BooruPostView.From(Answer, key.InstanceId)], true))),
                 OnPost = (id, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(
                     BooruPostView.From(id == key.PostId ? Answer : Available(id), key.InstanceId)))
             };
             BooruUiHarness ui = new();
-            Services = new(search, Port, ui.Watchers, ui.Previews);
+            Services = new(Search, Port, ui.Watchers, ui.Previews);
         }
         internal BooruWorkbenchServices Services { get; }
+        internal FakeBooruSearchPort Search { get; }
+        internal BooruSearchModel Workbench() => new(Services.Search, Port, Services.Previews, Services.Clock);
         internal bool AllowContent { get; set; } = true;
         internal BooruPostKey Key { get; }
         internal string Url => UrlFor(Key.PostId);
         internal string UrlFor(string id) => $"https://static1.{Key.SourceId}.net/{id}.jpg";
-        private BooruPost Available(string id) => new(new(Key.SourceId, id), BooruFieldPresence.Media,
+        internal BooruPost Available(string id) => new(new(Key.SourceId, id), BooruFieldPresence.Media,
             Media: [new(BooruMediaRole.Original, new Uri(UrlFor(id)), ".jpg", Image.Length,
                 ExpectedMd5: Convert.ToBase64String(MD5.HashData(Image)))]);
 
