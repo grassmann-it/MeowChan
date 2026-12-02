@@ -15,7 +15,7 @@ public sealed class BooruOriginalQueueAdmissionBoundaryTests
         await using SchedulerProfile profile = new(directory.Path, withQueue: true, cdn);
         BooruPostClaim post = Rated(cdn.Claim(41), BooruPostClaimRating.Explicit);
         profile.Catalog.RecordObservation(post, DateTimeOffset.UtcNow, BooruFindingKind.OneShot,
-            null, null, _ => BooruOriginalIntent.Requested);
+            null, null, _ => new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
         BooruContentFilter filter = Filter(BooruPostClaimRating.Sensitive);
         BooruOriginalQueue originals = new(profile.Queue!, profile.Catalog, profile.OutputRoot, client,
             allowsContent: claim => filter.Evaluate(claim).IsAllowed);

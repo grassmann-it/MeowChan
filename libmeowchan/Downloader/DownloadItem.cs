@@ -11,6 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Interfaces;
 
+internal sealed class DownloadAdmissionTargetChangedException : Exception { }
+
 public class DownloadItem
 {
     // Runtime identity only. A descriptor never owns an admission; only a private
@@ -56,6 +58,15 @@ public class DownloadItem
     // Runtime-only transport claim. It is intentionally not part of the persisted media identity;
     // Booru originals derive it from the provider extension and validate it before publication.
     internal string? ExpectedMimeType { get; init; }
+    internal string? ExpectedTargetVolume { get; init; }
+    // Only unbound work supplies this; execution never reroutes an accepted descriptor.
+    internal Func<bool>? IsAdmissionTargetCurrent { get; init; }
+    internal void RequireTargetVolume()
+    {
+        if (ExpectedTargetVolume != null &&
+            DownloadVolumeIdentity.Read(Path.GetDirectoryName(DestinationPath)!) != ExpectedTargetVolume)
+            throw new DriveNotFoundException("The original download volume is unavailable.");
+    }
     public string? ExpectedSha256 { get; init; }
     public string? ExpectedSha1 { get; init; }
     public MeowChan.Storage.MediaProviderSizeHint? ProviderSizeHint { get; init; }

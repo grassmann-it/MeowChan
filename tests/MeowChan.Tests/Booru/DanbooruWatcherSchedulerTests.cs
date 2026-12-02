@@ -1771,7 +1771,8 @@ public sealed class DanbooruWatcherSchedulerTests
         BooruPostClaim pending = cdn.Claim(7);
         profile.Catalog.UpsertPost(pending, T0);
         profile.Catalog.AddFinding("danbooru", "7", BooruFindingKind.Watcher, "w-old", "cat", T0);
-        profile.Catalog.SetOriginalIntent("danbooru", "7", BooruOriginalIntent.Requested);
+        profile.Catalog.SetOriginalIntent(pending.Identity,
+            new BooruOriginalIntentUpdate(BooruOriginalIntent.Requested, AwaitingAdmission: true));
         Assert.True(DanbooruWatcher.TryCreate("w-old", "cat", T0, out DanbooruWatcher? created, out _));
         DanbooruWatcher checking = DanbooruWatcher.ApplyPage(DanbooruWatcher.BeginCheck(created!, T0).Watcher,
             new DanbooruSearchPageObservation("danbooru", "cat", 1, ["5"], true), T0).Watcher;

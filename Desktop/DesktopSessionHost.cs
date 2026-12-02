@@ -679,9 +679,12 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 BandwidthBytesPerSecond = candidate.BandwidthLimiter
             };
             await _registry.ApplyOptionsAdmittedAsync(options, candidate.SaveUrlsOnExit,
-                () => candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission), admission).ConfigureAwait(false);
+                () =>
+                {
+                    candidate.SaveConfigAdmitted(_profileLease.ProfileDirectory, admission);
+                    PublishConfig(candidate);
+                }, admission).ConfigureAwait(false);
             _downloadQueue.AdaptiveRecheck = candidate.GetAdaptiveRecheckSettings();
-            PublishConfig(candidate);
             if (!candidate.RememberReadingPosition) InvalidateReadingPositionWrites();
             readingFilesCleanedUp = candidate.TryCleanUpReadingPositionAfterOptOut();
             Commands.ShortcutService.Publish(Config.ShortcutBindings);

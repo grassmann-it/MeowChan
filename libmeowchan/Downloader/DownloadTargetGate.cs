@@ -24,7 +24,7 @@ internal sealed class DownloadTargetGate
     private const int MaximumTargets = 1024;
     private readonly object _sync = new();
     private readonly TimeProvider _clock;
-    private readonly Dictionary<string, Entry> _targets = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    private readonly Dictionary<(string Path, string? Volume), Entry> _targets = new();
     private readonly SemaphoreSlim _probes = new(4, 4);
     private readonly CancellationToken _lifetime;
     private long _reserve = DefaultReserveBytes;
@@ -45,7 +45,8 @@ internal sealed class DownloadTargetGate
     {
         get { lock (_sync) return _targets.Values.Where(e => e.Reason != null).Select(e => (DateTimeOffset?)e.NextCheckAt).Min(); }
     }
-    public bool IsBlocked(string path) { lock (_sync) return _targets.TryGetValue(path, out Entry? entry) && entry.Reason != null; }
+    public bool IsBlocked(string path, string? volume = null)
+    { lock (_sync) return _targets.TryGetValue(Key(path, volume), out Entry? entry) && entry.Reason != null; }
     public void UpdateReserve(long bytes)
     {
         if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
@@ -58,13 +59,14 @@ internal sealed class DownloadTargetGate
         Changed?.Invoke();
     }
 
-    public async Task<bool> CheckAsync(string path, long? expectedSize, CancellationToken cancellationToken, bool force = false)
+    public async Task<bool> CheckAsync(string path, long? expectedSize, CancellationToken cancellationToken, bool force = false,
+        string? volume = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Task<bool> check;
         lock (_sync)
         {
-            Entry entry = GetEntryLocked(path);
+            Entry entry = GetEntryLocked(path, volume);
             entry.ExpectedSize = entry.Probe == null ? expectedSize : Math.Max(entry.ExpectedSize ?? 0, expectedSize ?? 0);
             if (entry.Probe != null) check = entry.Probe;
             else
@@ -85,15 +87,15 @@ internal sealed class DownloadTargetGate
         foreach (Entry entry in entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await CheckAsync(entry.Path, entry.ExpectedSize, cancellationToken, force).ConfigureAwait(false);
+            await CheckAsync(entry.Path, entry.ExpectedSize, cancellationToken, force, entry.ExpectedVolume).ConfigureAwait(false);
         }
     }
 
-    public void Block(string path, Exception failure)
+    public void Block(string path, Exception failure, string? volume = null)
     {
         lock (_sync)
         {
-            Entry entry = GetEntryLocked(path);
+            Entry entry = GetEntryLocked(path, volume);
             entry.Revision++;
             entry.Reason = IsDiskFull(failure) ? "disk-full" : "target-unavailable";
             entry.NextCheckAt = _clock.GetUtcNow() + RecheckInterval;
@@ -121,7 +123,9 @@ internal sealed class DownloadTargetGate
         {
             await _probes.WaitAsync(_lifetime).ConfigureAwait(false);
             entered = true;
-            string? reason = ProbeOverride != null
+            string? reason = entry.ExpectedVolume != null && DownloadVolumeIdentity.Read(entry.Path) != entry.ExpectedVolume
+                ? "target-unavailable"
+                : ProbeOverride != null
                 ? await ProbeOverride(entry.Path, reserve, entry.ExpectedSize, _lifetime).ConfigureAwait(false)
                 : ProbeFileSystem(entry, reserve);
             lock (_sync)
@@ -159,12 +163,19 @@ internal sealed class DownloadTargetGate
         while (existing != null && !Directory.Exists(existing)) existing = System.IO.Path.GetDirectoryName(existing);
         if (existing == null) return "target-unavailable";
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        DriveInfo? drive = DriveInfo.GetDrives().Where(d => IsInside(existing, d.RootDirectory.FullName, comparison))
+        // On Unix stat the actual directory for pinned jobs, including nested mounts and symlinks.
+        // Unpinned work keeps the existing process-local drive-name behavior.
+        DriveInfo? drive = entry.ExpectedVolume != null && !OperatingSystem.IsWindows()
+            ? new DriveInfo(existing)
+            : DriveInfo.GetDrives().Where(d => IsInside(existing, d.RootDirectory.FullName, comparison))
             .OrderByDescending(d => d.RootDirectory.FullName.Length).FirstOrDefault();
         if (drive == null || !drive.IsReady) return "target-unavailable";
         // A disappearing mounted target must not silently become a write to its parent filesystem.
-        if (entry.Volume != null && !string.Equals(entry.Volume, drive.Name, comparison)) return "target-unavailable";
-        entry.Volume ??= drive.Name;
+        if (entry.ExpectedVolume == null)
+        {
+            if (entry.Volume != null && !string.Equals(entry.Volume, drive.Name, comparison)) return "target-unavailable";
+            entry.Volume ??= drive.Name;
+        }
         long available = drive.AvailableFreeSpace;
         long size = entry.ExpectedSize ?? 0;
         return available < reserve || size > available - reserve ? "free-space-reserve" : null;
@@ -175,23 +186,28 @@ internal sealed class DownloadTargetGate
         return string.Equals(path, root, comparison) || path.StartsWith(prefix, comparison);
     }
 
-    private Entry GetEntryLocked(string path)
+    private static (string Path, string? Volume) Key(string path, string? volume) =>
+        (OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path, volume);
+
+    private Entry GetEntryLocked(string path, string? volume)
     {
-        if (_targets.TryGetValue(path, out Entry? entry)) return entry;
+        var key = Key(path, volume);
+        if (_targets.TryGetValue(key, out Entry? entry)) return entry;
         if (_targets.Count >= MaximumTargets)
         {
             Entry? oldest = _targets.Values.Where(e => e.Reason == null && e.Probe == null).MinBy(e => e.LastUsed);
-            if (oldest != null) _targets.Remove(oldest.Path);
+            if (oldest != null) _targets.Remove(Key(oldest.Path, oldest.ExpectedVolume));
             else throw new IOException("The bounded destination availability table is full.");
         }
-        _targets.Add(path, entry = new Entry(path));
+        _targets.Add(key, entry = new Entry(path, volume));
         return entry;
     }
     private void PulseLocked() { TaskCompletionSource old = _changed; _changed = Signal(); old.TrySetResult(); }
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private sealed class Entry(string path)
+    private sealed class Entry(string path, string? expectedVolume)
     {
         public string Path { get; } = path;
+        public string? ExpectedVolume { get; } = expectedVolume;
         public string? Reason;
         public string? Volume;
         public DateTimeOffset NextCheckAt;
