@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Persistence;
@@ -358,6 +359,19 @@ public sealed class ProfileLease : IDisposable
             ObjectDisposedException.ThrowIf(_lockStream == null, this);
             return operation();
         }
+    }
+
+    internal bool TryRunExclusive<T>(Func<T> operation, out T result)
+    {
+        result = default!;
+        if (!Monitor.TryEnter(_sync)) return false;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_lockStream == null, this);
+            result = operation();
+            return true;
+        }
+        finally { Monitor.Exit(_sync); }
     }
 
     internal static string NormalizeDirectory(string profileDirectory)

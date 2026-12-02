@@ -121,7 +121,8 @@ internal sealed partial class MediaLibraryTileView : UserControl
 
     /// <summary>Set by the page: loads a verified thumbnail (image, or the local video poster) for a tile, or null when none can be shown.</summary>
     internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? ThumbnailLoader { get; set; }
-    internal Func<MediaLibraryTile, bool>? ThumbnailAllowed { get; set; }
+    /// <summary>Null means the live permission is busy when the dispatcher asks without waiting.</summary>
+    internal Func<MediaLibraryTile, bool, bool?>? ThumbnailAllowed { get; set; }
     /// <summary>Set by the page: a kept image preview leased to this tile, or null. Videos always use the verified asynchronous loader.</summary>
     internal Func<MediaLibraryTile, Bitmap?>? ThumbnailCached { get; set; }
     /// <summary>Set by the page: takes back a bitmap that came from the page's cache instead of disposing it (other tiles may show it).</summary>
@@ -431,10 +432,11 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private async Task LoadAsync()
     {
         if (DataContext is not MediaLibraryTileRow { Entry.Presence: MediaLibraryPresence.Present } row
-            || ThumbnailLoader is not { } loader || _loading != null || _bitmap != null
-            || ThumbnailAllowed?.Invoke(row.Tile) == false) return;
+            || ThumbnailLoader is not { } loader || _loading != null || _bitmap != null) return;
+        bool? allowed = Permission(waitForProfile: false);
+        if (allowed == false) return;
         int request = _request;
-        if ((ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
+        if (allowed == true && (ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
         {
             _bitmap = cached;
             _tile.Thumbnail = cached;
@@ -446,22 +448,33 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _loading = loading;
         _placeholder.Text = Texts.T("archive.loadingThumbnail");
         Interlocked.Increment(ref _pendingLoads);
+        Bitmap? bitmap = null;
         try
         {
             await ThumbnailGate.WaitAsync(loading.Token);
-            Bitmap? bitmap;
             try
             {
-                bitmap = await Task.Run(() => ThumbnailAllowed?.Invoke(row.Tile) == false
-                    ? Task.FromResult<Bitmap?>(null) : loader(row.Tile, loading.Token), loading.Token);
+                bitmap = await Task.Run(() => Permission(waitForProfile: true) == true
+                    ? loader(row.Tile, loading.Token) : Task.FromResult<Bitmap?>(null), loading.Token);
             }
             finally { ThumbnailGate.Release(); }
-            if (request != _request || !_visible || !ReferenceEquals(DataContext, row)
-                || ThumbnailAllowed?.Invoke(row.Tile) == false) { Discard(bitmap); return; }
+            if (!IsCurrent()) return;
+            // A configuration or catalog write can begin during decoding. Keep
+            // the candidate offscreen while waiting, then check live permission
+            // again on the dispatcher before assigning it to the tile.
+            while (bitmap != null)
+            {
+                allowed = Permission(waitForProfile: false);
+                if (allowed == false) return;
+                if (allowed == true) break;
+                bool permitted = await Task.Run(() => Permission(waitForProfile: true) == true, loading.Token);
+                if (!permitted || !IsCurrent()) return;
+            }
             _bitmap = bitmap;
+            bitmap = null;
             ThumbnailWasCached = false;
-            _tile.Thumbnail = bitmap;
-            _placeholder.Text = bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
+            _tile.Thumbnail = _bitmap;
+            _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
         catch (OperationCanceledException) { }
         catch (Exception error)
@@ -471,9 +484,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
         }
         finally
         {
+            Discard(bitmap);
             Interlocked.Decrement(ref _pendingLoads);
             if (ReferenceEquals(_loading, loading)) _loading = null;
         }
+
+        bool IsCurrent() => request == _request && _visible && ReferenceEquals(DataContext, row);
+        bool? Permission(bool waitForProfile) =>
+            ThumbnailAllowed is { } check ? check(row.Tile, waitForProfile) : true;
     }
 
     private void Discard(Bitmap? bitmap)

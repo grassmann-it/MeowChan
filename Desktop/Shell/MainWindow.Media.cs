@@ -104,6 +104,7 @@ public partial class MainWindow
             ReadUserData = ReadMediaLibraryUserData,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
+            TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
             OccurrenceProfileDirectory = _session.ProfileDirectory,
             CacheLimitBytes = () => (long)_session.Config.MediaIndexCacheLimitMiB * 1024 * 1024,
             CacheCountLimits = () => (_session.Config.MediaIndexMaxEntries, _session.Config.MediaIndexMaxThreads),

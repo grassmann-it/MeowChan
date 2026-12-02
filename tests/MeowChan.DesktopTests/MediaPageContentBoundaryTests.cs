@@ -82,6 +82,70 @@ public sealed class MediaPageContentBoundaryTests
     }
 
     [Fact]
+    public void ThumbnailPublicationWaitsOffDispatcherAndRechecksTheContentBoundary() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        GalleryEntry[] entries = await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        TaskCompletionSource decoding = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<Bitmap?> completeDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource discarded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.TileThumbnailDecoder = (tile, _) =>
+        {
+            if (tile.Entry.BooruPostId != "102") return Task.FromResult<Bitmap?>(null);
+            decoding.TrySetResult();
+            return completeDecode.Task;
+        };
+        ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        CancellationToken deadline = BooruComponentDispatcher.Cancellation;
+        await decoding.Task.WaitAsync(deadline);
+        MediaLibraryTileView target = Assert.Single(page.GetVisualDescendants().OfType<MediaLibraryTileView>(),
+            tile => tile.DataContext is MediaLibraryTileRow { Entry.BooruPostId: "102" });
+        var permission = Assert.IsType<Func<MediaLibraryTile, bool, bool?>>(target.ThumbnailAllowed);
+        TaskCompletionSource busy = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        target.ThumbnailAllowed = (tile, waitForProfile) =>
+        {
+            bool? allowed = permission(tile, waitForProfile);
+            if (!waitForProfile && !allowed.HasValue) busy.TrySetResult();
+            return allowed;
+        };
+        ProfileLease lease = session.ProfileLeaseForTests;
+        TaskCompletionSource acquired = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using ManualResetEventSlim unlock = new();
+        Task writer = Task.Run(() => lease.RunExclusive(() =>
+        {
+            acquired.SetResult();
+            Assert.True(unlock.Wait(TimeSpan.FromSeconds(10), deadline), "The thumbnail blocked the dispatcher behind the profile lease.");
+            SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
+            return true;
+        }));
+        try
+        {
+            await acquired.Task.WaitAsync(deadline);
+            completeDecode.SetResult(new ObservedThumbnail(entries[1].Asset.Path, discarded));
+            await busy.Task.WaitAsync(deadline);
+            Assert.False(target.HasThumbnail);
+            Assert.False(writer.IsCompleted);
+        }
+        finally
+        {
+            completeDecode.TrySetResult(null);
+            unlock.Set();
+            await writer;
+        }
+        await discarded.Task.WaitAsync(deadline);
+        Assert.False(target.HasThumbnail);
+    });
+
+    [Fact]
     public void HostQueueChangesRefreshRealizedTilesAndReapplyTheQueueFilter() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

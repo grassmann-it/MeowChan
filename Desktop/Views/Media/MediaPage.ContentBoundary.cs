@@ -19,6 +19,7 @@ namespace MeowChan
         private long _stampBoundaryVersion;
 
         internal Func<BooruContentProfileSnapshot>? ReadContentProfile { get; set; }
+        internal Func<Func<bool>, bool?>? TryReadThumbnailBoundary { get; set; }
         internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? TileThumbnailDecoder { get; set; }
 
         internal void RefreshContentBoundary(bool localRatingsChanged = false)
@@ -43,13 +44,18 @@ namespace MeowChan
                 ? new(filter, ReadBooruCatalog)
                 : null;
 
-        private bool AllowsThumbnail(MediaLibraryTile tile)
+        private bool? AllowsThumbnail(MediaLibraryTile tile, bool waitForProfile)
         {
             if (_lifetime.IsCancellationRequested) return false;
-            if (!tile.Occurrences.Any(entry => entry.BooruPostId != null)
-                || MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()) is not { } filter) return true;
-            MediaContentBoundary boundary = new(filter, ReadBooruCatalog);
-            return tile.Occurrences.All(entry => boundary.Allows(entry.Thread));
+            if (!tile.Occurrences.Any(entry => entry.BooruPostId != null)) return true;
+            return !waitForProfile && TryReadThumbnailBoundary is { } tryRead ? tryRead(Check) : Check();
+
+            bool Check()
+            {
+                if (MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()) is not { } filter) return true;
+                MediaContentBoundary boundary = new(filter, ReadBooruCatalog);
+                return tile.Occurrences.All(entry => boundary.Allows(entry.Thread));
+            }
         }
     }
 }
@@ -61,6 +67,9 @@ namespace MeowChan.Desktop
         internal Booru.BooruWorkspaceContent LocalMediaContent => Booru.BooruWorkspaceContent.ForProfile(_profileLease);
         internal BooruCatalogStore? LocalMediaCatalog => _registry.BooruCatalog;
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
+
+        internal bool? TryReadLocalThumbnailBoundary(Func<bool> read) =>
+            _profileLease.TryRunExclusive(read, out bool allowed) ? allowed : null;
 
         private bool AllowsLocalMediaThread(ResourceId thread) =>
             MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter ||
