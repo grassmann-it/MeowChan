@@ -137,6 +137,10 @@
       "cases": 2,
       "milliseconds": 4
     },
+    "MeowChan.DesktopTests.ArchiveExportCancellationTests": {
+      "cases": 4,
+      "milliseconds": 9000
+    },
     "MeowChan.DesktopTests.ArchiveExportLinkListHandoffTests": {
       "cases": 38,
       "milliseconds": 90
@@ -589,6 +593,10 @@
       "cases": 41,
       "milliseconds": 23000
     },
+    "MeowChan.DesktopTests.CatalogLimitSettingsTests": {
+      "cases": 10,
+      "milliseconds": 7000
+    },
     "MeowChan.DesktopTests.CatalogReadableHostTests": {
       "cases": 3,
       "milliseconds": 6983
@@ -656,6 +664,10 @@
     "MeowChan.DesktopTests.ClipboardPromptWorkflowRegressionTests": {
       "cases": 7,
       "milliseconds": 35
+    },
+    "MeowChan.DesktopTests.ClipboardReadFailureShutdownTests": {
+      "cases": 2,
+      "milliseconds": 8000
     },
     "MeowChan.DesktopTests.ClipboardStartupBaselineTests": {
       "cases": 32,
@@ -1313,6 +1325,10 @@
       "cases": 23,
       "milliseconds": 21000
     },
+    "MeowChan.DesktopTests.GalleryTagSidebarHierarchyTests": {
+      "cases": 6,
+      "milliseconds": 7000
+    },
     "MeowChan.DesktopTests.GalleryTaggingChromeTests": {
       "cases": 17,
       "milliseconds": 3713
@@ -1343,7 +1359,7 @@
     },
     "MeowChan.DesktopTests.GalleryWheelModeTests": {
       "cases": 49,
-      "milliseconds": 19000
+      "milliseconds": 26000
     },
     "MeowChan.DesktopTests.GhostButtonStyleTests": {
       "cases": 7,
@@ -1606,8 +1622,8 @@
       "milliseconds": 1464
     },
     "MeowChan.DesktopTests.LocalizationTests": {
-      "cases": 31,
-      "milliseconds": 3652
+      "cases": 38,
+      "milliseconds": 11000
     },
     "MeowChan.DesktopTests.MacMenuModelTests": {
       "cases": 17,
@@ -1679,7 +1695,7 @@
     },
     "MeowChan.DesktopTests.MediaFilterChipTests": {
       "cases": 29,
-      "milliseconds": 6458
+      "milliseconds": 15000
     },
     "MeowChan.DesktopTests.MediaFilterGridTests": {
       "cases": 74,
@@ -2238,8 +2254,8 @@
       "milliseconds": 1602
     },
     "MeowChan.DesktopTests.RateAndTagPopoverCloseTests": {
-      "cases": 27,
-      "milliseconds": 9805
+      "cases": 52,
+      "milliseconds": 32000
     },
     "MeowChan.DesktopTests.RateAndTagSurfaceTests": {
       "cases": 14,
@@ -2315,7 +2331,7 @@
     },
     "MeowChan.DesktopTests.ReaderGroupsLanguageRefreshTests": {
       "cases": 28,
-      "milliseconds": 6767
+      "milliseconds": 12000
     },
     "MeowChan.DesktopTests.ReaderGroupsPresentationStateRegressionTests": {
       "cases": 10,
@@ -2357,13 +2373,17 @@
       "cases": 2,
       "milliseconds": 385
     },
+    "MeowChan.DesktopTests.ReaderMediaSidebarLayoutTests": {
+      "cases": 19,
+      "milliseconds": 9000
+    },
     "MeowChan.DesktopTests.ReaderMediaSidebarLoadStateTests": {
       "cases": 21,
       "milliseconds": 7335
     },
     "MeowChan.DesktopTests.ReaderMediaSidebarTests": {
-      "cases": 41,
-      "milliseconds": 10229
+      "cases": 45,
+      "milliseconds": 26000
     },
     "MeowChan.DesktopTests.ReaderMediaSizeTests": {
       "cases": 23,
@@ -2555,7 +2575,7 @@
     },
     "MeowChan.DesktopTests.SavedMediaReaderTests": {
       "cases": 35,
-      "milliseconds": 51000
+      "milliseconds": 80000
     },
     "MeowChan.DesktopTests.SavedSearchUnavailableReasonTests": {
       "cases": 8,
@@ -2687,7 +2707,7 @@
     },
     "MeowChan.DesktopTests.ShortcutBindingsTests": {
       "cases": 40,
-      "milliseconds": 10000
+      "milliseconds": 21000
     },
     "MeowChan.DesktopTests.ShortcutDraftSessionTests": {
       "cases": 10,
@@ -2724,6 +2744,10 @@
     "MeowChan.DesktopTests.SidebarContextGestureTests": {
       "cases": 42,
       "milliseconds": 220000
+    },
+    "MeowChan.DesktopTests.SidebarGifPlaybackTests": {
+      "cases": 5,
+      "milliseconds": 13000
     },
     "MeowChan.DesktopTests.SidebarPreviewVerificationTests": {
       "cases": 12,
@@ -2951,7 +2975,7 @@
     },
     "MeowChan.DesktopTests.TaggingPagePanelTests": {
       "cases": 34,
-      "milliseconds": 37098
+      "milliseconds": 51000
     },
     "MeowChan.DesktopTests.TaggingPageProgressLayoutTests": {
       "cases": 2,
@@ -2976,6 +3000,10 @@
     "MeowChan.DesktopTests.TaggingResponsiveLayoutTests": {
       "cases": 5,
       "milliseconds": 2075
+    },
+    "MeowChan.DesktopTests.TaggingRowStructureTests": {
+      "cases": 14,
+      "milliseconds": 8000
     },
     "MeowChan.DesktopTests.TaggingSettingsTests": {
       "cases": 14,
@@ -3255,7 +3283,7 @@
     },
     "MeowChan.DesktopTests.Wave3ReviewRestTests": {
       "cases": 32,
-      "milliseconds": 7829
+      "milliseconds": 17000
     },
     "MeowChan.DesktopTests.WindowChromeCoverageTests": {
       "cases": 81,
@@ -4013,6 +4041,20 @@
         }
       },
       "sha256": "1ff72ddb75a511637a5af0a750993c904d90ae53f3158d6ee8e97e04b34439c0"
+    },
+    {
+      "classes": 111,
+      "kind": "trx",
+      "label": "run46970494622-artifact15666985820-macos-15-native-08-desktop",
+      "observed_ms": 622781,
+      "sha256": "dfe78680a84f6d0794e38e76c7e51c8d043bb0bf5e039d0bf8b52dadb011c89e"
+    },
+    {
+      "classes": 103,
+      "kind": "vstest-stats-complete-classes",
+      "label": "run46970494622-artifact15666596317-macos-15-intel-native-06-desktop",
+      "observed_ms": 662917,
+      "sha256": "57f1323a18df7d62d760a1e979c4e809bb5fa7ee8d525e820f98780d832005f1"
     }
   ]
 }
