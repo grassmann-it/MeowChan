@@ -31,10 +31,14 @@ public sealed partial class BooruSecretStoreTests
             File.Copy(Path.Combine(original, file), Path.Combine(copy, file));
         using (ProfileLease lease = ProfileLease.Acquire(copy))
         {
-            Assert.NotEqual(originalAddress, BooruSecretReference.Address(lease, reference));
+            string copyAddress = BooruSecretReference.Address(lease, reference);
+            Assert.NotEqual(originalAddress, copyAddress);
+            using SecretStoreRead copyEntry = _store.Read(copyAddress, default);
+            Assert.Equal(SecretStoreStatus.Missing, copyEntry.Status);
             BooruAccountBinding binding = new(lease, _store);
             Assert.Equal(BooruAccountState.ConfirmationRequired, (await binding.GetStatusAsync(scope, CleanupDescriptor)).State);
-            Assert.Equal(SecretStoreStatus.Missing, (await binding.RevokeAsync(scope)).Cleanup);
+            Assert.Equal(new BooruAccountChange(BooruAccountState.Anonymous), await binding.RevokeAsync(scope));
+            Assert.False(File.Exists(Path.Combine(copy, selectionFile)));
             Assert.Equal(originalAddress, Assert.Single(_store.Entries).Key);
         }
 
@@ -51,12 +55,17 @@ public sealed partial class BooruSecretStoreTests
                 await binding.GetStatusAsync(scope, CleanupDescriptor));
         }
 
+        string renamed = Path.Combine(_root, "renamed");
+        Directory.Move(original, renamed);
+        using ProfileLease reopened = ProfileLease.Acquire(renamed);
+        Assert.Equal(originalAddress, BooruSecretReference.Address(reopened, reference));
+        Assert.Equal(reference, Assert.Single(BooruAccountSelection.Read(reopened, scope.Slot).PendingDeletion));
+        Assert.Equal(originalAddress, Assert.Single(_store.Entries).Key);
         _store.Status = SecretStoreStatus.Available;
-        using ProfileLease reopened = ProfileLease.Acquire(alias);
         Assert.Equal(new BooruAccountCleanupStatus(0, false),
             await new BooruAccountBinding(reopened, _store).RetryCleanupAsync(default));
         Assert.Empty(_store.Entries);
-        Assert.False(File.Exists(Path.Combine(original, selectionFile)));
+        Assert.False(File.Exists(Path.Combine(renamed, selectionFile)));
     }
 
     [Theory]
@@ -73,13 +82,16 @@ public sealed partial class BooruSecretStoreTests
         BooruAccountScope scope = unscopedReference
             ? Scope(plugin: "meowchan.official.danbooru", origin: "https://danbooru.donmai.us/") : Scope();
         Guid reference = Guid.NewGuid();
+        string oldAddress;
         using (ProfileLease lease = ProfileLease.Acquire(writer))
         {
             var profile = ProfileInstanceIdentity.ReadOrCreate(lease);
             string directoryToken = ProfileDirectoryIdentity.Capture(writer).DiscardToken;
             string input = $"{profile.Id:N}:{ProfileInstanceIdentity.PathFingerprint(writer)}:{directoryToken}:{reference:N}";
-            string oldAddress = "MeowChan.Booru.ApiKey.v1." + Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(input)));
-            _store.Entries[oldAddress] = BooruCredentials.Encode(scope, CleanupDescriptor, AliasValues());
+            oldAddress = "MeowChan.Booru.ApiKey.v1." + Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(input)));
+            byte[] credentials = BooruCredentials.Encode(scope, CleanupDescriptor, AliasValues());
+            try { Assert.Equal(SecretStoreStatus.Available, _store.Write(oldAddress, credentials, default)); }
+            finally { CryptographicOperations.ZeroMemory(credentials); }
             if (unscopedReference) BooruSecretReference.Change(lease, null, reference);
             else BooruAccountSelection.Write(lease, scope.Slot, new(reference,
                 (int)(BooruAccountGrant.Foreground | BooruAccountGrant.Watcher), []));
@@ -96,15 +108,16 @@ public sealed partial class BooruSecretStoreTests
             };
             Assert.Equal(expected, (await binding.GetStatusAsync(scope, CleanupDescriptor)).State);
             Assert.Equal(new BooruAccountChange(BooruAccountState.Anonymous,
-                unknownSpelling ? SecretStoreStatus.Unavailable : SecretStoreStatus.Available), await binding.RevokeAsync(scope));
+                unknownSpelling ? SecretStoreStatus.Unavailable : null), await binding.RevokeAsync(scope));
             Assert.Null(BooruSecretReference.Read(lease));
             Assert.Equal(new BooruAccountStatus(BooruAccountState.Anonymous, BooruAccountGrant.None, unknownSpelling),
                 await binding.GetStatusAsync(scope, CleanupDescriptor));
+            Assert.Equal(unknownSpelling, _store.Entries.ContainsKey(oldAddress));
             if (unknownSpelling)
             {
                 Assert.Equal(new BooruAccountCleanupStatus(1, false), await binding.RetryCleanupAsync(default));
                 Assert.Equal(reference, Assert.Single(BooruAccountSelection.Read(lease, scope.Slot).PendingDeletion));
-                Assert.Single(_store.Entries);
+                Assert.Equal(oldAddress, Assert.Single(_store.Entries).Key);
             }
         }
 
