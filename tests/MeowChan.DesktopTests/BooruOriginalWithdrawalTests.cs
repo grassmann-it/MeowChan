@@ -149,6 +149,52 @@ public sealed class BooruOriginalWithdrawalTests
     }
 
     [Fact]
+    public async Task WithdrawalBeforeFirstDownloadBlocksTheOldTabAndAllowsFreshApproval()
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        await using Session session = new(root.Path);
+        using Source target = new(session, BooruPostKey.FromLegacy("e621", "42"), cdn);
+        using BooruSearchModel search = new(target.Services.Search, target.Port, target.Services.Previews, target.Services.Clock);
+        BooruSearchTabs tabs = new(search);
+
+        await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the original to become loadable");
+        BooruPostView stalePost = Assert.Single(search.View.Rows).Post;
+        Assert.Null(session.Catalog.TryGetPost(target.Key));
+
+        Assert.True(tabs.Add(copyCurrent: false) > 0);
+        target.SetWithdrawal(deleted: true);
+        await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+        Assert.Equal(BooruSearchStatus.Results, search.View.Status);
+        Assert.Null(session.Catalog.TryGetPost(target.Key));
+
+        Assert.True(tabs.Select(BooruSearchTabs.PrimaryId));
+        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ LocalState: BooruLocalState.Unavailable }],
+            "the old tab to reflect the withdrawal");
+        BooruResultRowView oldRow = Assert.Single(search.View.Rows);
+        Assert.False(oldRow.CanLoad);
+
+        // Even bypassing the UI cannot hand the still-serving old URL to the download queue.
+        Assert.Equal(BooruLoadStatus.Restricted,
+            (await target.Port.LoadOriginalAsync(stalePost, BooruLoadOrigin.Search, default).WaitAsync(Deadline)).Status);
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        Assert.Null(session.Catalog.TryGetPost(target.Key));
+        Assert.Empty(cdn.Requests);
+
+        target.SetAvailable(target.Url, Image);
+        await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+        await BooruTestSupport.WaitAsync(() => search.View.Rows is [{ CanLoad: true }], "the fresh original to become loadable");
+        BooruResultRowView freshRow = Assert.Single(search.View.Rows);
+        await search.LoadOriginalAsync("42", BooruResultTarget.From(search.View, freshRow)).WaitAsync(Deadline);
+        await session.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+        BooruPostRecord linked = session.Catalog.TryGetPost(target.Key)!;
+        Assert.Equal(BooruOriginalIntent.Linked, linked.OriginalIntent);
+        Assert.Equal(Image, File.ReadAllBytes(linked.LocalPath!));
+        Assert.Equal(target.Url, Assert.Single(cdn.Requests));
+    }
+
+    [Fact]
     public async Task StaleOldTabDoesNotResetUnavailableOrReactivateWithdrawnOriginal()
     {
         using TempDirectory root = new();

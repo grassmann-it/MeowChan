@@ -273,12 +273,15 @@ internal sealed class BooruOriginalQueue
         return changed;
     }
 
-    internal long UnavailableSince(string postId) => UnavailableSince(KeyFor(postId));
+    internal long? UnavailableSince(string postId, bool knownUnavailable) =>
+        UnavailableSince(KeyFor(postId), knownUnavailable);
 
-    private long UnavailableSince(BooruMediaKey identity)
+    private long? UnavailableSince(BooruMediaKey identity, bool knownUnavailable)
     {
+        // The startup fallback protects persisted Unavailable records, not posts never seen by the queue.
         lock (_sync)
-            return _unavailableStamps.TryGetValue(identity, out long stamp) ? stamp : _startupStamp;
+            return _unavailableStamps.TryGetValue(identity, out long stamp) ? stamp
+                : knownUnavailable ? _startupStamp : null;
     }
 
     private void RecordUnavailableStamp(BooruMediaKey identity)
@@ -510,10 +513,8 @@ internal sealed class BooruOriginalQueue
                     refusalPending = _outcomes.TryGetValue(identity, out BooruOriginalDownloadOutcome? last)
                         && last.State == BooruOriginalDownloadState.RefusalPending;
                 }
-                // A stale observation from an older or restored tab must never reactivate or overwrite Unavailable.
-                if (observation is { } incoming
-                    && FindRecord(identity) is { LocalAssetId: null, OriginalIntent: BooruOriginalIntent.Unavailable }
-                    && incoming.ObservationStamp <= UnavailableSince(identity))
+                // A withdrawal can precede the very first catalog entry. Check before writing the claim or intent.
+                if (observation is { } incoming && IsStaleUnavailable(identity, incoming.ObservationStamp))
                 {
                     BooruOriginalDownloadOutcome staleUnavailable = new(BooruOriginalDownloadState.Unavailable, identity,
                         BooruOriginalSelectionError.OriginalUrlMissing);
@@ -685,6 +686,14 @@ internal sealed class BooruOriginalQueue
             RaiseOutcome(new(BooruOriginalDownloadState.Queued, identity));
             return await EnqueueAsync(owner, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private bool IsStaleUnavailable(BooruMediaKey identity, long observationStamp)
+    {
+        BooruPostRecord? record = FindRecord(identity);
+        bool storedUnavailable = record is { LocalAssetId: null, OriginalIntent: BooruOriginalIntent.Unavailable };
+        return (record is null || storedUnavailable)
+            && UnavailableSince(identity, storedUnavailable) is long stamp && observationStamp <= stamp;
     }
 
     private static BooruOriginalAdmission SourceUnavailable(BooruMediaKey identity) =>

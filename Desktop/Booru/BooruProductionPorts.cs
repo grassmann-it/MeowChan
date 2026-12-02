@@ -76,14 +76,16 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         {
             if (post.WithdrawsOriginal)
             {
-                bool changed = await Task.Run(async () =>
+                bool observed = await Task.Run(async () =>
                 {
                     if (!operation.TryStart(() => _originals.WithdrawOriginalAsync(claim.Identity, operation.Token),
                         out Task<bool> pending)) return false;
-                    return await pending.ConfigureAwait(false);
+                    await pending.ConfigureAwait(false);
+                    return true;
                 }, operation.Token).ConfigureAwait(false);
-                if (!operation.IsCurrent) return Unavailable();
-                if (changed) RaiseLocalStatesChanged();
+                if (!observed || !operation.IsCurrent) return Unavailable();
+                // The queue records the withdrawal even when there was no catalog entry to update.
+                RaiseLocalStatesChanged();
                 return BooruLoadResult.ForUnavailableOriginal(post);
             }
             if (!_originals.AllowsContent(claim)) return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
@@ -235,11 +237,13 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
                 // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
                 BooruLocalState state = LocalState(record, outcome);
-                // Unavailable records a failed plan or withdrawn original. Only a newer provider observation
-                // can reopen it to NotLoaded; an older or restored tab keeps Unavailable.
-                if (state == BooruLocalState.Unavailable && posts?.GetValueOrDefault(postId) is { } post
-                    && CanReopenUnavailable(post))
-                    state = BooruLocalState.NotLoaded;
+                // An in-process withdrawal also applies to results not yet stored in the catalog.
+                bool knownUnavailable = state == BooruLocalState.Unavailable;
+                if ((knownUnavailable || (record is null && state == BooruLocalState.NotLoaded))
+                    && _originals.UnavailableSince(postId, knownUnavailable) is long stamp)
+                    state = posts?.GetValueOrDefault(postId) is { } post
+                        && post.ObservationStamp > stamp && CanPlanOriginal(post)
+                        ? BooruLocalState.NotLoaded : BooruLocalState.Unavailable;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
                     && outcome is { State: BooruOriginalDownloadState.Linked, Length: > 0 }
@@ -249,9 +253,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             }
             return states;
         }, cancellationToken);
-
-    private bool CanReopenUnavailable(BooruPostView post) =>
-        post.ObservationStamp > _originals.UnavailableSince(post.PostId) && CanPlanOriginal(post);
 
     private bool CanPlanOriginal(BooruPostView post)
     {
