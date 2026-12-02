@@ -15,6 +15,7 @@ using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
@@ -1033,7 +1034,19 @@ public sealed class ProfileUpgradeReturnTests
         await using DesktopSessionHost session = new(source, providers: [], admitProfileUpgrade: true);
         Assert.True(session.OfferProfileReturnAtStartup);
         Assert.False(session.LegacyProfileSourceChanged);
-        await using MainWindow main = new(session);
+        // Keep this headless interaction check free of transitions that can outlive its scoped clock.
+        await using MainWindow main = new(session) { Classes = { MotionPolicy.OffClass } };
+        const string returnPromptId = "ProfileUpgradeReturn";
+        using IDisposable reduceDialogMotion = Window.WindowOpenedEvent.AddClassHandler<Window>((window, _) =>
+        {
+            if (AutomationProperties.GetAutomationId(window) == returnPromptId) window.Classes.Add(MotionPolicy.OffClass);
+        });
+        using IDisposable reduceExpanderMotion = Expander.TemplateAppliedEvent.AddClassHandler<Expander>((expander, args) =>
+        {
+            // Semi's expander chevron has a template transition outside the workspace motion styles.
+            if (ReferenceEquals(TopLevel.GetTopLevel(expander), main) && args.NameScope.Find("PART_PathIcon") is Control chevron)
+                chevron.Transitions = null;
+        });
         var lifetime = new ClassicDesktopStyleApplicationLifetime();
         App.SetMainWindow(lifetime, main);
         main.Show();
@@ -1046,7 +1059,7 @@ public sealed class ProfileUpgradeReturnTests
         Assert.True(session.State == DesktopSessionState.Ready, session.StartupError);
         Assert.True(main.StartupProfileDecision.IsCompletedSuccessfully);
         Assert.DoesNotContain(main.OwnedWindows, window =>
-            AutomationProperties.GetAutomationId(window) is "ProfileUpgradeReturn" or "ProfileUpgradeSourceChanged");
+            AutomationProperties.GetAutomationId(window) is returnPromptId or "ProfileUpgradeSourceChanged");
 
         main.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(main.SettingsPageVisible);
@@ -1091,8 +1104,15 @@ public sealed class ProfileUpgradeReturnTests
         Assert.Contains(BackupButtons(), button => AutomationProperties.GetAutomationId(button) == "ProfileBackupOpen-before-upgrade");
         restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => main.OwnedWindows.Any(window => window.IsVisible &&
-            AutomationProperties.GetAutomationId(window) == "ProfileUpgradeReturn"), "the restore prompt from profile backups");
-        Assert.Single(main.OwnedWindows, window => AutomationProperties.GetAutomationId(window) == "ProfileUpgradeReturn").Close();
+            AutomationProperties.GetAutomationId(window) == returnPromptId), "the restore prompt from profile backups");
+        Window prompt = Assert.Single(main.OwnedWindows, window => window.IsVisible && AutomationProperties.GetAutomationId(window) == returnPromptId);
+        Button accept = SidePanelDesignTests.ById<Button>(prompt, returnPromptId + ".accept");
+        Assert.True(accept.IsEffectivelyVisible && accept.IsEffectivelyEnabled);
+        Button close = Assert.Single(prompt.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, Texts.T("profile.switch.close")));
+        Assert.True(close.IsEffectivelyVisible && close.IsEffectivelyEnabled);
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => !prompt.IsVisible && !main.OwnedWindows.Contains(prompt) && restore.IsEffectivelyEnabled,
+            "the restore prompt to close and re-enable the backup action");
     });
 
     [Theory]
