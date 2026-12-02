@@ -286,7 +286,8 @@ internal sealed class QuickSettingsApplier
     private readonly object _gate = new();
     private readonly List<string> _order = new();
     private readonly Dictionary<string, Action<Config>> _pending = new(StringComparer.Ordinal);
-    private CancellationTokenSource? _wait;
+    // The running delay owns its cancellation source. Set and Flush only request cancellation.
+    private Action? _cancelWait;
     private Task _run = Task.CompletedTask;
     private bool _running, _flushNow;
     private long _generation;
@@ -310,16 +311,21 @@ internal sealed class QuickSettingsApplier
     {
         ArgumentNullException.ThrowIfNull(field);
         if (!field.TryCreateChange(value, out Action<Config>? change)) return false;
-        bool start = false;
+        TaskCompletionSource? start = null;
         lock (_gate)
         {
             if (!_pending.ContainsKey(field.Id)) _order.Add(field.Id);
             _pending[field.Id] = change;
             ++_generation;
-            _wait?.Cancel();
-            if (!_running) _running = start = true;
+            _cancelWait?.Invoke();
+            if (!_running)
+            {
+                start = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                _run = start.Task;
+                _running = true;
+            }
         }
-        if (start) _run = RunAsync();
+        if (start != null) _ = CompleteRunAsync(start);
         return true;
     }
 
@@ -328,8 +334,22 @@ internal sealed class QuickSettingsApplier
     {
         lock (_gate)
         {
-            if (_pending.Count > 0) { _flushNow = true; _wait?.Cancel(); }
+            if (_pending.Count > 0) { _flushNow = true; _cancelWait?.Invoke(); }
             return _run;
+        }
+    }
+
+    private async Task CompleteRunAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            await RunAsync().ConfigureAwait(true);
+            completion.SetResult();
+        }
+        catch (Exception error)
+        {
+            lock (_gate) { _running = false; }
+            completion.SetException(error);
         }
     }
 
@@ -337,27 +357,33 @@ internal sealed class QuickSettingsApplier
     {
         while (true)
         {
-            CancellationTokenSource? wait = null;
+            AsyncCancellationLink? wait = null;
             long generation;
             lock (_gate)
             {
                 if (_pending.Count == 0) { _running = false; return; }
                 generation = _generation;
-                if (!_flushNow) wait = _wait = new CancellationTokenSource();
+                if (!_flushNow)
+                {
+                    wait = new AsyncCancellationLink();
+                    _cancelWait = wait.RequestCancellation;
+                }
             }
-            if (wait != null)
+            using (wait)
             {
-                try { await _delay(_debounce, wait.Token).ConfigureAwait(true); }
-                catch (OperationCanceledException) { }
-                lock (_gate) { _wait = null; }
-                wait.Dispose();
-                // A newer edit moved the pause: wait again, unless a flush asked for the save now.
-                lock (_gate) { if (generation != _generation && !_flushNow) continue; }
+                if (wait != null)
+                {
+                    try { await _delay(_debounce, wait.Token).ConfigureAwait(true); }
+                    catch (OperationCanceledException) { }
+                    finally { lock (_gate) { _cancelWait = null; } }
+                }
             }
             string[] ids;
             Action<Config>[] changes;
             lock (_gate)
             {
+                // A newer edit restarts the delay unless a flush has already requested the save.
+                if (generation != _generation && !_flushNow) continue;
                 ids = _order.ToArray();
                 changes = ids.Select(id => _pending[id]).ToArray();
                 _order.Clear();

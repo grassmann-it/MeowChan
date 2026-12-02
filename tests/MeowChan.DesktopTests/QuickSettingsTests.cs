@@ -209,6 +209,25 @@ public sealed class QuickSettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task FlushDuringDelayStartupWaitsForTheSave()
+    {
+        TaskCompletionSource releaseSave = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? flush = null;
+        QuickSettingsApplier? applier = null;
+        applier = new(_ => releaseSave.Task, delay: (_, _) =>
+        {
+            flush = applier!.FlushAsync();
+            return Task.CompletedTask;
+        });
+
+        Assert.True(applier.Set(Field(SettingsFieldId.ReaderThumbnailWidth), "260"));
+        Assert.NotNull(flush);
+        Assert.False(flush.IsCompleted);
+        releaseSave.SetResult();
+        await flush;
+    }
+
+    [Fact]
     public async Task OneSaveRunsAtATimeAndAnEditDuringItIsSavedAfterwards()
     {
         TaskCompletionSource first = new(TaskCreationOptions.RunContinuationsAsynchronously);
