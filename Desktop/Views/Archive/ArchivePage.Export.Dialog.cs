@@ -108,8 +108,9 @@ public partial class ArchivePage
         previous.SelectionChanged += (_, _) => UpdateExportMode();
         extras.Children.Add(previous);
         WrapPanel modes = new() { Orientation = Orientation.Horizontal, ItemSpacing = 12, LineSpacing = 8 };
-        RadioButton fresh = ExportName(new RadioButton { GroupName = "exportMode", IsChecked = true }, "ArchiveExportNew");
-        RadioButton update = ExportName(new RadioButton { GroupName = "exportMode" }, "ArchiveExportUpdate");
+        // Unnamed radios are grouped by their shared parent, including while the dialog is detached.
+        RadioButton fresh = ExportName(new RadioButton { IsChecked = true }, "ArchiveExportNew");
+        RadioButton update = ExportName(new RadioButton(), "ArchiveExportUpdate");
         fresh.IsCheckedChanged += (_, _) => UpdateExportMode();
         update.IsCheckedChanged += (_, _) => UpdateExportMode();
         modes.Children.Add(fresh); modes.Children.Add(update); extras.Children.Add(modes);
