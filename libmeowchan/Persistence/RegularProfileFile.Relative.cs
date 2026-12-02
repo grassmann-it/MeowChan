@@ -12,21 +12,31 @@ internal static partial class RegularProfileFile
     {
         if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(['/', '\\', ':', '\0']) >= 0)
             throw new InvalidDataException("A single regular filename was expected.");
-        SafeFileHandle file = OperatingSystem.IsWindows() ? OpenWindowsRelative(directory, name) : OpenUnixRelative(directory, name);
+        SafeFileHandle? file = null;
+        FileStream stream;
         try
         {
-            bool regular = OperatingSystem.IsWindows()
+            bool windows = OperatingSystem.IsWindows();
+            file = OpenRelativeHandle(directory, name, windows);
+            bool regular = windows
                 ? WindowsGetFileType(file) == 1 && WindowsGetAttributeTag(file, 9 /* FileAttributeTagInfo */,
                     out WindowsAttributeTag tag, (uint)Marshal.SizeOf<WindowsAttributeTag>()) && IsWindowsRegularFile(tag.Attributes)
                 : IsUnixRegularHandle(file);
             if (!regular) throw new InvalidDataException("The saved file is not a regular file.");
-            return new FileStream(file, FileAccess.Read, 81920, isAsync: false);
+            stream = new FileStream(file, FileAccess.Read, 81920, isAsync: false);
+            file = null; // The constructed stream now owns the validated handle.
         }
-        catch
+        finally
         {
-            file.Dispose();
-            throw;
+            file?.Dispose();
         }
+        return stream;
+    }
+
+    private static SafeFileHandle OpenRelativeHandle(SafeFileHandle directory, string name, bool windows)
+    {
+        if (windows) return OpenWindowsRelative(directory, name);
+        return OpenUnixRelative(directory, name);
     }
 
     private static SafeFileHandle OpenUnixRelative(SafeFileHandle directory, string name)

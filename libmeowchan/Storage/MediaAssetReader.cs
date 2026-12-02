@@ -136,46 +136,57 @@ public sealed class MediaAssetSnapshot
         CancellationToken cancellationToken, ProfileDirectoryIdentity? directoryIdentity = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var verification = Diagnostics.PerformanceDiagnostics.Measure("media.original.verify", asset: assetId);
-        MediaAssetReference asset = FindById(assetId)
-            ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
-        if (directoryIdentity == null && (File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
-        // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
-        // whose identity cannot be read (null) never counts as verified. Windows change times are not a safe cache fence for rapid
-        // same-size rewrites: the filesystem can expose the old change time immediately after the write. Derived-preview callers
-        // therefore keep the full hash path on Windows rather than trusting the session memo shortcut.
-        bool useIdentityMemo = memo != null && !OperatingSystem.IsWindows();
-        RegularProfileFileIdentity? identity = useIdentityMemo ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
-        FileStream stream = directoryIdentity == null
-            ? new FileStream(asset.Path, FileMode.Open, FileAccess.Read, FileShare.Read,
-                81920, FileOptions.Asynchronous | FileOptions.SequentialScan)
-            : directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(asset.Path));
+        FileStream? ownedStream = null;
+        FileStream verifiedStream;
         try
         {
-            if (stream.Length != asset.Length)
-                throw new InvalidDataException("The recorded media asset has changed length.");
-            // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
-            if (useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256) && RegularProfileFile.TryGetIdentity(asset.Path) == identity)
+            using (Diagnostics.PerformanceDiagnostics.Measure("media.original.verify", asset: assetId))
             {
-                Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "remembered", asset: assetId, value: asset.Length);
-                return stream;
+                MediaAssetReference asset = FindById(assetId)
+                    ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
+                if (directoryIdentity == null && (File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
+                // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
+                // whose identity cannot be read (null) never counts as verified. Windows change times are not a safe cache fence for rapid
+                // same-size rewrites: the filesystem can expose the old change time immediately after the write. Derived-preview callers
+                // therefore keep the full hash path on Windows rather than trusting the session memo shortcut.
+                bool useIdentityMemo = memo != null && !OperatingSystem.IsWindows();
+                RegularProfileFileIdentity? identity = useIdentityMemo ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
+                ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                if (ownedStream.Length != asset.Length)
+                    throw new InvalidDataException("The recorded media asset has changed length.");
+                // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
+                if (useIdentityMemo && memo!.IsVerified(asset.Path, identity, asset.Sha256) && RegularProfileFile.TryGetIdentity(asset.Path) == identity)
+                {
+                    Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "remembered", asset: assetId, value: asset.Length);
+                }
+                else
+                {
+                    byte[] digest = await SHA256.HashDataAsync(ownedStream, cancellationToken).ConfigureAwait(false);
+                    if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (useIdentityMemo && identity is { } before && before.Size == asset.Length && RegularProfileFile.TryGetIdentity(asset.Path) == before)
+                        memo!.Remember(asset.Path, before, asset.Sha256);
+                    ownedStream.Position = 0;
+                    Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: assetId, value: asset.Length);
+                }
+                verifiedStream = ownedStream;
             }
-            byte[] digest = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
-            if (!string.Equals(Convert.ToHexString(digest), asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("The recorded media asset no longer matches its committed checksum.");
-            cancellationToken.ThrowIfCancellationRequested();
-            if (useIdentityMemo && identity is { } before && before.Size == asset.Length && RegularProfileFile.TryGetIdentity(asset.Path) == before)
-                memo!.Remember(asset.Path, before, asset.Sha256);
-            stream.Position = 0;
-            Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: assetId, value: asset.Length);
-            return stream;
+            ownedStream = null; // The caller owns the stream only once verification and its scope have completed.
         }
-        catch
+        finally
         {
-            await stream.DisposeAsync().ConfigureAwait(false);
-            throw;
+            if (ownedStream != null) await ownedStream.DisposeAsync().ConfigureAwait(false);
         }
+        return verifiedStream;
+    }
+
+    private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)
+    {
+        if (directoryIdentity != null) return directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(path));
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
 }
 

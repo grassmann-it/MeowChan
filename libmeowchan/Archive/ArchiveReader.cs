@@ -164,9 +164,12 @@ public sealed partial class ArchiveReader : IAsyncDisposable
                     {
                         string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
                         if (VirtualMediaManifests.OwnsDirectory(path)) continue;
+#pragma warning disable CA2000 // Before insertion the local finally owns the handle; after insertion the outer finally owns it.
                         handle = ProfileDirectoryIdentity.OpenDirectory(path);
-                        candidates.Add(directory, (handle, ProfileDirectoryIdentity.Capture(handle)));
-                        handle = null; // Ownership passes to candidates.
+#pragma warning restore CA2000
+                        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(handle);
+                        candidates.Add(directory, (handle, identity));
+                        handle = null;
                     }
                     catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
                     finally { handle?.Dispose(); }
