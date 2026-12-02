@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private int _trayMinimizeRequest;
     private bool _trayHostCheckRunning;
     private bool _hasOpened;
+    private ThemeOverridesApplyResult? _startupThemeColors;
     private bool _restoreCompleted;
     private bool _isClosing;
     private bool _shutdownRunning;
@@ -96,7 +97,7 @@ public partial class MainWindow : Window
             Texts.SetLanguage(_config.Language);
             if (Application.Current != null)
             {
-                ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
+                _startupThemeColors = ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides);
                 Application.Current.RequestedThemeVariant = ThemePreference.Variant(_config);
             }
             MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
@@ -214,6 +215,8 @@ public partial class MainWindow : Window
         {
             ShowNotification(Texts.T("notification.settings"), loadWarning, NotificationType.Warning, operation: "config.load");
         }
+        NotifyThemeContrastFallback(_startupThemeColors);
+        _startupThemeColors = null;
 
         if (SessionHost.ProfileBackupDeferred)
             ShowNotification(Texts.T("profile.backup.title"), Texts.T("profile.backup.startupFailed"),
@@ -1276,19 +1279,33 @@ public partial class MainWindow : Window
         ThemeVariant? next = app == null ? null : ThemeChangeNeeded(app.RequestedThemeVariant, ThemePreference.Variant(_config));
         ThemeColorOverrides overrides = _config.EffectiveThemeOverrides;
         bool recolor = ThemeRuntime.NeedsApply(overrides);
+        ThemeOverridesApplyResult? applied = null;
         if (next != null || recolor)
             MeowChan.Desktop.Motion.MotionPolicy.WhileThemeChanges(() =>
             {
-                if (recolor) ThemeRuntime.ApplyOverrides(overrides);
+                if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides);
                 if (app != null && next != null) app.RequestedThemeVariant = next;
             });
         if (OperatingSystem.IsWindows()) RefreshTrayMenuIcons();
         MeowChan.Desktop.Motion.MotionPolicy.SetSetting(_config.Animations);
         Texts.SetLanguage(_config.Language);
+        NotifyThemeContrastFallback(applied);
         ApplyWorkspacePreferences();
         ApplyHeaderGraphMode();
         ApplyHeaderTaglineSetting();
         ApplyGalleryPreferences();
+    }
+
+    private void NotifyThemeContrastFallback(ThemeOverridesApplyResult? applied)
+    {
+        if (applied == null) return;
+        foreach (ThemeApplyOutcome outcome in new[] { applied.Dark, applied.Light })
+        {
+            if (outcome.Status != ThemeApplyStatus.Rejected) continue;
+            string theme = _config.ActiveUserTheme?.Name ?? Texts.T(outcome.Theme == ThemeTokenTheme.Dark ? "theme.dark" : "theme.light");
+            ShowNotification(Texts.T("notification.settings"), Texts.T("settings.themeColors.savedContrastFallback", theme),
+                NotificationType.Warning, operation: "theme.savedContrastFallback");
+        }
     }
 
     private void WireWorkspaceCommands()

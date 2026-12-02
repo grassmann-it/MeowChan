@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia.Controls;
 using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
@@ -60,6 +61,35 @@ public sealed class ThemeOverridesConfigTests
         }
         Assert.Equal(C("#1D5E3A"), loaded.ThemeOverrides.Get(ThemeTokenTheme.Light, "Workspace.Accent"));
         Assert.Null(loaded.ThemeOverrides.Get(ThemeTokenTheme.Dark, "Workspace.Accent"));
+    }
+
+    [Fact]
+    public void LegacyDarkColorsStaySavedWhenTheOledBaseFailsTheTextContrastGate()
+    {
+        using TempDirectory directory = new();
+        const string overlay = "Workspace.Overlay";
+        const string legacyOverlay = "#404040";
+        // The former Dark muted text color met the minimum against this customized overlay.
+        Assert.True(ContrastRules.Contrast("#A4ADB8", legacyOverlay) >= ContrastGate.TextMinimum);
+        Config legacy = new()
+        {
+            Theme = "Dark",
+            ThemeOverrides = ThemeColorOverrides.Create(null, [new(overlay, legacyOverlay)]),
+            DownloadPath = Path.Combine(directory.Path, "media")
+        };
+        legacy.SaveConfig(directory.Path);
+
+        Config loaded = Config.LoadConfig(directory.Path);
+        ThemePaletteBase dark = ThemePaletteTests.Base(ThemeTokenTheme.Dark);
+        ThemeRuntimeHost host = new(new ResourceDictionary(), dark, ThemePaletteTests.Base(ThemeTokenTheme.Light));
+        ThemeApplyOutcome outcome = host.ApplyOverrides(loaded.EffectiveThemeOverrides).Dark;
+
+        Assert.Equal(ThemeApplyStatus.Rejected, outcome.Status);
+        Assert.Contains(outcome.Preview!.Contrast.Errors, issue => issue.Foreground == "Workspace.Muted" && issue.Background == overlay);
+        Assert.Equal(dark.Colors[overlay], host.Current(ThemeTokenTheme.Dark)!.Colors[overlay]);
+        Assert.Equal(legacyOverlay, loaded.ThemeOverrides.Dark[overlay]);
+        loaded.SaveConfig(directory.Path);
+        Assert.Equal(legacyOverlay, Config.LoadConfig(directory.Path).ThemeOverrides.Dark[overlay]);
     }
 
     [Theory]

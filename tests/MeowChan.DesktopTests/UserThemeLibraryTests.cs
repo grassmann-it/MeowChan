@@ -98,6 +98,27 @@ public sealed class UserThemeLibraryTests
     }
 
     [Fact]
+    public void LibrariesWithMoreThanSixtyFourThemesRoundTripWithoutDroppingEntries()
+    {
+        using TempDirectory directory = new();
+        Config source = new() { DownloadPath = Path.Combine(directory.Path, "media") };
+        ThemeColorOverrides colors = BuiltInColors();
+        const int themeCount = 83;
+        for (int i = 0; i < themeCount; i++)
+            Add(source, $"Theme {i}", i % 2 == 0 ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light, colors);
+        source.Theme = source.UserThemes.Themes[^1].Preference;
+
+        source.SaveConfig(directory.Path);
+        Config loaded = Config.LoadConfig(directory.Path);
+
+        Assert.Null(loaded.LoadWarning);
+        Assert.Equal(themeCount, loaded.UserThemes.Themes.Length);
+        Assert.Equal(source.UserThemes.Themes.ToArray(), loaded.UserThemes.Themes.ToArray());
+        Assert.Equal(source.Theme, loaded.Theme);
+        Assert.Equal(source.ActiveUserTheme, loaded.ActiveUserTheme);
+    }
+
+    [Fact]
     public void SwitchingPalettesRestoresBuiltInColorsEvenWhenTheVariantStaysDark()
     {
         const string accent = "Workspace.Accent";

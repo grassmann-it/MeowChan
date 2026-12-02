@@ -13,13 +13,12 @@ internal sealed record UserTheme(Guid Id, string Name, ThemeTokenTheme BaseTheme
     internal string Preference => ThemePreference.ForUser(Id);
 }
 
-internal enum UserThemeError { None, InvalidName, DuplicateName, Full }
+internal enum UserThemeError { None, InvalidName, DuplicateName }
 
 /// <summary>Named one-base palettes saved alongside the independent Dark and Light colour overrides.</summary>
 public sealed class UserThemeLibrary
 {
     internal const int MaximumNameLength = 80;
-    internal const int MaximumThemes = 64;
 
     internal static UserThemeLibrary Empty { get; } = new([]);
     internal ImmutableArray<UserTheme> Themes { get; }
@@ -64,7 +63,7 @@ public sealed class UserThemeLibrary
         if (!TryNormalizeName(name, out normalized)) return UserThemeError.InvalidName;
         foreach (UserTheme theme in Themes)
             if (StringComparer.OrdinalIgnoreCase.Equals(theme.Name, normalized)) return UserThemeError.DuplicateName;
-        return Themes.Length >= MaximumThemes ? UserThemeError.Full : UserThemeError.None;
+        return UserThemeError.None;
     }
 
     internal UserThemeLibrary Update(UserTheme theme, ThemeColorOverrides overrides)
@@ -118,12 +117,9 @@ public sealed class UserThemeLibrary
             foreach (JsonElement entry in document.RootElement.EnumerateArray())
             {
                 UserTheme? theme = null;
-                if (themes.Count < MaximumThemes)
-                {
-                    // This record can contain an undecodable string even when the surrounding document parses.
-                    try { theme = ReadTheme(entry, droppedSeeds); }
-                    catch (InvalidOperationException) { }
-                }
+                // This record can contain an undecodable string even when the surrounding document parses.
+                try { theme = ReadTheme(entry, droppedSeeds); }
+                catch (InvalidOperationException) { }
                 if (theme == null || ids.Contains(theme.Id) || names.Contains(theme.Name))
                 {
                     droppedThemes++;

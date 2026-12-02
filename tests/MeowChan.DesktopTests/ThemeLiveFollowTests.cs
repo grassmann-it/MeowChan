@@ -19,6 +19,9 @@ public sealed class ThemeLiveFollowTests
         Assert.Contains("ThemeRuntime.ApplyOverrides(_config.EffectiveThemeOverrides)", window, StringComparison.Ordinal);
         Assert.Contains("ThemeColorOverrides overrides = _config.EffectiveThemeOverrides", window, StringComparison.Ordinal);
         Assert.Contains("ThemeRuntime.NeedsApply(overrides)", window, StringComparison.Ordinal);
-        Assert.Contains("if (recolor) ThemeRuntime.ApplyOverrides(overrides)", window, StringComparison.Ordinal);
+        Assert.Contains("if (recolor) applied = ThemeRuntime.ApplyOverrides(overrides)", window, StringComparison.Ordinal);
+        Assert.Contains("NotifyThemeContrastFallback(_startupThemeColors)", window, StringComparison.Ordinal);
+        Assert.Contains("NotifyThemeContrastFallback(applied)", window, StringComparison.Ordinal);
+        Assert.Contains("Texts.T(\"settings.themeColors.savedContrastFallback\", theme)", window, StringComparison.Ordinal);
     }
 }
