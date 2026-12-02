@@ -1,15 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Persistence;
 
 namespace MeowChan.Storage;
 
 public sealed partial class MediaStore
 {
     /// <summary>
-    /// The manifest source address of a manually imported file. A fixed neutral value: the manifest never records where
-    /// an imported file came from (no path, no file: URI).
+    /// The neutral manifest source address for local files. Importers with a public web source may supply that address.
     /// </summary>
     internal const string LocalImportSourceUrl = "meowchan-import:local-file";
 
@@ -25,7 +26,8 @@ public sealed partial class MediaStore
     /// The source stream stays owned by the caller.
     /// </summary>
     internal async Task<MediaCommitResult> CommitLocalFileAsync(string directory, string requestedFileName, string mediaIdentifier,
-        string? originalFileName, Stream source, string expectedSha256, long expectedLength, CancellationToken cancellationToken)
+        string? originalFileName, Stream source, string expectedSha256, long expectedLength, CancellationToken cancellationToken,
+        Uri? publicSource = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -34,7 +36,12 @@ public sealed partial class MediaStore
         if (!IsSafeFileName(requestedFileName) || IsMetadataName(requestedFileName))
             throw new ArgumentException("The requested name must be a portable file name outside the store's metadata namespace.", nameof(requestedFileName));
         if (expectedSha256 is not { Length: 64 } || expectedLength < 0) throw new ArgumentException("A measured SHA-256 and length are required.");
+        if (publicSource != null && (!publicSource.IsAbsoluteUri || publicSource.Scheme != Uri.UriSchemeHttps || publicSource.UserInfo.Length != 0))
+            throw new ArgumentException("The import source must be a public HTTPS address.", nameof(publicSource));
+        string sourceUrl = publicSource?.AbsoluteUri ?? LocalImportSourceUrl;
         cancellationToken.ThrowIfCancellationRequested();
+        bool createdDirectory = !Directory.Exists(directory);
+        bool committed = false;
         Directory.CreateDirectory(directory);
         string destination = Path.Combine(directory, requestedFileName);
         string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
@@ -55,68 +62,237 @@ public sealed partial class MediaStore
             await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                using FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false);
-                ForgetVerifiedFile(destination);
-                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
-                if (manifestRead.Corrupt) throw new ManagedImportFolderException("The managed import folder has a damaged manifest.");
-                string publishedPath = destination;
-                bool reused = false;
-                if (manifestRead.Manifest.Entries.TryGetValue(requestedFileName, out MediaManifestEntry? existing))
+                using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false))
                 {
-                    // Item ids are unique: an entry under this name is only ever an earlier attempt of this very item.
-                    if (existing.MediaIdentifier != mediaIdentifier || existing.Sha256 != digest.Sha256 || existing.Length != digest.Length
-                        || !TryGetEntryPath(directory, existing.FileName, out string? recorded)
-                        || !await HasSameContentAsync(recorded!, digest, cancellationToken).ConfigureAwait(false))
-                        throw new ManagedImportFolderException("The managed import folder already records other bytes for this item.");
-                    return new MediaCommitResult(recorded!, digest.Length, digest.Sha256, true)
-                    { AssetId = GetAssetId(requestedFileName, existing) };
-                }
-                if (File.Exists(destination) || Directory.Exists(destination))
-                {
-                    if (!Directory.Exists(destination) && await HasSameContentAsync(destination, digest, cancellationToken).ConfigureAwait(false))
-                        reused = true; // A stop between the move and the manifest save left exactly these bytes.
-                    else
+                    ForgetVerifiedFile(destination);
+                    ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                    if (manifestRead.Corrupt) throw new ManagedImportFolderException("The managed import folder has a damaged manifest.");
+                    string publishedPath = destination;
+                    bool reused = false;
+                    if (manifestRead.Manifest.Entries.TryGetValue(requestedFileName, out MediaManifestEntry? existing))
                     {
-                        for (int conflictNumber = 0; ; conflictNumber = checked(conflictNumber + 1))
+                        // Item ids are unique: an entry under this name is only ever an earlier attempt of this very item.
+                        if (existing.MediaIdentifier != mediaIdentifier || existing.Sha256 != digest.Sha256 || existing.Length != digest.Length
+                            || existing.SourceUrl != sourceUrl
+                            || !TryGetEntryPath(directory, existing.FileName, out string? recorded)
+                            || !await HasSameContentAsync(recorded!, digest, cancellationToken).ConfigureAwait(false))
+                            throw new ManagedImportFolderException("The managed import folder already records other bytes for this item.");
+                        committed = true;
+                        return new MediaCommitResult(recorded!, digest.Length, digest.Sha256, true)
+                        { AssetId = GetAssetId(requestedFileName, existing) };
+                    }
+                    if (File.Exists(destination) || Directory.Exists(destination))
+                    {
+                        if (!Directory.Exists(destination) && await HasSameContentAsync(destination, digest, cancellationToken).ConfigureAwait(false))
+                            reused = true; // A stop between the move and the manifest save left exactly these bytes.
+                        else
                         {
-                            cancellationToken.ThrowIfCancellationRequested();
-                            publishedPath = GetConflictPath(destination, digest.Sha256, conflictNumber);
-                            if (!File.Exists(publishedPath) && !Directory.Exists(publishedPath)) break;
-                            if (!Directory.Exists(publishedPath)
-                                && await HasSameContentAsync(publishedPath, digest, cancellationToken).ConfigureAwait(false)) { reused = true; break; }
+                            for (int conflictNumber = 0; ; conflictNumber = checked(conflictNumber + 1))
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                publishedPath = GetConflictPath(destination, digest.Sha256, conflictNumber);
+                                if (!File.Exists(publishedPath) && !Directory.Exists(publishedPath)) break;
+                                if (!Directory.Exists(publishedPath)
+                                    && await HasSameContentAsync(publishedPath, digest, cancellationToken).ConfigureAwait(false)) { reused = true; break; }
+                            }
                         }
                     }
+                    MediaManifestEntry entry = new()
+                    {
+                        MediaIdentifier = mediaIdentifier,
+                        Variant = "original",
+                        SourceUrl = sourceUrl,
+                        FileName = Path.GetFileName(publishedPath),
+                        Length = digest.Length,
+                        Sha256 = digest.Sha256,
+                        Md5 = Convert.ToBase64String(digest.Md5),
+                        Sha1 = Convert.ToBase64String(digest.Sha1),
+                        OriginalFileName = originalFileName
+                    };
+                    ValidateOriginalPublicationPath(manifestRead.Manifest, publishedPath);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    // No overwrite: a competing or foreign destination is never truncated.
+                    bool moved = false;
+                    if (!reused)
+                    {
+                        _moveFile(temporaryPath, publishedPath, false);
+                        moved = true;
+                    }
+                    try
+                    {
+                        manifestRead.Manifest.Entries[requestedFileName] = entry;
+                        AddAsset(manifestRead.Manifest, requestedFileName, entry);
+                        await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
+                        committed = true;
+                        return new MediaCommitResult(publishedPath, digest.Length, digest.Sha256, reused) { AssetId = GetAssetId(requestedFileName, entry) };
+                    }
+                    catch
+                    {
+                        // Manifest publication failed after moving our own copy: remove it under the directory lease so no orphaned file remains.
+                        if (moved) DeleteOwnTemporaryFile(publishedPath);
+                        throw;
+                    }
                 }
-                MediaManifestEntry entry = new()
-                {
-                    MediaIdentifier = mediaIdentifier,
-                    Variant = "original",
-                    SourceUrl = LocalImportSourceUrl,
-                    FileName = Path.GetFileName(publishedPath),
-                    Length = digest.Length,
-                    Sha256 = digest.Sha256,
-                    Md5 = Convert.ToBase64String(digest.Md5),
-                    Sha1 = Convert.ToBase64String(digest.Sha1),
-                    OriginalFileName = originalFileName
-                };
-                ValidateOriginalPublicationPath(manifestRead.Manifest, publishedPath);
-                cancellationToken.ThrowIfCancellationRequested();
-                // No overwrite: a competing or foreign destination is never truncated.
-                if (!reused) _moveFile(temporaryPath, publishedPath, false);
-                manifestRead.Manifest.Entries[requestedFileName] = entry;
-                AddAsset(manifestRead.Manifest, requestedFileName, entry);
-                await SaveManifestAsync(directory, manifestRead, CancellationToken.None).ConfigureAwait(false);
-                return new MediaCommitResult(publishedPath, digest.Length, digest.Sha256, reused) { AssetId = GetAssetId(requestedFileName, entry) };
             }
             finally
             {
+                if (!committed)
+                {
+                    DeleteOwnTemporaryFile(temporaryPath);
+                    if (createdDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
+                }
                 directoryLock.Release();
             }
         }
         finally
         {
             DeleteOwnTemporaryFile(temporaryPath);
+            if (!committed && createdDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
         }
+    }
+
+    /// <summary>
+    /// Recovery cleanup for an interrupted local import batch: under the directory lease, removes only
+    /// unreferenced files whose exact name, length and SHA-256 match the interrupted items (never touching
+    /// manifest-committed assets, corrupt folders or foreign files), plus orphaned store temporary files.
+    /// </summary>
+    internal async Task CleanupUnpublishedLocalImportFilesAsync(string directory,
+        IReadOnlyList<(string RequestedFileName, string Sha256, long Length)> unpublishedItems,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        ArgumentNullException.ThrowIfNull(unpublishedItems);
+        directory = Path.GetFullPath(directory);
+        if (!Directory.Exists(directory)) return;
+        SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
+        await directoryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            bool removeEmptyDirectory = false;
+            using (FileStream directoryLease = await AcquireDirectoryLeaseAsync(directory, cancellationToken).ConfigureAwait(false))
+            {
+                ManifestRead manifestRead = await ReadWriterManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                if (manifestRead.Corrupt) return;
+
+                StringComparer nameComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+                HashSet<string> referenced = new(nameComparer);
+                foreach (KeyValuePair<string, MediaManifestEntry> pair in manifestRead.Manifest.Entries)
+                {
+                    referenced.Add(pair.Key);
+                    if (!string.IsNullOrEmpty(pair.Value.FileName)) referenced.Add(pair.Value.FileName);
+                }
+                foreach (MediaManifestAsset asset in manifestRead.Manifest.Assets.Values)
+                {
+                    if (!string.IsNullOrEmpty(asset.RequestedFileName)) referenced.Add(asset.RequestedFileName);
+                    if (!string.IsNullOrEmpty(asset.Entry?.FileName)) referenced.Add(asset.Entry.FileName);
+                }
+
+                foreach ((string requestedFileName, string sha256, long length) in unpublishedItems)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!IsSafeFileName(requestedFileName) || IsMetadataName(requestedFileName)
+                        || sha256 is not { Length: 64 } || length < 0) continue;
+                    string destination = Path.Combine(directory, requestedFileName);
+                    if (!referenced.Contains(requestedFileName))
+                        await TryDeleteMatchingRegularFileAsync(destination, sha256, length, cancellationToken).ConfigureAwait(false);
+                    for (int conflictNumber = 0; conflictNumber < 64; conflictNumber++)
+                    {
+                        string conflictPath = GetConflictPath(destination, sha256, conflictNumber);
+                        if (!File.Exists(conflictPath)) break;
+                        if (!referenced.Contains(Path.GetFileName(conflictPath)))
+                            await TryDeleteMatchingRegularFileAsync(conflictPath, sha256, length, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+
+                CleanupOwnTemporaryParts(directory);
+                removeEmptyDirectory = manifestRead.Missing && manifestRead.Manifest.Entries.Count == 0;
+            }
+
+            if (removeEmptyDirectory) TryRemoveEmptyUnpublishedBatchDirectory(directory);
+        }
+        finally
+        {
+            directoryLock.Release();
+        }
+    }
+
+    private static async Task TryDeleteMatchingRegularFileAsync(string path, string expectedSha256, long expectedLength,
+        CancellationToken cancellationToken)
+    {
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return;
+
+        bool matches = false;
+        try
+        {
+            await using FileStream stream = RegularProfileFile.OpenRead(path);
+            if (stream.Length != expectedLength) return;
+            FileDigest digest = await CopyAndHashAsync(stream, null, cancellationToken, maximumBytes: expectedLength).ConfigureAwait(false);
+            matches = digest.Length == expectedLength
+                && string.Equals(digest.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return;
+        }
+
+        if (matches) DeleteOwnTemporaryFile(path);
+    }
+
+    private static void CleanupOwnTemporaryParts(string directory)
+    {
+        try
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string name = Path.GetFileName(entry);
+                if (!IsOwnTemporaryPartName(name)) continue;
+                FileAttributes attributes;
+                try { attributes = File.GetAttributes(entry); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { continue; }
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) continue;
+                DeleteOwnTemporaryFile(entry);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static bool IsOwnTemporaryPartName(string name)
+    {
+        const string mediaPrefix = ".meowchan-media-";
+        const string manifestPrefix = ".meowchan-manifest-";
+        string? prefix = name.StartsWith(mediaPrefix, StringComparison.Ordinal) ? mediaPrefix
+            : name.StartsWith(manifestPrefix, StringComparison.Ordinal) ? manifestPrefix : null;
+        return prefix != null && name.EndsWith(".part", StringComparison.Ordinal)
+            && name.Length == prefix.Length + 32 + 5
+            && Guid.TryParseExact(name.AsSpan(prefix.Length, 32), "N", out _);
+    }
+
+    private static void TryRemoveEmptyUnpublishedBatchDirectory(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory) || File.Exists(Path.Combine(directory, ManifestFileName))) return;
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string? leasePath = null;
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string name = Path.GetFileName(entry);
+                if (string.Equals(name, DirectoryLeaseFileName, comparison))
+                {
+                    leasePath = entry;
+                    continue;
+                }
+                return;
+            }
+            if (leasePath != null) DeleteOwnTemporaryFile(leasePath);
+            Directory.Delete(directory, recursive: false);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }
 

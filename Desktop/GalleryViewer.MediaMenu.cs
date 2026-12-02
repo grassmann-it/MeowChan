@@ -12,6 +12,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
+using MeowChan.Import;
 
 namespace MeowChan.Desktop;
 
@@ -141,6 +142,10 @@ internal sealed partial class GalleryViewer
             context.Add(more);
         }
         string? original = MediaSourceMenu.Original(entry.Asset) ?? MediaSourceMenu.Original(entry.Attachment);
+        if (ManualImportIdentity.IsImportThread(entry.Key.Thread) && YtDlpVideoUrl.Parse(original) is { } videoSource)
+            context.Add(MediaMenuBuilder.ContextItem(session, "ytdlp.openSource",
+                () => OpenActions.RunAsync(() => ExternalLauncher.OpenAsync(videoSource.AbsoluteUri), "gallery.video-import-source"),
+                () => true, run, icon: "external-link"));
         MediaSourceMenuData source = BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out BooruPostKey provider)
             ? MediaSourceMenuData.ForProvider(provider, MediaSourceMenu.ReadProvider(provider, ReadMediaMenuBooruCatalog), original)
             : new(original, shown ? _tagNames : ReadMediaMenuOwnTags?.Invoke(entry));

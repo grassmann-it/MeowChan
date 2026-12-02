@@ -9,12 +9,20 @@ namespace MeowChan.PluginHost.Runtime;
 internal sealed class OwnedProcessTree : IDisposable
 {
     private readonly Process _process;
+    private readonly int _processId;
     private readonly SafeFileHandle? _job;
     private bool _confirmedGroup;
-    public OwnedProcessTree(Process process)
+    private int _exited;
+    public OwnedProcessTree(Process process, bool ownProcessGroup = false)
     {
         _process = process;
-        if (!OperatingSystem.IsWindows()) return;
+        _processId = process.Id;
+        if (!OperatingSystem.IsWindows())
+        {
+            if (ownProcessGroup)
+                _confirmedGroup = _processId > 0 && _processId != ProcessGroup.GetCurrentProcessGroup();
+            return;
+        }
         _job = CreateJobObject(IntPtr.Zero, null);
         if (_job.IsInvalid) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         ExtendedLimit limits = new() { BasicLimit = new BasicLimit { LimitFlags = 0x2000 } }; // KILL_ON_JOB_CLOSE
@@ -25,18 +33,27 @@ internal sealed class OwnedProcessTree : IDisposable
             throw new System.ComponentModel.Win32Exception(error);
         }
     }
-    public void ConfirmGroup() => _confirmedGroup = ProcessGroup.IsWorkerGroup(_process.Id);
+    public void ConfirmGroup() => _confirmedGroup = ProcessGroup.IsWorkerGroup(_processId);
     public void Kill()
     {
+        if (Volatile.Read(ref _exited) != 0) return;
         if (_job != null && !_job.IsInvalid) TerminateJobObject(_job, 1);
-        else ProcessGroup.KillWorkerGroup(_process.Id, _confirmedGroup);
+        else ProcessGroup.KillWorkerGroup(_processId, _confirmedGroup);
         try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
     public async Task WaitForExitAsync(CancellationToken token)
     {
         await _process.WaitForExitAsync(token).ConfigureAwait(false);
-        if (_job is null) return;
+        if (_job is null)
+        {
+            if (_confirmedGroup)
+            {
+                await WorkerWorkspaceQuota.WaitForGroupExitAsync(_processId, token).ConfigureAwait(false);
+                Volatile.Write(ref _exited, 1);
+            }
+            return;
+        }
         // The parent can exit before descendants release their current directory and
         // loaded assemblies. Keep the job alive until its entire owned tree is gone.
         while (true)
@@ -44,7 +61,11 @@ internal sealed class OwnedProcessTree : IDisposable
             if (!QueryInformationJobObject(_job, 1, out BasicAccounting accounting,
                     (uint)Marshal.SizeOf<BasicAccounting>(), IntPtr.Zero))
                 throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
-            if (accounting.ActiveProcesses == 0) return;
+            if (accounting.ActiveProcesses == 0)
+            {
+                Volatile.Write(ref _exited, 1);
+                return;
+            }
             await Task.Delay(10, token).ConfigureAwait(false);
         }
     }

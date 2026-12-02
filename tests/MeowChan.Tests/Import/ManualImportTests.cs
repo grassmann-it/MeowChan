@@ -630,6 +630,59 @@ public sealed class ManualImportTests
     }
 
     [Fact]
+    public async Task ManifestFailureRollbackAndInterruptedRecoveryLeaveNoOrphanedMediaFiles()
+    {
+        using Fixture fixture = new();
+        fixture.Write("a.png", Png);
+        ManualImportPlan plan = await fixture.PlanAsync();
+        MediaStore failingStore = new((source, destination, overwrite) =>
+        {
+            if (Path.GetFileName(destination) == MediaStore.ManifestFileName)
+                throw new IOException("Synthetic manifest publication failure.");
+            File.Move(source, destination, overwrite);
+        });
+        using ProfileAdmissionToken admission = fixture.Lease.Admission.EnterStoreWriter();
+
+        ManualImportResult failed = await new ManualImportExecutor(fixture.Store, failingStore, freeSpace: _ => null)
+            .ExecuteAsync(plan, new ManualImportOptions("Failed", Array.Empty<string>()), fixture.Downloads, admission, null, default);
+        Assert.Equal(0, failed.Copied);
+        Assert.Equal(ManualImportFailure.Store, Assert.Single(failed.Batch.Items).Failure);
+        Assert.False(Directory.Exists(failed.Batch.Directory));
+        Assert.False(Directory.Exists(ManualImportIdentity.ImportRoot(fixture.Downloads)));
+
+        // Recovery after a hard stop between file move and manifest publication removes verified unpublished copies
+        // and store temporary parts while preserving committed assets and foreign files.
+        Guid batchId = Guid.NewGuid();
+        string batchDir = ManualImportIdentity.BatchDirectory(fixture.Downloads, batchId);
+        Directory.CreateDirectory(batchDir);
+        ManualImportItem committedItem = new(Guid.NewGuid(), ManualImportItemState.Planned, Sha(Png), Png.Length, "a.png", SavedMediaKind.Image, ".png");
+        ManualImportItem orphanedItem = new(Guid.NewGuid(), ManualImportItemState.Planned, Sha(Jpg), Jpg.Length, "b.jpg", SavedMediaKind.Image, ".jpg");
+        await using (MemoryStream pngStream = new(Png))
+            await new MediaStore().CommitLocalFileAsync(batchDir, committedItem.RequestedFileName, committedItem.MediaIdentifier,
+                committedItem.Name, pngStream, committedItem.Sha256, committedItem.Length, default);
+        string orphanedPath = Path.Combine(batchDir, orphanedItem.RequestedFileName);
+        string tempPartPath = Path.Combine(batchDir, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
+        string foreignPath = Path.Combine(batchDir, "foreign.txt");
+        File.WriteAllBytes(orphanedPath, Jpg);
+        File.WriteAllBytes(tempPartPath, Webm);
+        File.WriteAllText(foreignPath, "keep");
+
+        ManualImportBatch interrupted = new(batchId, "Crash", DateTimeOffset.UtcNow, null, ManualImportBatchState.Copying,
+            batchDir, "source", false, false, Array.Empty<string>(), true, new[] { committedItem, orphanedItem });
+        fixture.Store.PutBatchAdmitted(interrupted, fixture.Store.Read().Revision, admission);
+
+        Assert.Equal(1, await fixture.Executor().FinishInterruptedAsync(admission, default));
+        ManualImportBatch recovered = fixture.Store.Read().Find(interrupted.Id)!;
+        Assert.Equal(ManualImportBatchState.Completed, recovered.State);
+        Assert.Equal(ManualImportItemState.Committed, recovered.Find(committedItem.Id)!.State);
+        Assert.Equal(ManualImportFailure.Interrupted, recovered.Find(orphanedItem.Id)!.Failure);
+        Assert.True(File.Exists(Path.Combine(batchDir, committedItem.RequestedFileName)));
+        Assert.False(File.Exists(orphanedPath));
+        Assert.False(File.Exists(tempPartPath));
+        Assert.True(File.Exists(foreignPath));
+    }
+
+    [Fact]
     public async Task NotEnoughSpaceOrTotalLimitRefusesBeforeAnythingIsWritten()
     {
         using Fixture fixture = new();

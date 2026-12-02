@@ -1,0 +1,34 @@
+using System;
+using System.Threading.Tasks;
+using MeowChan.Desktop;
+using MeowChan.Import;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private YtDlpImportDialog? _videoImportDialog;
+
+    private async Task OpenVideoImportAsync()
+    {
+        if (!CanOpenManualImport || _videoImportDialog != null) return;
+        DesktopSessionHost session = _session;
+        string target = session.ManualImportDownloadRoot;
+        YtDlpImportDialog dialog = new(ManualImportIdentity.ImportRoot(target), async (url, progress, token) =>
+        {
+            ManualImportBatch batch = await session.ImportVideoLinkAsync(url, target, progress, token);
+            if (!_isClosing && ReferenceEquals(session, _session)) _ = _mediaPage?.RebuildAsync();
+            return batch;
+        });
+        _videoImportDialog = dialog;
+        try
+        {
+            ManualImportBatch? selected = await dialog.ShowDialog<ManualImportBatch?>(this);
+            if (selected != null && !_isClosing && ReferenceEquals(session, _session)) ShowManualImportBatch(selected);
+        }
+        finally
+        {
+            _videoImportDialog = null;
+        }
+    }
+}

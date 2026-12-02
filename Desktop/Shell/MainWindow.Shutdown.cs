@@ -159,6 +159,7 @@ public partial class MainWindow
     // permanent deletion never reaches this point: it is asked at the veto point (ConfirmCloseDuringArchiveDeletionAsync).
     private void CancelLongOperationsForShutdown()
     {
+        _videoImportDialog?.CancelRun();
         if (_manualImportDialog is { } import)
         {
             if (import.Session.Busy) Log.Information("Shutdown: cancelling the running manual import (stage {Stage}).", import.Session.Stage);
