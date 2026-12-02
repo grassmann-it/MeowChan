@@ -19,8 +19,11 @@ public sealed class SettingsUniformLayoutTests
     // whole width, the hidden compatibility binding, the footer of the page). A new input outside a row must be a deliberate addition here.
     private static readonly string[] OutsideARow =
     [
-        "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
+        // The Reader return button is contextual navigation in the page header.
+        "SettingsReaderReturn", "SettingsMoreButton", "ResetInterfaceButton", "ResetReadingMediaButton", "ResetDownloadsButton", "ResetWorkerBudgetsButton", "ResetUpdatesButton",
         "ResetNotificationsButton", "ResetBehaviorButton", "GalleryAutoHideControlsInput", "DownloadPathInput", "BrowseButton", "CheckDestinationButton",
+        // Storage management belongs with the wide download destination field and its status.
+        "ManageDownloadStorageButton",
         "ProfileFolderOpenButton", "CancelDestinationCheckButton", "CancelSettingsButton", "SaveSettingsButton",
         // P9: the export filename template is a wide field (label, hint, input, live preview, inline error).
         "ExportFilenameTemplateInput",
