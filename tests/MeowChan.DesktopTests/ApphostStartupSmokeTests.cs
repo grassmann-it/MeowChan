@@ -15,6 +15,7 @@ public sealed class ApphostStartupSmokeTests
         string profile = FreshProfile();
         ApphostStartupSmoke? smoke = ApphostStartupSmoke.Parse([ApphostStartupSmoke.Switch, seconds], profile, null);
         Assert.Equal(int.Parse(seconds), smoke!.Seconds);
+        Assert.True(smoke.IsShortStartup);
         Assert.False(Directory.Exists(profile));
     }
 
@@ -95,5 +96,57 @@ public sealed class ApphostStartupSmokeTests
         ApphostStartupSmoke smoke = ApphostStartupSmoke.Parse([ApphostStartupSmoke.Switch, "3"], FreshProfile(), null)!;
         Assert.Equal(1, smoke.Complete(0));
         Assert.Equal(1, smoke.Complete(7));
+    }
+
+    [Fact]
+    public void ReachingShellReadyAtTheDeadlineCannotPostponeAQueuedTimeout()
+    {
+        IoManualClock clock = new(DateTimeOffset.UnixEpoch);
+        int timeouts = 0;
+        using ApphostStartupWatchdog watchdog = new(TimeSpan.FromSeconds(3), () => timeouts++, clock);
+        clock.AdvanceWithoutCallbacks(TimeSpan.FromSeconds(40));
+
+        Assert.Throws<TimeoutException>(watchdog.StartDwell);
+        Assert.False(watchdog.StopBeforeDeadline());
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, timeouts);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(10)]
+    public void DwellExpiresAtTheRequestedTimePlusFiveSeconds(int dwellSeconds)
+    {
+        IoManualClock clock = new(DateTimeOffset.UnixEpoch);
+        int timeouts = 0;
+        using ApphostStartupWatchdog watchdog = new(TimeSpan.FromSeconds(dwellSeconds), () => timeouts++, clock);
+        clock.Advance(TimeSpan.FromSeconds(39));
+        watchdog.StartDwell();
+        clock.Advance(TimeSpan.FromSeconds(dwellSeconds + 4));
+        Assert.Equal(0, timeouts);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, timeouts);
+        Assert.Throws<TimeoutException>(watchdog.StartClosing);
+    }
+
+    [Theory]
+    [InlineData(39, true)]
+    [InlineData(40, false)]
+    public void ClosingHasItsOwnDeadlineEvenWhenTimerDeliveryIsLate(int closingSeconds, bool onTime)
+    {
+        IoManualClock clock = new(DateTimeOffset.UnixEpoch);
+        int timeouts = 0;
+        using ApphostStartupWatchdog watchdog = new(TimeSpan.FromSeconds(3), () => timeouts++, clock);
+        clock.Advance(TimeSpan.FromSeconds(39));
+        watchdog.StartDwell();
+        clock.Advance(TimeSpan.FromSeconds(3));
+        watchdog.StartClosing();
+        clock.AdvanceWithoutCallbacks(TimeSpan.FromSeconds(closingSeconds));
+
+        Assert.Equal(onTime, watchdog.StopBeforeDeadline());
+        clock.Advance(TimeSpan.FromSeconds(60));
+        Assert.Equal(onTime ? 0 : 1, timeouts);
     }
 }

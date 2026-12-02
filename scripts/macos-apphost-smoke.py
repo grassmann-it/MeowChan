@@ -38,7 +38,8 @@ def main(argv=None) -> int:
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             timed_out = False
             try:
-                code = process.wait(timeout=60)
+                # Exceeds the startup (40 s), dwell (3 + 5 s) and shutdown (40 s) budgets together.
+                code = process.wait(timeout=100)
             except subprocess.TimeoutExpired:
                 timed_out = True
                 os.killpg(process.pid, signal.SIGKILL)

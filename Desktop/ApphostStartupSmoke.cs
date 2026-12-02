@@ -29,6 +29,8 @@ internal sealed class ApphostStartupSmoke
     internal ApphostPluginWorkflowSmoke? PluginWorkflow { get; }
     internal ApphostIntegrityProcessSmoke? IntegrityProcess { get; }
     internal LinuxVideoPreflightErrorKind? ExpectedVideoError { get; }
+    internal bool IsShortStartup => ExpectedVideoError == null && PlaybackFixture == null &&
+        Workflow == null && PluginWorkflow == null && IntegrityProcess == null;
     private readonly string? _errorProfile;
     private string? _errorMessage;
     private double _errorScaling;
@@ -78,7 +80,8 @@ internal sealed class ApphostStartupSmoke
             : new ApphostStartupSmoke(seconds, playback ? Path.GetFullPath(args[1]) : null);
     }
 
-    internal void Attach(IClassicDesktopStyleApplicationLifetime desktop, Window window, LinuxVideoPreflightResult? video = null)
+    internal void Attach(IClassicDesktopStyleApplicationLifetime desktop, Window window,
+        LinuxVideoPreflightResult? video, ApphostStartupWatchdog? startupWatchdog)
     {
         if (ExpectedVideoError is { } expected)
         {
@@ -166,6 +169,7 @@ internal sealed class ApphostStartupSmoke
                 else if (Workflow != null) await main.CompleteApphostWorkflowSmokeAsync(Workflow);
                 else if (PlaybackFixture != null) await main.CompleteApphostMediaSmokeAsync(PlaybackFixture);
                 else await main.CompleteApphostStartupSmokeAsync(TimeSpan.FromSeconds(Seconds),
+                    startupWatchdog ?? throw new InvalidOperationException("The startup smoke watchdog is missing."),
                     milestone => _lifecycleMilestone = milestone);
                 _passed = true;
                 _lifecycleMilestone = "waiting-for-lifetime-exit";
