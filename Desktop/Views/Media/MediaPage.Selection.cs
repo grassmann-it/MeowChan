@@ -541,7 +541,8 @@ public sealed partial class MediaPage
     }
 }
 
-/// <summary>What the page needs from the host to write own media tags.</summary>
+/// <summary>What the page needs from the host to write own media tags and check stamp completion.</summary>
 internal sealed record MediaSelectionTagServices(Func<PrivateTagLoadSnapshot> Load,
     Func<string, IReadOnlyList<MediaTagSubject>, long?, CancellationToken, Task<PrivateTagCommit>> DefineAndSetMany,
-    Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> SetMany);
+    Func<TagId, IReadOnlyList<MediaTagSubject>, bool, long?, CancellationToken, Task<PrivateTagCommit>> SetMany,
+    Func<IReadOnlyList<MediaTagSubject>, bool>? AllowsWrite = null);

@@ -95,6 +95,39 @@ public sealed class DownloadWorkerProfileAdmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task DirectWorkerHonorsItemFenceBeforePublishingOrAdoptingMedia(bool profileBound, bool adoptExisting)
+    {
+        using TempDirectory root = new();
+        using ProfileLease? lease = profileBound ? ProfileLease.Acquire(root.Path) : null;
+        lease?.Admission.CompleteStartup();
+        int requests = 0;
+        using StubImageBoard board = Board(() => requests++);
+        InvalidOperationException denied = new("Publication denied by the item fence.");
+        DownloadItem item = Item(board, root.Path, lease).WithPublicationFence(_ => throw denied);
+        string media = Path.GetDirectoryName(item.DestinationPath)!;
+        if (adoptExisting)
+        {
+            Directory.CreateDirectory(media);
+            await File.WriteAllBytesAsync(item.DestinationPath, Payload);
+        }
+
+        DownloadWorker worker = Worker(item);
+        Assert.Same(denied, await Assert.ThrowsAsync<InvalidOperationException>(
+            () => worker.ExecuteAsync(CancellationToken.None).WaitAsync(Deadline)));
+
+        Assert.Equal(adoptExisting ? 0 : 1, requests);
+        Assert.Null(worker.CompletedResult);
+        Assert.False(item.Thread.IsMediaDownloaded(item.MediaIdentifier));
+        Assert.False(File.Exists(Path.Combine(media, MediaStore.ManifestFileName)));
+        if (adoptExisting) Assert.Equal(Payload, await File.ReadAllBytesAsync(item.DestinationPath));
+        else Assert.False(File.Exists(item.DestinationPath));
+    }
+
     [Fact]
     public async Task AdmittedRestoreFinishesBehindPendingExclusiveWithoutFilteringOrHttp()
     {

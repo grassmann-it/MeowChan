@@ -222,6 +222,9 @@ internal sealed partial class GalleryViewer
         int navigation = _threadDockNavigation;
         using CancellationTokenSource writes = CancellationTokenSource.CreateLinkedTokenSource(writeToken, _sessionCancellation);
         _galleryStampBusy = true;
+        // A previous success is not a verdict for the scope still being checked.
+        _threadDockResult = null;
+        RefreshThreadDockSummary();
         UpdateGalleryStampBar();
         try { await action(writes.Token); }
         finally

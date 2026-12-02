@@ -113,17 +113,7 @@ public sealed class DownloadsSelectionMenuTests
         fixture.Select(1, 2);
         MainWindow window = fixture.Window;
         DataGrid grid = fixture.Threads;
-        DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
-            candidate => candidate.IsEffectivelyVisible && candidate.DataContext is ThreadRow { WatchId: 2 });
-
-        // Inject through the realized row to control dispatch ordering.
-        // The native scene checks hit testing separately.
-        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
-        PointerPointProperties properties = new(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed);
-        Point point = row.TranslatePoint(default, window)!.Value;
-        PointerPressedEventArgs press = new(row, pointer, window, point, 0, properties, KeyModifiers.None);
-        row.RaiseEvent(press);
-        Assert.True(press.Handled);
+        RightPressRow(window, grid, window.UrlList.Single(row => row.WatchId == 2));
 
         // Force a refresh to begin between the routed press and the deferred menu callback.
         BeginRows(fixture, window.SessionHost.Projection);
@@ -138,6 +128,84 @@ public sealed class DownloadsSelectionMenuTests
         Assert.False(FindItem(menu, "thread.read").IsEnabled);
         menu.Close();
     });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void FocusLossDiscardsThePendingRightClickAcrossAProjection(bool deactivateWindow, bool returnFocus) => RunWithGrid(async fixture =>
+    {
+        fixture.ShowThreads([Thread(1), Thread(2)]);
+        fixture.Select(1, 2);
+        MainWindow window = fixture.Window;
+        DataGrid grid = fixture.Threads;
+        ThreadRow target = window.UrlList.Single(row => row.WatchId == 2);
+        ContextMenu menu = grid.ContextMenu!;
+        int openings = 0;
+        menu.Opened += (_, _) => ++openings;
+
+        RightPressRow(window, grid, target);
+        Assert.True(grid.IsKeyboardFocusWithin);
+        InputElement origin = Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement());
+        BeginRows(fixture, window.SessionHost.Projection);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(window.SessionRowsApplying);
+        Assert.False(menu.IsOpen);
+
+        if (deactivateWindow)
+        {
+            Assert.True(window.IsActive);
+            window.PlatformImpl!.Deactivated?.Invoke();
+            Assert.False(window.IsActive);
+        }
+        else
+        {
+            Assert.True(fixture.Find<TextBox>("UrlInput").Focus());
+            Assert.False(grid.IsKeyboardFocusWithin);
+        }
+
+        // Keep the row visible so an obsolete request could still reselect it.
+        grid.SelectedItems.Remove(target);
+        if (deactivateWindow)
+        {
+            window.PlatformImpl!.Activated?.Invoke();
+            Assert.True(window.IsActive);
+        }
+        if (returnFocus)
+        {
+            if (!origin.IsFocused) Assert.True(origin.Focus());
+            Assert.Same(origin, window.FocusManager!.GetFocusedElement());
+            Assert.True(grid.IsKeyboardFocusWithin);
+        }
+        Assert.True(window.SessionRowsApplying);
+        FinishRows(fixture);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+        Assert.Contains(target, grid.ItemsSource!.Cast<ThreadRow>());
+        Assert.Equal(new long[] { 1 }, window.SelectedThreadsForTests().Select(row => row.WatchId));
+        Assert.False(menu.IsOpen);
+        Assert.Equal(0, openings);
+
+        RightPressRow(window, grid, target);
+        await BooruTestSupport.WaitAsync(() => menu.IsOpen, "a fresh right-click's context menu");
+        Assert.Equal(new long[] { 2 }, window.SelectedThreadsForTests().Select(row => row.WatchId));
+        Assert.Equal(1, openings);
+        menu.Close();
+    });
+
+    private static void RightPressRow(MainWindow window, DataGrid grid, ThreadRow target)
+    {
+        DataGridRow row = Assert.Single(grid.GetVisualDescendants().OfType<DataGridRow>(),
+            candidate => candidate.IsEffectivelyVisible && ReferenceEquals(candidate.DataContext, target));
+
+        // Route from the realized row to control dispatch ordering. The selection smoke covers hit testing.
+        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        PointerPointProperties properties = new(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed);
+        Point point = row.TranslatePoint(default, window)!.Value;
+        PointerPressedEventArgs press = new(row, pointer, window, point, 0, properties, KeyModifiers.None);
+        row.RaiseEvent(press);
+        Assert.True(press.Handled);
+    }
 
     [Fact]
     public void RightClickOnBlankGridSpaceClosesTheMenuAndPreservesTheSelection() => RunWithGrid(fixture =>

@@ -129,10 +129,25 @@ public sealed partial class MediaPage
         MediaSelectionTagSession target = NewSelectionTagSession(tiles, services);
         if (options.Stamp?.Resolve(target.Snapshot).Count is not > 0) return;
         _mediaStampRun?.Dispose();
-        MediaStampRun run = new(options, QuickTagTarget.For(target), CountLabel);
+        Func<StampCompletionCheck>? completion = all && services.AllowsWrite is { } allows
+            ? () => CaptureViewStampCompletion(target.Subjects(), allows) : null;
+        MediaStampRun run = new(options, QuickTagTarget.For(target, completion), CountLabel);
         _mediaStampRun = run;
         OpenActions.Start(() => ApplyMediaStampAsync(run), command);
     }
+
+    private static StampCompletionCheck CaptureViewStampCompletion(IReadOnlyList<MediaTagSubject> scope,
+        Func<IReadOnlyList<MediaTagSubject>, bool> allows) => async token =>
+    {
+        // Check the entire frozen scope, not just subjects that still needed a tag. Reading the profile can wait on its lease.
+        if (token.IsCancellationRequested) return null;
+        try
+        {
+            bool admitted = await Task.Run(() => allows(scope));
+            return token.IsCancellationRequested ? null : admitted;
+        }
+        catch (ObjectDisposedException) when (token.IsCancellationRequested) { return null; }
+    };
 
     private async Task ApplyMediaStampAsync(MediaStampRun run)
     {

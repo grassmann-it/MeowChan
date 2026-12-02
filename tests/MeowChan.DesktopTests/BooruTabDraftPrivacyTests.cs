@@ -349,6 +349,54 @@ public sealed class BooruTabDraftPrivacyTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProfileBackupsSkipUnreadableTitleStageAndKeepPublishedTitles(bool upgrade)
+    {
+        using TempDirectory root = new();
+        string profile = Directory.CreateDirectory(Path.Combine(root.Path, "profile")).FullName;
+        string backup = Directory.CreateDirectory(Path.Combine(root.Path, "backups", "captured")).FullName;
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        lease.Admission.CompleteStartup();
+        BooruSearchTabTarget tab = new("danbooru", "default", null, "cat", CustomTitle: "Cats", IsSafebooru: true);
+        new BooruSearchTabStore(lease).Write(new(0, [tab]));
+
+        string stageName = $".{BooruSearchTabStore.TitlesFileName}.tmp";
+        string stage = Path.Combine(profile, stageName);
+        const string unpublished = "Unpublished titles";
+        File.WriteAllText(stage, unpublished);
+        UnixFileMode savedMode = OperatingSystem.IsWindows() ? default : File.GetUnixFileMode(stage);
+        try
+        {
+            using FileStream exclusive = new(stage, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(stage, UnixFileMode.None);
+            Exception? probeError = Record.Exception(() => { using var probe = RegularProfileFile.OpenRead(stage); });
+            Assert.True(probeError is IOException or UnauthorizedAccessException);
+
+            ProfileSnapshot snapshot = BooruTestSupport.CaptureProfileBackup(lease, backup, root.Path, upgrade);
+            Assert.True(snapshot.LegacyInventoryMatches(profile, default));
+            Assert.DoesNotContain(snapshot.Files, file => file.Name == stageName);
+            Assert.Contains(snapshot.Files, file => file.Name == BooruSearchTabStore.TitlesFileName);
+
+            string restoredProfile = Path.Combine(root.Path, "restored");
+            snapshot.Restore(backup, restoredProfile);
+            Assert.False(File.Exists(Path.Combine(restoredProfile, stageName)));
+            using ProfileLease restored = ProfileLease.Acquire(restoredProfile);
+            restored.Admission.CompleteStartup();
+            BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(new BooruSearchTabStore(restored).Read());
+            BooruSearchTabTarget restoredTab = Assert.IsType<BooruSearchTabTarget>(Assert.Single(state.Tabs));
+            Assert.Equal("cat", restoredTab.Query);
+            Assert.Equal("Cats", restoredTab.CustomTitle);
+            Assert.True(restoredTab.IsSafebooru);
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(stage, savedMode);
+        }
+        Assert.Equal(unpublished, File.ReadAllText(stage));
+    }
+
     [Fact]
     public void CurrentSchemaWritesAndReadsOnlyValidatedDraftValues()
     {

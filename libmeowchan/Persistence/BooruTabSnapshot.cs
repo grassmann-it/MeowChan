@@ -28,6 +28,7 @@ internal static class BooruTabSnapshot
         const string stageSuffix = ".tmp";
         if (Path.GetFileName(name).Length != name.Length) return false;
         return name.Equals("." + BooruTabDocument.FileName + stageSuffix, StringComparison.OrdinalIgnoreCase)
+            || name.Equals("." + BooruTabDocument.TitlesFileName + stageSuffix, StringComparison.OrdinalIgnoreCase)
             || name.Equals(BooruTabDocument.FileName + ".bak", StringComparison.OrdinalIgnoreCase)
             || name.Equals(BooruTabDocument.FileName + ".bad", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith(BooruTabDocument.FileName + ".bad-", StringComparison.OrdinalIgnoreCase)

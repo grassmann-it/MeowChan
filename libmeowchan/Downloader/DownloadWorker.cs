@@ -78,8 +78,9 @@ public sealed class DownloadWorker
 
     private async Task ExecuteCoreAsync(DownloadItem execution, CancellationToken cancellationToken, bool drainLateBody)
     {
+        // The queue fence already handles its owner fence; direct calls keep the item's fence.
         DownloadItem acquiringItem = execution.WithPublicationAuthorization(execution.AuthorizePublication + AuthorizePublication)
-            .WithPublicationFence(AcquirePublicationFence);
+            .WithPublicationFence(AcquirePublicationFence ?? execution.AcquirePublicationFence);
         MediaCommitResult? restored = await _store.TryRestoreAsync(acquiringItem, cancellationToken).ConfigureAwait(false);
         if (restored != null)
         {

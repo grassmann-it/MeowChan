@@ -17,13 +17,14 @@ public sealed class DownloadsReadReachabilityTests
     {
         string source = Source("Desktop/Shell/MainWindow.Selection.cs");
         int handler = source.IndexOf("private void SelectDownloadContextRow(", StringComparison.Ordinal);
+        Assert.True(handler >= 0);
         int helper = source.IndexOf("private async Task OpenDownloadContextMenuAsync(", handler, StringComparison.Ordinal);
-        Assert.True(handler >= 0 && helper > handler);
+        Assert.True(helper > handler);
         string pointerHandler = source[handler..helper];
 
-        int post = pointerHandler.IndexOf("Dispatcher.UIThread.Post(async () => await OpenDownloadContextMenuAsync(grid, contextItem, gesture)", StringComparison.Ordinal);
-        Assert.True(post >= 0, "the menu must wait until DataGrid's pointer selection handling has completed");
-        Assert.DoesNotContain("BuildDownloadMenu(grid, menu)", pointerHandler, StringComparison.Ordinal);
+        Assert.Matches(@"\bDispatcher\s*\.\s*UIThread\s*\.\s*Post\s*\(\s*async\s*\(\s*\)\s*=>"
+            + @"\s*await\s+OpenDownloadContextMenuAsync\s*\([^)]*\)\s*,\s*DispatcherPriority\s*\.\s*Background\s*\)", pointerHandler);
+        Assert.DoesNotMatch(@"\bBuildDownloadMenu\s*\(", pointerHandler);
     }
 
     [Fact]
