@@ -112,6 +112,19 @@ public sealed class TaggingPageProgressLayoutTests
                     CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale}");
                     if (width == 760)
                     {
+                        if (language == "en")
+                        {
+                            DockPanel progress = Assert.IsAssignableFrom<DockPanel>(count.GetVisualParent());
+                            Rect slot = progress.Bounds;
+                            double initialWidth = count.Bounds.Width;
+                            count.Text = Texts.T("tagging.page.progress.reviewed", 200, 201);
+                            header.InvalidateMeasure(); // The queue render invalidates the header after setting the count.
+                            window.UpdateLayout();
+                            Assert.Equal(slot, progress.Bounds);
+                            Assert.True(count.DesiredSize.Width > initialWidth + 1);
+                            CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale} (count grew in the same slot)");
+                        }
+
                         // Exercise the widest numeric format in the arranged header without persisting a 50,000-row queue.
                         count.Text = Texts.T("tagging.page.progress.reviewed",
                             Config.TagQueueLimitMaximum, Config.TagQueueLimitMaximum);

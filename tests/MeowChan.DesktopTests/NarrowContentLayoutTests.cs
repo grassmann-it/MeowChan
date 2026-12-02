@@ -169,7 +169,7 @@ public sealed class NarrowContentLayoutTests
                 header.Text = longLabel;
                 AssertTrimmedTip(header, longLabel, 80);
                 Assert.IsType<WrapPanel>(controls.Single(control => control.Name == "TaggingEmptyActions"));
-                DockPanel progress = Assert.IsType<DockPanel>(controls.Single(control => control.Name == "TaggingProgress"));
+                DockPanel progress = Assert.IsAssignableFrom<DockPanel>(controls.Single(control => control.Name == "TaggingProgress"));
                 Assert.True(progress.LastChildFill);
                 Assert.Equal(Dock.Right, DockPanel.GetDock(progress.Children[0]));
                 Assert.Equal(64, progress.Children[^1].MinWidth);

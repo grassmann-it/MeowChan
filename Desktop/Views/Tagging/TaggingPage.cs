@@ -41,7 +41,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
     private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", Classes = { "subtle" } };
-    private readonly DockPanel _progress = new() { Name = "TaggingProgress",
+    private readonly TaggingProgressDock _progress = new() { Name = "TaggingProgress",
         [!DockPanel.HorizontalSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
     private readonly TextBlock _progressText = (new TextBlock { Name = "TaggingProgressText", Classes = { "tnum" },
         VerticalAlignment = VerticalAlignment.Center }).MetaText();
@@ -651,6 +651,19 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         _lifetime.Dispose();
         Texts.Changed -= OnLanguageChanged;
         _host.StateChanged -= OnHostChanged;
+    }
+
+    private sealed class TaggingProgressDock : DockPanel
+    {
+        protected override Type StyleKeyOverride => typeof(DockPanel);
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Size desired = base.MeasureOverride(availableSize);
+            // A remeasure can change the count's width while the dock's arranged bounds stay the same.
+            InvalidateArrange();
+            return desired;
+        }
     }
 
     private sealed class TaggingProgressTrack : ProgressBar
