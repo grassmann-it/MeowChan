@@ -130,14 +130,20 @@ internal static class ArchiveExportReplacement
         string journalPath = JournalPath(destination);
         string pending = journalPath + ".pending-" + Guid.NewGuid().ToString("N");
         token.ThrowIfCancellationRequested();
-        await using (FileStream stream = new(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, new ArchiveExportJournal(backupName, next.ExportId,
-                next.Generation, preserve, current.ObservedFingerprint), cancellationToken: token).ConfigureAwait(false);
-            await stream.FlushAsync(token).ConfigureAwait(false);
-            stream.Flush(true);
+            await using (FileStream stream = new(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                await JsonSerializer.SerializeAsync(stream, new ArchiveExportJournal(backupName, next.ExportId,
+                    next.Generation, preserve, current.ObservedFingerprint), cancellationToken: token).ConfigureAwait(false);
+                await stream.FlushAsync(token).ConfigureAwait(false);
+                stream.Flush(true);
+            }
+            ArchiveExportFaults.BeforeJournalPublish?.Invoke();
+            token.ThrowIfCancellationRequested();
+            File.Move(pending, journalPath);
         }
-        File.Move(pending, journalPath);
+        finally { if (File.Exists(pending)) File.Delete(pending); }
         // Cancellation is deliberately ignored after the journal is published.
         try
         {
@@ -195,6 +201,7 @@ internal static class ArchiveExportReplacement
 
 internal static class ArchiveExportFaults
 {
+    internal static Action? BeforeJournalPublish;
     internal static Action? AfterOldRename;
     internal static Action? AfterNewRename;
     internal static Action? BeforeBackupCleanup;

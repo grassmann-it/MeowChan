@@ -240,8 +240,9 @@ public partial class ArchivePage
         Control<TextBlock>("ArchiveExportBackupHint").Text = Texts.T("export.backupHint");
         Control<CheckBox>("ArchiveExportMedia").Content = Texts.T("archive.exportMedia");
         Control<Button>("ArchiveExportBrowse").Content = Texts.T("archive.exportBrowse");
-        Control<Button>("ArchiveExportClose").Content = Texts.T(_exportRunning ? "archive.exportCancel" : "action.close");
-        MeowChan.Desktop.Controls.OverlayFrame.MakeClose(Control<Button>("ArchiveExportHeaderClose"), Texts.T(_exportRunning ? "archive.exportCancel" : "action.close"));
+        string close = Texts.T(_exportRunning && !_exportFinalizing ? "archive.exportCancel" : "action.close");
+        Control<Button>("ArchiveExportClose").Content = close;
+        MeowChan.Desktop.Controls.OverlayFrame.MakeClose(Control<Button>("ArchiveExportHeaderClose"), close);
         Control<Button>("ArchiveExportOpen").Content = Texts.T("action.openFolder");
         ToolTip.SetTip(Control<Button>("ArchiveExportOpen"), Texts.T("export.openHint")); ToolTip.SetShowOnDisabled(Control<Button>("ArchiveExportOpen"), true);
         Control<Button>("ArchiveExportStart").Content = Texts.T(_exportFormat == ExportFormat.LinkList ? "export.link.review" : "archive.exportStart");

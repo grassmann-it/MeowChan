@@ -129,15 +129,14 @@ public partial class ArchivePage
         _exportRunning = true; LastCollectionExport = null; LastExport = null;
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _exportCancellation = cancellation; ExportError(string.Empty); UpdateExportActions(); UpdateActions(); ExportStatus(ArchiveExportStatusText.Localized("archive.exportWorking"));
-        bool Current() => ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation)
-            && !cancellation.IsCancellationRequested;
+        bool Current() => ExportRequestIsCurrent(request) && ReferenceEquals(_exportCancellation, cancellation);
         try
         {
             await using ArchiveReader reader = await Task.Run(() => _openReader!(cancellation.Token));
-            if (!Current()) return;
+            if (!Current() || cancellation.IsCancellationRequested) return;
             Progress<ArchiveCollectionHtmlExportProgress> progress = new(value =>
             {
-                if (Current())
+                if (Current() && !cancellation.IsCancellationRequested && !_exportFinalizing)
                     ExportStatus(ArchiveExportStatusText.Localized("export.collectionProgress", value.ThreadsCompleted, value.ThreadCount, value.PostsWritten, value.FilesCopied));
             });
             ArchiveCollectionHtmlExportResult result = await Task.Run(() => updating
@@ -146,8 +145,9 @@ public partial class ArchivePage
                 : ArchiveCollectionHtmlExporter.ExportAsync(reader, members, destination, options, progress, cancellation.Token));
             if (!Current()) return;
             LastCollectionExport = result;
+            _exportFinalizing = true;
             ExportStatus(ArchiveExportStatusText.CollectionResult(result));
-            MarkExportSucceeded();
+            UpdateExportActions();
             if (CollectionExportHistory != null)
             {
                 try
@@ -155,10 +155,11 @@ public partial class ArchivePage
                     ArchiveCollectionExportOperationResult recorded = await Task.Run(() => CollectionExportHistory.RecordPublishedAsync(result));
                     if (!Current()) return;
                     if (!recorded.HistoryRecorded) ExportError(HistoryError(recorded.HistoryError, writing: true));
-                    else await ReloadCollectionExportHistoryAsync(request, cancellation);
+                    else await ReloadCollectionExportHistoryAsync(request);
                 }
                 catch (Exception exception) { if (Current()) ExportError(HistoryError(exception.Message, writing: true)); }
             }
+            if (Current()) MarkExportSucceeded();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         { if (ExportRequestIsCurrent(request)) ExportStatus(ArchiveExportStatusText.Localized("archive.exportCancelled")); }
@@ -185,7 +186,7 @@ public partial class ArchivePage
         {
             if (ReferenceEquals(_exportCancellation, cancellation))
             {
-                _exportCancellation = null; _exportRunning = false;
+                _exportCancellation = null; _exportRunning = false; _exportFinalizing = false;
                 if (!_ended) { UpdateExportActions(); UpdateActions(); }
             }
         }
