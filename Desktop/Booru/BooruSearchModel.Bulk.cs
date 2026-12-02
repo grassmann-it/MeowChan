@@ -109,16 +109,14 @@ internal sealed partial class BooruSearchModel
         for (int page = 1; page <= limits.Pages && end == BooruBulkEnd.None && !token.IsCancellationRequested; page++)
         {
             BooruCallResult<BooruResultPage> result;
-            try { result = await binding.Search.SearchAsync(query, page, limits.PostsPerPage, token).ConfigureAwait(false); }
+            try { result = await binding.Search.SearchObservedAsync(query, page, limits.PostsPerPage, binding.Queue, token).ConfigureAwait(false); }
             catch (OperationCanceledException) { end = BooruBulkEnd.Canceled; break; }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 result = BooruCallResult<BooruResultPage>.Of(BooruCallStatus.Failed, "exception");
             }
             if (token.IsCancellationRequested) { end = BooruBulkEnd.Canceled; break; }
-            if (result.Status != BooruCallStatus.Ok || result.Value is not { } value || value.Page != page
-                || !string.Equals(value.Query, query, StringComparison.Ordinal) || value.Posts.Length > limits.PostsPerPage
-                || value.Posts.Any(post => post.SourceId != binding.Search.ProviderId || post.Identity.InstanceId != binding.Search.InstanceId))
+            if (result.Status != BooruCallStatus.Ok || result.Value is not { } value)
             {
                 end = BooruBulkEnd.Blocked;
                 break;

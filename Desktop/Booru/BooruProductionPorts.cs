@@ -49,9 +49,52 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
         LoadOriginalAsync(post, origin, null, cancellationToken);
 
-    public Task<BooruLoadResult> ObserveOriginalWithdrawalAsync(BooruPostView post, CancellationToken cancellationToken) =>
-        post.WithdrawsOriginal ? LoadOriginalAsync(post, BooruLoadOrigin.OneShot, cancellationToken)
-            : throw new ArgumentException("Expected a provider withdrawal.", nameof(post));
+    public Task<string?> ObservePostAsync(BooruPostView post, CancellationToken cancellationToken)
+    {
+        if (post.ObservationStamp == 0
+            || (!post.WithdrawsOriginal && !post.Post.Fields.HasFlag(BooruFieldPresence.Rating)))
+            return Task.FromResult<string?>(null);
+        BooruPostClaim claim;
+        try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
+        catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
+        {
+            return Task.FromResult<string?>(BooruCodes.MalformedPost);
+        }
+        return post.WithdrawsOriginal ? ObserveOriginalWithdrawalAsync(post.Identity, cancellationToken)
+            : PersistObservationAsync(post.Identity,
+                token => _originals.ObservePendingOriginalRatingAsync(claim, post.ObservationStamp, token), cancellationToken);
+    }
+
+    public Task<string?> ObserveOriginalWithdrawalAsync(BooruPostKey identity, CancellationToken cancellationToken) =>
+        PersistObservationAsync(identity, token => _originals.WithdrawOriginalAsync(identity, token), cancellationToken);
+
+    private async Task<string?> PersistObservationAsync(BooruPostKey identity, Func<CancellationToken, Task<bool>> persist,
+        CancellationToken cancellationToken)
+    {
+        if (!identity.IsValid || !_originals.Owns(identity)) return BooruCodes.BooruSource;
+        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
+        if (Volatile.Read(ref _disposed) != 0 || operation == null) return BooruCodes.SourceUnavailable;
+        try
+        {
+            bool? changed = await Task.Run<bool?>(async () =>
+            {
+                if (!operation.TryStart(() => persist(operation.Token), out Task<bool> pending)) return null;
+                return await pending.ConfigureAwait(false);
+            }, operation.Token).ConfigureAwait(false);
+            if (changed is null || !operation.IsCurrent) return BooruCodes.SourceUnavailable;
+            if (changed.Value) RaiseLocalStatesChanged();
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (!operation.IsCurrent) { return BooruCodes.SourceUnavailable; }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or UnauthorizedAccessException
+            or InvalidDataException or ObjectDisposedException or OperationCanceledException)
+        {
+            if (!operation.IsCurrent) return BooruCodes.SourceUnavailable;
+            Log.Warning(exception, "Booru post observation failed for post {PostId}", identity.PostId);
+            return BooruCodes.NotAdmitted;
+        }
+    }
 
     public async Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
         CancellationToken cancellationToken)
@@ -60,9 +103,14 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId || !_originals.Owns(post.Identity))
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
+        if (post.WithdrawsOriginal && post.ObservationStamp != 0)
+        {
+            string? error = await ObservePostAsync(post, cancellationToken).ConfigureAwait(false);
+            return error is null ? BooruLoadResult.ForUnavailableOriginal(post) : new(BooruLoadStatus.Failed, error);
+        }
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
-        if (post.OriginalAccess != BooruOriginalAccess.Available && (!post.WithdrawsOriginal || post.ObservationStamp == 0))
+        if (post.OriginalAccess != BooruOriginalAccess.Available)
             return BooruLoadResult.ForUnavailableOriginal(post);
         BooruPostClaim claim;
         try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
@@ -74,19 +122,6 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         BooruOriginalAdmission? admission;
         try
         {
-            if (post.WithdrawsOriginal)
-            {
-                bool observed = await Task.Run(async () =>
-                {
-                    if (!operation.TryStart(() => _originals.WithdrawOriginalAsync(claim.Identity, operation.Token),
-                        out Task<bool> pending)) return false;
-                    await pending.ConfigureAwait(false);
-                    return true;
-                }, operation.Token).ConfigureAwait(false);
-                if (!observed || !operation.IsCurrent) return Unavailable();
-                RaiseLocalStatesChanged();
-                return BooruLoadResult.ForUnavailableOriginal(post);
-            }
             if (!_originals.AllowsContent(claim)) return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
             // The admission writes the catalog synchronously before its first await: never on the UI thread.
             admission = await Task.Run(async () =>

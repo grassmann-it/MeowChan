@@ -123,6 +123,8 @@ internal sealed class BooruOriginalQueue
     private readonly Func<BooruPostClaim, bool>? _allowsContent;
     private readonly long _startupStamp = BooruObservationClock.Next();
     private readonly Dictionary<BooruMediaKey, long> _unavailableStamps = new();
+    // Accessed under _admissionGate to keep an older tab from restoring an obsolete rating.
+    private readonly Dictionary<BooruMediaKey, long> _ratingStamps = new();
     private readonly Dictionary<BooruMediaKey, PostOwner> _active = new();
     // Accepted queue work whose acknowledgement (RecordAccepted) has not completed yet. Requested is already
     // durable (write-ahead), so this only keeps the owner visible for AlreadyQueued and routes a cancel of a
@@ -273,11 +275,7 @@ internal sealed class BooruOriginalQueue
             using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
             {
                 BooruMediaKey key = BooruMediaKey.Original(identity);
-                PostOwner? owner;
-                lock (_sync)
-                {
-                    if (!_active.TryGetValue(key, out owner)) _acceptedAwaitingIntent.TryGetValue(key, out owner);
-                }
+                PostOwner? owner = FindOwner(key);
                 using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
                 owner?.WithdrawOriginal();
                 withdrawn = owner;
@@ -290,6 +288,39 @@ internal sealed class BooruOriginalQueue
             // Cancel outside _admissionGate even when persistence failed, without awaiting workers.
             if (withdrawn != null) _queue.CancelDownloadsForThread(withdrawn);
         }
+    }
+
+    /// <summary>Updates the source rating of an accepted request without changing its media, target or intent.</summary>
+    internal async Task<bool> ObservePendingOriginalRatingAsync(BooruPostClaim post, long observationStamp,
+        CancellationToken cancellationToken)
+    {
+        if (!Owns(post.Identity) || !post.Identity.IsValid)
+            throw new ArgumentException("The Booru post belongs to a different source or has an invalid identity.", nameof(post));
+        if (!post.Fields.HasFlag(BooruPostClaimPresence.Rating)) return false;
+        using (await _admissionGate.EnterAsync(cancellationToken).ConfigureAwait(false))
+        {
+            BooruMediaKey key = BooruMediaKey.Original(post.Identity);
+            if (observationStamp <= _ratingStamps.GetValueOrDefault(key, _startupStamp)) return false;
+            PostOwner? owner = FindOwner(key);
+            using var publication = owner == null ? null : await owner.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+            if (FindRecord(key) is not { HasPendingOriginal: true, Post: var current }) return false;
+            bool changed = !current.Fields.HasFlag(BooruPostClaimPresence.Rating)
+                || current.Rating != post.Rating || current.RawRating != post.RawRating;
+            if (changed)
+            {
+                BooruPostClaim rating = new(post.SourceId, post.PostId, BooruPostClaimPresence.Rating,
+                    Rating: post.Rating, RawRating: post.RawRating, InstanceId: post.InstanceId);
+                _catalog.UpsertPost(rating, _timeProvider.GetUtcNow(), cancellationToken);
+            }
+            _ratingStamps[key] = observationStamp;
+            return changed;
+        }
+    }
+
+    private PostOwner? FindOwner(BooruMediaKey key)
+    {
+        lock (_sync)
+            return _active.TryGetValue(key, out PostOwner? owner) ? owner : _acceptedAwaitingIntent.GetValueOrDefault(key);
     }
 
     internal long? UnavailableSince(string postId, bool knownUnavailable) =>
@@ -571,13 +602,23 @@ internal sealed class BooruOriginalQueue
                     {
                         using var publication = existing == null ? null
                             : await existing.PublicationGate.EnterAsync(cancellationToken).ConfigureAwait(false);
+                        BooruPostClaim claim = seen.Post;
+                        if (claim.Fields.HasFlag(BooruPostClaimPresence.Rating)
+                            && seen.ObservationStamp < _ratingStamps.GetValueOrDefault(identity, _startupStamp)
+                            && FindRecord(identity)?.Post.Fields.HasFlag(BooruPostClaimPresence.Rating) == true)
+                            claim = claim with
+                            {
+                                Fields = claim.Fields & ~BooruPostClaimPresence.Rating,
+                                Rating = BooruPostClaimRating.Unknown,
+                                RawRating = null
+                            };
                         // One durable write for the claim, its finding and the decided intent (write-ahead Requested or
                         // Unavailable). The decision runs on the merged record inside the catalog write. Only this
                         // persistence boundary is translated; an IOException later returned by the shared queue must stay
                         // an admission_failed result for the watcher.
                         try
                         {
-                            record = _catalog.RecordObservation(seen.Post, seen.ObservedAtUtc, seen.Kind, seen.WatcherId, seen.Query,
+                            record = _catalog.RecordObservation(claim, seen.ObservedAtUtc, seen.Kind, seen.WatcherId, seen.Query,
                                 merged =>
                                 {
                                     wasRequested = merged.OriginalIntent == BooruOriginalIntent.Requested;
@@ -601,6 +642,8 @@ internal sealed class BooruOriginalQueue
                         {
                             throw new BooruCatalogPersistenceException(exception);
                         }
+                        if (claim.Fields.HasFlag(BooruPostClaimPresence.Rating))
+                            _ratingStamps[identity] = seen.ObservationStamp;
                         if (step == AdmissionStep.Unavailable)
                         {
                             existing?.WithdrawOriginal();

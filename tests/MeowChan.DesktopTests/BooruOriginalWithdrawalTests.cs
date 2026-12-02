@@ -267,6 +267,173 @@ public sealed class BooruOriginalWithdrawalTests
     }
 
     [Fact]
+    public async Task OnlyConfirmedAbsenceForTheRequestedPostRetiresItsAcceptedOriginalAcrossRestart()
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruPostKey key = new("szurubooru.booru.example", "second-instance", "42");
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn);
+            using BooruSearchModel search = target.Workbench();
+            await first.Queue.SetPausedAsync(true);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            BooruPostRecord accepted = first.Catalog.TryGetPost(key)!;
+            Assert.NotNull(accepted.OriginalOutputRoot);
+            Assert.NotNull(accepted.OriginalOutputVolume);
+
+            var failure = new BooruPostFailure(target.Answer.Id, new FailureDetail("not-found", "ambiguous response", 404));
+            target.Search.OnPost = (_, _) => Task.FromResult(BooruSdkMapper.Map(failure));
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            Assert.Equal(BooruSearchStatus.NotFound, search.View.Status);
+            Assert.True(first.Catalog.TryGetPost(key)!.HasPendingOriginal);
+
+            var otherPost = new BooruPostNotFound(new(key.SourceId, "43"), 404);
+            target.Search.OnPost = (_, _) => Task.FromResult(BooruSdkMapper.Map(otherPost));
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            BooruPostRecord unchanged = Assert.Single(first.Catalog.Read().Posts);
+            Assert.True(unchanged.HasPendingOriginal);
+            Assert.Equal(accepted.OriginalOutputRoot, unchanged.OriginalOutputRoot);
+            Assert.Equal(accepted.OriginalOutputVolume, unchanged.OriginalOutputVolume);
+
+            var confirmed = new BooruPostNotFound(target.Answer.Id, 404);
+            target.Search.OnPost = (_, _) => Task.FromResult(BooruSdkMapper.Map(confirmed));
+            BooruOriginalIntent? atPublication = null;
+            search.Changed += () =>
+            {
+                if (search.View.Status == BooruSearchStatus.NotFound)
+                    atPublication ??= first.Catalog.TryGetPost(key)?.OriginalIntent;
+            };
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            Assert.Equal(BooruSearchStatus.NotFound, search.View.Status);
+            Assert.Equal(BooruOriginalIntent.Unavailable, atPublication);
+            AssertWithdrawn(first, key);
+        }
+
+        await using Session reopened = new(root.Path);
+        using Source restarted = new(reopened, key, cdn);
+        AssertWithdrawn(reopened, key);
+        Assert.Empty(await restarted.Originals.RecoverPendingAsync().WaitAsync(Deadline));
+        Assert.Empty(cdn.Requests);
+    }
+
+    [Fact]
+    public async Task DownloadAllPersistsADeletionBeforeCountingThePostWithoutOriginal()
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new();
+        BooruPostKey key = BooruPostKey.FromLegacy("yandere", "42");
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn);
+            using BooruSearchModel search = target.Workbench();
+            await first.Queue.SetPausedAsync(true);
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            await BooruTestSupport.SearchAsync(search, "cat").WaitAsync(Deadline);
+            Assert.True(first.Catalog.TryGetPost(key)!.HasPendingOriginal);
+
+            target.Answer = target.Answer with
+            {
+                Fields = target.Answer.Fields | BooruFieldPresence.IsDeleted,
+                IsDeleted = true
+            };
+            BooruOriginalIntent? atPublication = null;
+            search.Changed += () =>
+            {
+                if (search.Bulk.NoOriginal == 1)
+                    atPublication ??= first.Catalog.TryGetPost(key)?.OriginalIntent;
+            };
+            await search.DownloadAllAsync().WaitAsync(Deadline);
+            Assert.Equal((BooruBulkEnd.SourceEnd, 1, 0), (search.Bulk.End, search.Bulk.NoOriginal, search.Bulk.Queued));
+            Assert.Equal(BooruOriginalIntent.Unavailable, atPublication);
+            AssertWithdrawn(first, key);
+            Assert.Single(first.Catalog.TryGetPost(key)!.Findings);
+        }
+
+        await using Session reopened = new(root.Path);
+        using Source restarted = new(reopened, key, cdn);
+        AssertWithdrawn(reopened, key);
+        Assert.Empty(await restarted.Originals.RecoverPendingAsync().WaitAsync(Deadline));
+        Assert.Empty(cdn.Requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StricterSourceRatingBlocksAnAcceptedOriginalAndSurvivesRestart(bool inFlight)
+    {
+        using TempDirectory root = new();
+        using Cdn cdn = new() { Hold = inFlight, IgnoreCancel = true };
+        BooruPostKey key = BooruPostKey.FromLegacy("szurubooru.booru.example", "42");
+        BooruContentSettings settings = new(BooruPostClaimRating.General, "", []);
+        BooruWorkspaceContent content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+        BooruPost original;
+        await using (Session first = new(root.Path))
+        {
+            using Source target = new(first, key, cdn, content);
+            using BooruSearchModel search = target.Workbench();
+            original = target.Answer with
+            {
+                Fields = target.Answer.Fields | BooruFieldPresence.Rating,
+                Rating = BooruRating.General,
+                RawRating = "safe"
+            };
+            target.Answer = original;
+            if (!inFlight) await first.Queue.SetPausedAsync(true);
+            await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+            BooruPostView older = Assert.Single(search.View.Rows).Post;
+            Assert.Equal(AdmissionStatus.Added, (await target.AddAsync()).Status);
+            try
+            {
+                if (inFlight) await cdn.Entered.Task.WaitAsync(Deadline);
+                BooruPostRecord accepted = first.Catalog.TryGetPost(key)!;
+                Assert.NotNull(accepted.OriginalOutputRoot);
+                Assert.NotNull(accepted.OriginalOutputVolume);
+                target.Answer = original with { Rating = BooruRating.Explicit, RawRating = "unsafe" };
+                BooruPostClaimRating? atPublication = null;
+                search.Changed += () =>
+                {
+                    if (search.View.HiddenPosts.Length == 1)
+                        atPublication ??= first.Catalog.TryGetPost(key)?.Post.Rating;
+                };
+                await BooruTestSupport.SearchAsync(search, "42", BooruInputMode.Post).WaitAsync(Deadline);
+                Assert.Empty(search.View.Rows);
+                Assert.Single(search.View.HiddenPosts);
+                Assert.Equal(BooruPostClaimRating.Explicit, atPublication);
+                BooruPostRecord updated = first.Catalog.TryGetPost(key)!;
+                Assert.True(updated.HasPendingOriginal);
+                Assert.Equal(accepted.OriginalOutputRoot, updated.OriginalOutputRoot);
+                Assert.Equal(accepted.OriginalOutputVolume, updated.OriginalOutputVolume);
+                Assert.Equal(target.Url, Assert.Single(updated.Post.Media).Url);
+                Assert.Single(updated.Findings);
+                Assert.Equal(BooruCodes.ContentBlocked, (await target.Port.LoadOriginalAsync(older, BooruLoadOrigin.Search,
+                    default).WaitAsync(Deadline)).Code);
+            }
+            finally { cdn.Release.TrySetResult(); }
+            if (!inFlight) await first.Queue.SetPausedAsync(false);
+            await first.Queue.WaitForIdleAsync().WaitAsync(Deadline);
+            Assert.Equal(BooruOriginalDownloadState.ContentBlocked, target.Originals.Snapshot()["42"].State);
+            Assert.Null(first.Catalog.TryGetPost(key)!.LocalAssetId);
+            if (Directory.Exists(first.Media))
+            {
+                Assert.Empty(Directory.GetFiles(first.Media, "*.jpg", SearchOption.AllDirectories));
+                Assert.Empty(Directory.GetFiles(first.Media, MediaStore.ManifestFileName, SearchOption.AllDirectories));
+            }
+        }
+
+        await using Session reopened = new(root.Path);
+        using Source restarted = new(reopened, key, cdn, content);
+        Assert.Equal("unsafe", reopened.Catalog.TryGetPost(key)!.Post.RawRating);
+        BooruPostView cached = BooruPostView.From(original, key.InstanceId, cached: true);
+        Assert.Equal(BooruCodes.ContentBlocked, (await restarted.Port.LoadOriginalAsync(cached, BooruLoadOrigin.Search,
+            default).WaitAsync(Deadline)).Code);
+        BooruOriginalAdmission recovered = Assert.Single(await restarted.Originals.RecoverPendingAsync().WaitAsync(Deadline));
+        Assert.Equal(BooruOriginalAdmissionStatus.ContentBlocked, recovered.Status);
+        Assert.Null(reopened.Catalog.TryGetPost(key)!.LocalAssetId);
+        Assert.Equal(inFlight ? 1 : 0, cdn.Requests.Count);
+    }
+
+    [Fact]
     public async Task StaleOldTabDoesNotResetUnavailableOrReactivateWithdrawnOriginal()
     {
         using TempDirectory root = new();
@@ -416,14 +583,14 @@ public sealed class BooruOriginalWithdrawalTests
     private sealed class Source : IDisposable
     {
         private readonly HttpClient _client;
-        internal Source(Session session, BooruPostKey key, Cdn cdn)
+        internal Source(Session session, BooruPostKey key, Cdn cdn, BooruWorkspaceContent? content = null)
         {
             Key = key;
             string host = $"static1.{key.SourceId}.net";
             Answer = Available(key.PostId);
             _client = new HttpClient(cdn, disposeHandler: false);
             Originals = new(session.Queue, session.Catalog, session.Media, _client, [host],
-                sourceId: key.SourceId, instanceId: key.InstanceId, allowsContent: _ => AllowContent);
+                sourceId: key.SourceId, instanceId: key.InstanceId, allowsContent: post => AllowContent && content?.Allows(post) != false);
             Port = new(Originals, session.Catalog, key.SourceId, instanceId: key.InstanceId);
             Search = new()
             {
@@ -434,11 +601,11 @@ public sealed class BooruOriginalWithdrawalTests
                     BooruPostView.From(id == key.PostId ? Answer : Available(id), key.InstanceId)))
             };
             BooruUiHarness ui = new();
-            Services = new(Search, Port, ui.Watchers, ui.Previews);
+            Services = new(Search, Port, ui.Watchers, ui.Previews) { Content = content };
         }
         internal BooruWorkbenchServices Services { get; }
         internal FakeBooruSearchPort Search { get; }
-        internal BooruSearchModel Workbench() => new(Services.Search, Port, Services.Previews, Services.Clock);
+        internal BooruSearchModel Workbench() => new([new(Services.Search, Port, Services.Previews, Content: Services.Content)], Services.Clock);
         internal bool AllowContent { get; set; } = true;
         internal BooruPostKey Key { get; }
         internal string Url => UrlFor(Key.PostId);
