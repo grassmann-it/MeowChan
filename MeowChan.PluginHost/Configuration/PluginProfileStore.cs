@@ -115,6 +115,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
             throw new ArgumentException("Startup inventory contains duplicate candidate identities.");
         // Logged only after the profile write succeeded, so no line claims an update that was not saved.
         List<(string PluginId, string From, string To, string Path, string Carried, string? PinnedVersion)> carryOvers = new();
+        bool preserveBooruBackup = false;
         return LogCarryOversAfter(carryOvers, MutateStartupDocumentAsync(expectedRevision, async document =>
         {
             if (proofs is not null)
@@ -180,6 +181,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     LifecycleRevision = checked(old.LifecycleRevision + 1), Problem = null };
                 PluginReleaseSnapshot? release = null;
                 BundledRepairBinding? automaticBinding = null;
+                BundledBooruStartup.Update? booruUpdate = null;
                 (string From, string Path, string Carried)? carryOver = null;
                 bool sdkUpgrade = false, pinnedUpdate = false, movedBundle = false, installedBuildChanged = false;
                 if (superseded.Contains(pluginId))
@@ -240,13 +242,17 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     PluginCandidateSnapshot? candidate = inventory.FirstOrDefault(item => item.CandidateId == effectiveCandidate);
                     PreReplacementBasis previous = BundledCandidateMigration.TrustedPreReplacementBasis(document, old);
                     bool canSerializePermissions = repairRestrictedSources is null || repairPermissionGate is not null;
-                    if (canSerializePermissions && binding is null && candidate?.IsPresent != true && present.Length == 1)
+                    bool booruFamily = BundledBooruStartup.IsFamily(pluginId);
+                    if (canSerializePermissions && present.Length == 1)
                     {
                         PluginCandidateSnapshot replacement = ToSnapshot(present[0]);
-                        if (BundledCandidateMigration.CanAutomaticallyFollowMovedBundle(document, old, replacement, previous, proofs))
+                        if (booruFamily)
+                            booruUpdate = BundledBooruStartup.Plan(document, old, replacement, previous, binding, proofs, startup);
+                        if (booruUpdate is not null || !booruFamily && binding is null && candidate?.IsPresent != true &&
+                            BundledCandidateMigration.CanAutomaticallyFollowMovedBundle(document, old, replacement, previous, proofs))
                         {
                             candidate = replacement;
-                            movedBundle = true;
+                            movedBundle = replacement.CandidateId != selected;
                         }
                     }
                     bool buildChanged = candidate?.Artifact is not null && previous.HasHistory &&
@@ -304,11 +310,11 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             { bindingMatches = false; }
                         }
                     }
-                    sdkUpgrade = !movedBundle && buildChanged && canSerializePermissions && candidate?.Description is { } sdkDescription &&
+                    sdkUpgrade = !booruFamily && !movedBundle && buildChanged && canSerializePermissions && candidate?.Description is { } sdkDescription &&
                         !startup.Any(other => other.PluginId != pluginId && other.Description is { } otherDescription &&
                             sdkDescription.Sources.Any(source => otherDescription.Sources.Any(item => item.SourceId == source.SourceId))) &&
                         BundledCandidateMigration.CanAutomaticallyUpgradeSdk(document, old, candidate, previous, proofs, present.Length);
-                    bool automaticBundleUpdate = movedBundle || sdkUpgrade || buildChanged && canSerializePermissions &&
+                    bool automaticBundleUpdate = booruUpdate is not null || movedBundle || sdkUpgrade || !booruFamily && buildChanged && canSerializePermissions &&
                         BundledCandidateMigration.CanAutomaticallyUpdateKnownBundle(document, old, candidate, previous, proofs, present.Length);
                     string? sdkPermissions = sdkUpgrade
                         ? BundledRepairPermissionReview.Json(document, old, candidate!) : null;
@@ -329,7 +335,12 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             if (currentLiveRestrictions is not null)
                                 document = document with { RestrictedSourceIds = document.RestrictedSourceIds.Concat(currentLiveRestrictions)
                                     .Distinct(StringComparer.Ordinal).ToArray() };
-                            bool authorityUnchanged = sdkUpgrade
+                            bool authorityUnchanged = booruUpdate is not null
+                                ? (initialLiveRestrictions is null || currentLiveRestrictions is not null &&
+                                    initialLiveRestrictions.SequenceEqual(currentLiveRestrictions, StringComparer.Ordinal)) &&
+                                    BundledBooruStartup.Plan(document, old, candidate, previous, binding, proofs, startup) is not null &&
+                                    inPlacePermissions == BundledRepairPermissionReview.Json(document, old, candidate)
+                                : sdkUpgrade
                                 ? (initialLiveRestrictions is null || currentLiveRestrictions is not null &&
                                     initialLiveRestrictions.SequenceEqual(currentLiveRestrictions, StringComparer.Ordinal)) &&
                                     BundledCandidateMigration.CanAutomaticallyUpgradeSdk(document, old, candidate, previous, proofs, present.Length) &&
@@ -347,7 +358,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                             }
                             else
                             {
-                                if (binding is not null)
+                                if (booruUpdate is not null) bindingMatches = true;
+                                else if (binding is not null)
                                 {
                                     // Explicit permission consent is scoped to the old executable.
                                     // Keep an existing declaration review in sync with the verified target
@@ -360,7 +372,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                             : BundledCandidateMigration.DescriptionHash(candidate.Description!) };
                                     bindingMatches = true;
                                 }
-                                if (!movedBundle && !sdkUpgrade && previous.ExecutionRevision is { } fromExecution &&
+                                if (booruUpdate is null && !movedBundle && !sdkUpgrade && previous.ExecutionRevision is { } fromExecution &&
                                     BundledCandidateMigration.DescribeInPlaceCarryOver(document, old, candidate!, previous) is { } carried)
                                     carryOver = (fromExecution, candidate!.CandidatePath ?? "", carried);
                             }
@@ -402,7 +414,8 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     {
                         PluginReleaseSnapshot? basis = MatchingBasis(old, candidate.CandidateId);
                         if (automaticBundleUpdate)
-                            release = new(candidate.CandidateId, candidate.Artifact, candidate.Description, old.Pending?.Configuration ?? previous.Release!.Configuration);
+                            release = new(candidate.CandidateId, candidate.Artifact, candidate.Description,
+                                booruUpdate?.Configuration ?? old.Pending?.Configuration ?? previous.Release!.Configuration);
                         else if (basis?.ExecutionRevision == candidate.Artifact.ExecutionRevision &&
                             SdkJson.Serialize(basis.Description).AsSpan().SequenceEqual(SdkJson.Serialize(candidate.Description)))
                             release = candidate.Artifact.MarketplacePackageId is not null
@@ -450,6 +463,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         next = next with { Active = release, Pending = null, LastGood = lastGood ?? release,
                             ExplicitlySelectedBuild = null, UnconfiguredInstalledBuild = null,
                             SelectedCandidateId = movedBundle ? release.CandidateId : next.SelectedCandidateId,
+                            BundledSourceOptIn = booruUpdate?.AddedSource ?? old.BundledSourceOptIn,
                             Pinned = old.Pinned is null ? null : release, AutomaticSdkTransition = sdkTransition,
                             LifecycleRevision = checked(old.LifecycleRevision + 1),
                             Problem = present.Length > 1 ? "Multiple candidates exist; the selected candidate is retained."
@@ -466,7 +480,14 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         }
                         // Advance an established binding only with the accepted activation,
                         // never while a later ownership/conflict check can still reject it.
-                        if (automaticBinding is { } acceptedBinding)
+                        if (booruUpdate is not null)
+                        {
+                            preserveBooruBackup = true;
+                            // The verified delivery is now selected directly. Any prior binding
+                            // remains in the immutable backup and no longer supplies startup authority.
+                            document = document with { Bindings = document.Bindings.Where(value => value.PluginId != pluginId).ToArray() };
+                        }
+                        else if (automaticBinding is { } acceptedBinding)
                             document = document with { Bindings = document.Bindings
                                 .Select(value => value.PluginId == pluginId ? acceptedBinding : value).ToArray() };
                         if (carryOver is { } accepted && accepted.From != release.ExecutionRevision)
@@ -488,7 +509,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                 plugins.Add(SameExceptRevision(old, next) ? old : next);
             }
             return document with { Profile = state with { Plugins = plugins } };
-        }, cancellationToken));
+        }, () => preserveBooruBackup, cancellationToken));
     }
 
     private async Task<PluginProfileSnapshot> LogCarryOversAfter(
@@ -509,12 +530,17 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         SdkJson.Serialize(old).AsSpan().SequenceEqual(SdkJson.Serialize(next with { LifecycleRevision = old.LifecycleRevision }));
 
     private async Task<PluginProfileSnapshot> MutateStartupDocumentAsync(long expectedRevision,
-        Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken)
+        Func<BundledProfileDocument, Task<BundledProfileDocument>> update, Func<bool> preserveReselectionBackup,
+        CancellationToken cancellationToken)
     {
         // Same lock order as explicit reselection: live source permissions, then
         // profile writer lease. Never inherit a permission added during async IO.
         if (repairPermissionGate is not null) await repairPermissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true).ConfigureAwait(false); }
+        try
+        {
+            return await MutateDocumentAsync(expectedRevision, update, cancellationToken, skipWriteWhenUnchanged: true,
+                preserveReselectionOnUpdate: preserveReselectionBackup).ConfigureAwait(false);
+        }
         finally { repairPermissionGate?.Release(); }
     }
 
@@ -778,7 +804,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         Func<BundledProfileDocument, Task<BundledProfileDocument>> update, CancellationToken cancellationToken,
         bool preserveReselectionBackup = false, bool skipWriteWhenUnchanged = false,
         Func<byte[], CancellationToken, Task>? preserveOriginal = null,
-        Func<Action>? prepareCommit = null)
+        Func<Action>? prepareCommit = null, Func<bool>? preserveReselectionOnUpdate = null)
     {
         // Opt-in startup evidence: boundary markers only (inert without an active diagnostic run).
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "begin");
@@ -793,6 +819,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "read");
         if (state.Revision != expectedRevision) throw new PluginProfileConflictException(expectedRevision, state.Revision);
         BundledProfileDocument updated = await update(document).ConfigureAwait(false);
+        preserveReselectionBackup |= preserveReselectionOnUpdate?.Invoke() == true;
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("plugin.profile.write", "decided");
         // A startup observation that changes nothing must not advance the profile revision or
         // rewrite the file; an existing profile stays byte-identical across clean starts.
