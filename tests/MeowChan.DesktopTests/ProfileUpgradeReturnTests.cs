@@ -427,7 +427,7 @@ public sealed class ProfileUpgradeReturnTests
         string data = Directory.CreateDirectory(Path.Combine(backup, ProfileSnapshot.DataName)).FullName;
         Directory.CreateDirectory(Path.Combine(data, "copied"));
         // An older snapshot can include a copy of a linked external download root.
-        Directory.CreateDirectory(Path.Combine(backup, ProfileSnapshot.MediaName, "0"));
+        Directory.CreateDirectory(Path.Combine(backup, "media", "0"));
         string target = Path.Combine(root.Path, "restored-profile");
         const string oldVolume = "test:source-volume";
         const string newVolume = "test:destination-volume";

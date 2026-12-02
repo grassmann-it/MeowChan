@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.PluginSdk;
+using SdkThreadSnapshot = MeowChan.PluginSdk.ThreadSnapshot;
 
 namespace MeowChan.Plugins.Examples.VichanFamily;
 
@@ -169,7 +170,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         try
         {
             using JsonDocument document = JsonDocument.Parse(response.Body);
-            ThreadSnapshot snapshot = ParseThread(site, request.Thread, document.RootElement, response.Validators);
+            SdkThreadSnapshot snapshot = ParseThread(site, request.Thread, document.RootElement, response.Validators);
             if (SdkValidation.ValidateThreadResult(request, snapshot, description).Count != 0)
                 return new ThreadFailure(request.Thread, InvalidPayload());
             return snapshot;
@@ -202,7 +203,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         return new CatalogSnapshot(new SourceCatalogSnapshot(board, threads.AsReadOnly(), IsComplete: false, Validators: validators));
     }
 
-    private static ThreadSnapshot ParseThread(Site site, SourceThreadId thread, JsonElement root, SourceValidators? validators)
+    private static SdkThreadSnapshot ParseThread(Site site, SourceThreadId thread, JsonElement root, SourceValidators? validators)
     {
         List<SourcePost> posts = new List<SourcePost>();
         string? title = null;
@@ -228,7 +229,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
                 Text(entry, "com"), SourceTextFormat.Html, Attachments: attachments?.AsReadOnly()));
         }
         // Neither locked nor cyclical is a verified end signal. No vichan archive flag is assumed.
-        return new ThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(site, thread), title, SourceThreadState.Active,
+        return new SdkThreadSnapshot(new SourceThreadSnapshot(thread, ThreadUri(site, thread), title, SourceThreadState.Active,
             posts.AsReadOnly(), validators));
     }
 
