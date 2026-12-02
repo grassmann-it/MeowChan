@@ -5198,7 +5198,7 @@
     "command.tagging.clear": "清空队列…",
     "tagging.page.title": "打标签",
     "tagging.page.progress": "待处理：{0} · 已完成：{1} · 已跳过：{2}",
-    "tagging.page.progress.done": "已完成 {0}/{1}",
+    "tagging.page.progress.reviewed": "已处理 {0:N0}/{1:N0}",
     "tagging.page.filter.untagged": "无标签",
     "tagging.page.tags.unknown": "未知",
     "tagging.strip.browseHint": "仅浏览不会把任何条目标为完成。按 {0} 完成当前媒体并继续。",

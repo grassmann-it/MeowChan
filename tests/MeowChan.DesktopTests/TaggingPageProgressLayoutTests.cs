@@ -23,7 +23,7 @@ public sealed class TaggingPageProgressLayoutTests
 {
     private static readonly double[] Widths = [760, 1440];
     private static readonly string[] ProgressKeys =
-        ["tagging.page.progress.results", "tagging.page.progress", "tagging.page.progressName", "tagging.page.percent"];
+        ["tagging.page.progress.reviewed", "tagging.page.progress", "tagging.page.progressName", "tagging.page.percent"];
 
     [Theory]
     [InlineData(1.0)]
@@ -89,7 +89,7 @@ public sealed class TaggingPageProgressLayoutTests
                     Assert.Equal(language, Texts.Language);
                     foreach (string key in ProgressKeys)
                         Assert.False(string.IsNullOrWhiteSpace(Texts.Own(key)), language + " · " + key);
-                    string label = Texts.Count("tagging.page.progress.results", 201, 2, 201);
+                    string label = Texts.T("tagging.page.progress.reviewed", 2, 201);
                     string breakdown = Texts.T("tagging.page.progress", 199, 1, 1);
                     string percent = Texts.T("tagging.page.percent", 0d);
                     string name = Texts.T("tagging.page.progressName");
@@ -112,7 +112,7 @@ public sealed class TaggingPageProgressLayoutTests
                     if (width == 760)
                     {
                         // Exercise the widest numeric format in the arranged header without persisting a 50,000-row queue.
-                        count.Text = Texts.Count("tagging.page.progress.results", Config.TagQueueLimitMaximum,
+                        count.Text = Texts.T("tagging.page.progress.reviewed",
                             Config.TagQueueLimitMaximum, Config.TagQueueLimitMaximum);
                         window.UpdateLayout();
                         CheckGeometry(header, bar, count, page.StartButton, $"{language}/{width}/{scale} (queue limit)");

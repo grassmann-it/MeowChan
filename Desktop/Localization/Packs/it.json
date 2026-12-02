@@ -5306,7 +5306,7 @@
     "command.tagging.clear": "Svuota la coda…",
     "tagging.page.title": "Tagging",
     "tagging.page.progress": "Da fare: {0} · Completate: {1} · Saltate: {2}",
-    "tagging.page.progress.done": "{0} di {1} completate",
+    "tagging.page.progress.reviewed": "Esaminati: {0:N0} su {1:N0}",
     "tagging.page.filter.untagged": "Senza tag",
     "tagging.page.tags.unknown": "sconosciuto",
     "tagging.strip.browseHint": "Sfogliare non segna nulla come completato. Con {0} concludi il media e passi al successivo.",
