@@ -5628,6 +5628,7 @@
     "settings.userThemes.importVersion": "Ce fichier de thème utilise une version de format non prise en charge.",
     "settings.userThemes.importSize": "Le fichier de thème est trop volumineux.",
     "settings.userThemes.exportFailed": "Impossible d’enregistrer le fichier de thème.",
+    "settings.userThemes.exportNeedsSafeTarget": "Choisissez un nouveau fichier ou un dossier local où les fichiers existants peuvent être remplacés en toute sécurité.",
     "settings.userThemes.exported": "Thème exporté.",
     "settings.userThemes.createTitle": "Créer un thème",
     "settings.userThemes.copyTitle": "Enregistrer comme thème",

@@ -5684,6 +5684,7 @@
     "settings.userThemes.importVersion": "Soubor motivu používá nepodporovanou verzi formátu.",
     "settings.userThemes.importSize": "Soubor motivu je příliš velký.",
     "settings.userThemes.exportFailed": "Soubor motivu se nepodařilo uložit.",
+    "settings.userThemes.exportNeedsSafeTarget": "Vyberte nový soubor nebo místní složku, ve které lze bezpečně nahradit stávající soubory.",
     "settings.userThemes.exported": "Motiv byl exportován.",
     "settings.userThemes.createTitle": "Vytvořit motiv",
     "settings.userThemes.copyTitle": "Uložit jako motiv",

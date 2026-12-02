@@ -153,7 +153,7 @@ internal sealed class UpdateSession : IAsyncDisposable
             Publish(View with { LastCheckedUtc = state.LastCheckedUtc, Update = update,
                 ManualResult = clearManual ? null : View.ManualResult, EnvironmentDisabled = disabled });
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             Log.Information(error, "Could not read profile update state.");
         }

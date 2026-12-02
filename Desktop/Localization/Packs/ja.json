@@ -5498,6 +5498,7 @@
     "settings.userThemes.importVersion": "このテーマファイルの形式バージョンには対応していません。",
     "settings.userThemes.importSize": "テーマファイルのサイズが大きすぎます。",
     "settings.userThemes.exportFailed": "テーマファイルを保存できませんでした。",
+    "settings.userThemes.exportNeedsSafeTarget": "新しいファイルを指定するか、既存のファイルを安全に置き換えられるローカルフォルダーを選んでください。",
     "settings.userThemes.exported": "テーマをエクスポートしました。",
     "settings.userThemes.createTitle": "テーマを作成",
     "settings.userThemes.copyTitle": "テーマとして保存",

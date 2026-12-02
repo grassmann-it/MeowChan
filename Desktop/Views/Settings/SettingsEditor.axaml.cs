@@ -32,6 +32,7 @@ namespace MeowChan
 
         private readonly Config _config;
         private readonly Func<Config, Task>? _applySettings;
+        private readonly bool _applySettingsPublishesConfig;
         private readonly Func<Task>? _forgetReadingPosition;
         private readonly bool _closeOnDiscard;
         private readonly bool _marketplaceEnabled = DesktopFeatureFlags.MarketplaceEnabled;
@@ -222,6 +223,13 @@ namespace MeowChan
 
         /// <param name="applySettings">Commits the validated candidate and applies it to the running session. The compatibility host can omit this to save an isolated profile directly.</param>
         public SettingsEditor(Config config, Func<Config, Task>? applySettings = null, Func<Task>? forgetReadingPosition = null, bool closeOnDiscard = false)
+            : this(config, applySettings, forgetReadingPosition, closeOnDiscard, applySettingsPublishesConfig: false)
+        {
+        }
+
+        // The shell session publishes its reconciled settings into the same Config this editor reads.
+        internal SettingsEditor(Config config, Func<Config, Task>? applySettings, Func<Task>? forgetReadingPosition,
+            bool closeOnDiscard, bool applySettingsPublishesConfig)
         {
             ArgumentNullException.ThrowIfNull(config);
             InitializeComponent();
@@ -246,6 +254,7 @@ namespace MeowChan
             _initialWorkspaceMode = config.WorkspaceMode;
             _initialVideoVolume = config.VideoVolume;
             _applySettings = applySettings;
+            _applySettingsPublishesConfig = applySettingsPublishesConfig;
             _forgetReadingPosition = forgetReadingPosition ?? (applySettings == null
                 ? () => Task.Run(config.ForgetReadingPositionFile) : null);
             _closeOnDiscard = closeOnDiscard;
@@ -1391,7 +1400,7 @@ namespace MeowChan
                     _config.CopyFrom(candidate);
                     if (changedTheme) ApplyTrialVariant(null);
                 }
-                else
+                else if (!_applySettingsPublishesConfig)
                     _config.CopySettingsFieldsFrom(candidate);
                 _initialCompactDensity = _config.CompactDensity;
                 _initialReadingFontSize = _config.ReadingFontSize;

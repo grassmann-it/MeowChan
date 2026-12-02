@@ -252,7 +252,8 @@ public partial class MainWindow
         {
             case 0:
                 DisposeSettingsEditor();
-                _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync);
+                _settingsEditor = new SettingsEditor(_config, ApplySettingsAsync, ForgetReadingPositionAsync,
+                    closeOnDiscard: false, applySettingsPublishesConfig: true);
                 _settingsEditor.ConnectDownloadStorage(CreateDownloadStorageActions);
                 _settingsEditor.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
                 RefreshSettingsPostFilters();

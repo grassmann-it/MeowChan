@@ -82,6 +82,21 @@ public sealed class UpdateSessionTests
     }
 
     [Fact]
+    public async Task ConfiguringPreferencesPreservesMalformedUpdateState()
+    {
+        await using Fixture fixture = new();
+        Directory.CreateDirectory(fixture.Profile);
+        string statePath = new UpdateStateStore(fixture.Profile).FilePath;
+        byte[] damagedState = "{"u8.ToArray();
+        await File.WriteAllBytesAsync(statePath, damagedState);
+
+        await fixture.Session.ConfigureAsync(new Config { AutomaticUpdateChecks = false, IncludePrereleaseUpdates = true });
+
+        Assert.Equal(damagedState, await File.ReadAllBytesAsync(statePath));
+        Assert.Equal(0, fixture.Handler.Requests);
+    }
+
+    [Fact]
     public async Task AutomaticFailureRemainsSilentWhileManualFailureIsAvailableForLocalization()
     {
         await using Fixture fixture = new();

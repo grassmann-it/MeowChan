@@ -5685,6 +5685,7 @@
     "settings.userThemes.importVersion": "Plik motywu ma nieobsługiwaną wersję formatu.",
     "settings.userThemes.importSize": "Plik motywu jest za duży.",
     "settings.userThemes.exportFailed": "Nie udało się zapisać pliku motywu.",
+    "settings.userThemes.exportNeedsSafeTarget": "Wybierz nowy plik lub folder lokalny, w którym można bezpiecznie zastąpić istniejące pliki.",
     "settings.userThemes.exported": "Motyw został wyeksportowany.",
     "settings.userThemes.createTitle": "Utwórz motyw",
     "settings.userThemes.copyTitle": "Zapisz jako motyw",

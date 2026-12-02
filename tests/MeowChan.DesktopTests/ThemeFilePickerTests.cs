@@ -7,19 +7,20 @@ namespace MeowChan.DesktopTests;
 public sealed class ThemeFilePickerTests
 {
     [Fact]
-    public async Task PickedStreamsRoundTripWithoutUsingProviderPaths()
+    public async Task BlankPathlessDestinationRoundTripsThroughPickedStreams()
     {
         Assert.Equal(UserThemeError.None, UserThemeLibrary.Empty.TryAdd("../Ocean", ThemeTokenTheme.Dark,
             ThemeColorOverrides.Empty, out _, out UserTheme? theme));
         Assert.NotNull(theme);
 
         using var output = new MemoryStream();
-        output.Write(new byte[512]);
-        using var destination = new PickedFile(openWrite: () => output);
+        using var blank = new MemoryStream();
+        using var destination = new PickedFile(openRead: () => blank, openWrite: () => output);
         var picker = new Picker { Destination = destination };
         Assert.True(await ThemeFilePicker.ExportAsync(picker, theme, "Save theme", "Theme files"));
         Assert.True(destination.Disposed);
         Assert.False(output.CanWrite);
+        Assert.False(blank.CanRead);
         Assert.Equal("meowchan.theme.json", picker.SaveOptions?.SuggestedFileName);
         Assert.True(picker.SaveOptions?.ShowOverwritePrompt);
         Assert.True(output.ToArray().Length < 512);
@@ -35,6 +36,82 @@ public sealed class ThemeFilePickerTests
         Assert.True(source.Disposed);
         Assert.False(input.CanRead);
         Assert.False(picker.OpenOptions?.AllowMultiple);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PathlessProviderWithExistingOrUnreadableContentNeverOpensForWrite(bool readable)
+    {
+        byte[] previous = "existing contents"u8.ToArray();
+        using var input = new MemoryStream(previous);
+        using var destination = new PickedFile(openRead: () => readable ? input : throw new NotSupportedException(),
+            openWrite: () => throw new InvalidOperationException("The selected content was opened for write."));
+        var picker = new Picker { Destination = destination };
+        await Assert.ThrowsAsync<ThemeExportUnsafeTargetException>(() =>
+            ThemeFilePicker.ExportAsync(picker, MakeTheme(), "Save theme", "Theme files"));
+        Assert.True(destination.Disposed);
+        Assert.Equal("existing contents"u8.ToArray(), previous);
+    }
+
+    [Theory]
+    [InlineData("write")]
+    [InlineData("flush")]
+    public async Task StagingFailureRetainsExistingLocalBytes(string operation)
+    {
+        string directory = Directory.CreateTempSubdirectory("meowchan-theme-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "existing.theme.json");
+            byte[] previous = "previous export"u8.ToArray();
+            await File.WriteAllBytesAsync(path, previous);
+            using var destination = new PickedFile(path: new Uri(path));
+            var picker = new Picker { Destination = destination };
+            var failure = new IOException("Simulated stage " + operation + " failure.");
+            Assert.Same(failure, await Assert.ThrowsAsync<IOException>(() => ThemeFilePicker.ExportAsync(picker, MakeTheme(),
+                "Save theme", "Theme files", writeStageForTests: async (stage, bytes, cancellation) =>
+                {
+                    // Fail after a partial write, or after the whole write when it is time to flush the stage.
+                    await stage.WriteAsync(operation == "write" ? bytes[..1] : bytes, cancellation);
+                    throw failure;
+                })));
+            Assert.Equal(previous, await File.ReadAllBytesAsync(path));
+            Assert.Equal(path, Assert.Single(Directory.GetFiles(directory)));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LocalPublicationCreatesOrReplacesWithCompleteTheme(bool replace)
+    {
+        string directory = Directory.CreateTempSubdirectory("meowchan-theme-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "chosen.theme.json");
+            const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+            if (replace)
+            {
+                await File.WriteAllBytesAsync(path, new byte[512]);
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, mode);
+            }
+            using var destination = new PickedFile(path: new Uri(path));
+            var picker = new Picker { Destination = destination };
+            UserTheme theme = MakeTheme();
+            Assert.True(await ThemeFilePicker.ExportAsync(picker, theme, "Save theme", "Theme files"));
+            Assert.Equal(ThemeFile.Serialize(theme), await File.ReadAllBytesAsync(path));
+            Assert.Equal(path, Assert.Single(Directory.GetFiles(directory)));
+            if (!OperatingSystem.IsWindows() && replace) Assert.Equal(mode, File.GetUnixFileMode(path));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private static UserTheme MakeTheme()
+    {
+        Assert.Equal(UserThemeError.None, UserThemeLibrary.Empty.TryAdd("Ocean", ThemeTokenTheme.Dark,
+            ThemeColorOverrides.Empty, out _, out UserTheme? theme));
+        return Assert.IsType<UserTheme>(theme);
     }
 
     [Fact]
@@ -93,10 +170,10 @@ public sealed class ThemeFilePickerTests
         public Task<IStorageFolder?> TryGetWellKnownFolderAsync(WellKnownFolder wellKnownFolder) => throw new NotSupportedException();
     }
 
-    private sealed class PickedFile(Func<Stream>? openRead = null, Func<Stream>? openWrite = null) : IStorageFile
+    private sealed class PickedFile(Func<Stream>? openRead = null, Func<Stream>? openWrite = null, Uri? path = null) : IStorageFile
     {
         public string Name => throw new NotSupportedException();
-        public Uri Path => throw new NotSupportedException();
+        public Uri Path => path ?? new Uri("content://fixture/theme");
         public bool CanBookmark => false;
         internal bool Disposed { get; private set; }
 
