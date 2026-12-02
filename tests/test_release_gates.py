@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -161,19 +162,30 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("upgrade_replay", self.workflow)
 
     def test_candidate_gate_waits_for_every_release_input_and_is_always_evaluated(self):
-        section = self.workflow.split("  release-candidate-gate:\n", 1)[1].split(
-            "\n  # Diagnostic evidence only", 1)[0]
+        following_jobs = self.workflow.split("  release-candidate-gate:\n", 1)[1]
+        section = re.split(r"^  [\w-]+:$", following_jobs, maxsplit=1, flags=re.MULTILINE)[0]
         self.assertIn("if: ${{ always()", section)
+        needs_line = next(line for line in section.splitlines() if line.startswith("    needs: ["))
+        needs = needs_line.strip().removeprefix("needs: [").removesuffix("]").split(", ")
+        required_line = next(line.strip() for line in section.splitlines() if line.strip().startswith("--required "))
+        required = required_line.split()[1].split(",")
         for job in ("validate", "library-package", "macos-package", "package-media",
                     "linux-distribution", "macos-source-candidate", "current-source-inventory"):
-            self.assertIn(job, section)
+            self.assertIn(job, needs)
+            self.assertIn(job, required)
+        self.assertIn("RELEASE_NEEDS: ${{ toJSON(needs) }}", section)
+        self.assertIn("--json-env RELEASE_NEEDS", section)
         self.assertIn("aggregate-release-gates.py needs", section)
+        self.assertNotIn("--allow-skipped", section)
 
-    def test_upload_requires_candidate_and_linux_gate_jobs(self):
-        self.assertIn("aggregate-release-gates.py run", self.upload)
-        self.assertIn('--required-job \"Release candidate gate\"', self.upload)
-        self.assertIn("--required-job linux-distribution", self.upload)
-        self.assertIn("--json headSha,status,conclusion,jobs", self.upload)
+    def test_upload_requires_the_candidate_gate_of_the_same_source_run_before_download(self):
+        verification = self.upload[:self.upload.index('gh run download "$SOURCE_RUN"')]
+        self.assertIn('gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" '
+                      '--json headSha,status,conclusion,jobs > candidate-run.json', verification)
+        self.assertIn("aggregate-release-gates.py run", verification)
+        self.assertIn("--json-file candidate-run.json", verification)
+        self.assertIn('--expected-sha "$SOURCE_COMMIT"', verification)
+        self.assertIn('--required-job "Release candidate gate"', verification)
 
     def test_cli_fails_when_json_is_missing(self):
         result = subprocess.run(
