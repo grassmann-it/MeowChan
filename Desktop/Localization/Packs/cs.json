@@ -3927,6 +3927,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "Sledované hledání není pro tento zdroj platné. Vytvořte nové sledování s podporovanými hledanými výrazy.",
     "booru.watcher.problem.malformed_post": "Odpověď poskytovatele obsahovala příspěvek, který MeowChan nemůže uložit.",
     "booru.watcher.problem.not_admitted": "Fronta stahování originál nepřijala (možná se zastavuje). Zkuste to znovu.",
+    "booru.watcher.problem.target_unconfirmed": "V nastavení znovu vyberte složku pro stahování a uložte změny, abyste potvrdili příslušnou jednotku.",
     "booru.watcher.problem.booru-source": "Tento příspěvek patří k jinému zdroji.",
     "booru.watcher.problem.booru-cooldown": "Poskytovatel omezil požadavky (HTTP 429). MeowChan čeká, než se zeptá znovu.",
     "booru.watcher.problem.provider-throttled": "Poskytovatel omezuje požadavky. MeowChan čeká, než se zeptá znovu.",

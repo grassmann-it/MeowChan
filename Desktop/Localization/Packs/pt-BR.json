@@ -3902,6 +3902,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "A pesquisa monitorada não é válida para esta fonte. Crie um novo monitoramento com termos de pesquisa compatíveis.",
     "booru.watcher.problem.malformed_post": "A resposta do provedor continha uma postagem que o MeowChan não consegue armazenar.",
     "booru.watcher.problem.not_admitted": "A fila de download não aceitou o original (talvez esteja parando). Tente de novo.",
+    "booru.watcher.problem.target_unconfirmed": "Selecione novamente a pasta de downloads nas configurações e salve para confirmar a unidade.",
     "booru.watcher.problem.booru-source": "Esta postagem pertence a outra fonte.",
     "booru.watcher.problem.booru-cooldown": "O provedor limitou as requisições (HTTP 429). O MeowChan espera antes de perguntar de novo.",
     "booru.watcher.problem.provider-throttled": "O provedor está limitando as requisições. O MeowChan espera antes de perguntar de novo.",

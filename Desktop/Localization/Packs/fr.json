@@ -4171,6 +4171,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "La recherche surveillée n’est pas valide pour cette source. Créez une nouvelle surveillance avec des termes de recherche compatibles.",
     "booru.watcher.problem.malformed_post": "La réponse du fournisseur contenait une publication que MeowChan ne peut pas enregistrer.",
     "booru.watcher.problem.not_admitted": "La file de téléchargement n’a pas accepté l’original (elle s’arrête peut-être). Réessayez.",
+    "booru.watcher.problem.target_unconfirmed": "Sélectionnez à nouveau le dossier de téléchargement dans les paramètres et enregistrez pour confirmer le volume.",
     "booru.watcher.problem.booru-source": "Cette publication appartient à une autre source.",
     "booru.watcher.problem.booru-cooldown": "Le fournisseur a limité les requêtes (HTTP 429). MeowChan attend avant de redemander.",
     "booru.watcher.problem.provider-throttled": "Le fournisseur limite les requêtes. MeowChan attend avant de redemander.",

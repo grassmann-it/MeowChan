@@ -3902,6 +3902,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "La ricerca monitorata non è valida per questa fonte. Crea un nuovo monitoraggio con termini di ricerca supportati.",
     "booru.watcher.problem.malformed_post": "La risposta del provider conteneva un post che MeowChan non può salvare.",
     "booru.watcher.problem.not_admitted": "La coda di download non ha accettato l’originale (potrebbe essere in arresto). Riprova.",
+    "booru.watcher.problem.target_unconfirmed": "Seleziona di nuovo la cartella dei download nelle impostazioni e salva per confermare il volume.",
     "booru.watcher.problem.booru-source": "Questo post appartiene a un’altra fonte.",
     "booru.watcher.problem.booru-cooldown": "Il fornitore ha limitato le richieste (HTTP 429). MeowChan attende prima di chiedere di nuovo.",
     "booru.watcher.problem.provider-throttled": "Il fornitore sta limitando le richieste. MeowChan attende prima di chiedere di nuovo.",

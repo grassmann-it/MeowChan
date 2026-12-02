@@ -4171,6 +4171,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "La búsqueda vigilada no es válida para esta fuente. Cree una nueva vigilancia con términos de búsqueda compatibles.",
     "booru.watcher.problem.malformed_post": "La respuesta del proveedor contenía una publicación que MeowChan no puede guardar.",
     "booru.watcher.problem.not_admitted": "La cola de descargas no aceptó el original (quizá se está cerrando). Inténtelo de nuevo.",
+    "booru.watcher.problem.target_unconfirmed": "Vuelve a seleccionar la carpeta de descargas en los ajustes y guarda los cambios para confirmar la unidad.",
     "booru.watcher.problem.booru-source": "Esta publicación pertenece a otra fuente.",
     "booru.watcher.problem.booru-cooldown": "El proveedor limitó las solicitudes (HTTP 429). MeowChan espera antes de volver a preguntar.",
     "booru.watcher.problem.provider-throttled": "El proveedor está limitando las solicitudes. MeowChan espera antes de volver a preguntar.",

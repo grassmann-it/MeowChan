@@ -181,7 +181,7 @@ namespace MeowChan.Desktop.Localization
                 "Die beobachtete Suche ist für diese Quelle ungültig. Lege eine neue Suchbeobachtung mit unterstützten Suchbegriffen an."),
             (P + "malformed_post", "The provider's answer contained a post MeowChan cannot store.", "Die Antwort des Anbieters enthielt einen Post, den MeowChan nicht speichern kann."),
             (P + "not_admitted", "The download queue did not accept the original (it may be stopping). Try again.", "Die Downloadwarteschlange hat das Original nicht angenommen (sie wird eventuell beendet). Versuche es erneut."),
-            (P + TargetUnconfirmed, "Select the download folder again in Settings and save to confirm its volume.", "Wähle den Downloadordner in den Einstellungen erneut aus und speichere, um den Datenträger zu bestätigen."),
+            (P + Booru.BooruCodes.TargetUnconfirmed, "Select the download folder again in Settings and save to confirm its volume.", "Wähle den Downloadordner in den Einstellungen erneut aus und speichere, um den Datenträger zu bestätigen."),
             (P + "booru-source", "This post belongs to another source.", "Dieser Post gehört zu einer anderen Quelle."),
             (P + "booru-cooldown", "The provider limited requests (HTTP 429). MeowChan waits before asking again.", "Der Anbieter hat Anfragen begrenzt (HTTP 429). MeowChan wartet, bevor es erneut anfragt."),
             (P + "provider-throttled", "The provider is limiting requests. MeowChan waits before asking again.", "Der Anbieter begrenzt Anfragen. MeowChan wartet, bevor es erneut anfragt."),

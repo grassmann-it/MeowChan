@@ -301,7 +301,7 @@ public sealed class DiagnosticRetryHostTests
         internal DesktopSessionHost Host { get; }
         private Fixture(bool paused, bool seedMedia)
         {
-            _client = new(_transport); Provider = new(_client, Calls);
+            _client = new(_transport, disposeHandler: false); Provider = new(_client, Calls);
             string output = Path.Combine(Directory.Path, "media");
             new Config { DownloadPath = output, DownloadsPaused = paused, AutomaticUpdateChecks = false,
                 SaveUrlsOnExit = true, MinimumFreeSpaceGiB = 0 }.SaveConfig(Directory.Path);
@@ -347,7 +347,7 @@ public sealed class DiagnosticRetryHostTests
         public async ValueTask DisposeAsync()
         {
             try { await Host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-            finally { _client.Dispose(); Directory.Dispose(); }
+            finally { _client.Dispose(); _transport.Dispose(); Directory.Dispose(); }
         }
     }
 
