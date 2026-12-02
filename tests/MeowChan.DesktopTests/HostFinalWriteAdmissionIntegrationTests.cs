@@ -805,7 +805,8 @@ public sealed class HostFinalWriteAdmissionIntegrationTests
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
                 FreshCancellation.TrySetResult();
-                await ReleaseFreshDrain.Task.WaitAsync(Deadline);
+                // The cancelled monitor remains in teardown until the fixture releases the drain.
+                await ReleaseFreshDrain.Task.WaitAsync(Deadline, CancellationToken.None);
             }
         }
     }

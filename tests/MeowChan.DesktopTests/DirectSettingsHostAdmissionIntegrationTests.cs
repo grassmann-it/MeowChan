@@ -629,12 +629,9 @@ public sealed class DirectSettingsHostAdmissionIntegrationTests
         {
             host.BeforeStartupPreviewAdmittedSaveMutationForTests = null;
             host.AfterStartupPreviewAdmittedSaveMutationForTests = null;
-            if (!host.IsProfileReleased)
-            {
-                try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-                catch (AggregateException error) when (error.Flatten().InnerExceptions.Count == 1
-                    && ReferenceEquals(error.Flatten().InnerExceptions[0], authorityFailure)) { }
-            }
+            try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
+            catch (AggregateException error) when (error.Flatten().InnerExceptions.Count == 1
+                && ReferenceEquals(error.Flatten().InnerExceptions[0], authorityFailure)) { }
         }
     }
 }
