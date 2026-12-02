@@ -88,8 +88,8 @@ behaves as if it never happened. `MEOWCHAN_DISABLE_UPDATE_CHECK=1` still wins.
 
 ### Set up Booru
 
-In a new profile, **Bundled sources** starts with Gelbooru.com off and the other
-bundled sources on. You can change individual choices, open the content settings,
+In a new profile, **Bundled sources** preselects Dobrochan Refuge and the other
+listed sites except Gelbooru.com. You can change individual choices, open the content settings,
 or choose **Skip sources** to keep the defaults.
 Bundled sources may contain explicit content. You can change which sources are
 active later under **Plugins → Sources**.
@@ -102,9 +102,15 @@ active later under **Plugins → Sources**.
    Reopen **Content rules** on the Booru page to change it or edit the tag blacklist.
 2. Select **AIBooru**, enter a tag and choose **Search**. A disabled source in
    the picker is marked **Disabled**. Select it and choose **Enable** in the
-   tab. Use **Post link or ID → Look up post** for a single post from the
-   selected source. Set up any credentials and permissions under
+   tab. **Post link or ID → Look up post** shows metadata and available previews.
+   Choose **Download original** to queue an available original. Manage credentials and permissions under
    [**Settings → Sources / Accounts**](#booru-accounts).
+
+For your own Szurubooru site, set `InstanceOrigin` to its HTTPS origin (for example
+`https://booru.example/`) in a copy of `plugins/sources/Szurubooru.cs`. Install the copy with **Plugins → Add plugin…**,
+restart and select **Szurubooru (hostname)** in Booru. The instance must allow
+anonymous reads at its HTTPS root and serve media on the same origin. You can
+search tags and look up a post by ID or instance link. [Szurubooru setup](../plugins/Official/Szurubooru/README.md)
 
 With **Restore Booru searches on startup**, valid tag queries and post links
 reopen as drafts for the same source and instance. A field you cleared stays
@@ -206,8 +212,8 @@ separately approved model and CPU inference adapter.
 
 ### Booru einrichten
 
-Im neuen Profil startet Gelbooru.com unter **Quellen** ausgeschaltet. Die übrigen
-mitgelieferten Quellen sind vorausgewählt. Du kannst einzelne Quellen umschalten,
+Im neuen Profil sind unter **Quellen** die aufgeführten Websites einschließlich
+Dobrochan Refuge vorausgewählt. Gelbooru.com ist ausgeschaltet. Du kannst einzelne Quellen umschalten,
 die Inhaltseinstellungen öffnen oder mit **Quellen überspringen** die Vorgaben
 übernehmen. Die Quellen können explizite Inhalte enthalten. Später kannst du
 aktive Quellen unter **Plugins → Quellen** ändern.
@@ -219,7 +225,10 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    Booru-Suchergebnisse, Beobachtungen und lokal gespeicherte Booru-Medien.
 2. Wähle zum Beispiel **AIBooru**, gib einen Tag ein und wähle **Suchen**. Wähle
    bei einer als **Deaktiviert** gekennzeichneten Quelle im Tab **Aktivieren**.
-   Einen einzelnen Post rufst du mit **Post-Link oder ID → Post abrufen** ab.
+   **Post-Link oder ID → Post abrufen** zeigt Metadaten und verfügbare Vorschauen.
+   Mit **Original herunterladen** (kurz **Laden**) reihst du ein verfügbares Original ein.
+   Unter **Downloads → Hinzufügen** fordert ein unterstützter Postlink das Original
+   bei Verfügbarkeit direkt mit an. Ein Suchlink öffnet die vorausgefüllte Suche.
    Zugangsdaten und Freigaben verwaltest du unter
    [**Einstellungen → Quellen / Konten**](#booru-accounts).
 3. Unter **Inhaltsregeln** kannst du die Grenze und die Tag-Sperrliste
@@ -229,6 +238,30 @@ aktive Quellen unter **Plugins → Quellen** ändern.
    lässt sich in einem neuen Tab für eine andere Quelle wiederverwenden. Ist
    die Zielquelle deaktiviert, zeigt der Tab **Aktivieren** an. Das gilt auch
    für **In Booru öffnen** bei Links im Reader.
+
+Der Ladefilter zeigt auf der aktuellen Ergebnisseite **Alle Treffer**, **Noch zu laden**
+oder **Gespeichert**. **Noch zu laden** zeigt verfügbare Originale, für die keine
+lokale Kopie und kein laufender Auftrag vorliegen. Fehlgeschlagene Aufträge und
+Treffer mit unbekanntem Status findest du unter **Alle Treffer**. Beim Umschalten
+bleibst du auf derselben Seite. **Alles laden** gilt für die gesamte Suche innerhalb
+ihres Seitenlimits. Unterstützt die Quelle Suchbeobachtungen, speichert **Tag folgen**
+im Kontextmenü eines Treffer-Tags eine Beobachtung für diesen Tag auf derselben Instanz.
+Die erste erfolgreiche Prüfung erfasst den Ausgangsbestand, ohne dessen Originale zu
+laden. Spätere Prüfungen reihen neue passende Originale gemäß Inhaltsregeln und
+Watcher-Freigabe der Quelle ein.
+
+Für eine eigene Szurubooru-Instanz setzt du `InstanceOrigin` in einer Kopie von
+`plugins/sources/Szurubooru.cs` auf die HTTPS-Adresse der Website, etwa
+`https://booru.example/`. Die Instanz muss im Stammverzeichnis liegen und
+anonyme Lesezugriffe auf Posts und Medien desselben Ursprungs erlauben. Installiere
+die Kopie über **Plugins → Plugin hinzufügen…**, starte neu und wähle in Booru
+**Szurubooru (Hostname)** für die Tag-Suche oder einen Postabruf per ID oder Instanzlink.
+Die Vorlage unterstützt weder Konten noch Suchbeobachtungen.
+
+Für Dobrochan Refuge fügst du unter **Downloads → Hinzufügen** die Boardadresse
+`https://rf.dobrochan.net/vichan/d/` oder einen Thread wie
+`https://rf.dobrochan.net/vichan/d/res/1307.html` ein. Ist die Website deaktiviert,
+kannst du sie unter **Plugins → Quellen** einschalten. Dateigröße und MD5 werden strikt geprüft.
 
 Mit **Booru-Suchen beim Start wiederherstellen** öffnen sich gültige
 Tag-Abfragen und Postlinks als Entwürfe für dieselbe Quelle und Instanz.
@@ -347,7 +380,7 @@ only destinations moved out of the footer. When the current page is in **More**,
 button's tooltip and accessible name identify it and the menu marks its entry.
 Booru has a footer button by default in Simple and Advanced when there
 is room. Barebones and narrow windows can move it under **More**. The ⋯ app menu
-includes **Danbooru search and watchers…** while Booru is available. You can also
+includes **Booru search and watchers…** while Booru is available. You can also
 open it from **Media → More → Open Booru** or with its shortcut. **Tagging** (German: **Taggen**) is a numbered footer page right
 after Media; it is under More in Barebones. How the Ctrl/Cmd+digit keys number these
 pages is described once under [Page shortcuts and footer numbering](#page-shortcuts-and-footer-numbering).
@@ -408,7 +441,7 @@ on the page.
   shuffling, export and less common filters move to **More** or **More filters**;
   active filters and selections remain visible.
 - **Booru:** search input, search mode, Search/Cancel, results, the watcher list
-  and safety notices stay available in every work view. **Download original** and
+  on sources that support watchers, and safety notices stay available in every work view. **Download original** and
   watcher check/pause/remove stay direct; result browser/copy actions move to
   More in Barebones. **Restart from now** and catalog usage are under More in
   Barebones and Simple and directly available in Advanced. Hiding Booru with its
@@ -654,34 +687,34 @@ This section covers the Danbooru workflow. See [Set up Booru](#set-up-booru)
 for 1.2.0 content rules and the other packaged sources.
 
 Danbooru is a public, read-only post-search source, not a board source. Open
-the **Booru** main page from the footer or **More**, with Ctrl+Shift+B (Command+Shift+B on macOS) or its digit, or use **Danbooru
-search and watchers…** in the ⋯ app menu to reach the same page. Its plugin must be enabled
-and available under **Plugins → All plugins**. Merely opening the page sends no new search;
+the **Booru** main page from the footer or **More**, with Ctrl+Shift+B (Command+Shift+B on macOS) or its digit, or use **Booru
+search and watchers…** in the ⋯ app menu to reach the same page. To search Danbooru,
+select the active Danbooru source. Merely opening the page sends no new search;
 previously saved active watchers still follow their schedule.
 
 Use the local download filter above the results to see **All results**, **To download**
 or **Saved** on the current page. **To download** shows posts with an available
 original and a confirmed absence of a local copy or pending request. Under **All results**, you
 can see pending requests, failures and posts whose local state is still unknown.
-Switching the filter keeps the current search and page. **Download all of this search**
-still applies to the whole search.
+Switching the filter keeps the current search and page. **Download all** still
+applies to the whole search within its page limit.
 
 The size beside a saved original in the result list comes from the confirmed
 local download. The size in the result details comes from the provider and can
 differ. Older saved originals without a recorded local download size show no
 byte count in the saved status.
 
-Use **Follow tag** in a result tag’s context menu to save a watcher for that single
-tag on the result’s source. The watcher follows the profile’s Booru content rules and
-the source’s watcher permissions. The first scheduled check can run immediately. It
-establishes a baseline for future posts without downloading existing originals.
+On sources that support watchers, use **Follow tag** in a result tag’s context menu
+to watch that tag on the same source and instance. The first successful check records
+the baseline without downloading existing originals. Later checks queue new matches
+subject to the profile’s Booru content rules and the source’s watcher permissions.
 
 #### Booru page and display switch
 
 **English:** Booru is a main page after Tagging in the Work group. The footer, F1
 help and **More** follow that order. From 1.1.1, Booru is shown by default for new
 profiles and profiles that used the old default footer. Saved hide choices stay in
-effect. You can also use **Danbooru search and watchers…** in the ⋯ app menu or
+effect. You can also use **Booru search and watchers…** in the ⋯ app menu or
 **Media → More → Open Booru**. Ctrl+Shift+B (Command+Shift+B on macOS) stays
 fixed. With the default footer, Booru takes **Ctrl+5**. If you hide its footer
 button in the layout, it moves to **More** and takes **Ctrl+8**.
@@ -707,7 +740,7 @@ submit a search or bypass those rules.
 Fußleiste, F1-Hilfe und **Mehr** folgen dieser Reihenfolge. Seit 1.1.1 wird Booru
 in neuen Profilen und in Profilen mit der alten Standard-Fußleiste angezeigt.
 Gespeicherte Ausblendungen bleiben wirksam. Du kannst die Seite auch über
-**Danbooru-Suche und Suchbeobachtungen…** im ⋯-Appmenü oder über **Medien → Mehr →
+**Booru-Suche und Suchbeobachtungen…** im ⋯-Appmenü oder über **Medien → Mehr →
 Booru öffnen** öffnen. Strg+Umschalt+B (⌘⇧B auf macOS) bleibt fest. In der
 Standard-Fußleiste hat Booru **Strg+5**. Blendest du den Fußleistenknopf in der
 Liste aus, wandert Booru nach **Mehr** und erhält **Strg+8**. Die anderen Ziffern
@@ -753,7 +786,7 @@ key at provider** opens the provider page for managing or revoking the key.
   and hourly checks of up to five result pages per watcher. Use **Check now** to retry a
   check manually if the watcher shows **Error**. If it shows **Paused**, use
   **Resume** to re-enable automatic checks. Safebooru.org is a separate, anonymous
-  source.
+  source that supports tag searches and single posts without watchers.
 - **Derpibooru** supports **Tag search** and **Post link or ID**. It uses
   numbered result pages. The query limit is eight tags plus one `rating:` term.
   Guest requests use the site's default filter. With an approved optional API
@@ -787,7 +820,7 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
   je Suchbeobachtung. Steht die Suchbeobachtung nach der Freigabe auf **Fehler**,
   starte mit **Jetzt prüfen** eine erneute manuelle Prüfung. Steht sie auf
   **Pausiert**, aktiviere mit **Fortsetzen** die automatischen Prüfungen wieder.
-  Safebooru.org ist eine eigene anonyme Quelle.
+  Safebooru.org ist eine eigene anonyme Quelle für Tag-Suchen und Einzelposts ohne Watcher.
 - **Derpibooru** bietet **Tag-Suche** und **Post-Link oder ID**. Die Ergebnisse
   stehen auf nummerierten Seiten. Pro Abfrage sind bis zu acht Tags und ein
   `rating:`-Term möglich. Ohne Konto gilt der Standardfilter der Website, mit
@@ -813,9 +846,9 @@ The search field's tooltip explains the query syntax and how originals are queue
 On the **Booru** page, choose **Post link or ID** and **Look up post**.
 Looking up a single post shows provider metadata and available previews. It
 does not create a watcher or queue the original. If the original is available,
-choose **Download original** to hand it to the normal download queue.
+choose **Download original** (**Download** in the compact list) to hand it to the normal download queue.
 Submitting a supported post URL through **Downloads → Add** runs the lookup and
-requests its original in one step. A search URL or site URL only opens and
+requests its original if available. A search URL or site URL only opens and
 prefills the Booru page; it does not submit a search. In a batch with
 several search addresses, only the last one prefills the page; the others are
 reported as unused. When the URL belongs to a known disabled source, **Enable**
@@ -870,8 +903,8 @@ controls. Local-media rating and tagging actions do not apply to these previews.
 
 #### Saved watchers
 
-- **Create.** Saves the explicit query. The first successful check establishes a
-  baseline **from now**; it does not download the historical result list.
+- **Watch** saves the query. The first successful check records the starting point
+  without downloading existing originals. Later checks queue new matches.
   Automatic checks normally run once an hour while the app and source are ready.
 - **Check now.** Requests one bounded check independent of that interval. On a
   paused watcher it leaves the watcher paused and schedules nothing further.
@@ -914,21 +947,21 @@ setting; it is not a notification for every provider hit.
 
 **English:** A saved result can offer **Show in Media**; a watcher's latest post
 can offer the same action when its original is saved locally. It applies the
-Danbooru source and post-ID filters and focuses the matching local media tile.
+filters for the result’s source, instance and post and focuses the matching local media tile.
 This does not fetch the post or download its original. A stale saved link or a
 missing/filtered-out local tile is reported rather than replaced with another
-post. In Media → **More**, **Open Booru** is available when Danbooru is ready and
-composed and **Show Booru actions** is on; it opens the Booru page without starting a search.
+post. In Media → **More**, **Open Booru** is available when a Booru source is active
+or available to enable and **Show Booru actions** is on. It opens the Booru page without starting a search.
 It uses the same main-page route as the footer and app menu, not a second window.
 
 **Deutsch:** Ein gespeichertes Ergebnis kann **In Medien zeigen** anbieten; beim
 letzten Post einer Suchbeobachtung erscheint die Aktion ebenfalls, wenn sein
-Original lokal gespeichert ist. Sie setzt den Danbooru-Quellenfilter und den
-Post-ID-Filter und fokussiert die passende lokale Medienkachel. Dabei wird weder
+Original lokal gespeichert ist. Sie filtert nach Quelle, Instanz und Post des Treffers
+und fokussiert die passende lokale Medienkachel. Dabei wird weder
 der Post abgerufen noch sein Original heruntergeladen. Ein veralteter Speicherlink
 oder eine fehlende/ausgefilterte lokale Kachel wird gemeldet, nicht durch einen
 anderen Post ersetzt. Unter Medien → **Mehr** öffnet **Booru öffnen** die Booru-Seite,
-wenn Danbooru bereit und eingebunden sowie **Booru-Aktionen anzeigen** eingeschaltet ist,
+wenn eine Booru-Quelle aktiv oder aktivierbar und **Booru-Aktionen anzeigen** eingeschaltet ist,
 ohne eine Suche zu starten. Das ist dieselbe Hauptseite wie über Fußleiste und
 Appmenü, kein zweites Fenster.
 
@@ -975,8 +1008,8 @@ a failed remote request does not erase the local library. Source tags stay separ
 from your own tags and provider ratings from your local 1–5 rating.
 
 Danbooru searches and watchers use the public, read-only API with bounded
-search and watcher checks. This workflow does not support provider login,
-uploads, remote voting or tag edits, pools, or HTML scraping. See the
+search and watcher checks. An optional [API account](#booru-accounts) can authorize reads.
+This workflow does not support uploads, remote voting or tag edits, pools, or HTML scraping. See the
 [Danbooru guide (German)](user-guide/danbooru.md) for the same lifecycle in German.
 
 ### Sources and plugins
@@ -1048,11 +1081,15 @@ Mit `MEOWCHAN_ENABLE_MARKETPLACE=1` erscheint auf der Seite **Marktplatz**.
 
 ### Additional sources and image filters
 
-The eight supplied Experimental sources start disabled on first registration;
-existing profiles keep their saved activation and permission choices. Adding a
-matching URL offers activation. For Kohlchan, Wizchan, Endchan and Leftypol,
+For Dobrochan Refuge, add a board such as `https://rf.dobrochan.net/vichan/d/`
+or a thread such as `https://rf.dobrochan.net/vichan/d/res/1307.html` under **Downloads → Add**.
+If the site is disabled, enable it under **Plugins → Sources**. Updating an older
+vichan bundle can require approval for the added source and host.
+
+Adding a matching URL for a disabled experimental source offers activation.
+For Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe and Fchan,
 **Activate and allow differences** also explicitly permits provider size/MD5
-mismatches for that profile and source. 2ch, Uboachan, ZZZchan and SushiChan have
+mismatches for that profile and source. 2ch, Uboachan, ZZZchan, SushiChan and Dobrochan Refuge have
 strict checks and no mismatch permission. Manual **Enable plugin** grants no
 exception. Review or revoke the permission in the source details of **Plugins**; retry earlier failed
 media explicitly with **Retry missing media**. See the

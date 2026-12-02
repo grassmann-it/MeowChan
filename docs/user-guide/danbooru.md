@@ -26,11 +26,25 @@
    für Downloads aus Suchbeobachtungen und für die Anzeige gespeicherter
    Booru-Medien unter Medien und in der Galerie. Unter **Inhaltsregeln** kannst
    du die Obergrenze und die Tag-Blacklist ändern.
-2. Wähle **e926**, gib einen Tag ein und klicke auf **Suchen**. Danbooru und
-   e926 sind standardmäßig aktiv. Wenn du **e621** verwenden möchtest, wähle
-   unter **Plugins → Quellen** e621 und klicke auf **Diese Website einschalten**.
-   Wähle anschließend e621 in Booru. Die mitgelieferten Booru-Quellen arbeiten
-   mit anonymen Anfragen.
+2. Wähle **e926**, gib einen Tag ein und klicke auf **Suchen**. Danbooru, e926
+   und e621 sind im neuen Profil vorausgewählt. Ist die gewünschte Quelle
+   deaktiviert, wähle sie im Booru-Tab und klicke auf **Aktivieren**.
+3. Für Gelbooru.com schaltest du die Quelle ein und speicherst unter
+   **Einstellungen → Quellen / Konten** den API-Schlüssel und die numerische
+   Benutzer-ID. Gib das Konto für Suche und Einzelposts frei. Suchbeobachtungen
+   brauchen eine eigene Freigabe. Bei AIBooru und Derpibooru ist das Konto
+   optional. [Konten je Quelle](../Help.md#booru-accounts)
+4. **Post-Link oder ID → Post abrufen** zeigt die Metadaten und verfügbare Vorschauen.
+   **Original herunterladen** (kurz **Laden**) reiht ein verfügbares Original ein.
+   Über **Downloads → Hinzufügen** fordert ein unterstützter Postlink das Original
+   bei Verfügbarkeit gleich mit an. Ein Suchlink öffnet nur die vorausgefüllte Suche.
+
+Mit **Alle Treffer**, **Noch zu laden** und **Gespeichert** filterst du die aktuelle
+Ergebnisseite nach lokalem Downloadstatus. Über **Beobachten** speicherst du bei
+unterstützten Quellen die Tag-Suche. **Tag folgen** im Kontextmenü eines Treffer-Tags
+beobachtet nur diesen Tag auf derselben Quelle und Instanz. Die erste erfolgreiche
+Prüfung erfasst den Ausgangsbestand, ohne vorhandene Originale zu laden. Erst
+spätere Prüfungen reihen neue passende Originale ein.
 
 Die Blacklist blendet passende Treffer aus und zeigt ihre Anzahl.
 Suchbeobachtungen überspringen gefilterte Treffer. Bereits gespeicherte
@@ -67,7 +81,7 @@ Die folgenden Abschnitte beschreiben die Danbooru-Funktionen in 1.1.
 
 MeowChan behandelt Danbooru in der 1.1-Linie als **öffentliche,
 schreibgeschützte Quelle**. Die Oberfläche zeigt Treffer und Provider-Metadaten;
-ein Original kommt erst durch **Original laden** oder einen anderen ausdrücklichen
+ein Original kommt erst durch **Original herunterladen** oder einen anderen ausdrücklichen
 Downloadauftrag in die normale MeowChan-Downloadwarteschlange. Das Markieren eines
 Treffers allein startet keinen Download. Die Danbooru-Suche in dieser Version
 läuft ohne Provider-Konto. Für Änderungen an Tabs, gespeicherten Suchen und
@@ -160,7 +174,7 @@ Deaktivieren des Plugins unter Plugins.
 - Eine Danbooru-Post-URL oder eine numerische Post-ID kann auf der Booru-Seite über
   **Post abrufen** geladen werden. Das legt keine Suchbeobachtung an. Die Vorschau
   und die Provider-Metadaten werden zuerst angezeigt; das Original kommt erst nach
-  **Original laden** in die Downloadwarteschlange.
+  **Original herunterladen** in die Downloadwarteschlange.
 - Eine Danbooru-Suchadresse oder die Danbooru-Website-Adresse kann in **Downloads**
   eingefügt werden. Sie öffnet die Booru-Seite mit vorbefüllter Suche und
   fragt noch nichts beim Provider an. Eine Post-Adresse über **Downloads →
@@ -174,11 +188,11 @@ Deaktivieren des Plugins unter Plugins.
 
 ## Treffer in der Vorschau durchsehen
 
-**Galerie** über den Ergebnissen und **In Galerie öffnen** auf einer Trefferkarte
+**Galerie** über den Ergebnissen und **In der Galerie öffnen** auf einer Trefferkarte
 öffnen die Galerie. **In neuem Fenster öffnen** zeigt denselben Treffer im Popout. Enter
 oder ein Doppelklick auf den Kartenkörper eines noch nicht gespeicherten Treffers
 öffnet dieselbe Ansicht. Ist das Original schon lokal gespeichert, führen diese
-beiden Hauptgesten weiterhin zu **In Medien anzeigen**. Schaltflächen, Tags und
+beiden Hauptgesten weiterhin zu **In Medien zeigen**. Schaltflächen, Tags und
 Text innerhalb der Karte behalten ihre eigenen Aktionen.
 
 Beide Ansichten zeigen zuerst die bereits von der Suche geladene **Vorschau**, sofern
@@ -187,7 +201,7 @@ größere, vom Anbieter verkleinerte Fassung (**Sample**) nachladen. Dafür gelt
 die eingestellten Grenzen für Downloadgröße (MiB), Pixelzahl und Antwortfrist.
 Auch die dekodierte Bildbreite ist einstellbar. Beim Wechsel zu einem anderen
 Treffer oder beim Schließen bricht die Galerie den laufenden Sample-Abruf ab.
-**Original laden** oder das zugehörige Tastenkürzel reiht das Original ausdrücklich
+**Original herunterladen** oder das zugehörige Tastenkürzel reiht das Original ausdrücklich
 zum Download ein.
 
 | Taste oder Aktion | Wirkung in der Booru-Vorschau |
@@ -195,7 +209,7 @@ zum Download ein.
 | Links / Rechts, Zurück / Weiter | Vorheriger/nächster Treffer auf der aktuellen Ergebnisseite; kein Umlauf am Rand |
 | Leertaste / Enter auf dem Bild | Angezeigten Treffer markieren oder die Markierung entfernen |
 | Auswahlkästchen | Gleiche Markierung wie auf der Trefferkarte; bleibt beim Schließen und Wiederöffnen auf derselben Ergebnisseite erhalten |
-| **Original laden**, Strg+E (⌘+E auf macOS) | Nur das angezeigte Original einreihen beziehungsweise erneut versuchen, nicht alle markierten Treffer |
+| **Original herunterladen**, Strg+E (⌘+E auf macOS) | Nur das angezeigte Original einreihen beziehungsweise erneut versuchen, nicht alle markierten Treffer |
 | Esc / Schließen | Vorschau schließen und den Fokus auf die zuletzt betrachtete Trefferkarte zurückgeben |
 
 Das Downloadkürzel folgt deiner eigenen Belegung für **Exportieren**. Die üblichen
@@ -298,7 +312,7 @@ Ein temporärer Providerfehler löscht keine Suchbeobachtung und pausiert nicht
 still die übrigen lokalen Medien.
 
 Ist das Danbooru-Plugin deaktiviert oder läuft es nicht, werden neue Suchen,
-Postabrufe, **Original laden** und Befehle für Suchbeobachtungen mit dem Hinweis
+Postabrufe, **Original herunterladen** und Befehle für Suchbeobachtungen mit dem Hinweis
 abgelehnt, dass das Plugin nicht verfügbar ist; es läuft auch keine Prüfung. Eine
 Prüfung, die beim Deaktivieren noch läuft, wird verworfen und legt keine Baseline
 fest. Bereits in die Downloadwarteschlange aufgenommene Originale bleiben dort und

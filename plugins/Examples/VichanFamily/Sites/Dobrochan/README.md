@@ -3,7 +3,7 @@
 The experimental source `dobrochan` ships in the `meowchan.source.vichan` family
 in MeowChan 1.2. Its single declared network host is `rf.dobrochan.net` for JSON
 metadata and original media. The per-site switch is available in **Plugins →
-Sources** and in new-profile source selection. Existing profiles use their
+Sources** and is preselected in new-profile source selection. Existing profiles use their
 saved choice or their profile's bundled-default policy. Approving a replacement
 vichan bundle can require the normal bundled-build review because this adds a
 source and host. Dobrochan uses strict provider size and MD5 checks.
@@ -45,7 +45,8 @@ source and host. Dobrochan uses strict provider size and MD5 checks.
 
 ## Routes and limits
 
-Use the board or a single decimal thread URL under `/vichan/` in Downloads.
+In **Downloads → Add**, enter a board URL such as `https://rf.dobrochan.net/vichan/d/`
+or a single thread URL such as `https://rf.dobrochan.net/vichan/d/res/1307.html`.
 The catalog is a partial observation. Thread state comes from the requested
 thread JSON endpoint. Board discovery, historical archives, previews, posting
 and login are outside the adapter's scope.

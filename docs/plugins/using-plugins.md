@@ -1,6 +1,6 @@
 # Install, edit and activate plugins
 
-These instructions describe plugin use in the MeowChan 1.1 source tree. Extract
+These instructions describe plugin use in MeowChan. Extract
 the complete application package before starting: its worker, compiler and reference files
 are required for the corresponding plugin operations. See
 [validation](validation.md) for the scope of packaging and native-platform checks.
@@ -23,9 +23,8 @@ are required for the corresponding plugin operations. See
    **Show plugin** is another route to that source's entry.
 2. Choose **Enable plugin** or **Disable plugin** to change availability now.
    These actions use the already selected valid build; manual enablement grants
-   no provider-size/MD5 exception. The supplied experimental board/thread sources
-   default disabled at first registration; existing saved states are retained. See
-   [experimental activation](#experimental-sources-and-media-checks) for their distinct checks.
+   no provider-size/MD5 exception. Check each site's switch under **Plugins → Sources**. See
+   [experimental activation](#experimental-sources-and-media-checks) for the checks that apply to each source.
    **Source and watches**
    opens the related source and its watched entries when available.
 3. Use **Actions** → **Open settings** to reach available plugin/source options.
@@ -84,22 +83,22 @@ this section. To add or edit a trusted `.cs` source, follow the next sections.
 ## Experimental sources and media checks
 
 The supplied experimental board/thread sources are Kohlchan, Wizchan, Endchan,
-Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, 7chan, BBW-Chan,
-CapybaraChan, 8chan.moe and Fchan. They start disabled when first registered in
-a profile. MeowChan 1.2 skips the old Anon Imageboards and Guro.cx registrations
+Leftypol, 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge, 7chan, BBW-Chan,
+CapybaraChan, 8chan.moe and Fchan. In a new 1.2 profile these sites are
+preselected under **Bundled sources**. MeowChan 1.2 skips the old Anon Imageboards and Guro.cx registrations
 at startup when their bundles are absent.
 Existing profiles keep their saved enable/disable and permission choices; an
 upgrade does not reset them. Registration does not establish live service health;
 see the source-specific notes and dated validation evidence for tested behavior.
 
-Wizchan, Leftypol, Uboachan and SushiChan (with Lainchan) are sites of the
+Wizchan, Leftypol, Uboachan, SushiChan and Dobrochan Refuge (with Lainchan) are sites of the
 **vichan family** plugin, ZZZchan of the **jschan family** plugin. A family
 plugin is on by default and is the master switch for all of its sites; each site
 also has its own switch (**Turn this site on/off** on the Sources page, saved in
-`chan-sources.json` in the profile). An experimental site starts off; Lainchan
-starts on. The activation confirmation below turns on only the submitted site
-(and its plugin, if that was off). When a profile from 1.0.x is first opened, each
-site takes over the on/off state of its former single-site plugin; the source IDs
+`chan-sources.json` in the profile). In older profiles without bundled defaults,
+experimental sites start off unless enabled. The activation confirmation below turns on only the submitted site
+(and its plugin, if that was off). When a profile from 1.0.x is first opened, sites
+with a former single-site plugin take over its on/off state; the source IDs
 are unchanged, so watches, archives and rules keep working. The old single-site plugins then leave the plugin
 list for good: their state is kept as the site switch and in a backup file `plugin-state/state.pre-retirement-*.json`,
 and their cached builds are removed from `plugin-cache`. A bundled plugin whose build changed and that waits for a
@@ -110,10 +109,10 @@ starts strict again until you allow it once more on the Sources page.
 | Sources | Activation confirmation | Integrity behavior |
 | --- | --- | --- |
 | Kohlchan, Wizchan, Endchan, Leftypol, 7chan, BBW-Chan, CapybaraChan, 8chan.moe, Fchan | **Activate and allow differences** | Explicit profile/source permission can allow provider size/MD5 differences. Raw provider values and measured local values remain separate. |
-| 2ch / Двач, Uboachan, ZZZchan, SushiChan | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
+| 2ch / Двач, Uboachan, ZZZchan, SushiChan, Dobrochan Refuge | **Activate source** | Exact provider hashes/sizes remain strict. There is no size/MD5 exception checkbox or automatic grant for these sources. 2ch is the one source here that reports no checksum expectation: its MD5 and size describe a different file than the one it serves (checked in live runs on 11.11.2026), so the MD5 is validated for format but not compared, and the size is kept only as a rounded annotation, never an exact byte expectation or a byte-limit substitute. After an update that dropped the 2ch MD5, the first re-check of an already archived 2ch thread downloads each original once more into the same files (no duplicate tile), and your tags on those media move to the new revision; favorites and ratings are unaffected. |
 
 Experimental describes the current support status. It grants no exception.
-For the four strict sources, confirming enables the source only. URLs continue
+For the strict sources in the second row, confirming enables the source only. URLs continue
 after successful activation; closing or retrying never adds a mismatch grant.
 Provider SHA-1 always remains strict, including Uboachan SHA-1 metadata; it is
 compared separately from any MD5 metadata.
