@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using MeowChan.Archive;
+using MeowChan.Downloader;
 using MeowChan.FolderSources;
 using MeowChan.Storage;
 using MeowChan.Tags;
@@ -17,6 +18,7 @@ namespace MeowChan.Persistence;
 internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, Dictionary<string, string> exactFiles)
 {
     private const string OriginalOutputRoot = "originalOutputRoot";
+    private const string OriginalOutputVolume = "originalOutputVolume";
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static readonly StringComparer PathComparer = ProfileSnapshot.PathComparer;
     private static readonly string[] Documents =
@@ -91,7 +93,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 if (ReadString(row[field]) is not { } path) continue;
                 if (name == BooruCatalogStore.FileName && field == OriginalOutputRoot)
                 {
-                    changed |= SetPath(row, field, MapOriginalOutputRoot(path));
+                    changed |= RelocateOriginalOutput(row, path);
                     continue;
                 }
                 // Earlier snapshots may not have captured directories referenced only by their tagging queue.
@@ -117,17 +119,30 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
         foreach (string name in WorkDatabases) relocation.RewriteWork(Path.Combine(staged, name));
 
-        string MapOriginalOutputRoot(string path)
+        bool RelocateOriginalOutput(JsonObject row, string path)
         {
+            // Older snapshots can contain copies of linked external media. Their pending bindings are not profile-local.
             if (!Path.IsPathFullyQualified(path) || NormalizeRoot(path) is not { } full
                 || RelativeTo(snapshot.SourceDirectory, full) is not { Length: > 0 } sourceRelative
+                || IncludesPath(linkedRoots, full) || IncludesPath(excludedLinks, full)
                 || relocation.MapDirectory(full, out string? sourceRoot) is not { } mapped
-                || RelativeTo(target, mapped) is not { Length: > 0 } targetRelative) return path;
+                || PathComparer.Equals(full, mapped)
+                || RelativeTo(target, mapped) is not { Length: > 0 } targetRelative) return false;
 
             // Managed media can create staging directories that were absent from the source profile tree.
             if (PathComparer.Equals(sourceRoot, snapshot.SourceDirectory)
-                && !(capturedProfileDirectories ??= snapshot.Directories.ToHashSet(PathComparer)).Contains(sourceRelative)) return path;
-            return Directory.Exists(ProfileSnapshot.Child(staged, targetRelative)) ? mapped : path;
+                && !(capturedProfileDirectories ??= snapshot.Directories.ToHashSet(PathComparer)).Contains(sourceRelative)) return false;
+            string stagedRoot = ProfileSnapshot.Child(staged, targetRelative);
+            if (!Directory.Exists(stagedRoot)) return false;
+
+            if (!string.IsNullOrWhiteSpace(ReadString(row[OriginalOutputVolume])))
+            {
+                // The published directory does not exist yet. Its staged copy is renamed on the same filesystem.
+                var readVolume = operation.ReadDownloadVolume ?? DownloadVolumeIdentity.Read;
+                row[OriginalOutputVolume] = readVolume(stagedRoot)
+                    ?? throw new InvalidDataException($"The volume for the copied Booru original output '{mapped}' could not be identified.");
+            }
+            return SetPath(row, OriginalOutputRoot, mapped);
         }
 
         bool IsExcludedOriginal(string path)
