@@ -261,37 +261,40 @@ internal sealed partial class BooruAccountBinding
             return new(SecretStoreStatus.Missing);
         }
 
-        SecretStoreRead read;
-        try { read = ReadFromStore(id, token); }
-        catch (Exception error) when (IsProfileFailure(error))
+        SecretStoreRead? read = null;
+        try
         {
-            state = BooruAccountState.ProfileUnavailable;
-            return new(SecretStoreStatus.Unavailable);
-        }
+            try { read = ReadFromStore(id, token); }
+            catch (Exception error) when (IsProfileFailure(error))
+            {
+                state = BooruAccountState.ProfileUnavailable;
+                return new(SecretStoreStatus.Unavailable);
+            }
 
-        if (read.Status != SecretStoreStatus.Available)
-        {
             state = StateOf(read.Status);
-            return read;
-        }
+            if (read.Status == SecretStoreStatus.Available)
+            {
+                if (!CredentialsMatch(scope, descriptor, read.Bytes))
+                {
+                    state = BooruAccountState.ConfirmationRequired;
+                    return new(SecretStoreStatus.Missing);
+                }
+                state = BooruAccountState.Ready;
+            }
 
-        ReadOnlySpan<byte> bytes = read.Bytes;
+            SecretStoreRead result = read;
+            read = null;
+            return result;
+        }
+        finally { read?.Dispose(); }
+    }
+
+    private static bool CredentialsMatch(BooruAccountScope scope, BooruAccountDescriptor? descriptor, ReadOnlySpan<byte> bytes)
+    {
         if (bytes.Length is <= ScopeFingerprintBytes or > SecretStoreRead.MaximumBytes
-            || !bytes[..ScopeFingerprintBytes].SequenceEqual(scope.Fingerprint(descriptor)))
-        {
-            read.Dispose();
-            state = BooruAccountState.ConfirmationRequired;
-            return new(SecretStoreStatus.Missing);
-        }
+            || !bytes[..ScopeFingerprintBytes].SequenceEqual(scope.Fingerprint(descriptor))) return false;
         using BooruCredentials? fields = BooruCredentials.Open(descriptor, bytes[ScopeFingerprintBytes..]);
-        if (fields is null)
-        {
-            read.Dispose();
-            state = BooruAccountState.ConfirmationRequired;
-            return new(SecretStoreStatus.Missing);
-        }
-        state = BooruAccountState.Ready;
-        return read;
+        return fields != null;
     }
 
     private SecretStoreRead ReadFromStore(Guid reference, CancellationToken token)
