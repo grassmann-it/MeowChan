@@ -39,12 +39,10 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     private readonly BooruOriginalQueue _originals;
     private readonly BooruProducerLifecycle? _lifecycle;
     private readonly bool _startWatchers;
-    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+    private readonly BooruAsyncPermits _lifecycleGate = new(1);
     // Guards the recovery run bookkeeping against the lifecycle's Changed callback, which can run on any thread.
     private readonly object _recoverySync = new();
-    private CancellationTokenSource? _recoveryCancellation;
-    private Task<IReadOnlyList<BooruOriginalAdmission>> _recovery = Task.FromResult<IReadOnlyList<BooruOriginalAdmission>>([]);
-    private long _recoveryGeneration = -1;
+    private RecoveryRun _recovery = new(null, Task.FromResult<IReadOnlyList<BooruOriginalAdmission>>([]), -1);
     private bool _recoveryEnabled;
     // Also cancels a StartAsync parked in EnterAsync before it can release _lifecycleGate. Null is the
     // terminal stop fence. Accessed under _recoverySync so no new start can link to a disposed source.
@@ -74,21 +72,16 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     /// queue. An expected failure (unreadable catalog, profile closing) is logged and yields an empty list; only a
     /// programming error faults it.
     /// </summary>
-    internal Task<IReadOnlyList<BooruOriginalAdmission>> Recovery => Volatile.Read(ref _recovery);
+    internal Task<IReadOnlyList<BooruOriginalAdmission>> Recovery => Volatile.Read(ref _recovery).Completion;
 
     /// <summary>The transient global session pause gate of the scheduler (F3); see <see cref="DanbooruWatcherScheduler.SetSessionPaused"/>.</summary>
     internal void SetSessionPaused(bool paused) => Scheduler.SetSessionPaused(paused);
 
     internal async Task StartAsync(CancellationToken cancellationToken = default)
     {
-        CancellationTokenSource startup;
-        lock (_recoverySync)
-        {
-            if (_startupStop is null) return;
-            startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _startupStop.Token);
-        }
-        using CancellationTokenSource start = startup;
-        CancellationToken startToken = start.Token;
+        using CancellationTokenSource? startup = CreateStartupCancellation(cancellationToken);
+        if (startup is null) return;
+        CancellationToken startToken = startup.Token;
         await _lifecycleGate.WaitAsync(startToken).ConfigureAwait(false);
         try
         {
@@ -127,6 +120,12 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
         finally { _lifecycleGate.Release(); }
     }
 
+    private CancellationTokenSource? CreateStartupCancellation(CancellationToken cancellationToken)
+    {
+        lock (_recoverySync)
+            return _startupStop is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _startupStop.Token);
+    }
+
     private void OnLifecycleChanged()
     {
         // A fresh generation re-admits what is still pending; the previous run was cut and drained before it opened.
@@ -138,27 +137,37 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     private void StartRecoveryLocked()
     {
         BooruProducerUse? use = null;
-        if (_lifecycle != null)
+        CancellationTokenSource? cancellation = null;
+        try
         {
-            if (_lifecycle.Generation == _recoveryGeneration) return;
-            use = _lifecycle.TryEnter();
-            if (use is null) return;
-            if (use.Generation == _recoveryGeneration)
+            RecoveryRun previous = _recovery;
+            if (_lifecycle != null)
             {
-                use.Dispose();
-                return;
+                if (_lifecycle.Generation == previous.Generation) return;
+                use = _lifecycle.TryEnter();
+                if (use is null || use.Generation == previous.Generation) return;
             }
-            _recoveryGeneration = use.Generation;
+            else if (previous.Cancellation != null) return;
+
+            cancellation = use is null ? new() : CancellationTokenSource.CreateLinkedTokenSource(use.Cut);
+            CancellationToken token = cancellation.Token;
+            BooruProducerUse? recoveryUse = use;
+            Task<IReadOnlyList<BooruOriginalAdmission>> started = Task.Run(() => RecoverAsync(token, recoveryUse), CancellationToken.None);
+            use = null; // The running task now releases the generation use.
+            Volatile.Write(ref _recovery, new RecoveryRun(cancellation, started, recoveryUse?.Generation ?? -1));
+            cancellation = null; // The published run owns cancellation until it is replaced or stopped.
+            // The previous run belonged to a drained generation, so it has already ended.
+            previous.Cancellation?.Dispose();
         }
-        else if (_recoveryCancellation != null) return;
-        CancellationTokenSource recovery = use is null ? new() : CancellationTokenSource.CreateLinkedTokenSource(use.Cut);
-        CancellationTokenSource? previous = _recoveryCancellation;
-        _recoveryCancellation = recovery;
-        Task<IReadOnlyList<BooruOriginalAdmission>> started = Task.Run(() => RecoverAsync(recovery.Token, use), CancellationToken.None);
-        Volatile.Write(ref _recovery, started);
-        // The previous run belonged to a drained generation, so it has already ended.
-        previous?.Dispose();
+        finally
+        {
+            cancellation?.Dispose();
+            use?.Dispose();
+        }
     }
+
+    private sealed record RecoveryRun(CancellationTokenSource? Cancellation,
+        Task<IReadOnlyList<BooruOriginalAdmission>> Completion, long Generation);
 
     private async Task<IReadOnlyList<BooruOriginalAdmission>> RecoverAsync(CancellationToken cancellationToken,
         BooruProducerUse? use)
@@ -183,30 +192,26 @@ internal sealed class DanbooruWatcherHost : IAsyncDisposable
     private Task EndRecoveryAsync() => AwaitRecoveryAsync(CancelRecovery());
 
     /// <summary>Synchronously disables new recovery runs and cancels the current one.</summary>
-    private (CancellationTokenSource? Cancellation, Task<IReadOnlyList<BooruOriginalAdmission>> Run) CancelRecovery()
+    private RecoveryRun CancelRecovery()
     {
         if (_lifecycle != null) _lifecycle.Changed -= OnLifecycleChanged;
-        CancellationTokenSource? recovery;
-        Task<IReadOnlyList<BooruOriginalAdmission>> running;
+        RecoveryRun recovery;
         lock (_recoverySync)
         {
             _recoveryEnabled = false;
-            _recoveryGeneration = -1;
-            recovery = _recoveryCancellation;
-            _recoveryCancellation = null;
-            running = Recovery;
+            recovery = _recovery;
+            Volatile.Write(ref _recovery, recovery with { Cancellation = null, Generation = -1 });
         }
-        try { recovery?.Cancel(); }
+        try { recovery.Cancellation?.Cancel(); }
         catch (ObjectDisposedException) { }
-        return (recovery, running);
+        return recovery;
     }
 
-    private static async Task AwaitRecoveryAsync(
-        (CancellationTokenSource? Cancellation, Task<IReadOnlyList<BooruOriginalAdmission>> Run) recovery)
+    private static async Task AwaitRecoveryAsync(RecoveryRun recovery)
     {
         // A recovery admission waiting at the queue observes the cancellation; one already handed over
         // keeps its own queue job. Only a programming error faults RecoverAsync.
-        try { await recovery.Run.ConfigureAwait(false); }
+        try { await recovery.Completion.ConfigureAwait(false); }
         finally { recovery.Cancellation?.Dispose(); }
     }
 

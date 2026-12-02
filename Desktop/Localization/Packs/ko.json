@@ -3710,6 +3710,7 @@
     "booru.ui.status.lookingUp": "게시물 #{0} 조회 중…",
     "booru.ui.status.results": "“{2}”에 대한 {1}페이지 결과 {0}개",
     "booru.ui.status.post": "게시물 #{0}. 원본은 “원본 다운로드”를 선택했을 때만 다운로드됩니다.",
+    "booru.ui.status.postFound": "찾은 게시물: #{0}.",
     "booru.ui.status.empty": "{1}페이지에서 “{0}”에 해당하는 게시물이 없습니다.",
     "booru.ui.status.offline": "소스에 연결할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
     "booru.ui.status.rateLimited": "{1}가 일시 중지를 요청했습니다. 요청은 {0}에 재개되며 그때까지 아무것도 보내지 않습니다.",

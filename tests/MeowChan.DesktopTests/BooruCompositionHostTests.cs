@@ -53,6 +53,7 @@ public sealed class BooruCompositionHostTests
     public async Task SzurubooruRecoversAnAcceptedOriginalExactlyOnceForItsOwnInstance()
     {
         using TempDirectory profile = new();
+        SaveTestConfig(profile.Path, paused: true);
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
             lease.Admission.CompleteStartup();
@@ -75,7 +76,7 @@ public sealed class BooruCompositionHostTests
         BooruHostServices services = new(fixture.Services, http);
         BooruProviderBinding[] bindings = [Bind(other), Bind(source)];
 
-        await using (DesktopSessionHost session = await StartAsync(profile.Path, stub, () => null, paused: true, bindings: bindings))
+        await using (DesktopSessionHost session = await StartAsync(profile.Path, stub, () => null, writeConfig: false, bindings: bindings))
         {
             await WaitAsync(() => session.ActiveBooruServices.Count == 2, "both Szurubooru instances");
             BooruSessionComposition owner = Owner(session, source);
@@ -1014,16 +1015,18 @@ public sealed class BooruCompositionHostTests
 
     private static BooruCatalogSnapshot ReadCatalog(DesktopSessionHost host) => host.BooruComposition!.Catalog.Read();
 
+    private static void SaveTestConfig(string profile, bool paused) => new Config
+    {
+        DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = paused, SaveUrlsOnExit = true,
+        AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
+        MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0
+    }.SaveConfig(profile);
+
     internal static async Task<DesktopSessionHost> StartAsync(string profile, DanbooruStub stub, Func<BooruProviderBinding?> binding,
         bool paused = false, bool writeConfig = true, DanbooruWatcherSchedulerOptions? options = null,
         BooruProviderBinding[]? bindings = null)
     {
-        if (writeConfig) new Config
-        {
-            DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = paused, SaveUrlsOnExit = true,
-            AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
-            MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0
-        }.SaveConfig(profile);
+        if (writeConfig) SaveTestConfig(profile, paused);
         Directory.CreateDirectory(Path.Combine(profile, "media"));
         DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>(),
             updateSessionFactory: (path, config) => new UpdateSession(path, config, stub.Client(), disableEnvironment: () => "1"))

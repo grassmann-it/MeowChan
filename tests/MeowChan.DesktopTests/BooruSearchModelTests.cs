@@ -693,12 +693,36 @@ public sealed class BooruSearchModelTests : IDisposable
         Assert.False(_model.View.HasPreviousPage);
     }
 
-    [Fact]
-    public async Task OneShotLoadOriginalCarriesTheOneShotOrigin()
+    [Theory]
+    [InlineData(nameof(BooruOriginalAccess.Available), true)]
+    [InlineData(nameof(BooruOriginalAccess.NotOffered), false)]
+    [InlineData(nameof(BooruOriginalAccess.Restricted), false)]
+    public async Task OneShotStatusAndQueueFollowOriginalAvailability(string accessName, bool canDownload)
     {
-        await BooruTestSupport.SearchAsync(_model, "https://danbooru.donmai.us/posts/77");
-        await _model.LoadOriginalAsync("77");
-        Assert.Equal(("77", BooruLoadOrigin.OneShot), Assert.Single(_h.Queue.Loads));
+        BooruOriginalAccess access = Enum.Parse<BooruOriginalAccess>(accessName);
+        _h.Search.OnPost = (id, _) => Task.FromResult(
+            BooruCallResult<BooruPostView>.Ok(BooruUiFixtures.Post(id, original: access, preview: false)));
+        await BooruTestSupport.SearchAsync(_model, "77", BooruInputMode.Post);
+        await _model.RefreshLocalStatesAsync();
+
+        BooruSearchView view = _model.View;
+        Assert.Equal("77", Assert.Single(_h.Search.PostReads));
+        Assert.Empty(_h.Search.Searches);
+        Assert.Equal(BooruSearchStatus.Results, view.Status);
+        Assert.True(view.IsPostResult);
+        BooruResultRowView row = Assert.Single(view.Rows);
+        Assert.Equal(access, row.Post.OriginalAccess);
+        Assert.Equal(canDownload, row.CanLoad && !row.CanRetry);
+        string key = canDownload ? "booru.ui.status.post" : "booru.ui.status.postFound";
+        Assert.Equal(Texts.T(key, "77"), BooruText.SearchStatus(view, paused: false));
+        Assert.Empty(_h.Queue.Loads);
+
+        await _model.LoadOriginalAsync("77", BooruResultTarget.From(view, row));
+        if (canDownload)
+            Assert.Equal(("77", BooruLoadOrigin.OneShot), Assert.Single(_h.Queue.Loads));
+        else
+            Assert.Empty(_h.Queue.Loads);
+        Assert.Equal(Texts.T("booru.ui.status.postFound", "77"), BooruText.SearchStatus(_model.View, paused: false));
     }
 
     [Fact]

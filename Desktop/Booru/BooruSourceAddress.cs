@@ -97,7 +97,7 @@ internal sealed record BooruSourceAddress(
             return host == selected && source.BaseUri.IdnHost == selected;
         if (source.SourceId == AIBooruSource.Id)
             return string.Equals(host, AIBooruSource.MetadataHost, StringComparison.OrdinalIgnoreCase);
-        if (string.Equals(host, source.BaseUri.Host, StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(host, source.BaseUri.IdnHost, StringComparison.OrdinalIgnoreCase)) return true;
         if (BooruPostLinks.Host(source.SourceId) is { } known && string.Equals(host, known, StringComparison.OrdinalIgnoreCase))
             return true;
         if (source.SourceId == "konachan" && string.Equals(host, "konachan.net", StringComparison.OrdinalIgnoreCase))

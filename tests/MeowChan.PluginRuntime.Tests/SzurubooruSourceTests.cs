@@ -28,9 +28,13 @@ public sealed class SzurubooruSourceTests
     [InlineData("")]
     [InlineData("http://booru.example/")]
     [InlineData("https://127.0.0.1/")]
+    [InlineData("https://booru.example:80/")]
     [InlineData("https://booru.example:8443/")]
+    [InlineData("https://booru.example:0443/")]
+    [InlineData("https://booru.example:/")]
     [InlineData("https://user@booru.example/")]
     [InlineData("https://booru.example/api/")]
+    [InlineData("https://booru.example:443/api/")]
     [InlineData("https://booru.example/?key=value")]
     public void TemplateWithoutAnAdmissibleOriginExposesNoCapability(string origin)
     {
@@ -41,24 +45,30 @@ public sealed class SzurubooruSourceTests
         Assert.Empty(description.Filters);
     }
 
-    [Fact]
-    public void SelectedInstanceHasItsOwnIdentityAndExactlyTheDeclaredCapabilities()
+    [Theory]
+    [InlineData(Origin)]
+    [InlineData("HTTPS://BOORU.EXAMPLE")]
+    [InlineData("https://booru.example:443/")]
+    [InlineData("HTTPS://BOORU.EXAMPLE:443")]
+    public void SelectedInstanceHasItsOwnIdentityAndExactlyTheDeclaredCapabilities(string origin)
     {
-        Assert.Empty(SdkValidation.ValidateDescription(Plugin.Describe()));
-        Assert.Equal(Origin, Source.BaseUri.AbsoluteUri);
-        Assert.Equal("szurubooru.booru.example", Source.SourceId);
-        Assert.Equal(Source.SourceId, new SzurubooruPlugin("HTTPS://BOORU.EXAMPLE").Describe().Sources.Single().SourceId);
-        Assert.NotEqual(Source.SourceId, new SzurubooruPlugin("https://other.example/").Describe().Sources.Single().SourceId);
-        Assert.Equal(SourceCapabilities.PostSearch | SourceCapabilities.Previews | SourceCapabilities.OriginalMedia, Source.Capabilities);
-        Assert.Empty(Source.Routes);
-        Assert.Null(Source.Account);
-        Assert.Null(Source.BooruProfile!.Query.BeforeCursorPrefix);
-        Assert.Equal(PostOrderKind.StableOrdinal, Source.PostOrder);
+        PluginDescription description = new SzurubooruPlugin(origin).Describe();
+        Assert.Empty(SdkValidation.ValidateDescription(description));
+        Assert.Equal(PluginDeclarationStatus.Available, description.DeclarationStatus);
+        SourceDescription source = Assert.Single(description.Sources);
+        Assert.Equal(Origin, source.BaseUri.AbsoluteUri);
+        Assert.Equal("szurubooru.booru.example", source.SourceId);
+        Assert.NotEqual(source.SourceId, new SzurubooruPlugin("https://other.example/").Describe().Sources.Single().SourceId);
+        Assert.Equal(SourceCapabilities.PostSearch | SourceCapabilities.Previews | SourceCapabilities.OriginalMedia, source.Capabilities);
+        Assert.Empty(source.Routes);
+        Assert.Null(source.Account);
+        Assert.Null(source.BooruProfile!.Query.BeforeCursorPrefix);
+        Assert.Equal(PostOrderKind.StableOrdinal, source.PostOrder);
         Assert.Equal(new HttpHostDeclaration("booru.example", HttpHostPurpose.Metadata | HttpHostPurpose.PreviewMedia | HttpHostPurpose.OriginalMedia),
-            Assert.Single(Source.HttpHosts));
-        Assert.Equal(Origin + "post/42", BooruPostInput.CanonicalUrl(Source.SourceId, "42"));
-        Assert.Equal("42", BooruPostInput.ReadId(Source.SourceId, Origin + "post/42"));
-        Assert.Null(BooruPostInput.ReadId(Source.SourceId, "https://other.example/post/42"));
+            Assert.Single(source.HttpHosts));
+        Assert.Equal(Origin + "post/42", BooruPostInput.CanonicalUrl(source.SourceId, "42"));
+        Assert.Equal("42", BooruPostInput.ReadId(source.SourceId, Origin + "post/42"));
+        Assert.Null(BooruPostInput.ReadId(source.SourceId, "https://other.example/post/42"));
     }
 
     [Fact]

@@ -43,10 +43,15 @@ public sealed class SzurubooruPlugin : IBooruSourcePlugin
         if (!Uri.TryCreate(instanceOrigin, UriKind.Absolute, out Uri? uri)
             || uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || uri.UserInfo.Length != 0
             || uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0
-            || !string.Equals(instanceOrigin.TrimEnd('/'), "https://" + uri.Host, StringComparison.OrdinalIgnoreCase)
             || uri.HostNameType != UriHostNameType.Dns || !uri.Host.Contains('.') || uri.Host.EndsWith('.')
             || uri.Host.Any(character => !(char.IsAsciiLetterOrDigit(character) || character is '.' or '-'))
             || SourcePrefix.Length + uri.Host.Length > 128)
+            return;
+
+        string enteredOrigin = instanceOrigin.TrimEnd('/');
+        string bareOrigin = "https://" + uri.Host;
+        if (!string.Equals(enteredOrigin, bareOrigin, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(enteredOrigin, bareOrigin + ":443", StringComparison.OrdinalIgnoreCase))
             return;
 
         string host = uri.Host.ToLowerInvariant();

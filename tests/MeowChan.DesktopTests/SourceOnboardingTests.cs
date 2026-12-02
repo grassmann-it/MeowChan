@@ -237,6 +237,35 @@ public sealed class SourceOnboardingTests : IDisposable
     }
 
     [Fact]
+    public void BooruPostPasteMatchesAnIdnWebsiteAndItsSeparateMetadataHost()
+    {
+        const string sourceId = "custombooru";
+        const string pluginId = "test.custombooru";
+        SourceDescription source = MakeBooruSource(sourceId, "Custom Booru", "api.example") with
+        {
+            BaseUri = new("https://bücher.example/"),
+            HttpHosts = [new("api.example", HttpHostPurpose.Metadata), new("media.example", HttpHostPurpose.OriginalMedia)]
+        };
+        (SourceDescription, string?)[] known = [(source, pluginId)];
+
+        foreach (string url in new[]
+        {
+            "https://bücher.example/posts/42",
+            "https://xn--bcher-kva.example/posts/42",
+            "https://api.example/posts/42.json"
+        })
+        {
+            Assert.True(BooruSourceAddress.TryParse(url, known, out var address));
+            Assert.Equal((sourceId, pluginId, DanbooruAddressKind.Post, "42"),
+                (address!.SourceId, address.PluginId, address.Kind, address.PostId));
+        }
+
+        Assert.False(BooruSourceAddress.TryParse("https://bücher.example:8443/posts/42", known, out _));
+        Assert.False(BooruSourceAddress.TryParse("https://media.example/posts/42", known, out _));
+        Assert.False(BooruSourceAddress.TryParse("https://bücher.example.other.example/posts/42", known, out _));
+    }
+
+    [Fact]
     public void FirstRunSetupSourcesStepDefaultsAllBundledOnSupportsContentSettingsLinkAndSkip() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

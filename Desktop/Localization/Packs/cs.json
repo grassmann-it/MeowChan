@@ -3543,6 +3543,7 @@
     "booru.ui.status.lookingUp": "Vyhledává se příspěvek #{0}…",
     "booru.ui.status.results": "Výsledky na stránce {1} pro „{2}“: {0}",
     "booru.ui.status.post": "Příspěvek #{0}. Originál se stáhne, teprve když zvolíte „Stáhnout originál“.",
+    "booru.ui.status.postFound": "Příspěvek #{0} byl nalezen.",
     "booru.ui.status.empty": "Pro „{0}“ nebyly na stránce {1} nalezeny žádné příspěvky.",
     "booru.ui.status.offline": "Zdroj není dostupný. Zkontrolujte připojení a zkuste to znovu.",
     "booru.ui.status.rateLimited": "{1} požádalo o pauzu. Požadavky pokračují v {0}; do té doby se nic neodesílá.",
