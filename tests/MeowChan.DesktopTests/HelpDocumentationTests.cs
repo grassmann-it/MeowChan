@@ -1493,6 +1493,32 @@ public sealed class HelpDocumentationTests
     }
 
     [Fact]
+    public void AppThemeHelpNamesTheControlsInBothLanguages()
+    {
+        string help = Read(Help);
+        string english = Plain(Section(help, "App themes and colors"));
+        string german = Plain(Section(help, "App-Farbschemata und eigene Themes"));
+        foreach (string key in new[]
+        {
+            "settings.title", "settings.interface", "settings.theme", "settings.save",
+            "theme.light", "theme.dark", "r08d.settings.systemTheme", "theme.sepia",
+            "settings.themeColors.open", "theme.colors.apply", "action.cancel",
+            "settings.userThemes.label", "settings.userThemes.create", "settings.userThemes.edit",
+            "settings.userThemes.saveAs", "settings.userThemes.export", "settings.userThemes.import",
+            "settings.userThemes.remove",
+        })
+        {
+            Assert.Contains(BuiltInCatalog.English[key], english, StringComparison.Ordinal);
+            Assert.Contains(BuiltInCatalog.German[key], german, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("Dark starts with the OLED-black palette", english, StringComparison.Ordinal);
+        Assert.Contains("Dunkel verwendet standardmäßig die OLED-schwarze Palette", german, StringComparison.Ordinal);
+        Assert.Contains(".theme.json", english, StringComparison.Ordinal);
+        Assert.Contains(".theme.json", german, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void SettingsResetAndExportHelpSeparatesDraftSavedValuesAndBackupsInBothLanguages()
     {
         string text = Plain(Section(Read(Help), "Resetting and exporting settings"));

@@ -1657,6 +1657,82 @@ Status → Diagnostics does not re-enable acknowledged messages. Passive popup e
 not acknowledge a failure. Unstructured provider errors still distinguish their
 exact diagnostic text; changed error details can represent a separate occurrence.
 
+### App themes and colors
+
+Open **Settings → Interface**. Under **Theme**, choose **Light**, **Dark**,
+**System** or **Sepia**, then select **Save**. **Dark** starts with the OLED-black
+palette. **System** uses your Light or Dark colors according to the system
+setting. Profiles that previously used **OLED Black** now use **Dark**.
+**Sepia** uses fixed colors.
+
+To edit the built-in palettes, select **Customize colors…**. Choose **Light** or
+**Dark** in the editor and change the accent or individual colors. **Apply**
+saves the colors and applies them without a restart. The color editor requires
+a contrast of at least 4.5 : 1 for text. If your saved Dark colors fall below
+that minimum with the new palette, MeowChan shows the built-in Dark colors.
+Open **Customize colors…** to adjust your saved colors.
+
+In the **Theme library** you can keep several named themes in the same profile.
+
+1. Select **Light** or **Dark** under **Theme**, then choose **Create theme…**.
+   The new theme starts with the saved colors for that base. Give it a name,
+   choose an accent preset or edit the accent directly, and adjust colors
+   such as the background and text. **Apply** saves and activates the theme.
+2. To switch between themes, select a name under **Theme** and choose **Save**.
+   For a selected named theme, **Edit colors…** opens its saved colors and
+   **Save as theme…** opens a copy you can save under a new name. The light/dark
+   button in the header switches between the built-in palettes.
+3. Select a saved named theme and choose **Export theme…**. Save the
+   `.theme.json` file to share its name, base and color changes.
+4. In the receiving profile, choose **Import theme…** and open the file. Check
+   the name and colors in the editor. If the name is already in use, enter a
+   different one. Choose **Apply** to save and activate the imported theme or
+   **Cancel** to leave the profile as it was.
+
+**Remove theme…** asks before removing the selected named theme from the profile.
+If it was active, MeowChan uses its built-in Light or Dark base afterward.
+
+### App-Farbschemata und eigene Themes
+
+Öffne **Einstellungen → Oberfläche**. Wähle unter **Farbschema** **Hell**,
+**Dunkel**, **System** oder **Sepia** und klicke auf **Speichern**. **Dunkel**
+verwendet standardmäßig die OLED-schwarze Palette. **System** wählt je nach
+Systemeinstellung deine Farben für Hell oder Dunkel. Profile, die bisher
+**OLED-Schwarz** verwendeten, nutzen jetzt **Dunkel**. **Sepia** hat feste Farben.
+
+Mit **Farben anpassen…** bearbeitest du die eingebauten Paletten. Wähle im
+Editor **Hell** oder **Dunkel** und ändere den Akzent oder einzelne Farben.
+**Übernehmen** speichert die Farben und wendet sie ohne Neustart an. Der Editor
+verlangt für Text einen Kontrast von mindestens 4,5 : 1. Unterschreiten deine
+gespeicherten Farben für Dunkel mit der neuen Palette diesen Mindestwert,
+zeigt MeowChan die eingebauten Farben für Dunkel. Mit **Farben anpassen…**
+kannst du die gespeicherten Farben bearbeiten.
+
+Unter **Eigene Themes** kannst du mehrere Themes mit eigenen Namen im selben
+Profil speichern.
+
+1. Wähle unter **Farbschema** **Hell** oder **Dunkel** und dann
+   **Theme erstellen…**. Das neue Theme startet mit den gespeicherten Farben
+   dieser Basis. Gib ihm einen Namen, wähle eine Akzent-Vorlage oder ändere
+   den Akzent direkt und passe Farben wie Hintergrund und Text an. Mit
+   **Übernehmen** speicherst und aktivierst du das Theme.
+2. Zum Wechseln wähle den Namen unter **Farbschema** und klicke auf
+   **Speichern**. Mit **Farben bearbeiten…** öffnest du die gespeicherten
+   Farben des ausgewählten Themes. **Als Theme speichern…** öffnet eine Kopie,
+   die du unter einem neuen Namen speichern kannst. Die Hell-Dunkel-Schaltfläche
+   in der Kopfleiste wechselt zwischen den eingebauten Paletten.
+3. Wähle ein gespeichertes eigenes Theme und klicke auf **Theme exportieren…**.
+   Gib die gespeicherte `.theme.json`-Datei weiter. Sie enthält den Namen, die
+   Basis und die Farbänderungen des Themes.
+4. Wähle im Zielprofil **Theme importieren…** und öffne die Datei. Prüfe den
+   Namen und die Farben im Editor. Ist der Name bereits vergeben, gib einen
+   anderen ein. Mit **Übernehmen** speicherst und aktivierst du das importierte
+   Theme. Mit **Abbrechen** bleibt das Profil wie zuvor.
+
+**Theme entfernen…** fragt nach, bevor das ausgewählte eigene Theme aus dem
+Profil entfernt wird. War es aktiv, verwendet MeowChan danach seine eingebaute
+helle oder dunkle Basis.
+
 ### Resetting and exporting settings
 
 **English:** Use **Reset** beside one of the seven editable section headings
@@ -2449,9 +2525,8 @@ Settings. **Back to post** returns to the same reading position.
 Choose **App theme** to use the app's colors there again. The rest of the app,
 including the gallery interface, follows **Settings → Interface → Theme**.
 The gallery’s image background defaults to **Black**. Choose **Background → Theme**
-in the gallery to use the app color behind images. **OLED Black**
-and **Sepia** are fixed app palettes. **Customize colors…** edits the **Light**
-and **Dark** palettes, which also apply when **System** chooses either one.
+in the gallery to use the app color behind images. See
+[App themes and colors](#app-themes-and-colors) for customizing the app palette.
 
 Öffne in der Reader-Leiste das Zahnrad **Einstellungen** und wähle
 **Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
@@ -2464,9 +2539,8 @@ Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
 der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
 Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.
 Wähle in der Galerie **Hintergrund → Design**, um hinter Bildern die App-Farbe
-zu verwenden. **OLED-Schwarz** und **Sepia** sind feste App-Farbschemata. Mit
-**Farben anpassen…** bearbeitest du die Farben für **Hell** und **Dunkel**.
-Sie gelten auch, wenn **System** eines der beiden Farbschemata auswählt.
+zu verwenden. Wie du die App-Farben änderst, steht unter
+[App-Farbschemata und eigene Themes](#app-farbschemata-und-eigene-themes).
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
