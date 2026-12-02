@@ -282,6 +282,7 @@ public sealed class FirstRunSetupTests
         Assert.False(saved.FirstRunSetupPending);
         Assert.Equal(1, saved.FirstRunSetupVersion);
         Assert.Equal(chosen, saved.DownloadPath);
+        Assert.Equal(MeowChan.Downloader.DownloadRootBinding.Capture(chosen), saved.ConfirmedDownloadRoot);
         Assert.Equal(2097152, saved.BandwidthLimiter);
         Assert.Equal(3, saved.MaxParallelDownloads);
         Assert.Equal("Light", saved.Theme);

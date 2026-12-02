@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
 
 namespace MeowChan.Desktop;
 
@@ -16,6 +17,7 @@ public sealed record DownloadDestinationResult(DownloadDestinationStatus Status,
     long? AvailableBytes = null, string? CleanupPath = null)
 {
     public bool CanApply => Status == DownloadDestinationStatus.Ready;
+    internal DownloadRootBinding? VerifiedRoot { get; init; }
 }
 
 /// <summary>
@@ -141,7 +143,14 @@ public sealed class DownloadDestinationValidator
     }
 
     private static DownloadDestinationResult ProbeFileSystem(string path, long reserveBytes)
-        => ProbeFileSystem(path, reserveBytes, new PhysicalFileSystem());
+    {
+        DownloadRootBinding? root = DownloadRootBinding.Capture(path);
+        DownloadDestinationResult result = ProbeFileSystem(path, reserveBytes, new PhysicalFileSystem());
+        if (!result.CanApply) return result;
+        return root != null && root == DownloadRootBinding.Capture(path)
+            ? result with { VerifiedRoot = root }
+            : result with { Status = DownloadDestinationStatus.Unavailable };
+    }
 
     internal static DownloadDestinationResult ProbeFileSystem(string path, long reserveBytes, IProbeFileSystem fileSystem)
     {

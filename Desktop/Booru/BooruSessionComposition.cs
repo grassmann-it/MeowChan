@@ -130,7 +130,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     private int _stopped;
 
     private BooruSessionComposition(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
-        Func<string> getOutputRoot, BooruProducerLifecycle producers, TimeProvider? clock, DanbooruWatcherSchedulerOptions? options,
+        Func<DownloadRootBinding?> getConfirmedRoot, BooruProducerLifecycle producers, TimeProvider? clock, DanbooruWatcherSchedulerOptions? options,
         BooruWorkspaceContent? content)
     {
         _binding = binding;
@@ -170,7 +170,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             string sourceId = binding.Source.SourceId;
             var mediaHosts = binding.Source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia))
                 .Select(host => host.Host).ToArray();
-            Originals = new BooruOriginalQueue(queue, catalog, getOutputRoot, _mediaClient,
+            Originals = new BooruOriginalQueue(queue, catalog, getConfirmedRoot, _mediaClient,
                 allowedMediaHosts: sourceId == DanbooruPostReference.ProviderId && mediaHosts.Length == 0 ? null : mediaHosts,
                 timeProvider: clock, sourceId: sourceId, isEnabled: content is null ? null : () => binding.IsSourceEnabled,
                 allowsContent: content is null ? null : content.Allows);
@@ -217,17 +217,17 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     internal event Action? AvailabilityChanged;
 
     internal static BooruSessionComposition Create(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
-        Func<string> getOutputRoot, BooruProducerLifecycle producers, TimeProvider? clock = null, DanbooruWatcherSchedulerOptions? options = null,
+        Func<DownloadRootBinding?> getConfirmedRoot, BooruProducerLifecycle producers, TimeProvider? clock = null, DanbooruWatcherSchedulerOptions? options = null,
         BooruWorkspaceContent? content = null)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(producers);
-        ArgumentNullException.ThrowIfNull(getOutputRoot);
+        ArgumentNullException.ThrowIfNull(getConfirmedRoot);
         if (content is null && binding.PluginId is not null)
             content = BooruWorkspaceContent.ForProfile(catalog.ProfileLease);
-        return new BooruSessionComposition(binding, queue, catalog, getOutputRoot, producers, clock, options, content);
+        return new BooruSessionComposition(binding, queue, catalog, getConfirmedRoot, producers, clock, options, content);
     }
 
     /// <summary>

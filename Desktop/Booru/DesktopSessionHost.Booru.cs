@@ -243,7 +243,7 @@ internal sealed partial class DesktopSessionHost
                 return;
             }
             BooruSessionComposition composition = BooruSessionComposition.Create(binding, _downloadQueue, catalog,
-                () => (Volatile.Read(ref _confirmedConfig) ?? Config).DownloadPath,
+                () => ConfirmedDownloadRoot,
                 _booruProducers, BooruClockForTests, BooruSchedulerOptionsForTests);
             // Recovery may hand originals to the shared queue before StartAsync completes. The session owns
             // their transport even if this composition never publishes. Stop/availability drain only producer

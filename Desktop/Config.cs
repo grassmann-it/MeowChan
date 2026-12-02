@@ -9,6 +9,7 @@ using System.Text.RegularExpressions;
 using MeowChan.Boards.Base;
 using MeowChan.Models;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Taggers;
 using MeowChan.Tags;
@@ -139,6 +140,16 @@ namespace MeowChan
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
         public string DownloadPath { get; set; } = GetDefaultDownloadPath();
+        [JsonInclude, JsonPropertyName("DownloadRootBinding"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        internal DownloadRootBinding? StoredDownloadRoot { get; set; }
+        [JsonIgnore] internal string CanonicalDownloadPath => NormalizeDownloadPath(DownloadPath);
+        [JsonIgnore] internal DownloadRootBinding? ConfirmedDownloadRoot =>
+            StoredDownloadRoot is { Volume.Length: > 0 and <= 128 } binding &&
+            ProfileSnapshot.PathComparer.Equals(binding.Path, CanonicalDownloadPath) ? binding : null;
+        [JsonIgnore] internal DownloadRootBinding? PendingDownloadRootBinding { get; set; }
+        [JsonIgnore] internal string? SettingsBaselineDownloadPath { get; set; }
+        private string NormalizeDownloadPath(string path) =>
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(path, _relativePathBaseDirectory));
         /// <summary>
         /// The filename template of exported originals (tokens {source} {post} {role} {hash} {ext}, ending with ".{ext}"); empty (the default) keeps the
         /// current naming. A damaged or unusable value in the file reads as empty. The length is a fixed ceiling, see <see cref="MeowChan.Interop.ExportFilenameTemplate.MaxTemplateLength"/>.
@@ -2217,6 +2228,8 @@ namespace MeowChan
                 FirstRunSetupPending = FirstRunSetupPending, FirstRunSetupVersion = FirstRunSetupVersion,
                 SourceMediaIntegrityPermissions = SourceMediaIntegrityPermissions.ToDictionary(pair => pair.Key, pair => pair.Value with { }, StringComparer.Ordinal),
                 DownloadPath = DownloadPath,
+                StoredDownloadRoot = StoredDownloadRoot,
+                SettingsBaselineDownloadPath = DownloadPath,
                 ExportFilenameTemplate = ExportFilenameTemplate,
                 RecheckTimer = RecheckTimer,
                 AdaptiveRecheckEnabled = AdaptiveRecheckEnabled,
@@ -2553,6 +2566,7 @@ namespace MeowChan
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                 SourceMediaIntegrityPermissions = source.SourceMediaIntegrityPermissions.ToDictionary(pair => pair.Key, pair => pair.Value with { }, StringComparer.Ordinal);
             DownloadPath = absoluteDownloadPath;
+            StoredDownloadRoot = source.ConfirmedDownloadRoot;
             ExportFilenameTemplate = source.ExportFilenameTemplate;
             RecheckTimer = source.RecheckTimer;
             AdaptiveRecheckEnabled = source.AdaptiveRecheckEnabled;
@@ -2836,7 +2850,10 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(source);
             source.Validate();
-            DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
+            if (source.PendingDownloadRootBinding != null || source.SettingsBaselineDownloadPath is not { } baseline ||
+                !ProfileSnapshot.PathComparer.Equals(source.NormalizeDownloadPath(baseline), source.CanonicalDownloadPath))
+                DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
+            StoredDownloadRoot = ConfirmedDownloadRoot;
             ExportFilenameTemplate = source.ExportFilenameTemplate;
             RecheckTimer = source.RecheckTimer;
             AdaptiveRecheckEnabled = source.AdaptiveRecheckEnabled;
@@ -3170,6 +3187,7 @@ namespace MeowChan
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
             string filePath = Path.Combine(directory, "settings.json");
             DownloadPath = Path.GetFullPath(DownloadPath, _relativePathBaseDirectory);
+            StoredDownloadRoot = ConfirmedDownloadRoot;
             if (Origin == ProfileOrigin.ConfirmedNew && FirstRunSetupVersion == 0) FirstRunSetupPending = true;
             if (ShortcutBindings.HasRetiredOverrides) ShortcutBindings = ShortcutBindings.WithoutRetired(); // dead bindings of removed commands leave with the next save
             string json = JsonSerializer.Serialize(this, ConfigJsonContext.Default.Config);

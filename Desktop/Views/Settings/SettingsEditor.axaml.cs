@@ -800,6 +800,7 @@ namespace MeowChan
         internal void RefreshConfirmedFirstRunSetup()
         {
             if (_isClosed) return;
+            _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
             MaxParallelDownloads = _config.MaxParallelDownloads;
             BandwidthLimiterMB = _config.BandwidthLimiter / (1024m * 1024m);
@@ -814,6 +815,7 @@ namespace MeowChan
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
             ShortcutsEditor.Load(_config.ShortcutBindings);
+            _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
             RecheckTimer = _config.RecheckTimer;
             MaxParallelDownloads = _config.MaxParallelDownloads;
@@ -1190,7 +1192,10 @@ namespace MeowChan
                 restorePickerFocus = true;
                 switch (result.Status)
                 {
-                    case LocalFolderPickStatus.Selected: DownloadPath = result.Path!; break;
+                    case LocalFolderPickStatus.Selected:
+                        _downloadRootReselected = true;
+                        DownloadPath = result.Path!;
+                        break;
                     case LocalFolderPickStatus.Unavailable: SetErrorMessage("settings.pickerUnavailable"); break;
                     case LocalFolderPickStatus.NonLocal: SetErrorMessage("settings.pickerLocalOnly"); break;
                     case LocalFolderPickStatus.Failed: SetErrorMessage("settings.pickerFailed", result.Error); break;
@@ -1355,10 +1360,14 @@ namespace MeowChan
                     FinishFieldValidation();
                     return;
                 }
-                // Only changed target/reserve needs a new physical check. An unrelated
-                // appearance save must not rewrite or "repair" existing job destinations.
-                if (DestinationNeedsCheck(candidate) && !await CheckDestinationAsync(candidate.DownloadPath, candidate.MinimumFreeSpaceGiB))
-                    return;
+                bool confirmRoot = _downloadRootReselected || DestinationPathChanged(candidate.DownloadPath);
+                if (confirmRoot || candidate.MinimumFreeSpaceGiB != _config.MinimumFreeSpaceGiB)
+                {
+                    DownloadDestinationResult? check = await CheckDestinationAsync(candidate.DownloadPath, candidate.MinimumFreeSpaceGiB);
+                    if (check?.CanApply != true) return;
+                    if (confirmRoot)
+                        candidate.StoredDownloadRoot = candidate.PendingDownloadRootBinding = check.VerifiedRoot;
+                }
                 if (_isClosed || !IsAvailable) return;
                 if (!await SaveWithDownloadStorageChoiceAsync(candidate)) return;
                 bool readingFilesCleanedUp = _applySettings != null || candidate.RememberReadingPosition
@@ -1395,6 +1404,7 @@ namespace MeowChan
         private void CancelChangesAfterSave(ShortcutBindingsSection savedShortcuts)
         {
             ShortcutsEditor.CommitSaved(savedShortcuts);
+            _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
             RecheckTimer = _config.RecheckTimer;
             MaxParallelDownloads = _config.MaxParallelDownloads;

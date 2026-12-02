@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Diagnostics;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 
 namespace MeowChan.Desktop;
@@ -100,12 +101,14 @@ internal sealed partial class DesktopSessionHost
     private static readonly HashSet<string> LegacyProfileAliases = new(StringComparer.Ordinal)
     { "CompactDensity", "ArchiveMediaTiles", "ReadingFontSize", "ArchiveThreadLayout", "ArchiveSplitWidth", "ColumnWidths", "ColumnVisibility", "ColumnOrder" };
 
+    internal DownloadRootBinding? ConfirmedDownloadRoot => Volatile.Read(ref _confirmedConfig)?.ConfirmedDownloadRoot;
+
     private void PublishConfig(Config candidate)
     {
-        string previousDownloadPath = (Volatile.Read(ref _confirmedConfig) ?? Config).DownloadPath;
+        DownloadRootBinding? previousRoot = ConfirmedDownloadRoot;
         Config.CopyFrom(candidate);
         Volatile.Write(ref _confirmedConfig, candidate.Clone());
-        if (!ProfileSnapshot.PathComparer.Equals(previousDownloadPath, candidate.DownloadPath))
+        if (previousRoot != candidate.ConfirmedDownloadRoot)
             _downloadQueue.NotifyAdmissionTargetsChanged();
     }
 

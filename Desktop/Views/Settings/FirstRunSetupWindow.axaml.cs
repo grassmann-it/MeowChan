@@ -276,7 +276,7 @@ internal partial class FirstRunSetupWindow : Window
         finally { SetWorking(false); }
     }
 
-    private async Task<bool> CheckAsync(string path)
+    private async Task<DownloadDestinationResult?> CheckAsync(string path)
     {
         long folderRevision = _draft.FolderRevision;
         long revision = _revision;
@@ -293,9 +293,9 @@ internal partial class FirstRunSetupWindow : Window
         {
             DownloadDestinationResult result = await _validator.CheckAsync(path, _baseline.DownloadPathBaseDirectory,
                 checked((long)_baseline.MinimumFreeSpaceGiB * (1L << 30)), TimeSpan.FromSeconds(5), wait.Token);
-            if (_closed) return false;
+            if (_closed) return null;
             SynchronizeDraft();
-            if (folderRevision != _draft.FolderRevision || (_accepting && revision != _revision)) return false;
+            if (folderRevision != _draft.FolderRevision || (_accepting && revision != _revision)) return null;
             if (wait.IsCancellationRequested) result = new(DownloadDestinationStatus.Cancelled, path);
             _checkStatus = result.Status;
             if (!result.CanApply)
@@ -303,7 +303,7 @@ internal partial class FirstRunSetupWindow : Window
                 ShowPathError("destination." + result.Status);
                 Reveal(SetupFolderInput);
             }
-            return result.CanApply;
+            return result;
         }
         finally
         {
@@ -339,15 +339,17 @@ internal partial class FirstRunSetupWindow : Window
         long revision = _revision;
         try
         {
-            if (!await CheckAsync(values!.DownloadPath) || _closed) return;
+            DownloadDestinationResult? check = await CheckAsync(values!.DownloadPath);
+            if (check?.CanApply != true || _closed) return;
             SynchronizeDraft();
             if (revision != _revision) return;
             _committing = true;
             SetWorking(true);
             RefreshCommitStatus();
+            values = values! with { VerifiedRoot = check.VerifiedRoot };
             if (CaptureSourceChoices() is { Count: > 0 } sourceChoices)
-                values = values! with { SourceChoices = sourceChoices };
-            _commitTask = _accept(values!);
+                values = values with { SourceChoices = sourceChoices };
+            _commitTask = _accept(values);
             FirstRunSetupCommitResult completion = await _commitTask;
             if (!completion.Persisted)
             {

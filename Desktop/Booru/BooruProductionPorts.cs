@@ -199,6 +199,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         BooruOriginalAdmissionStatus.AlreadyQueued => new BooruLoadResult(BooruLoadStatus.AlreadyQueued),
         BooruOriginalAdmissionStatus.AlreadyLinked => new BooruLoadResult(BooruLoadStatus.AlreadyLoaded),
         BooruOriginalAdmissionStatus.SourceUnavailable => Unavailable(),
+        BooruOriginalAdmissionStatus.TargetUnconfirmed => new(BooruLoadStatus.Failed, BooruCodes.TargetUnconfirmed),
         BooruOriginalAdmissionStatus.RefusalPending => new BooruLoadResult(BooruLoadStatus.RefusalPending),
         BooruOriginalAdmissionStatus.Unavailable when admission.SelectionError == BooruOriginalSelectionError.MissingOriginal
             => new BooruLoadResult(BooruLoadStatus.NoOriginal),

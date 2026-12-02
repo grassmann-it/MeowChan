@@ -12,11 +12,15 @@ using System.Text;
 /// <summary>Identifies the filesystem actually reached by a download directory, not its drive letter or mount path.</summary>
 internal static class DownloadVolumeIdentity
 {
-    internal static string? Read(string path)
+    internal static string? Read(string path) => Read(path, requireExistingDirectory: false);
+
+    internal static string? Read(string path, bool requireExistingDirectory)
     {
         try
         {
-            string? existing = FindExistingDirectory(path);
+            string? existing = requireExistingDirectory
+                ? (Directory.Exists(path) ? path : null)
+                : FindExistingDirectory(path);
             if (existing == null) return null;
 
             if (OperatingSystem.IsLinux()) return ReadLinux(existing);

@@ -834,12 +834,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         return JsonSerializer.Deserialize<PluginBundleManifest>(File.ReadAllBytes(file))!.AssemblySha256;
     }
 
-    private static void Configure(string profile) => new Config
-    {
-        DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = false, SaveUrlsOnExit = true,
-        AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
-        MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0
-    }.SaveConfig(profile);
+    private static void Configure(string profile) => BooruCompositionHostTests.SaveTestConfig(profile, paused: false);
 
     private static DesktopSessionHost Create(string profile, DanbooruStub stub)
     {

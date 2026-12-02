@@ -367,7 +367,7 @@ public sealed class DownloadsBooruWatcherTests
         BooruProducerLifecycle producers = new(lease.Admission);
         producers.Open();
         await using BooruSessionComposition composition = BooruSessionComposition.Create(
-            pluginBinding, queue, catalog, () => Path.Combine(profile.Path, "media"), producers, content: content);
+            pluginBinding, queue, catalog, () => null, producers, content: content);
         await composition.StartAsync(CancellationToken.None);
         Assert.False(composition.WatcherHost.Scheduler.IsLoaded);
         BooruPortException fault = await Assert.ThrowsAsync<BooruPortException>(

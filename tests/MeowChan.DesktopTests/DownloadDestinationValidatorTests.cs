@@ -192,7 +192,8 @@ public sealed class DownloadDestinationValidatorTests
             // proven regardless of an honest Unknown capacity result on linked mounts.
             var validator = new DownloadDestinationValidator();
             DownloadDestinationResult result = await validator.CheckAsync(root, Base, 0, TimeSpan.FromSeconds(5));
-            Assert.Contains(result.Status, new[] { DownloadDestinationStatus.Ready, DownloadDestinationStatus.Unknown });
+            Assert.Contains(result.Status, new[] { DownloadDestinationStatus.Ready, DownloadDestinationStatus.Unknown, DownloadDestinationStatus.Unavailable });
+            Assert.Equal(result.CanApply, result.VerifiedRoot != null);
             Assert.Equal(bytes, File.ReadAllBytes(existing));
             Assert.Equal(new[] { existing }, Directory.GetFiles(root));
             string missing = Path.Combine(root, "missing");

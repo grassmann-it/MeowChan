@@ -69,8 +69,7 @@ public partial class SettingsEditor
         SetFieldErrorHelp(DownloadPathInput, message.Render);
     }
 
-    private bool DestinationNeedsCheck(Config candidate)
-        => DestinationPathChanged(candidate.DownloadPath) || candidate.MinimumFreeSpaceGiB != _config.MinimumFreeSpaceGiB;
+    private bool _downloadRootReselected;
 
     private bool DestinationPathChanged(string path)
     {
@@ -80,7 +79,7 @@ public partial class SettingsEditor
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
-    private async Task<bool> CheckDestinationAsync(string path, int reserveGiB)
+    private async Task<DownloadDestinationResult?> CheckDestinationAsync(string path, int reserveGiB)
     {
         long revision = _draftRevision;
         _destinationWait = new CancellationTokenSource();
@@ -91,12 +90,12 @@ public partial class SettingsEditor
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsCheckingDestination)));
             DownloadDestinationResult result = await DestinationValidator.CheckAsync(path,
                 _config.DownloadPathBaseDirectory, checked((long)reserveGiB * (1L << 30)), TimeSpan.FromSeconds(5), cancellation);
-            if (_isClosed || !IsAvailable || revision != _draftRevision) return false;
+            if (_isClosed || !IsAvailable || revision != _draftRevision) return null;
             _destinationStatus = result.Status;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationStatusText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DestinationCleanupWarning)));
             if (!result.CanApply) ShowDestinationError("destination." + result.Status);
-            return result.CanApply;
+            return result;
         }
         finally
         {
