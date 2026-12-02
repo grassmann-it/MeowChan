@@ -46,11 +46,21 @@ internal static class DownloadVolumeIdentity
     {
         for (string? current = Path.GetFullPath(path); current != null; current = Path.GetDirectoryName(current))
         {
-            if (Directory.Exists(current)) return current;
-            if (!stopAtInvalidComponent) continue;
+            if (!stopAtInvalidComponent)
+            {
+                if (Directory.Exists(current)) return current;
+                continue;
+            }
             // Only a missing component may be walked past. Don't fall back through a
             // dangling symlink, a file in place of a directory, or an inaccessible prefix.
-            try { File.GetAttributes(current); return null; }
+            try
+            {
+                // A media worker may create this directory while another probes the target.
+                FileAttributes attributes = File.GetAttributes(current);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    return Directory.Exists(current) ? current : null;
+                return (attributes & FileAttributes.Directory) != 0 ? current : null;
+            }
             catch (Exception failure) when (failure is FileNotFoundException or DirectoryNotFoundException) { }
         }
         return null;

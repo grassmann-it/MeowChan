@@ -81,6 +81,21 @@ public sealed class DownloadVolumeIdentityTests
     }
 
     [Fact]
+    public async Task CreatingADownloadDirectoryKeepsItsVolumeIdentifiableDuringAdmission()
+    {
+        using TempDirectory directory = new();
+        string volume = Assert.IsType<string>(DownloadVolumeIdentity.Read(directory.Path));
+        for (int i = 0; i < 128; i++)
+        {
+            string target = Path.Combine(directory.Path, $"thread-{i}");
+            Task creator = Task.Run(() => Directory.CreateDirectory(target));
+            string? observed = DownloadVolumeIdentity.Read(target);
+            await creator;
+            Assert.Equal(volume, observed);
+        }
+    }
+
+    [Fact]
     public void WindowsVolumeAndFreeSpaceRemainReadableAfterCreatingALongTargetDirectory()
     {
         if (!OperatingSystem.IsWindows()) return;
