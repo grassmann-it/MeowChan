@@ -45,8 +45,7 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             Assert.Equal("dog", search.View.ExecutedQuery);
             Assert.True(search.Bulk.IsRunning);
-            TabItem tab = Assert.IsType<TabItem>(Assert.IsType<TabControl>(view.Body).SelectedItem);
-            Button stop = Assert.Single(Assert.IsAssignableFrom<Control>(tab.Content).GetLogicalDescendants().OfType<Button>(),
+            Button stop = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(),
                 control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.DownloadAllName);
             Assert.True(stop.IsEnabled);
             Assert.Contains("cat", Assert.IsType<string>(stop.Content));
@@ -88,10 +87,7 @@ public sealed class BooruSearchTabsAndBulkTests : IDisposable
 
         Border Status()
         {
-            TabControl strip = Assert.IsType<TabControl>(view.Body);
-            TabItem selected = Assert.IsType<TabItem>(strip.SelectedItem);
-            Control content = Assert.IsAssignableFrom<Control>(selected.Content);
-            return Assert.Single(content.GetLogicalDescendants().OfType<Border>(),
+            return Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Border>(),
                 control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.BulkStatusName);
         }
     });

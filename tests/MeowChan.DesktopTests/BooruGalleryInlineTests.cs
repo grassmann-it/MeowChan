@@ -501,18 +501,11 @@ public sealed class BooruGalleryInlineTests
             await bulk.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal(BooruBulkEnd.Canceled, model.Search.Bulk.End);
 
-            Border Status() => Assert.Single(ActiveTabContent().GetLogicalDescendants().OfType<Border>(),
+            Border Status() => Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Border>(),
                 control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.BulkStatusName);
 
-            Button DownloadAll() => Assert.Single(ActiveTabContent().GetLogicalDescendants().OfType<Button>(),
+            Button DownloadAll() => Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(),
                 control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.DownloadAllName);
-
-            Control ActiveTabContent()
-            {
-                TabControl strip = Assert.IsType<TabControl>(view.Body);
-                TabItem selected = Assert.IsType<TabItem>(strip.SelectedItem);
-                return Assert.IsAssignableFrom<Control>(selected.Content);
-            }
         }
     });
 

@@ -81,7 +81,7 @@ public sealed class BooruResultViewerContractTests
         int[] tabs = view.SearchTabs.Ids.ToArray();
         Assert.Equal(2, tabs.Length);
         BooruResultViewerWindow viewer = OpenViewer(host, view);
-        TabItem tab = Assert.IsType<TabItem>(Assert.IsType<TabControl>(view.Body).SelectedItem);
+        TabItem tab = Assert.IsType<TabItem>(view.Tabs.SelectedItem);
         Assert.Equal(tabs[1], tab.Tag);
         FocusTab();
         host.KeyPressQwerty(PhysicalKey.M, RawInputModifiers.Meta);

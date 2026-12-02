@@ -54,19 +54,20 @@ public sealed class BooruPageHostContractTests
     {
         RecordingPorts ports = new();
         using BooruPage page = new(ports.Services);
-        TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
+        TabControl tabs = page.View.Tabs;
         Assert.Equal(BooruWorkbenchView.TabsName, tabs.Name);
         Assert.Equal(BooruWorkbenchView.TabsName, AutomationProperties.GetAutomationId(tabs));
         // A05 exposes the search surface while the strip still has no search tabs.
         Assert.Empty(page.View.SearchTabs.Ids);
-        TabItem start = Assert.IsType<TabItem>(tabs.SelectedItem);
-        Control search = Assert.IsAssignableFrom<Control>(start.Content);
+        Assert.IsType<TabItem>(tabs.SelectedItem);
+        Control search = page.View.SearchContent;
+        Assert.True(search.IsVisible);
         page.View.ShowWatchers();
         TabItem watchersTab = Assert.IsType<TabItem>(tabs.SelectedItem);
         Assert.Equal(BooruWorkbenchView.WatchersTabName, watchersTab.Name);
         Assert.Equal(BooruWorkbenchView.WatchersTabName, AutomationProperties.GetAutomationId(watchersTab));
-        Control watchers = Assert.IsAssignableFrom<Control>(watchersTab.Content);
-        string?[] names = search.GetLogicalDescendants().Concat(watchers.GetLogicalDescendants())
+        Assert.False(search.IsVisible);
+        string?[] names = page.View.Body.GetLogicalDescendants()
             .Concat(page.View.Footer.GetLogicalDescendants()).OfType<Control>().Select(control => control.Name).ToArray();
         // Actual content, not aliases to a replacement/placeholder. Dynamic result and watcher
         // cards remain the view's responsibility and are covered by the existing workbench checks.
@@ -103,7 +104,7 @@ public sealed class BooruPageHostContractTests
     {
         RecordingPorts ports = new();
         using BooruPage page = new(ports.Services);
-        TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
+        TabControl tabs = page.View.Tabs;
         Assert.Empty(page.View.SearchTabs.Ids);
         TabItem start = Assert.IsType<TabItem>(tabs.SelectedItem);
         page.View.ShowWatchers();

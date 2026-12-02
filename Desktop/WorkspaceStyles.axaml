@@ -1925,19 +1925,14 @@
         </Setter>
         <Setter Property="Template">
             <ControlTemplate>
-                <Grid RowDefinitions="Auto,*">
-                    <ScrollViewer Name="BooruTabStrip" AutomationProperties.AutomationId="BooruTabStrip"
-                                  HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                        <Grid>
-                            <Border Background="{DynamicResource Workspace.Background}" BorderBrush="{DynamicResource Workspace.Border}"
-                                    BorderThickness="0,0,0,1" />
-                            <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                        </Grid>
-                    </ScrollViewer>
-                    <ContentPresenter Grid.Row="1" Name="PART_SelectedContentHost"
-                                      Background="{DynamicResource Workspace.Panel}"
-                                      Content="{TemplateBinding SelectedContent}" ContentTemplate="{TemplateBinding SelectedContentTemplate}" />
-                </Grid>
+                <ScrollViewer Name="BooruTabStrip" AutomationProperties.AutomationId="BooruTabStrip"
+                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <Border Background="{DynamicResource Workspace.Background}" BorderBrush="{DynamicResource Workspace.Border}"
+                                BorderThickness="0,0,0,1" />
+                        <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                    </Grid>
+                </ScrollViewer>
             </ControlTemplate>
         </Setter>
     </Style>

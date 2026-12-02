@@ -1050,7 +1050,7 @@ internal static partial class BooruWorkbenchChecks
     // ---- helpers ------------------------------------------------------------------------------------------------------------
 
     // The programmatic workbench names are not registered in the shell's XAML namescope.
-    // Only inspect the current view's visual tree; inactive TabItem.Content is not a visible surface.
+    // Search the current view's visual tree. Presentation checks also test effective visibility.
     private static IEnumerable<Control> Controls(Control root) =>
         (root is BooruPage page ? page.View : root).GetVisualDescendants().OfType<Control>();
 

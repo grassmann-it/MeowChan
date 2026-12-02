@@ -64,14 +64,13 @@ internal sealed partial class BooruWorkbenchView
     private readonly Dictionary<int, (IBooruSearchPort Source, BooruQueryPortability Query)> _portableQueries = new();
     private readonly Button _newTabButton = new() { Name = NewSearchTabName, Classes = { "booru-add-tab-button" } };
     private readonly TabItem _addTab = new() { Focusable = false, IsTabStop = false, Classes = { "booru-add-tab" } };
+    private readonly Control _watchersContent;
     private readonly Dictionary<int, SearchTabControl> _searchItems = new();
     private readonly MiddleClickTracker _tabMiddleClick = new();
     private IInputElement? _backgroundTabFocus;
     private readonly Dictionary<int, TabResults> _tabResults = new();
     private BooruSearchTabs? _searchTabs;
     private int? _renderedSearchTab;
-    private Control? _searchContent;
-    private TabItem? _searchContentOwner;
     private bool _watchersOpen;
     private bool _syncingTabs;
     private bool _selectNewTab;
@@ -83,7 +82,7 @@ internal sealed partial class BooruWorkbenchView
 
     internal void SetSearchTabsRestoring(bool restoring)
     {
-        _tabs.IsEnabled = _openWatchers.IsEnabled = !restoring;
+        Body.IsEnabled = _openWatchers.IsEnabled = !restoring;
     }
 
     internal void RestoreSearchTabs(BooruSearchTabState state, int tabLimit, int resultLimit)
@@ -94,7 +93,7 @@ internal sealed partial class BooruWorkbenchView
         Render(force: true);
     }
 
-    private void InitializeSearchTabs(Control content)
+    private void InitializeSearchTabs()
     {
         _searchTabs = new BooruSearchTabs(_model.Search,
             () => SearchTabsLimit?.Invoke() ?? _listProfile?.BooruSearchTabs ?? Config.BooruSearchTabsDefault);
@@ -105,7 +104,6 @@ internal sealed partial class BooruWorkbenchView
         AutomationProperties.SetAutomationId(_tabLimitText, TabLimitNoticeName);
         AutomationProperties.SetAutomationId(_downloadAll, DownloadAllName);
         AutomationProperties.SetAutomationId(_bulkHost, BulkStatusName);
-        _searchContent = content;
         _addTab.Header = _newTabButton;
         _tabs.Items.Add(_addTab);
         CommandBindings.EnsureIconBeforeText(_newTabButton, "plus");
@@ -119,6 +117,7 @@ internal sealed partial class BooruWorkbenchView
         _watcherHeader = MakeClosableHeader(_watchersTab, CloseWatchers, CloseWatchersName);
         _searchTabs.Changed += SyncSearchTabs;
         _tabs.SelectionChanged += OnTabsSelectionChanged;
+        _tabs.KeyDown += OnTabHeaderKeyDown;
         _tabs.AddHandler(PointerPressedEvent, OnTabPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _tabs.AddHandler(PointerReleasedEvent, OnTabPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         SyncSearchTabs();
@@ -408,6 +407,22 @@ internal sealed partial class BooruWorkbenchView
 
     private bool IsSearchItem(object? item) => item is TabItem { Tag: int } || ReferenceEquals(item, _addTab);
 
+    private void OnTabHeaderKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (_closed || e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right)
+            || e.Source is not TabItem item || ShortcutServiceCapturing()) return;
+        int index = _tabs.Items.IndexOf(item);
+        if (index < 0) return;
+        bool forward = (e.Key == Key.Right) != (item.FlowDirection == FlowDirection.RightToLeft);
+        int step = forward ? 1 : -1;
+        for (index += step; index >= 0 && index < _tabs.ItemCount; index += step)
+        {
+            if (_tabs.Items[index] is not TabItem { Focusable: true } next) continue;
+            e.Handled = next.Focus(NavigationMethod.Directional);
+            return;
+        }
+    }
+
     private void OnTabsSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
         if (_syncingTabs || _closed || e.Source != _tabs || _tabs.SelectedItem is not TabItem item) return;
@@ -419,17 +434,26 @@ internal sealed partial class BooruWorkbenchView
         _resultMiddleClick.Cancel();
         _more.ContextMenu?.Close();
         ClearTabLimitNotice();
+        SyncTabContent();
         QueueActiveTabReveal();
         OnModelChanged();
         if (item.Tag is int searchId) SearchTabs.Select(searchId);
     }
 
-    private void AttachSearchContent(TabItem owner)
+    private void SyncTabContent()
     {
-        if (ReferenceEquals(owner, _searchContentOwner)) return;
-        if (_searchContentOwner is not null) _searchContentOwner.Content = null;
-        _searchContentOwner = owner;
-        owner.Content = _searchContent;
+        bool showWatchers = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
+        if (_watchersContent.IsVisible == showWatchers) return;
+        if (showWatchers) DismissSearchPopups();
+        SearchContent.IsVisible = !showWatchers;
+        _watchersContent.IsVisible = showWatchers;
+    }
+
+    private void DismissSearchPopups()
+    {
+        DismissLocalTags();
+        _mode.IsDropDownOpen = _sourcePicker.IsDropDownOpen = false;
+        _searchOverflow.Flyout?.Hide();
     }
 
     private TabResults CurrentTabResults() => new(_resultViewer?.CurrentPostId ?? _cursorPostId, _selectedResults);
@@ -440,6 +464,7 @@ internal sealed partial class BooruWorkbenchView
         if (_closed || _searchTabs is not { } tabs) return;
         if (_renderedSearchTab != tabs.ActiveId)
         {
+            DismissSearchPopups();
             if (_renderedSearchTab is { } previous) _tabResults[previous] = CurrentTabResults();
             _renderedSearchTab = tabs.ActiveId;
             DismissResultViewer();
@@ -489,9 +514,8 @@ internal sealed partial class BooruWorkbenchView
 
             if (_watchersOpen && !_tabs.Items.Contains(_watchersTab)) _tabs.Items.Add(_watchersTab);
             if (!_watchersOpen) _tabs.Items.Remove(_watchersTab);
-            TabItem activeItem = ActiveSearchItem;
-            AttachSearchContent(activeItem);
-            _tabs.SelectedItem = keepWatchers ? _watchersTab : activeItem;
+            _tabs.SelectedItem = keepWatchers ? _watchersTab : ActiveSearchItem;
+            SyncTabContent();
         }
         finally { _syncingTabs = false; }
         QueueActiveTabReveal();

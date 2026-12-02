@@ -17,10 +17,9 @@ public sealed class BooruPageBehaviorRegressionTests
         BooruUiHarness harness = new();
         using BooruPage page = new(harness.Services);
         // A05 shows the search field before the first search tab has been created.
-        TabControl tabs = Assert.IsType<TabControl>(page.View.Body);
         Assert.Empty(page.View.SearchTabs.Ids);
-        TabItem start = Assert.IsType<TabItem>(tabs.SelectedItem);
-        Control searchContent = Assert.IsAssignableFrom<Control>(start.Content);
+        Control searchContent = page.View.SearchContent;
+        Assert.True(searchContent.IsVisible);
         SearchBox input = Assert.Single(searchContent.GetVisualDescendants().OfType<SearchBox>(),
             control => AutomationProperties.GetAutomationId(control) == BooruWorkbenchView.InputName);
 

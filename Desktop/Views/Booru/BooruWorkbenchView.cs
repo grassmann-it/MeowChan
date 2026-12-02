@@ -208,7 +208,11 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContextHost = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "booru");
         Header = BuildHeader();
+        _watchersContent = BuildWatchersTab();
+        _watchersContent.IsVisible = false;
+        SearchContent = BuildSearchTab();
         Body = BuildBody();
+        InitializeSearchTabs();
         Footer = BuildFooter();
         Content = buildLayout is null ? BuildLayout(Header, Body, Footer) : buildLayout(Header, Body, Footer);
 
@@ -225,6 +229,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal Control Header { get; }
     internal Control Body { get; }
     internal Control Footer { get; }
+    internal TabControl Tabs => _tabs;
+    internal Control SearchContent { get; }
     internal string TitleText => _title.Text ?? string.Empty;
     internal event Action? ChromeChanged;
     internal bool IsModeDropDownOpen => _mode.IsDropDownOpen || _sourcePicker.IsDropDownOpen;
@@ -370,9 +376,15 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private Control BuildBody()
     {
-        _watchersTab.Content = BuildWatchersTab();
-        InitializeSearchTabs(BuildSearchTab());
-        return _tabs;
+        // Selection changes which pane is visible. The search toolbar and result scroll stay attached.
+        Grid.SetRow(SearchContent, 1);
+        Grid.SetRow(_watchersContent, 1);
+        return new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*"),
+            [!Panel.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel"),
+            Children = { _tabs, SearchContent, _watchersContent }
+        };
     }
 
     private Control BuildFooter()
