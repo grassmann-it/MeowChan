@@ -37,12 +37,19 @@ internal static class BooruCompositionChecks
     internal static async Task RunAsync(MainWindow owner)
     {
         Dispatcher.UIThread.VerifyAccess();
+        string workspace = TemporaryWorkspacePaths.CreateDirectory("booru-composition-");
+        try { await RunInWorkspaceAsync(owner, workspace); }
+        finally { Directory.Delete(workspace, recursive: true); }
+    }
+
+    private static async Task RunInWorkspaceAsync(MainWindow owner, string workspace)
+    {
         string originalLanguage = Texts.Language;
         ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
         string shots = Environment.GetEnvironmentVariable("MEOWCHAN_BOORU_SHOTS") ?? AppContext.BaseDirectory;
         Directory.CreateDirectory(shots);
-        string profile = TemporaryWorkspacePaths.CreateDirectory("booru-composition-");
-        string media = Path.Combine(profile, "media");
+        string profile = Path.Combine(workspace, "profile");
+        string media = Path.Combine(workspace, "media");
         Directory.CreateDirectory(media);
         DownloadRootBinding target = DownloadRootBinding.Capture(media)
             ?? throw new InvalidOperationException("Could not identify the temporary download volume for the Booru composition smoke.");
@@ -341,7 +348,6 @@ internal static class BooruCompositionChecks
             Application.Current!.RequestedThemeVariant = originalTheme;
             Texts.SetLanguage(originalLanguage);
             owner.Activate();
-            try { Directory.Delete(profile, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
 
