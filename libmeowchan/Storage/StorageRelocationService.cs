@@ -23,6 +23,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private readonly StorageRelocationReferences _references;
     private readonly StorageRelocationInventory _inventory;
     private readonly Func<string> _currentRoot;
+    private readonly Func<DownloadRootBinding?>? _confirmedRoot;
     private readonly Func<long> _reserveBytes;
     private readonly Func<string, long> _freeBytes;
     private readonly Action<PrivateTagStoreSnapshot>? _onPrivateTagsSwitched;
@@ -38,7 +39,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         BooruCatalogStore booru, ManualImportCatalogStore imports, DownloadQueue queue, Func<string> currentRoot,
         Func<long> reserveBytes, Func<string, long>? freeBytes = null, PrivateTagStore? privateTags = null,
         TagQueueStore? tagQueue = null, Action<PrivateTagStoreSnapshot>? onPrivateTagsSwitched = null,
-        Action<TagQueueSnapshot>? onTagQueueSwitched = null)
+        Action<TagQueueSnapshot>? onTagQueueSwitched = null, Func<DownloadRootBinding?>? confirmedRoot = null)
     {
         _lease = lease;
         _queue = queue;
@@ -47,6 +48,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         _references = new(lease, archive, work, booru, imports, privateTags, tagQueue);
         _inventory = new(lease, queue, _references, _ownership);
         _currentRoot = currentRoot;
+        _confirmedRoot = confirmedRoot;
         _reserveBytes = reserveBytes;
         _freeBytes = freeBytes ?? ProfileSnapshot.FreeSpace;
         _onPrivateTagsSwitched = onPrivateTagsSwitched;
@@ -60,16 +62,17 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     internal Action? AfterFirstSourceRemovalForTests { get; set; }
 
     internal Task<StorageRelocationPreview> PreviewAsync(StorageRelocationRequest request, CancellationToken token = default,
-        long? reserveBytesOverride = null) =>
+        long? reserveBytesOverride = null, DownloadRootBinding? verifiedRoot = null, string? expectedTargetIdentity = null) =>
         Task.Run(() =>
         {
             request = Normalize(request);
             long reserve = reserveBytesOverride ?? _reserveBytes();
             try
             {
-                ValidateDestination(request.DestinationRoot);
+                string identity = ValidateDestination(request.DestinationRoot, verifiedRoot, expectedTargetIdentity);
                 RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot ?? _currentRoot(), null, token, includeRootEntries: true);
                 long available = _freeBytes(request.DestinationRoot);
+                StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, identity);
                 long bytes = inventory.Plans.Sum(plan => plan.Bytes);
                 StorageRelocationIssue[] findings = inventory.Findings;
                 if (available - reserve < bytes)
@@ -78,7 +81,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     new StorageRelocationCandidate(plan.Directory, Array.AsReadOnly(plan.Threads), plan.Files.Length, plan.Bytes,
                         plan.Waiting, plan.Booru.Length != 0, plan.Ownership != null && !plan.Shared)).ToArray()),
                     Array.AsReadOnly(inventory.Roots),
-                    bytes, available, reserve, Array.AsReadOnly(findings));
+                    bytes, available, reserve, Array.AsReadOnly(findings)) { TargetIdentity = identity };
             }
             catch (Exception error) when (ExpectedFailure(error))
             {
@@ -88,24 +91,28 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }, token);
 
     internal Task<StorageRelocationStatus> StartAsync(StorageRelocationRequest request, CancellationToken token = default,
-        bool releaseSources = false)
-        => RunAsync((previous, admission, cancellation) =>
+        bool releaseSources = false, string? expectedTargetIdentity = null)
+    {
+        Guid operationId = Guid.NewGuid();
+        return RunAsync((previous, admission, cancellation) =>
         {
             if (previous is { State: not StorageRelocationState.Completed })
                 throw new InvalidOperationException("Resume the existing relocation before starting a new one.");
             request = Normalize(request);
             RequireCurrentDestination(request);
-            string identity = ValidateDestination(request.DestinationRoot).RelocationToken;
+            string identity = ValidateDestination(request.DestinationRoot, expectedTargetIdentity: expectedTargetIdentity);
             RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot, null, cancellation);
             StorageRelocationIssue[] issues = inventory.Findings;
             if (_freeBytes(request.DestinationRoot) - _reserveBytes() < inventory.Plans.Sum(plan => plan.Bytes))
                 issues = [..issues, SpaceIssue(request.DestinationRoot)];
-            var next = new RelocationJournal(1, Guid.NewGuid(), request, ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken,
+            StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, identity);
+            var next = new RelocationJournal(1, operationId, request, ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken,
                 identity, inventory.Identities, inventory.Selection, [], null,
                 issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying, releaseSources, issues);
             Save(next, admission);
             return next.State == StorageRelocationState.Blocked ? next : Process(next, admission, cancellation, inventory);
-        }, token);
+        }, token, newOperationId: operationId);
+    }
 
     internal Task<StorageRelocationStatus?> GetStatusAsync(CancellationToken token = default) =>
         Task.Run(() =>
@@ -173,6 +180,18 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             journal = FinishSwitch(journal, stage, admission);
             Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission);
         }
+        else if (journal.State != StorageRelocationState.Completed && !_journal.IsOwner(journal))
+        {
+            // A mount can receive a new device number between process runs.
+            // An unswitched stage needs no metadata replay. Keep the durable
+            // checkpoint and its files intact until ownership can be proven.
+            Volatile.Write(ref _status, journal with
+            {
+                State = StorageRelocationState.Paused,
+                Findings = [..journal.Findings, new(StorageRelocationIssueCode.DeviceChanged, _lease.ProfileDirectory,
+                    "The recorded profile identity could not be verified. The relocation files remain in place.")]
+            });
+        }
         else if (journal.State is StorageRelocationState.Copying or StorageRelocationState.Switching)
             Save(journal with { State = StorageRelocationState.Paused }, admission);
     }, token);
@@ -223,7 +242,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     }
 
     private async Task<StorageRelocationStatus> RunAsync(
-        Func<RelocationJournal?, ProfileAdmissionToken, CancellationToken, RelocationJournal> action, CancellationToken token)
+        Func<RelocationJournal?, ProfileAdmissionToken, CancellationToken, RelocationJournal> action, CancellationToken token,
+        Guid? newOperationId = null)
     {
         CancellationTokenSource? created = null;
         Task wait;
@@ -248,12 +268,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             try
             {
                 using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(linked.Token);
-                RelocationJournal? current = Volatile.Read(ref _status) ?? _journal.Read();
+                RelocationJournal? current = _journal.Read();
+                if (current is { State: not StorageRelocationState.Completed })
+                    _journal.EnsureOwner(current);
                 try { return ToStatus(action(current, admission, linked.Token)); }
                 catch (OperationCanceledException) when (linked.IsCancellationRequested)
                 {
                     RelocationJournal? checkpoint = Volatile.Read(ref _status);
-                    if (checkpoint == null) throw;
+                    if (checkpoint == null || newOperationId != null && checkpoint.Id != newOperationId) throw;
                     RelocationJournal paused = checkpoint.State == StorageRelocationState.Completed
                         ? checkpoint : checkpoint with { State = StorageRelocationState.Paused };
                     Save(paused, admission);
@@ -262,7 +284,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 catch (Exception exception) when (ExpectedFailure(exception))
                 {
                     RelocationJournal? checkpoint = Volatile.Read(ref _status);
-                    if (checkpoint == null) throw;
+                    if (checkpoint == null || newOperationId != null && checkpoint.Id != newOperationId) throw;
                     var blocked = checkpoint with
                     {
                         State = StorageRelocationState.Blocked,
@@ -634,11 +656,21 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         return journal;
     }
 
-    private ProfileDirectoryIdentity ValidateDestination(string destination)
+    private string ValidateDestination(string destination, DownloadRootBinding? verifiedRoot = null, string? expectedTargetIdentity = null)
     {
         if (StorageRelocationReferences.Overlap(_lease.ProfileDirectory, destination))
             throw new StorageRelocationFileException(StorageRelocationIssueCode.UnsafePath, destination, "The destination overlaps the profile directory.");
-        return StorageRelocationPaths.DirectoryIdentity(destination);
+        if (verifiedRoot == null && _confirmedRoot?.Invoke() is { } confirmed && StorageRelocationPaths.Equal(confirmed.Path, destination))
+            verifiedRoot = confirmed;
+
+        string identity = StorageRelocationPaths.DirectoryIdentity(destination).RelocationToken;
+        if ((expectedTargetIdentity != null && identity != expectedTargetIdentity) || (verifiedRoot != null &&
+            (!StorageRelocationPaths.Equal(verifiedRoot.Path, destination) ||
+                DownloadVolumeIdentity.Read(destination, requireExistingDirectory: true) != verifiedRoot.Volume)))
+            throw new StorageRelocationFileException(StorageRelocationIssueCode.DeviceChanged, destination,
+                "The confirmed destination is unavailable or changed.");
+        StorageRelocationPaths.VerifyDirectory(destination, identity);
+        return identity;
     }
 
     private void RequireCurrentDestination(StorageRelocationRequest request)

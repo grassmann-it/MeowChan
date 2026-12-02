@@ -497,6 +497,91 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task CurrentAndFreshlySelectedDestinationPreviewsRequireTheVerifiedVolume()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        await f.SeedAsync(First);
+        StorageRelocationRequest request = f.Select(First);
+        DownloadRootBinding verified = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(f.Target));
+        DownloadRootBinding unavailable = verified with { Volume = "fixture:other-volume" };
+
+        f.ConfirmedRoot = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(f.Source));
+        StorageRelocationPreview proposed = await f.Service.PreviewAsync(request, verifiedRoot: verified);
+        Assert.True(proposed.CanStart);
+        Assert.Single(proposed.Candidates);
+        Assert.NotNull(proposed.TargetIdentity);
+        AssertDeviceChanged(await f.Service.PreviewAsync(request, verifiedRoot: unavailable));
+
+        f.CurrentRoot = f.Target;
+        f.ConfirmedRoot = unavailable;
+        AssertDeviceChanged(await f.Service.PreviewAsync(request));
+        var rejected = await Assert.ThrowsAsync<StorageRelocationFileException>(() => f.Service.StartAsync(request));
+        Assert.Equal(StorageRelocationIssueCode.DeviceChanged, rejected.Issue.Code);
+        Assert.Null(await f.Service.GetStatusAsync());
+        Assert.Empty(Directory.GetFileSystemEntries(f.Target));
+
+        f.ConfirmedRoot = verified;
+        Assert.Equal(proposed.TargetIdentity, (await f.Service.PreviewAsync(request)).TargetIdentity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReplacedDestinationBetweenPreviewsOrBeforeStartRemainsUntouched(bool secondPreviewBeforeReplacement)
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        f.CurrentRoot = f.Target;
+        f.ConfirmedRoot = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(f.Target));
+        StorageRelocationRequest request = f.Select(First);
+        StorageRelocationPreview preview = await f.Service.PreviewAsync(request);
+        Assert.True(preview.CanStart);
+        Assert.NotNull(preview.TargetIdentity);
+        if (secondPreviewBeforeReplacement)
+        {
+            StorageRelocationPreview current = await f.Service.PreviewAsync(request, expectedTargetIdentity: preview.TargetIdentity);
+            Assert.True(current.CanStart);
+            Assert.Equal(preview.TargetIdentity, current.TargetIdentity);
+        }
+
+        string detached = Path.Combine(temp.Path, "detached");
+        Directory.Move(f.Target, detached);
+        Directory.CreateDirectory(f.Target);
+        // A different directory on the same volume keeps the saved binding and capacity valid.
+        StorageRelocationPreview replacement = await f.Service.PreviewAsync(request);
+        Assert.True(replacement.CanStart);
+        Assert.Equal(preview.Bytes, replacement.Bytes);
+        Assert.Equal(preview.AvailableBytes, replacement.AvailableBytes);
+        Assert.Equal(preview.Findings.ToArray(), replacement.Findings.ToArray());
+        Assert.NotEqual(preview.TargetIdentity, replacement.TargetIdentity);
+        if (!secondPreviewBeforeReplacement)
+            AssertDeviceChanged(await f.Service.PreviewAsync(request, expectedTargetIdentity: preview.TargetIdentity));
+
+        var rejected = await Assert.ThrowsAsync<StorageRelocationFileException>(() => f.Service.StartAsync(request,
+            releaseSources: true, expectedTargetIdentity: preview.TargetIdentity));
+        Assert.Equal(StorageRelocationIssueCode.DeviceChanged, rejected.Issue.Code);
+        Assert.Null(await f.Service.GetStatusAsync());
+        Assert.Empty(Directory.GetFileSystemEntries(f.Target));
+        Assert.Empty(Directory.GetFileSystemEntries(detached));
+        Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+
+        Directory.Delete(f.Target);
+        Directory.Move(detached, f.Target);
+        StorageRelocationStatus moved = await f.Service.StartAsync(request, expectedTargetIdentity: preview.TargetIdentity);
+        Assert.Equal(StorageRelocationState.Completed, moved.State);
+        Assert.True(moved.SwitchedBytes > 0);
+    }
+
+    private static void AssertDeviceChanged(StorageRelocationPreview preview)
+    {
+        Assert.False(preview.CanStart);
+        Assert.Contains(preview.Findings, issue => issue.Code == StorageRelocationIssueCode.DeviceChanged && issue.BlocksStart);
+    }
+
+    [Fact]
     public async Task ChangedDeviceAndSameLengthDamagedTargetProtectOriginal()
     {
         using TempDirectory temp = new();
@@ -897,6 +982,7 @@ public sealed class StorageRelocationServiceTests
         internal string Source { get; }
         internal string Target { get; }
         internal string CurrentRoot { get; set; }
+        internal DownloadRootBinding? ConfirmedRoot { get; set; }
         internal long FreeBytes { get; set; } = 1L << 30;
 
         private Fixture(ProfileLease lease, ArchiveCatalog archive, string root, bool configuredTarget)
@@ -909,7 +995,8 @@ public sealed class StorageRelocationServiceTests
             Work = new(lease.ProfileDirectory, lease);
             Booru = new(lease.ProfileDirectory, lease);
             Imports = new(lease.ProfileDirectory, lease);
-            Service = new(lease, archive, Work, Booru, Imports, _queue, () => CurrentRoot, () => 0, _ => FreeBytes);
+            Service = new(lease, archive, Work, Booru, Imports, _queue, () => CurrentRoot, () => 0, _ => FreeBytes,
+                confirmedRoot: () => ConfirmedRoot);
         }
 
         internal static async Task<Fixture> OpenAsync(string root, bool configuredTarget = false)

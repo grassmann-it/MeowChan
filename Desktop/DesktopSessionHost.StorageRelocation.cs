@@ -19,7 +19,8 @@ internal sealed partial class DesktopSessionHost
             _downloadQueue, () => Volatile.Read(ref _confirmedConfig).DownloadPath,
             () => (long)Volatile.Read(ref _confirmedConfig).MinimumFreeSpaceGiB * 1024 * 1024 * 1024,
             privateTags: EnsurePrivateTagStore(), tagQueue: TagQueue,
-            onPrivateTagsSwitched: AdoptRelocatedPrivateTags, onTagQueueSwitched: AdoptRelocatedTagQueue);
+            onPrivateTagsSwitched: AdoptRelocatedPrivateTags, onTagQueueSwitched: AdoptRelocatedTagQueue,
+            confirmedRoot: () => ConfirmedDownloadRoot);
         await _storageRelocation.RecoverAtStartupAsync(admission, token).ConfigureAwait(false);
     }
 }

@@ -76,6 +76,7 @@ public sealed class StorageRelocationStartupHostTests
             string restored = Path.Combine(temp.Path, "restored");
             ProfileSnapshot.Read(backup).Restore(backup, restored);
             Assert.False(File.Exists(Path.Combine(restored, StorageRelocationJournal.FileName)));
+            Assert.False(File.Exists(Path.Combine(restored, StorageRelocationJournal.LegacyFileName)));
             await using DesktopSessionHost recovered = new(restored, providers: []);
             await recovered.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
             Assert.Equal(DesktopSessionState.Ready, recovered.State);
@@ -96,7 +97,7 @@ public sealed class StorageRelocationStartupHostTests
             SaveUrlsOnExit = false }.SaveConfig(profile);
         ResourceId thread = ArchiveCleanupFixtures.Id("42");
         await ArchiveCleanupFixtures.RegisterAsync(profile, downloads, thread);
-        string directory = Directory.CreateDirectory(Path.Combine(profile, StorageRelocationJournal.FileName)).FullName;
+        string directory = Directory.CreateDirectory(Path.Combine(profile, StorageRelocationJournal.LegacyFileName)).FullName;
         File.WriteAllText(Path.Combine(directory, "notes.txt"), "keep");
         Assert.Null(ProfileManifest.Read(profile));
 
@@ -109,8 +110,153 @@ public sealed class StorageRelocationStartupHostTests
         Assert.Null(await Assert.IsType<StorageRelocationService>(host.StorageRelocation).GetStatusAsync());
         await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
         Assert.Single(await reader.GetMediaDirectoriesAsync(thread));
-        Assert.Equal("keep", File.ReadAllText(Path.Combine(host.ProfileDirectory, StorageRelocationJournal.FileName, "notes.txt")));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(host.ProfileDirectory, StorageRelocationJournal.LegacyFileName, "notes.txt")));
         Assert.Equal("keep", File.ReadAllText(Path.Combine(directory, "notes.txt")));
+    }
+
+    [Theory]
+    [InlineData(false, "storage-relocation.json")]
+    [InlineData(false, "Storage-Relocation.json")]
+    [InlineData(true, "storage-relocation.json")]
+    [InlineData(true, "Storage-Relocation.json")]
+    public async Task LegacyJournalNamedFileRemainsUserDataBeforeAndAfterUpgrade(bool alreadyUpgraded, string name)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "legacy");
+        string downloads = Directory.CreateDirectory(Path.Combine(temp.Path, "downloads")).FullName;
+        string destination = Directory.CreateDirectory(Path.Combine(temp.Path, "destination")).FullName;
+        new Config { DownloadPath = destination, MinimumFreeSpaceGiB = 0, AutomaticUpdateChecks = false, DownloadsPaused = true,
+            SaveUrlsOnExit = false }.SaveConfig(profile);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        string source = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
+        await ArchiveCleanupFixtures.AssetsAsync(source, new ArchiveCleanupFixtures.Asset("41", "original", "image.bin", "image.bin", [21, 33]));
+        await ArchiveCleanupFixtures.RegisterAsync(profile, downloads, thread);
+        string userFile = Path.Combine(profile, name);
+        byte[] expected = "{}"u8.ToArray();
+        File.WriteAllBytes(userFile, expected);
+        if (alreadyUpgraded)
+        {
+            using ProfileLease working = ProfileUpgrade.Open(profile, downloads);
+            ProfileUpgrade.Complete(working, [downloads]);
+            // Simulate the published generation from a build which copied this file as user data.
+            File.WriteAllBytes(Path.Combine(working.ProfileDirectory, name), expected);
+        }
+
+        await using DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true);
+        Assert.NotEqual(profile, host.ProfileDirectory);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Null(host.StartupError);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Assert.True(host.CatalogReadable);
+        StorageRelocationService service = Assert.IsType<StorageRelocationService>(host.StorageRelocation);
+        Assert.Null(await service.GetStatusAsync());
+        await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
+            Assert.Equal(source, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
+        StorageRelocationStatus moved = await service.StartAsync(new(destination, StorageRelocationScope.SelectedThreads, [thread],
+            PreviousRoot: downloads)).WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Equal(StorageRelocationState.Completed, moved.State);
+        Assert.True(File.Exists(Path.Combine(host.ProfileDirectory, StorageRelocationJournal.FileName)));
+        Assert.Equal(expected, File.ReadAllBytes(userFile));
+        Assert.Equal(expected, File.ReadAllBytes(Path.Combine(host.ProfileDirectory, name)));
+    }
+
+    [Theory]
+    [InlineData(nameof(StorageRelocationState.Paused), false, false)]
+    [InlineData(nameof(StorageRelocationState.Copying), false, false)]
+    [InlineData(nameof(StorageRelocationState.WaitingForTransfers), false, true)]
+    [InlineData(nameof(StorageRelocationState.Switching), true, false)]
+    public async Task ChangedProfileDeviceOnlyFencesStartupWhenSwitchReplayIsPending(
+        string state, bool switching, bool legacy)
+    {
+        using TempDirectory temp = new();
+        (string profile, string source, string destination, ResourceId thread) =
+            await SeedCopyCheckpointAsync(temp.Path, Enum.Parse<StorageRelocationState>(state), switching);
+        string journalPath = Path.Combine(profile, StorageRelocationJournal.FileName);
+        if (legacy)
+        {
+            string oldPath = Path.Combine(profile, StorageRelocationJournal.LegacyFileName);
+            File.Move(journalPath, oldPath);
+            journalPath = oldPath;
+        }
+        string identity = ProfileDirectoryIdentity.Capture(profile).RelocationToken;
+        string changedDevice = identity[..15] + (identity[15] == '0' ? "1" : "0") + identity[16..];
+        string field = "\"profileIdentity\":";
+        string before = File.ReadAllText(journalPath);
+        Assert.Contains(field + "\"" + identity + "\"", before);
+        File.WriteAllText(journalPath, before.Replace(field + "\"" + identity + "\"", field + "\"" + changedDevice + "\""));
+        byte[] checkpoint = File.ReadAllBytes(journalPath);
+
+        await using DesktopSessionHost host = new(profile, providers: []);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        if (switching)
+        {
+            Assert.Equal(DesktopSessionState.RecoveryFailed, host.State);
+            Assert.False(host.CatalogReadable);
+        }
+        else
+        {
+            Assert.Null(host.StartupError);
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.True(host.CatalogReadable);
+            await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+            Assert.Equal(source, Assert.Single(await reader.GetMediaDirectoriesAsync(thread)));
+            StorageRelocationService service = Assert.IsType<StorageRelocationService>(host.StorageRelocation);
+            StorageRelocationStatus status = Assert.IsType<StorageRelocationStatus>(await service.GetStatusAsync());
+            Assert.Equal(StorageRelocationState.Paused, status.State);
+            Assert.Contains(status.Findings, finding => finding.Code == StorageRelocationIssueCode.DeviceChanged && finding.Path == profile);
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.EndAsync());
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.ResumeAsync());
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.ReleaseSourcesAsync());
+        }
+        Assert.Equal(checkpoint, File.ReadAllBytes(journalPath));
+        Assert.Equal(File.ReadAllBytes(Path.Combine(source, "image.bin")), File.ReadAllBytes(Path.Combine(destination, "image.bin")));
+    }
+
+    [Fact]
+    public async Task DamagedCurrentJournalCannotFallBackToAValidLegacyJournal()
+    {
+        using TempDirectory temp = new();
+        var (profile, _, _, _) = await SeedCopyCheckpointAsync(temp.Path, StorageRelocationState.Paused, false);
+        string journalPath = Path.Combine(profile, StorageRelocationJournal.FileName);
+        File.Copy(journalPath, Path.Combine(profile, StorageRelocationJournal.LegacyFileName));
+        byte[] damaged = "{}"u8.ToArray();
+        File.WriteAllBytes(journalPath, damaged);
+
+        await using DesktopSessionHost host = new(profile, providers: []);
+        await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(45));
+        Assert.Equal(DesktopSessionState.RecoveryFailed, host.State);
+        Assert.False(host.CatalogReadable);
+        Assert.Equal(damaged, File.ReadAllBytes(journalPath));
+    }
+
+    private static async Task<(string Profile, string Source, string Target, ResourceId Thread)> SeedCopyCheckpointAsync(
+        string root, StorageRelocationState state, bool switching)
+    {
+        string profile = Path.Combine(root, "profile");
+        string sourceRoot = Directory.CreateDirectory(Path.Combine(root, "A")).FullName;
+        string targetRoot = Directory.CreateDirectory(Path.Combine(root, "B")).FullName;
+        new Config { DownloadPath = targetRoot, MinimumFreeSpaceGiB = 0, AutomaticUpdateChecks = false,
+            DownloadsPaused = true, SaveUrlsOnExit = false }.SaveConfig(profile);
+        ResourceId thread = ArchiveCleanupFixtures.Id("42");
+        string source = ArchiveCleanupFixtures.DirectoryFor(sourceRoot, thread);
+        const string name = "image.bin";
+        byte[] content = [21, 33];
+        await ArchiveCleanupFixtures.AssetsAsync(source, new ArchiveCleanupFixtures.Asset("41", "original", name, name, content));
+        await ArchiveCleanupFixtures.RegisterAsync(profile, sourceRoot, thread);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        var stage = new RelocationStage(Guid.NewGuid(), source, StorageRelocationPaths.DirectoryIdentity(source).RelocationToken,
+            "", [thread], [], [], [], [new(name, content.Length, Convert.ToHexString(SHA256.HashData(content)))], [name],
+            Copied: true, Switching: switching);
+        string target = Directory.CreateDirectory(stage.Target(targetRoot)).FullName;
+        File.WriteAllBytes(Path.Combine(target, name), content);
+        stage = stage with { TargetIdentity = StorageRelocationPaths.DirectoryIdentity(target).RelocationToken };
+        RelocationJournal journal = new(1, Guid.NewGuid(), new(targetRoot, StorageRelocationScope.SelectedThreads, [thread],
+            PreviousRoot: sourceRoot), ProfileDirectoryIdentity.Capture(profile).RelocationToken,
+            StorageRelocationPaths.DirectoryIdentity(targetRoot).RelocationToken, new() { [source] = stage.SourceIdentity },
+            new([thread], [], [], []), [], stage, state, false, []);
+        using ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter();
+        new StorageRelocationJournal(lease).Write(journal, startup);
+        return (profile, source, target, thread);
     }
 
     [Theory]
@@ -237,6 +383,8 @@ public sealed class StorageRelocationStartupHostTests
             [new(StorageRelocationIssueCode.IoFailure, targetRoot, "The relocated tagging queue entry is invalid: directory.")]);
         using ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter();
         new StorageRelocationJournal(lease).Write(journal, startup);
+        File.Move(Path.Combine(lease.ProfileDirectory, StorageRelocationJournal.FileName),
+            Path.Combine(lease.ProfileDirectory, StorageRelocationJournal.LegacyFileName));
         // The legacy implementation had already committed the archive before refusing the queue entry.
         using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(lease.ProfileDirectory, "archive.db"), SqliteOpenMode.ReadWrite);
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);

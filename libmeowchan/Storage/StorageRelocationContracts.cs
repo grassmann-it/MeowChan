@@ -26,7 +26,8 @@ internal sealed record StorageRelocationPreview(string DestinationRoot, IReadOnl
     IReadOnlyList<string> SourceRoots, long Bytes, long? AvailableBytes, long ReserveBytes,
     IReadOnlyList<StorageRelocationIssue> Findings)
 {
-    internal bool CanStart => !Findings.AnyBlocksStart();
+    internal string? TargetIdentity { get; init; }
+    internal bool CanStart => TargetIdentity != null && !Findings.AnyBlocksStart();
 }
 
 internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocationRequest Request,

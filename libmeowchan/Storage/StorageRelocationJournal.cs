@@ -27,10 +27,8 @@ internal sealed record RelocationJournal(int Version, Guid Id, StorageRelocation
 
 internal sealed class StorageRelocationJournal(ProfileLease lease)
 {
-    internal const string FileName = "storage-relocation.json";
-    internal static bool IsLocalMetadata(string name) => name == FileName
-        || name.StartsWith(FileName + ".pending-", StringComparison.Ordinal)
-            && Guid.TryParseExact(name.AsSpan(FileName.Length + ".pending-".Length), "N", out _);
+    internal const string FileName = ".meowchan-storage-relocation-v1.json";
+    internal const string LegacyFileName = "storage-relocation.json";
 
     private const long MaximumJournalBytes = 128L * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -40,21 +38,34 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
     };
     private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
 
+    internal static bool IsLocalMetadata(string name, FileStream stream) =>
+        IsCheckpointName(name, FileName) || IsCheckpointName(name, LegacyFileName) && HasLegacyEnvelope(stream);
+
+    private static bool IsCheckpointName(string name, string fileName) =>
+        name.Equals(fileName, StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith(fileName + ".pending-", StringComparison.OrdinalIgnoreCase)
+            && Guid.TryParseExact(name.AsSpan(fileName.Length + ".pending-".Length), "N", out _);
+
     internal RelocationJournal? Read()
     {
         lease.EnsureDirectoryIdentity();
-        ProfileSnapshot.CheckProfileEntry(_path);
+        RelocationJournal? journal = ReadFile(_path, legacy: false)
+            ?? ReadFile(Path.Combine(lease.ProfileDirectory, LegacyFileName), legacy: true);
+        if (journal?.Current is { Switching: true }) EnsureOwner(journal);
+        return journal;
+    }
+
+    private static RelocationJournal? ReadFile(string path, bool legacy)
+    {
+        ProfileSnapshot.CheckProfileEntry(path);
         try
         {
-            // Legacy profiles could contain an ordinary directory with this name.
-            // It was never a journal; leave it in place. Links still fail closed.
-            if ((RegularProfileFile.GetEntryAttributes(_path) & FileAttributes.Directory) != 0) return null;
-            using FileStream stream = RegularProfileFile.OpenRead(_path);
+            if (legacy && (RegularProfileFile.GetEntryAttributes(path) & FileAttributes.Directory) != 0) return null;
+            using FileStream stream = RegularProfileFile.OpenRead(path);
+            if (legacy && !HasLegacyEnvelope(stream)) return null;
             if (stream.Length > MaximumJournalBytes) throw Invalid();
             RelocationJournal journal = JsonSerializer.Deserialize<RelocationJournal>(stream, Json) ?? throw Invalid();
             Validate(journal);
-            if (journal.State != StorageRelocationState.Completed || journal.Current != null)
-                ValidateProfile(journal);
             return journal;
         }
         catch (FileNotFoundException) { return null; }
@@ -62,31 +73,52 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
         catch (JsonException error) { throw new InvalidDataException("The relocation journal is unreadable.", error); }
     }
 
+    private static bool HasLegacyEnvelope(FileStream stream)
+    {
+        // Previous writers emitted this compact JSON envelope. The old name
+        // was also valid user payload, so only decode records with that envelope.
+        ReadOnlySpan<byte> prefix = "{\"version\":"u8;
+        ReadOnlySpan<byte> idField = ",\"id\":\""u8;
+        ReadOnlySpan<byte> request = "\",\"request\":{\"destinationRoot\":"u8;
+        const int GuidTextLength = 36;
+        Span<byte> header = stackalloc byte[128];
+        int length = stream.ReadAtLeast(header, header.Length, throwIfEndOfStream: false);
+        stream.Position = 0;
+        ReadOnlySpan<byte> data = header[..length];
+        int id = data.IndexOf(idField);
+        return data.StartsWith(prefix) && id > prefix.Length && id <= prefix.Length + 10
+            && data[(id + idField.Length)..].IndexOf(request) == GuidTextLength;
+    }
+
     internal void Write(RelocationJournal journal, ProfileAdmissionToken admission)
     {
         lease.RunStoreWrite(admission, () =>
         {
             lease.EnsureDirectoryIdentity();
-            ProfileSnapshot.CheckProfileEntry(_path);
-            if (Directory.Exists(_path))
-                throw new IOException("A profile directory occupies the relocation journal path.");
             Validate(journal);
             ValidateProfile(journal);
+            RegularProfileFileIdentity? existing = RegularProfileFile.TryGetIdentity(_path);
+            bool replace = ReadFile(_path, legacy: false) is not null;
+            if (replace != existing.HasValue) throw Invalid();
             // Bound the publication as well as reopening it. A full profile disk
             // leaves the preceding checkpoint intact.
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(journal, Json);
             if (bytes.LongLength > MaximumJournalBytes) throw Invalid();
             string temporary = _path + ".pending-" + Guid.NewGuid().ToString("N");
+            bool created = false;
             try
             {
                 using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
+                    created = true;
                     stream.Write(bytes);
                     stream.Flush(flushToDisk: true);
                 }
-                File.Move(temporary, _path, overwrite: true);
+                lease.EnsureDirectoryIdentity();
+                if (replace && RegularProfileFile.TryGetIdentity(_path) != existing) throw Invalid();
+                File.Move(temporary, _path, overwrite: replace);
             }
-            finally { File.Delete(temporary); }
+            finally { if (created && IsOwner(journal)) File.Delete(temporary); }
             return true;
         });
     }
@@ -99,15 +131,19 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
 
     private void ValidateProfile(RelocationJournal journal)
     {
-        if (ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken != journal.ProfileIdentity)
+        if (!IsOwner(journal))
             throw new InvalidDataException("The relocation journal belongs to another physical profile directory.");
     }
+
+    internal bool IsOwner(RelocationJournal journal) =>
+        ProfileDirectoryIdentity.TryCapture(lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity;
 
     private static void Validate(RelocationJournal journal)
     {
         if (journal.Version != 1 || journal.Id == Guid.Empty || journal.Request == null
             || !CanonicalPath(journal.Request.DestinationRoot) || !Enum.IsDefined(journal.Request.Scope)
             || !Enum.IsDefined(journal.State) || !Identity(journal.ProfileIdentity) || !Identity(journal.TargetIdentity)
+            || journal.State == StorageRelocationState.Completed && journal.Current != null
             || journal.Completed == null || journal.Findings == null || journal.SourceIdentities == null
             || journal.Selection == null || journal.Selection.Threads == null || journal.Selection.WorkUrls == null
             || journal.Selection.Booru == null || journal.Selection.Imports == null

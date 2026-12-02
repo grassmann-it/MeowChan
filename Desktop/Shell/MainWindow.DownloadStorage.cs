@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -26,7 +27,8 @@ public partial class MainWindow
         }, "downloads.storage");
     }
 
-    private DownloadStorageActions? CreateDownloadStorageActions(long? draftReserveBytes = null)
+    private DownloadStorageActions? CreateDownloadStorageActions(long? draftReserveBytes = null,
+        DownloadRootBinding? verifiedRoot = null)
     {
         if (_session.StorageRelocation is not { } service) return null;
         string previousRoot = _session.Config.DownloadPath;
@@ -52,7 +54,7 @@ public partial class MainWindow
                 PreviousRoot: effectivePrevious, PrivateDestination: selection.PrivateDestination);
             if (discovering && active.Count == 0)
                 return new([], [], 0, 0, null, 0, [], null);
-            StorageRelocationPreview preview = await service.PreviewAsync(request, token, draftReserveBytes);
+            StorageRelocationPreview preview = await service.PreviewAsync(request, token, draftReserveBytes, verifiedRoot);
             DownloadStorageThread[] candidates = discovering ? DiscoverStorageThreads(active.Values, preview) : [];
             string[] findings = preview.Findings.Select(DescribeStorageFinding).ToArray();
             bool eligible = all || selection.Threads.All(active.ContainsKey);
@@ -69,10 +71,20 @@ public partial class MainWindow
             Task StartConfirmedAsync(bool move, CancellationToken cancellation) => RunDownloadStorageCommandAsync(async currentToken =>
             {
                 // The normal settings save may update the reserve or the inventory may have changed while the preview was open.
-                StorageRelocationPreview current = await service.PreviewAsync(request, currentToken);
+                StorageRelocationPreview current = await service.PreviewAsync(request, currentToken,
+                    expectedTargetIdentity: preview.TargetIdentity);
                 if (!SameStoragePreview(preview, current)) throw new DownloadStoragePreviewChangedException();
                 StorageRelocationStatus? before = await service.GetStatusAsync(currentToken);
-                StorageRelocationStatus started = await service.StartAsync(request, currentToken, releaseSources: move);
+                StorageRelocationStatus started;
+                try
+                {
+                    started = await service.StartAsync(request, currentToken, releaseSources: move,
+                        expectedTargetIdentity: preview.TargetIdentity);
+                }
+                catch (StorageRelocationFileException error) when (error.Issue.Code == StorageRelocationIssueCode.DeviceChanged)
+                {
+                    throw new DownloadStoragePreviewChangedException();
+                }
                 if (started.OperationId == before?.OperationId || started.Request.DestinationRoot != current.DestinationRoot ||
                     started.Request.Scope != request.Scope || started.Request.IncludeBooru != request.IncludeBooru ||
                     started.Request.PrivateDestination != request.PrivateDestination || started.ReleaseRequested != move ||
@@ -140,7 +152,7 @@ public partial class MainWindow
     }
 
     private static bool SameStoragePreview(StorageRelocationPreview expected, StorageRelocationPreview current) =>
-        current.CanStart && expected.DestinationRoot == current.DestinationRoot &&
+        current.CanStart && expected.DestinationRoot == current.DestinationRoot && current.TargetIdentity == expected.TargetIdentity &&
         expected.Bytes == current.Bytes && expected.ReserveBytes == current.ReserveBytes &&
         expected.SourceRoots.SequenceEqual(current.SourceRoots) && expected.Findings.SequenceEqual(current.Findings) &&
         expected.Candidates.Count == current.Candidates.Count && expected.Candidates.Zip(current.Candidates).All(pair =>
