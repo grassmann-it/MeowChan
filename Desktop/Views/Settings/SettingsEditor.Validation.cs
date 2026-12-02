@@ -23,7 +23,7 @@ public partial class SettingsEditor
     public string CheckDestinationLabel => Texts.T("destination.check");
     public string CancelDestinationCheckLabel => Texts.T("destination.cancel");
     public string DestinationPolicyHint => Texts.T("destination.policy");
-    public string DestinationScopeHint => Texts.T("destination.scope");
+    public string DestinationScopeHint => Texts.T(HasDownloadStorage ? "downloadStorage.newOnlyHint" : "destination.scope");
     public string NormalizedDestination
     {
         get
@@ -70,10 +70,14 @@ public partial class SettingsEditor
     }
 
     private bool DestinationNeedsCheck(Config candidate)
+        => DestinationPathChanged(candidate.DownloadPath) || candidate.MinimumFreeSpaceGiB != _config.MinimumFreeSpaceGiB;
+
+    private bool DestinationPathChanged(string path)
     {
         string? previous = DownloadDestinationValidator.Normalize(_config.DownloadPath, _config.DownloadPathBaseDirectory).NormalizedPath;
-        return !string.Equals(previous, candidate.DownloadPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
-            || candidate.MinimumFreeSpaceGiB != _config.MinimumFreeSpaceGiB;
+        return previous == null || !string.Equals(System.IO.Path.TrimEndingDirectorySeparator(previous),
+            System.IO.Path.TrimEndingDirectorySeparator(path),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
     private async Task<bool> CheckDestinationAsync(string path, int reserveGiB)

@@ -1,0 +1,30 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MeowChan;
+
+internal enum DownloadStorageScope { SelectedThreads, AllManaged }
+
+internal sealed record DownloadStorageRequest(string Destination, DownloadStorageScope Scope,
+    IReadOnlyList<ResourceId> Threads, bool IncludeBooru);
+
+internal sealed record DownloadStorageThread(ResourceId Id, string Title, string Url, int Files, long Bytes);
+
+internal sealed record DownloadStoragePreview(IReadOnlyList<DownloadStorageThread> Threads, IReadOnlyList<string> Roots,
+    int Files, long Bytes, long? FreeBytes, long ReserveBytes, IReadOnlyList<string> Findings,
+    Func<bool, CancellationToken, Task>? Start);
+
+internal sealed record DownloadStorageStatus(Guid OperationId, string Phase, string Destination, string Scope, long CopiedBytes, long SwitchedBytes,
+    long ReleasedBytes, long ProtectedBytes, bool ReleaseRequested, IReadOnlyList<string> Findings, bool BlocksNewOperation,
+    bool CanResume, bool CanPause, bool CanRelease);
+
+internal sealed record DownloadStorageActions(
+    Func<DownloadStorageRequest, CancellationToken, Task<DownloadStoragePreview>> Preview,
+    Func<CancellationToken, Task<DownloadStorageStatus?>> ReadStatus,
+    Func<CancellationToken, Task> Resume,
+    Func<CancellationToken, Task> Pause,
+    Func<Guid, CancellationToken, Task>? Release);
+
+internal sealed class DownloadStoragePreviewChangedException : Exception { }
