@@ -235,15 +235,17 @@ public sealed class ArchiveCleanupReservationTests
     [Fact]
     public async Task SchedulerTargetProbeTransitRemainsVisibleToCleanup()
     {
+        const string volume = "fixture-volume";
         using TempDirectory temp = new();
         using StubImageBoard provider = new();
         MemoryWorkStateStore work = new();
         WorkResource owner = work.CommitIntent(Completed(temp.Path) with { Intent = WorkIntent.Watching });
         Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = Url, Generation = 1, MediaIdentifier = "waiting",
             DestinationPath = Path.Combine(Target(temp.Path).MediaDirectories[0], "waiting.bin"),
-            TargetVolume = DownloadVolumeIdentity.Read(temp.Path),
+            TargetVolume = volume,
             DownloadUrl = "https://offline.invalid/waiting", Status = MediaWorkStatus.Waiting, DueAt = DateTimeOffset.UtcNow.AddSeconds(-1) }));
         DownloadQueue queue = new(1, 1L << 30);
+        queue.TargetGate.VolumeOverride = _ => volume;
         queue.ConfigureWorkState(work);
         await queue.SetPausedAsync(true);
         TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -258,12 +260,13 @@ public sealed class ArchiveCleanupReservationTests
         {
             queue.BindWork(new ProbeThread(provider.Board, new Uri(Url)), owner);
             await entered.Task.WaitAsync(TestWait.Timeout);
-            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+            // Due work waits at admission while its target probe is in flight.
+            Assert.Equal((0, 0, 1), queue.GetCapacitySnapshot());
             Assert.Null(queue.TryReserveArchiveCleanup([Target(temp.Path)]));
             Assert.Equal(Id, Assert.Single(queue.ReadArchiveCleanupActiveThreadIds()));
             Assert.Equal(MediaWorkStatus.Waiting, Assert.Single(work.LoadMedia(Url, 1)).Status);
             release.TrySetResult();
-            await TestWait.UntilAsync(() => queue.GetCapacitySnapshot().Pending == 1);
+            await TestWait.UntilAsync(() => queue.GetCapacitySnapshot() == (0, 1, 0));
         }
         finally { release.TrySetResult(); await queue.StopAllAsync(); }
     }
