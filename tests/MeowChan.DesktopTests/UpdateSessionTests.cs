@@ -56,7 +56,9 @@ public sealed class UpdateSessionTests
         Assert.Null(fixture.Session.View.Update);
         Assert.Equal("2.0.0", new UpdateStateStore(fixture.Profile).Load().SkippedVersion?.ToString());
         await fixture.Session.DisposeAsync();
-        await using UpdateSession restarted = new(fixture.Profile, new Config(), new HttpClient(new Handler()),
+        using Handler handler = new();
+        using HttpClient client = new(handler, disposeHandler: false);
+        await using UpdateSession restarted = new(fixture.Profile, new Config(), client,
             fixture.Time, () => null, SemanticVersion.Parse("1.0.0"));
         restarted.Start();
         Assert.Null(restarted.View.Update);
@@ -127,11 +129,12 @@ public sealed class UpdateSessionTests
     public async Task SessionStopCancelsPendingHttpBeforeReleasingProfileLease()
     {
         string path = NewProfile();
-        Handler handler = new() { Block = true };
+        using Handler handler = new() { Block = true };
+        using HttpClient client = new(handler, disposeHandler: true);
         try
         {
             await using DesktopSessionHost host = new(path, [], updateSessionFactory: (profile, config) =>
-                new UpdateSession(profile, config, new HttpClient(handler), disableEnvironment: () => null));
+                new UpdateSession(profile, config, client, disableEnvironment: () => null));
             await host.StartAsync();
             Task check = host.Updates.CheckAsync();
             await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
@@ -210,12 +213,28 @@ public sealed class UpdateSessionTests
         internal UpdateServiceTests.FakeTime Time { get; } = new();
         internal string? Disabled;
         internal UpdateSession Session { get; }
-        internal Fixture() => Session = new(Profile, new Config(), new HttpClient(Handler), Time,
-            () => Disabled, SemanticVersion.Parse("1.0.0"));
+        private readonly HttpClient _client;
+        internal Fixture()
+        {
+            _client = new HttpClient(Handler, disposeHandler: true);
+            try
+            {
+                Session = new(Profile, new Config(), _client, Time, () => Disabled, SemanticVersion.Parse("1.0.0"));
+            }
+            catch
+            {
+                _client.Dispose();
+                throw;
+            }
+        }
         public async ValueTask DisposeAsync()
         {
-            await Session.DisposeAsync();
-            if (Directory.Exists(Profile)) Directory.Delete(Profile, true);
+            try { await Session.DisposeAsync(); }
+            finally
+            {
+                _client.Dispose();
+                if (Directory.Exists(Profile)) Directory.Delete(Profile, true);
+            }
         }
     }
 
