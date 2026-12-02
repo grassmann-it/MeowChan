@@ -474,6 +474,8 @@ internal sealed partial class PrivateTagStore
                     continue;
                 LocalMediaLocator nextLocator = current.Locator with { Directory = destination };
                 if (nextLocator == current.Locator) continue;
+                if (updated is null && !LocalMediaObservation.ValidText(destination, LocalMediaObservation.MaximumDirectoryLength))
+                    throw new InvalidDataException("The relocation destination is invalid for private tag occurrences.");
                 claimed ??= new HashSet<LocalMediaLocator>();
                 if (OccurrenceByLocator.ContainsKey(nextLocator) || !claimed.Add(nextLocator))
                     throw new InvalidDataException("A private tag local occurrence already exists at the relocation destination.");
@@ -1150,16 +1152,14 @@ internal sealed partial class PrivateTagStore
         });
     }
 
-    internal PrivateTagCommit SwitchStorageDirectoryAdmitted(IReadOnlySet<ResourceId> threads, string source,
-        string destination, IReadOnlySet<string> allowedNames, ProfileAdmissionToken admission, CancellationToken token = default)
+    /// <summary>Prepares a verified relocation while the caller holds the profile write lock through publication.</summary>
+    internal Func<PrivateTagStoreSnapshot>? PrepareStorageDirectorySwitch(IReadOnlySet<ResourceId> threads, string source,
+        string destination, IReadOnlySet<string> allowedNames)
     {
-        ArgumentNullException.ThrowIfNull(threads);
-        ArgumentNullException.ThrowIfNull(allowedNames);
-        if (!LocalMediaObservation.ValidText(destination, LocalMediaObservation.MaximumDirectoryLength))
-            throw new InvalidDataException("The relocation destination exceeds the private tag directory limit.");
-        return Mutate(admission, null, token, (model, _) =>
-            (model.RelocateOccurrences(threads, source, destination, allowedNames), default),
-            ignoreConfiguredLimit: true);
+        (Model model, byte[] bytes) = Read();
+        if (!model.RelocateOccurrences(threads, source, destination, allowedNames)) return null;
+        byte[] next = PrepareMutation(model, bytes.Length, out bool upgradesV1, ignoreConfiguredLimit: true);
+        return () => PublishMutation(model, bytes, next, upgradesV1, CancellationToken.None);
     }
 
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
@@ -1168,7 +1168,7 @@ internal sealed partial class PrivateTagStore
 
     // The change also sees the exact bytes it starts from (a merge keeps them for its undo).
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
-        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null, bool ignoreConfiguredLimit = false)
+        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null)
     {
         ArgumentNullException.ThrowIfNull(admission);
         return _lease.RunStoreWrite(admission, () =>
@@ -1179,24 +1179,34 @@ internal sealed partial class PrivateTagStore
                 throw new PrivateTagStoreException(PrivateTagStoreError.StaleRevision);
             (bool changed, TagId tag) = change(model, bytes);
             if (!changed) return new PrivateTagCommit(false, tag, model.Snapshot(bytes));
-            if (model.Revision == long.MaxValue)
-                throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
-            WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeBackupCheck);
-            // A newer or damaged backup must never be rotated away by this writer.
-            try { CheckBackup(); }
-            catch (FileNotFoundException) { }
-            byte[] next = PrepareWrite(model, bytes.Length, out bool upgradesV1, ignoreConfiguredLimit);
+            byte[] next = PrepareMutation(model, bytes.Length, out bool upgradesV1);
             beforePublish?.Invoke();
-            // The exact v1 bytes are secured before the replace; ".bak" alone would lose them at the next write.
-            if (upgradesV1) KeepV1Backup(bytes, token);
-            WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
-            // One atomic replace publishes registrations together with the assignments that name them.
-            AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(next), backupCurrentFile: true, token);
-            // The replaced primary, parsed in full above, is what ".bak" now holds for the next write's check.
-            if (bytes.Length > 0) _validatedDigest = SHA256.HashData(bytes);
-            WritePhaseForTests?.Invoke(PrivateTagWritePhase.AfterReplace);
-            return new PrivateTagCommit(true, tag, model.Snapshot(next));
+            return new PrivateTagCommit(true, tag, PublishMutation(model, bytes, next, upgradesV1, token));
         });
+    }
+
+    private byte[] PrepareMutation(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)
+    {
+        if (model.Revision == long.MaxValue)
+            throw new PrivateTagStoreException(PrivateTagStoreError.RevisionOverflow);
+        WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeBackupCheck);
+        // A newer or damaged backup must never be rotated away by this writer.
+        try { CheckBackup(); }
+        catch (FileNotFoundException) { }
+        return PrepareWrite(model, priorLength, out upgradesV1, ignoreConfiguredLimit);
+    }
+
+    private PrivateTagStoreSnapshot PublishMutation(Model model, byte[] prior, byte[] next, bool upgradesV1, CancellationToken token)
+    {
+        // The exact v1 bytes are secured before the replace; ".bak" alone would lose them at the next write.
+        if (upgradesV1) KeepV1Backup(prior, token);
+        WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
+        // One atomic replace publishes registrations together with the assignments that name them.
+        AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(next), backupCurrentFile: true, token);
+        // The replaced primary, parsed in full above, is what ".bak" now holds for the next write's check.
+        if (prior.Length > 0) _validatedDigest = SHA256.HashData(prior);
+        WritePhaseForTests?.Invoke(PrivateTagWritePhase.AfterReplace);
+        return model.Snapshot(next);
     }
 
     private byte[] PrepareWrite(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)

@@ -303,41 +303,40 @@ internal sealed class TagQueueStore
         });
     }
 
-    /// <summary>Replaces matching media directories after a verified storage relocation.</summary>
-    internal TagQueueSnapshot? SwitchStorageDirectoryAdmitted(IReadOnlySet<ResourceId> threads, string source,
-        string destination, IReadOnlySet<string> allowedNames, ProfileAdmissionToken admission, CancellationToken token = default)
+    /// <summary>Prepares a verified relocation while the caller holds the profile write lock through publication.</summary>
+    internal Func<TagQueueSnapshot>? PrepareStorageDirectorySwitch(IReadOnlySet<ResourceId> threads, string source,
+        string destination, IReadOnlySet<string> allowedNames)
     {
-        ArgumentNullException.ThrowIfNull(threads);
-        ArgumentNullException.ThrowIfNull(allowedNames);
-        ArgumentNullException.ThrowIfNull(admission);
-        return _lease.RunStoreWrite(admission, () =>
+        TagQueueSnapshot current = ReadWritable();
+        if (current.Items.Count == 0) return null;
+        List<TagQueueItem> items = new(current.Items.Count);
+        HashSet<TagQueueKey> seen = new();
+        bool changed = false;
+        foreach (TagQueueItem item in current.Items)
         {
-            token.ThrowIfCancellationRequested();
-            TagQueueSnapshot current = ReadWritable();
-            if (current.Items.Count == 0) return null;
-            List<TagQueueItem> items = new(current.Items.Count);
-            HashSet<TagQueueKey> seen = new();
-            bool changed = false;
-            foreach (TagQueueItem item in current.Items)
+            TagQueueItem next = item;
+            if (threads.Contains(item.Thread)
+                && (item.LocalSlot is null || allowedNames.Contains(item.LocalSlot))
+                && Path.IsPathFullyQualified(item.Directory)
+                && StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(item.Directory), source)
+                && !string.Equals(item.Directory, destination, StringComparison.Ordinal))
             {
-                TagQueueItem next = item;
-                if (threads.Contains(item.Thread)
-                    && (item.LocalSlot is null || allowedNames.Contains(item.LocalSlot))
-                    && Path.IsPathFullyQualified(item.Directory)
-                    && StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(item.Directory), source)
-                    && !string.Equals(item.Directory, destination, StringComparison.Ordinal))
-                {
-                    next = item with { Directory = destination };
-                    if (next.Validate() is { } problem)
-                        throw new InvalidDataException("The relocated tagging queue entry is invalid: " + problem + ".");
-                    changed = true;
-                }
-                if (!seen.Add(next.Key))
-                    throw new InvalidDataException("Relocating the tagging queue produced a duplicate entry.");
-                items.Add(next);
+                next = item with { Directory = destination };
+                if (next.Validate() is { } problem)
+                    throw new InvalidDataException("The relocated tagging queue entry is invalid: " + problem + ".");
+                changed = true;
             }
-            return changed ? Commit(current, items, current.Cursor, current.Stamp, token, current.Groups, ignoreConfiguredLimit: true) : null;
-        });
+            if (!seen.Add(next.Key))
+                throw new InvalidDataException("Relocating the tagging queue produced a duplicate entry.");
+            items.Add(next);
+        }
+        if (!changed) return null;
+        if (current.Revision == long.MaxValue)
+            throw new InvalidDataException("The tagging queue revision cannot be incremented.");
+        long revision = current.Revision + 1;
+        string json = PrepareCommit(revision, current.Cursor, current.Stamp, items, current.Groups, ignoreConfiguredLimit: true);
+        PrepareBackupForRotation(validateOnly: true);
+        return () => PublishCommit(current, revision, items, current.Cursor, current.Stamp, current.Groups, json, CancellationToken.None);
     }
 
     private static int GroupIndex(TagQueueSnapshot snapshot, string groupId)
@@ -389,18 +388,31 @@ internal sealed class TagQueueStore
     }
 
     private TagQueueSnapshot Commit(TagQueueSnapshot current, List<TagQueueItem> items, int cursor, IReadOnlyList<string> stamp, CancellationToken token,
-        IReadOnlyList<TagQueueGroup>? groups = null, bool ignoreConfiguredLimit = false)
+        IReadOnlyList<TagQueueGroup>? groups = null)
     {
         long revision = checked(current.Revision + 1);
         cursor = Math.Clamp(cursor, 0, items.Count);
         IReadOnlyList<TagQueueGroup> savedGroups = groups ?? current.Groups;
-        string json = Serialize(revision, cursor, stamp, items, savedGroups);
+        string json = PrepareCommit(revision, cursor, stamp, items, savedGroups);
+        return PublishCommit(current, revision, items, cursor, stamp, savedGroups, json, token);
+    }
+
+    private string PrepareCommit(long revision, int cursor, IReadOnlyList<string> stamp, IReadOnlyList<TagQueueItem> items,
+        IReadOnlyList<TagQueueGroup> groups, bool ignoreConfiguredLimit = false)
+    {
+        string json = Serialize(revision, cursor, stamp, items, groups);
         long written = StrictUtf8.GetByteCount(json);
         // Only growth is refused: a smaller or equal file is always written.
         if (written > ProfileStoreLimits.TagQueueFileCeilingBytes
             || !ignoreConfiguredLimit && written > _lease.StoreLimits.TagQueueFileBytes && written > ProfileStoreLimits.FileLength(_path))
             throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.TagQueueFile, _lease.StoreLimits.TagQueueFileBytes,
                 "The tagging queue has reached its size limit.");
+        return json;
+    }
+
+    private TagQueueSnapshot PublishCommit(TagQueueSnapshot current, long revision, IReadOnlyList<TagQueueItem> items, int cursor,
+        IReadOnlyList<string> stamp, IReadOnlyList<TagQueueGroup> savedGroups, string json, CancellationToken token)
+    {
         PrepareBackupForRotation();
         byte[]? previous = _primaryBytes;
         _primaryBytes = null;
@@ -457,10 +469,12 @@ internal sealed class TagQueueStore
 
     // A backup of a newer version or one that cannot be opened is not ours to move: the write is refused with a message that names
     // the file. A damaged backup is set aside as .bad first, so the good primary is never lost and the evidence is kept.
-    private void PrepareBackupForRotation()
+    private void PrepareBackupForRotation(bool validateOnly = false)
     {
         string backupPath = _path + ".bak";
         if (!File.Exists(_path)) return;
+        if (validateOnly && (new FileInfo(backupPath).LinkTarget != null || Directory.Exists(backupPath)))
+            throw new ProfileBackupBlockedException(backupPath, ProfileBackupBlockReason.Unreadable);
         try
         {
             if (File.Exists(backupPath))
@@ -481,6 +495,7 @@ internal sealed class TagQueueStore
         catch (InvalidDataException)
         {
             _backupBytes = null;
+            if (validateOnly) return;
             if (AtomicJsonFile.SetAsideDamagedBackup(backupPath) == null)
                 throw new ProfileBackupBlockedException(backupPath, ProfileBackupBlockReason.Unreadable);
         }

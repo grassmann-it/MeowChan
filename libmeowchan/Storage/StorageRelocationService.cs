@@ -385,13 +385,16 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     Findings = fresh.Findings, State = StorageRelocationState.WaitingForTransfers }, admission);
             }
             token.ThrowIfCancellationRequested();
-            VerifySource(journal, stage.Source, stage.SourceIdentity);
-            StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
-            StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
             stage = stage with { Switching = true };
-            journal = Save(journal with { Current = stage, State = StorageRelocationState.Switching }, admission);
-            AfterSwitchMarkerForTests?.Invoke();
-            return FinishSwitchLocked(journal, stage, admission, out updates);
+            return FinishSwitchLocked(journal, stage, admission, out updates, () =>
+            {
+                token.ThrowIfCancellationRequested();
+                VerifySource(journal, stage.Source, stage.SourceIdentity);
+                StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+                StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+                Save(journal with { Current = stage, State = StorageRelocationState.Switching }, admission);
+                AfterSwitchMarkerForTests?.Invoke();
+            });
         });
         NotifySwitched(updates);
         return result;
@@ -459,11 +462,16 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     }
 
     private RelocationJournal FinishSwitchLocked(RelocationJournal journal, RelocationStage stage,
-        ProfileAdmissionToken admission, out RelocationSwitchUpdates updates)
+        ProfileAdmissionToken admission, out RelocationSwitchUpdates updates, Action? markSwitching = null)
     {
-        StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
-        StorageRelocationPaths.VerifyDirectory(stage.Target(journal.Request.DestinationRoot), stage.TargetIdentity);
-        updates = _references.Switch(admission, stage, stage.Target(journal.Request.DestinationRoot));
+        string root = journal.Request.DestinationRoot;
+        string target = stage.Target(root);
+        updates = _references.Switch(admission, stage, target, () =>
+        {
+            markSwitching?.Invoke();
+            StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+            StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+        });
         return Save(journal with
         {
             Completed = [..journal.Completed, stage],
@@ -634,7 +642,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         && stage.Booru.ToHashSet().SetEquals(plan.Booru) && stage.Imports.ToHashSet().SetEquals(plan.Imports);
 
     private static bool ExpectedFailure(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException
-        or SqliteException or ManualImportException or PrivateTagStoreException or System.Text.Json.JsonException;
+        or SqliteException or ManualImportException or PrivateTagStoreException or TagQueueNewerVersionException
+        or ProfileBackupBlockedException or System.Text.Json.JsonException;
 
     private static RelocationJournal RequireJournal(RelocationJournal? journal) =>
         journal ?? throw new InvalidOperationException("There is no confirmed relocation.");
