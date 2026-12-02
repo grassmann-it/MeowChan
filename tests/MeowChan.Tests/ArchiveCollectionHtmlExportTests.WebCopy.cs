@@ -44,7 +44,8 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         CopyStaticFiles(text.Directory, Path.Combine(current, "text"));
 
         using HttpListener server = StartStaticListener(out string address);
-        Task serve = ServeStaticFilesAsync(server, root);
+        using CancellationTokenSource shutdown = new();
+        Task serve = ServeStaticFilesAsync(server, root, shutdown.Token);
         using HttpClientHandler handler = new() { UseProxy = false };
         using HttpClient http = new(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(15) };
         try
@@ -77,6 +78,8 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         }
         finally
         {
+            // Windows can abort the pending accept before Stop updates IsListening.
+            shutdown.Cancel();
             server.Stop();
             await serve;
         }
@@ -186,14 +189,14 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         }
     }
 
-    private static async Task ServeStaticFilesAsync(HttpListener server, string root)
+    private static async Task ServeStaticFilesAsync(HttpListener server, string root, CancellationToken shutdown)
     {
-        while (server.IsListening)
+        while (!shutdown.IsCancellationRequested)
         {
             HttpListenerContext request;
             try { request = await server.GetContextAsync(); }
-            catch (HttpListenerException) when (!server.IsListening) { return; }
-            catch (ObjectDisposedException) when (!server.IsListening) { return; }
+            catch (HttpListenerException) when (shutdown.IsCancellationRequested) { return; }
+            catch (InvalidOperationException) when (shutdown.IsCancellationRequested) { return; }
             using HttpListenerResponse response = request.Response;
             string relative = Uri.UnescapeDataString(request.Request.Url!.AbsolutePath).TrimStart('/');
             string path = Path.GetFullPath(Path.Combine(root, relative));
