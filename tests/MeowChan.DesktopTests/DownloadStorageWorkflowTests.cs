@@ -4,6 +4,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -41,6 +43,14 @@ public sealed class DownloadStorageWorkflowTests
         Assert.Equal(previous, Config.LoadConfig(profile).DownloadPath);
         Assert.True(editor.HasUnsavedChanges);
 
+        Click(editor.FindControl<Button>("ManageDownloadStorageButton")!);
+        Window savedStorage = await OwnedAsync(window, "DownloadStorageWindow");
+        Assert.Contains(savedStorage.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.Text == Texts.T("downloadStorage.target", previous));
+        savedStorage.Close();
+        await BooruTestSupport.WaitAsync(() => window.IsEnabled, "return to the settings draft");
+        Assert.Equal(target.Path, editor.DownloadPath);
+
         Click(editor.FindControl<Button>("SaveSettingsButton")!);
         var choice = (DownloadStorageWindow)await OwnedAsync(window, "DownloadStorageWindow");
         Button save = Find<Button>(choice, "DownloadStorageSave");
@@ -54,6 +64,14 @@ public sealed class DownloadStorageWorkflowTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(target.Path));
 
         Click(fixture.Find<Button>("DownloadsNavigationButton"));
+        DesktopThreadEntry live = DownloadWindowFixture.Thread(1);
+        DesktopThreadEntry completed = DownloadWindowFixture.Thread(2);
+        DesktopThreadEntry watched = DownloadWindowFixture.Thread(3, status: MediaWorkStatus.Succeeded);
+        fixture.ShowThreads([
+            live,
+            completed with { Snapshot = completed.Snapshot with { Activity = ThreadActivity.Finished } },
+            watched with { Snapshot = watched.Snapshot with { Activity = ThreadActivity.Finished } }
+        ]);
         var menu = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
         MenuItem storage = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "DownloadsManageStorage");
         storage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -63,6 +81,12 @@ public sealed class DownloadStorageWorkflowTests
             await BooruTestSupport.WaitAsync(() => Find<TextBlock>(management, "DownloadStorageStatus").Text == Texts.T("downloadStorage.noOperation"), "real journal status");
             Assert.False(Find<Button>(management, "DownloadStorageResume").IsVisible);
             Assert.False(Find<Button>(management, "DownloadStorageRelease").IsVisible);
+            Click(Find<Button>(management, "DownloadStoragePreview"));
+            ListBox threads = Find<ListBox>(management, "DownloadStorageThreads");
+            await BooruTestSupport.WaitAsync(() => threads.ItemsSource != null, "eligible threads from the live projection");
+            Assert.Equal(new[] { live.Snapshot.Id, watched.Snapshot.Id },
+                threads.ItemsSource!.Cast<DownloadStorageThread>().Select(thread => thread.Id).OrderBy(id => id.Thread));
+            Assert.False(Find<Button>(management, "DownloadStorageCopy").IsVisible);
         }
         finally { management.Close(); }
     });
