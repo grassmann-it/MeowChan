@@ -63,6 +63,7 @@ MeowChan.PluginSdk.BooruParameterKind.PageNumber = 2 -> MeowChan.PluginSdk.Booru
 MeowChan.PluginSdk.BooruParameterKind.PageOrBeforeCursor = 4 -> MeowChan.PluginSdk.BooruParameterKind
 MeowChan.PluginSdk.BooruParameterKind.PostId = 6 -> MeowChan.PluginSdk.BooruParameterKind
 MeowChan.PluginSdk.BooruParameterKind.PostIdTag = 7 -> MeowChan.PluginSdk.BooruParameterKind
+MeowChan.PluginSdk.BooruParameterKind.RecordOffset = 8 -> MeowChan.PluginSdk.BooruParameterKind
 MeowChan.PluginSdk.BooruParameterKind.TagQuery = 1 -> MeowChan.PluginSdk.BooruParameterKind
 MeowChan.PluginSdk.BooruQueryParameter
 MeowChan.PluginSdk.BooruQueryParameter.BooruQueryParameter(string! Name, MeowChan.PluginSdk.BooruParameterKind Kind, bool Required = false, string? FixedValue = null) -> void

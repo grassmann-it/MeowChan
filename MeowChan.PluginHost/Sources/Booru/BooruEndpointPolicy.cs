@@ -162,6 +162,7 @@ internal static class BooruEndpointPolicy
                     ? search!.Query + " " + prefix + before : search!.Query,
                 BooruParameterKind.PageNumber => search!.Page.ToString(CultureInfo.InvariantCulture),
                 BooruParameterKind.PageIndex => (search!.Page - 1).ToString(CultureInfo.InvariantCulture),
+                BooruParameterKind.RecordOffset => ((search!.Page - 1) * search.Limit).ToString(CultureInfo.InvariantCulture),
                 BooruParameterKind.PageOrBeforeCursor => before is null ? search!.Page.ToString(CultureInfo.InvariantCulture) : "b" + before,
                 BooruParameterKind.Limit => search!.Limit.ToString(CultureInfo.InvariantCulture),
                 BooruParameterKind.PostId => post!.Post.PostId,
@@ -197,7 +198,7 @@ internal static class BooruEndpointPolicy
     }
 
     private static bool IsPageParameter(BooruParameterKind kind) => kind is BooruParameterKind.PageNumber
-        or BooruParameterKind.PageIndex or BooruParameterKind.PageOrBeforeCursor;
+        or BooruParameterKind.PageIndex or BooruParameterKind.PageOrBeforeCursor or BooruParameterKind.RecordOffset;
 
     private static bool EquivalentQuery(string submitted, string expected) =>
         submitted.Split('&').Select(Decode).Order(StringComparer.Ordinal)
@@ -271,6 +272,8 @@ internal static class BooruEndpointPolicy
                 return TryInteger(value, out int page) && page >= 1 && page <= MaximumPage(profile);
             case BooruParameterKind.PageIndex:
                 return TryInteger(value, out int index) && index >= 0 && index < MaximumPage(profile);
+            case BooruParameterKind.RecordOffset:
+                return TryInteger(value, out int offset) && offset >= 0 && offset <= (MaximumPage(profile) - 1) * MaximumLimit(profile);
             case BooruParameterKind.PageOrBeforeCursor:
                 // Either a page number or the before-id cursor "b<post id>" (posts below that id), checked on the raw
                 // text so no escaped form slips through.

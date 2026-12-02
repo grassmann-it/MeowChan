@@ -19,7 +19,7 @@ public sealed class ChanFamilyMigrationEndToEndTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(60);
     private const string OldLainchan = "meowchan.source.lainchan";
-    private static readonly string[] FamilySites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "zzzchan"];
+    private static readonly string[] FamilySites = ["lainchan", "leftypol", "sushichan", "uboachan", "wizchan", "dobrochan", "zzzchan"];
     private static readonly Uri LainchanThread = new(DesktopPluginFixtures.ThreadUrl("lainchan"));
     private static readonly Uri ZzzchanThread = new("https://zzzchan.xyz/demo/thread/123.html");
 

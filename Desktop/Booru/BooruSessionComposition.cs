@@ -231,19 +231,19 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     }
 
     /// <summary>
-    /// <see cref="DanbooruWatcherHost.StartAsync"/>: load and recover stored watchers, re-admit pending originals from
-    /// local data (no provider request), then start the scheduler loop.
+    /// <see cref="DanbooruWatcherHost.StartAsync"/>: re-admit pending originals from local data and start the
+    /// scheduler loop for sources that support watchers.
     /// </summary>
     internal async Task StartAsync(CancellationToken cancellationToken)
     {
         await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!_binding.SupportsWatchers || _started || Volatile.Read(ref _stopped) != 0 || _content?.HasChoice == false) return;
+            if (_started || Volatile.Read(ref _stopped) != 0 || _content?.HasChoice == false) return;
             _started = true;
             SyncSessionPause();
             using BooruPortAvailabilityGate.Lease? start = _availability.TryEnter(cancellationToken);
-            // Reserve the start under the ingress fence, but run the scheduler's synchronous load/observers
+            // Reserve the start under the ingress fence, but run the host's synchronous load/observers
             // outside its monitor. A lifecycle cut also notifies those observers, which may read availability;
             // holding the monitor across StartAsync's synchronous prefix deadlocks shutdown against a held start.
             // The canceled lease token prevents a scheduled-but-not-yet-entered start from doing any work.
@@ -258,7 +258,8 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     {
         // SyncSessionPause is called before either the first Start or an F4 replacement can start its loop.
         _watcherSearch = new BooruAvailabilityWatcherSearchPort(SearchPort, _availability);
-        return new DanbooruWatcherHost(Catalog, Originals, _watcherSearch, _clock, _options, _producers, _binding.Source.SourceId);
+        return new DanbooruWatcherHost(Catalog, Originals, _watcherSearch, _clock, _options, _producers,
+            _binding.Source.SourceId, startWatchers: _binding.SupportsWatchers);
     }
 
     /// <summary>Read the confirmed shared queue state afresh, including during a concurrent F4 host replacement.</summary>

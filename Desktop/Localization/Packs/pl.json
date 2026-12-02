@@ -3544,6 +3544,7 @@
     "booru.ui.status.lookingUp": "Wyszukiwanie postu #{0}…",
     "booru.ui.status.results": "Wyniki: {0} na stronie {1} dla „{2}”",
     "booru.ui.status.post": "Post #{0}. Oryginał zostanie pobrany dopiero po wybraniu „Pobierz oryginał”.",
+    "booru.ui.status.postFound": "Znaleziono post #{0}.",
     "booru.ui.status.empty": "Nie znaleziono postów dla „{0}” na stronie {1}.",
     "booru.ui.status.offline": "Nie można połączyć się ze źródłem. Sprawdź połączenie i spróbuj ponownie.",
     "booru.ui.status.rateLimited": "{1} poprosiło o przerwę. Żądania zostaną wznowione {0}; do tego czasu nic nie jest wysyłane.",

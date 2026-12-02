@@ -30,7 +30,7 @@ internal sealed partial class BooruWorkbenchView
 
     private BooruAttribution? CreateAttribution(BooruPostView post, ResultActions result)
     {
-        if (post.SourceId != DerpibooruRules.SourceId) return null;
+        if (post.SourceId != DerpibooruRules.SourceId && SzurubooruSource.Host(post.SourceId) is null) return null;
         BooruAttribution credit = new()
         {
             OpenSource = url =>

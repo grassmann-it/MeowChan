@@ -57,7 +57,7 @@ internal sealed record BooruSourceAddress(
         foreach ((SourceDescription source, string? pluginId) in sources)
         {
             if (source.SourceId == DanbooruPostReference.ProviderId) continue;
-            if (!MatchesSourceHost(uri.Host, source)) continue;
+            if (!MatchesSourceHost(uri.IdnHost, source)) continue;
 
             string path = uri.AbsolutePath;
             if (path.Length > 1 && path.EndsWith('/')) path = path[..^1];
@@ -93,9 +93,11 @@ internal sealed record BooruSourceAddress(
 
     private static bool MatchesSourceHost(string host, SourceDescription source)
     {
+        if (SzurubooruSource.Host(source.SourceId) is { } selected)
+            return host == selected && source.BaseUri.IdnHost == selected;
         if (source.SourceId == AIBooruSource.Id)
             return string.Equals(host, AIBooruSource.MetadataHost, StringComparison.OrdinalIgnoreCase);
-        if (string.Equals(host, source.BaseUri.Host, StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(host, source.BaseUri.IdnHost, StringComparison.OrdinalIgnoreCase)) return true;
         if (BooruPostLinks.Host(source.SourceId) is { } known && string.Equals(host, known, StringComparison.OrdinalIgnoreCase))
             return true;
         if (source.SourceId == "konachan" && string.Equals(host, "konachan.net", StringComparison.OrdinalIgnoreCase))
@@ -107,6 +109,12 @@ internal sealed record BooruSourceAddress(
     private static bool TryParsePostId(Uri uri, string path, string sourceId, out string postId)
     {
         postId = string.Empty;
+        if (SzurubooruSource.Host(sourceId) is not null)
+        {
+            postId = uri.Query.Length == 0 && uri.Fragment.Length == 0
+                ? SzurubooruSource.ReadPostPath(uri.AbsolutePath) ?? string.Empty : string.Empty;
+            return postId.Length != 0;
+        }
         if (sourceId == DerpibooruRules.SourceId)
         {
             postId = BooruPostInput.ReadDerpibooruPath(path) ?? string.Empty;
@@ -148,6 +156,7 @@ internal sealed record BooruSourceAddress(
     {
         kind = DanbooruAddressKind.Site;
         tags = string.Empty;
+        if (SzurubooruSource.Host(sourceId) is not null) return false;
         if (sourceId == DerpibooruRules.SourceId)
         {
             if (path == "/") return true;

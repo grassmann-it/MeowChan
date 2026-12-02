@@ -45,7 +45,7 @@ PLUGIN_IDS = {
     'meowchan.source.bbwchan', 'meowchan.source.capybarachan', 'meowchan.source.eightchanmoe', 'meowchan.source.fchan',
 }
 # Sites of the engine-family plugins; every other chan plugin serves the source named by its ID.
-FAMILY_SITES = {'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan'),
+FAMILY_SITES = {'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan', 'dobrochan'),
                 'meowchan.source.jschan': ('zzzchan',)}
 
 

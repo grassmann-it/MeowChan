@@ -24,12 +24,15 @@ their persisted enabled choices to exercise the upgrade contract:
 * `meowchan.source.lainchan`, `leftypol`, `sushichan`, and `uboachan`: disabled;
 * `meowchan.source.wizchan` and `meowchan.source.zzzchan`: enabled.
 
-The current host must retain those old records for rollback compatibility, mark them
-as replaced, activate exactly the two delivered family bundles
-`meowchan.source.vichan` and `meowchan.source.jschan`, and write the six migrated
-site switches without registering a source twice. `check_writes.py` checks this
-across all seven starts (three observation cycles, two write modes, two readbacks),
-including the `chan-sources.json` migration markers and the unique source inventory.
+`check.py` reads those choices from the released plugin state file and verifies that
+the family site switch file is absent. The current host activates the delivered
+families `meowchan.source.vichan` and `meowchan.source.jschan`, writes the six site
+switches, and retires the old records. `check_writes.py` checks that the records
+are absent from the active profile and that the pre-retirement backup preserves
+their switches. Across all seven starts (three observation cycles, two write modes,
+two readbacks), it checks the real family site switches and owners and all 17
+unique chan sources. Dobrochan stays off in the upgraded profile and its prefixed
+thread URL requires explicit opt-in without a media-integrity exception.
 This extension still does not claim GUI, package, Windows/macOS, or release
 acceptance.
 
@@ -211,8 +214,9 @@ python3 tests/fixtures/upgrade-v1.0.2/ap04_run.py --candidate-sha "$SHA" \
   --sha256sums <run>/stable-candidate-"$SHA"/SHA256SUMS
 ```
 
-* `VERDICT=PASS` needs the 1.1.0 package set of the `stable-candidate` run for the same commit: the
-  Linux package manifest (`source_commit` = candidate, version 1.1.0, all three assets re-hashed)
+* `VERDICT=PASS` needs the package set of the `stable-candidate` run for the same commit: the
+  Linux package manifest (`source_commit` = candidate, version from that commit's
+  `Directory.Build.props`, all three assets re-hashed)
   **and** that run's `SHA256SUMS` listing the same checksums; the two options are only accepted
   together. `--allow-no-package` merely permits a source-only diagnosis (`pkg=none`): with every step
   PASS its verdict is `SOURCE-ONLY` (exit 1), never `PASS`.
@@ -234,10 +238,13 @@ python3 tests/fixtures/upgrade-v1.0.2/ap04_run.py --candidate-sha "$SHA" \
   creates `private-tags.json` version 1), `write-local-tag` (**store level**: one real manifest asset
   is tagged as a loose file, because the synthetic profile has no loose file; this converts to version
   2 and writes `private-tags.v1.bak`; host revalidation of loose files is therefore not exercised) and
-  `readback` (two more offline restarts). Unpausing is deliberately not done: it starts the watch producers.
+  `readback` (two more offline restarts). Finally, `opt-in-dobrochan` confirms the previously
+  disabled source through the host's experimental-source activation and another `readback` checks
+  the persisted choice, the six migrated switches and the strict media policy. The watch stays paused.
 * `check_writes.py` asserts: required plugins (`4chan`, `8kun`, `danbooru`) enabled and active with no
-  problem, the two chan families active, all six old single-site records retained as replaced, unique
-  source ownership and an identical plugin state in all seven starts; written settings/queue options persisted
+  problem, the two chan families active, all six old switches preserved in the retirement backup and
+  migrated to `chan-sources.json`, identical plugin state, effective family switches and unique source
+  ownership across all seven starts, and Dobrochan gated by explicit opt-in; written settings/queue options persisted
   while other values survive; `saved_urls.json` unchanged; tag state readable after restart;
   `private-tags.v1.bak` byte-identical to the copy the runner took while the file was still version 1,
   unchanged after the read-backs, no temporary file left; no Danbooru file without a Danbooru write.

@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -12,11 +15,13 @@ using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
+using MeowChan.OfficialSources.Szurubooru;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Http;
 using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Sources.Booru;
 using MeowChan.PluginSdk;
+using MeowChan.Storage;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -42,6 +47,111 @@ public sealed class BooruCompositionHostTests
         Assert.Equal("danbooru", host.BooruServices!.Search.ProviderId);
         Assert.Empty(stub.Requests);
         Assert.Equal(0, binding.Worker.SearchCalls);
+    }
+
+    [Fact]
+    public async Task SzurubooruRecoversAnAcceptedOriginalExactlyOnceForItsOwnInstance()
+    {
+        using TempDirectory profile = new();
+        SaveTestConfig(profile.Path, paused: true);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            lease.Admission.CompleteStartup();
+            using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+            new BooruContentProfileStore(lease).SaveAdmitted(new(BooruPostClaimRating.General, "", []), 0, writer);
+        }
+
+        using DanbooruStub stub = new();
+        using DanbooruTestBinding fixture = new(stub);
+        PluginDescription selected = new SzurubooruPlugin("https://selected.example/").Describe();
+        SourceDescription source = Assert.Single(selected.Sources);
+        SourceDescription other = Assert.Single(new SzurubooruPlugin("https://other.example/").Describe().Sources);
+        byte[] bytes = DanbooruStub.Png(64, 48, 0xFF4A90D9, 42);
+        BooruPostView first = MakePost(source);
+        BooruPostView sameNumber = MakePost(other);
+        Uri originalUrl = first.Original!.Url!;
+        using SzurubooruOriginalTransport media = new(originalUrl, bytes);
+        using HttpClient client = new(media, disposeHandler: false);
+        using BooruHostHttp http = new(client, fixture.Policy, [other, source]);
+        BooruHostServices services = new(fixture.Services, http);
+        BooruProviderBinding[] bindings = [Bind(other), Bind(source)];
+
+        await using (DesktopSessionHost session = await StartAsync(profile.Path, stub, () => null, writeConfig: false, bindings: bindings))
+        {
+            await WaitAsync(() => session.ActiveBooruServices.Count == 2, "both Szurubooru instances");
+            BooruSessionComposition owner = Owner(session, source);
+            owner.Catalog.UpsertPost(BooruClaimMapper.Map(sameNumber.Post, other.SourceId), DateTimeOffset.UtcNow);
+            Assert.Equal(BooruLoadStatus.Queued,
+                (await owner.Services.Queue.LoadOriginalAsync(first, BooruLoadOrigin.OneShot, CancellationToken.None)).Status);
+            Assert.True(owner.Catalog.TryGetPost(first.Identity)!.HasPendingOriginal);
+            Assert.Empty(media.Requests);
+        }
+
+        await using (DesktopSessionHost session = await StartAsync(profile.Path, stub, () => null, writeConfig: false, bindings: bindings))
+        {
+            await WaitAsync(() => session.ActiveBooruServices.Count == 2, "both restarted Szurubooru instances");
+            BooruSessionComposition owner = Owner(session, source);
+            BooruSessionComposition neighbour = Owner(session, other);
+            Assert.False(owner.Services.SupportsWatchers);
+            Assert.False(owner.WatcherHost.Scheduler.GetSnapshot().Running);
+            Assert.False(neighbour.WatcherHost.Scheduler.GetSnapshot().Running);
+            Assert.Empty(await neighbour.WatcherHost.Recovery.WaitAsync(Deadline));
+            Task<IReadOnlyList<BooruOriginalAdmission>> recovery = owner.WatcherHost.Recovery;
+            BooruOriginalAdmission recovered = Assert.Single(await recovery.WaitAsync(Deadline));
+            Assert.Equal(BooruMediaKey.Original(first.Identity), recovered.Identity);
+            Assert.Equal(BooruOriginalAdmissionStatus.Queued, recovered.Status);
+
+            int links = 0;
+            owner.Originals.LinkingForTests = (_, _) => Interlocked.Increment(ref links);
+            await Task.WhenAll(owner.StartAsync(CancellationToken.None), owner.StartAsync(CancellationToken.None));
+            Assert.Same(recovery, owner.WatcherHost.Recovery);
+            Assert.Empty(media.Requests);
+            await session.SetPausedAsync(false);
+
+            BooruOriginalDownloadOutcome outcome = await recovered.Completion.WaitAsync(Deadline);
+            Assert.Equal(BooruOriginalDownloadState.Linked, outcome.State);
+            BooruPostRecord linked = owner.Catalog.TryGetPost(first.Identity)!;
+            Assert.False(linked.HasPendingOriginal);
+            Assert.Equal(outcome.AssetId, linked.LocalAssetId);
+            Assert.Equal(outcome.LocalPath, linked.LocalPath);
+            BooruPostRecord untouched = owner.Catalog.TryGetPost(sameNumber.Identity)!;
+            Assert.Equal(BooruOriginalIntent.None, untouched.OriginalIntent);
+            Assert.Null(untouched.LocalAssetId);
+            Assert.Equal(1, Volatile.Read(ref links));
+            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(Path.GetDirectoryName(linked.LocalPath!)!);
+            await using Stream file = await manifest.OpenVerifiedReadAsync(linked.LocalAssetId!);
+            using MemoryStream copy = new();
+            await file.CopyToAsync(copy);
+            Assert.Equal(bytes, copy.ToArray());
+        }
+
+        Assert.Equal(originalUrl, Assert.Single(media.Requests));
+
+        BooruProviderBinding Bind(SourceDescription description) => new(description, services, client, fixture.Policy,
+            _ => throw new InvalidOperationException("Original recovery must use stored metadata."), () => true)
+        { PluginId = selected.PluginId, SourceEnabled = () => true };
+
+        BooruPostView MakePost(SourceDescription description) => BooruPostView.From(new(new(description.SourceId, "42"),
+            BooruFieldPresence.Media | BooruFieldPresence.Rating, Rating: BooruRating.General, RawRating: "safe",
+            Media: [new(BooruMediaRole.Original, new Uri(description.BaseUri, "data/posts/42.png"), ".png",
+                bytes.Length, ExpectedMd5: Convert.ToBase64String(MD5.HashData(bytes)))]));
+
+        static BooruSessionComposition Owner(DesktopSessionHost session, SourceDescription description) =>
+            Assert.Single(TransportOwners(session), item => item.Services.Search.ProviderId == description.SourceId);
+    }
+
+    private sealed class SzurubooruOriginalTransport(Uri original, byte[] bytes) : HttpMessageHandler
+    {
+        internal ConcurrentQueue<Uri> Requests { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Enqueue(request.RequestUri!);
+            Assert.Equal(original, request.RequestUri);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent(bytes) { Headers = { ContentType = new("image/png") } } });
+        }
     }
 
     [Fact]
@@ -905,16 +1015,18 @@ public sealed class BooruCompositionHostTests
 
     private static BooruCatalogSnapshot ReadCatalog(DesktopSessionHost host) => host.BooruComposition!.Catalog.Read();
 
+    private static void SaveTestConfig(string profile, bool paused) => new Config
+    {
+        DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = paused, SaveUrlsOnExit = true,
+        AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
+        MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0
+    }.SaveConfig(profile);
+
     internal static async Task<DesktopSessionHost> StartAsync(string profile, DanbooruStub stub, Func<BooruProviderBinding?> binding,
         bool paused = false, bool writeConfig = true, DanbooruWatcherSchedulerOptions? options = null,
         BooruProviderBinding[]? bindings = null)
     {
-        if (writeConfig) new Config
-        {
-            DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = paused, SaveUrlsOnExit = true,
-            AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
-            MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0
-        }.SaveConfig(profile);
+        if (writeConfig) SaveTestConfig(profile, paused);
         Directory.CreateDirectory(Path.Combine(profile, "media"));
         DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>(),
             updateSessionFactory: (path, config) => new UpdateSession(path, config, stub.Client(), disableEnvironment: () => "1"))

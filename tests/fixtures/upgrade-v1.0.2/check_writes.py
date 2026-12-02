@@ -19,17 +19,14 @@ from pathlib import Path
 import re
 import sys
 
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from check import LEGACY_CHAN_STATES, PLUGIN_STATE, check_legacy_chan_states, document, plugin_rows, read  # noqa: E402
+
 REQUIRED_PLUGINS = ('meowchan.official.4chan', 'meowchan.official.8kun', 'meowchan.official.danbooru')
-LEGACY_CHAN_STATES = {
-    'meowchan.source.lainchan': False,
-    'meowchan.source.leftypol': False,
-    'meowchan.source.sushichan': False,
-    'meowchan.source.uboachan': False,
-    'meowchan.source.wizchan': True,
-    'meowchan.source.zzzchan': True,
-}
 CHAN_FAMILIES = {
-    'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan'),
+    'meowchan.source.vichan': ('lainchan', 'leftypol', 'sushichan', 'uboachan', 'wizchan', 'dobrochan'),
     'meowchan.source.jschan': ('zzzchan',),
 }
 THREAD_TAG, LOCAL_TAG = 'ap04-thread-tag', 'ap04-local-tag'
@@ -74,44 +71,46 @@ def check_plugins(cycles, required=REQUIRED_PLUGINS):
             require(plugin['Enabled'] and plugin['Active'] and plugin['Problem'] is None,
                     f"{name}: plugin not active: {plugin_id} ({plugin['Problem']})")
         for plugin in by_id.values():
-            # A replaced 1.0.x record deliberately keeps Enabled=true in the profile while
-            # Active is cleared and Problem explains the family takeover. The dedicated
-            # migration check below validates those records instead of treating them as
-            # broken active plugins.
-            if plugin['PluginId'] in LEGACY_CHAN_STATES:
-                continue
             require(not plugin['Enabled'] or (plugin['Active'] and plugin['Problem'] is None),
                     f"{name}: enabled plugin without a working build: {plugin['PluginId']} ({plugin['Problem']})")
     enabled = [p for p in reference if p[1]]
     return f'starts={len(cycles)} plugins={len(reference)} enabled-active={len(enabled)} required={len(required)}'
 
 
-def check_chan_family_migration(profile, cycles):
-    """The released 1.0.2 single-site records are retained, but ownership moves once to families."""
+def check_chan_family_migration(profile, cycles, *, dobrochan_enabled=False, switch_snapshot=None):
+    """The families take ownership and the retirement backup preserves the old switches."""
     profile = Path(profile)
-    switch_path = profile / 'chan-sources.json'
-    switches = load(switch_path)
+    state_path = profile / PLUGIN_STATE
+    current = plugin_rows(read(state_path), 'active profile')
+    require(not current.keys() & LEGACY_CHAN_STATES.keys(), 'active profile still contains legacy chan plugins')
+    backups = list(state_path.parent.glob('state.pre-retirement-*.json'))
+    require(len(backups) == 1, 'expected exactly one chan plugin retirement backup')
+    backup = backups[0]
+    backup_bytes = read(backup)
+    require(backup.name == f'state.pre-retirement-{digest(backup_bytes)[:16]}.json', 'chan plugin retirement backup digest mismatch')
+    check_legacy_chan_states(plugin_rows(backup_bytes, backup.name), backup.name)
+
+    switches = document(switch_snapshot if switch_snapshot is not None else profile / 'chan-sources.json')
     require(switches.get('Version') == 1, 'chan site switch version mismatch')
-    require(switches.get('Enabled') == {
-        'lainchan': False, 'leftypol': False, 'sushichan': False,
-        'uboachan': False, 'wizchan': True, 'zzzchan': True,
-    }, 'chan site switch state was not taken over from 1.0.2')
+    require(switches.get('BundledDefaults') is False, 'upgraded profile uses bundled site defaults')
+    migrated_switches = {pid.removeprefix('meowchan.source.'): state for pid, state in LEGACY_CHAN_STATES.items()}
+    if dobrochan_enabled:
+        migrated_switches['dobrochan'] = True
+    enabled = switches.get('Enabled')
+    require(isinstance(enabled, dict) and enabled.keys() == migrated_switches.keys()
+            and all(enabled[site] is state for site, state in migrated_switches.items()),
+            'chan site switch state was not taken over from 1.0.2 or disagrees with the Dobrochan opt-in')
     require(switches.get('Migrated') == sorted(LEGACY_CHAN_STATES), 'chan site migration markers mismatch')
-    expected_sites = sorted(site for sites in CHAN_FAMILIES.values() for site in sites)
-    expected_sources = sorted(expected_sites + ['2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
-                                                 'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
+    family_owners = {site: family for family, sites in CHAN_FAMILIES.items() for site in sites}
+    expected_sources = sorted([*family_owners, '2ch', '4chan', '8kun', 'bbwchan', 'capybarachan', 'endchan',
+                               'eightchanmoe', 'fchan', 'kohlchan', 'sevenchan'])
     for name, cycle in cycles:
         plugins = cycle.get('Plugins')
         require(isinstance(plugins, dict), name + ': missing plugin projection')
         rows = plugins.get('Plugins')
         require(isinstance(rows, list), name + ': missing plugin rows')
         by_id = {row.get('PluginId'): row for row in rows}
-        for plugin_id, enabled in LEGACY_CHAN_STATES.items():
-            old = by_id.get(plugin_id)
-            require(old is not None, f'{name}: legacy plugin missing: {plugin_id}')
-            require(old.get('Enabled') is enabled, f'{name}: legacy enabled state changed: {plugin_id}')
-            require(not old.get('Active') and 'Replaced by the bundled plugin' in (old.get('Problem') or ''),
-                    f'{name}: legacy plugin still owns a source: {plugin_id}')
+        require(not by_id.keys() & LEGACY_CHAN_STATES.keys(), f'{name}: legacy chan plugin was not retired')
         for family_id in CHAN_FAMILIES:
             family = by_id.get(family_id)
             require(family is not None and family.get('Enabled') and family.get('Active') and family.get('Problem') is None,
@@ -119,6 +118,20 @@ def check_chan_family_migration(profile, cycles):
         sources = plugins.get('Sources')
         require(isinstance(sources, list) and sorted(sources) == expected_sources,
                 f'{name}: family source inventory is not unique/complete')
+        sites = plugins.get('FamilySites')
+        require(isinstance(sites, list) and sorted(row['SourceId'] for row in sites) == sorted(family_owners),
+                f'{name}: family site switch inventory is not unique/complete')
+        for site in sites:
+            source_id = site['SourceId']
+            require(site['PluginId'] == family_owners[source_id], f'{name}: incorrect family owner: {source_id}')
+            require(site['IsEnabledNow'] is migrated_switches.get(source_id, False),
+                    f'{name}: incorrect effective site switch: {source_id}')
+        opt_in = plugins.get('DobrochanOptIn')
+        expected_status = 'NotRequired' if dobrochan_enabled else 'ConfirmationRequired'
+        require(isinstance(opt_in, dict) and opt_in.get('Status') == expected_status
+                and opt_in.get('PluginOwnerId') == family_owners['dobrochan'] and opt_in.get('SourceId') == 'dobrochan'
+                and opt_in.get('RequestsMismatchPermission') is False and opt_in.get('IsGranted') is False,
+                f'{name}: Dobrochan opt-in or strict media policy mismatch')
 
 
 def check_cycle_shape(name, cycle, profile, revision, version, mode):
@@ -133,11 +146,28 @@ def without(settings, names):
     return {k: v for k, v in settings.items() if k not in names}
 
 
+def check_settings_preserved(before, after):
+    expected = without(before, CHANGED_SETTINGS)
+    if 'LayoutProfiles' in expected:
+        # A pre-revision-1 profile stored the former default width as 270.
+        # The first current save also materializes the two new collapse defaults.
+        migrate_width = before.get('PreferenceDefaultsRevision', 0) < 1
+        layouts = {}
+        for name, old in expected['LayoutProfiles'].items():
+            layout = {'DiagnosticsProblemsCollapsed': False, 'DiagnosticsActivityCollapsed': False, **old}
+            if migrate_width and layout.get('ArchiveSplitWidth') == 270:
+                layout['ArchiveSplitWidth'] = 330
+            layouts[name] = layout
+        expected['LayoutProfiles'] = layouts
+    for key, value in expected.items():
+        require(key in after and after[key] == value, f'settings.json lost or changed an unrelated value: {key}')
+
+
 def parse_json_file(path):
     return json.loads(Path(path).read_bytes())
 
 
-def check_writes(profile, results, writes, revision, version):
+def check_writes(profile, results, writes, revision, version, *, switch_snapshot=None):
     """The write and read-back phases. Returns (summary lines, observed notes)."""
     profile, results, writes = Path(profile), Path(results), Path(writes)
     cycle2 = load(results / 'cycle-2.json')
@@ -166,7 +196,7 @@ def check_writes(profile, results, writes, revision, version):
     before = parse_json_file(writes / 'snapshot-before' / 'settings.json')
     after = parse_json_file(profile / 'settings.json')
     require(after['VideoVolume'] == 47 and after['MaxParallelDownloads'] == w['Settings']['ParallelAfter'], 'settings.json lacks the written values')
-    require(all(after.get(k) == v for k, v in without(before, CHANGED_SETTINGS).items()), 'settings.json lost or changed unrelated values')
+    check_settings_preserved(before, after)
     urls_before = parse_json_file(writes / 'snapshot-before' / 'saved_urls.json')
     urls_after = parse_json_file(profile / 'saved_urls.json')
     for key in ('ThreadUrls', 'BoardUrls', 'DownloadDirectories', 'SuppressedThreadUrls'):
@@ -227,7 +257,7 @@ def check_writes(profile, results, writes, revision, version):
                   ('cycle-2', cycle2), ('write-host', host), ('write-local-tag', local),
                   ('readback-1', readbacks[0]), ('readback-2', readbacks[1])]
     plugin_line = check_plugins(all_cycles)
-    check_chan_family_migration(profile, all_cycles)
+    check_chan_family_migration(profile, all_cycles, switch_snapshot=switch_snapshot)
     # Unchanged until the very end, after all read-backs.
     require(backup.read_bytes() == v1_bytes, V1_BACKUP + ' changed during the read-back restarts')
     leftovers = sorted(p.name for p in profile.iterdir() if p.name.removeprefix('.').startswith(FORBIDDEN_PREFIXES))
@@ -236,9 +266,22 @@ def check_writes(profile, results, writes, revision, version):
         f"WRITES OK settings=volume {w['Settings']['VolumeBefore']}->47,parallel {w['Settings']['ParallelBefore']}->{w['Settings']['ParallelAfter']} "
         f"pause=kept thread-tag=created,v1 conversion=store-level,v2 backup={V1_BACKUP},byte-identical,sha256={digest(v1_bytes)[:16]} {rotating_note}",
         f'READBACK OK restarts=2 tags={",".join(expected_tags)} settings=47 archive/favorites/ratings/bookmarks/watch=unchanged',
-        'PLUGINS OK ' + plugin_line + ' chan-families=2 legacy-single-site-records=6,ownership-unique',
+        'PLUGINS OK ' + plugin_line + ' chan-families=2 legacy-retired=6,backed-up sources=17,unique dobrochan=opt-in',
     ]
     return lines
+
+
+def check_dobrochan_activation(profile, writes, revision, version):
+    baseline = load(writes / 'readback-2.json')
+    enabled = load(writes / 'opt-in-dobrochan.json')
+    reopened = load(writes / 'opt-in-readback.json')
+    check_cycle_shape('opt-in-dobrochan', enabled, profile, revision, version, 'opt-in-dobrochan')
+    check_cycle_shape('opt-in-readback', reopened, profile, revision, version, 'readback')
+    require(enabled['Writes']['Activation'] == 'Succeeded', 'Dobrochan confirmation did not succeed')
+    after_opt_in = [('opt-in-dobrochan', enabled), ('opt-in-readback', reopened)]
+    check_plugins([('readback-2', baseline), *after_opt_in])
+    check_chan_family_migration(profile, after_opt_in, dobrochan_enabled=True)
+    return 'DOBROCHAN OK explicit opt-in persisted after restart; original switches kept; strict media policy'
 
 
 def main():
@@ -250,7 +293,14 @@ def main():
     parser.add_argument('--expect-version', required=True)
     args = parser.parse_args()
     require(re.fullmatch(r'[0-9a-f]{40}', args.expect_revision), 'expected revision must be a full commit id')
-    for line in check_writes(args.profile, args.results, args.writes, args.expect_revision, args.expect_version):
+    switch_snapshot = args.writes / 'chan-sources-before-opt-in.json'
+    has_opt_in = any(path.exists() or path.is_symlink() for path in
+                     (switch_snapshot, args.writes / 'opt-in-dobrochan.json', args.writes / 'opt-in-readback.json'))
+    lines = check_writes(args.profile, args.results, args.writes, args.expect_revision, args.expect_version,
+                         switch_snapshot=switch_snapshot if has_opt_in else None)
+    if has_opt_in:
+        lines.append(check_dobrochan_activation(args.profile, args.writes, args.expect_revision, args.expect_version))
+    for line in lines:
         print(line)
     print('NOT AN AUTHENTIC USER PROFILE; NOT A UI/PACKAGE/PLATFORM/RELEASE ACCEPTANCE')
 

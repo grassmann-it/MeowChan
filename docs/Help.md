@@ -19,8 +19,8 @@ Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#
 
 The supplied payload contains **22 plugins**, including **17 source-plugin entries**
 and **5 image filters**. It includes
-**15 editable example/filter source files**. Official plugins are prebuilt,
-with their source code available in the repository, not the application package.
+**15 editable example/filter source files** and the
+[Szurubooru instance template](../plugins/Official/Szurubooru/README.md).
 See the [packaged inventory](plugins/README.md#packaged-inventory) for the split;
 the entry count is not a count of usable or enabled sources. Open **Plugins**
 from the footer or its **More** menu. Choose **All plugins**

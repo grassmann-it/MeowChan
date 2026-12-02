@@ -25,6 +25,7 @@
     <Compile Include="../../Shared/TemporaryWorkspacePaths.cs" Link="TestSupport/TemporaryWorkspacePaths.cs" />
     <Compile Include="../MeowChan.Tests/PersistenceCorruption/DamageVariants.cs" Link="TestSupport/DamageVariants.cs" />
     <Compile Include="../Shared/BooruCompositionFixture.cs" Link="TestSupport/BooruCompositionFixture.cs" />
+    <Compile Include="../../plugins/Official/Szurubooru/Szurubooru.cs" Link="Szurubooru.cs" />
     <Compile Include="../Shared/MediaTileScrollScenario.cs" Link="TestSupport/MediaTileScrollScenario.cs" />
     <Compile Include="../MeowChan.DesktopSmoke/SmokeCleanup.cs" Link="TestSupport/SmokeCleanup.cs" />
     <Compile Include="../MeowChan.DesktopSmoke/StatisticsResetContract.cs" Link="TestSupport/StatisticsResetContract.cs" />
@@ -48,6 +49,8 @@
     <EmbeddedResource Include="Fixtures/YtDlp/*"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.YtDlp.%(Filename)%(Extension)" />
+    <None Include="../MeowChan.ExamplePlugins.Tests/Fixtures/dobrochan-thread.json"
+          Link="Fixtures/dobrochan-thread.json" CopyToOutputDirectory="PreserveNewest" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -3710,6 +3710,7 @@
     "booru.ui.status.lookingUp": "正在查找帖子 #{0}…",
     "booru.ui.status.results": "“{2}”第 {1} 页共 {0} 个结果",
     "booru.ui.status.post": "帖子 #{0}。仅在你选择“下载原图”时才会下载原图。",
+    "booru.ui.status.postFound": "已找到帖子 #{0}。",
     "booru.ui.status.empty": "第 {1} 页没有找到“{0}”的帖子。",
     "booru.ui.status.offline": "无法连接到来源。请检查连接后重试。",
     "booru.ui.status.rateLimited": "{1} 要求暂停。请求将在 {0} 恢复；在此之前不会发送任何内容。",

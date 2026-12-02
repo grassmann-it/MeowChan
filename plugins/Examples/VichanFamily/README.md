@@ -12,9 +12,9 @@ delivered compiler builds it without the .NET SDK or helper files.
 ## Sites
 
 Every site is its own source with its own source ID, exact host, routes and
-(on the Sources page) its own on/off switch. The source IDs are the IDs of the
-former single-site plugins and never change: watches, archives, rules and
-per-source permissions refer to them.
+(on the Sources page) its own on/off switch. Watches, archives, rules and
+per-source permissions refer to the stable source IDs. Former single-site plugins
+keep their existing IDs.
 
 | Source ID | Name | Host | Maturity | Site quirks | Evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -23,8 +23,10 @@ per-source permissions refer to them.
 | `sushichan` | SushiChan | `sushigirl.cafe` | experimental | `filedeleted` primary marker, decimal thread route | [Sites/SushiChan](Sites/SushiChan/README.md) |
 | `uboachan` | Uboachan | `uboachan.net` | experimental | `ext:"deleted"` slots, MD5-or-SHA-1 digest field, empty names are absent, leading-zero IDs, decimal thread route | [Sites/Uboachan](Sites/Uboachan/README.md) |
 | `wizchan` | Wizchan | `wizchan.org` | experimental | `/{board}/index.html` board route, decimal thread route | [Sites/Wizchan](Sites/Wizchan/README.md) |
+| `dobrochan` | Dobrochan Refuge | `rf.dobrochan.net` | experimental | `/vichan` path prefix, decimal thread route, vichan deleted-file slot marker | [Sites/Dobrochan](Sites/Dobrochan/README.md) |
 
-Shared engine behaviour (all sites): canonical routes `/{board}/` and
+Each site's optional path prefix applies to routes, JSON requests and originals.
+The shared canonical routes are `/{board}/` and
 `/{board}/res/{thread}.html`; metadata `/{board}/catalog.json` and
 `/{board}/res/{thread}.json`; originals `/{board}/src/{tim}{ext}` (or the site's
 `file_path` for `files[]`); primary file at slot 0, `extra_files` from slot 1;

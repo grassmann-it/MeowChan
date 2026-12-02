@@ -20,7 +20,7 @@ internal static class BooruPostInput
         "konachan" => "konachan.com",
         "yandere" => "yande.re",
         DerpibooruRules.SourceId => DerpibooruRules.Host,
-        _ => null
+        _ => SzurubooruSource.Host(sourceId)
     };
 
     internal static string? CanonicalUrl(string sourceId, string postId) =>
@@ -30,6 +30,7 @@ internal static class BooruPostInput
                 "safebooruorg" or "gelbooru" => DapiPostPath + DapiPostQuery + postId,
                 "konachan" or "yandere" => MoebooruPostPath + postId,
                 DerpibooruRules.SourceId => DerpibooruRules.ImagePath + postId,
+                _ when SzurubooruSource.Host(sourceId) is not null => SzurubooruSource.PostPath + postId,
                 _ => "/posts/" + postId
             })
             : null;
@@ -41,11 +42,13 @@ internal static class BooruPostInput
 
         string id = text.Trim();
         if (Host(sourceId) is { } host && Uri.TryCreate(id, UriKind.Absolute, out Uri? uri)
-            && uri.Scheme == Uri.UriSchemeHttps && uri.Host == host && uri.IsDefaultPort
+            && uri.Scheme == Uri.UriSchemeHttps && uri.IdnHost == host && uri.IsDefaultPort
             && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0)
         {
             if (sourceId == DerpibooruRules.SourceId && ReadDerpibooruPath(uri.AbsolutePath.TrimEnd('/')) is { } imageId)
                 id = imageId;
+            else if (SzurubooruSource.Host(sourceId) is not null)
+                return uri.Query.Length == 0 ? SzurubooruSource.ReadPostPath(uri.AbsolutePath) : null;
             else if ((sourceId is "safebooruorg" or "gelbooru") && uri.AbsolutePath == DapiPostPath
                 && uri.Query.StartsWith(DapiPostQuery, StringComparison.Ordinal))
                 id = uri.Query[DapiPostQuery.Length..];
