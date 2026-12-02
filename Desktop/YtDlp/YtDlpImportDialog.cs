@@ -183,6 +183,7 @@ internal sealed class YtDlpImportDialog : Window
             YtDlpImportError.ToolFailed => "ytdlp.error.download",
             YtDlpImportError.NoFinishedVideo => "ytdlp.error.output",
             YtDlpImportError.DestinationChanged => "ytdlp.error.destination",
+            YtDlpImportError.DestinationUnconfirmed => Booru.BooruCodes.Key(Booru.BooruCodes.TargetUnconfirmed),
             YtDlpImportError.TooLarge => "ytdlp.error.size",
             _ => "ytdlp.error.import"
         }),

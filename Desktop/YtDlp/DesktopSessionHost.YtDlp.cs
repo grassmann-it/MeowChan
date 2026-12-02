@@ -7,11 +7,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Downloader;
 using MeowChan.Import;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
-internal sealed record YtDlpImportTarget(string DownloadRoot, LocalImportTargetVolume Volume);
+internal sealed record YtDlpImportTarget(string DownloadRoot, LocalImportTargetVolume? Volume);
 
 internal sealed partial class DesktopSessionHost
 {
@@ -20,8 +21,22 @@ internal sealed partial class DesktopSessionHost
 
     internal YtDlpImportTarget CaptureVideoImportTarget()
     {
-        string root = ManualImportDownloadRoot;
-        return new(root, new(ManualImportIdentity.ImportRoot(root), YtDlpReadVolumeForTests ?? DownloadVolumeIdentity.Read));
+        if (ConfirmedDownloadRoot is not { } selectedRoot) return new(Config.CanonicalDownloadPath, null);
+
+        string root = selectedRoot.Path;
+        Func<string, string?>? testReader = YtDlpReadVolumeForTests;
+        if (!RootMatches()) return new(root, null);
+
+        return new(root, new(ManualImportIdentity.ImportRoot(root), directory =>
+        {
+            // Media publication calls this guard again for the batch directory.
+            string? volume = testReader == null ? DownloadVolumeIdentity.Read(directory) : testReader(directory);
+            return volume != null && RootMatches() ? volume : null;
+        }));
+
+        bool RootMatches() => ConfirmedDownloadRoot == selectedRoot &&
+            selectedRoot.Volume == (testReader == null ? DownloadVolumeIdentity.Read(root, requireExistingDirectory: true)
+                : Directory.Exists(root) ? testReader(root) : null);
     }
 
     internal Task<ManualImportBatch> ImportVideoLinkAsync(string? input, YtDlpImportTarget target,
@@ -63,10 +78,10 @@ internal sealed partial class DesktopSessionHost
                 await _commands.WaitAsync(run).ConfigureAwait(false);
                 try
                 {
-                    RequireVideoImportTarget(target);
+                    LocalImportTargetVolume targetVolume = RequireVideoImportTarget(target);
                     ManualImportOptions options = new(uploader == null ? title : title + " — " + uploader, [],
                         Math.Max(0, Config.MinimumFreeSpaceGiB) * 1024L * 1024 * 1024)
-                    { SourceUrl = url, TargetVolume = target.Volume };
+                    { SourceUrl = url, TargetVolume = targetVolume };
                     ManualImportExecutor executor = new(ManualImportStore, ManualImportMedia, freeSpace: ManualImportFreeSpaceForTests);
                     progress?.Report(new(YtDlpImportStage.Importing));
                     ManualImportResult result = await executor.ExecuteAsync(plan, options, target.DownloadRoot, admission,
@@ -97,11 +112,15 @@ internal sealed partial class DesktopSessionHost
         });
     }
 
-    private void RequireVideoImportTarget(YtDlpImportTarget target)
+    private LocalImportTargetVolume RequireVideoImportTarget(YtDlpImportTarget target)
     {
-        if (ManualImportDownloadRoot != target.DownloadRoot ||
-            !target.Volume.Matches(ManualImportIdentity.ImportRoot(target.DownloadRoot)))
+        if (!ProfileSnapshot.PathComparer.Equals(Config.CanonicalDownloadPath, target.DownloadRoot))
             throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
+        LocalImportTargetVolume volume = target.Volume
+            ?? throw new YtDlpImportException(YtDlpImportError.DestinationUnconfirmed);
+        if (!volume.Matches(ManualImportIdentity.ImportRoot(target.DownloadRoot)))
+            throw new YtDlpImportException(YtDlpImportError.DestinationChanged);
+        return volume;
     }
 
     private static string? CleanVideoMetadata(string? value, int maximum)

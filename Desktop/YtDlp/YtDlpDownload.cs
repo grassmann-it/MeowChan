@@ -18,7 +18,7 @@ namespace MeowChan.Desktop;
 internal enum YtDlpImportError
 {
     InvalidUrl, MissingTool, ToolStart, ToolVersion, MissingFfmpeg, ToolFailed,
-    NoFinishedVideo, TooLarge, DestinationChanged, ImportFailed
+    NoFinishedVideo, TooLarge, DestinationChanged, DestinationUnconfirmed, ImportFailed
 }
 
 internal sealed class YtDlpImportException(YtDlpImportError error) : Exception(error.ToString())

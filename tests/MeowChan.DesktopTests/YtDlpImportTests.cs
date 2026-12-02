@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
+using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Storage;
@@ -176,10 +177,54 @@ public sealed class YtDlpImportTests
     }
 
     [Theory]
+    [InlineData("removed")]
+    [InlineData("replaced")]
+    [InlineData("legacy")]
+    public async Task SavedRootMustBeConfirmedAndPresentBeforeOpeningVideoImport(string condition)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        using CancellationTokenSource lifetime = new(Deadline);
+        string stub = InstallStub(folder.Path, "success");
+        string destination = Path.Combine(folder.Path, "downloads");
+        await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub,
+            confirmDestination: condition != "legacy");
+        await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
+
+        string? sentinel = null;
+        if (condition == "removed")
+            Directory.Delete(destination);
+        else if (condition == "replaced")
+        {
+            DownloadRootBinding saved = Assert.IsType<DownloadRootBinding>(host.ConfirmedDownloadRoot);
+            Directory.Move(destination, Path.Combine(folder.Path, "offline-volume"));
+            Directory.CreateDirectory(destination);
+            sentinel = Path.Combine(destination, "foreign.txt");
+            File.WriteAllText(sentinel, "foreign");
+            host.YtDlpReadVolumeForTests = path => path == saved.Path ? "replacement-volume" : saved.Volume;
+        }
+
+        YtDlpImportTarget target = host.CaptureVideoImportTarget();
+        var refused = await Assert.ThrowsAsync<YtDlpImportException>(
+            () => host.ImportVideoLinkAsync(SourceUrl, target, null, lifetime.Token).WaitAsync(Deadline, lifetime.Token));
+        Assert.Equal(YtDlpImportError.DestinationUnconfirmed, refused.Error);
+        Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(stub)!, "workspaces")));
+        Assert.Empty(host.ReadManualImportCatalog()!.Batches);
+        if (condition == "removed") Assert.False(Directory.Exists(destination));
+        else if (sentinel == null) Assert.Empty(Directory.EnumerateFileSystemEntries(destination));
+        else
+        {
+            Assert.Equal(sentinel, Assert.Single(Directory.EnumerateFileSystemEntries(destination)));
+            Assert.Equal("foreign", File.ReadAllText(sentinel));
+        }
+    }
+
+    [Theory]
     [InlineData("unknown")]
     [InlineData("download")]
     [InlineData("media")]
     [InlineData("manifest")]
+    [InlineData("manifest-root")]
     public async Task SamePathWithoutConfirmedVolumeDoesNotPublish(string phase)
     {
         if (OperatingSystem.IsWindows()) return;
@@ -191,6 +236,7 @@ public sealed class YtDlpImportTests
         string sentinel = Path.Combine(destination, "foreign.txt");
         await using DesktopSessionHost host = OpenHost(Path.Combine(folder.Path, "profile"), destination, stub);
         await host.StartAsync().WaitAsync(Deadline, lifetime.Token);
+        DownloadRootBinding saved = Assert.IsType<DownloadRootBinding>(host.ConfirmedDownloadRoot);
 
         bool switched = false;
         void SwitchVolume()
@@ -204,13 +250,16 @@ public sealed class YtDlpImportTests
 
         host.YtDlpReadVolumeForTests = path =>
         {
+            if (path == saved.Path)
+                return switched && phase == "manifest-root" ? "replacement-volume" : saved.Volume;
             // Replace the visible directory without touching any real mount. The late switches happen
             // with the media part copied under the directory lease, or with the manifest part staged.
             if (!switched && ((phase == "media" && File.Exists(Path.Combine(path, ".meowchan-store.lock")))
-                || (phase == "manifest" && Directory.Exists(path) &&
+                || (phase is "manifest" or "manifest-root" && Directory.Exists(path) &&
                     Directory.EnumerateFiles(path, ".meowchan-manifest-*.part").Any())))
                 SwitchVolume();
-            return phase == "unknown" ? null : switched ? "volume-b" : "volume-a";
+            if (phase == "unknown") return null;
+            return switched && phase != "manifest-root" ? "volume-b" : "volume-a";
         };
         SynchronousProgress<YtDlpImportProgress> progress = new(value =>
         {
@@ -222,7 +271,7 @@ public sealed class YtDlpImportTests
         Assert.Equal(YtDlpImportError.DestinationChanged, refused.Error);
         Assert.Equal(destination, host.ManualImportDownloadRoot);
         var batches = host.ReadManualImportCatalog()!.Batches;
-        if (phase is "media" or "manifest")
+        if (phase is "media" or "manifest" or "manifest-root")
         {
             var failed = Assert.Single(batches);
             Assert.Equal(ManualImportBatchState.Completed, failed.State);
@@ -475,9 +524,14 @@ public sealed class YtDlpImportTests
         return Task.CompletedTask;
     });
 
-    private static DesktopSessionHost OpenHost(string profile, string destination, string executable)
+    private static DesktopSessionHost OpenHost(string profile, string destination, string executable,
+        bool confirmDestination = true)
     {
-        new Config { DownloadPath = destination, DownloadsPaused = true, MinimumFreeSpaceGiB = 0 }.SaveConfig(profile);
+        Directory.CreateDirectory(destination);
+        Config config = new() { DownloadPath = destination, DownloadsPaused = true, MinimumFreeSpaceGiB = 0 };
+        if (confirmDestination)
+            config.StoredDownloadRoot = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(destination));
+        config.SaveConfig(profile);
         return new DesktopSessionHost(profile, [],
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"))
         { YtDlpExecutableForTests = executable };
