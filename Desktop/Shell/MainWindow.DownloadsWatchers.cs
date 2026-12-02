@@ -9,12 +9,14 @@ using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
@@ -105,14 +107,28 @@ public partial class MainWindow
             if (e.Source is Visual visual && visual.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any(item => item.IsSelected))
                 ShowDownloadsWatcherDetails();
         };
-        DownloadsWatcherList.KeyDown += (_, e) =>
+        DownloadsWatcherList.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || SelectedDownloadsWatcher is null) return;
+            if (!DownloadsWatcherTabShowing || !ItemActivation.IsPrimaryKey(e)) return;
+            Control? container = ItemActivation.ContainerAt(e.Source, DownloadsWatcherList);
+            if (container is null)
+            {
+                if (!ReferenceEquals(e.Source, DownloadsWatcherList) || SelectedDownloadsWatcher is null) return;
+            }
+            else if (ItemActivation.IsOwnedByInteractivePart(e.Source, DownloadsWatcherList)) return;
+            if (container is ListBoxItem { IsSelected: false } item)
+                DownloadsWatcherList.SelectedIndex = DownloadsWatcherList.IndexFromContainer(item);
+            if (SelectedDownloadsWatcher is null) return;
             e.Handled = true;
             ShowDownloadsWatcherDetails();
             DownloadsWatcherInspector.BringIntoView();
-            FocusFirstDownloadsWatcherAction();
-        };
+            if (!FocusFirstDownloadsWatcherAction())
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible && DownloadsWatcherInspector.IsVisible)
+                        FocusFirstDownloadsWatcherAction();
+                }, DispatcherPriority.Loaded);
+        }, RoutingStrategies.Tunnel);
         DownloadsWatcherCheck.Click += (_, _) => RunDownloadsWatcherCommand(check: true);
         DownloadsWatcherPause.Click += (_, _) => RunDownloadsWatcherCommand(check: false);
         DownloadsWatcherReload.Click += (_, _) => RefreshDownloadsWatcherLists();
@@ -372,10 +388,10 @@ public partial class MainWindow
         RenderDownloadsWatcherInspector();
     }
 
-    private void FocusFirstDownloadsWatcherAction() => new[]
+    private bool FocusFirstDownloadsWatcherAction() => new[]
     {
         DownloadsWatcherCheck, DownloadsWatcherPause, DownloadsWatcherOpenBooru, DownloadsWatcherAccount, DownloadsWatcherOpenMedia
-    }.FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled)?.Focus();
+    }.FirstOrDefault(button => button.IsAttachedToVisualTree() && button.IsEffectivelyVisible && button.IsEffectivelyEnabled)?.Focus() == true;
 
     private WatcherSource? ResolveDownloadsWatcherSource(DownloadsWatcherKey key) => _downloadsWatcherSources.Values
         .FirstOrDefault(source => source.Services.Search.ProviderId == key.SourceId && source.Services.Search.InstanceId == key.InstanceId);

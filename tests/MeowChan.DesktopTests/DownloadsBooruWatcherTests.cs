@@ -1,7 +1,9 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -506,6 +508,75 @@ public sealed class DownloadsBooruWatcherTests
             Assert.False(check.IsEnabled);
         }
         Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+    });
+
+    [Fact]
+    public void EnterOnAFocusedWatcherRowReopensDetailsInNarrowWindowAndActivatesUnselectedFocusedRow() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(
+            BooruUiFixtures.Watcher("w-first", "cat", clock: harness.Clock),
+            BooruUiFixtures.Watcher("w-second", "dog", clock: harness.Clock));
+        session.BooruServices = harness.Services;
+        await using MainWindow window = new(session) { Width = 500, Height = 640, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        Border inspector = window.FindControl<Border>("WorkspaceInspector")!;
+        Button close = window.FindControl<Button>("InspectorCloseButton")!;
+        TextBlock query = window.FindControl<TextBlock>("DownloadsWatcherQuery")!;
+        Button check = window.FindControl<Button>("DownloadsWatcherCheck")!;
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 2 && list.ContainerFromIndex(0) is ListBoxItem
+            && list.ContainerFromIndex(1) is ListBoxItem, "realized watcher rows");
+
+        list.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => inspector.IsEffectivelyVisible && check.IsAttachedToVisualTree()
+            && check.IsEffectivelyVisible && query.Text == "cat", "narrow inspector opened");
+
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => !inspector.IsVisible && list.ContainerFromIndex(0) is ListBoxItem first
+            && ReferenceEquals(window.FocusManager?.GetFocusedElement(), first), "inspector closed and focus returned to row");
+        ListBoxItem firstRow = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(0));
+        Assert.Equal(0, list.SelectedIndex);
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(inspector.IsVisible);
+        Assert.Equal(0, list.SelectedIndex);
+        Assert.Same(firstRow, window.FocusManager?.GetFocusedElement());
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await BooruTestSupport.WaitAsync(() => inspector.IsEffectivelyVisible && query.Text == "cat", "Enter reopened details");
+        Assert.Same(check, window.FocusManager?.GetFocusedElement());
+
+        close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(() => !inspector.IsVisible, "inspector closed again");
+        ListBoxItem second = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+        Assert.True(second.Focus());
+        Assert.Equal(0, list.SelectedIndex);
+        Assert.Same(second, window.FocusManager?.GetFocusedElement());
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await BooruTestSupport.WaitAsync(() => inspector.IsEffectivelyVisible && list.SelectedIndex == 1 && query.Text == "dog",
+            "Enter on focused unselected row opened its details");
+        Assert.Same(check, window.FocusManager?.GetFocusedElement());
     });
 
     private static T ById<T>(Control root, string id) where T : Control => root.GetVisualDescendants().OfType<T>()
