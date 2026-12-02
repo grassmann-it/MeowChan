@@ -66,23 +66,75 @@ public sealed class OriginalExportSidecarTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task CancellingDuringPublicationRemovesTheSidecarAndKeepsPreviouslyExistingOriginals(bool preexisting)
+    public async Task CancellingDuringPublicationCompletesTheCurrentPairAndSkipsTheNext(bool preexisting)
+    {
+        using TempDirectory fixture = new();
+        using CancellationTokenSource cancellation = new();
+        FavoriteExportAsset original = CreateOriginal(fixture.Path, new("test", "g", "42"), "first");
+        FavoriteExportAsset next = CreateOriginal(fixture.Path, new("test", "g", "43"), "second");
+        string destination = Path.Combine(fixture.Path, "export");
+        string? existing = preexisting
+            ? Assert.Single((await FavoriteOriginalExporter.ExportAsync([original], destination)).Items).Path : null;
+        FavoriteOriginalExporter.Hooks hooks = new() { BeforePairCompletion = _ => cancellation.Cancel() };
+
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([original, next], destination,
+            hooks, filenameTemplate: null, sidecar: new OriginalExportSidecarOptions(), cancellationToken: cancellation.Token);
+
+        Assert.Equal(preexisting ? FavoriteExportStatus.AlreadyExists : FavoriteExportStatus.Copied, result.Items[0].Status);
+        string path = Assert.IsType<string>(result.Items[0].Path);
+        if (preexisting) Assert.Equal(existing, path);
+        Assert.Equal(await File.ReadAllBytesAsync(original.Manifest.FindById(original.AssetId)!.Path), await File.ReadAllBytesAsync(path));
+        Assert.Equal("{\"metadata\":{\"tags\":[]}}", await File.ReadAllTextAsync(path + ".json"));
+        Assert.Equal(next.Key, result.Items[1].Key);
+        Assert.Equal(FavoriteExportStatus.Cancelled, result.Items[1].Status);
+        Assert.Equal(1, result.Cancelled);
+        Assert.Equal(new[] { path, path + ".json" }, Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellingDuringPublicationPreservesAReplacementSidecar(bool originalOccupied)
     {
         using TempDirectory fixture = new();
         using CancellationTokenSource cancellation = new();
         FavoriteExportAsset original = CreateOriginal(fixture.Path, new("test", "g", "42"), "first");
         string destination = Path.Combine(fixture.Path, "export");
-        string? existing = preexisting
-            ? Assert.Single((await FavoriteOriginalExporter.ExportAsync([original], destination)).Items).Path : null;
-        FavoriteOriginalExporter.Hooks hooks = new() { BeforePairCompletion = cancellation.Cancel };
+        string replacement = Path.Combine(fixture.Path, "replacement.json");
+        const string replacementTags = "{\"metadata\":{\"tags\":[\"other writer\"]}}";
+        await File.WriteAllTextAsync(replacement, replacementTags);
+        string? publishedOriginal = null;
+        FavoriteOriginalExporter.Hooks hooks = new()
+        {
+            BeforePairCompletion = path =>
+            {
+                publishedOriginal = path;
+                File.Move(replacement, path + ".json", overwrite: true);
+                if (originalOccupied) File.WriteAllText(path, "other original");
+                cancellation.Cancel();
+            }
+        };
 
         FavoriteExportResult result = await FavoriteOriginalExporter.ExportWithHooksAsync([original], destination,
             hooks, filenameTemplate: null, sidecar: new OriginalExportSidecarOptions(), cancellationToken: cancellation.Token);
 
-        Assert.Equal(1, result.Cancelled);
-        string[] files = Directory.GetFiles(destination, "*", SearchOption.AllDirectories);
-        if (preexisting) Assert.Equal(existing, Assert.Single(files));
-        else Assert.Empty(files);
+        string path = Assert.IsType<string>(publishedOriginal);
+        string sidecar = path + ".json";
+        Assert.Equal(replacementTags, await File.ReadAllTextAsync(sidecar));
+        FavoriteExportItem item = Assert.Single(result.Items);
+        if (originalOccupied)
+        {
+            Assert.Equal(FavoriteExportStatus.Failed, item.Status);
+            Assert.Equal(sidecar, item.PreservedSidecarPath);
+            Assert.Equal("other original", await File.ReadAllTextAsync(path));
+        }
+        else
+        {
+            Assert.Equal(FavoriteExportStatus.Copied, item.Status);
+            Assert.Equal(path, item.Path);
+            Assert.Equal(await File.ReadAllBytesAsync(original.Manifest.FindById(original.AssetId)!.Path), await File.ReadAllBytesAsync(path));
+        }
+        Assert.Equal(new[] { path, sidecar }, Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
     }
 
     [Fact]

@@ -37,6 +37,7 @@ internal static class ExportCatalog
         ("export.sidecar.privateTags", "Include own tags", "Eigene Tags aufnehmen"),
         ("export.sidecar.sourceTags", "Include Booru source tags with namespaces", "Booru-Quelltags mit Namensräumen aufnehmen"),
         ("export.sidecar.pairLimit", "Maximum number of export pairs", "Höchstzahl der Exportpaare"),
+        ("export.sidecar.preserved", "The pair could not be completed. The sidecar was left untouched at {0}.", "Das Dateipaar konnte nicht fertiggestellt werden. Die Begleitdatei unter {0} wurde unangetastet gelassen."),
         ("export.older", "Older exports without metadata", "Ältere Exporte ohne Metadaten"),
         ("export.legacyFind", "Find older exports in target parent folder", "Ältere Exporte im Ziel-Elternordner suchen"),
         ("export.legacyAssociate", "Associate selected older export with this thread", "Gewählten älteren Export diesem Thread zuordnen"),

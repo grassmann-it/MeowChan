@@ -489,8 +489,12 @@ public partial class ArchivePage
                 exportStarted = true;
                 FavoriteExportResult result = await FavoriteOriginalExporter.ExportAsync(assets, destination.Text,
                     ExportFilenameTemplate?.Invoke(), sidecar, run.Token);
-                Notice(Texts.T("viewer.export.result", result.Copied, result.AlreadyExists,
-                    result.Missing + missingCount, result.Failed, result.Cancelled));
+                List<string> summary = [Texts.T("viewer.export.result", result.Copied, result.AlreadyExists,
+                    result.Missing + missingCount, result.Failed, result.Cancelled)];
+                foreach (FavoriteExportItem item in result.Items)
+                    if (item.PreservedSidecarPath is { } path)
+                        summary.Add(Texts.T("export.sidecar.preserved", path));
+                Notice(string.Join('\n', summary));
                 // As in the thread dialog: after the copy Close is the primary action (Start stays spent).
                 start.Classes.Set("primary", false);
                 cancel.Classes.Set("subtle", false);

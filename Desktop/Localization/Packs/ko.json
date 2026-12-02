@@ -1688,6 +1688,7 @@
     "export.sidecar.privateTags": "내 태그 포함",
     "export.sidecar.sourceTags": "네임스페이스를 붙인 Booru 소스 태그 포함",
     "export.sidecar.pairLimit": "내보낼 파일 쌍의 최대 수",
+    "export.sidecar.preserved": "파일 쌍을 완성하지 못했습니다. {0}의 사이드카 파일은 그대로 두었습니다.",
     "export.older": "메타데이터가 없는 이전 내보내기",
     "export.legacyFind": "대상 상위 폴더에서 이전 내보내기 찾기",
     "export.legacyAssociate": "선택한 이전 내보내기를 이 스레드에 연결",
