@@ -30,7 +30,7 @@ public sealed class OpaqueIdentityTests
         string[] variants = { "original", "poster/雪", "original", "original" };
         SourceAttachment[] attachments = mediaIds.Select((mediaId, index) => new SourceAttachment(index, mediaId, variants[index],
             new Uri("https://opaque.test/media/" + index), Extension: extension, ExpectedSize: 1)).ToArray();
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
             new SourceThreadSnapshot(request.Thread, canonical, "opaque fixture", SourceThreadState.Archived,
                 new[] { new SourcePost("middle", (long)int.MaxValue + 1, SourceFieldPresence.Attachments, Attachments: attachments),
                     new SourcePost("last", long.MaxValue, SourceFieldPresence.Text, Text: "last"),
@@ -41,7 +41,8 @@ public sealed class OpaqueIdentityTests
         {
             await using ThreadContentRuntime content = new(profile.Path, lease);
             await content.InitializeAsync();
-            using HttpClient media = new(new Images());
+            using Images images = new();
+            using HttpClient media = new(images, disposeHandler: false);
             using PluginSourceImageBoard source = new(description, sourceId, _ => Task.FromResult<IPluginWorkerClient>(worker), media);
             DownloadQueue queue = new(2, 1048576);
             WorkStateStore work = new(profile.Path, lease);
@@ -114,7 +115,7 @@ public sealed class OpaqueIdentityTests
     {
         using SourceAdapterTests.TemporaryProfile profile = new();
         PluginDescription description = Description("safe-source");
-        SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
+        await using SourceAdapterTests.TestWorker worker = new((_, _, _) => throw new NotSupportedException(), description,
             (request, _, _) => Task.FromResult<CatalogReadResult>(new CatalogSnapshot(new SourceCatalogSnapshot(request.Board,
                 Array.Empty<SourceThreadReference>(), true))));
         using PluginSourceImageBoard source = new(description, "safe-source", _ => Task.FromResult<IPluginWorkerClient>(worker));
@@ -152,11 +153,12 @@ public sealed class OpaqueIdentityTests
         string unrelated = Path.Combine(profile.Path, "escape", "123", "legacy.jpg");
         Directory.CreateDirectory(Path.GetDirectoryName(unrelated)!);
         await File.WriteAllBytesAsync(unrelated, new byte[] { 99 });
-        SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
+        await using SourceAdapterTests.TestWorker worker = new((request, _, _) => Task.FromResult<ThreadReadResult>(new PluginSdk.ThreadSnapshot(
             new SourceThreadSnapshot(request.Thread, canonical, "opaque legacy", SourceThreadState.Archived,
                 new[] { new SourcePost("1", 0, SourceFieldPresence.Attachments, Attachments: new[]
                 { new SourceAttachment(0, "image", "original", new Uri("https://opaque.test/media/0"), "legacy.jpg", ".jpg", 1) }) }))), description);
-        using HttpClient media = new(new Images());
+        using Images images = new();
+        using HttpClient media = new(images, disposeHandler: false);
         using PluginSourceImageBoard source = new(description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), media);
         DownloadQueue queue = new(1, 1048576);
         await using Registry registry = new(new[] { source }, queue, Path.Combine(profile.Path, "media"), TimeSpan.FromHours(1), 3600);
