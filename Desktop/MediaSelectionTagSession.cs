@@ -218,7 +218,9 @@ internal sealed class MediaSelectionTagSession
     {
         if (!commit.Changed || subjects.Count == 0) return;
         string name = commit.Snapshot.Find(commit.Tag)?.Name.Display ?? string.Empty;
-        LastChange = new TagDialogChange(commit.Tag, name, assigned, subjects);
+        // An add may have registered a local file. Undo must use that registration even if the locator is reused.
+        MediaTagSubject[] exact = subjects.Select(subject => MediaTagSubjects.Freeze(subject, commit.Snapshot)).ToArray();
+        LastChange = new TagDialogChange(commit.Tag, name, assigned, exact);
     }
 
     /// <summary>

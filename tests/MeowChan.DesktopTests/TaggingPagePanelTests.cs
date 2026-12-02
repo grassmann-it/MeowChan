@@ -156,6 +156,59 @@ public sealed class TaggingPagePanelTests
     }, clock: new ManualClock());
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectSelectionStampUndoKeepsTheNewSelectionAndFocus(bool grid) => WithPage(grid, async fixture =>
+    {
+        const string name = "cursor tag";
+        TagId tag = (await fixture.Session.DefinePrivateTagAsync(name)).Tag;
+        MediaTagSubject.Local first = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(fixture.Items[0].ToLibraryEntry()));
+        await fixture.Session.SetMediaSubjectTagAsync(tag, first, true);
+        fixture.ClickEntry(1);
+        fixture.ClickEntry(2, RawInputModifiers.Control);
+        Assert.Equal(2, fixture.Page.SelectedCount);
+
+        Button undo = fixture.Find<Button>(fixture.Window, "TaggingStampUndo");
+        Assert.False(undo.IsEffectivelyVisible);
+        ApplyStamp();
+        await fixture.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEffectivelyEnabled, "undo for the direct selection stamp");
+        Assert.Equal(new[] { name }, fixture.StoredTags(1));
+        Assert.Equal(new[] { name }, fixture.StoredTags(2));
+        Assert.Empty(fixture.StoredTags(3));
+
+        long stampedRevision = fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Revision;
+        ApplyStamp();
+        await fixture.WaitAsync(() => fixture.Page.StatusText.Text?.Contains(
+            Texts.T("tags.quick.stamp.complete"), StringComparison.Ordinal) == true, "the repeated stamp to report no change");
+        Assert.Equal(stampedRevision, fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Revision);
+
+        fixture.ClickEntry(3);
+        AssertThirdEntrySelectedAndFocused();
+        fixture.Click(undo);
+        await fixture.WaitAsync(() => !undo.IsEffectivelyVisible, "the original stamp to be undone");
+        Assert.Equal(new[] { name }, fixture.StoredTags(1));
+        Assert.Empty(fixture.StoredTags(2));
+        Assert.Empty(fixture.StoredTags(3));
+        AssertThirdEntrySelectedAndFocused();
+
+        void ApplyStamp()
+        {
+            fixture.Click(fixture.Page.SelectionMoreButton);
+            ContextMenu menu = Assert.IsType<ContextMenu>(fixture.Page.OpenSelectionMenu);
+            MenuItem apply = fixture.Find<MenuItem>(menu, TaggingCommands.ApplyStamp);
+            Assert.True(apply.IsEffectivelyEnabled);
+            fixture.Click(apply);
+        }
+
+        void AssertThirdEntrySelectedAndFocused()
+        {
+            TaggingQueueRow selected = Assert.Single(fixture.List.SelectedItems!.Cast<TaggingQueueRow>());
+            Assert.Equal(fixture.Items[2].Key, selected.Key);
+            Assert.Equal(3, fixture.FocusedNumber());
+        }
+    }, macOS: false);
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

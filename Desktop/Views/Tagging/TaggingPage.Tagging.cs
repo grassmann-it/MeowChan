@@ -3,10 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -22,10 +26,15 @@ public sealed partial class TaggingPage
 {
     private QuickTagPopover? _tagPopover;
     private MediaSelectionTagDialog? _tagDialog;
+    private readonly Button _stampUndo = new TaggingActivationButton() { Name = "TaggingStampUndo", IsVisible = false };
+    private readonly WrapPanel _taggingFeedback = new() { Name = "TaggingFeedback", IsVisible = false,
+        [!WrapPanel.ItemSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
+        [!WrapPanel.LineSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
+    private MediaStampRun? _selectionStampRun;
     private bool _tagBusy;
 
-    /// <summary>The tag store's writes, as the media page's selection uses them. Null: tagging from this page is off.</summary>
-    internal MediaSelectionTagServices? TagServices { get; set; }
+    /// <summary>The profile's tag services, bound for the lifetime of the page. Null disables tagging.</summary>
+    internal MediaSelectionTagServices? TagServices { get; init; }
     /// <summary>The shell's saved quick tag limits, ranking and shared stamp (unbound: the built-in defaults).</summary>
     internal Func<TagContext, QuickTagPopoverOptions>? TagPopoverOptions { get; set; }
     /// <summary>The Danbooru catalog for the source tag group of the popover's field.</summary>
@@ -186,28 +195,84 @@ public sealed partial class TaggingPage
     }
 
     /// <summary>
-    /// "Apply tag stamp": gives every stamp tag the selected entries do not all carry to all of them (one write per tag, each its own
-    /// undo step in the session's popover history); the status line says what happened.
+    /// Gives the selected entries the stamp's missing tags and offers one undo step for the writes that succeeded.
     /// </summary>
     internal async Task ApplyStampToSelectionAsync()
     {
-        if (!CanTag || Lead is not { } lead) return;
-        IReadOnlyList<TaggingQueueRow> taggable = TaggingRowCommands.Taggable(Selected);
+        if (!CanTag || !_queueWork.HostReady || Lead is not { } lead) return;
+        IReadOnlyList<TaggingQueueRow> selected = Selected;
+        IReadOnlyList<TaggingQueueRow> taggable = TaggingRowCommands.Taggable(selected);
         if (NewTagSession(taggable, out _) is not { } session) return;
+        if (session.Snapshot == null)
+        {
+            ShowStatus(Texts.T("tags.unavailable"));
+            UpdateStampUndo();
+            return;
+        }
         TagContext context = TagContextFor(taggable.Contains(lead) ? lead : taggable[0], selection: taggable.Count > 1);
         QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
-        options = options with { Stamp = _queueWork.StampForActiveScope() };
-        using QuickTagSession quick = options.NewSession(QuickTagTarget.For(session));
+        QuickTagStamp? stamp = _queueWork.StampForActiveScope();
+        options = options with { Stamp = stamp == null ? null : new QuickTagStamp(stamp.ToNames(), stamp.Capacity) };
+        int files = session.Subjects().Count;
+        int total = selected.Count;
+        MediaStampRun run = new(options, QuickTagTarget.For(session), () => MediaStampRun.ScopeLabel(files, total), _selectionStampRun);
+        _selectionStampRun = run;
+        CancellationToken token = _lifetime.Token;
+        await RunSelectionStampAsync(async () =>
+        {
+            MediaStampRun completed = await run.ApplyAsync(token);
+            if (token.IsCancellationRequested) completed.Dispose();
+            else _selectionStampRun = completed;
+            return session.Changed;
+        });
+    }
+
+    private Control BuildTaggingFeedback()
+    {
+        AutomationProperties.SetAutomationId(_stampUndo, _stampUndo.Name);
+        CommandBindings.EnsureIconBeforeText(_stampUndo, "corner-up-left");
+        _stampUndo.Click += (_, _) => OpenActions.Start(UndoSelectionStampAsync, "tagging.stamp.undo");
+        _taggingFeedback.Children.AddRange([_status, _stampUndo]);
+        return _taggingFeedback;
+    }
+
+    private bool CanUndoSelectionStamp => !_tagBusy && !_queueWork.Ended && _queueWork.HostReady
+        && _selectionStampRun?.HasUndo == true && TagServices?.Load().State == PrivateTagLoadState.Ready;
+
+    private void UpdateStampUndo()
+    {
+        _stampUndo.IsVisible = !_queueWork.Ended && _queueWork.HostReady && _selectionStampRun?.HasUndo == true;
+        _stampUndo.IsEnabled = CanUndoSelectionStamp;
+        UpdateTaggingFeedbackVisibility();
+    }
+
+    private void UpdateTaggingFeedbackVisibility() => _taggingFeedback.IsVisible = _status.IsVisible || _stampUndo.IsVisible;
+
+    private async Task UndoSelectionStampAsync()
+    {
+        if (!CanUndoSelectionStamp || _selectionStampRun is not { } run) return;
+        if (_stampUndo.IsKeyboardFocusWithin) FocusContent();
+        CancellationToken token = _lifetime.Token;
+        await RunSelectionStampAsync(async () =>
+        {
+            await run.UndoAsync(token);
+            return true;
+        });
+    }
+
+    private async Task RunSelectionStampAsync(Func<Task<bool>> action)
+    {
+        bool refresh = false;
         _tagBusy = true;
         UpdateActions();
-        try { await quick.ApplyStampWithOutcomeAsync(); }
+        try { refresh = await action(); }
         finally
         {
             _tagBusy = false;
             if (!_queueWork.Ended)
             {
-                ShowStatus(quick.Status.Kind == QuickTagStatusKind.None ? null : quick.Status.Text);
-                if (session.Changed) Show();
+                ShowStatus(_selectionStampRun?.StatusText);
+                if (refresh) Show();
                 else UpdateActions();
             }
         }
@@ -215,6 +280,9 @@ public sealed partial class TaggingPage
 
     private void EndTagging()
     {
+        _selectionStampRun?.Dispose();
+        _selectionStampRun = null;
+        UpdateStampUndo();
         _tagPopover?.Close(QuickTagPopoverCloseReason.Stale);
         _tagDialog?.CloseForLifetime();
     }

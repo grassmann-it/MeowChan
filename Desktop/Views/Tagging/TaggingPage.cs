@@ -207,7 +207,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         // A confirmation belongs immediately after its trigger row, before the next major section.
         StackPanel queueControls = new() { Name = "TaggingQueueControls",
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
-            Children = { _header, _status, BuildClearConfirmation() } };
+            Children = { _header, BuildTaggingFeedback(), BuildClearConfirmation() } };
         header.Children.Add(queueControls);
         header.Children.Add(_error);
         SizeChanged += (_, _) => ApplyPanelLayout();
@@ -374,6 +374,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     internal void Refresh()
     {
         if (_queueWork.Refresh()) Show();
+        else UpdateStampUndo();
     }
 
     private void OnHostChanged()
@@ -520,6 +521,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         UpdateStart();
         RefreshCommandStates();
         RefreshPanelActions();
+        UpdateStampUndo();
     }
 
     private void UpdateStart()
@@ -549,6 +551,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         _status.Text = text;
         _status.IsVisible = !string.IsNullOrEmpty(text);
+        UpdateTaggingFeedbackVisibility();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -587,6 +590,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             LocalizeStamp();
             LocalizeSelection();
             LocalizePanel();
+            _stampUndo.Content = Texts.T("tags.quick.undo");
         }
         finally { _localizing = false; }
     }

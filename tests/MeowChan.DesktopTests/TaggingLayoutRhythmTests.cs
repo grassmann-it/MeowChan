@@ -60,7 +60,11 @@ public sealed class TaggingLayoutRhythmTests
         Assert.Equal(Token(sections, "Workspace.Space.12"), sections.Margin.Left);
         Assert.Equal(Token(sections, "Workspace.Space.12"), sections.Margin.Right);
         Assert.Equal(Token(queue, "Workspace.Space.8"), queue.Spacing);
-        Assert.Equal(new[] { "TaggingHeader", "TaggingStatus", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
+        Assert.Equal(new[] { "TaggingHeader", "TaggingFeedback", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
+        WrapPanel feedback = Find<WrapPanel>(page, "TaggingFeedback");
+        Assert.Equal(Token(feedback, "Workspace.Space.8"), feedback.ItemSpacing);
+        Assert.Equal(Token(feedback, "Workspace.Space.4"), feedback.LineSpacing);
+        Assert.False(feedback.IsVisible);
         TaggingHeader heading = page.Header;
         Assert.Equal(Token(heading, "Workspace.Space.16"), TaggingHeader.GroupSpacing);
         Assert.Equal(Token(heading, "Workspace.Space.8"), TaggingHeader.LineSpacing);

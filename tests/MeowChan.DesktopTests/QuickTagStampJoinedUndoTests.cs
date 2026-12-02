@@ -76,6 +76,30 @@ public sealed class QuickTagStampJoinedUndoTests
     }
 
     [Fact]
+    public async Task UndoKeepsTheRegistrationCreatedByTheStamp()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        PrivateTagStore store = new(profile.Path, lease);
+        TagId tag = store.Define("stamp").Tag;
+        Assert.True(LocalMediaObservation.TryCreate(new ResourceId("fixture", "g", "42"), profile.Path, "image.png",
+            new string('a', 64), 100, new string('b', 64), out LocalMediaObservation? observation));
+        MediaTagSubject.Local subject = new(observation!, null);
+        using QuickTagSession quick = Session(store, [subject], ["stamp"]);
+
+        Assert.Equal(1, (await quick.ApplyStampJoinedAsync()).Given);
+
+        PrivateTagStoreSnapshot stamped = store.ReadSnapshot();
+        LocalMediaTagTarget? registration = stamped.ResolveLocal(subject.Observation).Target;
+        Assert.NotNull(registration);
+        TagDialogChange step = Assert.Single(quick.UndoSteps);
+        Assert.Equal(registration, Assert.IsType<MediaTagSubject.Local>(Assert.Single(step.Subjects)).Expected);
+        Assert.True(stamped.Carries(tag, subject));
+        await quick.UndoAsync();
+        Assert.False(store.ReadSnapshot().Carries(tag, subject));
+    }
+
+    [Fact]
     public async Task OrdinaryStampStillKeepsOneUndoStepPerTag()
     {
         using TempDirectory profile = new();

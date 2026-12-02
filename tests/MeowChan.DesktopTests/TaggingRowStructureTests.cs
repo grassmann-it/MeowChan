@@ -54,7 +54,9 @@ public sealed class TaggingRowStructureTests
         StackPanel sections = Find<StackPanel>(page, "TaggingSections");
         Assert.Equal(new[] { "TaggingQueueControls", "TaggingError" }, sections.Children.Select(c => c.Name));
         StackPanel queue = Find<StackPanel>(page, "TaggingQueueControls");
-        Assert.Equal(new[] { "TaggingHeader", "TaggingStatus", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
+        Assert.Equal(new[] { "TaggingHeader", "TaggingFeedback", "TaggingClearConfirm" }, queue.Children.Select(c => c.Name));
+        WrapPanel feedback = Find<WrapPanel>(page, "TaggingFeedback");
+        Assert.Equal(new[] { "TaggingStatus", "TaggingStampUndo" }, feedback.Children.Select(c => c.Name));
         TaggingHeader header = page.Header;
         Assert.Equal(new[] { "TaggingWalk", "TaggingAddAndHelp", "TaggingStamp", "TaggingResultFilters", "TaggingActions", "TaggingListPresentation" },
             header.Children.Select(c => c.Name));
