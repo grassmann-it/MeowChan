@@ -71,12 +71,20 @@ public class DownloadItem
     internal long WorkOperationId { get; private set; }
     internal string? WorkResourceUrl { get; private set; }
     internal long? WorkGeneration { get; private set; }
-    internal DownloadItem WithWorkAuthority(string url, long generation)
+    internal string? WorkTargetRoot { get; private set; }
+    internal DownloadItem WithWorkAuthority(string url, long generation, string? watchRoot = null)
     {
         DownloadItem copy = (DownloadItem)MemberwiseClone();
         copy.WorkOperationId = PerformanceDiagnostics.NextId();
         copy.WorkResourceUrl = url;
         copy.WorkGeneration = generation;
+        if (watchRoot != null)
+        {
+            string directory = Path.GetDirectoryName(DestinationPath)!;
+            copy.WorkTargetRoot ??= StorageLayout.FindThreadRoot(directory, Thread)
+                ?? (DownloadTargetGate.IsInside(directory, watchRoot, OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? watchRoot : directory);
+        }
         return copy;
     }
     internal Func<CancellationToken, ValueTask<IDisposable>>? AcquirePublicationFence { get; private set; }

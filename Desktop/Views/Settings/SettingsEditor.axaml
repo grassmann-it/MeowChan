@@ -1389,6 +1389,9 @@
                         <TextBlock x:Name="DestinationCheckStatus" Text="{Binding DestinationStatusText}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                         <TextBlock Text="{Binding DestinationCleanupWarning}" Classes="workspace-error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
                         <TextBlock x:Name="DownloadPathInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                        <Button x:Name="ManageDownloadStorageButton" AutomationProperties.AutomationId="ManageDownloadStorageButton"
+                                Content="{Binding ManageDownloadStorageLabel}" IsVisible="{Binding HasDownloadStorage}"
+                                HorizontalAlignment="Left" Click="OnManageDownloadStorageClick" />
                     </StackPanel>
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

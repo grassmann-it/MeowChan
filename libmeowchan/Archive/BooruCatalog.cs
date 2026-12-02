@@ -395,6 +395,37 @@ internal sealed class BooruCatalogStore
         lock (_sync) return LoadLocked().Snapshot;
     });
 
+    internal BooruCatalogSnapshot ReadStorageRelocationSnapshot() => _lease.RunExclusive(() =>
+    {
+        lock (_sync) return LoadLocked(sweepTemporaries: false).Snapshot;
+    });
+
+    internal void SwitchStoragePaths(ProfileAdmissionToken admission, IReadOnlyDictionary<string, string> paths,
+        IReadOnlySet<BooruPostKey> selected)
+    {
+        _lease.RunStoreWrite(admission, () =>
+        {
+            lock (_sync)
+            {
+                Cache cache = LoadLocked(sweepTemporaries: false);
+                BooruPostRecord[]? posts = null;
+                for (int i = 0; i < cache.Snapshot.Posts.Count; i++)
+                {
+                    BooruPostRecord post = cache.Snapshot.Posts[i];
+                    if (!selected.Contains(post.Identity) || post.LocalPath is not { } source
+                        || !paths.TryGetValue(source, out string? target)) continue;
+                    BooruPostRecord relocated = post with { LocalPath = target };
+                    ValidatePostRecord(relocated);
+                    (posts ??= cache.Snapshot.Posts.ToArray())[i] = relocated;
+                }
+                if (posts == null) return true;
+                WriteLocked(cache, cache.Snapshot with { Posts = Array.AsReadOnly(posts) },
+                    null, null, admission, CancellationToken.None, stateChangeOnly: true);
+                return true;
+            }
+        });
+    }
+
     /// <summary>One stored post by identity (indexed lookup), or null.</summary>
     internal BooruPostRecord? TryGetPost(string sourceId, string postId) => TryGetPost(BooruPostKey.FromLegacy(sourceId, postId));
 
@@ -798,9 +829,9 @@ internal sealed class BooruCatalogStore
     }
 
     /// <summary>Caller holds the lease monitor and <see cref="_sync"/>.</summary>
-    private Cache LoadLocked()
+    private Cache LoadLocked(bool sweepTemporaries = true)
     {
-        if (!_sweptTemporaries)
+        if (sweepTemporaries && !_sweptTemporaries)
         {
             _sweptTemporaries = true;
             SweepOrphanedTemporaries();

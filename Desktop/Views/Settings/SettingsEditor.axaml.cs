@@ -471,7 +471,7 @@ namespace MeowChan
         public string BehaviorTitle => Texts.T("settings.behavior");
         public string DownloadPathLabel => Texts.T("settings.downloadPath");
         public string BrowseLabel => Texts.T("settings.browse");
-        public string PathHint => Texts.T("settings.pathHint");
+        public string PathHint => Texts.T(HasDownloadStorage ? "downloadStorage.pathHint" : "settings.pathHint");
         public string RecheckLabel => Texts.T("settings.recheckSeconds");
         public string BandwidthLabel => Texts.T("settings.bandwidth");
         public string ParallelLabel => Texts.T("settings.parallelDownloads");
@@ -983,7 +983,7 @@ namespace MeowChan
                     nameof(CancelLabel), nameof(RememberReadingPositionLabel), nameof(ReadingPositionHint), nameof(ForgetReadingPositionLabel),
                     nameof(SecondsHelp), nameof(BandwidthHelp), nameof(VolumeHelp), nameof(IncreaseNumericValueFormat),
                     nameof(DecreaseNumericValueFormat), nameof(SupportedSources), nameof(DownloadPathHelp), nameof(CheckDestinationLabel), nameof(CancelDestinationCheckLabel),
-                    nameof(DestinationPolicyHint), nameof(DestinationScopeHint), nameof(NormalizedDestination),
+                    nameof(DestinationPolicyHint), nameof(DestinationScopeHint), nameof(NormalizedDestination), nameof(ManageDownloadStorageLabel),
                     nameof(DestinationStatusText), nameof(DestinationCleanupWarning), nameof(RecheckTimerHelp),
                     nameof(BandwidthInputHelp), nameof(ParallelDownloadsHelp), nameof(ParallelDownloadsSafetyHelp), nameof(ReserveInputHelp), nameof(ProductionWorkersHelp),
                     nameof(WorkerIdleMinutesHelp), nameof(SourceHeapMiBHelp), nameof(FilterHeapMiBHelp), nameof(ErrorDetailsLabel),
@@ -1360,7 +1360,7 @@ namespace MeowChan
                 if (DestinationNeedsCheck(candidate) && !await CheckDestinationAsync(candidate.DownloadPath, candidate.MinimumFreeSpaceGiB))
                     return;
                 if (_isClosed || !IsAvailable) return;
-                await ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);
+                if (!await SaveWithDownloadStorageChoiceAsync(candidate)) return;
                 bool readingFilesCleanedUp = _applySettings != null || candidate.RememberReadingPosition
                     || await Task.Run(candidate.TryCleanUpReadingPositionAfterOptOut);
 

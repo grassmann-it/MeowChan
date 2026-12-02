@@ -117,7 +117,7 @@ Unresolved saved URLs are retained for later recovery instead of silently discar
 
 Before opening earlier-release profile or media data with MeowChan 0.9.0, stop older application and library processes and make a backup. Current profile and media locks use new names; older processes cannot coordinate with them. Concurrent old/new writers on the same data and downgrading migrated data are unsupported.
 
-`ApplyOptionsAsync(SessionOptions, persistSession)` updates the queue limits and future polling delays. Existing watches keep their assigned destination. Directly added watches use the current root; discoveries from an existing board inherit that board's assigned root. Hosts should treat a settings update as complete only after the task succeeds. The desktop client's settings-file transaction is host behavior, not a requirement to use its `Config` type.
+`ApplyOptionsAsync(SessionOptions, persistSession)` updates the queue limits, polling delays, and default media root. New attachments in running source watches and newly discovered threads use the current root. Accepted downloads and retries keep their stored file paths. A watch's assigned directory remains its historical anchor. Hosts should treat a settings update as complete only after the task succeeds. Desktop persists settings in its own transaction.
 
 ## Read state and observe changes
 

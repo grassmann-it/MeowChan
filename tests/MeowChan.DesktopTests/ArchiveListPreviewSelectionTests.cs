@@ -64,6 +64,30 @@ public sealed class ArchiveListPreviewSelectionTests
     }
 
     [Fact]
+    public async Task ListAndInspectorResolveHealthyRootWhileHistoricalManifestIsLocked()
+    {
+        using TempDirectory old = new();
+        using TempDirectory current = new();
+        await ManifestAsync(old.Path, (0, "old.png"));
+        await ManifestAsync(current.Path, (1, "current.png"));
+        CapturedAttachment[] candidates = [Attachment(0, "old.png"), Attachment(1, "current.png")];
+        ArchiveThreadSummary summary = new(ThreadId, "https://fixture.invalid/thread/532", "Fixture", old.Path,
+            ThreadSourceState.Active, true, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, 1, 1);
+        ArchivedThreadView thread = new(summary, [new CapturedPost("532", 0, PostFieldPresence.Attachments,
+            Attachments: candidates)], [old.Path, current.Path]);
+
+        using FileStream locked = new(Path.Combine(old.Path, ".meowchan-manifest.json"),
+            FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await Assert.ThrowsAnyAsync<IOException>(() => MediaAssetReader.OpenAsync(old.Path));
+        var chosen = await ArchivePage.ReadListPreviewAsync(thread, "532", candidates, CancellationToken.None);
+        Assert.NotNull(chosen);
+        Assert.Equal(1, chosen.Value.Attachment.Position);
+        Assert.Equal(Path.Combine(current.Path, "current.png"), chosen.Value.Resolved.Asset.Path);
+        var entry = Assert.Single(await MainWindow.ReadInspectorGalleryAsync(thread, null, CancellationToken.None));
+        Assert.Equal(Path.Combine(current.Path, "current.png"), entry.Asset.Path);
+    }
+
+    [Fact]
     public async Task ADeletedFirstMarkerIsSkipped()
     {
         using TempDirectory temp = new();

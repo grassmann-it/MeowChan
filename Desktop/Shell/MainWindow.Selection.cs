@@ -132,7 +132,7 @@ public partial class MainWindow
             if (_sessionRowsApplying) return;
             ThreadRow? row = _threadRows.Values.FirstOrDefault(row => row.Snapshot.Id == id);
             if (action == "browser") { OpenTarget(row?.Url ?? ArchivePage.ArchiveUrlFor(id), ArchivePage.CaptureActionErrorReporter()); return; }
-            if (action == "folder") { string? directory = row?.DownloadDirectory ?? ArchivePage.ArchiveDirectoryFor(id); if (directory != null) OpenDirectory(directory, ArchivePage.CaptureActionErrorReporter()); return; }
+            if (action == "folder") { OpenWatchFolders(id, row?.DownloadDirectory ?? ArchivePage.ArchiveDirectoryFor(id), ArchivePage.CaptureActionErrorReporter()); return; }
             if (action == "rules")
             {
                 // From the large reader the page behind it is not reachable: leave it first, without going back to its origin.

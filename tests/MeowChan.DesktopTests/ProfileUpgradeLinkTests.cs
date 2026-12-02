@@ -3,10 +3,14 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MeowChan.Archive;
+using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.FolderSources;
 using MeowChan.Persistence;
+using MeowChan.Rules;
+using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Tests.Shared;
 using Microsoft.Data.Sqlite;
@@ -379,6 +383,71 @@ public sealed class ProfileUpgradeLinkTests
             Assert.Equal("same prefix", File.ReadAllText(Path.Combine(profile, "downloads-profile-data", "retained.txt")));
             Assert.Equal(File.ReadAllBytes(dbPath), File.ReadAllBytes(Path.Combine(profile, Path.GetFileName(dbPath))));
         }
+    }
+
+    [Fact]
+    public async Task BothSnapshotsExcludeAnInProfileDownloadRootKnownOnlyFromHistoricalMediaAdmissions()
+    {
+        using TempDirectory root = new();
+        string a = Path.Combine(root.Path, "a");
+        string c = Path.Combine(root.Path, "c");
+        string d = Path.Combine(root.Path, "d");
+        string source = WriteLegacyProfile(root.Path, d);
+        string b = Path.Combine(source, "nested", "old-downloads");
+        File.WriteAllText(Path.Combine(source, "settings.json.bak"), JsonSerializer.Serialize(new { DownloadPath = c }));
+        const string url = "https://boards.4chan.org/g/thread/123";
+        ResourceId id = new("4chan", "g", "123");
+        string directory = StorageLayout.GetThreadDirectory(b, id.Source, id.Board, "123");
+        string original = Path.Combine(directory, "777.png");
+        Uri mediaUrl = new("https://i.4cdn.org/g/777.png");
+        byte[] image = BooruUiFixtures.Png(7);
+        using (ProfileLease lease = ProfileLease.Acquire(source))
+        {
+            WorkStateStore work = new(source, lease);
+            work.CommitIntent(new WorkResource { Url = url, OutputRoot = a, Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
+            await new SessionStore(source, lease).SaveAsync(new SessionSnapshot { ThreadUrls = [url], DownloadDirectories = { [url] = a } });
+            await using ArchiveCatalog archive = await ArchiveCatalog.OpenAsync(source, lease);
+            await archive.RegisterThreadAsync(new(id, url, "Fixture", StorageLayout.GetThreadDirectory(a, id.Source, id.Board, "123"), true));
+            MediaRuleStore rules = new(source, lease);
+            await rules.LoadAsync();
+            using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+                await archive.GetOrCreateDecisionAdmittedAsync(admission, new CandidateMetadata(new(id, "777"),
+                    mediaUrl, original, image.Length, null, "777.png", extension: ".png"), rules,
+                    previouslySaved: true, registerMediaDirectory: true);
+            FourChanImageBoard board = new();
+            using MemoryStream bytes = new(image);
+            await new MediaStore().CommitAsync(new DownloadItem(mediaUrl, original, board, board.GetThread(new Uri(url)),
+                "777", originalFileName: "777.png"), bytes, CancellationToken.None);
+            Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = url, Generation = 1, MediaIdentifier = "777",
+                DestinationPath = original, DownloadUrl = mediaUrl.AbsoluteUri, Status = MediaWorkStatus.Succeeded }));
+        }
+        File.WriteAllText(Path.Combine(source, "nested", "retained.txt"), "profile payload");
+
+        string manifestPath = Path.Combine(directory, MediaStore.ManifestFileName);
+        using (FileStream locked = new(manifestPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (ProfileLease lease = ProfileLease.Acquire(source))
+        {
+            await Assert.ThrowsAnyAsync<IOException>(() => MediaAssetReader.OpenAsync(directory));
+            var profile = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+            foreach (bool upgrade in new[] { false, true })
+            {
+                string kind = upgrade ? "upgrade" : "manual";
+                string backup = Path.Combine(root.Path, "snapshots", kind);
+                var snapshot = upgrade
+                    ? ProfileSnapshot.CaptureUpgrade(lease, backup, profile, root.Path, _ => long.MaxValue, default)
+                    : ProfileSnapshot.CaptureManual(lease, backup, profile, root.Path, _ => long.MaxValue, default);
+                Assert.False(Directory.Exists(Path.Combine(backup, "data", "nested", "old-downloads")));
+                snapshot.VerifyData(backup);
+                string restored = Path.Combine(root.Path, "restored-" + kind);
+                snapshot.Restore(backup, restored);
+                Assert.False(Directory.Exists(Path.Combine(restored, "nested", "old-downloads")));
+                Assert.Equal("profile payload", File.ReadAllText(Path.Combine(restored, "nested", "retained.txt")));
+                await using ArchiveReader reader = await ArchiveReader.OpenAsync(restored);
+                Assert.Contains(directory, await reader.GetMediaDirectoriesAsync(id));
+            }
+        }
+        Assert.Equal(image, await File.ReadAllBytesAsync(original));
+        Assert.Equal(original, Assert.Single((await MediaAssetReader.OpenAsync(directory)).GetPage(0, 1)).Path);
     }
 
     [LinuxLinksFact]

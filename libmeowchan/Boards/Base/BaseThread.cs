@@ -138,6 +138,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
             _totalMediaCount = Math.Max(_totalMediaCount, media.Select(item => (item.MediaIdentifier, item.Variant)).Distinct().Count());
             foreach (MediaWork item in media)
             {
+                _journalDestinations.TryAdd((item.MediaIdentifier, item.Variant), (item.DestinationPath, item.LegacyPath));
                 if (item.Status == MediaWorkStatus.Succeeded) AddCompletedLocked(item.MediaIdentifier, item.Variant);
                 else if (item.Status != MediaWorkStatus.Excluded && item.Failure != null)
                 {
@@ -180,6 +181,26 @@ public abstract class BaseThread : IThread, ICheckRequestSource
     public string Url => ThreadUri.ToString();
     public string DownloadDirectory => StorageLayout.GetThreadDirectory(OutputDirectory, this);
     protected string OutputDirectory { get; private set; } = "Downloads";
+    private Func<string>? _mediaOutputRoot;
+    private readonly Dictionary<(string MediaId, string Variant), (string Destination, string? Legacy)> _journalDestinations = new();
+
+    internal void SetMediaOutputRoot(Func<string> readRoot) => _mediaOutputRoot = readRoot;
+    internal string MediaOutputRoot => _mediaOutputRoot?.Invoke() ?? OutputDirectory;
+    internal Task LoadSavedMediaDestinationsAsync(CancellationToken cancellationToken) =>
+        _content?.LoadSavedDestinationsAsync(cancellationToken) ?? Task.CompletedTask;
+
+    // Take one default for each accepted source observation. The chosen paths
+    // then travel with it through final capture, selection and queue admission.
+    internal (string Destination, string? Legacy) ResolveObservedMediaPath(
+        IReadOnlyDictionary<string, DownloadItem> known, string key, string mediaId, string variant,
+        string destination, string? legacy)
+    {
+        lock (_stateLock)
+            if (_journalDestinations.TryGetValue((mediaId, variant), out var saved)) return saved;
+        if (known.TryGetValue(key, out DownloadItem? previous))
+            return (previous.DestinationPath, previous.LegacyPath);
+        return (_content?.FindPreviouslySavedDestination(mediaId, variant) ?? destination, legacy);
+    }
     protected virtual TimeSpan MinimumRecheckInterval => TimeSpan.FromMilliseconds(1);
 
     public ThreadSourceState SourceState
@@ -845,7 +866,7 @@ public abstract class BaseThread : IThread, ICheckRequestSource
         foreach (DownloadItem item in selected)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await queue.EnqueueAsync(item, cancellationToken).ConfigureAwait(false);
+            await queue.EnqueueObservedMediaAsync(item, cancellationToken).ConfigureAwait(false);
         }
         OnPropertyChanged();
     }

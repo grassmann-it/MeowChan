@@ -24,7 +24,7 @@ internal static class R08dSettingsCatalog
         ("destination.check", "Check folder", "Ordner prüfen"),
         ("destination.cancel", "Cancel check", "Prüfung abbrechen"),
         ("destination.policy", "The check briefly writes a small test file into the existing folder and deletes it again; no folders are created. Apply also checks after a change of folder or reserve. Cancel only stops the waiting, not the system’s file operation.", "Die Prüfung schreibt kurz eine kleine Testdatei in den vorhandenen Ordner und löscht sie wieder; es werden keine Ordner angelegt. Auch Übernehmen prüft, wenn Ordner oder Reserve geändert wurden. Abbrechen beendet nur das Warten, nicht den Dateizugriff des Systems."),
-        ("destination.scope", "Existing threads and boards keep their folder. No files are moved.", "Bestehende Threads und Boards behalten ihren Ordner; es werden keine Dateien verschoben."),
+        ("destination.scope", "New downloads use this folder. Accepted downloads and retries keep their destination. Existing files stay where they are.", "Neue Downloads verwenden diesen Ordner. Angenommene Downloads und Wiederholungen behalten ihr Ziel. Vorhandene Dateien bleiben an ihrem Speicherort."),
         ("destination.normalized", "Absolute destination (links not resolved): {0}", "Absolutes Ziel (Verknüpfungen nicht aufgelöst): {0}"),
         ("destination.noPreview", "No absolute destination preview: correct the path first.", "Keine absolute Zielvorschau: zuerst den Pfad korrigieren."),
         ("destination.NotChecked", "Not checked. Changing text does not access the folder.", "Nicht geprüft. Texteingabe greift nicht auf den Ordner zu."),

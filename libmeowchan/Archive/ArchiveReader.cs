@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Archive;
@@ -222,6 +223,29 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     {
         ArchiveValidation.ValidateId(id);
         return ReadAsync((connection, transaction) => ArchiveSql.ReadMediaDirectories(connection, transaction, id), cancellationToken);
+    }
+
+    internal Task<IReadOnlyList<string>> GetBoardMediaDirectoriesAsync(ResourceId board, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(board);
+        return ReadAsync<IReadOnlyList<string>>((connection, transaction) =>
+        {
+            using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
+                SELECT thread, directory FROM archive_media_directories
+                WHERE source=$source AND board=$board ORDER BY directory
+                """);
+            command.Parameters.AddWithValue("$source", board.Source);
+            command.Parameters.AddWithValue("$board", board.Board);
+            using SqliteDataReader rows = command.ExecuteReader();
+            HashSet<string> directories = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            while (rows.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (StorageLayout.FindBoardDirectory(rows.GetString(1), new ResourceId(board.Source, board.Board, rows.GetString(0))) is string directory)
+                    directories.Add(directory);
+            }
+            return directories.ToArray();
+        }, cancellationToken);
     }
 
     public Task<ArchiveQuotePage> GetQuotesAsync(ArchivePostId post, int offset = 0, int limit = 100,

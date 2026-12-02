@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Persistence;
+
+namespace MeowChan.Storage;
+
+internal sealed record RelocationFile(string Name, long Length, string Sha256);
+
+internal sealed record RelocationStage(Guid Id, string Source, string SourceIdentity, string TargetIdentity,
+    ResourceId[] Threads, string[] WorkUrls, BooruPostKey[] Booru, Guid[] Imports, RelocationFile[] Files,
+    string[] RequestedNames, bool Copied = false, bool Switching = false, bool Releasing = false, bool Released = false)
+{
+    internal long Bytes => Files.Sum(file => file.Length);
+    internal string Part(string root) => Path.Combine(root, ".meowchan-relocation-part-" + Id.ToString("N"));
+    internal string Target(string root) => Path.Combine(root, "meowchan-relocated-" + Id.ToString("N"));
+}
+
+internal sealed record RelocationJournal(int Version, Guid Id, StorageRelocationRequest Request, string ProfileIdentity, string TargetIdentity,
+    Dictionary<string, string> SourceIdentities, RelocationSelection Selection, RelocationStage[] Completed, RelocationStage? Current,
+    StorageRelocationState State, bool ReleaseRequested, StorageRelocationIssue[] Findings);
+
+internal sealed class StorageRelocationJournal(ProfileLease lease)
+{
+    internal const string FileName = "storage-relocation.json";
+    internal static bool IsLocalMetadata(string name) => name == FileName
+        || name.StartsWith(FileName + ".pending-", StringComparison.Ordinal)
+            && Guid.TryParseExact(name.AsSpan(FileName.Length + ".pending-".Length), "N", out _);
+
+    private const long MaximumJournalBytes = 128L * 1024 * 1024;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        AllowDuplicateProperties = false,
+        RespectRequiredConstructorParameters = true
+    };
+    private readonly string _path = Path.Combine(lease.ProfileDirectory, FileName);
+
+    internal RelocationJournal? Read()
+    {
+        if (!StorageRelocationPaths.Exists(_path)) return null;
+        lease.EnsureDirectoryIdentity();
+        ProfileSnapshot.CheckProfileEntry(_path);
+        try
+        {
+            using FileStream stream = RegularProfileFile.OpenRead(_path);
+            if (stream.Length > MaximumJournalBytes) throw Invalid();
+            RelocationJournal journal = JsonSerializer.Deserialize<RelocationJournal>(stream, Json) ?? throw Invalid();
+            Validate(journal);
+            ValidateProfile(journal);
+            return journal;
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (JsonException error) { throw new InvalidDataException("The relocation journal is unreadable.", error); }
+    }
+
+    internal void Write(RelocationJournal journal, ProfileAdmissionToken admission)
+    {
+        lease.RunStoreWrite(admission, () =>
+        {
+            lease.EnsureDirectoryIdentity();
+            ProfileSnapshot.CheckProfileEntry(_path);
+            Validate(journal);
+            ValidateProfile(journal);
+            // Bound the publication as well as reopening it. A full profile disk
+            // leaves the preceding checkpoint intact.
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(journal, Json);
+            if (bytes.LongLength > MaximumJournalBytes) throw Invalid();
+            string temporary = _path + ".pending-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temporary, _path, overwrite: true);
+            }
+            finally { File.Delete(temporary); }
+            return true;
+        });
+    }
+
+    private void ValidateProfile(RelocationJournal journal)
+    {
+        if (ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken != journal.ProfileIdentity)
+            throw new InvalidDataException("The relocation journal belongs to another physical profile directory.");
+    }
+
+    private static void Validate(RelocationJournal journal)
+    {
+        if (journal.Version != 1 || journal.Id == Guid.Empty || journal.Request == null
+            || !CanonicalPath(journal.Request.DestinationRoot) || !Enum.IsDefined(journal.Request.Scope)
+            || !Enum.IsDefined(journal.State) || !Identity(journal.ProfileIdentity) || !Identity(journal.TargetIdentity)
+            || journal.Completed == null || journal.Findings == null || journal.SourceIdentities == null
+            || journal.Selection == null || journal.Selection.Threads == null || journal.Selection.WorkUrls == null
+            || journal.Selection.Booru == null || journal.Selection.Imports == null
+            || journal.SourceIdentities.Any(pair => !CanonicalPath(pair.Key) || !Identity(pair.Value))
+            || journal.Findings.Any(item => item == null || !Enum.IsDefined(item.Code)))
+            throw Invalid();
+        HashSet<Guid> stages = new();
+        foreach (RelocationStage stage in journal.Completed) ValidateStage(stage, true);
+        if (journal.Current is { } current) ValidateStage(current, false);
+
+        void ValidateStage(RelocationStage stage, bool completed)
+        {
+            if (stage == null || stage.Id == Guid.Empty || !stages.Add(stage.Id) || !CanonicalPath(stage.Source)
+                || !Identity(stage.SourceIdentity) || !Identity(stage.TargetIdentity)
+                || StorageRelocationPaths.Inside(stage.Source, journal.Request.DestinationRoot)
+                || StorageRelocationPaths.Inside(journal.Request.DestinationRoot, stage.Source)
+                || !journal.SourceIdentities.TryGetValue(stage.Source, out string? identity) || identity != stage.SourceIdentity
+                || stage.Threads == null || stage.WorkUrls == null || stage.Booru == null || stage.Imports == null
+                || stage.Files == null || stage.RequestedNames == null || stage.Files.Length == 0
+                || stage.Switching && !stage.Copied || stage.Releasing && (!completed || !journal.ReleaseRequested) || stage.Released && !stage.Releasing || completed && !stage.Switching
+                || stage.Files.Any(file => file == null || !SafeFileName(file.Name) || file.Length < 0
+                    || !MediaIntegrityValidation.IsSha256(file.Sha256))
+                || stage.Files.Select(file => file.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != stage.Files.Length
+                || stage.RequestedNames.Any(name => !SafeFileName(name)))
+                throw Invalid();
+        }
+    }
+
+    internal static bool SafeFileName(string name) => !string.IsNullOrWhiteSpace(name)
+        && name is not ("." or "..") && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
+        && !name.Contains('/') && !name.Contains('\\') && !name.Contains(':') && !name.EndsWith('.')
+        && !name.EndsWith(' ');
+
+    private static bool CanonicalPath(string path) => path != null && StorageRelocationPaths.Normalize(path) == path;
+    private static bool Identity(string value) => value is { Length: 67 }
+        && value.Split('-') is { Length: 4 } fields && Array.TrueForAll(fields, field =>
+            field.Length == 16 && field.All(Uri.IsHexDigit));
+    private static InvalidDataException Invalid() => new("The relocation journal contains an invalid checkpoint.");
+}

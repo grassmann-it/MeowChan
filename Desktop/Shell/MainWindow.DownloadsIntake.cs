@@ -24,6 +24,7 @@ public partial class MainWindow
     private readonly MenuItem _importClipboardItem = new();
     private readonly MenuItem _importVideoLinkItem = new();
     private readonly MenuItem _lastAdmissionItem = new();
+    private readonly MenuItem _downloadStorageItem = new();
     private bool _intakeSettingSaving;
     private int _urlInputRevision;
     private bool _clearingAcceptedInput;
@@ -53,7 +54,8 @@ public partial class MainWindow
             Placement = PlacementMode.BottomEdgeAlignedRight,
             ItemsSource = new Control[]
             {
-                _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _importVideoLinkItem, _lastAdmissionItem
+                _submitOnPasteItem, _monitorClipboardItem, new Separator(),
+                _importClipboardItem, _importVideoLinkItem, _lastAdmissionItem, new Separator(), _downloadStorageItem
             }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
@@ -62,6 +64,7 @@ public partial class MainWindow
         _monitorClipboardItem.Click += OnIntakeSettingClick;
         _importClipboardItem.Click += OnEmptyStateImportClick;
         _importVideoLinkItem.Click += (_, _) => OpenActions.Start(OpenVideoImportAsync, "downloads.video-import");
+        _downloadStorageItem.Click += OnDownloadStorageMenuClick;
         _lastAdmissionItem.Click += (_, _) =>
             Dispatcher.UIThread.Post(() => ShowAdmissionFlyout(AdmissionStatusButton.IsVisible ? AdmissionStatusButton : DownloadsIntakeMenuButton),
                 DispatcherPriority.Input);
@@ -87,6 +90,8 @@ public partial class MainWindow
         _importVideoLinkItem.Header = Texts.T("ytdlp.menu");
         AutomationProperties.SetAutomationId(_importVideoLinkItem, "DownloadsImportVideoLink");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
+        _downloadStorageItem.Header = Texts.T("downloadStorage.manage");
+        AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
         LocalizeAdmissionFlyout();
         LocalizeDownloadsDisabledSourceBar();
         RefreshAdmissionStatus();
@@ -137,6 +142,7 @@ public partial class MainWindow
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
         _importVideoLinkItem.IsEnabled = CanOpenManualImport;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
+        _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
     }
 
     private async void OnIntakeSettingClick(object? sender, RoutedEventArgs e)

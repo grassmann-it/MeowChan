@@ -16,13 +16,21 @@ internal sealed class ProfileDirectoryIdentity
 {
     private readonly ulong _volume;
     private readonly ulong _file;
+    private readonly ulong _birthTime;
+    private readonly ulong _birthFraction;
 
     internal (ulong Device, ulong Inode) Key => (_volume, _file);
 
     internal string DiscardToken => FormattableString.Invariant($"{_volume:x16}-{_file:x16}");
 
-    private ProfileDirectoryIdentity(ulong volume, ulong file)
-    { _volume = volume; _file = file; }
+    // When the filesystem exposes a birth time, it also fences inode reuse
+    // after a directory or device is replaced. This token is still local to the
+    // mounted filesystem and does not serve as a portable profile identity.
+    internal string RelocationToken => FormattableString.Invariant(
+        $"{_volume:x16}-{_file:x16}-{_birthTime:x16}-{_birthFraction:x16}");
+
+    private ProfileDirectoryIdentity(ulong volume, ulong file, ulong birthTime, ulong birthFraction)
+    { _volume = volume; _file = file; _birthTime = birthTime; _birthFraction = birthFraction; }
 
     // Ordinary legacy lease acquisition remains supported even if this optional
     // stricter fence cannot be established. Journal admission must require it.
@@ -50,7 +58,8 @@ internal sealed class ProfileDirectoryIdentity
             if (UnixLStat(path, out FileStatus status) != 0 || status.Ino == 0) throw Invalid();
             int kind = status.Mode & 0xF000;
             if (kind != 0x4000 && !(allowLinks && kind == 0xA000)) throw Invalid();
-            return new(unchecked((ulong)status.Dev), unchecked((ulong)status.Ino));
+            return new(unchecked((ulong)status.Dev), unchecked((ulong)status.Ino),
+                unchecked((ulong)status.BirthTime), unchecked((ulong)status.BirthTimeNsec));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or ArgumentException or DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
@@ -78,7 +87,8 @@ internal sealed class ProfileDirectoryIdentity
         if (OperatingSystem.IsWindows()) return CaptureWindows(handle);
         if (UnixFStat(handle, out FileStatus status) != 0 || (status.Mode & 0xF000) != 0x4000 || status.Ino == 0)
             throw Invalid();
-        return new(unchecked((ulong)status.Dev), unchecked((ulong)status.Ino));
+        return new(unchecked((ulong)status.Dev), unchecked((ulong)status.Ino),
+            unchecked((ulong)status.BirthTime), unchecked((ulong)status.BirthTimeNsec));
     }
 
     internal static (string Path, ProfileDirectoryIdentity Identity) ResolvePhysicalDirectory(string path)
@@ -142,7 +152,8 @@ internal sealed class ProfileDirectoryIdentity
         if (isReparsePoint ? !allowLinks : (information.Attributes & FileAttributes.Directory) == 0) throw Invalid();
         ulong file = ((ulong)information.FileIndexHigh << 32) | information.FileIndexLow;
         if (file == 0) throw Invalid();
-        return new(information.VolumeSerialNumber, file);
+        ulong creation = ((ulong)information.CreationHigh << 32) | information.CreationLow;
+        return new(information.VolumeSerialNumber, file, creation, 0);
     }
 
     private static InvalidDataException Invalid() => new("The profile directory identity is unavailable or changed.");
