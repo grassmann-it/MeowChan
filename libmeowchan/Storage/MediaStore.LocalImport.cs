@@ -8,8 +8,7 @@ namespace MeowChan.Storage;
 public sealed partial class MediaStore
 {
     /// <summary>
-    /// The manifest source address of a manually imported file. A fixed neutral value: the manifest never records where
-    /// an imported file came from (no path, no file: URI).
+    /// The neutral manifest source address for local files. Importers with a public web source may supply that address.
     /// </summary>
     internal const string LocalImportSourceUrl = "meowchan-import:local-file";
 
@@ -25,7 +24,8 @@ public sealed partial class MediaStore
     /// The source stream stays owned by the caller.
     /// </summary>
     internal async Task<MediaCommitResult> CommitLocalFileAsync(string directory, string requestedFileName, string mediaIdentifier,
-        string? originalFileName, Stream source, string expectedSha256, long expectedLength, CancellationToken cancellationToken)
+        string? originalFileName, Stream source, string expectedSha256, long expectedLength, CancellationToken cancellationToken,
+        Uri? publicSource = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
@@ -34,6 +34,9 @@ public sealed partial class MediaStore
         if (!IsSafeFileName(requestedFileName) || IsMetadataName(requestedFileName))
             throw new ArgumentException("The requested name must be a portable file name outside the store's metadata namespace.", nameof(requestedFileName));
         if (expectedSha256 is not { Length: 64 } || expectedLength < 0) throw new ArgumentException("A measured SHA-256 and length are required.");
+        if (publicSource != null && (!publicSource.IsAbsoluteUri || publicSource.Scheme != Uri.UriSchemeHttps || publicSource.UserInfo.Length != 0))
+            throw new ArgumentException("The import source must be a public HTTPS address.", nameof(publicSource));
+        string sourceUrl = publicSource?.AbsoluteUri ?? LocalImportSourceUrl;
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(directory);
         string destination = Path.Combine(directory, requestedFileName);
@@ -65,6 +68,7 @@ public sealed partial class MediaStore
                 {
                     // Item ids are unique: an entry under this name is only ever an earlier attempt of this very item.
                     if (existing.MediaIdentifier != mediaIdentifier || existing.Sha256 != digest.Sha256 || existing.Length != digest.Length
+                        || existing.SourceUrl != sourceUrl
                         || !TryGetEntryPath(directory, existing.FileName, out string? recorded)
                         || !await HasSameContentAsync(recorded!, digest, cancellationToken).ConfigureAwait(false))
                         throw new ManagedImportFolderException("The managed import folder already records other bytes for this item.");
@@ -91,7 +95,7 @@ public sealed partial class MediaStore
                 {
                     MediaIdentifier = mediaIdentifier,
                     Variant = "original",
-                    SourceUrl = LocalImportSourceUrl,
+                    SourceUrl = sourceUrl,
                     FileName = Path.GetFileName(publishedPath),
                     Length = digest.Length,
                     Sha256 = digest.Sha256,

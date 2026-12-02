@@ -14,7 +14,10 @@ namespace MeowChan.Import;
 // Contract: manual-import-v1.md §6 (order of writes, cancellation, interruption).
 
 /// <summary>What the user confirmed for one batch.</summary>
-internal sealed record ManualImportOptions(string BatchName, IReadOnlyList<string> Tags, long ReserveBytes = 0);
+internal sealed record ManualImportOptions(string BatchName, IReadOnlyList<string> Tags, long ReserveBytes = 0)
+{
+    internal Uri? SourceUrl { get; init; }
+}
 
 /// <summary>Progress of the copy: files finished (copied or failed) of the new files.</summary>
 internal sealed record ManualImportCopyProgress(int FilesDone, int FilesTotal, long BytesDone, long BytesTotal);
@@ -124,7 +127,7 @@ internal sealed class ManualImportExecutor
             ManualImportItem outcome;
             try
             {
-                outcome = await CopyAsync(item, source, directory, token).ConfigureAwait(false);
+                outcome = await CopyAsync(item, source, directory, options.SourceUrl, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -164,7 +167,8 @@ internal sealed class ManualImportExecutor
         return new ManualImportResult(batch, catalog);
     }
 
-    private async Task<ManualImportItem> CopyAsync(ManualImportItem item, ManualImportCandidate source, string directory, CancellationToken token)
+    private async Task<ManualImportItem> CopyAsync(ManualImportItem item, ManualImportCandidate source, string directory,
+        Uri? sourceUrl, CancellationToken token)
     {
         FileStream? stream = null;
         try
@@ -176,7 +180,7 @@ internal sealed class ManualImportExecutor
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
             { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Unreadable }; }
             MediaCommitResult committed = await _media.CommitLocalFileAsync(directory, item.RequestedFileName, item.MediaIdentifier,
-                item.Name, stream, item.Sha256, item.Length, token).ConfigureAwait(false);
+                item.Name, stream, item.Sha256, item.Length, token, sourceUrl).ConfigureAwait(false);
             return item with { State = ManualImportItemState.Committed, AssetId = committed.AssetId };
         }
         catch (InvalidDataException) { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Changed }; }

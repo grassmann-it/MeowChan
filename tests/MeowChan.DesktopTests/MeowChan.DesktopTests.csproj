@@ -43,6 +43,9 @@
     <EmbeddedResource Include="Fixtures/Booru112/*.json"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Booru112.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Fixtures/YtDlp/*"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.YtDlp.%(Filename)%(Extension)" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

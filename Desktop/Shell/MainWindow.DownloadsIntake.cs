@@ -22,6 +22,7 @@ public partial class MainWindow
     private readonly MenuItem _submitOnPasteItem = new() { ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _monitorClipboardItem = new() { ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _importClipboardItem = new();
+    private readonly MenuItem _importVideoLinkItem = new();
     private readonly MenuItem _lastAdmissionItem = new();
     private bool _intakeSettingSaving;
     private int _urlInputRevision;
@@ -50,13 +51,17 @@ public partial class MainWindow
         var menu = new MenuFlyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
-            ItemsSource = new Control[] { _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _lastAdmissionItem }
+            ItemsSource = new Control[]
+            {
+                _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _importVideoLinkItem, _lastAdmissionItem
+            }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
         DownloadsIntakeMenuButton.Flyout = menu;
         _submitOnPasteItem.Click += OnIntakeSettingClick;
         _monitorClipboardItem.Click += OnIntakeSettingClick;
         _importClipboardItem.Click += OnEmptyStateImportClick;
+        _importVideoLinkItem.Click += (_, _) => OpenActions.Start(OpenVideoImportAsync, "downloads.video-import");
         _lastAdmissionItem.Click += (_, _) =>
             Dispatcher.UIThread.Post(() => ShowAdmissionFlyout(AdmissionStatusButton.IsVisible ? AdmissionStatusButton : DownloadsIntakeMenuButton),
                 DispatcherPriority.Input);
@@ -79,6 +84,8 @@ public partial class MainWindow
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
+        _importVideoLinkItem.Header = Texts.T("ytdlp.menu");
+        AutomationProperties.SetAutomationId(_importVideoLinkItem, "DownloadsImportVideoLink");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
         LocalizeAdmissionFlyout();
         LocalizeDownloadsDisabledSourceBar();
@@ -128,6 +135,7 @@ public partial class MainWindow
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
+        _importVideoLinkItem.IsEnabled = CanOpenManualImport;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
     }
 
