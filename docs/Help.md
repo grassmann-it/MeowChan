@@ -166,11 +166,15 @@ in the same start. The option applies to that process only. You can combine it
 with `--profile "<folder>"` or use it with a positional folder.
 
 On an older profile, adding AIBooru to the bundled Danbooru plugin or
-Gelbooru.com to the bundled Gelbooru 0.2 family may require a repair. Without
-the flag, open **Plugins → Review bundled repairs**, compare the declarations,
-confirm the change and any listed existing rights, then restart MeowChan. The
-new source stays off until you enable it in Sources, with or without the flag.
-The repair does not approve account use or watcher access.
+Gelbooru.com to the bundled Gelbooru 0.2 family may require a repair, for example
+when switching from Release to Debug. Without the flag, choose **Review bundled
+repairs** on the affected source or plugin card when offered. Compare the
+endpoints, parameters and account declarations, confirm the change and any
+listed existing rights, then restart MeowChan. Restarting before confirmation
+does not apply the replacement. The new source stays off until you enable it
+in Sources, with or without the flag. Existing Danbooru account permissions are
+not changed or copied to the new source. If the Danbooru build changes, account
+use still requires confirmation for that build.
 
 ### Open a local folder and set up a local image tagger
 
@@ -284,11 +288,16 @@ angegebenen Ordner kombinieren.
 
 Wenn auf einem Altprofil AIBooru zum mitgelieferten Danbooru-Plugin oder
 Gelbooru.com zur mitgelieferten Gelbooru-0.2-Familie hinzukommt, kann eine
-Reparatur nötig sein. Öffne ohne das Flag **Plugins → Gebündelte
-Reparaturen prüfen**, vergleiche die Deklarationen, bestätige die Änderung
-und gegebenenfalls die angezeigten vorhandenen Rechte und starte MeowChan
-neu. Die neue Quelle bleibt mit und ohne Flag aus, bis du sie unter Quellen
-einschaltest. Die Reparatur erteilt keine Konto- oder Watcherfreigabe.
+Reparatur nötig sein, etwa beim Wechsel von Release auf Debug. Wähle ohne
+das Flag **Gebündelte Reparaturen prüfen** auf der betroffenen Quellen- oder
+Pluginkarte, sofern die Aktion angeboten wird. Vergleiche Endpunkte, Parameter
+und Kontodeklarationen, bestätige die Änderung und gegebenenfalls die
+angezeigten vorhandenen Rechte und starte MeowChan neu. Ein Neustart vor
+der Bestätigung übernimmt den Ersatz nicht. Die neue Quelle bleibt mit und
+ohne Flag aus, bis du sie unter Quellen einschaltest. Vorhandene
+Danbooru-Kontorechte werden weder geändert noch auf die neue Quelle kopiert.
+Bei einem Danbooru-Buildwechsel muss die Kontonutzung für den neuen Build
+weiterhin bestätigt werden.
 
 ### Ordnerstart und lokaler Bildtagger
 

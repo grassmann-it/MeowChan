@@ -742,7 +742,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
                 foreach (FirstRunSourceChoice choice in choices)
                 {
                     SourceToggleResult toggle = await ApplySourceToggleCoreAsync(plugins, choice.PluginId, choice.SourceId,
-                        choice.Enabled, CancellationToken.None).ConfigureAwait(false);
+                        choice.Enabled, _logger, CancellationToken.None).ConfigureAwait(false);
                     if (!toggle.Succeeded && !string.IsNullOrWhiteSpace(toggle.ErrorMessage))
                         warnings.Add(toggle.ErrorMessage);
                 }

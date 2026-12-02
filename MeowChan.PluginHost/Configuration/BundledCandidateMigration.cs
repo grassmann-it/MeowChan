@@ -226,7 +226,9 @@ internal static class BundledCandidateMigration
                     c.Artifact?.ExecutionRevision == b.TargetExecutionRevision &&
                     (b.ReviewedDescriptionFingerprint is null || c.Description is not null &&
                         DescriptionHash(c.Description) == b.ReviewedDescriptionFingerprint) &&
-                    (b.AddedSourceId is null || !BundledBooruFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
+                     (b.AddedSourceId is null || b.OriginalRelease is { } original && c.Description is { } targetDescription &&
+                         BundledBooruFamilyExpansion.AddedSource(b.SlotId, original.Description, targetDescription) == b.AddedSourceId &&
+                         !BundledBooruFamilyExpansion.HasPriorAuthority(document, b.AddedSourceId)) &&
                     !HasUnreviewedInheritedRights(document, plugin, c, previous.ExecutionRevision != c.Artifact.ExecutionRevision)))) continue;
             if (!previous.Missing && plugin.Active is not null && document.Bindings.Any(b => b.PluginId == plugin.PluginId &&
                 b.SelectedCandidateId == selected && b.TargetCandidateId == plugin.Active.CandidateId &&

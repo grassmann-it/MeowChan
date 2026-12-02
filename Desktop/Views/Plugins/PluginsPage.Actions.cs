@@ -175,10 +175,13 @@ public partial class PluginsPage
         // One name for every entry point of the review dialog (Plugins header, this card, the Danbooru page, the dialog title).
         reviewRepair.Content = Texts.T("plugins.repair.review");
         CommandBindings.EnsureIconBeforeText(reviewRepair, "check");
+        reviewRepair.Tag = view.HasBundledChangeReview ? entry.ChangeReview : null;
         reviewRepair.IsVisible = view.NeedsRepairReview;
-        reviewRepair.IsEnabled = view.NeedsRepairReview && !_busy && !IsDiscardConfirmationOpen;
+        reviewRepair.IsEnabled = view.NeedsRepairReview && !_sourceOperationBusy && !IsDiscardConfirmationOpen &&
+            BundledReviewBlockReasonKey() is null;
         AutomationProperties.SetName(reviewRepair, Texts.T("plugins.repair.review"));
         AutomationProperties.SetHelpText(reviewRepair, !view.NeedsRepairReview ? string.Empty
+            : view.HasBundledChangeReview ? Texts.T("plugins.step.next.review", Texts.T("plugins.repair.review"))
             : view.HasSdkMismatch ? PluginContentPresentation.SdkMismatchHint() : view.ActivationProblem ?? string.Empty);
         // Watches: under the plugin's More actions in Barebones (the menu lists them in every view).
         WorkViewGate.Apply(C<Button>("PluginWatches"), _workView, view.Sources.Count > 0);

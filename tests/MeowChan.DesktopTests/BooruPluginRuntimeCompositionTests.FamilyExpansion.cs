@@ -1,7 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Downloader;
 using MeowChan.Persistence;
@@ -11,6 +17,7 @@ using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Installation;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
+using MeowChan.Secrets;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -19,12 +26,14 @@ namespace MeowChan.DesktopTests;
 public sealed partial class BooruPluginRuntimeCompositionTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
     public async Task DeliveredFamilyExpansionRepairsOnlyTheBuildAndRequiresSeparateSourceOptIn(
-        bool gelbooru, bool acceptBundledPlugins)
+        bool gelbooru, bool acceptBundledPlugins, bool retainedDanbooruAccount)
     {
         using TempDirectory folder = new();
         string profile = Path.Combine(folder.Path, "profile");
@@ -36,7 +45,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         string oldInstall = Path.Combine(folder.Path, "previous-install", "plugins");
         string app = ProcessEntry.PayloadDirectory();
         string targetPath = Path.Combine(app, "plugins", manifest);
-        StagePredecessor(gelbooru, oldInstall, manifest, targetPath);
+        StagePredecessor(gelbooru, retainedDanbooruAccount, oldInstall, manifest, targetPath);
         using DesktopPluginFixtures transport = new() { RejectAll = true };
         Config config = new();
         config.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(pluginId, oldSource)] =
@@ -49,6 +58,11 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         PluginReleaseSnapshot prior = null!;
         PluginCandidateObservation oldObservation = null!;
         DeliveredCandidateProvenance oldProof = null!;
+        AccountStore accountStore = new();
+        BooruAccountScope? previousScope = null;
+        string? previousReference = null;
+        byte[]? previousReferenceBytes = null;
+        const BooruAccountGrant priorGrants = BooruAccountGrant.Foreground | BooruAccountGrant.Watcher;
         await UseSessionAsync(false, async session =>
         {
             var old = Assert.Single((await session.Inventory.ScanAsync(oldInstall)).Candidates,
@@ -59,8 +73,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             Assert.Equal(pluginId, description.PluginId);
             var retained = Assert.Single(description.Sources);
             Assert.Equal(oldSource, retained.SourceId);
-            Assert.Null(retained.Account);
-            Assert.Equal(gelbooru ? "1.2.0" : "1.1.0", description.SdkVersion);
+            Assert.Equal(gelbooru || retainedDanbooruAccount ? "1.2.0" : "1.1.0", description.SdkVersion);
             oldProof = await PluginInstallationInventory.RecordDeliveredAsync(oldInstall, old, artifact, description);
             oldObservation = new(old.CandidateId, pluginId, artifact, description, CandidatePath: old.Path);
             var state = await store.ApplyBundledStartupAsync(
@@ -68,12 +81,31 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             state = await store.SelectCandidateAsync(pluginId, old.CandidateId, state.Revision);
             prior = Assert.IsType<PluginReleaseSnapshot>(Family(state).Active);
             Assert.Equal(pluginId, state.SelectedSourceOwners[oldSource]);
+            if (!retainedDanbooruAccount) Assert.Null(retained.Account);
+            else
+            {
+                var descriptor = Assert.IsType<BooruAccountDescriptor>(retained.Account);
+                previousScope = Assert.IsType<BooruAccountScope>(PluginSession.CreateBooruAccountScope(pluginId, prior.ExecutionRevision, retained));
+                var accounts = session.LocalBooruAccounts!;
+                Assert.Equal(BooruAccountState.Saved, (await accounts.SaveAsync(previousScope, descriptor,
+                    new Dictionary<string, string> { ["login"] = "fixture-user", ["api-key"] = "fixture-key" })).State);
+                Assert.Equal(BooruAccountGrant.Foreground,
+                    (await accounts.GrantAsync(previousScope, descriptor, BooruAccountGrant.Foreground)).Grants);
+                Assert.Equal(priorGrants, (await accounts.GrantAsync(previousScope, descriptor, BooruAccountGrant.Watcher)).Grants);
+                Assert.Equal(BooruAccountState.Ready, (await accounts.GetStatusAsync(previousScope, descriptor)).State);
+                previousReference = Path.Combine(profile, BooruSecretReference.FileName + "-" + previousScope.Slot);
+                previousReferenceBytes = await File.ReadAllBytesAsync(previousReference);
+            }
         });
+        // A Release install is not part of the Debug startup inventory. Leave only the
+        // retained profile/cache basis, not even the old manifest at its former path.
+        File.Delete(Path.Combine(oldInstall, manifest));
 
         await UseSessionAsync(acceptBundledPlugins, async session =>
         {
             await session.StartAsync(default).WaitAsync(Deadline);
             var state = await store.ReadAsync();
+            Assert.False(Assert.Single(Family(state).Candidates, candidate => candidate.CandidateId == prior.CandidateId).IsPresent);
             if (acceptBundledPlugins)
             {
                 await AssertActivatedAsync(session);
@@ -81,6 +113,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             }
             Assert.Null(Family(state).Active);
             Assert.Null(Family(state).Pending);
+            Assert.False(PluginActivationProblems.RequiresRepairReview(Family(state).Problem));
             Assert.False(File.Exists(store.PreReselectionBackupPath));
             var preview = await session.ProfileStore.PreviewBundledRepairsAsync();
             var row = Assert.Single(preview.Rows, item => item.PluginId == pluginId);
@@ -89,9 +122,24 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             Assert.True(PluginsPage.TryReadBundledChangeReview(row, out var review));
             Assert.Equal(newSource, review.AddedSourceId);
             Assert.Equal(new[] { oldSource }, review.Permissions.SourceIds);
-            Assert.Contains(newSource, PluginsPage.CapabilitySummary(review.NewDescription));
+            string summary = PluginsPage.CapabilitySummary(review.NewDescription);
+            Assert.Contains(newSource, summary);
             Assert.Contains(review.NewDescription.Sources.Single(source => source.SourceId == newSource).BaseUri.AbsoluteUri,
-                PluginsPage.CapabilitySummary(review.NewDescription));
+                summary);
+            Assert.Contains(gelbooru ? "Search: /index.php?page=dapi&s=post&q=index&json=1" : "Search: /posts.json?tags={TagQuery}", summary);
+            Assert.Contains(gelbooru ? "Post: /index.php" : "Post: /posts/{post}.json", summary);
+            Assert.Contains(gelbooru ? "Query: API key (api_key → api_key)" : "Basic: Username (login)", summary);
+            var offer = Assert.IsType<BundledChangeOffer>(BundledChangeOffer.Find(preview, state.Revision, Family(state)));
+            Assert.Null(BundledChangeOffer.Find(preview, state.Revision + 1, Family(state)));
+            Assert.Null(BundledChangeOffer.Find(preview, state.Revision, Family(state) with { PluginId = "other" }));
+            var toggle = await DesktopSessionHost.ApplySourceToggleCoreAsync(session, pluginId, oldSource, true,
+                Serilog.Core.Logger.None, default, state.Revision);
+            Assert.False(toggle.Succeeded);
+            Assert.True(toggle.NeedsRepairReview);
+            Assert.False(toggle.NeedsRestart);
+            Assert.Equal(state.Revision, toggle.ProfileRevision);
+            Assert.Equal(state.Revision, (await store.ReadAsync()).Revision);
+            AssertLocalRepairActions(session, oldSource, offer);
             AssertRejectedDeclarationVariants(review, row.SlotId, newSource);
             var target = Assert.Single(Family(state).Candidates, candidate => candidate.IsPresent);
             var targetObservation = new PluginCandidateObservation(target.CandidateId, pluginId, target.Artifact,
@@ -100,6 +148,17 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 candidate => candidate.Path == targetPath);
             var proof = await PluginInstallationInventory.RecordDeliveredAsync(Path.GetDirectoryName(targetPath)!,
                 installed, target.Artifact!, target.Description!);
+            var declaration = review.NewDescription;
+            var addition = declaration.Sources.Single(source => source.SourceId == newSource);
+            var booru = addition.BooruProfile!;
+            var search = booru.Endpoints.Single(endpoint => endpoint.Kind == BooruEndpointKind.Search);
+            BooruEndpoint changedSearch = gelbooru
+                ? search with { Parameters = search.Parameters.Select(p => p.Name == "json" ? p with { FixedValue = "0" } : p).ToArray() }
+                : search with { PathTemplate = "/alternate-posts.json" };
+            await AssertChangedTargetBlockedAsync("endpoint", addition with { BooruProfile = booru with
+                { Endpoints = booru.Endpoints.Select(endpoint => endpoint == search ? changedSearch : endpoint).ToArray() } });
+            await AssertChangedTargetBlockedAsync("account", addition with { Account = addition.Account! with
+                { Operations = BooruAccountOperations.Search | BooruAccountOperations.ReadPost } });
             await AssertBlockedAsync("unproven-old", hasOldProof: false, [proof], [oldSource]);
             await AssertBlockedAsync("unproven-new", hasOldProof: true, [], [oldSource]);
             await AssertBlockedAsync("unexpected-permission", hasOldProof: true, [proof], [oldSource, newSource]);
@@ -123,13 +182,52 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 var testStore = new PluginProfileStore(Path.Combine(folder.Path, name));
                 var original = await testStore.ApplyBundledStartupAsync([oldObservation], hasOldProof ? [oldProof] : [], [], 0);
                 var blocked = await testStore.ApplyBundledStartupAsync([targetObservation], newProofs, restricted, original.Revision);
-                var choice = Assert.Single((await testStore.PreviewBundledRepairsAsync()).Rows);
+                var blockedPreview = await testStore.PreviewBundledRepairsAsync();
+                var choice = Assert.Single(blockedPreview.Rows);
                 Assert.Null(Family(blocked).Active);
                 Assert.Null(Family(blocked).Pending);
                 Assert.False(choice.CanConfirm);
                 Assert.False(choice.CanReauthorize);
                 Assert.False(choice.CanReviewChanges);
+                Assert.Null(BundledChangeOffer.Find(blockedPreview, blocked.Revision, Family(blocked)));
+                Assert.DoesNotContain((await testStore.PreviewBundledReselectionsAsync()).Rows, item => item.CanConfirm);
                 Assert.False(File.Exists(testStore.PreReselectionBackupPath));
+            }
+
+            async Task AssertChangedTargetBlockedAsync(string name, SourceDescription changed)
+            {
+                var changedDescription = declaration with
+                { Sources = declaration.Sources.Select(source => source.SourceId == newSource ? changed : source).ToArray() };
+                Assert.Empty(SdkValidation.ValidateDescription(changedDescription));
+                Assert.Null(BundledBooruFamilyExpansion.AddedSource(row.SlotId, review.PreviousDescription, changedDescription));
+                // Feed the real startup acceptance path an otherwise delivery-bound observation
+                // (same installed bytes, independent reported description) to isolate the declaration check.
+                var observation = targetObservation with { Description = changedDescription };
+                var delivery = await PluginInstallationInventory.RecordDeliveredAsync(Path.GetDirectoryName(targetPath)!,
+                    installed, target.Artifact!, changedDescription);
+                await UseSessionAsync(true, async rejected =>
+                {
+                    var testStore = rejected.ProfileStore;
+                    var original = await testStore.ApplyBundledStartupAsync([oldObservation], [oldProof], [oldSource], 0);
+                    var blocked = await testStore.ApplyBundledStartupAsync([observation], [delivery], [oldSource], original.Revision);
+                    var rejectedPreview = await testStore.PreviewBundledRepairsAsync();
+                    var choice = Assert.Single(rejectedPreview.Rows);
+                    Assert.False(choice.CanReviewChanges);
+                    Assert.False(PluginsPage.TryReadBundledChangeReview(choice, out _));
+                    Assert.False(choice.CanConfirm);
+                    Assert.False(choice.CanReauthorize);
+                    var candidateConfig = new BundledPluginChangeDraft(review).Configuration(out var configErrors);
+                    Assert.Empty(configErrors);
+                    await Assert.ThrowsAsync<InvalidOperationException>(() => testStore.ConfirmBundledChangeAsync(
+                        choice, candidateConfig, true, true, rejectedPreview.ProfileRevision));
+                    var accepted = await rejected.AutoAcceptBundledPluginsAsync([observation], [delivery], blocked, default);
+                    Assert.Equal(blocked.Revision, accepted.Revision);
+                    var unchanged = await testStore.ReadAsync();
+                    Assert.Equal(blocked.Revision, unchanged.Revision);
+                    Assert.Null(Family(unchanged).Pending);
+                    Assert.Null(Family(unchanged).Active);
+                    Assert.False(File.Exists(testStore.PreReselectionBackupPath));
+                }, Path.Combine(folder.Path, "changed-" + name));
             }
 
             var draft = new BundledPluginChangeDraft(review);
@@ -146,6 +244,12 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             Assert.Null(Family(state).Active);
             Assert.Equal(row.NewExecutionRevision, Family(state).Pending!.ExecutionRevision);
             Assert.Equal(before, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
+            Assert.Null(BundledChangeOffer.Find(await session.ProfileStore.PreviewBundledRepairsAsync(), state.Revision, Family(state)));
+            var afterSave = await DesktopSessionHost.ApplySourceToggleCoreAsync(session, pluginId, oldSource, true,
+                Serilog.Core.Logger.None, default, state.Revision);
+            Assert.True(afterSave.NeedsRestart);
+            Assert.False(afterSave.NeedsRepairReview);
+            AssertPreviousReferenceUnchanged();
         });
 
         await UseSessionAsync(false, async session =>
@@ -154,13 +258,13 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             var state = await AssertActivatedAsync(session);
             await session.SetSourceSwitchesAsync(pluginId, newSource, enabled: true, pluginEnabled: true, state.Revision);
             Assert.True(session.BooruSources[newSource].IsSourceEnabled);
-            await AssertNoAccountGrantAsync(session);
+            await AssertAccountBoundaryAsync(session);
         });
         await UseSessionAsync(false, async session =>
         {
             await session.StartAsync(default).WaitAsync(Deadline);
             Assert.True(session.BooruSources[newSource].IsSourceEnabled);
-            await AssertNoAccountGrantAsync(session);
+            await AssertAccountBoundaryAsync(session);
             await store.SelectRollbackAsync(pluginId, (await store.ReadAsync()).Revision);
         });
         await UseSessionAsync(false, async session =>
@@ -193,36 +297,122 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             Assert.True(session.BooruSources[oldSource].IsSourceEnabled);
             Assert.False(session.BooruSources[newSource].IsSourceEnabled);
             Assert.Null(await session.BooruSources[newSource].GetWorkerAsync(default));
-            await AssertNoAccountGrantAsync(session);
+            await AssertAccountBoundaryAsync(session);
             return state;
         }
 
-        async Task AssertNoAccountGrantAsync(PluginSession session)
+        async Task AssertAccountBoundaryAsync(PluginSession session)
         {
-            foreach (var account in session.GetBooruAccounts().Where(account => account.Scope.PluginId == pluginId))
-                Assert.Equal(BooruAccountGrant.None, (await account.StatusAsync(default)).Grants);
-            Assert.Contains(session.GetBooruAccounts(), account => account.Source.SourceId == newSource);
+            var entries = session.GetBooruAccounts().Where(account => account.Scope.PluginId == pluginId).ToArray();
+            var added = Assert.Single(entries, account => account.Source.SourceId == newSource);
+            var addedStatus = await added.StatusAsync(default);
+            Assert.Equal(BooruAccountState.Anonymous, addedStatus.State);
+            Assert.Equal(BooruAccountGrant.None, addedStatus.Grants);
+            Assert.False(File.Exists(Path.Combine(profile, BooruSecretReference.FileName + "-" + added.Scope.Slot)));
+            if (previousScope is null)
+            {
+                foreach (var account in entries) Assert.Equal(BooruAccountGrant.None, (await account.StatusAsync(default)).Grants);
+                return;
+            }
+
+            var retained = Assert.Single(entries, account => account.Source.SourceId == oldSource);
+            Assert.NotEqual(previousScope.ExecutionRevision, retained.Scope.ExecutionRevision);
+            Assert.Equal(previousScope.Slot, retained.Scope.Slot);
+            Assert.NotEqual(previousScope.Slot, added.Scope.Slot);
+            var retainedStatus = await retained.StatusAsync(default);
+            Assert.Equal(priorGrants, retainedStatus.Grants);
+            Assert.Equal(BooruAccountState.ConfirmationRequired, retainedStatus.State);
+            var previousStatus = await session.LocalBooruAccounts!.GetStatusAsync(previousScope,
+                prior.Description.Sources.Single().Account!);
+            Assert.Equal(priorGrants, previousStatus.Grants);
+            Assert.Equal(BooruAccountState.Ready, previousStatus.State);
+            AssertPreviousReferenceUnchanged();
+        }
+
+        void AssertPreviousReferenceUnchanged()
+        {
+            if (previousReference is not null) Assert.Equal(previousReferenceBytes!, File.ReadAllBytes(previousReference));
         }
 
         PluginActivationSnapshot Family(PluginProfileSnapshot state) =>
             Assert.Single(state.Plugins, item => item.PluginId == pluginId);
 
-        async Task UseSessionAsync(bool accept, Func<PluginSession, Task> action)
+        async Task UseSessionAsync(bool accept, Func<PluginSession, Task> action, string? sessionProfile = null)
         {
-            using ProfileLease lease = ProfileLease.Acquire(profile);
+            string directory = sessionProfile ?? profile;
+            using ProfileLease lease = ProfileLease.Acquire(directory);
             using SemaphoreSlim permissionGate = new(1, 1);
             DownloadQueue queue = new(config.MaxParallelDownloads, config.BandwidthLimiter);
             try
             {
                 // A real production session, but with no real network or vault.
-                await using PluginSession session = new(profile, lease, config, queue, Serilog.Core.Logger.None,
+                await using PluginSession session = new(directory, lease, config, queue, Serilog.Core.Logger.None,
                     transportFactory: transport.Client, sourcePermissionCommitGate: permissionGate, acceptBundledPlugins: accept);
-                session.ConfigureBooruAccounts(lease, () => new AccountStore());
+                session.ConfigureBooruAccounts(lease, () => accountStore);
                 await action(session);
             }
             finally { await queue.StopAllAsync(); }
         }
     }
+
+    private static void AssertLocalRepairActions(PluginSession session, string sourceId, BundledChangeOffer offer) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.Initialize();
+            SourcesPage sources = new();
+            PluginsPage plugins = sources.PluginManagement;
+            plugins.Attach(new PluginManagementServices(session.ProfileStore, session.CompilationService, session.Inventory,
+                session.PluginDirectory, session.DescribeTestAsync, session.StartTestWorkerAsync, PluginProbe.ReadAsync));
+            Window window = new() { Width = 1280, Height = 850, Content = sources };
+            window.Show();
+            try
+            {
+                await sources.ActivateAsync();
+                sources.SelectSource(sourceId);
+                await CheckAsync(sources.FindControl<Button>("SourcePluginReview")!);
+                plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
+                plugins.Select(offer.Row.OldCandidateId);
+                await CheckAsync(plugins.FindControl<Button>("PluginReviewRepair")!);
+            }
+            finally
+            {
+                sources.EndLifetime();
+                window.Close();
+            }
+
+            async Task CheckAsync(Button action)
+            {
+                window.PlatformImpl!.Activated?.Invoke();
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(action.IsEffectivelyVisible, action.Name);
+                Assert.True(action.IsEffectivelyEnabled, action.Name);
+                Assert.Equal(offer, Assert.IsType<BundledChangeOffer>(action.Tag));
+                action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await BooruTestSupport.WaitAsync(() => window.OwnedWindows.Any(child => child.IsVisible), action.Name!);
+                Window dialog = Assert.Single(window.OwnedWindows, child => child.IsVisible);
+                try
+                {
+                    dialog.UpdateLayout();
+                    var controls = dialog.GetVisualDescendants().OfType<Control>().ToArray();
+                    var saves = controls.OfType<Button>().Where(control =>
+                        AutomationProperties.GetAutomationId(control)?.StartsWith("BundledChangeReviewSave:", StringComparison.Ordinal) == true);
+                    var save = Assert.Single(saves);
+                    Assert.Equal("BundledChangeReviewSave:" + offer.Row.PluginId, AutomationProperties.GetAutomationId(save));
+                    Assert.False(save.IsEnabled);
+                    Checkbox("Changes").IsChecked = true;
+                    Assert.False(save.IsEnabled); // Existing size/MD5 exception still needs a distinct acknowledgement.
+                    Checkbox("Rights").IsChecked = true;
+                    Assert.True(save.IsEnabled);
+
+                    CheckBox Checkbox(string kind) => Assert.Single(controls.OfType<CheckBox>(), control =>
+                        AutomationProperties.GetAutomationId(control) == $"BundledChangeReview{kind}:{offer.Row.PluginId}");
+                }
+                finally { dialog.Close(); }
+                await BooruTestSupport.WaitAsync(() => !plugins.IsBusy, "review closed without saving");
+            }
+        });
 
     private static void AssertRejectedDeclarationVariants(BundledPluginChangeReview review, string? slot, string added)
     {
@@ -238,10 +428,10 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             { Settings = after.Settings with { Version = "incompatible" } }));
     }
 
-    private static void StagePredecessor(bool gelbooru, string install, string manifestName, string target)
+    private static void StagePredecessor(bool gelbooru, bool retainedDanbooruAccount, string install, string manifestName, string target)
     {
         Directory.CreateDirectory(install);
-        if (!gelbooru)
+        if (!gelbooru && !retainedDanbooruAccount)
         {
             DirectoryInfo? root = new(AppContext.BaseDirectory);
             while (root is not null && !File.Exists(Path.Combine(root.FullName, "MeowChan.sln"))) root = root.Parent;
@@ -256,20 +446,24 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             return;
         }
 
-        // Exact predecessor implementation from 15ddc8465 (parent of d3fab9813).
+        // Exact predecessor implementations from 15ddc8465 and 27feff8dc (parents
+        // of the respective additions), including the older Danbooru account schema.
         // Compile in the test against the same 1.2 SDK, rather than inventing a description from today's DLL.
-        using Stream source = typeof(BooruPluginRuntimeCompositionTests).Assembly.GetManifestResourceStream(
-            "MeowChan.DesktopTests.Fixtures.Gelbooru02.before-gelbooru.cs.txt")!;
+        string fixtureName = gelbooru ? "Gelbooru02.before-gelbooru.cs.txt" : "Danbooru.before-aibooru.cs.txt";
+        string resourceName = "MeowChan.DesktopTests.Fixtures." + fixtureName;
+        using Stream? source = typeof(BooruPluginRuntimeCompositionTests).Assembly.GetManifestResourceStream(resourceName);
+        Assert.True(source is not null, $"Missing neutral fixture resource: {resourceName}");
         using MemoryStream bytes = new();
-        source.CopyTo(bytes);
-        Assert.Equal("0042e82c013572d14164b6c83cb15f670c58990ad07181230ceceb234fcfa714",
+        source!.CopyTo(bytes);
+        Assert.Equal(gelbooru ? "0042e82c013572d14164b6c83cb15f670c58990ad07181230ceceb234fcfa714"
+                : "8ad896913ffd1ec0c88f24b493ee26ec8081b4a0bb6c67ae9b05b6614e5fbf4b",
             Convert.ToHexStringLower(SHA256.HashData(bytes.ToArray())));
         var targetManifest = JsonSerializer.Deserialize<PluginBundleManifest>(File.ReadAllBytes(target))!;
         string dll = Path.Combine(install, targetManifest.AssemblyRelativePath);
         Directory.CreateDirectory(Path.GetDirectoryName(dll)!);
         var references = Directory.GetFiles(Path.Combine(ProcessEntry.PayloadDirectory(), "plugin-compiler", "references"), "*.dll")
             .Append(typeof(IPlugin).Assembly.Location).Select(path => MetadataReference.CreateFromFile(path));
-        var compilation = CSharpCompilation.Create("MeowChan.Plugin.Gelbooru02",
+        var compilation = CSharpCompilation.Create(gelbooru ? "MeowChan.Plugin.Gelbooru02" : "MeowChan.Plugin.Danbooru",
             [CSharpSyntaxTree.ParseText(Encoding.UTF8.GetString(bytes.ToArray()))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         using (var output = File.Create(dll))

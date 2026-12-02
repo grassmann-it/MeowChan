@@ -19,6 +19,7 @@ internal sealed record PluginCatalogEntry(string Key, string? PluginId, string? 
     PluginDescription? Description, PluginActivationSnapshot? Activation, PluginCandidateSnapshot? Candidate,
     IReadOnlyList<PluginBuildDiagnostic> Diagnostics, string? InventoryPath = null)
 {
+    internal BundledChangeOffer? ChangeReview { get; init; }
     internal string? LoaderPath => InventoryPath ?? SourcePath ?? Candidate?.CandidatePath ?? Diagnostics.FirstOrDefault(diagnostic => diagnostic.FilePath != null)?.FilePath;
     internal string Name => Description?.Name ?? Path.GetFileName(LoaderPath) ?? PluginId ?? Key;
     internal bool IsSource => Description == null ? SourcePath != null : Description.Sources.Count > 0;
@@ -30,6 +31,15 @@ internal sealed record PluginCatalogEntry(string Key, string? PluginId, string? 
     internal PluginReleaseSnapshot? PinnedRelease => Activation?.Pinned is { } pinned && pinned.CandidateId == CandidateId ? pinned : null;
     internal PluginArtifact? ConfigurationArtifact => PinnedRelease?.Artifact ?? Candidate?.Artifact ?? EditableRelease?.Artifact;
 }
+internal sealed record BundledChangeOffer(long ProfileRevision, BundledCandidateRepair Row)
+{
+    internal static BundledChangeOffer? Find(BundledCandidateRepairPreview preview, long revision, PluginActivationSnapshot plugin) =>
+        preview.ProfileRevision == revision && plugin.Active is null &&
+        preview.Rows.SingleOrDefault(row => row.PluginId == plugin.PluginId &&
+            row.OldCandidateId == plugin.SelectedCandidateId) is { } row &&
+        PluginsPage.TryReadBundledChangeReview(row, out _) ? new(revision, row) : null;
+}
+
 internal sealed record PluginCatalogSnapshot(PluginProfileSnapshot Profile, IReadOnlyList<PluginCatalogEntry> Entries,
     IReadOnlyList<PluginBuildDiagnostic> Diagnostics);
 
@@ -74,6 +84,12 @@ internal sealed class PluginManagementServices
         PluginProfileSnapshot profile;
         using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("ui.plugins.profile.read"))
             profile = await ProfileStore.ReadAsync(cancellationToken).ConfigureAwait(false);
+        BundledCandidateRepairPreview? repairs = null;
+        if (profile.Plugins.Any(plugin => plugin.Active is null && plugin.SelectedCandidateId is not null))
+        {
+            try { repairs = await ProfileStore.PreviewBundledRepairsAsync(cancellationToken).ConfigureAwait(false); }
+            catch (NotSupportedException) { } // An older store adapter cannot offer a review.
+        }
         PluginInventory inventory;
         using (MeowChan.Diagnostics.PerformanceDiagnostics.Measure("ui.plugins.inventory.scan"))
             inventory = await Inventory.ScanAsync(PluginDirectory, cancellationToken).ConfigureAwait(false);
@@ -84,18 +100,19 @@ internal sealed class PluginManagementServices
         IReadOnlySet<string> superseded = SupersededBundledPlugins.InProfile(profile, ChanSourceFamilies.Successors);
         foreach (PluginActivationSnapshot plugin in profile.Plugins.Where(plugin => !superseded.Contains(plugin.PluginId)))
         {
+            BundledChangeOffer? review = repairs is null ? null : BundledChangeOffer.Find(repairs, profile.Revision, plugin);
             foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
             {
                 PluginInstallationCandidate? installed = installedById[candidate.CandidateId].FirstOrDefault();
                 entries.Add(new(candidate.CandidateId, plugin.PluginId, candidate.CandidateId,
                     installed?.Kind == PluginCandidateKind.Source ? installed.Path : candidate.CandidatePath is { } candidatePath && Path.GetExtension(candidatePath).Equals(".cs", StringComparison.OrdinalIgnoreCase) ? candidatePath : null,
                     candidate.Description ?? plugin.Active?.Description ?? plugin.LastGood?.Description,
-                    plugin, candidate, installed?.Diagnostics ?? Array.Empty<PluginBuildDiagnostic>(), installed?.Path));
+                    plugin, candidate, installed?.Diagnostics ?? Array.Empty<PluginBuildDiagnostic>(), installed?.Path) { ChangeReview = review });
                 seen.Add(candidate.CandidateId);
             }
             if (plugin.Candidates.Count == 0)
                 entries.Add(new("plugin:" + plugin.PluginId, plugin.PluginId, plugin.SelectedCandidateId, null,
-                    plugin.Active?.Description ?? plugin.LastGood?.Description, plugin, null, Array.Empty<PluginBuildDiagnostic>()));
+                    plugin.Active?.Description ?? plugin.LastGood?.Description, plugin, null, Array.Empty<PluginBuildDiagnostic>()) { ChangeReview = review });
         }
         foreach (PluginInstallationCandidate candidate in inventory.Candidates.Where(item => !seen.Contains(item.CandidateId)))
             entries.Add(new(candidate.CandidateId, null, candidate.CandidateId,

@@ -276,9 +276,12 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                     {
                         // This consent names an exact, currently delivered expansion. A different
                         // candidate, ambiguous inventory or newly discovered right cannot use it.
+                        // An older consent also cannot bypass the current delivery contract.
                         var currentSlot = proofs?.Where(p => p.SlotId == binding.SlotId).ToArray();
                         bindingMatches = old.BundledSourceOptIn == added && present.Length == 1 &&
-                            currentSlot is { Length: 1 } && BundledCandidateMigration.Matches(currentSlot[0], candidate!);
+                            currentSlot is { Length: 1 } && BundledCandidateMigration.Matches(currentSlot[0], candidate!) &&
+                            binding.OriginalRelease is { } original && candidate!.Description is { } targetDescription &&
+                            BundledBooruFamilyExpansion.AddedSource(binding.SlotId, original.Description, targetDescription) == added;
                         if (bindingMatches && buildChanged)
                         {
                             // Do not fall back to generic settings migration if the reviewed Pending

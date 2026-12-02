@@ -1,4 +1,5 @@
 using MeowChan.PluginSdk;
+using MeowChan.PluginHost.Sources.Booru;
 
 namespace MeowChan.PluginHost.Configuration;
 
@@ -7,6 +8,42 @@ internal static class BundledBooruFamilyExpansion
 {
     private const string Danbooru = "meowchan.official.danbooru";
     private const string Gelbooru = "meowchan.official.gelbooru02";
+    private const BooruAccountOperations AccountOperations =
+        BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher;
+
+    // The host's Danbooru descriptor supplies the shared wire paths/types. AIBooru's
+    // shipped declaration requires all three search parameters and has its own query limits.
+    private static readonly BooruSourceProfile AIBooruProfile = BooruEndpointPolicy.Danbooru with
+    {
+        Endpoints = BooruEndpointPolicy.Danbooru.Endpoints.Select(endpoint => endpoint.Kind == BooruEndpointKind.Search
+            ? endpoint with { Parameters = endpoint.Parameters.Select(parameter => parameter with { Required = true }).ToArray() }
+            : endpoint).ToArray(),
+        Query = new(2, ["g", "s", "q", "e"]),
+        MaximumPage = 1000,
+        MaximumLimit = 20
+    };
+
+    // Verification of package bytes binds the observed declaration; it does not prescribe
+    // its meaning. No independent host descriptor exists for the shipped Gelbooru DAPI.
+    private static readonly BooruQueryParameter[] Dapi =
+    [
+        new("page", BooruParameterKind.Fixed, FixedValue: "dapi"),
+        new("s", BooruParameterKind.Fixed, FixedValue: "post"),
+        new("q", BooruParameterKind.Fixed, FixedValue: "index"),
+        new("json", BooruParameterKind.Fixed, FixedValue: "1")
+    ];
+    private static readonly BooruSourceProfile GelbooruProfile = new(
+        [
+            new(BooruEndpointKind.Search, "/index.php", [.. Dapi, new("tags", BooruParameterKind.TagQuery),
+                new("limit", BooruParameterKind.Limit), new("pid", BooruParameterKind.PageIndex, Required: true)]),
+            new(BooruEndpointKind.Post, "/index.php", [.. Dapi, new("id", BooruParameterKind.PostId),
+                new("limit", BooruParameterKind.Fixed, FixedValue: "1")])
+        ], new(8, ["general", "g", "sensitive", "s", "questionable", "q", "explicit", "e"], BeforeCursorPrefix: "id:<"),
+        [BooruTagCategory.General], [BooruRating.General, BooruRating.Sensitive, BooruRating.Questionable, BooruRating.Explicit], 1000, 100);
+    private static readonly BooruAccountDescriptor GelbooruAccount = new(BooruAccountAccess.Required, BooruAccountScheme.Query,
+        [new("api_key", BooruAccountFieldKind.ApiKey, "API key", true, "api_key"),
+         new("user_id", BooruAccountFieldKind.UserId, "User ID", true, "user_id")],
+        AccountOperations, new Uri("https://gelbooru.com/index.php?page=account&s=options"));
 
     internal static bool IsKnownAddition(string pluginId, string sourceId) =>
         (pluginId, sourceId) is (Danbooru, "aibooru") or (Gelbooru, "gelbooru");
@@ -36,17 +73,12 @@ internal static class BundledBooruFamilyExpansion
         if (before.SourceId != retainedId || retained is null || before.BaseUri.AbsoluteUri != retainedOrigin ||
             added is null || added.BaseUri.AbsoluteUri != addedOrigin || added.Routes.Count != 0 ||
             added.Capabilities != (SourceCapabilities.PostSearch | SourceCapabilities.OriginalMedia | SourceCapabilities.Previews) ||
-            added.Settings.Fields.Count != 0 || !KnownAddedDestination(added)) return null;
+            !KnownAddedDeclaration(added)) return null;
 
         // The released SDK 1.1 Danbooru had no account descriptor. The only permitted retained
         // source delta is the shipped optional descriptor: it is not an account or watcher grant.
         if (previous.PluginId == Danbooru && previous.SdkVersion == "1.1.0" && target.SdkVersion == "1.2.0" &&
-            before.Account is null && retained.Account is { } account && Same(account, new BooruAccountDescriptor(
-                BooruAccountAccess.Optional, BooruAccountScheme.Basic,
-                [new("login", BooruAccountFieldKind.LoginName, "Username", true),
-                 new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
-                BooruAccountOperations.Search | BooruAccountOperations.ReadPost | BooruAccountOperations.Watcher,
-                new Uri("https://danbooru.donmai.us/profile"))))
+            before.Account is null && Same(retained.Account, BasicAccount(before.BaseUri)))
             retained = retained with { Account = null };
 
         if (!Same(before, retained)) return null;
@@ -60,7 +92,13 @@ internal static class BundledBooruFamilyExpansion
         document.Profile.SelectedSourceOwners.ContainsKey(sourceId) ||
         document.Profile.Grants.Any(grant => grant.Scope.SourceId == sourceId && grant.Access != FilterDataAccess.None);
 
-    private static bool KnownAddedDestination(SourceDescription source)
+    private static BooruAccountDescriptor BasicAccount(Uri origin) => new(
+        BooruAccountAccess.Optional, BooruAccountScheme.Basic,
+        [new("login", BooruAccountFieldKind.LoginName, "Username", true),
+         new("api-key", BooruAccountFieldKind.ApiKey, "API key", true)],
+        AccountOperations, new Uri(origin, "/profile"));
+
+    private static bool KnownAddedDeclaration(SourceDescription source)
     {
         const HttpHostPurpose media = HttpHostPurpose.OriginalMedia | HttpHostPurpose.PreviewMedia;
         bool ai = source.SourceId == "aibooru";
@@ -69,9 +107,10 @@ internal static class BundledBooruFamilyExpansion
             : [new("gelbooru.com", HttpHostPurpose.Metadata), new("img3.gelbooru.com", media),
                 new("img4.gelbooru.com", media), new("simg3.gelbooru.com", media), new("video-cdn1.gelbooru.com", media)];
         return source.HttpHosts.Count == expected.Length && expected.All(source.HttpHosts.Contains) &&
-            source.Account is { } account && (ai
-                ? (account.Access, account.Scheme) == (BooruAccountAccess.Optional, BooruAccountScheme.Basic)
-                : (account.Access, account.Scheme) == (BooruAccountAccess.Required, BooruAccountScheme.Query));
+            source.PostOrder == PostOrderKind.DecimalPostId && source.Maturity == SourceMaturity.Experimental &&
+            Same(source.Settings, new SettingsSchema("1", [])) &&
+            Same(source.BooruProfile, ai ? AIBooruProfile : GelbooruProfile) &&
+            Same(source.Account, ai ? BasicAccount(source.BaseUri) : GelbooruAccount);
     }
 
     private static bool Same<T>(T before, T after) =>

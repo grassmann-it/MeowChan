@@ -44,7 +44,11 @@
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Booru112.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Fixtures/Gelbooru02.before-gelbooru.cs.txt"
+                      WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.Gelbooru02.before-gelbooru.cs.txt" />
+    <EmbeddedResource Include="Fixtures/Danbooru.before-aibooru.cs.txt"
+                      WithCulture="false"
+                      LogicalName="MeowChan.DesktopTests.Fixtures.Danbooru.before-aibooru.cs.txt" />
     <EmbeddedResource Include="Fixtures/YtDlp/*"
                       WithCulture="false"
                       LogicalName="MeowChan.DesktopTests.Fixtures.YtDlp.%(Filename)%(Extension)" />

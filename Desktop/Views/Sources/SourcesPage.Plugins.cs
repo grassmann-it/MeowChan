@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using Ursa.Controls;
 
 namespace MeowChan;
@@ -155,7 +156,8 @@ public partial class SourcesPage
     private Task ExecuteSourcePluginButton(object? sender) => sender is Button action && !IsBusy
         ? SourcePluginManagement.ExecuteSourcePluginActionAsync(action) : Task.CompletedTask;
     private void OnSourcePluginSdkClick(object? sender, RoutedEventArgs e) { if (!IsBusy) SourcePluginManagement.ApproveSourceSdk(); }
-    private void OnSourcePluginReviewClick(object? sender, RoutedEventArgs e) { if (!IsBusy) SourcePluginManagement.ReviewSourceRepair(); }
+    private void OnSourcePluginReviewClick(object? sender, RoutedEventArgs e)
+    { if (!IsBusy) SourcePluginManagement.ReviewSourceRepair((sender as Button)?.Tag as BundledChangeOffer); }
     private void OnSourcePluginMoreClick(object? sender, RoutedEventArgs e)
     {
         if (!IsBusy && Selected?.Plugin is { } plugin && sender is Button origin)

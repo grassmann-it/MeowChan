@@ -38,7 +38,8 @@ public partial class PluginsPage
     }
 
     private async void OnReviewBundledRepairsClick(object? sender, RoutedEventArgs e) =>
-        await OpenActions.RunAsync(ReviewBundledBuildsAsync, "plugins.bundled.review");
+        await OpenActions.RunAsync(() => ReviewBundledBuildsCoreAsync((sender as Button)?.Tag as BundledChangeOffer),
+            "plugins.bundled.review");
 
     /// <summary>
     /// Why the review dialog cannot open right now, as a text key, or null. Visibility and routing are the caller's
@@ -54,7 +55,9 @@ public partial class PluginsPage
     // Shared with the Danbooru sdk-mismatch recovery route. Includes explicit reselections
     // (not only automatic repairs); a pin is released only by confirming its row (shown on that row).
     /// <returns>True when the review dialog was shown (and has closed again).</returns>
-    internal async Task<bool> ReviewBundledBuildsAsync()
+    internal Task<bool> ReviewBundledBuildsAsync() => ReviewBundledBuildsCoreAsync(null);
+
+    private async Task<bool> ReviewBundledBuildsCoreAsync(BundledChangeOffer? offer)
     {
         if (_ended || _busy || _migrationWindow is not null || _services is null || !IsEffectivelyVisible ||
             !CommandRouter.IsRoutingContextActive(this, this) || TopLevel.GetTopLevel(this) is not Window owner) return false;
@@ -71,6 +74,10 @@ public partial class PluginsPage
             if (!Current(generation) || !IsEffectivelyVisible || Texts.Language != language || Interlocked.Read(ref _migrationCatalogEpoch) != catalogEpoch) return false;
             BundledCandidateReselectionPreview selections = await services.ProfileStore.PreviewBundledReselectionsAsync(token);
             if (!Current(generation) || !IsEffectivelyVisible || Texts.Language != language || Interlocked.Read(ref _migrationCatalogEpoch) != catalogEpoch) return false;
+            if (offer is not null && (_catalog?.Profile.Revision != offer.ProfileRevision ||
+                Selected?.PluginId != offer.Row.PluginId || preview.ProfileRevision != offer.ProfileRevision ||
+                selections.ProfileRevision != offer.ProfileRevision || !preview.Rows.Contains(offer.Row)))
+            { ErrorLocalized("plugins.reason.targetChanged"); return false; }
             // Modals plan MD3: the list step on the dialog factory (fits the owner's screen); the title stands in the title bar only.
             // The title is the one name every entry point uses (Plugins header, plugin card, Danbooru page).
             Window window = DialogWindow.Create(Texts.T("plugins.repair.review"), DialogSize.L, modal: true);
@@ -262,8 +269,9 @@ public partial class PluginsPage
                 AutomationProperties.SetAutomationId(selectionRows, "BundledNewSelections");
                 // The backend can still preview a saved selection as a different kind of repair
                 // until startup applies it. Its receipt is the only card for it in this dialog.
-                var repairOffers = preview.Rows.Where(row => approval.MayOffer(row.PluginId)).ToArray();
-                var reselectionOffers = selections.Rows.Where(row => approval.MayOffer(row.PluginId)).ToArray();
+                var repairOffers = preview.Rows.Where(row => approval.MayOffer(row.PluginId) &&
+                    (offer is null || row.PluginId == offer.Row.PluginId)).ToArray();
+                var reselectionOffers = selections.Rows.Where(row => offer is null && approval.MayOffer(row.PluginId)).ToArray();
                 int pluginCount = repairOffers.Select(row => row.PluginId)
                     .Union(reselectionOffers.Select(row => row.PluginId), StringComparer.Ordinal).Count();
                 countSummary.Text = Texts.T("plugins.repair.summary", pluginCount);

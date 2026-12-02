@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -160,14 +161,15 @@ public partial class PluginsPage
     }
 
     /// <summary>Opens the plugin's details and there the bundled repair review, as the plugin page's own button does.</summary>
-    internal void ReviewSourceRepair()
+    internal void ReviewSourceRepair(BundledChangeOffer? offer = null)
     {
         if (Selected is not { } entry || _busy || IsDiscardConfirmationOpen) return;
+        offer ??= entry.ChangeReview;
         SelectSourcePlugin(entry.Key, details: true);
         Dispatcher.UIThread.Post(() =>
         {
             if (!_ended && Selected?.Key == entry.Key && ShowingSourcePluginDetails)
-                OnReviewBundledRepairsClick(C<Button>("PluginReviewRepair"), new Avalonia.Interactivity.RoutedEventArgs());
+                OpenActions.Start(() => ReviewBundledBuildsCoreAsync(offer), "plugins.bundled.review");
         }, DispatcherPriority.Loaded);
     }
 

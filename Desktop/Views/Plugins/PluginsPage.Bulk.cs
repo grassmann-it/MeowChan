@@ -124,7 +124,11 @@ public partial class PluginsPage
                 if (target.SourceId is { } sourceId)
                 {
                     var result = await services.SetSourceEnabledAsync!(target.PluginId!, sourceId, enabled, revision, token);
-                    if (result.ProfileRevision is { } next) { revision = next; saved++; }
+                    if (result.ProfileRevision is { } next)
+                    {
+                        if (result.Succeeded || result.NeedsRestart || next != revision) saved++;
+                        revision = next;
+                    }
                     if (result.ErrorMessage != null) notices.Add(target.Row.Name + " · " + result.ErrorMessage);
                 }
                 else

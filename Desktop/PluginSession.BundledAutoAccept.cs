@@ -13,7 +13,7 @@ namespace MeowChan.Desktop;
 
 internal sealed partial class PluginSession
 {
-    private async Task<PluginProfileSnapshot> AutoAcceptBundledPluginsAsync(
+    internal async Task<PluginProfileSnapshot> AutoAcceptBundledPluginsAsync(
         IReadOnlyList<PluginCandidateObservation> observations, IReadOnlyList<DeliveredCandidateProvenance> delivered,
         PluginProfileSnapshot activated, CancellationToken token)
     {
