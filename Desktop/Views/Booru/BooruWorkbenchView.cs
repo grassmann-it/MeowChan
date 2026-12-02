@@ -162,6 +162,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private (string Key, string Argument, bool Problem)? _linkNoteState;
     private ResultLinkScope? _linkNoteScope;
+    private Func<bool>? _watcherLinkNoteCurrent;
     private (string Language, BooruSearchStatus Status, int Page, string? PostId, BooruListLayoutSettings List,
         int TagsShown, int HiddenTagTooltipLimit, int DecodeEdge, int PreviewBytes, int PreviewPixels)? _resultsLayout;
     private ImmutableArray<BooruResultRowView> _renderedRows;
@@ -790,9 +791,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             ? source.ProviderName : _model.Search.View.ProviderName;
         _contentSettings.Content = Texts.T("booru.content.title");
         _contentSettings.IsVisible = _model.Services.Content is not null;
-        if (_linkNoteScope is { } scope && !IsCurrentResultLink(scope))
+        if ((_linkNoteScope is { } scope && !IsCurrentResultLink(scope)) || _watcherLinkNoteCurrent?.Invoke() == false)
         {
             _linkNoteScope = null;
+            _watcherLinkNoteCurrent = null;
             _linkNoteState = null;
         }
         Footer.IsVisible = _linkNote.IsVisible = _linkNoteState is not null;
@@ -1153,15 +1155,16 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         if (!isCurrent()) return;
         if (_showInMedia is not { } navigate || !TryBeginLinkAction(out long revision)) return;
+        Func<bool>? watcherCurrent = scope is null ? isCurrent : null;
         try
         {
             if (!await navigate(identity, isCurrent))
-                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope);
+                SetLinkNote(("booru.crossLinks.missingLocal", identity.PostId, true), revision, scope, watcherCurrent);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             Log.Warning(exception, "Could not show a Booru post in local media");
-            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope);
+            SetLinkNote(("booru.crossLinks.navigationFailed", identity.PostId, true), revision, scope, watcherCurrent);
         }
     }
 
@@ -1255,11 +1258,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         return () => Interlocked.CompareExchange(ref _linkActionRevision, unchecked(revision + 1), revision);
     }
 
-    private void SetLinkNote((string Key, string Argument, bool Problem)? state, long revision, ResultLinkScope? scope = null)
+    private void SetLinkNote((string Key, string Argument, bool Problem)? state, long revision, ResultLinkScope? scope = null,
+        Func<bool>? watcherCurrent = null)
     {
-        if (!IsCurrentLinkAction(revision) || (scope is { } bound && !IsCurrentResultLink(bound))) return;
+        if (!IsCurrentLinkAction(revision) || (scope is { } bound && !IsCurrentResultLink(bound))
+            || watcherCurrent?.Invoke() == false) return;
         _linkNoteState = state;
         _linkNoteScope = state != null ? scope : null;
+        _watcherLinkNoteCurrent = state != null ? watcherCurrent : null;
         _applying = true;
         try { RenderChrome(); }
         finally { _applying = false; }

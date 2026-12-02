@@ -1,8 +1,8 @@
-using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
@@ -11,13 +11,12 @@ using MeowChan.Tests.Shared;
 namespace MeowChan.DesktopTests;
 
 /// <summary>
-/// Real workbench action controls with delayed, injected local callbacks. These tests do not open a
-/// window or call a provider; they exercise the view's async action lifetime and its existing notices.
+/// Real watcher-card controls in a headless workbench, with delayed in-memory navigation and link ports.
 /// </summary>
 [Collection("Localization")]
 public sealed class BooruLinkLifetimeTests
 {
-    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    private const string WatcherId = "w-link";
     private const string PostId = "42";
     private const string Url = "https://danbooru.donmai.us/posts/42";
 
@@ -26,9 +25,8 @@ public sealed class BooruLinkLifetimeTests
     [InlineData(true)]
     public void CancelledHostNavigationCannotPublishALateMissingOrFailureNotice(bool fault) => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> release = NewSource<bool>();
         Action? cancelNotice = null;
         view.ShowInMedia = (_, _) =>
@@ -36,7 +34,8 @@ public sealed class BooruLinkLifetimeTests
             cancelNotice = view.CaptureLinkActionCancellation();
             return release.Task;
         };
-        ShowInMediaButton(view).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await fixture.ShowWatcherAsync();
+        Click(fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
         Assert.NotNull(cancelNotice);
         cancelNotice(); // The workbench remains alive; user takeover retired only this host request.
         if (fault) release.SetException(new InvalidOperationException("retired navigation"));
@@ -48,9 +47,8 @@ public sealed class BooruLinkLifetimeTests
     [Fact]
     public void OldHostCancellationCannotInvalidateANewerNavigationNotice() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> first = NewSource<bool>();
         TaskCompletionSource<bool> second = NewSource<bool>();
         Action? cancelFirst = null;
@@ -64,9 +62,10 @@ public sealed class BooruLinkLifetimeTests
             }
             return second.Task;
         };
-        Button action = ShowInMediaButton(view);
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await fixture.ShowWatcherAsync();
+        Button action = fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix);
+        Click(action);
+        Click(action);
         Assert.Equal(2, calls);
         Assert.NotNull(cancelFirst);
         cancelFirst(); // CAS must leave the second action's revision intact.
@@ -84,21 +83,23 @@ public sealed class BooruLinkLifetimeTests
     [Fact]
     public void CurrentMissingLocalNavigationStillReportsTheMissingOriginal() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         view.ShowInMedia = (_, _) => Task.FromResult(false);
-        ShowInMediaButton(view).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await fixture.ShowWatcherAsync();
+        Click(fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
         await AwaitClickHandlersAsync();
         Assert.Equal(Texts.T("booru.crossLinks.missingLocal", PostId), LinkNote(view).Text);
+
+        fixture.RevokeContent();
+        await BooruTestSupport.WaitAsync(() => !LinkNote(view).IsVisible, "the notice to retire with the watcher finding");
     });
 
     [Fact]
     public void DisposingDuringShowInMediaNavigationSuppressesTheLateMissingNotice() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> started = NewSource<bool>();
         TaskCompletionSource<bool> release = NewSource<bool>();
         view.ShowInMedia = (identity, _) =>
@@ -107,9 +108,10 @@ public sealed class BooruLinkLifetimeTests
             started.TrySetResult(true);
             return release.Task;
         };
-        Button action = ShowInMediaButton(view);
+        await fixture.ShowWatcherAsync();
+        Button action = fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix);
 
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(action);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         view.Dispose();
         release.SetResult(false);
@@ -121,18 +123,18 @@ public sealed class BooruLinkLifetimeTests
     [Fact]
     public void ShowInMediaNavigationExceptionShowsAnHonestActiveFailureNotice() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> invoked = NewSource<bool>();
         view.ShowInMedia = (_, _) =>
         {
             invoked.TrySetResult(true);
             return Task.FromException<bool>(new InvalidOperationException("retired media page"));
         };
-        Button action = ShowInMediaButton(view);
+        await fixture.ShowWatcherAsync();
+        Button action = fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix);
 
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(action);
         await invoked.Task.WaitAsync(TimeSpan.FromSeconds(2));
         string failure = Texts.T("booru.crossLinks.navigationFailed", PostId);
         await AwaitClickHandlersAsync();
@@ -144,9 +146,8 @@ public sealed class BooruLinkLifetimeTests
     [Fact]
     public void AStaleShowInMediaExceptionCannotReplaceANewerNotice() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> started = NewSource<bool>();
         TaskCompletionSource<bool> release = NewSource<bool>();
         view.ShowInMedia = async (_, _) =>
@@ -155,9 +156,10 @@ public sealed class BooruLinkLifetimeTests
             await release.Task;
             throw new InvalidOperationException("retired media page");
         };
-        Button action = ShowInMediaButton(view);
+        await fixture.ShowWatcherAsync();
+        Button action = fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix);
 
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(action);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         view.AddTagToSearch("cat");
         string currentNotice = Texts.T("booru.ui.tags.addedToSearch", "cat");
@@ -174,9 +176,8 @@ public sealed class BooruLinkLifetimeTests
     [Fact]
     public void DisposingDuringShowInMediaExceptionSuppressesTheFailureNotice() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> started = NewSource<bool>();
         TaskCompletionSource<bool> release = NewSource<bool>();
         view.ShowInMedia = async (_, _) =>
@@ -185,9 +186,10 @@ public sealed class BooruLinkLifetimeTests
             await release.Task;
             throw new InvalidOperationException("disposed media page");
         };
-        Button action = ShowInMediaButton(view);
+        await fixture.ShowWatcherAsync();
+        Button action = fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix);
 
-        action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(action);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         view.Dispose();
         release.SetResult(true);
@@ -198,100 +200,196 @@ public sealed class BooruLinkLifetimeTests
         Assert.NotEqual(Texts.T("booru.crossLinks.missingLocal", PostId), LinkNote(view).Text);
     });
 
-    [Fact]
-    public void DisposingDuringOpenOrCopySuppressesBothLateNotices() => OnDispatcher(async () =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DisposingDuringOpenOrCopySuppressesBothLateNotices(bool copying) => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
-        TaskCompletionSource<bool> openStarted = NewSource<bool>();
-        TaskCompletionSource<bool> copyStarted = NewSource<bool>();
-        TaskCompletionSource<bool> openRelease = NewSource<bool>();
-        TaskCompletionSource<bool> copyRelease = NewSource<bool>();
-        harness.Links.OnOpen = _ =>
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
+        TaskCompletionSource<bool> started = NewSource<bool>();
+        TaskCompletionSource<bool> release = NewSource<bool>();
+        int calls = 0;
+        Task Hold(string url)
         {
-            openStarted.TrySetResult(true);
-            return openRelease.Task;
-        };
-        harness.Links.OnCopy = _ =>
-        {
-            copyStarted.TrySetResult(true);
-            return copyRelease.Task;
-        };
+            Assert.Equal(Url, url);
+            ++calls;
+            started.TrySetResult(true);
+            return release.Task;
+        }
+        fixture.Harness.Links.OnOpen = Hold;
+        fixture.Harness.Links.OnCopy = Hold;
+        await fixture.ShowWatcherAsync();
+        Button open = fixture.Action(BooruWorkbenchView.WatcherOpenPrefix);
+        Button copy = fixture.Action(BooruWorkbenchView.WatcherCopyPrefix);
 
-        Task open = InvokeLink(view, "OpenLinkAsync", Url);
-        await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Click(copying ? copy : open);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         view.Dispose();
-        openRelease.SetResult(true);
-        await open;
+        release.SetResult(true);
+        await AwaitClickHandlersAsync();
         Assert.False(LinkNote(view).IsVisible);
 
-        // A disposed view rejects a later action before it reaches the injected link port.
-        Task copy = InvokeLink(view, "CopyLinkAsync", Url);
-        await copy;
-        Assert.False(copyStarted.Task.IsCompleted);
-        copyRelease.SetResult(true);
+        // The detached controls cannot start another open or copy on the retired view.
+        Click(open);
+        Click(copy);
+        await AwaitClickHandlersAsync();
+        Assert.Equal(1, calls);
         Assert.False(LinkNote(view).IsVisible);
     });
 
     [Fact]
     public void OlderOpenCompletionCannotClearANewerCopyNotice() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
         TaskCompletionSource<bool> openStarted = NewSource<bool>();
         TaskCompletionSource<bool> copyStarted = NewSource<bool>();
         TaskCompletionSource<bool> openRelease = NewSource<bool>();
         TaskCompletionSource<bool> copyRelease = NewSource<bool>();
-        harness.Links.OnOpen = _ =>
+        fixture.Harness.Links.OnOpen = url =>
         {
+            Assert.Equal(Url, url);
             openStarted.TrySetResult(true);
             return openRelease.Task;
         };
-        harness.Links.OnCopy = _ =>
+        fixture.Harness.Links.OnCopy = url =>
         {
+            Assert.Equal(Url, url);
             copyStarted.TrySetResult(true);
             return copyRelease.Task;
         };
+        await fixture.ShowWatcherAsync();
 
-        Task open = InvokeLink(view, "OpenLinkAsync", Url);
+        Click(fixture.Action(BooruWorkbenchView.WatcherOpenPrefix));
         await openStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        Task copy = InvokeLink(view, "CopyLinkAsync", Url);
+        Click(fixture.Action(BooruWorkbenchView.WatcherCopyPrefix));
         await copyStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
         copyRelease.SetResult(true);
-        await copy;
-        string copied = Texts.T("booru.ui.link.copied", Url);
+        await AwaitClickHandlersAsync(remainingOperations: 1);
+        string copied = Texts.T("booru.media.copied");
         Assert.Equal(copied, LinkNote(view).Text);
+        Assert.DoesNotContain(Url, LinkNote(view).Text!);
 
         openRelease.SetResult(true);
-        await open;
+        await AwaitClickHandlersAsync();
         Assert.Equal(copied, LinkNote(view).Text);
     });
 
     [Fact]
     public void ExistingOpenAndCopyFailureNoticesRemainLocalAndExplicit() => OnDispatcher(async () =>
     {
-        BooruUiHarness harness = new();
-        using BooruWorkbenchModel model = new(harness.Services);
-        using BooruWorkbenchView view = new(model, ownsModel: false);
-        harness.Links.OnOpen = _ => Task.FromException(new InvalidOperationException("browser unavailable"));
-        harness.Links.OnCopy = _ => Task.FromException(new InvalidOperationException("clipboard unavailable"));
+        using Fixture fixture = new();
+        BooruWorkbenchView view = fixture.View;
+        fixture.Harness.Links.OnOpen = _ => Task.FromException(new InvalidOperationException("browser unavailable"));
+        fixture.Harness.Links.OnCopy = _ => Task.FromException(new InvalidOperationException("clipboard unavailable"));
+        await fixture.ShowWatcherAsync();
 
-        await InvokeLink(view, "OpenLinkAsync", Url);
+        Click(fixture.Action(BooruWorkbenchView.WatcherOpenPrefix));
+        await AwaitClickHandlersAsync();
         Assert.Equal(Texts.T("booru.ui.link.openFailed"), LinkNote(view).Text);
-        await InvokeLink(view, "CopyLinkAsync", Url);
+        Click(fixture.Action(BooruWorkbenchView.WatcherCopyPrefix));
+        await AwaitClickHandlersAsync();
         Assert.Equal(Texts.T("booru.ui.link.copyFailed"), LinkNote(view).Text);
     });
 
-    private static Button ShowInMediaButton(BooruWorkbenchView view) =>
-        (Button)(typeof(BooruWorkbenchView).GetMethod("CreateShowInMediaAction", Private)!
-            .Invoke(view, new object[] { "test-show", "Show post 42", BooruPostKey.FromLegacy("danbooru", PostId), (Func<bool>)(() => true) })!);
-
-    private static Task InvokeLink(BooruWorkbenchView view, string method, string url)
+    [Fact]
+    public void AWatcherActionCannotRunAfterItsContentRuleChangesDuringAuthorization() => OnDispatcher(async () =>
     {
-        object?[] arguments = method == "OpenLinkAsync" ? [url, null, Type.Missing] : [url, null];
-        return (Task)typeof(BooruWorkbenchView).GetMethod(method, Private)!.Invoke(view, arguments)!;
+        using Fixture fixture = new();
+        await fixture.ShowWatcherAsync();
+        Button copy = fixture.Action(BooruWorkbenchView.WatcherCopyPrefix);
+        Button open = fixture.Action(BooruWorkbenchView.WatcherOpenPrefix);
+        int authorizations = 0;
+        fixture.Harness.Watchers.OnOpenFinding = (id, identity) =>
+        {
+            Assert.Equal(WatcherId, id);
+            Assert.Equal(BooruPostKey.FromLegacy("danbooru", PostId), identity);
+            ++authorizations;
+            fixture.RevokeContent();
+            return true;
+        };
+
+        Click(copy);
+        Click(open);
+        await AwaitClickHandlersAsync();
+        Assert.Equal(1, authorizations);
+        Assert.Empty(fixture.Harness.Links.Copied);
+        Assert.Empty(fixture.Harness.Links.Opened);
+        Assert.False(LinkNote(fixture.View).IsVisible);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RevokingAWatcherFindingDuringMediaNavigationSuppressesItsLateNotice(bool fault) => OnDispatcher(async () =>
+    {
+        using Fixture fixture = new();
+        TaskCompletionSource<bool> release = NewSource<bool>();
+        Func<bool>? stillCurrent = null;
+        fixture.View.ShowInMedia = (_, current) =>
+        {
+            stillCurrent = current;
+            return release.Task;
+        };
+        await fixture.ShowWatcherAsync();
+        Click(fixture.Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
+        Assert.True(Assert.IsType<Func<bool>>(stillCurrent)());
+
+        fixture.RevokeContent();
+        Assert.False(stillCurrent!());
+        if (fault) release.SetException(new InvalidOperationException("old watcher finding"));
+        else release.SetResult(false);
+        await AwaitClickHandlersAsync();
+        Assert.False(LinkNote(fixture.View).IsVisible);
+    });
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    private sealed class Fixture : IDisposable
+    {
+        private readonly BooruWorkspaceContent _content;
+        private readonly Window _window;
+        internal BooruUiHarness Harness { get; } = new();
+        internal BooruWorkbenchView View { get; }
+
+        internal Fixture()
+        {
+            BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
+            _content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
+            Harness.Watchers.Seed(BooruUiFixtures.Watcher(WatcherId, "cat", clock: Harness.Clock, hits: 1, queued: 1) with
+            {
+                LatestPostId = PostId, LatestPostSaved = true, FindingsFilter = _content.Snapshot.Filter
+            });
+            BooruWorkbenchServices services = new(Harness.Search, Harness.Queue, Harness.Watchers, Harness.Previews,
+                Harness.Clock, Harness.Links.Actions) { Content = _content };
+            View = new(services) { CanNavigateWatcher = search => ReferenceEquals(search, Harness.Search) };
+            _window = new Window { Content = View };
+            _window.Show();
+        }
+
+        internal async Task ShowWatcherAsync()
+        {
+            await View.ActivateAsync();
+            View.ShowWatchers(Harness.Search);
+            await BooruTestSupport.WaitAsync(() => View.GetVisualDescendants().OfType<Button>().Any(button =>
+                button.Name == BooruWorkbenchView.WatcherOpenPrefix + WatcherId && button.IsEffectivelyVisible), "the authorized watcher card");
+        }
+
+        internal Button Action(string prefix) => Assert.Single(View.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == prefix + WatcherId && button.IsEffectivelyVisible);
+
+        internal void RevokeContent()
+        {
+            BooruContentSettings blocked = _content.Snapshot.Settings with { GlobalBlacklist = "rating:g" };
+            _content.Publish(new(BooruContentProfileState.Ready, blocked, new(2, blocked)));
+        }
+
+        public void Dispose()
+        {
+            _window.Close();
+            View.Dispose();
+        }
     }
 
     private static TextBlock LinkNote(BooruWorkbenchView view) =>
@@ -305,6 +403,7 @@ public sealed class BooruLinkLifetimeTests
     // worker's dispatcher could also run callbacks queued by a previous test.
     private static void OnDispatcher(Func<Task> test) => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         SynchronizationContext? previousContext = SynchronizationContext.Current;
         Dispatcher owner = Dispatcher.CurrentDispatcher;
         try
