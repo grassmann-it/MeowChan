@@ -360,14 +360,17 @@ internal static partial class BooruWorkbenchChecks
             window.Height = 520;
             await Program.WaitUntilAsync(() => Math.Abs(window.ClientSize.Height - 520) <= 1);
             await SettleAsync(window);
+            Vector offsetBeforePager = results.Offset;
             nextPage.BringIntoView();
             await SettleAsync(window);
             Rect shortMode = SearchLayoutBounds(toggle, window);
             Rect pager = SearchLayoutBounds(nextPage, window);
             Rect viewport = SearchLayoutBounds(results, window);
-            Require(results.Offset.Y == 0 && mode == shortMode && shortMode.Bottom <= viewport.Top
+            Require(results.Offset == offsetBeforePager && mode == shortMode && shortMode.Bottom <= viewport.Top
                 && pager.Top >= viewport.Bottom - 1 && pager.Bottom <= window.ClientSize.Height,
-                $"The short window cannot show the view switch and pager together: mode={shortMode}, viewport={viewport}, pager={pager}.");
+                $"Bringing the pager into view at {window.ClientSize} changed the layout or scroll position. "
+                + $"Mode before and after resize: {mode}, {shortMode}. Viewport={viewport}, pager={pager}, "
+                + $"result offset before and after the pager request: {offsetBeforePager}, {results.Offset}.");
 
             while (page.View.SearchTabs.CanAdd)
             {
