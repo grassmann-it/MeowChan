@@ -2045,7 +2045,7 @@
     "destination.check": "Controlla cartella",
     "destination.cancel": "Annulla controllo",
     "destination.policy": "Il controllo scrive brevemente un piccolo file di prova nella cartella esistente e lo elimina di nuovo; non vengono create cartelle. «Applica» controlla anche dopo un cambio di cartella o di riserva. «Annulla» interrompe solo l’attesa, non l’operazione sui file del sistema.",
-    "destination.scope": "I thread e le board esistenti mantengono la propria cartella. Nessun file viene spostato.",
+    "destination.scope": "I nuovi download usano questa cartella. I download accettati e i nuovi tentativi mantengono la loro destinazione. I file esistenti restano dove sono.",
     "destination.normalized": "Destinazione assoluta (collegamenti non risolti): {0}",
     "destination.noPreview": "Nessuna anteprima della destinazione assoluta: correggi prima il percorso.",
     "destination.NotChecked": "Non controllata. Modificare il testo non accede alla cartella.",

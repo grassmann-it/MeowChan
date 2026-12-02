@@ -2063,7 +2063,7 @@
     "destination.check": "Sprawdź folder",
     "destination.cancel": "Anuluj sprawdzanie",
     "destination.policy": "Sprawdzenie na chwilę zapisuje mały plik testowy w istniejącym folderze i ponownie go usuwa; nie są tworzone żadne foldery. „Zastosuj” również sprawdza po zmianie folderu lub rezerwy. Anulowanie przerywa tylko oczekiwanie, a nie operację plikową systemu.",
-    "destination.scope": "Istniejące wątki i tablice zachowują swój folder. Żadne pliki nie są przenoszone.",
+    "destination.scope": "Nowe pobrania korzystają z tego folderu. Przyjęte pobrania i ponowne próby zachowują swoje miejsce docelowe. Istniejące pliki pozostają na swoim miejscu.",
     "destination.normalized": "Bezwzględne miejsce docelowe (bez rozwiązywania dowiązań): {0}",
     "destination.noPreview": "Brak podglądu bezwzględnego miejsca docelowego: najpierw popraw ścieżkę.",
     "destination.NotChecked": "Nie sprawdzono. Zmiana tekstu nie powoduje dostępu do folderu.",

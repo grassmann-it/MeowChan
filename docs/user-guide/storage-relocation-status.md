@@ -10,12 +10,13 @@ The path preview is lexical: MeowChan expands the text to an absolute path, but 
 
 After saving:
 
-- A newly admitted independent thread or board uses the new folder.
-- Existing jobs, watches, retries, and threads discovered under an existing board keep their previously recorded destinations.
+- Newly found media in running thread and board watches use the new folder.
+- Accepted downloads and retries keep their recorded destination across restarts.
+- A thread can have media in several folders. The archive, reader, and export use the recorded locations. **Open folder** for a thread opens its available media folders.
 - No existing file is copied, moved, renamed, or deleted.
 - Your profile, session, archive catalog, work state, favorites, and ratings stay in their existing locations.
 
-Keep the old storage available while existing watches or the local archive still use it. If you want a clean split, choose an existing folder outside your current MeowChan media root. The Settings check does not prove that two spellings are different disks or safely related locations.
+Keep the old storage available while pending work or the local archive still uses it. If you want a clean split, choose an existing folder outside your current MeowChan media root. The Settings check does not prove that two spellings are different disks or safely related locations.
 
 ## Moving an existing library
 
@@ -23,7 +24,7 @@ There is not yet a supported user command for moving an existing media library t
 
 The accepted product direction is a media-root-first relocation: copy the selected media root, verify the copy, stop/drain the relevant writers, switch revision-bound references, and resume. The old copy remains as a recovery copy and is not deleted. This is not a full profile restore, selected-thread migration, or automatic cleanup.
 
-That complete flow requires MeowChan to inventory historical media roots, manifests, archive/work/session references, shared files, physical aliases/mounts, capacity, and all writers, then journal the switch and recover from crashes. Until the supported flow ships, changing **Download path** only changes where new independent captures go.
+That complete flow requires MeowChan to inventory historical media roots, manifests, archive/work/session references, shared files, physical aliases/mounts, capacity, and all writers, then journal the switch and recover from crashes. Changing **Download path** sets the destination for new downloads.
 
 Do not turn a manual copy into an unsupported migration:
 
@@ -33,7 +34,7 @@ Do not turn a manual copy into an unsupported migration:
 - Do not delete the old copy after copying files.
 - Do not run MeowChan against a copied profile/database while the original profile is still in use.
 
-A normal backup of your profile and media files is still useful, but it is a backup, not a relocation switch. For now, keep using the old root when you need the existing library and use the download-path setting only for genuinely new independent captures.
+A backup of your profile and media files preserves your library. Keep the old root available when you need the files already saved there.
 
 ## Internal engineering preflight
 

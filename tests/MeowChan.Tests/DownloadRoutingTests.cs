@@ -1,0 +1,208 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text.Json;
+using MeowChan.Archive;
+using MeowChan.Boards.FourChan;
+using MeowChan.Downloader;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.Tests;
+
+public sealed class DownloadRoutingTests
+{
+    private const string Url = "https://boards.4chan.org/g/thread/123";
+    private static readonly ResourceId ThreadId = new("4chan", "g", "123");
+    private static readonly byte[] Bytes = [1, 4, 9, 16];
+    private static readonly string Md5 = Convert.ToBase64String(MD5.HashData(Bytes));
+
+    [Fact]
+    public async Task ActiveThreadRoutesNewFindsWhileOldTargetsAreBlockedAndResumesOldJobsAfterRestart()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        string a = Path.Combine(downloads.Path, "a");
+        string b = Path.Combine(a, "nested-b");
+        Directory.CreateDirectory(b);
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int firstRun = 1;
+        int blockedA = 0;
+        using RoutingTransport transport = new([776, 777, 778], async (media, token) =>
+        {
+            if (Volatile.Read(ref firstRun) == 1)
+            {
+                if (media == "777") return HttpStatusCode.NotFound;
+                if (media == "778")
+                {
+                    running.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+            }
+            return HttpStatusCode.OK;
+        });
+        using HttpClient client = new(transport, disposeHandler: false);
+        DateTimeOffset? retryDue;
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore work = new(profile.Path, lease);
+            await using ThreadContentRuntime runtime = new(profile.Path, lease);
+            DownloadQueue queue = new(3, 1L << 30);
+            queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult(
+                path == a && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
+            await using Registry registry = CreateRegistry(client, a, lease, runtime, work, queue);
+            await registry.StartAsync(lease);
+            IThread thread = (await registry.AddAsync(Url)).Thread!;
+            await running.Task.WaitAsync(TestWait.Timeout);
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "776" && item.Status == MediaWorkStatus.Succeeded)
+                && work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "777" && item.Status == MediaWorkStatus.Waiting));
+            retryDue = work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777").DueAt;
+            Assert.NotNull(retryDue);
+
+            await registry.ApplyOptionsAsync(new SessionOptions { DownloadPath = b, RecheckInterval = TimeSpan.FromHours(1), MaxParallelDownloads = 3,
+                BandwidthBytesPerSecond = 1L << 30 }, persistSession: true);
+            Volatile.Write(ref blockedA, 1);
+            transport.SetSnapshot([776, 777, 778, 779]);
+            await thread.checkThreadAsync(queue).WaitAsync(TestWait.Timeout);
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "779" && item.Status == MediaWorkStatus.Succeeded));
+            Assert.Equal(a, Assert.Single(queue.TargetWaitStates).Path);
+            Assert.Equal(a, Assert.Single(work.LoadResources()).OutputRoot);
+            Assert.Equal(FilePath(a, 778), work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "778").DestinationPath);
+            Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 779)));
+            Assert.Equal(retryDue, work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777").DueAt);
+            await registry.StopAsync().WaitAsync(TestWait.Timeout);
+        }
+
+        Volatile.Write(ref firstRun, 0);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            WorkStateStore work = new(profile.Path, lease);
+            await using ThreadContentRuntime runtime = new(profile.Path, lease);
+            DownloadQueue queue = new(3, 1L << 30);
+            queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+            await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
+            await registry.StartAsync(lease);
+            IThread thread = Assert.Single(registry.Threads);
+            await TestWait.UntilAsync(() => File.Exists(FilePath(a, 778)));
+            Assert.Equal(retryDue, work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777").DueAt);
+            Assert.Equal(1, registry.RetryMissingMedia(thread));
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Count(item => item.Status == MediaWorkStatus.Succeeded) == 4);
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(1, transport.Requests["776"]);
+            Assert.Equal(2, transport.Requests["777"]);
+            Assert.Equal(2, transport.Requests["778"]);
+            Assert.Equal(1, transport.Requests["779"]);
+            Assert.False(File.Exists(FilePath(b, 777)));
+            Assert.False(File.Exists(FilePath(b, 778)));
+        }
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile.Path);
+        ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(ThreadId));
+        Assert.Equal(new[] { ThreadDirectory(a), ThreadDirectory(b) }.Order(StringComparer.Ordinal), archived.MediaDirectories);
+        Assert.Equal(new[] { Path.Combine(a, "4chan", "g"), Path.Combine(b, "4chan", "g") }.Order(StringComparer.Ordinal),
+            (await reader.GetBoardMediaDirectoriesAsync(new("4chan", "g"))).Order(StringComparer.Ordinal));
+        MediaAssetSnapshot[] manifests = await Task.WhenAll(archived.MediaDirectories.Select(path => MediaAssetReader.OpenAsync(path)));
+        foreach (CapturedPost post in archived.Posts)
+        {
+            CapturedAttachment attachment = Assert.Single(post.Attachments!);
+            ResolvedMediaAttachment resolved = Assert.IsType<ResolvedMediaAttachment>(MediaAttachmentResolver.Resolve(manifests, ThreadId, post.PostId, attachment));
+            int media = int.Parse(attachment.MediaId!, System.Globalization.CultureInfo.InvariantCulture);
+            string expected = FilePath(media == 779 ? b : a, media);
+            Assert.Equal(expected, resolved.Asset.Path);
+            Assert.Equal(expected, attachment.PlannedPath);
+        }
+        ArchiveHtmlExportResult exported = await ArchiveHtmlExporter.ExportAsync(reader, ThreadId, Path.Combine(profile.Path, "export"));
+        Assert.Equal(4, exported.FileCount);
+        Assert.Empty(exported.Omissions);
+    }
+
+    [Fact]
+    public async Task LegacyJournalAndCandidateOnlyAdmissionsKeepTheirPathsWhenRestoredWithNewDefault()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory downloads = new();
+        string a = Path.Combine(downloads.Path, "a");
+        string b = Path.Combine(downloads.Path, "b");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        WorkStateStore work = new(profile.Path, lease);
+        await using ThreadContentRuntime runtime = new(profile.Path, lease);
+        await runtime.InitializeAsync();
+        await runtime.Catalog.RegisterThreadAsync(new ArchiveThreadRegistration(ThreadId, Url, "Legacy", ThreadDirectory(a), false));
+        work.CommitIntent(new WorkResource { Url = Url, OutputRoot = a, Generation = 1, IsThread = true, Intent = WorkIntent.Watching });
+        DateTimeOffset due = DateTimeOffset.UtcNow.AddHours(1);
+        Assert.True(work.CommitMedia(new MediaWork
+        {
+            ResourceUrl = Url, Generation = 1, MediaIdentifier = "777", DestinationPath = FilePath(a, 777),
+            DownloadUrl = "https://i.4cdn.org/g/777.png", OriginalFileName = "fixture.png", ExpectedSize = Bytes.Length, ExpectedMd5 = Md5,
+            Attempts = 1, ConsecutiveNotFound = 1, HttpStatus = 404, Status = MediaWorkStatus.Waiting, DueAt = due
+        }));
+        await runtime.Catalog.GetOrCreateDecisionAsync(new CandidateMetadata(new CandidateKey(ThreadId, "778"),
+            new Uri("https://i.4cdn.org/g/778.png"), FilePath(a, 778), Bytes.Length, Md5, "fixture.png", extension: ".png"), runtime.Rules);
+        await new SessionStore(profile.Path, lease).SaveAsync(new SessionSnapshot { ThreadUrls = [Url] });
+        using RoutingTransport transport = new([777, 778, 779], (_, _) => Task.FromResult(HttpStatusCode.OK));
+        using HttpClient client = new(transport, disposeHandler: false);
+        DownloadQueue queue = new(2, 1L << 30);
+        queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+        await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
+        await registry.StartAsync(lease);
+        IThread thread = Assert.Single(registry.Threads);
+        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Count(item => item.Status == MediaWorkStatus.Succeeded) == 2);
+        MediaWork waiting = work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777");
+        Assert.Equal(due, waiting.DueAt);
+        Assert.Equal(1, waiting.Attempts);
+        Assert.Equal(FilePath(a, 777), waiting.DestinationPath);
+        Assert.False(transport.Requests.ContainsKey("777"));
+        Assert.Equal(FilePath(a, 778), (await runtime.Catalog.GetDecisionsAsync(ThreadId)).Single(item => item.Metadata.Key.MediaId == "778").Metadata.DestinationPath);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(a, 778)));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 779)));
+        await using ArchiveReader reader = await runtime.OpenReaderAsync();
+        ArchivedThreadView archived = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(ThreadId));
+        Assert.Empty(archived.Posts);
+        Assert.Contains(ThreadDirectory(b), archived.MediaDirectories);
+        Assert.Equal(1, registry.RetryMissingMedia(thread, "777"));
+        await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).All(item => item.Status == MediaWorkStatus.Succeeded));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(a, 777)));
+        Assert.False(File.Exists(FilePath(b, 777)));
+        Assert.False(File.Exists(FilePath(b, 778)));
+    }
+
+    private static Registry CreateRegistry(HttpClient client, string outputRoot, ProfileLease lease, ThreadContentRuntime runtime,
+        WorkStateStore work, DownloadQueue queue) =>
+        new(new[] { new FourChanImageBoard(client) }, queue, outputRoot, TimeSpan.FromHours(1), 60,
+            new SessionStore(lease.ProfileDirectory, lease), contentRuntime: runtime, workStore: work);
+
+    private static string FilePath(string root, int media) => Path.Combine(ThreadDirectory(root), $"{media}.png");
+    private static string ThreadDirectory(string root) => StorageLayout.GetThreadDirectory(root, "4chan", "g", "123");
+
+    private sealed class RoutingTransport : HttpMessageHandler
+    {
+        private readonly Func<string, CancellationToken, Task<HttpStatusCode>> _status;
+        private string _snapshot = string.Empty;
+        internal ConcurrentDictionary<string, int> Requests { get; } = new(StringComparer.Ordinal);
+
+        internal RoutingTransport(int[] media, Func<string, CancellationToken, Task<HttpStatusCode>> status)
+        {
+            _status = status;
+            SetSnapshot(media);
+        }
+
+        internal void SetSnapshot(int[] media) => Volatile.Write(ref _snapshot, JsonSerializer.Serialize(new
+        {
+            posts = media.Select((id, index) => new { no = 123 + index, com = "fixture", tim = id, ext = ".png",
+                filename = "fixture", fsize = Bytes.Length, md5 = Md5 })
+        }));
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            if (path == "/boards.json") return new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent("{\"boards\":[{\"board\":\"g\",\"title\":\"Technology\"}]}") };
+            if (path.EndsWith(".json", StringComparison.Ordinal)) return new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent(Volatile.Read(ref _snapshot)) };
+            string media = Path.GetFileNameWithoutExtension(path);
+            Requests.AddOrUpdate(media, 1, (_, count) => count + 1);
+            return new HttpResponseMessage(await _status(media, cancellationToken)) { Content = new ByteArrayContent(Bytes) };
+        }
+    }
+}

@@ -200,11 +200,8 @@ public partial class DownloadQueue
     public Task CheckTargetsAsync(CancellationToken cancellationToken = default) => _targets.CheckBlockedAsync(true, cancellationToken);
     internal DownloadTargetGate TargetGate => _targets;
 
-    private string TargetPath(DownloadItem item)
-    {
-        lock (_stateLock) return _workOwners.TryGetValue(item.Thread, out WorkResource? owner)
-            ? Path.GetFullPath(owner.OutputRoot) : Path.GetDirectoryName(item.DestinationPath)!;
-    }
+    private static string TargetPath(DownloadItem item) =>
+        item.WorkTargetRoot ?? Path.GetDirectoryName(item.DestinationPath)!;
 
     private void OnTargetsChanged()
     {
@@ -287,7 +284,7 @@ public partial class DownloadQueue
         }
     }
 
-    private async Task<bool> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken)
+    private async Task<bool> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken, bool parkBlocked)
     {
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         while (true)
@@ -303,6 +300,11 @@ public partial class DownloadQueue
             try
             {
                 if (await CheckTargetAsync(item, linked.Token).ConfigureAwait(false)) return true;
+                if (parkBlocked)
+                {
+                    ParkBlockedAdmission(item);
+                    return false;
+                }
             }
             catch (ProducerSuspendedException) { continue; }
             await Task.WhenAny(changed, targetChanged).WaitAsync(linked.Token).ConfigureAwait(false);
@@ -313,6 +315,21 @@ public partial class DownloadQueue
     {
         using Transition execution = BeginTransition(item);
         return await _targets.CheckAsync(TargetPath(item), item.ExpectedSize, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void ParkBlockedAdmission(DownloadItem item)
+    {
+        using Transition transition = EnterDurable(item);
+        IWorkStateStore store = JournalFor(item)!;
+        WorkResource owner;
+        lock (_stateLock)
+        {
+            if (!_workOwners.TryGetValue(item.Thread, out WorkResource? found) || !ItemOwnerCurrentLocked(item, found)) return;
+            owner = found;
+        }
+        MediaWork? work = FindMedia(store, owner, item);
+        if (work == null || !SameRetrieval(work, item)) return;
+        lock (_stateLock) ScheduleBlockedWorkLocked(item, work);
     }
 
     private void OnFilterCapacityChanged()
@@ -493,7 +510,7 @@ public partial class DownloadQueue
             // Filter binding can invoke provider code: construct outside the queue state lock.
             ScheduledWork[] restored = saved.Where(media => media.Status is not (MediaWorkStatus.Succeeded
                 or MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded))
-                .Select(media => new ScheduledWork(RestoreItem(thread, media), media)).ToArray();
+                .Select(media => new ScheduledWork(RestoreItem(thread, media, current.OutputRoot), media)).ToArray();
             lock (_stateLock)
             {
                 if (_stopping || _cancelledThreads.TryGetValue(thread, out _)) return;
@@ -546,7 +563,7 @@ public partial class DownloadQueue
         MediaWork? current = WorkStateAccess.For(store).FindMedia(MediaWorkKey.Of(media));
         if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt
             || current.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) return false;
-        DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
+        DownloadItem item = RestoreItem(thread, current, owner.OutputRoot, explicitRetry: true);
         using Transition retryItemTransition = BeginTransition(item, admission);
         PreparedDownload prepared = Prepare(item);
         lock (_stateLock)
@@ -565,7 +582,7 @@ public partial class DownloadQueue
         return true;
     }
 
-    private static DownloadItem RestoreItem(IThread thread, MediaWork media, bool explicitRetry = false)
+    private static DownloadItem RestoreItem(IThread thread, MediaWork media, string watchRoot, bool explicitRetry = false)
     {
         DownloadItem item = new(new Uri(media.DownloadUrl), media.DestinationPath, thread.Board.ImageBoard, thread, media.MediaIdentifier,
             media.ExpectedSize, media.ExpectedMd5, media.OriginalFileName, media.LegacyPath, media.Variant)
@@ -574,7 +591,7 @@ public partial class DownloadQueue
             AttachmentReferences = media.AttachmentReferences
         };
         if (thread is Boards.Base.BaseThread baseThread) item = baseThread.BindRestoredMediaFilter(item, explicitRetry);
-        return item.WithWorkAuthority(media.ResourceUrl, media.Generation);
+        return item.WithWorkAuthority(media.ResourceUrl, media.Generation, watchRoot);
     }
 
     private void SignalScheduleLocked()
@@ -652,18 +669,12 @@ public partial class DownloadQueue
                 {
                     try
                     {
-                        if (!await _targets.CheckAsync(TargetPath(due.Item), due.Item.ExpectedSize, _lifetime.Token).ConfigureAwait(false))
-                        {
-                            lock (_stateLock) _scheduled.TryAdd(Prepare(due.Item).Job, due);
-                            continue;
-                        }
-                        // Due work becomes logical data again before capacity/target waits.
-                        // Its next execution obtains a fresh scope after any owner resume.
+                        // Keep the durable descriptor observable until final admission.
                         lock (_stateLock) _scheduled.TryAdd(Prepare(due.Item).Job, due);
                         pass.Dispose();
                         pass = null;
                         // Admission rechecks the exact scheduled row under its own resource fence.
-                        await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work).ConfigureAwait(false);
+                        await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work, parkBlocked: true).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
                     catch (Exception error) { Quarantine(due.Item, error); }
@@ -769,7 +780,13 @@ public partial class DownloadQueue
     public Task<bool> EnqueueAsync(DownloadItem item, CancellationToken cancellationToken = default)
         => EnqueueCoreAsync(item, cancellationToken);
 
-    private async Task<bool> EnqueueCoreAsync(DownloadItem item, CancellationToken cancellationToken, MediaWork? expected = null)
+    // A watch must be free to observe other media while a durable destination is
+    // blocked. The scheduler retains this admission and wakes on target recovery.
+    internal Task<bool> EnqueueObservedMediaAsync(DownloadItem item, CancellationToken cancellationToken)
+        => EnqueueCoreAsync(item, cancellationToken, parkBlocked: JournalFor(item) != null);
+
+    private async Task<bool> EnqueueCoreAsync(DownloadItem item, CancellationToken cancellationToken, MediaWork? expected = null,
+        bool parkBlocked = false)
     {
         using IDisposable admissionTransition = BeginTransition(item, executing: false);
         PreparedDownload prepared = Prepare(item);
@@ -837,7 +854,7 @@ public partial class DownloadQueue
         try
         {
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, waiter.Closed.Token);
-            if (!await WaitForTargetAsync(item, linked.Token).ConfigureAwait(false)) return false;
+            if (!await WaitForTargetAsync(item, linked.Token, parkBlocked).ConfigureAwait(false)) return false;
             if (BeforeFinalAdmission != null) await BeforeFinalAdmission(item).ConfigureAwait(false);
             lock (_stateLock) { waiter.TargetReady = true; PulseCapacityLocked(); }
             while (true)
@@ -846,11 +863,18 @@ public partial class DownloadQueue
                 await WaitForProducerAsync(linked.Token).ConfigureAwait(false);
                 Task changed;
                 bool selected;
+                bool blocked;
                 lock (_stateLock)
                 {
                     if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
-                    selected = ReferenceEquals(NextWaiterLocked(), waiter);
+                    blocked = parkBlocked && _targets.IsBlocked(TargetPath(item));
+                    selected = !blocked && ReferenceEquals(NextWaiterLocked(), waiter);
                     changed = _capacityChanged.Task;
+                }
+                if (blocked)
+                {
+                    try { ParkBlockedAdmission(item); return false; }
+                    catch (ProducerSuspendedException) { continue; }
                 }
                 if (selected)
                 {
@@ -912,10 +936,14 @@ public partial class DownloadQueue
             owner = found;
             if (!ItemOwnerCurrentLocked(item, owner)) return false;
         }
-        item = item.WithWorkAuthority(owner.Url, owner.Generation);
+        item = item.WithWorkAuthority(owner.Url, owner.Generation, owner.OutputRoot);
         MediaWork? previous = FindMedia(store, owner, item);
         if (expected != null && !WorkStateComparison.Equal(previous, expected)) return false;
-        bool newRevision = previous != null && !SameRetrieval(previous, item);
+        // A pre-revision journal row may acquire host revision evidence on its
+        // next observation. The same provider retrieval keeps its retry budget.
+        bool legacyEvidenceUpgrade = previous != null && previous.AcquisitionRevisionKey == null
+            && item.AcquisitionRevisionKey != null && SameProviderRetrieval(previous, item);
+        bool newRevision = previous != null && !SameRetrieval(previous, item) && !legacyEvidenceUpgrade;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         MediaWork next = previous == null || newRevision ? new MediaWork
         {
@@ -929,7 +957,11 @@ public partial class DownloadQueue
         {
             DownloadUrl = item.DownloadUri.AbsoluteUri,
             OriginalFileName = item.OriginalFileName,
-            LegacyPath = item.LegacyPath
+            LegacyPath = item.LegacyPath,
+            AcquisitionRevisionKey = item.AcquisitionRevisionKey,
+            AttachmentReferences = item.AttachmentReferences,
+            Status = legacyEvidenceUpgrade && previous.Status == MediaWorkStatus.Succeeded ? MediaWorkStatus.Ready : previous.Status,
+            CommittedAssetId = legacyEvidenceUpgrade ? null : previous.CommittedAssetId
         };
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
@@ -1500,7 +1532,7 @@ public partial class DownloadQueue
                         _reservedSuccessors--;
                     }
                     _interruptedDownloads.AddLast(job);
-                    if (preservedDeadline != null) PreserveBlockedDeadlineLocked(job.Item, preservedDeadline);
+                    if (preservedDeadline != null) ScheduleBlockedWorkLocked(job.Item, preservedDeadline);
                     ready = ReserveWorkersLocked();
                 }
                 else
@@ -1577,10 +1609,10 @@ public partial class DownloadQueue
         catch (Exception failure) { Quarantine(item, failure); return null; }
     }
 
-    private void PreserveBlockedDeadlineLocked(DownloadItem item, MediaWork work)
+    private void ScheduleBlockedWorkLocked(DownloadItem item, MediaWork work)
     {
         if (!SameRetrieval(work, item) || !_workOwners.TryGetValue(item.Thread, out WorkResource? owner)
-            || !ItemOwnerCurrentLocked(item, owner)) return;
+            || !ItemOwnerCurrentLocked(item, owner) || CleanupWaitLocked(item) != null) return;
         _scheduled[Prepare(item).Job] = new ScheduledWork(item, work);
         SignalScheduleLocked();
     }
@@ -1892,9 +1924,11 @@ public partial class DownloadQueue
         && first.OriginalFileName == second.OriginalFileName && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
         && SameReferences(first.AttachmentReferences.Select(reference => reference.RevisionKey), second.AttachmentReferences.Select(reference => reference.RevisionKey));
 
-    private static bool SameRetrieval(MediaWork first, DownloadItem second) => first.ExpectedSize == second.ExpectedSize
+    private static bool SameProviderRetrieval(MediaWork first, DownloadItem second) => first.ExpectedSize == second.ExpectedSize
         && first.ExpectedMd5 == second.ExpectedMd5 && first.ExpectedSha256 == second.ExpectedSha256 && first.ExpectedSha1 == second.ExpectedSha1 && first.ProviderSizeHint == second.ProviderSizeHint
-        && first.DownloadUrl == second.DownloadUri.AbsoluteUri && first.OriginalFileName == second.OriginalFileName
+        && first.DownloadUrl == second.DownloadUri.AbsoluteUri && first.OriginalFileName == second.OriginalFileName;
+
+    private static bool SameRetrieval(MediaWork first, DownloadItem second) => SameProviderRetrieval(first, second)
         && first.AcquisitionRevisionKey == second.AcquisitionRevisionKey
         && SameReferences(first.AttachmentReferences.Select(reference => reference.RevisionKey), second.AttachmentReferences.Select(reference => reference.RevisionKey));
 

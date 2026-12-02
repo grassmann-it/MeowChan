@@ -1010,7 +1010,7 @@ public sealed class SessionPersistenceTests
     }
 
     [Fact]
-    public async Task ChangedRootAppliesToNewWatchesWhileExistingBoardDescendantsKeepAssignedRoot()
+    public async Task ChangedRootAppliesToNewWatchesAndDiscoveriesFromAnExistingBoard()
     {
         using TempDirectory directory = new TempDirectory();
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
@@ -1018,7 +1018,9 @@ public sealed class SessionPersistenceTests
         string oldRoot = Path.Combine(directory.Path, "first-root");
         string newRoot = Path.Combine(directory.Path, "second-root");
         SessionStore store = new SessionStore(directory.Path, lease);
-        await using Registry registry = CreateRegistry(provider, oldRoot, store);
+        WorkStateStore work = new(directory.Path, lease);
+        await using Registry registry = new([provider], new DownloadQueue(1, InitialBandwidth), oldRoot,
+            TimeSpan.FromMinutes(1), 60, sessionStore: store, workStore: work);
         await registry.StartAsync(lease);
         await registry.AddAsync(BoardUrl);
         IThread existing = (await registry.AddAsync(ThreadUrl)).Thread!;
@@ -1033,13 +1035,14 @@ public sealed class SessionPersistenceTests
         SessionSnapshot durable = (await new SessionStore(directory.Path, lease).LoadAsync()).Snapshot;
 
         Assert.Equal(Path.Combine(oldRoot, "stub", "g", "123"), existing.DownloadDirectory);
-        Assert.Equal(Path.Combine(oldRoot, "stub", "g", "789"), descendant.DownloadDirectory);
+        Assert.Equal(Path.Combine(newRoot, "stub", "g", "789"), descendant.DownloadDirectory);
         Assert.Equal(Path.Combine(newRoot, "stub", "g", "456"), direct.DownloadDirectory);
         Assert.Equal(Path.Combine(oldRoot, "stub", "g"), registry.GetDownloadDirectory(provider.Board));
         Assert.Equal(oldRoot, durable.DownloadDirectories[BoardUrl]);
         Assert.Equal(oldRoot, durable.DownloadDirectories[ThreadUrl]);
-        Assert.Equal(oldRoot, durable.DownloadDirectories[SuppressedThreadUrl]);
+        Assert.Equal(newRoot, durable.DownloadDirectories[SuppressedThreadUrl]);
         Assert.Equal(newRoot, durable.DownloadDirectories[OtherThreadUrl]);
+        Assert.Equal(newRoot, work.LoadResources().Single(resource => resource.Url == SuppressedThreadUrl).OutputRoot);
     }
 
     [Fact]

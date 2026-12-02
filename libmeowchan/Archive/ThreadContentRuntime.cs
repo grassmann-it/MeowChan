@@ -139,7 +139,7 @@ internal sealed class ThreadContentContext
     private ThreadSourceState? _lastObservedSourceState;
     private int _excluded;
     private readonly object _state = new object();
-    private HashSet<(string MediaId, string Variant)>? _previouslySaved;
+    private Dictionary<(string MediaId, string Variant), string>? _previouslySaved;
 
     internal ThreadContentContext(ThreadContentRuntime runtime, ArchiveThreadSummary summary)
     {
@@ -295,7 +295,23 @@ internal sealed class ThreadContentContext
     {
         IReadOnlyList<CandidateDecision> decisions = await _runtime.Catalog.GetDecisionsAsync(_id, cancellationToken).ConfigureAwait(false);
         foreach (CandidateDecision decision in decisions) _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
+        await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
         return Array.AsReadOnly(decisions.Select(decision => ToItem(decision.Metadata, owner)).ToArray());
+    }
+
+    internal string? FindPreviouslySavedDestination(string mediaId, string variant) =>
+        _previouslySaved?.GetValueOrDefault((mediaId, variant));
+
+    private async Task LoadSavedDestinationsAsync(CancellationToken token)
+    {
+        if (_previouslySaved != null) return;
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(_directory, token).ConfigureAwait(false);
+        Dictionary<(string MediaId, string Variant), string> saved = new();
+        for (int offset = 0; offset < manifest.Count; offset += 500)
+            foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))
+                if (asset.IsCurrent)
+                    saved.TryAdd((asset.MediaIdentifier, asset.Variant), Path.Combine(manifest.Directory, asset.RequestedFileName));
+        _previouslySaved = saved;
     }
 
     internal Task<IReadOnlyList<DownloadItem>?> SelectAsync(BaseThread owner, IEnumerable<DownloadItem> candidates,
@@ -309,13 +325,7 @@ internal sealed class ThreadContentContext
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            if (_previouslySaved == null)
-            {
-                MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(_directory, cancellationToken).ConfigureAwait(false);
-                _previouslySaved = new HashSet<(string MediaId, string Variant)>();
-                for (int offset = 0; offset < manifest.Count; offset += 500)
-                    _previouslySaved.UnionWith(manifest.GetPage(offset, 500).Select(asset => (asset.MediaIdentifier, asset.Variant)));
-            }
+            await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
             List<DownloadItem> selected = new List<DownloadItem>();
             int excluded = 0;
             foreach (DownloadItem item in candidates)
@@ -344,7 +354,8 @@ internal sealed class ThreadContentContext
                     || !SameMetadata(decision.Metadata, metadata))
                 {
                     decision = await _runtime.Catalog.GetOrCreateDecisionAdmittedAsync(admission, metadata, _runtime.Rules,
-                        _previouslySaved.Contains((item.MediaIdentifier, item.Variant)) || owner.IsMediaDownloaded(item.MediaIdentifier, item.Variant), cancellationToken).ConfigureAwait(false);
+                        FindPreviouslySavedDestination(item.MediaIdentifier, item.Variant) != null || owner.IsMediaDownloaded(item.MediaIdentifier, item.Variant),
+                        cancellationToken, registerMediaDirectory: true).ConfigureAwait(false);
                     _decisions[(item.MediaIdentifier, item.Variant)] = decision;
                 }
                 if (decision.Selection.Outcome == MediaSelectionOutcome.Selected) selected.Add(ToItem(decision.Metadata, owner));

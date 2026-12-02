@@ -2356,7 +2356,7 @@
     "destination.check": "检查文件夹",
     "destination.cancel": "取消检查",
     "destination.policy": "检查会在现有文件夹中短暂写入一个小测试文件，然后再将其删除；不会创建文件夹。更改文件夹或预留空间后，“应用”也会进行检查。“取消”只会停止等待，不会停止系统的文件操作。",
-    "destination.scope": "现有的串和版块保留其文件夹。不会移动任何文件。",
+    "destination.scope": "新下载使用此文件夹。已受理的下载及其重试仍使用原目标位置。现有文件保留在原处。",
     "destination.normalized": "绝对目标路径（未解析链接）：{0}",
     "destination.noPreview": "无法预览绝对目标路径：请先更正路径。",
     "destination.NotChecked": "未检查。更改文本不会访问该文件夹。",

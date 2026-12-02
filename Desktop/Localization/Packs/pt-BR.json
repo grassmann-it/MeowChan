@@ -2045,7 +2045,7 @@
     "destination.check": "Verificar pasta",
     "destination.cancel": "Cancelar verificação",
     "destination.policy": "A verificação grava brevemente um pequeno arquivo de teste na pasta existente e o exclui em seguida; nenhuma pasta é criada. Aplicar também verifica após uma mudança de pasta ou de reserva. Cancelar só interrompe a espera, não a operação de arquivo do sistema.",
-    "destination.scope": "Tópicos e boards existentes mantêm a pasta deles. Nenhum arquivo é movido.",
+    "destination.scope": "Novos downloads usam esta pasta. Os downloads aceitos e as novas tentativas mantêm seu destino. Os arquivos existentes permanecem onde estão.",
     "destination.normalized": "Destino absoluto (links não resolvidos): {0}",
     "destination.noPreview": "Sem prévia do destino absoluto: corrija o caminho primeiro.",
     "destination.NotChecked": "Não verificado. Alterar o texto não acessa a pasta.",
