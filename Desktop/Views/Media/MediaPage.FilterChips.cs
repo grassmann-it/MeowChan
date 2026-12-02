@@ -34,6 +34,7 @@ public sealed partial class MediaPage
     // A filter that matches nothing offers the way back in the empty grid as well.
     private readonly Button _emptyReset = new() { Name = "MediaEmptyReset", IsVisible = false };
     private readonly Button _emptySearchInArchive = new() { Name = "MediaEmptySearchInArchive", IsVisible = false };
+    private ContextMenuHost? _filterChipRowMenu;
     private string[] _renderedChips = Array.Empty<string>();
 
     // F05: "+ Filter" and "Reset filters" share the chips' height, inset and vertical centring (WorkspaceChips.MarkRowItem), and stay on the first line.
@@ -93,7 +94,7 @@ public sealed partial class MediaPage
         Grid row = new() { Name = "MediaFilterChipRow", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,*"), ColumnSpacing = 8, Background = Avalonia.Media.Brushes.Transparent };
         // M3: a right click on the row (or the Menu key on "+ Filter" or "Reset all") writes the whole filter as a query and resets it;
         // every chip's menu offers the same two.
-        WorkspaceChips.AttachMenu(row, () => _lifetime.IsCancellationRequested || ActiveFilterCount == 0 ? null
+        _filterChipRowMenu = WorkspaceChips.AttachMenu(row, () => _lifetime.IsCancellationRequested || ActiveFilterCount == 0 ? null
             : FilterChipMenu.ComposeRow(Texts.T("media.filter.active"), () => _ = CopyFiltersAsTextAsync(), ResetFiltersFromChip),
             () => FilterSurfaceToggle.Focus(NavigationMethod.Tab));
         row.Children.Add(_filterChips);

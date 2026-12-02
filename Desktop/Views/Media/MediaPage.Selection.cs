@@ -13,6 +13,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.MediaActions;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Tags;
@@ -385,7 +386,7 @@ public sealed partial class MediaPage
         try
         {
             // Reading the manifests is IO and a large plan is a long loop: neither belongs on the UI thread. The plan holds no controls.
-            MediaLibraryExportPlan plan = await Task.Run(() => MediaLibraryExport.BuildAsync(tiles, _openManifest, _lifetime.Token), _lifetime.Token);
+            MediaLibraryExportPlan plan = await Task.Run(() => MediaLibraryExport.BuildAsync(tiles, _openManifest, _lifetime), _lifetime);
             ShowSelectionNote(plan.Unavailable == 0 ? null : Texts.Count("viewer.favorites.unavailable", plan.Unavailable));
             await export(plan.Assets, plan.Unavailable, scope);
         }
@@ -473,7 +474,7 @@ public sealed partial class MediaPage
         static bool Usable(Control? control) => control != null && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
         Control host = Usable(anchor) ? anchor! : Usable(_selTag) ? _selTag : scopeLabel == null && Usable(_selMore) ? _selMore : _grid;
         if (singleCurrent != null) services = GuardTagWrites(services, singleCurrent, sidebarToken);
-        using CancellationTokenSource writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, matchQuery);
+        using CancellationTokenSource writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, matchQuery);
         MediaSelectionTagSession session = NewSelectionTagSession(tiles,
             matches ? GuardTagWrites(services, MatchesCurrent, writeLifetime.Token) : services);
         MediaLibraryTileRow? lead = SelectedRow;
@@ -616,7 +617,7 @@ public sealed partial class MediaPage
         ShowSelectionNote(Texts.T("folderSource.selection.hashing", unhashed.Length.ToString("N0", Texts.Culture)));
         try
         {
-            IReadOnlyDictionary<MediaLibraryEntry, MediaLibraryEntry> hashed = await hash(unhashed, _lifetime.Token);
+            IReadOnlyDictionary<MediaLibraryEntry, MediaLibraryEntry> hashed = await hash(unhashed, _lifetime);
             MediaLibraryEntry Map(MediaLibraryEntry entry) => hashed.TryGetValue(entry, out MediaLibraryEntry? updated) ? updated : entry;
             return tiles.Select(tile => tile with { Entry = Map(tile.Entry), Occurrences = tile.Occurrences.Select(Map).ToArray() }).ToArray();
         }

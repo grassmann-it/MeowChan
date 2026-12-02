@@ -17,10 +17,10 @@ public sealed partial class MediaPage
 {
     private async Task<string?> ReadMediaMenuMd5Async(MediaLibraryEntry entry)
     {
-        MediaAssetReference? asset = await MediaSourceMenu.ReadAssetAsync(entry, OpenManifestAsync, _lifetime.Token);
+        MediaAssetReference? asset = await MediaSourceMenu.ReadAssetAsync(entry, OpenManifestAsync, _lifetime);
         if (MediaSourceMenu.Md5(asset) is { } digest) return digest;
         return entry.Presence == MediaLibraryPresence.Missing
-            ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, _lifetime.Token)) : null;
+            ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, _lifetime)) : null;
     }
 
     private static async Task<string?> ReadBatchMd5Async(MediaLibraryEntry entry, CancellationToken token)
@@ -51,7 +51,7 @@ public sealed partial class MediaPage
         {
             items.Add(MediaMenuBuilder.ContextItem(session, key, () => window.OpenMd5BatchAsync(entries()
                 .Where(IsOriginal)
-                .DistinctBy(entry => (entry.Directory, entry.AssetId)).ToArray(), ReadBatchMd5Async, _lifetime.Token),
+                .DistinctBy(entry => (entry.Directory, entry.AssetId)).ToArray(), ReadBatchMd5Async, _lifetime),
                 () => window.CanOfferMd5Batch, run, icon: "search"));
         }
 

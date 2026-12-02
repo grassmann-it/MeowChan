@@ -46,7 +46,7 @@ public sealed partial class MediaPage
         if (thread == null || _lifetime.IsCancellationRequested) return;
 
         // The catalog has the captured posts before a library scan can reach this thread or open its media volumes.
-        CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationTokenSource request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _mediaCountRequest = request;
         _mediaCountTask = CancellationWork.RunAsync(request, token => ReadThreadMediaAsync(thread, token), () =>
         {

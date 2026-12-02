@@ -319,7 +319,7 @@ public sealed partial class MediaPage
 
     private async Task ApplyMediaStampAsync(MediaStampRun run, CancellationToken query)
     {
-        using CancellationTokenSource write = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, query);
+        using CancellationTokenSource write = CancellationTokenSource.CreateLinkedTokenSource(_lifetime, query);
         _mediaStampWrite = write;
         try
         {
@@ -334,7 +334,7 @@ public sealed partial class MediaPage
     private void StartMediaStampUndo()
     {
         if (_selectionBusy || _lifetime.IsCancellationRequested || _mediaStampRun is not { CanUndo: true } run) return;
-        OpenActions.Start(() => RunMediaStampAsync(() => run.UndoAsync(_lifetime.Token)), "media.stamp.undo");
+        OpenActions.Start(() => RunMediaStampAsync(() => run.UndoAsync(_lifetime)), "media.stamp.undo");
     }
 
     private async Task RunMediaStampAsync(Func<Task> action)

@@ -45,7 +45,7 @@ public sealed partial class MediaPage
         {
             _activeAudioScan?.Cancel();
             if (_lifetime.IsCancellationRequested) return;
-            scan = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            scan = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
             _audioScan = _activeAudioScan = scan;
         }
         MediaAudioMap current = _audio;

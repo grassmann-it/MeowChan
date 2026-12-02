@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -33,12 +34,14 @@ namespace MeowChan;
 /// Archive-wide media grid. Reads the catalog and media manifests only; builds the derived media index
 /// in the background, shows a cached index right away, and never changes archive data.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "The workspace host calls EndLifetime, which disposes the page and query cancellation sources and the filter row menu.")]
 public sealed partial class MediaPage : UserControl
 {
     private readonly Func<CancellationToken, Task<ArchiveReader>> _openReader;
     private readonly Func<string, CancellationToken, Task<MediaAssetSnapshot>> _openManifest;
     private readonly MediaLibraryIndexCacheFile? _cacheFile;
-    private readonly CancellationTokenSource _lifetime = new();
+    private readonly CancellationTokenSource _lifetimeSource = new();
+    private readonly CancellationToken _lifetime;
     // Manifest views of this page (thumbnails, sound check) that the index build may reuse; see MediaManifestCache.
     private readonly MediaManifestCache _manifests;
     private readonly TextBlock _title = new() { Classes = { "page-title" } };
@@ -180,6 +183,7 @@ public sealed partial class MediaPage : UserControl
         Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, string? cachePath = null)
     {
         _openReader = openReader ?? throw new ArgumentNullException(nameof(openReader));
+        _lifetime = _lifetimeSource.Token;
         // Every key of the page runs in the "media" context, as the gallery's keys do in theirs: a default that a saved binding took away only elsewhere
         // (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _pageKeyContext = KeyContextHost.Install(this, _ => "media");
@@ -188,7 +192,7 @@ public sealed partial class MediaPage : UserControl
         AutomationProperties.SetAutomationId(_status, "MediaStatus");
         AutomationProperties.SetAutomationId(_empty, "MediaEmpty");
         // Only the real manifest reader is checked by file identity; a supplied opener keeps the per-build behavior.
-        _manifests = new MediaManifestCache(openManifest, _lifetime.Token);
+        _manifests = new MediaManifestCache(openManifest, _lifetime);
         _cacheFile = cachePath == null ? null : new MediaLibraryIndexCacheFile(cachePath);
         Name = "MediaPage";
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
@@ -304,7 +308,7 @@ public sealed partial class MediaPage : UserControl
         if (_lifetime.IsCancellationRequested) return;
         if (force) RefreshContentBoundary();
         _building?.Cancel();
-        CancellationTokenSource building = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationTokenSource building = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _building = building;
         _failed = false;
         _manifests.Invalidate(); // Files may have changed: earlier manifest views must prove their file identity again.
@@ -449,6 +453,7 @@ public sealed partial class MediaPage : UserControl
     /// </param>
     private void Present(bool keepView = false, bool boundaryChanged = false)
     {
+        if (_lifetime.IsCancellationRequested) return;
         _presenting?.Cancel();
         _presenting = null;
         // A query presentation that is still being computed is not turned into a data one by a refresh that replaces it.
@@ -898,8 +903,8 @@ public sealed partial class MediaPage : UserControl
 
     private async Task<string?> ReadMediaSearchUrlAsync(MediaLibraryEntry entry)
     {
-        if (entry.AssetId != null) return await MediaSourceMenu.ReadOriginalAsync(entry, OpenManifestAsync, _lifetime.Token);
-        return MediaSourceMenu.Original(await ReadMediaAttachmentAsync(entry, _lifetime.Token));
+        if (entry.AssetId != null) return await MediaSourceMenu.ReadOriginalAsync(entry, OpenManifestAsync, _lifetime);
+        return MediaSourceMenu.Original(await ReadMediaAttachmentAsync(entry, _lifetime));
     }
 
     private async Task<CapturedAttachment?> ReadMediaAttachmentAsync(MediaLibraryEntry entry, CancellationToken token)
@@ -1538,8 +1543,8 @@ public sealed partial class MediaPage : UserControl
             try
             {
                 string? path = entry.FolderItemId != null && entry.Sha256 == null
-                    ? await Task.Run(() => UnhashedFolderFilePath(entry), _lifetime.Token)
-                    : (await ResolvePanelEntryAsync(entry, _lifetime.Token))?.Asset.Path;
+                    ? await Task.Run(() => UnhashedFolderFilePath(entry), _lifetime)
+                    : (await ResolvePanelEntryAsync(entry, _lifetime))?.Asset.Path;
                 externalReason = MediaFileActions.DefaultProgramBlockedReason(path);
             }
             catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
@@ -1651,9 +1656,11 @@ public sealed partial class MediaPage : UserControl
     internal void EndLifetime()
     {
         if (_lifetime.IsCancellationRequested) return;
+        _lifetimeSource.Cancel();
+        _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();
         InvalidateSharedMediaMenu();
-        _lifetime.Cancel();
+        _filterChipRowMenu?.Dispose();
         EndMediaStamp();
         _nameFilter.CancelPendingQuery();
         _building?.Cancel();

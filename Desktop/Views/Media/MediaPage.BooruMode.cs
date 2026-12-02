@@ -149,7 +149,7 @@ public sealed partial class MediaPage
         IReadOnlyList<MediaLibraryEntry> shown = _shown;
         MediaLibraryUserData data = _userData;
         Func<BooruCatalogSnapshot?>? readBooru = _providerEntries > 0 ? ReadBooruCatalog : null;
-        CancellationTokenSource counting = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationTokenSource counting = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _tagCounting = counting;
         TagCountRuns++;
         // "Counting…" only when the count takes a moment: a quick one must not make the line flicker.

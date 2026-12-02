@@ -392,7 +392,7 @@ public sealed partial class MediaPage
             }
             return;
         }
-        CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _panelLoading = loading;
         PanelTask = LoadPanelAsync(panel, row, mediumKey, ticket, target, loading.Token);
     }
