@@ -51,13 +51,20 @@ public partial class MainWindow
     private BooruAccountScope? ResolveBooruAccountScope(string owner, string sourceId) =>
         _session.Plugins?.GetBooruAccounts().FirstOrDefault(entry => entry.Scope.PluginId == owner && entry.Scope.SourceId == sourceId)?.Scope;
 
-    private void OpenBooruAccount(BooruAccountScope scope)
+    private void OpenBooruAccount(BooruAccountScope scope) => OpenBooruAccount(scope, null);
+
+    private void OpenBooruAccount(BooruAccountScope scope, Func<bool>? stillRequested)
     {
         var session = _session;
-        if (ResolveBooruAccountScope(scope.PluginId, scope.SourceId) != scope || !NavigateWorkspace(WorkspacePage.Settings)) return;
+        bool ScopeCurrent() => session.Plugins?.GetBooruAccounts().Any(entry => entry.Scope == scope) == true;
+        if (!ScopeCurrent() || !NavigateWorkspace(WorkspacePage.Settings)) return;
+        int navigation = _mediaPageNavigationRevision;
+        long watcherNavigation = _downloadsWatcherNavigationRevision;
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_isClosing && ReferenceEquals(session, _session) && _selectedPage == WorkspacePage.Settings)
+            if (!_isClosing && ReferenceEquals(session, _session) && _selectedPage == WorkspacePage.Settings
+                && navigation == _mediaPageNavigationRevision && ScopeCurrent()
+                && (stillRequested is null || (watcherNavigation == _downloadsWatcherNavigationRevision && stillRequested())))
                 _settingsEditor?.RevealBooruAccount(scope);
         }, DispatcherPriority.Loaded);
     }

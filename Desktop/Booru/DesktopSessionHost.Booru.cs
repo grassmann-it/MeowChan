@@ -27,6 +27,7 @@ internal sealed partial class DesktopSessionHost
     private readonly SemaphoreSlim _booruGate = new(1, 1);
     private readonly object _booruSync = new();
     private readonly Dictionary<string, BooruSessionComposition> _booruCompositions = new(StringComparer.Ordinal);
+    private readonly Dictionary<BooruWorkbenchServices, BooruWatcherListModel> _booruWatcherLists = new();
     // Every composition that may have reached StartAsync is retained until the shared queue has physically drained.
     // This is deliberately broader than the UI availability gate: a recovery or an accepted original may still hold
     // the composition's client after its watcher host was stopped. There is no owner-scoped DownloadQueue drain in
@@ -84,6 +85,17 @@ internal sealed partial class DesktopSessionHost
                     .Select(composition => composition.Services)
                     .OrderBy(services => services.Search.ProviderId != DanbooruPostReference.ProviderId)
                     .ThenBy(services => services.Search.ProviderId, StringComparer.Ordinal).ToArray();
+        }
+    }
+
+    internal BooruWatcherListModel GetBooruWatcherList(BooruWorkbenchServices services)
+    {
+        lock (_booruSync)
+        {
+            if (_booruClosed) throw new ObjectDisposedException(nameof(DesktopSessionHost));
+            if (!_booruWatcherLists.TryGetValue(services, out BooruWatcherListModel? list))
+                _booruWatcherLists.Add(services, list = new(services.Watchers, services.Clock));
+            return list;
         }
     }
 
@@ -333,13 +345,17 @@ internal sealed partial class DesktopSessionHost
     private async Task<Task> StopBooruBeforeQueueAsync()
     {
         Task background;
+        BooruWatcherListModel[] watcherLists;
         lock (_booruSync)
         {
             _booruClosed = true;
+            watcherLists = _booruWatcherLists.Values.ToArray();
+            _booruWatcherLists.Clear();
             _disabledBooruWorkbenchServices = null;
             foreach (BooruProviderBinding binding in _booruBindings) binding.AvailabilityChanged -= OnBooruAvailabilityChanged;
             background = Task.WhenAll(_booruStart, _booruRefresh);
         }
+        foreach (BooruWatcherListModel list in watcherLists) list.Dispose();
         Task stopped = Task.WhenAll(background, StopComposedBooruAsync());
         try { await stopped.WaitAsync(BooruStopWait).ConfigureAwait(false); }
         catch (TimeoutException) { _logger.Warning("The Danbooru watchers did not stop within {Seconds} s; the queue stops anyway.", BooruStopWait.TotalSeconds); }

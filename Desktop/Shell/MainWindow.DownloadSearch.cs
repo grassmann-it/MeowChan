@@ -52,10 +52,10 @@ public partial class MainWindow
             _ when _restoreCompleted => Texts.T("menu.unavailable.restoring"),
             _ => Texts.T("shell.starting")
         };
-    public int VisibleResultCount => this.FindControl<TabControl>("DownloadsTabs")?.SelectedIndex == 1
-        ? VisibleBoards.Count : VisibleThreads.Count;
+    public int VisibleResultCount => _workspaceInitialized && IsDownloadsWatcherTab ? _downloadsWatcherRows.Length
+        : this.FindControl<TabControl>("DownloadsTabs")?.SelectedIndex == 1 ? VisibleBoards.Count : VisibleThreads.Count;
     public bool CanFocusDownloadSearch => _workspaceInitialized && _selectedPage == WorkspacePage.Downloads
-        && !_isClosing && IsEnabled && !_largeReaderOpen && (_gallery == null || _gallerySuspended);
+        && !IsDownloadsWatcherTab && !_isClosing && IsEnabled && !_largeReaderOpen && (_gallery == null || _gallerySuspended);
 
     public void FocusDownloadSearch()
     {
@@ -235,7 +235,8 @@ public partial class MainWindow
     {
         if (!_workspaceInitialized) return;
         bool active = !string.IsNullOrWhiteSpace(DownloadSearchText);
-        DownloadSearchBar.IsVisible = _downloadSearchOpen || active;
+        bool watchers = IsDownloadsWatcherTab;
+        DownloadSearchBar.IsVisible = !watchers && (_downloadSearchOpen || active);
         DownloadSearchInput.IsVisible = _downloadSearchOpen;
         DownloadSearchButton.IsChecked = _downloadSearchOpen;
         // While the field is shown its own clear button is the way to empty it; the bar button covers the folded bar.
@@ -258,8 +259,9 @@ public partial class MainWindow
         ToolTip.SetTip(summary, summary.Text);
         AutomationProperties.SetName(summary, summary.Text);
         bool boards = DownloadsTabs.SelectedIndex == 1;
-        ThreadsResultPanel.IsVisible = !boards;
-        BoardsResultPanel.IsVisible = boards;
+        ThreadsResultPanel.IsVisible = !watchers && !boards;
+        BoardsResultPanel.IsVisible = !watchers && boards;
+        DownloadsWatcherPanel.IsVisible = watchers;
         // The cache is capped/truncated and has no historical board grid. Neither its membership
         // nor an absent/broken cache can establish a session count or a failed literal search.
         ThreadsTab.Header = current ? Texts.T("downloads.threadsCount", VisibleThreads.Count) : Texts.T("downloads.threads");
@@ -273,7 +275,7 @@ public partial class MainWindow
         BoardsEmptyPanel.IsVisible = BoardsEmptyState.IsVisible;
         BoardsEmptyImportButton.IsVisible = BoardsEmptyState.IsVisible && current && !active;
         string? actionLabel = null;
-        if (current && active && VisibleResultCount == 0)
+        if (!watchers && current && active && VisibleResultCount == 0)
         {
             int matches = boards ? VisibleThreads.Count : VisibleBoards.Count;
             actionLabel = matches == 0 ? Texts.T("downloads.searchClearQuery")

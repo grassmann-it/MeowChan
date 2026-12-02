@@ -203,6 +203,7 @@ internal static partial class SmokeScenarios
         ["clipboard-monitor"] = new(SmokeStage.Ready, mainWindow => ClipboardMonitorChecks.RunAsync(mainWindow)),
         ["download-safety"] = new(SmokeStage.Ready, mainWindow => DownloadSafetyLimitChecks.RunAsync(mainWindow)),
         ["booru-workbench"] = new(SmokeStage.Ready, mainWindow => BooruWorkbenchChecks.RunAsync(mainWindow)),
+        ["downloads-booru-watchers"] = new(SmokeStage.Ready, mainWindow => DownloadsBooruWatcherChecks.RunAsync(mainWindow)),
         ["booru-search-toolbar"] = new(SmokeStage.Ready, mainWindow => BooruWorkbenchChecks.RunSearchToolbarAsync(mainWindow))
         {
             Configure = config =>

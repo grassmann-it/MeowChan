@@ -21,7 +21,7 @@ public partial class MainWindow
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyAllUrlsButton.Command = new DelegateCommand(
             async () => await CopyUrlsAsync(UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url))),
-            () => !_isClosing && (UrlList.Count > 0 || BoardsList.Count > 0));
+            () => !_isClosing && !IsDownloadsWatcherTab && (UrlList.Count > 0 || BoardsList.Count > 0));
         ComboBox modes = WorkspaceModeComboBox;
         RefreshWorkspaceModeSelectionPresentation(modes);
         modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();

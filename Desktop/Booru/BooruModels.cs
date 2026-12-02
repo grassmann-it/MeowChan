@@ -177,4 +177,5 @@ internal sealed record BooruWatcherView(
     string? LatestPostId = null)
 {
     internal int HiddenCount { get; init; }
+    internal DanbooruWatcherCheckSummary? LastCheck { get; init; }
 }

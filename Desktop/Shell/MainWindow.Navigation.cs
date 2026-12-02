@@ -415,6 +415,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Settings) _settingsEditor?.EndSearchVisit();
         if (_selectedPage == WorkspacePage.Rules && page != WorkspacePage.Rules) _rulesPage?.DeactivateRuleDecisions();
         _selectedPage = page;
+        RefreshDownloadsWatcherVisit();
         UpdateMediaFocusChrome(); // the media focus mode hides the shell's chrome on the Media page only
         WorkspaceBody.IsVisible = page == WorkspacePage.Downloads;
         if (page == WorkspacePage.Downloads) RefreshWorkspaceInspector();
@@ -847,8 +848,10 @@ public partial class MainWindow
             : Rules.MediaRuleScope.ForThread(id.Source, id.Board, id.Thread));
     }
 
-    private async void OnCheckSelectionClick(object? sender, RoutedEventArgs e) =>
-        await CheckDownloadSelectionAsync(DownloadsTabs.SelectedIndex == 1, false);
+    private async void OnCheckSelectionClick(object? sender, RoutedEventArgs e)
+    {
+        if (!IsDownloadsWatcherTab) await CheckDownloadSelectionAsync(DownloadsTabs.SelectedIndex == 1, false);
+    }
 
     private void DisposeWorkspacePages()
     {

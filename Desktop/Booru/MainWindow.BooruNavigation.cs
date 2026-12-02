@@ -71,7 +71,7 @@ public partial class MainWindow
         // same provider id. Never let callbacks from the previous page reach the new one.
         DisposeBooruPage();
         IReadOnlyList<BooruDisabledSourceInfo> installedSources = _session.GetInstalledBooruWorkbenchSources();
-        BooruPage page = new(services, sources, installedSources: installedSources);
+        BooruPage page = new(services, sources, installedSources: installedSources, watcherList: _session.GetBooruWatcherList);
         page.View.EditContent = () => RequestBooruContentChoice();
         page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
         ConfigureBooruMediaLinks(page);
@@ -158,6 +158,7 @@ public partial class MainWindow
         }
         if (_isClosing) return;
 
+        RefreshDownloadsWatcherVisit();
         _settingsEditor?.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
         if (_booruPage is { } page && !page.HasSources(_session.ActiveBooruServices)) DisposeBooruPage();
         if (_selectedPage == WorkspacePage.Booru && CanOpenBooru)

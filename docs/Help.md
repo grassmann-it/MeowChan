@@ -828,6 +828,18 @@ controls. Local-media rating and tagging actions do not apply to these previews.
 
 #### Saved watchers
 
+**Downloads → Booru Watchers** shows the profile’s searches across active Booru sources.
+Select a row for its last check, retry reason and local findings. Use the status filter
+to find waiting, checking, paused or blocked watchers. **Open in Booru** focuses the same
+watcher. Use **Sources / Accounts** on a Gelbooru row to reach its separate watcher approval.
+Choose a saved original in the details to **Show in Media**.
+
+**Downloads → Booru-Watcher** zeigt die Suchen des Profils über aktive Booru-Quellen hinweg.
+Wähle eine Zeile für die letzte Prüfung, den Wartegrund und lokale Funde. Der Statusfilter
+zeigt wartende, prüfende, pausierte oder blockierte Suchbeobachtungen. **In Booru öffnen**
+fokussiert dieselbe Suchbeobachtung. **Quellen / Konten** führt bei Gelbooru zur separaten
+Watcher-Freigabe. Wähle in den Details ein gespeichertes Original und dann **In Medien zeigen**.
+
 - **Create.** Saves the explicit query. The first successful check establishes a
   baseline **from now**; it does not download the historical result list.
   Automatic checks normally run once an hour while the app and source are ready.

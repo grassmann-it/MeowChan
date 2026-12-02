@@ -29,6 +29,7 @@ public partial class MainWindow
 
     private void ToggleDownloadColumns(Control? anchor)
     {
+        if (IsDownloadsWatcherTab) return;
         var button = DownloadsColumnsButton;
         if (PopupToggle.ConsumeActivation(button))
         {

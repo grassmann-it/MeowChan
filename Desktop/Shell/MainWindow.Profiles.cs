@@ -113,6 +113,7 @@ public partial class MainWindow
     internal async Task OpenNewProfileDialogAsync()
     {
         if (!CanUseProfiles) return;
+        ++_downloadsWatcherNavigationRevision;
         NewProfileDialog dialog = new(CreateProfileService(), _config.Language);
         _profileDialog = dialog;
         ProfileActionResult? result;
@@ -125,6 +126,7 @@ public partial class MainWindow
     internal async Task OpenSwitchProfileDialogAsync()
     {
         if (!CanUseProfiles) return;
+        ++_downloadsWatcherNavigationRevision;
         SwitchProfileDialog dialog = new(CreateProfileService());
         _profileDialog = dialog;
         ProfileSwitchOutcome? outcome;

@@ -93,11 +93,12 @@ public partial class MainWindow
     private void RefreshDownloadsToolbarEmptiness(bool searchActive)
     {
         bool hasRows = UrlList.Count > 0 || BoardsList.Count > 0 || _startupPreviewShown;
-        bool tools = hasRows || searchActive || _downloadSearchOpen;
+        bool watchers = IsDownloadsWatcherTab;
+        bool tools = !watchers && (hasRows || searchActive || _downloadSearchOpen);
         foreach (string name in new[] { "DownloadSearchButton", "DownloadsColumnsButton", "CopyAllUrlsButton" })
             WorkspaceControl<Button>(name).IsVisible = tools;
         // The inspector's own close button remains when it is already open.
-        DetailsToggleButton.IsVisible = tools || WorkspaceInspector.IsVisible;
+        DetailsToggleButton.IsVisible = tools || (watchers && SelectedDownloadsWatcher is not null) || WorkspaceInspector.IsVisible;
         WorkspaceListActions.IsVisible = tools || DetailsToggleButton.IsVisible;
     }
 }

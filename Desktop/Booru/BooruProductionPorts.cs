@@ -354,7 +354,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     {
         BooruWatcherStatus mapped = status.Activity switch
         {
-            DanbooruWatcherActivity.Checking => BooruWatcherStatus.Checking,
+            DanbooruWatcherActivity.Checking or DanbooruWatcherActivity.QueuedForCheck => BooruWatcherStatus.Checking,
             DanbooruWatcherActivity.Paused => BooruWatcherStatus.Paused,
             DanbooruWatcherActivity.Cooldown => BooruWatcherStatus.Cooldown,
             DanbooruWatcherActivity.Error => BooruWatcherStatus.Error,
@@ -364,9 +364,9 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             ?? (mapped == BooruWatcherStatus.Cooldown ? providerCooldown : null);
         string? error = status.ErrorCode;
         return new BooruWatcherView(status.WatcherId, status.Query, mapped, status.CreatedAtUtc, status.LastCheckedAtUtc,
-            mapped is BooruWatcherStatus.Active ? status.NextCheckAtUtc : null, cooldown, error,
+            mapped is BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown ? status.NextCheckAtUtc : null, cooldown, error,
             stored?.HitCount ?? 0, stored?.QueuedCount ?? 0, status.BaselineEstablished, status.BudgetLimited,
-            stored?.LatestPostId) { HiddenCount = status.LastCheck?.HiddenCount ?? 0 };
+            stored?.LatestPostId) { HiddenCount = status.LastCheck?.HiddenCount ?? 0, LastCheck = status.LastCheck };
     }
 
     // Called only with availability closed and the old host physically drained. Escaped UI handles stay valid,

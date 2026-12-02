@@ -205,7 +205,8 @@ public partial class MainWindow
     }
 
     private bool CanShowInspectorPreviews() => _workspaceInitialized && !_isClosing && !_galleryCoversWorkspace && !_largeReaderOpen
-        && WindowState != WindowState.Minimized && WorkspaceInspector.IsEffectivelyVisible && _selectedPage == WorkspacePage.Downloads;
+        && !IsDownloadsWatcherTab && WindowState != WindowState.Minimized && WorkspaceInspector.IsEffectivelyVisible
+        && _selectedPage == WorkspacePage.Downloads;
 
     private void RefreshInspectorPreviews(object? selection, bool single)
     {
