@@ -19,17 +19,21 @@ public partial class MainWindow
     private async void OnDownloadStorageMenuClick(object? sender, RoutedEventArgs e)
     {
         if (!_restoreCompleted || _isClosing || WorkspaceCommandBusy) return;
-        await OpenActions.RunAsync(() =>
-            new DownloadStorageWindow(_config.DownloadPath, CreateDownloadStorageActions()).ShowDialog(this), "downloads.storage");
+        await OpenActions.RunAsync(async () =>
+        {
+            using var dialog = new DownloadStorageWindow(_config.DownloadPath, CreateDownloadStorageActions());
+            await dialog.ShowDialog(this);
+        }, "downloads.storage");
     }
 
-    private DownloadStorageActions? CreateDownloadStorageActions()
+    private DownloadStorageActions? CreateDownloadStorageActions(long? draftReserveBytes = null)
     {
         if (_session.StorageRelocation is not { } service) return null;
         string previousRoot = _session.Config.DownloadPath;
         return new(PreviewAsync, ReadStatusAsync,
             token => RunDownloadStorageCommandAsync(service.ResumeAsync, token), PauseAsync,
-            (operation, token) => RunDownloadStorageCommandAsync(current => ReleaseAsync(operation, current), token));
+            (operation, token) => RunDownloadStorageCommandAsync(current => ReleaseAsync(operation, current), token),
+            token => RunDownloadStorageCommandAsync(service.EndAsync, token));
 
         async Task<DownloadStoragePreview> PreviewAsync(DownloadStorageRequest selection, CancellationToken token)
         {
@@ -37,13 +41,18 @@ public partial class MainWindow
             bool discovering = !all && selection.Threads.Count == 0;
             var active = _session.Projection.View.Threads.Select(row => row.Snapshot).Where(IsStorageTransferCandidate)
                 .GroupBy(thread => thread.Id).ToDictionary(group => group.Key, group => group.First());
+            string? effectivePrevious = string.Equals(
+                System.IO.Path.TrimEndingDirectorySeparator(previousRoot),
+                System.IO.Path.TrimEndingDirectorySeparator(selection.Destination),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                ? null : previousRoot;
             var request = new StorageRelocationRequest(selection.Destination,
                 all ? StorageRelocationScope.AllManaged : StorageRelocationScope.SelectedThreads,
                 all ? null : discovering ? active.Keys.ToArray() : selection.Threads, all && selection.IncludeBooru,
-                PreviousRoot: previousRoot);
+                PreviousRoot: effectivePrevious);
             if (discovering && active.Count == 0)
                 return new([], [], 0, 0, null, 0, [], null);
-            StorageRelocationPreview preview = await service.PreviewAsync(request, token);
+            StorageRelocationPreview preview = await service.PreviewAsync(request, token, draftReserveBytes);
             DownloadStorageThread[] candidates = discovering ? DiscoverStorageThreads(active.Values, preview) : [];
             string[] findings = preview.Findings.Select(DescribeStorageFinding).ToArray();
             bool eligible = all || selection.Threads.All(active.ContainsKey);
@@ -91,7 +100,8 @@ public partial class MainWindow
                 CanResume: !running && (recoverable || retryRelease),
                 CanPause: _activeDownloadStorageCommand is { IsCancellationRequested: false } ||
                     !running && status.State == StorageRelocationState.WaitingForTransfers,
-                CanRelease: !running && !status.ReleaseRequested && (recoverable || completed && status.SwitchedBytes > 0));
+                CanRelease: !running && !status.ReleaseRequested && (recoverable || completed && status.SwitchedBytes > 0),
+                CanEnd: !running && recoverable);
         }
 
         async Task PauseAsync(CancellationToken token)

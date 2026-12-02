@@ -212,6 +212,19 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
+    private void AdoptRelocatedTagQueue(TagQueueSnapshot snapshot)
+    {
+        lock (_tagQueueSync)
+        {
+            if (_tagQueueSnapshot is { } current && snapshot.Revision >= current.Revision)
+            {
+                _tagQueueSnapshot = snapshot;
+                _tagQueueError = null;
+            }
+        }
+        SignalChanged();
+    }
+
     private void Publish(TagQueueSnapshot snapshot)
     {
         lock (_tagQueueSync) { _tagQueueSnapshot = snapshot; _tagQueueError = null; }

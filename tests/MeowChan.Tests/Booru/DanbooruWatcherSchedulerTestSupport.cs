@@ -266,8 +266,9 @@ internal sealed class CountingAdmission : IDanbooruWatcherAdmissionPort
 internal sealed class SchedulerProfile : IAsyncDisposable
 {
     private readonly ProfileLease _lease;
+    private readonly HttpClient? _client;
 
-    internal SchedulerProfile(string root, bool withQueue = false, SchedulerCdn? cdn = null)
+    internal SchedulerProfile(string root, bool withQueue = false, SchedulerCdn? cdn = null, int maxPendingDownloads = 256)
     {
         ProfileDirectory = Path.Combine(root, "profile");
         OutputRoot = Path.Combine(root, "media");
@@ -278,14 +279,16 @@ internal sealed class SchedulerProfile : IAsyncDisposable
         if (withQueue)
         {
             Work = new WorkStateStore(ProfileDirectory, _lease);
-            Queue = new DownloadQueue(1, 1L << 30);
+            Queue = new DownloadQueue(1, 1L << 30, maxPendingDownloads);
             Queue.ConfigureWorkState(Work);
         }
         Catalog.Read();
         _lease.Admission.CompleteStartup();
         if (withQueue)
-            Originals = new BooruOriginalQueue(Queue!, Catalog, OutputRoot,
-                new HttpClient(cdn ?? throw new ArgumentNullException(nameof(cdn)), disposeHandler: false));
+        {
+            _client = new HttpClient(cdn ?? throw new ArgumentNullException(nameof(cdn)), disposeHandler: false);
+            Originals = new BooruOriginalQueue(Queue!, Catalog, OutputRoot, _client);
+        }
     }
 
     internal string ProfileDirectory { get; }
@@ -299,7 +302,11 @@ internal sealed class SchedulerProfile : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         try { if (Queue != null) await Queue.StopAllAsync().WaitAsync(TestWait.Timeout); }
-        finally { _lease.Dispose(); }
+        finally
+        {
+            _client?.Dispose();
+            _lease.Dispose();
+        }
     }
 }
 

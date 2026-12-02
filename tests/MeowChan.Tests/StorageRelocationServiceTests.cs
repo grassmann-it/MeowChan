@@ -1,10 +1,12 @@
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Tags;
 
 namespace MeowChan.Tests;
 
@@ -318,6 +320,214 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
     }
 
+    [Fact]
+    public async Task PreviousRootEqualToDestinationAndAbsentPreviousRootAllowStagedRelocation()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+
+        // B1a: After saving the new default root B, managing storage with PreviousRoot == DestinationRoot (or null) must preview and start cleanly.
+        f.CurrentRoot = f.Target;
+        StorageRelocationRequest samePrevious = new(f.Target, StorageRelocationScope.SelectedThreads, [First], PreviousRoot: f.Target);
+        StorageRelocationPreview previewSame = await f.Service.PreviewAsync(samePrevious);
+        Assert.True(previewSame.CanStart, string.Join(" | ", previewSame.Findings));
+        Assert.DoesNotContain(previewSame.Findings, issue => issue.Code == StorageRelocationIssueCode.UnsafePath);
+        Assert.Single(previewSame.Candidates);
+
+        StorageRelocationPreview previewNull = await f.Service.PreviewAsync(samePrevious with { PreviousRoot = null });
+        Assert.True(previewNull.CanStart, string.Join(" | ", previewNull.Findings));
+
+        // B1b: An absent non-overlapping PreviousRoot must not block migrating candidates from another valid root.
+        string absentUnrelated = Path.Combine(temp.Path, "detached-old-root");
+        StorageRelocationPreview previewAbsent = await f.Service.PreviewAsync(samePrevious with { PreviousRoot = absentUnrelated });
+        Assert.True(previewAbsent.CanStart, string.Join(" | ", previewAbsent.Findings));
+        Assert.DoesNotContain(previewAbsent.Findings, issue => issue.Code == StorageRelocationIssueCode.DeviceChanged);
+
+        // An absent overlapping PreviousRoot must still fail closed with UnsafePath.
+        string absentNested = Path.Combine(f.Target, "nested-missing");
+        StorageRelocationPreview previewNested = await f.Service.PreviewAsync(samePrevious with { PreviousRoot = absentNested });
+        Assert.False(previewNested.CanStart);
+        Assert.Contains(previewNested.Findings, issue => issue.Code == StorageRelocationIssueCode.UnsafePath && issue.BlocksStart);
+
+        StorageRelocationStatus moved = await f.Service.StartAsync(samePrevious with { PreviousRoot = null });
+        Assert.Equal(StorageRelocationState.Completed, moved.State);
+        Assert.NotEqual(Path.GetDirectoryName(source), await f.DirectoryOfAsync(First));
+    }
+
+    [Fact]
+    public async Task SwitchUpdatesPrivateTagLocalOccurrencesAndTagQueueDirectories()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+
+        // 1. Loose file in an archived thread (no matching attachment row -> loose local tag target).
+        MediaCommitResult loose = await f.CommitAsync(First, "loose.bin", "901");
+        string threadDir = Path.GetDirectoryName(loose.Path)!;
+        await f.RegisterAsync(First, threadDir);
+
+        // 2. Manual import batch.
+        Guid batchId = Guid.NewGuid(), itemId = Guid.NewGuid();
+        string importDir = ManualImportIdentity.BatchDirectory(f.Source, batchId);
+        string importFile = ManualImportIdentity.RequestedFileName(itemId, ".pdf");
+        MediaCommitResult imported = await f.CommitAtAsync(Second, Path.Combine(importDir, importFile),
+            ManualImportIdentity.MediaIdentifier(itemId));
+        f.PutImport(new(batchId, "Tagged import", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            ManualImportBatchState.Completed, importDir, null, true, false, [], true, [
+                new(itemId, ManualImportItemState.Committed, imported.Sha256.ToLowerInvariant(), imported.Length,
+                    "tagged.pdf", SavedMediaKind.Other, ".pdf", imported.AssetId)
+            ]));
+
+        // 3. Linked Booru original.
+        BooruPostKey booruKey = BooruPostKey.FromLegacy("danbooru", "777");
+        string booruDir = Path.Combine(f.Source, "danbooru", "777");
+        MediaCommitResult booruMedia = await f.CommitAtAsync(Second, Path.Combine(booruDir, "777.png"),
+            BooruMediaIdentity.MediaIdentifier("777"));
+        f.Booru.UpsertPost(new("danbooru", "777", BooruPostClaimPresence.None), DateTimeOffset.UtcNow);
+        f.Booru.LinkLocalAsset("danbooru", "777", booruMedia.AssetId!, booruMedia.Path);
+
+        // Tag all three in private-tags.json and enqueue all three in tag-queue.json.
+        PrivateTagStore tagStore = new(f.Profile, f.Lease);
+        TagQueueStore queueStore = new(f.Profile, f.Lease);
+        ResourceId importThread = ManualImportIdentity.Thread(batchId);
+        ResourceId booruThread = BooruMediaIdentity.Thread(booruKey);
+        Assert.True(LocalMediaObservation.TryCreate(First, threadDir, Path.GetFileName(loose.Path),
+            loose.AssetId, loose.Length, loose.Sha256, out LocalMediaObservation? obsThread));
+        Assert.True(LocalMediaObservation.TryCreate(importThread, importDir, importFile,
+            imported.AssetId, imported.Length, imported.Sha256, out LocalMediaObservation? obsImport));
+        Assert.True(LocalMediaObservation.TryCreate(booruThread, booruDir, "777.png",
+            booruMedia.AssetId, booruMedia.Length, booruMedia.Sha256, out LocalMediaObservation? obsBooru));
+
+        PrivateTagCommit tag = tagStore.Define("relocated-tag");
+        tagStore.SetMediaSubjects(tag.Tag, [
+            new MediaTagSubject.Local(obsThread!, null),
+            new MediaTagSubject.Local(obsImport!, null),
+            new MediaTagSubject.Local(obsBooru!, null)
+        ], assigned: true);
+        queueStore.Add([
+            new TagQueueItem(First, threadDir, loose.AssetId!, loose.Sha256.ToLowerInvariant(), loose.Length,
+                "901", "original", null, null, null, null, false, Path.GetFileName(loose.Path), "loose.bin",
+                SavedMediaKind.Other, TagQueueState.Open, DateTimeOffset.UtcNow),
+            new TagQueueItem(importThread, importDir, imported.AssetId!, imported.Sha256.ToLowerInvariant(), imported.Length,
+                ManualImportIdentity.MediaIdentifier(itemId), ManualImportIdentity.Variant, null, null,
+                ManualImportIdentity.Format(itemId), null, false, importFile, "tagged.pdf",
+                SavedMediaKind.Other, TagQueueState.Open, DateTimeOffset.UtcNow),
+            new TagQueueItem(booruThread, booruDir, booruMedia.AssetId!, booruMedia.Sha256.ToLowerInvariant(), booruMedia.Length,
+                BooruMediaIdentity.MediaIdentifier("777"), BooruOriginalDownloadPlan.Variant, null, null,
+                null, "777", false, "777.png", "777.png",
+                SavedMediaKind.Image, TagQueueState.Open, DateTimeOffset.UtcNow)
+        ]);
+
+        f.CurrentRoot = f.Target;
+        StorageRelocationStatus status = await f.Service.StartAsync(new(f.Target, StorageRelocationScope.AllManaged,
+            IncludeBooru: true, PreviousRoot: f.Source));
+        Assert.Equal(StorageRelocationState.Completed, status.State);
+
+        string newThreadDir = await f.DirectoryOfAsync(First);
+        string newImportDir = Assert.Single(f.Imports.Read().Batches).Directory;
+        string newBooruDir = Path.GetDirectoryName(Assert.Single(f.Booru.Read().Posts).LocalPath!)!;
+        Assert.NotEqual(threadDir, newThreadDir);
+        Assert.NotEqual(importDir, newImportDir);
+        Assert.NotEqual(booruDir, newBooruDir);
+
+        PrivateTagStoreSnapshot tagsAfter = tagStore.ReadSnapshot();
+        Assert.Equal(3, tagsAfter.LocalRegistry.Occurrences.Count);
+        Assert.Equal(newThreadDir, tagsAfter.LocalRegistry.Occurrences.Single(o => o.Locator.Thread == First).Locator.Directory);
+        Assert.Equal(newImportDir, tagsAfter.LocalRegistry.Occurrences.Single(o => o.Locator.Thread == importThread).Locator.Directory);
+        Assert.Equal(newBooruDir, tagsAfter.LocalRegistry.Occurrences.Single(o => o.Locator.Thread == booruThread).Locator.Directory);
+
+        LocalMediaTagInspection inspection = await LocalMediaTagRevalidation.InspectAsync(
+            tagsAfter,
+            token => ArchiveReader.OpenAsync(f.Profile, token),
+            (dir, token) => MediaAssetReader.OpenAsync(dir, token),
+            CancellationToken.None,
+            () => f.Imports.Read(),
+            () => f.Booru.Read());
+        Assert.Empty(inspection.Orphans);
+        Assert.Equal(0, inspection.UncheckedFiles);
+
+        TagQueueSnapshot queueAfter = queueStore.Read();
+        Assert.Equal(newThreadDir, queueAfter.Items.Single(i => i.Thread == First).Directory);
+        Assert.Equal(newImportDir, queueAfter.Items.Single(i => i.Thread == importThread).Directory);
+        Assert.Equal(newBooruDir, queueAfter.Items.Single(i => i.Thread == booruThread).Directory);
+    }
+
+    [Fact]
+    public async Task NonBlockingFindingsCompleteVisiblyAndEndAsyncUnblocksStoppedOperation()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string live = await f.SeedAsync(First);
+        string missingDir = Path.Combine(f.Source, "stub", "g", "999");
+        await f.RegisterAsync(new("stub", "g", "999"), missingDir);
+        string looseOnlyDir = Directory.CreateDirectory(Path.Combine(f.Source, "stub", "g", "998")).FullName;
+        File.WriteAllText(Path.Combine(looseOnlyDir, "stray.txt"), "no manifest");
+        await f.RegisterAsync(new("stub", "g", "998"), looseOnlyDir);
+
+        f.CurrentRoot = f.Target;
+        StorageRelocationStatus completed = await f.Service.StartAsync(new(f.Target, StorageRelocationScope.AllManaged, PreviousRoot: f.Source));
+        Assert.Equal(StorageRelocationState.Completed, completed.State);
+        Assert.Contains(completed.Findings, issue => issue.Code == StorageRelocationIssueCode.MissingMedia);
+        Assert.Contains(completed.Findings, issue => issue.Code == StorageRelocationIssueCode.UnresolvedReference);
+        Assert.NotEqual(Path.GetDirectoryName(live), await f.DirectoryOfAsync(First));
+
+        // Now verify EndAsync unblocks a Blocked operation and allows starting a new relocation to C.
+        string second = await f.SeedAsync(Second);
+        string thirdRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+        f.CurrentRoot = thirdRoot;
+        string? blocker = null;
+        f.Service.BeforePublishForTests = path =>
+        {
+            blocker = Directory.CreateDirectory(path).FullName;
+            File.WriteAllText(Path.Combine(path, "occupied"), "keep");
+        };
+        StorageRelocationStatus blocked = await f.Service.StartAsync(new(thirdRoot, StorageRelocationScope.SelectedThreads, [Second], PreviousRoot: f.Source));
+        Assert.Equal(StorageRelocationState.Blocked, blocked.State);
+
+        StorageRelocationStatus ended = await f.Service.EndAsync();
+        Assert.Equal(StorageRelocationState.Completed, ended.State);
+        Assert.Contains(ended.Findings, issue => issue.Code == StorageRelocationIssueCode.StoppedByUser);
+        Assert.Equal(Path.GetDirectoryName(second), await f.DirectoryOfAsync(Second));
+
+        f.Service.BeforePublishForTests = null;
+        string fourthRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "D")).FullName;
+        f.CurrentRoot = fourthRoot;
+        StorageRelocationStatus next = await f.Service.StartAsync(new(fourthRoot, StorageRelocationScope.SelectedThreads, [Second], PreviousRoot: f.Source));
+        Assert.Equal(StorageRelocationState.Completed, next.State);
+        Assert.NotEqual(Path.GetDirectoryName(second), await f.DirectoryOfAsync(Second));
+        Assert.True(File.Exists(Path.Combine(blocker!, "occupied")));
+    }
+
+    [Fact]
+    public async Task CopiedProfileWithCompletedJournalStartsCleanlyAndAllowsNextRelocation()
+    {
+        using TempDirectory temp = new();
+        string secondMedia;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            _ = await f.SeedAsync(First);
+            secondMedia = await f.SeedAsync(Second);
+            f.CurrentRoot = f.Target;
+            Assert.Equal(StorageRelocationState.Completed, (await f.Service.StartAsync(f.Select(First))).State);
+        }
+
+        // Copy the profile directory to a brand-new inode (different ProfileDirectoryIdentity).
+        string copiedRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "copied-root")).FullName;
+        string copiedProfile = Directory.CreateDirectory(Path.Combine(copiedRoot, "profile")).FullName;
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(temp.Path, "profile")))
+            File.Copy(file, Path.Combine(copiedProfile, Path.GetFileName(file)));
+        string nextTarget = Directory.CreateDirectory(Path.Combine(copiedRoot, "B")).FullName;
+
+        await using Fixture reopened = await Fixture.OpenAsync(copiedRoot, configuredTarget: true);
+        StorageRelocationStatus? recovered = await reopened.Service.GetStatusAsync();
+        Assert.NotNull(recovered);
+        Assert.Equal(StorageRelocationState.Completed, recovered!.State);
+
+        StorageRelocationStatus next = await reopened.Service.StartAsync(new(nextTarget, StorageRelocationScope.SelectedThreads, [Second]));
+        Assert.Equal(StorageRelocationState.Completed, next.State);
+        Assert.NotEqual(Path.GetDirectoryName(secondMedia), await reopened.DirectoryOfAsync(Second));
+    }
+
     private static string Url(ResourceId id) => $"https://stub.test/{id.Board}/thread/{id.Thread}";
 
     private sealed class Fixture : IAsyncDisposable
@@ -326,6 +536,7 @@ public sealed class StorageRelocationServiceTests
         private readonly ArchiveCatalog _archive;
         private readonly StubImageBoard _provider = new();
         private readonly DownloadQueue _queue = new(1, 0);
+        internal ProfileLease Lease => _lease;
         internal WorkStateStore Work { get; }
         internal BooruCatalogStore Booru { get; }
         internal ManualImportCatalogStore Imports { get; }

@@ -10,11 +10,13 @@ namespace MeowChan.Tests.Booru;
 /// </summary>
 public sealed partial class BooruOriginalQueueTests
 {
-    [Fact]
-    public async Task TheHostStartDoesNotWaitForAQueueThatHoldsRecoveryAndItsStopCancelsTheRecovery()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheHostStartDoesNotWaitForAQueueThatHoldsRecoveryAndItsStopCancelsTheRecovery(bool startWatchers)
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         BooruPostClaim post = Post("73", Bytes(73), cdn);
         await using (Session first = new(directory.Path, cdn))
         {
@@ -26,9 +28,10 @@ public sealed partial class BooruOriginalQueueTests
         Assert.Single(second.Booru.GetPendingOriginals());
         // The shared queue now holds every new admission back (as the free-space gate or a profile transition does).
         await second.Queue.SuspendProfileProducersAsync();
-        DanbooruWatcherHost host = new(second.Catalog, second.Booru, new FakeDanbooruSearch(TimeProvider.System));
+        await using DanbooruWatcherHost host = new(second.Catalog, second.Booru,
+            new FakeDanbooruSearch(TimeProvider.System), startWatchers: startWatchers);
         await host.StartAsync().WaitAsync(TestWait.Timeout);
-        Assert.True(host.Scheduler.GetSnapshot().Running);
+        Assert.Equal(startWatchers, host.Scheduler.GetSnapshot().Running);
         Assert.Null(host.Scheduler.GetSnapshot().FaultCode);
 
         // The recovery reached the queue (Queued is raised right before the queue offer) and is parked there.
@@ -52,7 +55,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task AnUnreadableCatalogNoLongerFailsTheHostStartSoTheLoadFaultStaysVisible()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         await using Session session = new(directory.Path, cdn);
         File.WriteAllText(session.Catalog.FilePath, "{ not json");
         await using DanbooruWatcherHost host = new(session.Catalog, session.Booru, new FakeDanbooruSearch(TimeProvider.System));
@@ -67,7 +70,7 @@ public sealed partial class BooruOriginalQueueTests
     public async Task AnUnreadableCatalogIsReadAndReportedOnlyOnceAtHostStart()
     {
         using TempDirectory directory = new();
-        FakeCdn cdn = new();
+        using FakeCdn cdn = new();
         await using Session session = new(directory.Path, cdn);
         File.WriteAllText(session.Catalog.FilePath, "{ not json");
         long readsBefore = session.Catalog.Counters.FullReads;

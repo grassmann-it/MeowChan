@@ -304,9 +304,12 @@ internal sealed class ThreadContentContext
 
     internal async Task LoadSavedDestinationsAsync(CancellationToken token)
     {
+        RefreshRelocationState();
         if (_previouslySaved != null) return;
+        string directory = _runtime.Catalog.StorageRelocationRevision == 0 ? _directory
+            : await _runtime.Catalog.ResolveRelocatedDirectoryAsync(_id, _directory, token).ConfigureAwait(false);
         MediaAssetSnapshot manifest;
-        try { manifest = await MediaAssetReader.OpenAsync(_directory, token).ConfigureAwait(false); }
+        try { manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             // The journal and catalog still own known destinations. Retry this legacy lookup on a later observation.
@@ -320,6 +323,15 @@ internal sealed class ThreadContentContext
         _previouslySaved = saved;
     }
 
+    private void RefreshRelocationState()
+    {
+        long relocationRevision = _runtime.Catalog.StorageRelocationRevision;
+        if (relocationRevision == Volatile.Read(ref _decisionRelocationRevision)) return;
+        _decisions.Clear();
+        _previouslySaved = null;
+        Volatile.Write(ref _decisionRelocationRevision, relocationRevision);
+    }
+
     internal Task<IReadOnlyList<DownloadItem>?> SelectAsync(BaseThread owner, IEnumerable<DownloadItem> candidates,
         CancellationToken cancellationToken)
         => _runtime.WithStoreWriterAsync(admission => SelectAdmittedAsync(admission, owner, candidates, cancellationToken), cancellationToken);
@@ -331,13 +343,6 @@ internal sealed class ThreadContentContext
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            long relocationRevision = _runtime.Catalog.StorageRelocationRevision;
-            if (relocationRevision != Volatile.Read(ref _decisionRelocationRevision))
-            {
-                _decisions.Clear();
-                _previouslySaved = null;
-                Volatile.Write(ref _decisionRelocationRevision, relocationRevision);
-            }
             await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
             List<DownloadItem> selected = new List<DownloadItem>();
             int excluded = 0;

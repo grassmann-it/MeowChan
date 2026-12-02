@@ -16,6 +16,7 @@ namespace MeowChan.Persistence;
 /// <summary>Reads configured media paths and restores relocated media from earlier upgrade snapshots.</summary>
 internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, Dictionary<string, string> exactFiles)
 {
+    private const string OriginalOutputRoot = "originalOutputRoot";
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static readonly StringComparer PathComparer = ProfileSnapshot.PathComparer;
     private static readonly string[] Documents =
@@ -58,6 +59,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         HashSet<string> linkedRoots = media.Where(item => item.PhysicalRoot is not null).Select(item => item.Root).ToHashSet(PathComparer);
         if (snapshot.MediaRootAliases is { } recordedAliases) linkedRoots.UnionWith(recordedAliases.Keys);
         var relocation = new ProfileMediaRelocation(paths, exactFiles);
+        HashSet<string>? capturedProfileDirectories = null;
         // Earlier captures used the process directory and skipped UTF-8 BOM media documents.
         bool legacyCapture = snapshot.MediaRelocationVersion == 0;
         VisitDocuments(staged, (name, fileName, document) =>
@@ -87,11 +89,16 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             {
                 operation.Token.ThrowIfCancellationRequested();
                 if (ReadString(row[field]) is not { } path) continue;
+                if (name == BooruCatalogStore.FileName && field == OriginalOutputRoot)
+                {
+                    changed |= SetPath(row, field, MapOriginalOutputRoot(path));
+                    continue;
+                }
                 // Earlier snapshots may not have captured directories referenced only by their tagging queue.
                 string mapped = relocation.Map(path, allowUncaptured: restoring && name == TagQueueStore.FileName,
                     requestedFile: name == "private-tags.json" ? ReadString(row["RequestedFile"]) : null);
                 // A skipped original remains absent at its relocated path. Never rebind to the legacy link target.
-                if (name == "booru-catalog.json" && ReadString(row["localAssetId"]) is not null
+                if (name == BooruCatalogStore.FileName && field == "localPath" && ReadString(row["localAssetId"]) is not null
                     && !IsExcludedOriginal(path))
                 {
                     string? relative = RelativeTo(target, mapped);
@@ -109,6 +116,19 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         }, readUtf8Bom: !legacyCapture);
         relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
         foreach (string name in WorkDatabases) relocation.RewriteWork(Path.Combine(staged, name));
+
+        string MapOriginalOutputRoot(string path)
+        {
+            if (!Path.IsPathFullyQualified(path) || NormalizeRoot(path) is not { } full
+                || RelativeTo(snapshot.SourceDirectory, full) is not { Length: > 0 } sourceRelative
+                || relocation.MapDirectory(full, out string? sourceRoot) is not { } mapped
+                || RelativeTo(target, mapped) is not { Length: > 0 } targetRelative) return path;
+
+            // Managed media can create staging directories that were absent from the source profile tree.
+            if (PathComparer.Equals(sourceRoot, snapshot.SourceDirectory)
+                && !(capturedProfileDirectories ??= snapshot.Directories.ToHashSet(PathComparer)).Contains(sourceRelative)) return path;
+            return Directory.Exists(ProfileSnapshot.Child(staged, targetRelative)) ? mapped : path;
+        }
 
         bool IsExcludedOriginal(string path)
         {
@@ -259,8 +279,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             var (collection, field) = PathField(name);
             if (collection is not null && root.TryGetProperty(collection, out JsonElement rows) && rows.ValueKind == JsonValueKind.Array)
                 foreach (JsonElement row in rows.EnumerateArray())
-                    if (row.ValueKind == JsonValueKind.Object && row.TryGetProperty(field!, out JsonElement value))
-                        AddRoot(value);
+                {
+                    if (row.ValueKind != JsonValueKind.Object) continue;
+                    if (row.TryGetProperty(field!, out JsonElement value)) AddRoot(value);
+                    // Bound originals can outlive both copies of the configured download path.
+                    if (name == BooruCatalogStore.FileName && row.TryGetProperty(OriginalOutputRoot, out JsonElement outputRoot))
+                        AddRoot(outputRoot);
+                }
         }
         catch (FileNotFoundException) { }
         catch (JsonException) { } // The store owns document recovery.
@@ -349,7 +374,11 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         }
         var (collection, field) = PathField(name);
         if (collection is not null && document[collection] is JsonArray rows)
-            foreach (JsonObject row in rows.OfType<JsonObject>()) yield return (row, field!);
+            foreach (JsonObject row in rows.OfType<JsonObject>())
+            {
+                yield return (row, field!);
+                if (name == BooruCatalogStore.FileName) yield return (row, OriginalOutputRoot);
+            }
     }
 
     private static (string? Collection, string? Field) PathField(string name) => name switch
@@ -373,13 +402,19 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         if (!Path.IsPathFullyQualified(path)) return path;
         string full = ProfileLease.NormalizeDirectory(path);
         if (exactFiles.TryGetValue(full, out string? file)) return file;
-        for (string? root = full; root is not null; root = Path.GetDirectoryName(root))
-            if (paths.TryGetValue(root, out string? mapped))
-                return PathComparer.Equals(root, full) ? mapped : Path.Combine(mapped, Path.GetRelativePath(root, full));
+        if (MapDirectory(full, out _) is { } mapped) return mapped;
         if (requestedFile is not null && exactFiles.TryGetValue(Path.Combine(full, requestedFile), out string? occurrence))
             return Path.GetDirectoryName(occurrence)!;
         if (allowUncaptured) return path;
         throw new InvalidDataException("A profile media path was not captured for relocation.");
+    }
+
+    private string? MapDirectory(string full, out string? sourceRoot)
+    {
+        for (sourceRoot = full; sourceRoot is not null; sourceRoot = Path.GetDirectoryName(sourceRoot))
+            if (paths.TryGetValue(sourceRoot, out string? mapped))
+                return PathComparer.Equals(sourceRoot, full) ? mapped : Path.Combine(mapped, Path.GetRelativePath(sourceRoot, full));
+        return null;
     }
 
     private static string? RelativeTo(string root, string path)

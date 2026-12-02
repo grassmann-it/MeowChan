@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Interfaces;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;

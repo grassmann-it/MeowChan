@@ -8,6 +8,7 @@ using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.Import;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Storage;
@@ -23,6 +24,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private readonly Func<string> _currentRoot;
     private readonly Func<long> _reserveBytes;
     private readonly Func<string, long> _freeBytes;
+    private readonly Action<PrivateTagStoreSnapshot>? _onPrivateTagsSwitched;
+    private readonly Action<TagQueueSnapshot>? _onTagQueueSwitched;
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly object _lifetime = new();
@@ -32,16 +35,20 @@ internal sealed class StorageRelocationService : IAsyncDisposable
 
     internal StorageRelocationService(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
         BooruCatalogStore booru, ManualImportCatalogStore imports, DownloadQueue queue, Func<string> currentRoot,
-        Func<long> reserveBytes, Func<string, long>? freeBytes = null)
+        Func<long> reserveBytes, Func<string, long>? freeBytes = null, PrivateTagStore? privateTags = null,
+        TagQueueStore? tagQueue = null, Action<PrivateTagStoreSnapshot>? onPrivateTagsSwitched = null,
+        Action<TagQueueSnapshot>? onTagQueueSwitched = null)
     {
         _lease = lease;
         _queue = queue;
         _journal = new(lease);
-        _references = new(lease, archive, work, booru, imports);
+        _references = new(lease, archive, work, booru, imports, privateTags, tagQueue);
         _inventory = new(lease, queue, _references);
         _currentRoot = currentRoot;
         _reserveBytes = reserveBytes;
         _freeBytes = freeBytes ?? ProfileSnapshot.FreeSpace;
+        _onPrivateTagsSwitched = onPrivateTagsSwitched;
+        _onTagQueueSwitched = onTagQueueSwitched;
     }
 
     // Test seams observe real filesystem/SQLite checkpoints. Neither can
@@ -49,11 +56,12 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     internal Action<string>? BeforePublishForTests { get; set; }
     internal Action? AfterSwitchMarkerForTests { get; set; }
 
-    internal Task<StorageRelocationPreview> PreviewAsync(StorageRelocationRequest request, CancellationToken token = default) =>
+    internal Task<StorageRelocationPreview> PreviewAsync(StorageRelocationRequest request, CancellationToken token = default,
+        long? reserveBytesOverride = null) =>
         Task.Run(() =>
         {
             request = Normalize(request);
-            long reserve = _reserveBytes();
+            long reserve = reserveBytesOverride ?? _reserveBytes();
             try
             {
                 ValidateDestination(request.DestinationRoot);
@@ -210,51 +218,57 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         catch (InvalidOperationException) when (_stop.IsCancellationRequested || _lease.Admission.Phase != ProfileAdmissionPhase.Ready) { }
     }
 
-    private Task<StorageRelocationStatus> RunAsync(
+    private async Task<StorageRelocationStatus> RunAsync(
         Func<RelocationJournal?, ProfileAdmissionToken, CancellationToken, RelocationJournal> action, CancellationToken token)
     {
-        CancellationTokenSource linked;
+        CancellationTokenSource? created = null;
         Task wait;
-        lock (_lifetime)
+        try
         {
-            ObjectDisposedException.ThrowIf(!_accepting, this);
-            linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
-            wait = _operation.WaitAsync(linked.Token);
-        }
-        return Task.Run(async () =>
-        {
-            using (linked)
+            lock (_lifetime)
             {
-                await wait.ConfigureAwait(false);
-                try
-                {
-                    using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(linked.Token);
-                    RelocationJournal? current = Volatile.Read(ref _status) ?? _journal.Read();
-                    try { return ToStatus(action(current, admission, linked.Token)); }
-                    catch (OperationCanceledException) when (linked.IsCancellationRequested)
-                    {
-                        RelocationJournal? checkpoint = Volatile.Read(ref _status);
-                        if (checkpoint == null) throw;
-                        RelocationJournal paused = checkpoint with { State = StorageRelocationState.Paused };
-                        Save(paused, admission);
-                        return ToStatus(paused);
-                    }
-                    catch (Exception exception) when (ExpectedFailure(exception))
-                    {
-                        RelocationJournal? checkpoint = Volatile.Read(ref _status);
-                        if (checkpoint == null) throw;
-                        var blocked = checkpoint with
-                        {
-                            State = StorageRelocationState.Blocked,
-                            Findings = [..checkpoint.Findings, Issue(exception, checkpoint.Request.DestinationRoot)]
-                        };
-                        Save(blocked, admission);
-                        return ToStatus(blocked);
-                    }
-                }
-                finally { _operation.Release(); }
+                ObjectDisposedException.ThrowIf(!_accepting, this);
+                created = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
+                wait = _operation.WaitAsync(created.Token);
             }
-        }, CancellationToken.None);
+        }
+        catch
+        {
+            created?.Dispose();
+            throw;
+        }
+        using CancellationTokenSource linked = created;
+        await wait.ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            try
+            {
+                using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(linked.Token);
+                RelocationJournal? current = Volatile.Read(ref _status) ?? _journal.Read();
+                try { return ToStatus(action(current, admission, linked.Token)); }
+                catch (OperationCanceledException) when (linked.IsCancellationRequested)
+                {
+                    RelocationJournal? checkpoint = Volatile.Read(ref _status);
+                    if (checkpoint == null) throw;
+                    RelocationJournal paused = checkpoint with { State = StorageRelocationState.Paused };
+                    Save(paused, admission);
+                    return ToStatus(paused);
+                }
+                catch (Exception exception) when (ExpectedFailure(exception))
+                {
+                    RelocationJournal? checkpoint = Volatile.Read(ref _status);
+                    if (checkpoint == null) throw;
+                    var blocked = checkpoint with
+                    {
+                        State = StorageRelocationState.Blocked,
+                        Findings = [..checkpoint.Findings, Issue(exception, checkpoint.Request.DestinationRoot)]
+                    };
+                    Save(blocked, admission);
+                    return ToStatus(blocked);
+                }
+            }
+            finally { _operation.Release(); }
+        }, CancellationToken.None).ConfigureAwait(false);
     }
 
     private RelocationJournal Process(RelocationJournal journal, ProfileAdmissionToken admission, CancellationToken token,
@@ -311,10 +325,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 break;
             }
         }
-        bool unresolved = journal.Findings.Any(issue => issue.Code is StorageRelocationIssueCode.MissingMedia
-            or StorageRelocationIssueCode.UnresolvedReference);
-        StorageRelocationState state = waiting ? StorageRelocationState.WaitingForTransfers
-            : unresolved ? StorageRelocationState.Blocked : StorageRelocationState.Completed;
+        StorageRelocationState state = waiting ? StorageRelocationState.WaitingForTransfers : StorageRelocationState.Completed;
         journal = Save(journal with { State = state }, admission);
         return journal.ReleaseRequested ? Release(journal, admission, token) : journal;
     }
@@ -361,7 +372,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         // physical publications. Unrelated paths and watches stay dispatchable.
         using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
         if (reservation == null) return journal;
-        return _lease.RunStoreWrite(admission, () =>
+        RelocationSwitchUpdates? updates = null;
+        RelocationJournal result = _lease.RunStoreWrite(admission, () =>
         {
             RelocationInventory fresh = _inventory.Read(journal.Request, null, journal.SourceIdentities, token, journal.Selection, stage.Source);
             RelocationPlan? plan = fresh.Plans.FirstOrDefault(item => StorageRelocationPaths.Equal(item.Directory, stage.Source));
@@ -379,8 +391,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             stage = stage with { Switching = true };
             journal = Save(journal with { Current = stage, State = StorageRelocationState.Switching }, admission);
             AfterSwitchMarkerForTests?.Invoke();
-            return FinishSwitch(journal, stage, admission);
+            return FinishSwitchLocked(journal, stage, admission, out updates);
         });
+        NotifySwitched(updates);
+        return result;
     }
 
     private void CopyFiles(RelocationJournal journal, RelocationStage stage, string part, CancellationToken token)
@@ -437,18 +451,33 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     }
 
     private RelocationJournal FinishSwitch(RelocationJournal journal, RelocationStage stage, ProfileAdmissionToken admission)
-        => _lease.RunStoreWrite(admission, () =>
+    {
+        RelocationSwitchUpdates? updates = null;
+        RelocationJournal result = _lease.RunStoreWrite(admission, () => FinishSwitchLocked(journal, stage, admission, out updates));
+        NotifySwitched(updates);
+        return result;
+    }
+
+    private RelocationJournal FinishSwitchLocked(RelocationJournal journal, RelocationStage stage,
+        ProfileAdmissionToken admission, out RelocationSwitchUpdates updates)
+    {
+        StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
+        StorageRelocationPaths.VerifyDirectory(stage.Target(journal.Request.DestinationRoot), stage.TargetIdentity);
+        updates = _references.Switch(admission, stage, stage.Target(journal.Request.DestinationRoot));
+        return Save(journal with
         {
-            StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
-            StorageRelocationPaths.VerifyDirectory(stage.Target(journal.Request.DestinationRoot), stage.TargetIdentity);
-            _references.Switch(admission, stage, stage.Target(journal.Request.DestinationRoot));
-            return Save(journal with
-            {
-                Completed = [..journal.Completed, stage],
-                Current = null,
-                State = StorageRelocationState.Copying
-            }, admission);
-        });
+            Completed = [..journal.Completed, stage],
+            Current = null,
+            State = StorageRelocationState.Copying
+        }, admission);
+    }
+
+    private void NotifySwitched(RelocationSwitchUpdates? updates)
+    {
+        if (updates is null) return;
+        if (updates.PrivateTags is { } tags) _onPrivateTagsSwitched?.Invoke(tags);
+        if (updates.TagQueue is { } queue) _onTagQueueSwitched?.Invoke(queue);
+    }
 
     private RelocationJournal Release(RelocationJournal journal, ProfileAdmissionToken admission, CancellationToken token)
     {
@@ -603,7 +632,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         && stage.Booru.ToHashSet().SetEquals(plan.Booru) && stage.Imports.ToHashSet().SetEquals(plan.Imports);
 
     private static bool ExpectedFailure(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException
-        or SqliteException or ManualImportException or System.Text.Json.JsonException;
+        or SqliteException or ManualImportException or PrivateTagStoreException or System.Text.Json.JsonException;
 
     private static RelocationJournal RequireJournal(RelocationJournal? journal) =>
         journal ?? throw new InvalidOperationException("There is no confirmed relocation.");

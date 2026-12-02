@@ -55,7 +55,7 @@ public sealed class PluginSourceContentAdmissionTests
         IReadOnlyList<CandidateDecision> decisions = await f.Content.Catalog.GetDecisionsAsync(Id);
         Assert.Equal(accepted.Metadata.DestinationPath, decisions.Single(decision => decision.Metadata.Key.MediaId == "777").Metadata.DestinationPath);
         Assert.Equal(Path.Combine(newDirectory, "778.png"), decisions.Single(decision => decision.Metadata.Key.MediaId == "778").Metadata.DestinationPath);
-        CapturedPost captured = Assert.Single((await f.ReadAsync()).Posts);
+        CapturedPost captured = Assert.Single((await f.ReadAsync()).GetPosts());
         Assert.Equal(new[] { Path.Combine(oldDirectory, "777.png"), Path.Combine(newDirectory, "778.png") },
             captured.Attachments!.Select(attachment => attachment.PlannedPath));
         Assert.Equal(0, f.HttpRequests);
@@ -298,7 +298,7 @@ public sealed class PluginSourceContentAdmissionTests
             Operation = operation;
             using CancellationTokenRegistration registration = token.Register(() => Cancelled.TrySetResult());
             Entered.TrySetResult();
-            await Release.Task.WaitAsync(Deadline); // adversarial result ignores cancellation, bounded watchdog
+            await Release.Task.WaitAsync(Deadline, CancellationToken.None); // adversarial result ignores cancellation, bounded watchdog
             if (notFound) return new ThreadNotFound(request.Thread);
             string[] ids = media.Length == 0 ? ["777"] : media;
             return new MeowChan.PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
@@ -331,6 +331,7 @@ public sealed class PluginSourceContentAdmissionTests
         private readonly SourceAdapterTests.TemporaryProfile _profile = new();
         private readonly DenyHttp _deny = new();
         private readonly HttpClient _http;
+        private readonly SourceAdapterTests.TestWorker _worker;
         private readonly ReadGate[] _responses;
         private readonly List<Registry> _registries = new();
         private int _reads;
@@ -347,13 +348,13 @@ public sealed class PluginSourceContentAdmissionTests
             Lease = ProfileLease.Acquire(_profile.Path);
             Content = new(_profile.Path, Lease);
             _http = new HttpClient(_deny);
-            SourceAdapterTests.TestWorker worker = new((request, operation, token) =>
+            _worker = new((request, operation, token) =>
             {
                 int index = Interlocked.Increment(ref _reads) - 1;
                 if (index >= responses.Length) throw new InvalidOperationException("Unexpected worker recheck.");
                 return responses[index].ReadAsync(request, operation, token);
             });
-            Source = new(worker.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(worker), _http);
+            Source = new(_worker.Description, "4chan", _ => Task.FromResult<IPluginWorkerClient>(_worker), _http);
         }
         internal static async Task<Fixture> OpenAsync(bool captureEnabled, params ReadGate[] responses)
         {
@@ -391,7 +392,10 @@ public sealed class PluginSourceContentAdmissionTests
             foreach (ReadGate gate in _responses) gate.Release.TrySetResult();
             foreach (Registry registry in _registries) await registry.DisposeAsync().AsTask().WaitAsync(Deadline);
             foreach (DownloadQueue queue in Queues) await queue.StopAllAsync().WaitAsync(Deadline);
-            Source.Dispose(); _http.Dispose();
+            Source.Dispose();
+            await _worker.DisposeAsync();
+            _http.Dispose();
+            _deny.Dispose();
             await Content.DisposeAsync(); Lease.Dispose(); _profile.Dispose();
         }
     }
