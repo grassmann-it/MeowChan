@@ -1288,7 +1288,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Nur für den aktuell geöffneten Treffer", german, StringComparison.Ordinal);
         Assert.Contains("Fassung (Sample) nachladen", german, StringComparison.Ordinal);
         Assert.Contains("Downloadgröße (MiB), Pixelzahl und Antwortfrist", german, StringComparison.Ordinal);
-        Assert.Contains("Original laden oder das zugehörige Tastenkürzel reiht das Original ausdrücklich zum Download ein", german, StringComparison.Ordinal);
+        Assert.Contains("Original herunterladen oder das zugehörige Tastenkürzel reiht das Original ausdrücklich zum Download ein", german, StringComparison.Ordinal);
 
         string english = Plain(Section(Read(Help), "Browse result previews"));
         Assert.Contains("preview already fetched by Search", english, StringComparison.Ordinal);
@@ -1330,7 +1330,7 @@ public sealed class HelpDocumentationTests
         Assert.Contains("Originals already accepted into the download queue stay there", help, StringComparison.Ordinal);
         Assert.Contains("Enabling the plugin again restarts watcher scheduling from the saved catalog", help, StringComparison.Ordinal);
         Assert.Contains("Once shutdown begins, watchers stop first and new Danbooru requests are refused", help, StringComparison.Ordinal);
-        Assert.Contains("Ist das Danbooru-Plugin deaktiviert oder läuft es nicht, werden neue Suchen, Postabrufe, Original laden und Befehle für Suchbeobachtungen mit dem Hinweis abgelehnt, dass das Plugin nicht verfügbar ist", guide, StringComparison.Ordinal);
+        Assert.Contains("Ist das Danbooru-Plugin deaktiviert oder läuft es nicht, werden neue Suchen, Postabrufe, Original herunterladen und Befehle für Suchbeobachtungen mit dem Hinweis abgelehnt, dass das Plugin nicht verfügbar ist", guide, StringComparison.Ordinal);
         Assert.Contains("Eine Prüfung, die beim Deaktivieren noch läuft, wird verworfen und legt keine Baseline fest", guide, StringComparison.Ordinal);
         Assert.Contains("Beim erneuten Aktivieren startet die Planung der Beobachtungen aus dem gespeicherten Katalog neu", guide, StringComparison.Ordinal);
     }

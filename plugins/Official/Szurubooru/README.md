@@ -8,9 +8,10 @@
 3. Use **Plugins → Add plugin…** to install the edited file in the active profile and restart.
    Enable **Szurubooru** in Plugins if needed. The unedited template exposes no source.
 4. Open **Booru** and choose **Szurubooru (hostname)**. Search with space-separated tags or choose
-   the single-post mode and enter a numeric ID. You can also paste a post page from that instance.
-   Results show the canonical post page and the provider's source claim as text. **Load original**
-   uses the regular Booru media queue. Disable the plugin in Plugins to stop using this source.
+   **Post link or ID**, enter the numeric ID or a post link such as `https://booru.example/post/123`,
+   and choose **Look up post**. Results show the canonical post page and the provider's source claim
+   as text. Choose **Download original** to queue an available original. Disable the plugin in
+   Plugins to stop using this source.
 
 The hostname is part of the stored source identity. Changing it in your local copy and activating that
 revision creates a distinct source for saved posts and downloads.

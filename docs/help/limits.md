@@ -1,7 +1,8 @@
 # Limits: what MeowChan does not do
 
 A short list of things that look similar but are not the same, so a result is not
-read as more than it is. Status of MeowChan 1.1.1.
+read as more than it is. The search and source notes apply to MeowChan 1.2.
+The file and offline notes describe 1.1.1.
 
 ## Search and sources
 
@@ -13,9 +14,14 @@ read as more than it is. Status of MeowChan 1.1.1.
   and adds no rating filter and no extra search terms.
 - **Loaded pages are not the whole source.** An empty page or the last allowed page
   only means that nothing more was loaded here. It does not say that the source has
-  nothing else. Narrow the tags, or create a watcher to follow new posts.
-- **Sources are read-only.** MeowChan reads from sources. It does not post, edit,
-  vote or sign in at a provider.
+  nothing else. Narrow the tags, or choose **Watch** if the source supports watchers.
+- **Sources are read-only.** MeowChan does not post, edit or vote at the provider.
+  Gelbooru.com requires an API key, numeric user ID and permission for searches
+  and single posts or separately for watchers. Some sources, including Danbooru,
+  accept an optional account. [Booru accounts](../Help.md#booru-accounts)
+- **Szurubooru** supports anonymous tag search, post lookup and available originals
+  on the HTTPS site configured in the [instance template](../../plugins/Official/Szurubooru/README.md).
+  It has no accounts or watchers.
 
 ## Files and duplicates
 
