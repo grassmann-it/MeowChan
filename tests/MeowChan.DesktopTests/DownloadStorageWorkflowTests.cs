@@ -1,0 +1,228 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using MeowChan.Desktop.Localization;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Localization")]
+public sealed class DownloadStorageWorkflowTests
+{
+    [Fact]
+    public void SettingsDefaultPersistsOnlyTheNewDestinationAndDownloadsReadsTheActualStatus() => DownloadWindowFixture.Run(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        using var target = new TempDirectory();
+        string profile = window.SessionHost.ProfileDirectory;
+        string previous = window.SessionHost.Config.DownloadPath;
+        Directory.CreateDirectory(previous);
+        string oldFile = Path.Combine(previous, "original-fixture.bin");
+        byte[] bytes = [1, 24, 72, 255];
+        File.WriteAllBytes(oldFile, bytes);
+        Click(fixture.Find<Button>("SettingsNavigationButton"));
+        SettingsEditor editor = window.SettingsEditor;
+        var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
+        Click(Assert.Single(categories.Children.OfType<ToggleButton>(), button => Equals(button.Tag, "settings.downloads")));
+        await BooruTestSupport.WaitAsync(() => editor.FindControl<Button>("ManageDownloadStorageButton")!.IsEffectivelyVisible,
+            "download storage command on the real settings page");
+        editor.FindControl<TextBox>("DownloadPathInput")!.Text = target.Path;
+        editor.FindControl<NumericUpDown>("ReserveInput")!.Value = 0;
+        fixture.Layout();
+        Assert.Equal(target.Path, editor.DownloadPath);
+
+        Click(editor.FindControl<Button>("SaveSettingsButton")!);
+        var cancelled = (DownloadStorageWindow)await OwnedAsync(window, "DownloadStorageWindow");
+        Assert.True(Find<RadioButton>(cancelled, "DownloadStorageNewOnly").IsChecked);
+        Assert.Equal(previous, window.SessionHost.Config.DownloadPath);
+        cancelled.Close();
+        await BooruTestSupport.WaitAsync(() => !editor.IsBusy, "cancelled destination choice");
+        Assert.Equal(previous, Config.LoadConfig(profile).DownloadPath);
+        Assert.True(editor.HasUnsavedChanges);
+
+        Click(editor.FindControl<Button>("SaveSettingsButton")!);
+        var choice = (DownloadStorageWindow)await OwnedAsync(window, "DownloadStorageWindow");
+        Button save = Find<Button>(choice, "DownloadStorageSave");
+        await BooruTestSupport.WaitAsync(() => save.IsEffectivelyEnabled, "recorded transfer state before saving");
+        Click(save);
+        await BooruTestSupport.WaitAsync(() => !editor.IsBusy, "saved destination");
+        Assert.False(editor.HasError, editor.ErrorMessage);
+        Assert.Equal(target.Path, Config.LoadConfig(profile).DownloadPath);
+        Assert.Equal(target.Path, window.SessionHost.Config.DownloadPath);
+        Assert.Equal(bytes, File.ReadAllBytes(oldFile));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(target.Path));
+
+        Click(fixture.Find<Button>("DownloadsNavigationButton"));
+        var menu = Assert.IsType<MenuFlyout>(fixture.Find<Button>("DownloadsIntakeMenuButton").Flyout);
+        MenuItem storage = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "DownloadsManageStorage");
+        storage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Window management = await OwnedAsync(window, "DownloadStorageWindow");
+        try
+        {
+            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(management, "DownloadStorageStatus").Text == Texts.T("downloadStorage.noOperation"), "real journal status");
+            Assert.False(Find<Button>(management, "DownloadStorageResume").IsVisible);
+            Assert.False(Find<Button>(management, "DownloadStorageRelease").IsVisible);
+        }
+        finally { management.Close(); }
+    });
+
+    [Fact]
+    public void SelectedThreadsUseAnOrderedExactSelectionAndRequireExplicitCopyConfirmation() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string destination = Path.GetFullPath("destination");
+        DownloadStorageThread[] threads = [Thread("1"), Thread("2"), Thread("3")];
+        var requests = new List<DownloadStorageRequest>();
+        var commands = new List<string>();
+        var actions = new DownloadStorageActions((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(Preview(threads, (move, _) =>
+            {
+                commands.Add(move ? "move" : "copy");
+                return Task.CompletedTask;
+            }));
+        }, _ => Task.FromResult<DownloadStorageStatus?>(null), _ => Task.CompletedTask, _ => Task.CompletedTask, null);
+        Window owner = new() { Width = 900, Height = 750 };
+        owner.Show();
+        var dialog = new DownloadStorageWindow(destination, actions, () => { commands.Add("save"); return Task.CompletedTask; });
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => Find<RadioButton>(dialog, "DownloadStorageSelectedThreads").IsEnabled, "read status");
+            Find<RadioButton>(dialog, "DownloadStorageSelectedThreads").IsChecked = true;
+            Click(Find<Button>(dialog, "DownloadStoragePreview"));
+            Assert.Empty(Assert.Single(requests).Threads);
+            Assert.False(Find<Button>(dialog, "DownloadStorageCopy").IsVisible);
+            await BooruTestSupport.WaitAsync(() => dialog.GetVisualDescendants().OfType<CheckBox>().Any(box =>
+                AutomationProperties.GetAutomationId(box) == "DownloadStorageThread:test/b/2"), "the two eligible thread rows");
+            CheckBox first = Find<CheckBox>(dialog, "DownloadStorageThread:test/b/1");
+            CheckBox second = Find<CheckBox>(dialog, "DownloadStorageThread:test/b/2");
+            first.IsChecked = true;
+            second.IsChecked = true;
+            Click(Find<Button>(second.GetVisualAncestors().OfType<StackPanel>().First(), "DownloadStoragePrioritize"));
+            Click(Find<Button>(dialog, "DownloadStoragePreview"));
+            Assert.Equal(new[] { threads[1].Id, threads[0].Id }, requests[^1].Threads);
+            Assert.Equal(DownloadStorageScope.SelectedThreads, requests[^1].Scope);
+            Assert.False(requests[^1].IncludeBooru);
+            Assert.Equal(destination, requests[^1].Destination);
+
+            second.IsChecked = false;
+            Assert.False(Find<Button>(dialog, "DownloadStorageCopy").IsVisible);
+            Click(Find<Button>(dialog, "DownloadStoragePreview"));
+            Assert.Equal(threads[0].Id, Assert.Single(requests[^1].Threads));
+            Click(Find<Button>(dialog, "DownloadStorageCopy"));
+            Window prompt = await OwnedAsync(dialog, "DownloadStorageConfirm");
+            prompt.Close();
+            await BooruTestSupport.WaitAsync(() => dialog.IsEnabled, "rejected copy confirmation");
+            Assert.Empty(commands);
+            Click(Find<Button>(dialog, "DownloadStorageCopy"));
+            Click(Find<Button>(await OwnedAsync(dialog, "DownloadStorageConfirm"), "DownloadStorageConfirm.accept"));
+            await BooruTestSupport.WaitAsync(() => commands.Count == 2, "confirmed copy request");
+            Assert.Equal(new[] { "save", "copy" }, commands);
+            Assert.Equal(Texts.T("downloadStorage.noOperation"), Find<TextBlock>(dialog, "DownloadStorageStatus").Text);
+            Click(Find<Button>(dialog, "DownloadStorageClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    [Fact]
+    public void FullInventoryRequiresBooruOptInAndMoveUsesRecordedStatusAndExplicitResume() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string destination = Path.GetFullPath("destination");
+        Guid operation = Guid.NewGuid();
+        DownloadStorageStatus? status = null;
+        var requests = new List<DownloadStorageRequest>();
+        var actions = new DownloadStorageActions((request, _) =>
+        {
+            requests.Add(request);
+            return Task.FromResult(Preview([], (move, _) =>
+            {
+                Assert.True(move);
+                status = new(operation, Texts.T("downloadStorage.phase.WaitingForTransfers"), destination, Texts.T("downloadStorage.allWithBooru"),
+                    20, 10, 5, 5, true, ["fixture protected reference"], true, true, true, false);
+                return Task.CompletedTask;
+            }));
+        }, _ => Task.FromResult(status), _ =>
+        {
+            Assert.Equal(operation, status?.OperationId);
+            status = status! with { Phase = Texts.T("downloadStorage.phase.Blocked"), CanResume = false };
+            return Task.CompletedTask;
+        }, _ =>
+        {
+            status = status! with { Phase = Texts.T("downloadStorage.phase.Paused"), CanPause = false };
+            return Task.CompletedTask;
+        }, null);
+        Window owner = new() { Width = 900, Height = 750 };
+        owner.Show();
+        var dialog = new DownloadStorageWindow(destination, actions);
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            await BooruTestSupport.WaitAsync(() => Find<RadioButton>(dialog, "DownloadStorageAllManaged").IsEnabled, "read status");
+            Find<RadioButton>(dialog, "DownloadStorageAllManaged").IsChecked = true;
+            Click(Find<Button>(dialog, "DownloadStoragePreview"));
+            Assert.False(Assert.Single(requests).IncludeBooru);
+            Find<CheckBox>(dialog, "DownloadStorageIncludeBooru").IsChecked = true;
+            Assert.False(Find<Button>(dialog, "DownloadStorageMove").IsVisible);
+            Click(Find<Button>(dialog, "DownloadStoragePreview"));
+            DownloadStorageRequest confirmed = requests[^1];
+            Assert.Equal(DownloadStorageScope.AllManaged, confirmed.Scope);
+            Assert.True(confirmed.IncludeBooru);
+            Assert.Empty(confirmed.Threads);
+            string summary = Find<TextBlock>(dialog, "DownloadStoragePreview").Text!;
+            Assert.Contains(Texts.T("downloadStorage.free", "50 B"), summary);
+            Assert.Contains("fixture finding: 2 files outside the verified inventory", summary);
+            Click(Find<Button>(dialog, "DownloadStorageMove"));
+            Click(Find<Button>(await OwnedAsync(dialog, "DownloadStorageConfirm"), "DownloadStorageConfirm.accept"));
+            TextBlock statusText = Find<TextBlock>(dialog, "DownloadStorageStatus");
+            await BooruTestSupport.WaitAsync(() => statusText.Text?.Contains("fixture protected reference", StringComparison.Ordinal) == true, "recorded phase and findings");
+            Assert.Contains(Texts.T("downloadStorage.totals", "20 B", "10 B", "5 B", "5 B"), statusText.Text);
+            Assert.Contains(Texts.T("downloadStorage.releaseRecorded"), statusText.Text);
+            Assert.False(Find<Button>(dialog, "DownloadStorageMove").IsVisible);
+            Click(Find<Button>(dialog, "DownloadStoragePause"));
+            await BooruTestSupport.WaitAsync(() => statusText.Text?.Contains(Texts.T("downloadStorage.phase.Paused"), StringComparison.Ordinal) == true,
+                "recorded paused state");
+            dialog.Close();
+            await shown;
+
+            var reopened = new DownloadStorageWindow(destination, actions);
+            shown = reopened.ShowDialog(owner);
+            Button resume = Find<Button>(reopened, "DownloadStorageResume");
+            await BooruTestSupport.WaitAsync(() => resume.IsVisible && resume.IsEffectivelyEnabled, "recorded request after reopening");
+            Click(resume);
+            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(reopened, "DownloadStorageStatus").Text?
+                .Contains(Texts.T("downloadStorage.phase.Blocked"), StringComparison.Ordinal) == true,
+                "recorded blocked status after resume");
+            reopened.Close();
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
+    private static DownloadStorageThread Thread(string id) => new(new("test", "b", id), "Thread " + id,
+        "https://fixture.invalid/b/thread/" + id, 1, 10);
+
+    private static DownloadStoragePreview Preview(IReadOnlyList<DownloadStorageThread> threads, Func<bool, CancellationToken, Task> start) =>
+        new(threads, [Path.GetFullPath("source")], 3, 30, 50, 1,
+            ["fixture finding: 2 files outside the verified inventory"], start);
+
+    private static void Click(Button button)
+    {
+        Assert.True(button.IsEffectivelyEnabled);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static T Find<T>(Control parent, string id) where T : Control => Assert.Single(parent.GetVisualDescendants().OfType<T>(),
+        control => AutomationProperties.GetAutomationId(control) == id);
+
+    private static async Task<Window> OwnedAsync(Window owner, string id)
+    {
+        await BooruTestSupport.WaitAsync(() => owner.OwnedWindows.Any(Matches), id);
+        return Assert.Single(owner.OwnedWindows, Matches);
+        bool Matches(Window window) => window.IsVisible && AutomationProperties.GetAutomationId(window) == id;
+    }
+}

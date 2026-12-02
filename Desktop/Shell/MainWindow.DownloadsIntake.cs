@@ -23,6 +23,7 @@ public partial class MainWindow
     private readonly MenuItem _monitorClipboardItem = new() { ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _importClipboardItem = new();
     private readonly MenuItem _lastAdmissionItem = new();
+    private readonly MenuItem _downloadStorageItem = new();
     private bool _intakeSettingSaving;
     private int _urlInputRevision;
     private bool _clearingAcceptedInput;
@@ -50,13 +51,14 @@ public partial class MainWindow
         var menu = new MenuFlyout
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
-            ItemsSource = new Control[] { _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _lastAdmissionItem }
+            ItemsSource = new Control[] { _submitOnPasteItem, _monitorClipboardItem, new Separator(), _importClipboardItem, _lastAdmissionItem, new Separator(), _downloadStorageItem }
         };
         menu.Opening += (_, _) => RefreshIntakeMenu();
         DownloadsIntakeMenuButton.Flyout = menu;
         _submitOnPasteItem.Click += OnIntakeSettingClick;
         _monitorClipboardItem.Click += OnIntakeSettingClick;
         _importClipboardItem.Click += OnEmptyStateImportClick;
+        _downloadStorageItem.Click += OnDownloadStorageMenuClick;
         _lastAdmissionItem.Click += (_, _) =>
             Dispatcher.UIThread.Post(() => ShowAdmissionFlyout(AdmissionStatusButton.IsVisible ? AdmissionStatusButton : DownloadsIntakeMenuButton),
                 DispatcherPriority.Input);
@@ -80,6 +82,8 @@ public partial class MainWindow
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
         _lastAdmissionItem.Header = Texts.T("admission.details.last");
+        _downloadStorageItem.Header = Texts.T("downloadStorage.manage");
+        AutomationProperties.SetAutomationId(_downloadStorageItem, "DownloadsManageStorage");
         LocalizeAdmissionFlyout();
         LocalizeDownloadsDisabledSourceBar();
         RefreshAdmissionStatus();
@@ -129,6 +133,7 @@ public partial class MainWindow
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
+        _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
     }
 
     private async void OnIntakeSettingClick(object? sender, RoutedEventArgs e)
