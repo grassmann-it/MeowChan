@@ -8,6 +8,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
@@ -40,7 +41,8 @@ internal static class RateAndTagWindowFixture
     internal static void RunMediaPage(Func<MainWindow, MediaPage, Task> test) =>
         RunMediaPage((window, page, _) => test(window, page), duplicateBytes: false);
 
-    internal static void RunMediaPage(Func<MainWindow, MediaPage, DesktopSessionHost, Task> test, bool duplicateBytes) =>
+    internal static void RunMediaPage(Func<MainWindow, MediaPage, DesktopSessionHost, Task> test,
+        bool duplicateBytes, WorkView workView = WorkView.Advanced) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -55,7 +57,7 @@ internal static class RateAndTagWindowFixture
                 new Config
                 {
                     DownloadPath = Path.Combine(profile.Path, "downloads"), FirstRunSetupVersion = 1, DownloadsPaused = true,
-                    WorkspaceMode = "Advanced", Language = "en"
+                    WorkspaceMode = workView.ToSetting(), Language = "en"
                 }.SaveConfig(profile.Path);
                 await SeedAsync(profile.Path, View(media));
                 if (duplicate != null) await SeedAsync(profile.Path, View(duplicate));
