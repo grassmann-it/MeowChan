@@ -83,6 +83,30 @@ public sealed class StorageRelocationServiceTests
     }
 
     [Fact]
+    public async Task LinkedSourceCannotBeCopiedAndLinkedUnselectedOwnerProtectsPhysicalSource()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        string source = await f.SeedAsync(First);
+        string alias = Path.Combine(temp.Path, "linked-owner");
+        try { Directory.CreateSymbolicLink(alias, Path.GetDirectoryName(source)!); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { return; }
+        await f.RegisterAsync(Second, alias);
+
+        StorageRelocationPreview linked = await f.Service.PreviewAsync(f.Select(Second));
+        Assert.False(linked.CanStart);
+        Assert.Contains(linked.Findings, issue => issue.Code == StorageRelocationIssueCode.UnsafePath);
+        Assert.Empty(Directory.GetFileSystemEntries(f.Target));
+
+        f.CurrentRoot = f.Target;
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.StartAsync(f.Select(First))).State);
+        var release = await f.Service.ReleaseSourcesAsync();
+        Assert.Equal(0, release.ReleasedBytes);
+        Assert.Contains(release.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource);
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(alias, Path.GetFileName(source))));
+    }
+
+    [Fact]
     public async Task FullRelocationSwitchesInactiveArchivesAndExplicitBooruLinks()
     {
         using TempDirectory temp = new();
