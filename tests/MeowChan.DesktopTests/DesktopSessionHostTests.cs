@@ -498,7 +498,7 @@ public sealed class DesktopSessionHostTests
     }
 
     [Fact]
-    public async Task VerifiedDownloadSurvivesLivePreferencesAndProfileRestoreWithoutAnotherMediaRequest()
+    public async Task LivePreferencesRouteNewMediaAndRestoreBothWithoutRepeatingTransfers()
     {
         using TempDirectory directory = new TempDirectory();
         string originalRoot = Path.Combine(directory.Path, "original-downloads");
@@ -510,6 +510,7 @@ public sealed class DesktopSessionHostTests
         FixtureTransport transport = new FixtureTransport { MediaPayload = payload };
         using HttpClient client = new HttpClient(transport);
         string savedFile = StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "777", ".png");
+        string newFile = StorageLayout.GetMediaPath(futureRoot, "4chan", "g", "123", "778", ".png");
         string assignedDirectory;
 
         {
@@ -537,18 +538,27 @@ public sealed class DesktopSessionHostTests
             Assert.Equal(assignedDirectory, afterPreferences.Snapshot.DownloadDirectory);
             Assert.Equal(ThreadSourceState.Active, afterPreferences.Snapshot.SourceState);
             Assert.Equal(1, afterPreferences.Snapshot.CompletedMedia);
+
+            Volatile.Write(ref transport.IncludeNewMedia, 1);
+            Assert.Contains(await first.RequestCheckAsync(new DiagnosticTarget(DiagnosticTargetKind.Thread, admitted.WatchId)).WaitAsync(Timeout),
+                new[] { CheckRequestStatus.Scheduled, CheckRequestStatus.AlreadyScheduled });
+            await WaitForSavedThreadAsync(first, mediaCount: 2);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
+            Assert.False(File.Exists(StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "778", ".png")));
+            Assert.Equal(2, transport.MediaRequests);
             await first.StopAsync().WaitAsync(Timeout);
         }
 
         DesktopSessionHost restored = new DesktopSessionHost(directory.Path, new IImageBoard[] { new FourChanImageBoard(client) });
         await using BoundedHostDisposal restoredCleanup = new BoundedHostDisposal(restored);
         await restored.StartAsync().WaitAsync(Timeout);
-        DesktopThreadEntry restoredThread = await WaitForSavedThreadAsync(restored);
+        DesktopThreadEntry restoredThread = await WaitForSavedThreadAsync(restored, mediaCount: 2);
 
         Assert.Equal(assignedDirectory, restoredThread.Snapshot.DownloadDirectory);
         Assert.Equal(ThreadSourceState.Active, restoredThread.Snapshot.SourceState);
         Assert.Equal(payload, await File.ReadAllBytesAsync(savedFile));
-        Assert.Equal(1, transport.MediaRequests);
+        Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
+        Assert.Equal(2, transport.MediaRequests);
         Assert.Equal(futureRoot, restored.Config.DownloadPath);
         Assert.Equal("Light", restored.Config.Theme);
         Assert.Equal("de", restored.Config.Language);
@@ -558,13 +568,13 @@ public sealed class DesktopSessionHostTests
         Assert.Equal(120, restored.Config.RecheckTimer);
     }
 
-    private static async Task<DesktopThreadEntry> WaitForSavedThreadAsync(DesktopSessionHost host)
+    private static async Task<DesktopThreadEntry> WaitForSavedThreadAsync(DesktopSessionHost host, int mediaCount = 1)
     {
         TaskCompletionSource<DesktopThreadEntry> saved = new TaskCompletionSource<DesktopThreadEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
         void ReadSnapshot()
         {
             DesktopThreadEntry? thread = host.GetView().Threads.FirstOrDefault(entry => entry.Snapshot.Id.Thread == "123"
-                && entry.Snapshot.KnownMedia == 1 && entry.Snapshot.CompletedMedia == 1
+                && entry.Snapshot.KnownMedia == mediaCount && entry.Snapshot.CompletedMedia == mediaCount
                 && entry.Snapshot.Downloads.Active == 0 && entry.Snapshot.Downloads.Queued == 0);
             if (thread != null) saved.TrySetResult(thread);
         }
@@ -601,6 +611,7 @@ public sealed class DesktopSessionHostTests
         public int Requests => Volatile.Read(ref _requests);
         public TaskCompletionSource FirstRequest { get; } = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         public byte[]? MediaPayload { get; init; }
+        public int IncludeNewMedia;
         public int MediaRequests => Volatile.Read(ref _mediaRequests);
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -611,7 +622,7 @@ public sealed class DesktopSessionHostTests
             string path = request.RequestUri!.AbsolutePath;
             if (MediaPayload is byte[] payload)
             {
-                if (path == "/g/777.png")
+                if (path is "/g/777.png" or "/g/778.png")
                 {
                     Interlocked.Increment(ref _mediaRequests);
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) });
@@ -620,8 +631,9 @@ public sealed class DesktopSessionHostTests
                 {
                     string withMedia = JsonSerializer.Serialize(new
                     {
-                        posts = new[] { new { no = 123, sub = "Live fixture", tim = 777, filename = "fixture", ext = ".png",
-                            fsize = payload.Length, md5 = Convert.ToBase64String(MD5.HashData(payload)) } }
+                        posts = Enumerable.Range(0, Volatile.Read(ref IncludeNewMedia) == 1 ? 2 : 1)
+                            .Select(index => new { no = 123 + index, sub = "Live fixture", tim = 777 + index, filename = "fixture", ext = ".png",
+                                fsize = payload.Length, md5 = Convert.ToBase64String(MD5.HashData(payload)) })
                     });
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(withMedia) });
                 }

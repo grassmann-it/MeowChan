@@ -2064,7 +2064,7 @@
     "destination.check": "Zkontrolovat složku",
     "destination.cancel": "Zrušit kontrolu",
     "destination.policy": "Kontrola krátce zapíše do existující složky malý testovací soubor a znovu ho smaže; žádné složky se nevytvářejí. Použít kontroluje také po změně složky nebo rezervy. Zrušit zastaví jen čekání, ne souborovou operaci systému.",
-    "destination.scope": "Stávající vlákna a boardy si ponechávají svou složku. Žádné soubory se nepřesouvají.",
+    "destination.scope": "Nová stahování používají tuto složku. Přijatá stahování a opakované pokusy si ponechají svůj cíl. Stávající soubory zůstanou na svém místě.",
     "destination.normalized": "Absolutní cíl (odkazy nerozpoznány): {0}",
     "destination.noPreview": "Náhled absolutního cíle není k dispozici: nejprve opravte cestu.",
     "destination.NotChecked": "Nezkontrolováno. Změna textu ke složce nepřistupuje.",

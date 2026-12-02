@@ -2552,7 +2552,7 @@
     "destination.check": "Vérifier le dossier",
     "destination.cancel": "Annuler la vérification",
     "destination.policy": "La vérification écrit brièvement un petit fichier de test dans le dossier existant puis le supprime ; aucun dossier n’est créé. Appliquer vérifie aussi après un changement de dossier ou de réserve. Annuler arrête seulement l’attente, pas l’opération de fichier du système.",
-    "destination.scope": "Les fils et tableaux existants gardent leur dossier. Aucun fichier n’est déplacé.",
+    "destination.scope": "Les nouveaux téléchargements utilisent ce dossier. Les téléchargements acceptés et les nouvelles tentatives gardent leur destination. Les fichiers existants restent à leur emplacement.",
     "destination.normalized": "Destination absolue (liens non résolus) : {0}",
     "destination.noPreview": "Aucun aperçu de destination absolue : corrigez d’abord le chemin.",
     "destination.NotChecked": "Non vérifié. Modifier le texte n’accède pas au dossier.",

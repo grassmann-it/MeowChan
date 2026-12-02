@@ -111,6 +111,62 @@ public sealed class TargetBudgetTests
     }
 
     [Fact]
+    public async Task PublicationFailureFreesBothAcceptedSlotsForAHealthyTarget()
+    {
+        using TempDirectory directory = new();
+        byte[] payload = [4, 3, 2, 1];
+        using StubImageBoard board = Provider(() => { }, payload);
+        DownloadItem active = Item(board, directory, "full", 1);
+        DownloadItem pending = Item(board, directory, "full", 2);
+        DownloadItem healthy = Item(board, directory, "healthy", 3);
+        using ManualResetEventSlim release = new();
+        TaskCompletionSource publishing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int fail = 1;
+        MediaStore mediaStore = new((source, destination, overwrite) =>
+        {
+            if (destination == active.DestinationPath && Volatile.Read(ref fail) == 1)
+            {
+                publishing.TrySetResult();
+                if (!release.Wait(TestWait.Timeout)) throw new TimeoutException("Publication was not released.");
+                throw new IOException("Controlled disk full at publication", unchecked((int)0x80070070));
+            }
+            File.Move(source, destination, overwrite);
+        });
+        DownloadQueue queue = new(1, 1L << 30, 1, mediaStore: mediaStore);
+        queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+        try
+        {
+            Assert.True(await queue.EnqueueAsync(active).WaitAsync(TestWait.Timeout));
+            await publishing.Task.WaitAsync(TestWait.Timeout);
+            Assert.True(await queue.EnqueueAsync(pending).WaitAsync(TestWait.Timeout));
+            Assert.Equal((1, 1, 0), queue.GetCapacitySnapshot());
+            release.Set();
+
+            await TestWait.UntilAsync(() => queue.TargetWaitStates.Count == 1 && queue.GetCapacitySnapshot().Active == 0);
+            Assert.Equal("disk-full", Assert.Single(queue.TargetWaitStates).Reason);
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+            Assert.True(queue.IsInQueue(active.DownloadUri.AbsoluteUri));
+            Assert.True(queue.IsInQueue(pending.DownloadUri.AbsoluteUri));
+            Assert.True(await queue.EnqueueAsync(healthy).WaitAsync(TestWait.Timeout));
+            await TestWait.UntilAsync(() => File.Exists(healthy.DestinationPath) && queue.GetCapacitySnapshot().Active == 0);
+            Assert.Equal(payload, File.ReadAllBytes(healthy.DestinationPath));
+            Assert.False(File.Exists(active.DestinationPath));
+            Assert.False(File.Exists(pending.DestinationPath));
+
+            Volatile.Write(ref fail, 0);
+            await queue.CheckTargetsAsync();
+            await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
+            Assert.Equal(payload, File.ReadAllBytes(active.DestinationPath));
+            Assert.Equal(payload, File.ReadAllBytes(pending.DestinationPath));
+        }
+        finally
+        {
+            release.Set();
+            await queue.StopAllAsync().WaitAsync(TestWait.Timeout);
+        }
+    }
+
+    [Fact]
     public async Task UnavailableFilterCapacityDoesNotBlockOrdinaryTransferAndWakeStartsFilter()
     {
         using TempDirectory directory = new();

@@ -13,6 +13,7 @@ using MeowChan.PluginHost.Contracts;
 using MeowChan.PluginHost.Sources;
 using MeowChan.PluginSdk;
 using MeowChan.Rules;
+using MeowChan.Storage;
 
 namespace MeowChan.SourceAdapter.Tests;
 
@@ -25,6 +26,74 @@ public sealed class PluginSourceContentAdmissionTests
     private static readonly ResourceId Id = new("4chan", "g", "123");
     private const string Url = "https://boards.4chan.org/g/thread/123";
     private const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    [Fact]
+    public async Task WatchResultThatArrivesAfterSettingsSaveKeepsKnownPathAndBindsNewAttachmentToNewRoot()
+    {
+        ReadGate first = new("first"), next = new("next", false, "777", "778");
+        await using Fixture f = await Fixture.OpenAsync(true, first, next);
+        Registry registry = f.NewRegistry();
+        BaseThread thread = await AddAsync(registry);
+        string oldDirectory = thread.DownloadDirectory;
+        using (Completion settled = new(thread))
+        {
+            first.Release.TrySetResult();
+            await settled.Task.WaitAsync(Deadline);
+        }
+        CandidateDecision accepted = Assert.Single(await f.Content.Catalog.GetDecisionsAsync(Id));
+        Assert.Equal(Path.Combine(oldDirectory, "777.png"), accepted.Metadata.DestinationPath);
+
+        Task recheck = thread.checkThreadAsync(Assert.Single(f.Queues));
+        await next.Entered.Task.WaitAsync(Deadline);
+        string newRoot = Path.Combine(f.Lease.ProfileDirectory, "new-root");
+        await registry.ApplyOptionsAsync(new SessionOptions { DownloadPath = newRoot, RecheckInterval = TimeSpan.FromHours(1) },
+            persistSession: false).WaitAsync(Deadline);
+        next.Release.TrySetResult();
+        await recheck.WaitAsync(Deadline);
+
+        string newDirectory = Path.Combine(newRoot, "4chan", "g", "123");
+        IReadOnlyList<CandidateDecision> decisions = await f.Content.Catalog.GetDecisionsAsync(Id);
+        Assert.Equal(accepted.Metadata.DestinationPath, decisions.Single(decision => decision.Metadata.Key.MediaId == "777").Metadata.DestinationPath);
+        Assert.Equal(Path.Combine(newDirectory, "778.png"), decisions.Single(decision => decision.Metadata.Key.MediaId == "778").Metadata.DestinationPath);
+        CapturedPost captured = Assert.Single((await f.ReadAsync()).Posts);
+        Assert.Equal(new[] { Path.Combine(oldDirectory, "777.png"), Path.Combine(newDirectory, "778.png") },
+            captured.Attachments!.Select(attachment => attachment.PlannedPath));
+        Assert.Equal(0, f.HttpRequests);
+    }
+
+    [Fact]
+    public async Task RestoredPluginWatchReadsSourceWhileHistoricalManifestIsLocked()
+    {
+        ReadGate response = new("restored", false, "778");
+        await using Fixture f = await Fixture.OpenAsync(true, response);
+        string oldRoot = Path.Combine(f.Lease.ProfileDirectory, "old-root");
+        string newRoot = Path.Combine(f.Lease.ProfileDirectory, "new-root");
+        string oldDirectory = StorageLayout.GetThreadDirectory(oldRoot, Id.Source, Id.Board, "123");
+        Directory.CreateDirectory(oldDirectory);
+        string manifest = Path.Combine(oldDirectory, ".meowchan-manifest.json");
+        await File.WriteAllTextAsync(manifest, """{"Version":1,"Entries":{}}""");
+        await f.Content.Catalog.RegisterThreadAsync(new(Id, Url, "Fixture", oldDirectory, true));
+        SessionStore session = new(f.Lease.ProfileDirectory, f.Lease);
+        await session.SaveAsync(new SessionSnapshot { ThreadUrls = [Url], DownloadDirectories = { [Url] = oldRoot } });
+
+        using FileStream locked = new(manifest, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        await Assert.ThrowsAnyAsync<IOException>(() => MediaAssetReader.OpenAsync(oldDirectory));
+        Registry registry = f.NewRegistry(newRoot, session);
+        await registry.RestoreAsync().WaitAsync(Deadline);
+        await response.Entered.Task.WaitAsync(Deadline);
+        BaseThread thread = Assert.IsAssignableFrom<BaseThread>(Assert.Single(registry.Threads));
+        Assert.Equal(oldDirectory, thread.DownloadDirectory);
+        using Completion settled = new(thread);
+        response.Release.TrySetResult();
+        await settled.Task.WaitAsync(Deadline);
+
+        string expected = Path.Combine(StorageLayout.GetThreadDirectory(newRoot, Id.Source, Id.Board, "123"), "778.png");
+        Assert.Equal(expected, Assert.Single(await f.Content.Catalog.GetDecisionsAsync(Id)).Metadata.DestinationPath);
+        CapturedPost post = Assert.Single((await f.ReadAsync()).GetPosts());
+        Assert.Equal(expected, Assert.Single(post.Attachments!).PlannedPath);
+        Assert.Equal(1, f.Reads);
+        Assert.Equal(0, f.HttpRequests);
+    }
 
     [Theory]
     [InlineData(true, false)]
@@ -216,7 +285,7 @@ public sealed class PluginSourceContentAdmissionTests
         return thread;
     }
 
-    private sealed class ReadGate(string title, bool notFound = false)
+    private sealed class ReadGate(string title, bool notFound = false, params string[] media)
     {
         internal TaskCompletionSource Entered { get; } = Signal();
         internal TaskCompletionSource Release { get; } = Signal();
@@ -231,12 +300,13 @@ public sealed class PluginSourceContentAdmissionTests
             Entered.TrySetResult();
             await Release.Task.WaitAsync(Deadline); // adversarial result ignores cancellation, bounded watchdog
             if (notFound) return new ThreadNotFound(request.Thread);
+            string[] ids = media.Length == 0 ? ["777"] : media;
             return new MeowChan.PluginSdk.ThreadSnapshot(new SourceThreadSnapshot(request.Thread,
                 new Uri(Url), title, SourceThreadState.Active,
                 [new SourcePost("123", 0, SourceFieldPresence.Text | SourceFieldPresence.Attachments,
                     Text: title + " body", TextFormat: SourceTextFormat.PlainText,
-                    Attachments: [new SourceAttachment(0, "777", Url: new Uri("https://i.4cdn.org/g/777.png"),
-                        OriginalFileName: "777.png", Extension: ".png")])]));
+                    Attachments: ids.Select((id, position) => new SourceAttachment(position, id,
+                        Url: new Uri($"https://i.4cdn.org/g/{id}.png"), OriginalFileName: id + ".png", Extension: ".png")).ToArray())]));
         }
     }
 
@@ -301,13 +371,13 @@ public sealed class PluginSourceContentAdmissionTests
             }
             catch { await f.DisposeAsync(); throw; }
         }
-        internal Registry NewRegistry()
+        internal Registry NewRegistry(string? outputRoot = null, ISessionStore? session = null)
         {
             DownloadQueue queue = new(1, 1048576);
             Queues.Add(queue);
             // Deliberately runtime-only: exercises BoundProfileLease's real runtime fallback.
-            Registry registry = new([Source], queue, _profile.Path, TimeSpan.FromHours(1), 3600,
-                contentRuntime: Content);
+            Registry registry = new([Source], queue, outputRoot ?? _profile.Path, TimeSpan.FromHours(1), 3600,
+                session, contentRuntime: Content);
             _registries.Add(registry);
             return registry;
         }

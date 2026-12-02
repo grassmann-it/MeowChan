@@ -143,6 +143,8 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
             || kind != SourceResourceKind.Thread || boardId != Board.BoardCode || id != ThreadId)
             throw new PluginWorkerException("invalid_source_result", "Snapshot URL does not identify the requested thread.");
         ResourceId resource = new(Source.Name, Board.BoardCode, ThreadId);
+        string outputRoot = MediaOutputRoot;
+        await LoadSavedMediaDestinationsAsync(token).ConfigureAwait(false);
         List<CapturedPost> posts = new();
         Dictionary<string, (SourceAttachment Attachment, string Destination, string? Legacy, string AcquisitionKey)> candidates = new(StringComparer.Ordinal);
         Dictionary<string, List<AttachmentRevisionReference>> references = new(StringComparer.Ordinal);
@@ -164,7 +166,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                     // Original source identities remain byte-for-byte compatible with 0.9.
                     string mediaId = attachment.MediaId;
                     string extension = attachment.Extension ?? Path.GetExtension(attachment.Url.AbsolutePath);
-                    try { destination = StorageLayout.GetPluginMediaPath(OutputDirectory, Source.Name, Board.BoardCode, ThreadId, mediaId, extension, attachment.Variant); }
+                    try { destination = StorageLayout.GetPluginMediaPath(outputRoot, Source.Name, Board.BoardCode, ThreadId, mediaId, extension, attachment.Variant); }
                     // Host validation of one attachment is deterministic: skip and mark that item, never fail the snapshot.
                     // Corrected metadata on a later poll is cleared by content selection (ThreadContentRuntime).
                     catch (ArgumentException rejected) { ReportRejectedMedia(mediaId, attachment.Variant, null, "Rejected attachment metadata: " + rejected.Message); }
@@ -172,15 +174,18 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                     {
                         string? legacy = attachment.Variant != "original" ? null : Source.Name switch
                         {
-                            "4chan" => LegacyPath(attachment.OriginalFileName),
-                            "8kun" => LegacyPath(mediaId + extension),
+                            "4chan" => LegacyPath(outputRoot, attachment.OriginalFileName),
+                            "8kun" => LegacyPath(outputRoot, mediaId + extension),
                             _ => null
                         };
+                        string key = MediaKey(mediaId, attachment.Variant);
+                        (destination, legacy) = ResolveObservedMediaPath(_knownMedia, key, mediaId, attachment.Variant,
+                            destination, legacy);
                         string acquisitionKey = MediaRevisionKeys.CreateAcquisitionKey(resource, provider!);
                         if (!references.TryGetValue(acquisitionKey, out List<AttachmentRevisionReference>? acquisitionReferences))
                             references[acquisitionKey] = acquisitionReferences = new();
                         acquisitionReferences.Add(new(resource, post.PostId, attachment.Position, attachmentRevisionKey!));
-                        candidates[MediaKey(mediaId, attachment.Variant)] = (attachment, destination, legacy, acquisitionKey);
+                        candidates[key] = (attachment, destination, legacy, acquisitionKey);
                     }
                 }
                 attachments.Add(new CapturedAttachment(attachment.Position, attachment.MediaId, attachment.Variant,
@@ -230,14 +235,14 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         if (state != ThreadSourceState.Active) await SettleTerminalWorkAsync().ConfigureAwait(false);
     }
 
-    private string? LegacyPath(string? filename)
+    private string? LegacyPath(string outputRoot, string? filename)
     {
         if (string.IsNullOrEmpty(filename) || filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || filename.Contains('/') || filename.Contains('\\') || filename is "." or ".." || Path.IsPathRooted(filename)) return null;
         // Legacy providers only emitted portable board/thread IDs. Opaque plugin IDs have no legacy layout.
-        try { _ = StorageLayout.GetThreadDirectory(OutputDirectory, Source.Name, Board.BoardCode, ThreadId); }
+        try { _ = StorageLayout.GetThreadDirectory(outputRoot, Source.Name, Board.BoardCode, ThreadId); }
         catch (ArgumentException) { return null; }
-        return Path.Combine(OutputDirectory, Board.BoardCode, ThreadId, filename);
+        return Path.Combine(outputRoot, Board.BoardCode, ThreadId, filename);
     }
 
     protected override Task WaitForNextCheckAsync(TimeSpan interval, CancellationToken cancellationToken)

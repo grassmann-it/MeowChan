@@ -19,6 +19,32 @@ public static class StorageLayout
                 EncodePluginSegment(thread.Board.BoardCode), EncodePluginSegment(thread.ThreadId))
             : GetThreadDirectory(root, thread.Board.ImageBoard.Name, thread.Board.BoardCode, thread.ThreadId);
 
+    internal static string? FindThreadRoot(string directory, IThread thread)
+    {
+        string? board = Path.GetDirectoryName(directory);
+        string? source = board == null ? null : Path.GetDirectoryName(board);
+        string? root = source == null ? null : Path.GetDirectoryName(source);
+        if (root == null) return null;
+        try
+        {
+            return string.Equals(GetThreadDirectory(root, thread), directory, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? root : null;
+        }
+        catch (ArgumentException) { return null; }
+    }
+
+    internal static string? FindBoardDirectory(string threadDirectory, ResourceId thread)
+    {
+        if (!Path.IsPathFullyQualified(threadDirectory)) return null;
+        string? board = Path.GetDirectoryName(threadDirectory);
+        string? source = board == null ? null : Path.GetDirectoryName(board);
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return source != null
+            && string.Equals(Path.GetFileName(source), EncodePluginSegment(thread.Source), comparison)
+            && string.Equals(Path.GetFileName(board), EncodePluginSegment(thread.Board), comparison)
+            && string.Equals(Path.GetFileName(threadDirectory), EncodePluginSegment(thread.Thread!), comparison) ? board : null;
+    }
+
     internal static string GetPluginMediaPath(string root, string source, string board, string thread,
         string mediaId, string extension, string variant)
     {

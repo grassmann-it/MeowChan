@@ -33,7 +33,7 @@ public sealed partial class ArchiveCatalog
 
     internal Task<CandidateDecision> GetOrCreateDecisionAdmittedAsync(ProfileAdmissionToken admission,
         CandidateMetadata candidate, MediaRuleStore rules, bool previouslySaved = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool registerMediaDirectory = false)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ArgumentNullException.ThrowIfNull(rules);
@@ -43,6 +43,7 @@ public sealed partial class ArchiveCatalog
             CandidateDecision? existing = FindDecision(connection, transaction, candidate.Key);
             if (existing != null)
             {
+                if (registerMediaDirectory) RecordSelectedMediaDirectory(connection, transaction, existing);
                 CandidateMetadata updated = new CandidateMetadata(candidate.Key, candidate.DownloadUri,
                     existing.Metadata.DestinationPath, candidate.ExpectedSize, candidate.ExpectedMd5,
                     candidate.OriginalFileName, existing.Metadata.LegacyPath, candidate.Extension)
@@ -85,8 +86,21 @@ public sealed partial class ArchiveCatalog
             insert.Parameters.AddWithValue("$selection", SerializeSelection(selection));
             insert.Parameters.AddWithValue("$decided", created.DecidedAtUtc.ToString("O", CultureInfo.InvariantCulture));
             insert.ExecuteNonQuery();
+            if (registerMediaDirectory) RecordSelectedMediaDirectory(connection, transaction, created);
             return created;
         }, cancellationToken);
+    }
+
+    private static void RecordSelectedMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, CandidateDecision decision)
+    {
+        ResourceId id = decision.Metadata.Key.Resource;
+        if (decision.Selection.Outcome != MediaSelectionOutcome.Selected
+            || !InsertMediaDirectory(connection, transaction, id, Path.GetDirectoryName(decision.Metadata.DestinationPath)!)) return;
+        using SqliteCommand update = ArchiveSql.Command(connection, transaction, """
+            UPDATE archive_threads SET revision=revision+1 WHERE source=$source AND board=$board AND thread=$thread
+            """);
+        ArchiveSql.AddId(update, id);
+        update.ExecuteNonQuery();
     }
 
     /// <summary>Reads durable acquisition intent for one thread, including after its source disappears.</summary>

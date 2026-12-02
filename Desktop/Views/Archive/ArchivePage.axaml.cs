@@ -938,10 +938,7 @@ public partial class ArchivePage : UserControl
         await using ArchiveReader reader = await openReader(loading.Token);
         ArchivedThreadView? thread = await reader.ReadThreadAsync(summary.Id, loading.Token);
         if (thread == null) return null;
-        List<MediaAssetSnapshot> manifests = new();
-        foreach (string directory in thread.MediaDirectories)
-            manifests.Add(await MediaAssetReader.OpenAsync(directory, loading.Token));
-        (CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)? chosen = SelectListPreview(manifests, summary.Id, postId, candidates);
+        var chosen = await ReadListPreviewAsync(thread, postId, candidates, loading.Token);
         setShown(chosen?.Attachment ?? candidates[0], chosen?.Resolved.Binding);
         if (chosen is not { } selected) return null;
         ResolvedMediaAttachment resolved = selected.Resolved;
@@ -949,6 +946,19 @@ public partial class ArchivePage : UserControl
         return await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
             Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"), loading.Token, _thumbnailGate);
     }, cancellationToken);
+
+    internal static async Task<(CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)?> ReadListPreviewAsync(
+        ArchivedThreadView thread, string postId, IReadOnlyList<CapturedAttachment> candidates, CancellationToken token)
+    {
+        List<MediaAssetSnapshot> manifests = new();
+        foreach (string directory in thread.MediaDirectories)
+        {
+            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false)); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
+        }
+        token.ThrowIfCancellationRequested();
+        return SelectListPreview(manifests, thread.Summary.Id, postId, candidates);
+    }
 
     /// <summary>
     /// The medium a thread-list row shows: the first of the opening post's attachments (position order) whose saved file is a

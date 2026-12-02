@@ -112,6 +112,7 @@ public class EightKunThread : BaseThread, IThread
                 // Keep the established library exception contract for invalid JSON.
                 throw new JsonReaderException(exception.Message, exception);
             }
+            string outputRoot = MediaOutputRoot;
             Dictionary<string, DownloadItem> media = new Dictionary<string, DownloadItem>(StringComparer.Ordinal);
             List<CapturedPost> capturedPosts = new List<CapturedPost>();
             foreach (EightKunParser.Post post in parsed.Posts)
@@ -121,7 +122,7 @@ public class EightKunThread : BaseThread, IThread
                 foreach (EightKunParser.Attachment file in post.Attachments)
                 {
                     if (file.Deleted) { attachments.Add(new CapturedAttachment(file.Position, null, IsDeleted: true)); continue; }
-                    DownloadItem item = CreateMedia(file);
+                    DownloadItem item = CreateMedia(file, outputRoot);
                     media.TryAdd(item.MediaIdentifier, item);
                     attachments.Add(ProviderPostCapture.Attachment(item, file.Position, file.Width, file.Height));
                 }
@@ -150,21 +151,23 @@ public class EightKunThread : BaseThread, IThread
         }
     }
 
-    private DownloadItem CreateMedia(EightKunParser.Attachment file)
+    private DownloadItem CreateMedia(EightKunParser.Attachment file, string outputRoot)
     {
-        string destination = StorageLayout.GetMediaPath(OutputDirectory, Board.ImageBoard.Name,
+        string destination = StorageLayout.GetMediaPath(outputRoot, Board.ImageBoard.Name,
             Board.BoardCode, ThreadId, file.Id!, file.Extension!);
-        return new DownloadItem(file.Url!, destination, Board.ImageBoard, this, file.Id!,
-            file.Size, file.Md5, file.FileName, GetLegacyPath(file.Id + file.Extension));
+        var (boundDestination, legacy) = ResolveObservedMediaPath(_knownMedia, file.Id!, file.Id!, "original",
+            destination, GetLegacyPath(outputRoot, file.Id + file.Extension));
+        return new DownloadItem(file.Url!, boundDestination, Board.ImageBoard, this, file.Id!,
+            file.Size, file.Md5, file.FileName, legacy);
     }
 
-    private string? GetLegacyPath(string originalFileName)
+    private string? GetLegacyPath(string outputRoot, string originalFileName)
     {
         if (string.IsNullOrWhiteSpace(originalFileName) || originalFileName.Contains('/') ||
             originalFileName.Contains('\\') || originalFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
             Path.IsPathRooted(originalFileName)) return null;
         string filename = Path.GetFileName(originalFileName);
         if (filename is "." or ".." || filename != originalFileName) return null;
-        return Path.Combine(OutputDirectory, Board.BoardCode, ThreadId, filename);
+        return Path.Combine(outputRoot, Board.BoardCode, ThreadId, filename);
     }
 }

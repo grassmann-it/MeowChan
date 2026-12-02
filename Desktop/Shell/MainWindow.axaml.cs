@@ -1163,12 +1163,46 @@ public partial class MainWindow : Window
 
     private void OnOpenThreadDirectoryClick(object? sender, RoutedEventArgs e)
     {
-        if (!_isClosing && !_sessionRowsApplying && SelectedThread is ThreadRow row) OpenDirectory(row.DownloadDirectory);
+        if (!_isClosing && !_sessionRowsApplying && SelectedThread is ThreadRow row)
+            OpenWatchFolders(row.Snapshot.Id, row.DownloadDirectory);
     }
 
     private void OnOpenBoardDirectoryClick(object? sender, RoutedEventArgs e)
     {
-        if (!_isClosing && !_sessionRowsApplying && SelectedBoard is BoardRow row) OpenDirectory(row.DownloadDirectory);
+        if (!_isClosing && !_sessionRowsApplying && SelectedBoard is BoardRow row)
+            OpenWatchFolders(row.Snapshot.Id, row.DownloadDirectory);
+    }
+
+    private void OpenWatchFolders(ResourceId id, string? fallback, Action<string>? localError = null) =>
+        OpenActions.Start(() => OpenWatchFoldersAsync(id, fallback, localError), "location.open-folder");
+
+    private async Task OpenWatchFoldersAsync(ResourceId id, string? fallback, Action<string>? localError)
+    {
+        IReadOnlyList<string> recorded = Array.Empty<string>();
+        try
+        {
+            await using var reader = await _session.OpenArchiveReaderAsync();
+            recorded = id.Thread == null
+                ? await reader.GetBoardMediaDirectoriesAsync(id)
+                : await reader.GetMediaDirectoriesAsync(id);
+        }
+        catch (Exception exception)
+        {
+            Log.Warning(exception, "Could not read the recorded media folders for {Resource}", id);
+        }
+        StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var candidates = fallback == null ? recorded : recorded.Append(fallback);
+        bool opened = false;
+        foreach (string directory in candidates.Distinct(comparer))
+        {
+            DirectoryProbeResult probe = await DirectoryProbe.CheckAsync(directory);
+            if (_isClosing) return;
+            if (probe == DirectoryProbeResult.Missing) continue;
+            OpenTarget(directory, localError);
+            opened = true;
+        }
+        if (!opened && !_isClosing && (fallback ?? recorded.FirstOrDefault()) is string missing)
+            OpenDirectory(missing, localError);
     }
 
     private async void OnRemoveThreadMenuItemClick(object? sender, RoutedEventArgs e) => await RemoveDownloadSelectionAsync(false);

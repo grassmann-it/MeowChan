@@ -385,13 +385,18 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         command.Parameters.AddWithValue("$first", ArchiveSql.Date(firstSeenAt));
         command.Parameters.AddWithValue("$observed", observedContent ? 1 : 0);
         command.ExecuteNonQuery();
+        InsertMediaDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
+    }
+
+    private static bool InsertMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string path)
+    {
         using SqliteCommand directory = ArchiveSql.Command(connection, transaction, """
             INSERT INTO archive_media_directories(source,board,thread,directory)
             VALUES($source,$board,$thread,$directory) ON CONFLICT DO NOTHING
             """);
-        ArchiveSql.AddId(directory, registration.Id);
-        directory.Parameters.AddWithValue("$directory", registration.MediaDirectory);
-        directory.ExecuteNonQuery();
+        ArchiveSql.AddId(directory, id);
+        directory.Parameters.AddWithValue("$directory", path);
+        return directory.ExecuteNonQuery() != 0;
     }
 
     private static void WritePost(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, CapturedPost post)

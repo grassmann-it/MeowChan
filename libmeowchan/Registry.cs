@@ -524,6 +524,7 @@ public sealed partial class Registry : IAsyncDisposable
                 }
                 throw;
             }
+            Volatile.Write(ref _outputDirectory, nextRoot);
             _queue.UpdateConcurrencyLimits(options.MaxParallelDownloads, options.ParallelDownloadsSafetyLimit);
             _queue.UpdateMaxBandwidth(options.BandwidthBytesPerSecond);
             Watch[] active;
@@ -534,7 +535,6 @@ public sealed partial class Registry : IAsyncDisposable
                 else if (watch.Board is { } board)
                     board.UpdateMonitoringInterval(ResolveBoardMonitoringInterval(board, options.RecheckInterval));
             }
-            _outputDirectory = nextRoot;
             _threadInterval = options.RecheckInterval;
             _boardInterval = options.RecheckInterval;
             _persistSession = persistSession;
@@ -595,6 +595,8 @@ public sealed partial class Registry : IAsyncDisposable
         {
             if (resource.Thread != null)
             {
+                if (resource.Thread is BaseThread routedThread)
+                    routedThread.SetMediaOutputRoot(() => Volatile.Read(ref _outputDirectory));
                 if (_workStore != null)
                 {
                     durable ??= _workResources[resource.Key];
@@ -674,12 +676,13 @@ public sealed partial class Registry : IAsyncDisposable
                 if (!_watches.TryGetValue(boardKey, out Watch? current) || !ReferenceEquals(current, parent) || _watches.ContainsKey(threadKey)) return;
             }
             Resource resource = new Resource(threadKey, thread.ThreadUri.AbsoluteUri, thread, null);
-            if (ArchiveCleanupWait(resource, parent.OutputRoot) != null) return;
+            string outputRoot = _outputDirectory;
+            if (ArchiveCleanupWait(resource, outputRoot) != null) return;
             if (!AllowsBoardDiscovery(parent.Board!, thread)) return;
             if (_suppressed.Contains(threadKey)) return;
             if (_workResources.TryGetValue(threadKey, out WorkResource? prior)
                 && prior.Intent is WorkIntent.Completed or WorkIntent.Repairing or WorkIntent.Suppressed) return;
-            result = await AdmitAsync(resource, parent.OutputRoot, persist: true, discovered: true, admission: admission).ConfigureAwait(false);
+            result = await AdmitAsync(resource, outputRoot, persist: true, discovered: true, admission: admission).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

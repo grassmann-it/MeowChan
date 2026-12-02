@@ -112,7 +112,7 @@ public partial class MainWindow
         builder.Section();
         if (!frozen.Boards) Add("export.open-html-dialog", async () => await ExportFrozenThreadsAsync(frozen.Threads, grid), count: frozen.Threads.Length);
         Add("selection.copy-links", async () => await CopyUrlsAsync(frozen.Urls), count: frozen.Urls.Length);
-        Add("location.open-folder", () => OpenDirectory(frozen.Folder));
+        Add("location.open-folder", () => OpenWatchFolders(frozen.Lead, frozen.Folder));
         Add("location.open-source", () => OpenTarget(frozen.Url));
         Uri? thirdPartyArchive = frozen.Boards ? null : ThirdPartyThreadArchiveMenu.Add(builder, frozen.Lead,
             target =>
