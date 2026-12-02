@@ -39,14 +39,19 @@ internal static class VirtualMediaManifests
     internal static bool TryOpen(string fullDirectory, CancellationToken cancellationToken, out Task<MediaAssetSnapshot> snapshot,
         bool preview = false)
     {
+        Provider? provider = FindProvider(fullDirectory);
+        snapshot = provider == null ? null! : provider.Open(fullDirectory, preview, cancellationToken);
+        return provider != null;
+    }
+
+    internal static bool OwnsDirectory(string fullDirectory) => FindProvider(fullDirectory) != null;
+
+    private static Provider? FindProvider(string fullDirectory)
+    {
         foreach (Provider provider in s_providers)
             if (fullDirectory.StartsWith(provider.Root + Path.DirectorySeparatorChar, Comparison))
-            {
-                snapshot = provider.Open(fullDirectory, preview, cancellationToken);
-                return true;
-            }
-        snapshot = null!;
-        return false;
+                return provider;
+        return null;
     }
 
     private sealed class Registration(Provider provider) : IDisposable

@@ -8,6 +8,7 @@ using MeowChan.Persistence;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Storage;
 
@@ -190,8 +191,8 @@ public static class MediaAssetReader
         Open(threadDirectory, preview: false, cancellationToken);
 
     // The exclusive export fallback is evidence about physical files, never a virtual provider.
-    internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, ProfileDirectoryIdentity identity,
-        CancellationToken token) => MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, identity);
+    internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
+        CancellationToken token) => MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory);
 
     /// <summary>
     /// <see cref="OpenAsync"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
@@ -214,9 +215,8 @@ public static class MediaAssetReader
 public sealed partial class MediaStore
 {
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
-        ProfileDirectoryIdentity? identity = null)
+        SafeFileHandle? root = null)
     {
-        using var root = identity?.OpenMatchingDirectory(directory);
         ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken, root).ConfigureAwait(false);
         if (read.Missing)
             read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, root).ConfigureAwait(false);

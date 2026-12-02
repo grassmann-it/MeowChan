@@ -76,26 +76,31 @@ internal sealed class ProfileDirectoryIdentity
 
     internal bool SameDirectory(ProfileDirectoryIdentity other) => _volume == other._volume && _file == other._file;
 
-    // Follow the registered path (which may be an alias), then verify the object actually opened.
-    // Callers must open children relative to this handle, not resolve the registered path again.
-    internal SafeFileHandle OpenMatchingDirectory(string path)
+    // Follow the registered path (which may be an alias). Callers must identify the object and
+    // open its children using this handle, not by resolving the registered path again.
+    internal static SafeFileHandle OpenDirectory(string path)
     {
-        SafeFileHandle handle;
         if (OperatingSystem.IsWindows())
         {
-            handle = CreateFile(path, 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
+            return CreateFile(path, 0xA0 /* FILE_READ_ATTRIBUTES | FILE_TRAVERSE */,
                 7 /* SHARE_READ | SHARE_WRITE | SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
                 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
         }
-        else
-        {
-            int flags = OperatingSystem.IsMacOS()
-                ? 0x100000 | 0x1000000 // O_DIRECTORY | O_CLOEXEC (Darwin)
-                : 0x10000 | 0x80000; // same flags on Linux
-            int descriptor = UnixOpen(path, flags, 0);
-            if (descriptor < 0) throw Invalid();
-            handle = new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
-        }
+        Architecture architecture = RuntimeInformation.ProcessArchitecture;
+        if ((!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+            || architecture is not (Architecture.X64 or Architecture.Arm64)) throw Invalid();
+        // Linux ARM64 inherits ARM's O_DIRECTORY bit, not the asm-generic bit used by x64.
+        int flags = OperatingSystem.IsMacOS()
+            ? 0x100000 | 0x1000000 // O_DIRECTORY | O_CLOEXEC (Darwin)
+            : (architecture == Architecture.Arm64 ? 0x4000 : 0x10000) | 0x80000; // Linux
+        int descriptor = UnixOpen(path, flags, 0);
+        if (descriptor < 0) throw Invalid();
+        return new SafeFileHandle((IntPtr)descriptor, ownsHandle: true);
+    }
+
+    internal SafeFileHandle OpenMatchingDirectory(string path)
+    {
+        SafeFileHandle handle = OpenDirectory(path);
         try
         {
             EnsureMatches(handle);

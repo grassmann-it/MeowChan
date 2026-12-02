@@ -10,34 +10,56 @@ namespace MeowChan.Tests;
 public sealed partial class ArchiveCollectionHtmlExportTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task ExclusiveGalleryDoesNotFollowReplacedDirectoryAfterSnapshot(bool collection, bool replace)
+    [InlineData(false, "unchanged")]
+    [InlineData(false, "directory")]
+    [InlineData(false, "same-key")]
+    [InlineData(false, "missing-manifest")]
+    [InlineData(true, "unchanged")]
+    [InlineData(true, "directory")]
+    [InlineData(true, "same-key")]
+    [InlineData(true, "missing-manifest")]
+    public async Task ExclusiveGalleryOnlyPublishesUnboundOriginalsProvenAtSnapshot(bool collection, string change)
     {
         using TempDirectory dir = new();
         string profile = Path.Combine(dir.Path, "profile");
         string media = Path.Combine(dir.Path, "selected");
         string other = Path.Combine(dir.Path, "other");
-        const string selectedName = "authorized-original.png", otherName = "other-threads-original.png";
-        byte[] otherBytes = [9, 7, 5, 3];
-        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, (selectedName, "selected", Bytes));
-        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(other, (otherName, "other", otherBytes));
+        const string selectedName = "authorized-original.png", otherName = "other-threads-original.png",
+            boundName = "explicitly-bound.png";
+        byte[] otherBytes = [9, 7, 5, 3], boundBytes = [1, 3, 5, 7];
+        Directory.CreateDirectory(media);
+        if (change != "missing-manifest")
+            await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, (selectedName, "selected", Bytes));
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(other, (otherName, "other", otherBytes),
+            (boundName, "bound", boundBytes));
+        await CommittedMediaTestFixture.BindAsync(other, First,
+            [new(First.Thread!, 0, PostFieldPresence.All,
+                Attachments: [new(0, "bound", Url: "https://offline.invalid/" + boundName, OriginalFileName: boundName)])]);
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
         await catalog.RegisterThreadAsync(new(First, Snapshot(First, media).Url, "First", media, false));
         await catalog.RegisterThreadAsync(new(Second, Snapshot(Second, other).Url, "Second", other, false));
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
 
+        ProfileDirectoryIdentity? before = ProfileDirectoryIdentity.TryCapture(media);
         bool reachedRender = false;
         void AtRender()
         {
             if (reachedRender) return;
             reachedRender = true;
-            if (!replace) return;
-            Directory.Move(media, Path.Combine(dir.Path, "previous"));
-            Directory.Move(other, media);
+            if (change == "unchanged") return;
+            if (change == "directory")
+            {
+                Directory.Move(media, Path.Combine(dir.Path, "previous"));
+                Directory.Move(other, media);
+                return;
+            }
+            // Replace the inventory in place: the new inventory has the exact same directory key
+            // (even the same birth time), without depending on an inode allocator or a product hook.
+            foreach (string file in Directory.GetFiles(other))
+                File.Copy(file, Path.Combine(media, Path.GetFileName(file)), overwrite: true);
+            if (change == "same-key")
+                Assert.True(Assert.IsType<ProfileDirectoryIdentity>(before).Matches(media));
         }
 
         string destination = Path.Combine(dir.Path, "export");
@@ -61,9 +83,21 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         string html = await File.ReadAllTextAsync(page);
         Assert.DoesNotContain(otherName, html);
         Assert.DoesNotContain(Digest(otherBytes), html);
-        AssertExportedBytes(destination, replace ? Array.Empty<byte[]>() : new[] { Bytes });
-        if (replace) Assert.DoesNotContain(selectedName, html);
-        else Assert.Contains(selectedName, html);
+        string mediaPrefix = collection ? "../media/" : "media/";
+        if (change == "unchanged")
+        {
+            Assert.Contains(selectedName, html);
+            Assert.Contains("href=\"" + mediaPrefix + Digest(Bytes) + ".png\"", html);
+            AssertExportedBytes(destination, Bytes);
+        }
+        else
+        {
+            Assert.DoesNotContain(selectedName, html);
+            Assert.DoesNotContain(Digest(Bytes), html);
+            Assert.Contains(boundName, html);
+            Assert.Contains("href=\"" + mediaPrefix + Digest(boundBytes) + ".png\"", html);
+            AssertExportedBytes(destination, boundBytes);
+        }
     }
 
     [Fact]
