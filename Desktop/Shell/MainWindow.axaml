@@ -30,7 +30,7 @@
                             <Image x:Name="WorkspaceLogo" Width="30" Height="30" Stretch="Uniform" VerticalAlignment="Center"
                                    AutomationProperties.AccessibilityView="Raw" />
                         </Button>
-                        <TextBlock Classes="brand" VerticalAlignment="Center" AutomationProperties.Name="MeowChan"><Run Text="Meow" /><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}" /></TextBlock>
+                        <TextBlock x:Name="WorkspaceWordmark" Classes="brand" VerticalAlignment="Center" AutomationProperties.Name="MeowChan"><Run Text="Meow" /><Run Text="Chan" Foreground="{DynamicResource Workspace.Accent}" /></TextBlock>
                         <TextBlock x:Name="WorkspaceVersion" Classes="muted" FontSize="{StaticResource Workspace.Text.Meta}" VerticalAlignment="Center" />
                     </StackPanel>
                     <!-- The tagline's star column. Its width, reported by SizeChanged, decides which form of the tagline the text block shows

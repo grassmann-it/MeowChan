@@ -51,6 +51,7 @@ public partial class MainWindow
         InitializeDownloadsHeader();
         InitializeDownloadsWatchers();
         InitializeWorkViews();
+        WorkspaceHeader.SizeChanged += OnWorkspaceHeaderSizeChanged;
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
         WorkspaceVersion.Text = "v" + (typeof(MainWindow).Assembly
@@ -75,6 +76,7 @@ public partial class MainWindow
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
         ClearInspectorPreviews();
+        WorkspaceHeader.SizeChanged -= OnWorkspaceHeaderSizeChanged;
         WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
         DisposeFooterDisplays();
         StopSpeedSampling();
@@ -214,8 +216,6 @@ public partial class MainWindow
 
             WorkspaceHeading.IsVisible = WorkViewGate.Visible(WorkspaceHeading, view);
             UpdatePageNavigation();
-            WorkspaceVersion.IsVisible = true;
-            WorkspaceHeader.Margin = barebones ? new Thickness(12, 0) : new Thickness(16, 0);
             Grid body = WorkspaceBody;
             body.Margin = new Thickness(WorkspacePageInset);
             body.RowSpacing = 8;
