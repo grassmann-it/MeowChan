@@ -150,30 +150,30 @@ public sealed partial class ArchiveReader : IAsyncDisposable
     private static ArchiveExportSnapshot[] ReadExportSnapshots(SqliteConnection connection, SqliteTransaction transaction,
         ArchivedThreadView[] views, bool includeMedia, CancellationToken token)
     {
+        var registrations = new Dictionary<ResourceId, Dictionary<string, ArchiveExportMediaRegistration>>();
+        if (includeMedia && views.Any(NeedsExclusiveFallback) && ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction))
+            foreach (ArchivedThreadView view in views.Where(NeedsExclusiveFallback))
+                registrations.Add(view.Summary.Id, ArchiveSql.ReadExportMediaRegistrations(connection, transaction, view.Summary.Id, token));
+
         var candidates = new Dictionary<string, (SafeFileHandle Handle, ProfileDirectoryIdentity Identity)>(StringComparer.Ordinal);
         try
         {
-            if (includeMedia)
+            foreach (string directory in registrations.Values.SelectMany(paths => paths.Keys).Distinct(StringComparer.Ordinal))
             {
-                foreach (string directory in views.Where(NeedsExclusiveFallback).SelectMany(view => view.MediaDirectories)
-                    .Distinct(StringComparer.Ordinal))
+                token.ThrowIfCancellationRequested();
+                SafeFileHandle? handle = null;
+                try
                 {
-                    token.ThrowIfCancellationRequested();
-                    SafeFileHandle? handle = null;
-                    try
-                    {
-                        string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
-                        if (VirtualMediaManifests.OwnsDirectory(path)) continue;
-#pragma warning disable CA2000 // Before insertion the local finally owns the handle; after insertion the outer finally owns it.
-                        handle = ProfileDirectoryIdentity.OpenDirectory(path);
+                    string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+                    if (VirtualMediaManifests.OwnsDirectory(path)) continue;
+#pragma warning disable CA2000 // Ownership passes to candidates on success. Both failure paths dispose their handles.
+                    handle = ProfileDirectoryIdentity.OpenDirectory(path);
 #pragma warning restore CA2000
-                        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(handle);
-                        candidates.Add(directory, (handle, identity));
-                        handle = null;
-                    }
-                    catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
-                    finally { handle?.Dispose(); }
+                    candidates.Add(directory, (handle, ProfileDirectoryIdentity.Capture(handle)));
+                    handle = null; // Ownership passes to candidates.
                 }
+                catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
+                finally { handle?.Dispose(); }
             }
 
             // Pin selected directories before comparing registrations. In particular, a key observed in
@@ -184,19 +184,21 @@ public sealed partial class ArchiveReader : IAsyncDisposable
                 token.ThrowIfCancellationRequested();
                 ResourceId id = view.Summary.Id;
                 var exclusive = new Dictionary<string, ArchiveExportManifestProof>(StringComparer.Ordinal);
-                if (owners != null && NeedsExclusiveFallback(view))
+                if (owners != null && registrations.TryGetValue(id, out var registered))
                     foreach (string directory in view.MediaDirectories)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (!candidates.TryGetValue(directory, out var candidate)
+                        if (!registered.TryGetValue(directory, out ArchiveExportMediaRegistration? registration)
+                            || !candidates.TryGetValue(directory, out var candidate)
+                            || candidate.Identity.RelocationToken != registration.DirectoryIdentity
                             || !owners.IsExclusive(directory, candidate.Identity, id)) continue;
                         try
                         {
                             // The archive read runs on a worker; no directory handle escapes this read transaction.
                             MediaAssetSnapshot manifest = MediaAssetReader.OpenInDirectoryAsync(directory, candidate.Handle, token)
                                 .GetAwaiter().GetResult();
-                            if (manifest.Status == MediaManifestStatus.Available && manifest.Generation is { } generation)
-                                exclusive.Add(directory, new(candidate.Identity, generation));
+                            if (manifest.Status == MediaManifestStatus.Available && manifest.Generation == registration.ManifestGeneration)
+                                exclusive.Add(directory, new(candidate.Identity, registration.ManifestGeneration));
                         }
                         catch (Exception error) when (IsExportDirectoryProofFailure(error)) { }
                     }

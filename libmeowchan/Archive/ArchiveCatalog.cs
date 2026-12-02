@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Storage;
 
 namespace MeowChan.Archive;
 
@@ -117,6 +118,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 // An additive index also applies to catalogs already at the current schema version.
                 ArchiveSql.EnsureBoardTitleHistoryIndex(connection, transaction, cancellationToken);
                 EnsureStorageRelocationSchema(connection, transaction);
+                ArchiveSql.EnsureExportMediaRegistrationSchema(connection, transaction);
                 cancellationToken.ThrowIfCancellationRequested();
                 transaction.Commit();
             }
@@ -138,7 +140,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         ArchiveValidation.ValidateRegistration(registration);
         return WriteAdmittedAsync(admission, (connection, transaction) =>
         {
-            Register(connection, transaction, registration, DateTimeOffset.UtcNow);
+            Register(connection, transaction, registration, DateTimeOffset.UtcNow, cancellationToken);
             return ArchiveSql.ReadSummary(connection, transaction, registration.Id)!;
         }, cancellationToken);
     }
@@ -251,7 +253,8 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             ArchiveThreadSummary? before = ArchiveSql.ReadSummary(connection, transaction, captured.Id);
             bool urlChanged = before != null && before.Url != captured.Url;
             Register(connection, transaction, new ArchiveThreadRegistration(captured.Id, captured.Url,
-                captured.Title, captured.MediaDirectory, true, captured.SourceState), captured.CapturedAt, observedContent: true);
+                captured.Title, captured.MediaDirectory, true, captured.SourceState), captured.CapturedAt, cancellationToken,
+                observedContent: true);
             ArchiveSql.WritePostOrder(connection, transaction, captured.Id, captured.DecimalPostOrder);
             ArchivedThreadView current = ArchiveSql.ReadThread(connection, transaction, captured.Id)!;
             Dictionary<string, CapturedPost> prior = current.Posts.ToDictionary(post => post.PostId, StringComparer.Ordinal);
@@ -364,7 +367,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         => new ValueTask(Task.Run(() => _lease.RunExclusive(() => { _disposed = true; return true; })));
 
     private static void Register(SqliteConnection connection, SqliteTransaction transaction,
-        ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, bool observedContent = false)
+        ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, CancellationToken token, bool observedContent = false)
     {
         string mediaDirectory = RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
@@ -387,7 +390,21 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         command.Parameters.AddWithValue("$first", ArchiveSql.Date(firstSeenAt));
         command.Parameters.AddWithValue("$observed", observedContent ? 1 : 0);
         command.ExecuteNonQuery();
-        InsertMediaDirectory(connection, transaction, registration.Id, mediaDirectory);
+        if (!InsertMediaDirectory(connection, transaction, registration.Id, mediaDirectory)) return;
+        // Existing paths cannot acquire proof on a later registration: the files there may already have been replaced.
+        ArchiveExportMediaRegistration proof;
+        try
+        {
+            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mediaDirectory));
+            if (VirtualMediaManifests.OwnsDirectory(path)) return;
+            using var root = ProfileDirectoryIdentity.OpenDirectory(path);
+            ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(root);
+            MediaAssetSnapshot manifest = MediaAssetReader.OpenInDirectoryAsync(path, root, token).GetAwaiter().GetResult();
+            if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation) return;
+            proof = new(identity.RelocationToken, generation);
+        }
+        catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error)) { return; }
+        ArchiveSql.WriteExportMediaRegistration(connection, transaction, registration.Id, mediaDirectory, proof);
     }
 
     private static bool InsertMediaDirectory(SqliteConnection connection, SqliteTransaction transaction, ResourceId id, string path)

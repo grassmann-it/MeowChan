@@ -4,6 +4,7 @@ using MeowChan.Downloader;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tests.Tags;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Tests;
 
@@ -100,8 +101,86 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         }
     }
 
-    [Fact]
-    public async Task CollectionKeepsReducedGalleryPageEvenWhenSharedMediaInventoryIsUnchanged()
+    [Theory]
+    [InlineData(false, "directory")]
+    [InlineData(true, "directory")]
+    [InlineData(false, "manifest")]
+    [InlineData(true, "manifest")]
+    [InlineData(false, "old-catalog")]
+    [InlineData(true, "old-catalog")]
+    public async Task GalleryOmitsUnboundOriginalsReplacedBeforeSnapshot(bool collection, string change)
+    {
+        using TempDirectory dir = new();
+        string profile = Path.Combine(dir.Path, "profile");
+        string media = Path.Combine(dir.Path, "selected");
+        string foreign = Path.Combine(dir.Path, "unregistered");
+        const string foreignName = "unrelated-original.png";
+        byte[] foreignBytes = [9, 7, 5, 3];
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(media, ("selected.png", "selected", Bytes));
+        await LocalMediaTagResolverTests.WriteLegacyManifestAsync(foreign, (foreignName, "foreign", foreignBytes));
+        ArchiveThreadRegistration registration = new(First, Snapshot(First, media).Url, "First", media, false);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+            await catalog.RegisterThreadAsync(registration);
+
+        if (change == "old-catalog")
+        {
+            // Simulate a path-only registration written by the previous catalog version.
+            using SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile, "archive.db"), SqliteOpenMode.ReadWrite);
+            using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE archive_export_media_registrations";
+            command.ExecuteNonQuery();
+        }
+        if (change == "manifest")
+        {
+            foreach (string file in Directory.GetFiles(foreign))
+                File.Copy(file, Path.Combine(media, Path.GetFileName(file)), overwrite: true);
+        }
+        else
+        {
+            Directory.Move(media, Path.Combine(dir.Path, "previous"));
+            Directory.Move(foreign, media);
+        }
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        Assert.Equal(new[] { media }, await reader.GetMediaDirectoriesAsync(First));
+        MediaAssetReference foreignAsset = Assert.Single((await MediaAssetReader.OpenAsync(media)).GetPage(0, 10));
+        Assert.Equal(foreignName, foreignAsset.OriginalFileName);
+        Assert.Equal(Digest(foreignBytes), foreignAsset.Sha256);
+        await AssertNoForeignMediaAsync("first-export");
+
+        // Opening the writer and re-registering the same path must not bless the replacement.
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+            await catalog.RegisterThreadAsync(registration);
+        await AssertNoForeignMediaAsync("after-reregistration");
+
+        async Task AssertNoForeignMediaAsync(string name)
+        {
+            string destination = Path.Combine(dir.Path, name);
+            string page;
+            if (collection)
+            {
+                var result = await ArchiveCollectionHtmlExporter.ExportAsync(reader, [First], destination);
+                Assert.Equal(0, result.FileCount);
+                page = Path.Combine(destination, Assert.Single(result.Metadata!.Members).PagePath);
+            }
+            else
+            {
+                var result = await ArchiveHtmlExporter.ExportAsync(reader, First, destination);
+                Assert.Equal(0, result.FileCount);
+                page = result.IndexPath;
+            }
+            string html = await File.ReadAllTextAsync(page);
+            Assert.DoesNotContain(foreignName, html);
+            Assert.DoesNotContain(Digest(foreignBytes), html);
+            AssertExportedBytes(destination);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CollectionKeepsReducedThreadPageEvenWhenSharedMediaInventoryIsUnchanged(bool withPosts)
     {
         using TempDirectory dir = new();
         string profile = Path.Combine(dir.Path, "profile");
@@ -111,7 +190,14 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         await LocalMediaTagResolverTests.WriteLegacyManifestAsync(secondMedia, ("second.png", "second", Bytes));
         using ProfileLease lease = ProfileLease.Acquire(profile);
         await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
-        await catalog.RegisterThreadAsync(new(First, Snapshot(First, firstMedia).Url, "First", firstMedia, false));
+        CapturedThreadSnapshot firstThread = Snapshot(First, firstMedia);
+        if (withPosts)
+            await catalog.CapturePreservingRevisionsAsync(firstThread with
+            {
+                Posts = [firstThread.Posts[0] with { Attachments = [new(0, "first", ExpectedSize: Bytes.Length)] }]
+            });
+        else
+            await catalog.RegisterThreadAsync(new(First, firstThread.Url, "First", firstMedia, false));
         await catalog.RegisterThreadAsync(new(Second, Snapshot(Second, secondMedia).Url, "Second", secondMedia, false));
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
         ResourceId[] members = [First, Second];
@@ -122,14 +208,16 @@ public sealed partial class ArchiveCollectionHtmlExportTests
             first.Metadata.ExportId, 1, first.ObservedFingerprint);
         Assert.Null(unchanged.BackupDirectory);
         var before = await ArchiveCollectionHtmlExporter.InspectAsync(destination, members);
-        string page = before.Metadata.Members[1].PagePath;
+        string page = before.Metadata.Members[0].PagePath;
         byte[] oldPage = await File.ReadAllBytesAsync(Path.Combine(destination, page));
         string link = "../media/" + Digest(Bytes) + ".png";
         Assert.Contains(link, System.Text.Encoding.UTF8.GetString(oldPage));
 
-        await catalog.RegisterThreadAsync(new(First, Snapshot(First, secondMedia).Url, "First", secondMedia, false));
-        await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
+        ResourceId other = First with { Thread = "999" };
+        await catalog.RegisterThreadAsync(new(other, Snapshot(other, firstMedia).Url, "Other", firstMedia, false));
+        IOException confirmation = await Assert.ThrowsAsync<IOException>(() => ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
             before.Metadata.ExportId, 2, before.ObservedFingerprint));
+        Assert.Contains("Confirm keeping its backup", confirmation.Message);
         Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(destination, page)));
 
         var reduced = await ArchiveCollectionHtmlExporter.UpdateAsync(reader, members, destination,
@@ -137,7 +225,10 @@ public sealed partial class ArchiveCollectionHtmlExportTests
         string backup = Assert.IsType<string>(reduced.BackupDirectory);
         Assert.Equal(oldPage, await File.ReadAllBytesAsync(Path.Combine(backup, page)));
         Assert.DoesNotContain(link, await File.ReadAllTextAsync(Path.Combine(destination, page)));
-        Assert.Contains(link, await File.ReadAllTextAsync(Path.Combine(destination, reduced.Metadata!.Members[0].PagePath)));
+        Assert.Contains(link, await File.ReadAllTextAsync(Path.Combine(destination, reduced.Metadata!.Members[1].PagePath)));
+        Assert.Equal(before.Metadata.Members.Select(member => member.PostCount), reduced.Metadata.Members.Select(member => member.PostCount));
+        Assert.Equal(before.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal)),
+            reduced.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal)));
         AssertExportedBytes(destination, Bytes);
         AssertExportedBytes(backup, Bytes);
     }
