@@ -72,3 +72,9 @@ internal sealed class StorageRelocationFileException(StorageRelocationIssueCode 
 {
     internal StorageRelocationIssue Issue { get; } = new(code, path, message);
 }
+
+internal sealed class StorageRelocationTargetRecoveryException(string destinationRoot, StorageRelocationFileException inner)
+    : IOException($"The interrupted transfer cannot verify its recorded destination '{destinationRoot}'.", inner)
+{
+    internal string DestinationRoot { get; } = destinationRoot;
+}

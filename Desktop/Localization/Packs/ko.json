@@ -6057,6 +6057,7 @@
     "downloadStorage.target": "새 다운로드 대상: {0}",
     "downloadStorage.proposedTarget": "새 대상: {0}",
     "downloadStorage.destinationBlocked": "진행 중인 이전 작업에 여전히 {0} 대상이 필요합니다. 다른 대상을 저장하기 전에 먼저 마무리하세요.",
+    "downloadStorage.startupDestinationUnavailable": "기록된 대상 폴더 ‘{0}’에 접근할 수 있도록 원래 드라이브를 다시 연결하세요. 그런 다음 MeowChan을 다시 시작하여 중단된 이전 작업을 재시도하세요.",
     "downloadStorage.newOnly": "새 다운로드만 여기에 저장",
     "downloadStorage.newOnlyHint": "기존 파일은 원래 위치에 유지됩니다. 이미 접수된 전송과 재시도는 기존 대상을 유지합니다.",
     "downloadStorage.selected": "활성 및 감시 중인 스레드 이전",

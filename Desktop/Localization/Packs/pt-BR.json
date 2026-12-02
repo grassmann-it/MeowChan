@@ -6185,6 +6185,7 @@
     "downloadStorage.target": "Destino para novos downloads: {0}",
     "downloadStorage.proposedTarget": "Novo destino: {0}",
     "downloadStorage.destinationBlocked": "A transferência em aberto ainda precisa de {0} como destino. Conclua-a antes de salvar outro destino.",
+    "downloadStorage.startupDestinationUnavailable": "Reconecte a unidade original para que a pasta de destino registrada “{0}” esteja acessível. Depois, reinicie o MeowChan para tentar novamente a transferência interrompida.",
     "downloadStorage.newOnly": "Salvar apenas novos downloads aqui",
     "downloadStorage.newOnlyHint": "Os arquivos existentes permanecem onde estão. Transferências já aceitas e suas novas tentativas mantêm o destino.",
     "downloadStorage.selected": "Transferir tópicos ativos e monitorados",

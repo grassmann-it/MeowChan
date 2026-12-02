@@ -6057,6 +6057,7 @@
     "downloadStorage.target": "新下载的目标位置：{0}",
     "downloadStorage.proposedTarget": "新目标位置：{0}",
     "downloadStorage.destinationBlocked": "未完成的迁移仍需要 {0} 作为目标位置。请先完成迁移，再保存其他目标位置。",
+    "downloadStorage.startupDestinationUnavailable": "请重新连接原来的驱动器，确保可以访问记录的目标文件夹“{0}”。然后重启 MeowChan，以重试中断的迁移。",
     "downloadStorage.newOnly": "仅将新下载保存到此处",
     "downloadStorage.newOnlyHint": "现有文件保留在原位。已接受的传输及其重试仍沿用原目标位置。",
     "downloadStorage.selected": "迁移活跃和监视中的串",

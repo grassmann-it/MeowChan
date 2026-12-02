@@ -11,6 +11,7 @@ internal static class DownloadStorageCatalog
         ("downloadStorage.target", "Destination for new downloads: {0}", "Ziel für neue Downloads: {0}"),
         ("downloadStorage.proposedTarget", "New destination: {0}", "Neues Ziel: {0}"),
         ("downloadStorage.destinationBlocked", "The open transfer still needs {0} as the destination. Finish it before saving a different destination.", "Die offene Übernahme braucht weiterhin {0} als Ziel. Schließe sie ab, bevor du ein anderes Ziel speicherst."),
+        ("downloadStorage.startupDestinationUnavailable", "Reconnect the original drive so the recorded destination folder “{0}” is accessible. Then restart MeowChan to retry the interrupted transfer.", "Verbinde den ursprünglichen Datenträger wieder so, dass der aufgezeichnete Zielordner „{0}“ erreichbar ist. Starte danach MeowChan neu, um die unterbrochene Übernahme erneut zu versuchen."),
         ("downloadStorage.newOnly", "Save only new downloads here", "Nur neue Downloads hier speichern"),
         ("downloadStorage.newOnlyHint", "Existing files stay where they are. Already accepted transfers and their retries keep their destination.", "Vorhandene Dateien bleiben an ihrem Ort. Bereits angenommene Transfers und ihre Wiederholungen behalten ihr Ziel."),
         ("downloadStorage.selected", "Transfer active and watched threads", "Aktive und beobachtete Threads übernehmen"),

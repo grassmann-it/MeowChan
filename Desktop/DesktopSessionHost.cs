@@ -13,8 +13,10 @@ using Serilog;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Rules;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Updates;
 using MeowChan.PluginHost.Sources;
+using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
 
@@ -400,7 +402,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             catch (Exception drainError) { _logger.Error(drainError, "Failed to drain the startup Danbooru producer family."); }
             lock (_lifecycle)
             {
-                _startupError = exception.Message;
+                _startupError = exception is StorageRelocationTargetRecoveryException relocation
+                    ? Texts.T("downloadStorage.startupDestinationUnavailable", relocation.DestinationRoot)
+                    : exception.Message;
                 if (_state is DesktopSessionState.Starting or DesktopSessionState.Ready)
                 {
                     if (_profileLease.Admission.Phase == ProfileAdmissionPhase.Starting)

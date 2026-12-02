@@ -175,9 +175,16 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         {
             // Complete partial metadata publication before opening producers or
             // catalog readers. A missing/replaced target leaves the startup fence in place.
-            StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
-            VerifyTarget(journal, stage, token);
-            journal = FinishSwitch(journal, stage, admission);
+            try
+            {
+                StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
+                VerifyTarget(journal, stage, token);
+                journal = FinishSwitch(journal, stage, admission);
+            }
+            catch (StorageRelocationFileException error) when (error.Issue.Code == StorageRelocationIssueCode.DeviceChanged)
+            {
+                throw new StorageRelocationTargetRecoveryException(journal.Request.DestinationRoot, error);
+            }
             Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission);
         }
         else if (journal.State != StorageRelocationState.Completed && !_journal.IsOwner(journal))

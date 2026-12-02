@@ -6240,6 +6240,7 @@
     "downloadStorage.target": "Cíl pro nová stahování: {0}",
     "downloadStorage.proposedTarget": "Nový cíl: {0}",
     "downloadStorage.destinationBlocked": "Rozpracovaný přenos stále potřebuje cíl {0}. Před uložením jiného cíle jej dokončete.",
+    "downloadStorage.startupDestinationUnavailable": "Znovu připojte původní jednotku tak, aby byla dostupná zaznamenaná cílová složka „{0}“. Poté restartujte MeowChan a zkuste přerušený přenos znovu.",
     "downloadStorage.newOnly": "Ukládat sem jen nová stahování",
     "downloadStorage.newOnlyHint": "Stávající soubory zůstanou na svém místě. Již přijaté přenosy a jejich opakování si ponechají svůj cíl.",
     "downloadStorage.selected": "Přenést aktivní a sledovaná vlákna",

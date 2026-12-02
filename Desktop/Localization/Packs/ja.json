@@ -6057,6 +6057,7 @@
     "downloadStorage.target": "新しいダウンロードの保存先: {0}",
     "downloadStorage.proposedTarget": "新しい保存先: {0}",
     "downloadStorage.destinationBlocked": "未完了の移行で {0} が保存先として引き続き必要です。別の保存先を保存する前に完了してください。",
+    "downloadStorage.startupDestinationUnavailable": "記録された保存先フォルダー「{0}」にアクセスできるように、元のドライブを再接続してください。その後、MeowChan を再起動して中断された移行を再試行してください。",
     "downloadStorage.newOnly": "新しいダウンロードのみここに保存",
     "downloadStorage.newOnlyHint": "既存のファイルは元の場所に残ります。すでに受付済みの転送と再試行は元の保存先を維持します。",
     "downloadStorage.selected": "アクティブ・監視中のスレッドを移行",
