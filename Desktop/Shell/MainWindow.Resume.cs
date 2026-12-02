@@ -173,8 +173,13 @@ public partial class MainWindow
         // First entry of the menu, in front of Import files (MenuToolsAnchor).
         WorkspaceMenuItem.Items.Insert(MenuToolsAnchor + 1, _resumeReadingMenu);
         ContinueReadingButton.Click += (_, _) => OpenActions.Start(ResumeLastReadingAsync, "navigation.continue-reading");
-        // The header display makes room for the book icon and its arrow (HeaderMonitorShown).
-        ContinueReadingGroup.PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) ApplyHeaderMonitorVisibility(); };
+        // The display and header tools make room for the book icon and its arrow.
+        ContinueReadingGroup.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty) return;
+            if (_workspaceInitialized) ApplyHeaderWorkView(ConfiguredWorkView);
+            ApplyHeaderMonitorVisibility();
+        };
         InitializeReadingHistoryMenus();
         RefreshReadingResumeLabels();
     }

@@ -192,7 +192,27 @@ internal static class FooterNavigationChecks
             && action.TranslatePoint(default, window) is { } origin
             && window.InputHitTest(new Rect(origin, action.Bounds.Size).Center) is Visual hit
             && hit.GetSelfAndVisualAncestors().Contains(action);
-    });
+    }, () => DescribeResumeHit(window));
+
+    private static string DescribeResumeHit(MainWindow window)
+    {
+        static string Name(Visual visual) => (visual as Control)?.Name ?? visual.GetType().Name;
+        string Geometry(Visual visual) => $"{Name(visual)}@{visual.TranslatePoint(default, window)}/{visual.Bounds.Size}";
+
+        Button action = window.FindControl<Button>("ContinueReadingButton")!;
+        MenuItem menu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+        Point? center = action.TranslatePoint(default, window) is { } origin
+            ? new Rect(origin, action.Bounds.Size).Center : null;
+        Visual? hit = center.HasValue ? window.InputHitTest(center.Value) as Visual : null;
+        string hitPath = hit == null ? "none" : string.Join(" > ", hit.GetSelfAndVisualAncestors().Select(Name));
+        string clips = string.Join(", ", action.GetVisualAncestors().Where(visual => visual.ClipToBounds).Select(Geometry));
+        return $"{window.SessionHost.Config.WorkspaceMode}/{Texts.Language}, client={window.ClientSize}, min={window.MinWidth}, scale={window.RenderScaling}; "
+            + $"{Geometry(action)}, center={center}, hit={hitPath}, clips=[{clips}], visible={action.IsEffectivelyVisible}, "
+            + $"enabled={action.IsEffectivelyEnabled}, measure={action.IsMeasureValid}, arrange={action.IsArrangeValid}, "
+            + $"root={TopLevel.GetTopLevel(action)?.GetType().Name}, menuOpen={menu.IsSubMenuOpen}, "
+            + $"visibleOwners={window.OwnedWindows.Count(owner => owner.IsVisible)}, "
+            + $"focus={(window.FocusManager?.GetFocusedElement() as Control)?.Name}";
+    }
 
     internal static void RequireResumeAction(MainWindow window, bool expectedVisible = false)
     {
@@ -236,6 +256,17 @@ internal static class FooterNavigationChecks
                 Rect captionBounds = new(caption.TranslatePoint(default, window)!.Value, caption.Bounds.Size);
                 Require(window.InputHitTest(captionBounds.Center) is Visual captionHit && captionHit.GetSelfAndVisualAncestors().Contains(caption),
                     "The title bar obscures " + caption.Name + ".");
+            }
+            MenuItem appMenu = window.FindControl<MenuItem>("WorkspaceMenuItem")!;
+            Rect menuBounds = new(appMenu.TranslatePoint(default, window)!.Value, appMenu.Bounds.Size);
+            Require(appMenu.IsEffectivelyVisible && appMenu.IsEffectivelyEnabled && appMenu.Focusable
+                && window.InputHitTest(menuBounds.Center) is Visual menuHit && menuHit.GetSelfAndVisualAncestors().Contains(appMenu),
+                "The app menu cannot receive keyboard focus or a pointer hit.");
+            foreach ((string button, string item) in new[] { ("FullscreenButton", "FullscreenMenuItem"), ("ThemeToggleButton", "ThemeMenuItem") })
+            {
+                if (window.FindControl<Button>(button)!.IsEffectivelyVisible) continue;
+                Require(appMenu.Items.OfType<MenuItem>().Any(entry => entry.Name == item && entry.IsVisible && entry.IsEnabled),
+                    "The app menu lost the hidden header action " + button + ".");
             }
             foreach (Control control in headerControls) Require(Fits(window, control), "Header control is clipped: " + control.Name);
             for (int first = 0; first < headerControls.Length; first++)

@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -18,6 +22,8 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private const string ThemeCommandId = "appearance.theme";
+    private const double FullHeaderMinimumWidth = 500;
+    private const double CompactHeaderWithReadingToolsMinimumWidth = 280;
     private MenuItem? _themeMenu, _fullscreenMenu, _viewCycleMenu, _workViewGroupMenu;
     private readonly Dictionary<WorkView, MenuItem> _workViewRadios = new();
     private string? _lastThemeIconState;
@@ -151,11 +157,44 @@ public partial class MainWindow
         _workViewGroupMenu.IsEnabled = ready;
     }
 
-    /// <summary>The header buttons whose presence the policy owns. All rows are neutral today, so every view shows them.</summary>
+    private void OnWorkspaceHeaderSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        bool wasCompact = !WorkspaceWordmark.IsVisible;
+        ApplyHeaderWorkView(ConfiguredWorkView);
+        if (wasCompact && WorkspaceWordmark.IsVisible)
+        {
+            // The monitor needs the restored brand and tools' desired sizes to decide if it fits.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_workspaceInitialized) ApplyHeaderMonitorVisibility();
+            }, DispatcherPriority.Background);
+        }
+    }
+
     private void ApplyHeaderWorkView(WorkView view)
     {
-        WorkViewGate.Apply(FullscreenButton, view);
-        WorkViewGate.Apply(ThemeToggleButton, view);
+        // The layout slot excludes both custom captions and the inset for native captions.
+        // Include the margins so switching to compact spacing does not change the breakpoint.
+        double width = WorkspaceHeader.Bounds.Width + WorkspaceHeader.Margin.Left + WorkspaceHeader.Margin.Right;
+        bool compact = WorkspaceHeader.Bounds.Width > 0 && width < FullHeaderMinimumWidth;
+        bool useMenu = compact && ContinueReadingGroup.IsVisible && width < CompactHeaderWithReadingToolsMinimumWidth;
+        bool themeMenuOpen = useMenu && _headerThemeMenu?.OpenMenu != null;
+        bool moveFocus = useMenu && (themeMenuOpen || FullscreenButton.IsKeyboardFocusWithin || ThemeToggleButton.IsKeyboardFocusWithin);
+        double inset = WorkViewDensity.Compact(view) ? 12 : 16;
+        WorkspaceHeader.Margin = new Thickness(compact ? 4 : inset, 0);
+        WorkspaceHeader.ColumnSpacing = compact ? 4 : 12;
+        WorkspaceHeaderTools.Spacing = compact ? 4 : 8;
+        WorkspaceWordmark.IsVisible = !compact;
+        WorkspaceVersion.IsVisible = !compact;
+
+        // Theme and fullscreen already have entries in the app menu. Keep the saved-reading pair,
+        // Pause and the drag area in the title bar even at the 340 DIP window minimum.
+        WorkViewGate.Apply(FullscreenButton, view, stateVisible: !useMenu);
+        WorkViewGate.Apply(ThemeToggleButton, view, stateVisible: !useMenu);
+        if (compact) WorkspaceMenuItem.Padding = new Thickness(9, 0);
+        else WorkspaceMenuItem.ClearValue(TemplatedControl.PaddingProperty);
+        if (themeMenuOpen) _headerThemeMenu?.Close();
+        if (moveFocus) WorkspaceMenuItem.Focus(NavigationMethod.Tab);
     }
 
 }
