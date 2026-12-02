@@ -757,7 +757,9 @@ public sealed class BooruPortAvailabilityTests
             _binding = new BooruProviderBinding(source, services, _transport, policy,
                 ResolveWorkerAsync, () => _enabled) { PluginId = pluginSource ? "meowchan.official.danbooru" : null };
             OutputRoot = Path.Combine(_directory.Path, "media");
-            Composition = BooruSessionComposition.Create(_binding, Queue, Catalog, () => OutputRoot, Producers);
+            Directory.CreateDirectory(OutputRoot);
+            DownloadRootBinding? target = DownloadRootBinding.Capture(OutputRoot);
+            Composition = BooruSessionComposition.Create(_binding, Queue, Catalog, () => target, Producers);
             Composition.SyncSessionPause();
         }
 

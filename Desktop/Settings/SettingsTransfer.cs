@@ -50,6 +50,7 @@ public static class SettingsTransfer
         nameof(Config.FirstRunSetupVersion),
         nameof(Config.WorkViewNoticePending),
         nameof(Config.SourceMediaIntegrityPermissions),
+        "DownloadRootBinding",
         nameof(Config.BooruMd5BatchEnabled), // permission to send hashes applies to the current profile
         nameof(Config.DownloadsPaused),
         nameof(Config.LastExportDirectory),

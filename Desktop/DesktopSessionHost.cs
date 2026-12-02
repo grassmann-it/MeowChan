@@ -637,6 +637,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         // Clone starts a new editing baseline. Admission freezes an existing draft instead:
         // retain its original merge baseline, independently of later caller edits.
         frozen.SettingsBaselineCompactDensity = settings.SettingsBaselineCompactDensity;
+        frozen.SettingsBaselineDownloadPath = settings.SettingsBaselineDownloadPath;
+        frozen.PendingDownloadRootBinding = settings.PendingDownloadRootBinding;
         frozen.SettingsBaselineReadingFontSize = settings.SettingsBaselineReadingFontSize;
         frozen.SettingsBaselineWorkspaceMode = settings.SettingsBaselineWorkspaceMode;
         frozen.SettingsBaselineVideoVolume = settings.SettingsBaselineVideoVolume;
@@ -670,6 +672,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // changed while a settings draft was open.
             Config candidate = Config.Clone();
             candidate.CopySettingsFieldsFrom(settings);
+            // Use the settings check's evidence even if the mount changes before the write.
+            // A direct path change can only establish a binding for a directory that exists now.
+            if (settings.PendingDownloadRootBinding is { } verifiedRoot)
+            {
+                candidate.StoredDownloadRoot = verifiedRoot;
+                if (candidate.ConfirmedDownloadRoot == null)
+                    throw new DriveNotFoundException("The selected download volume could not be verified.");
+            }
+            else if (!ProfileSnapshot.PathComparer.Equals(Config.CanonicalDownloadPath, candidate.CanonicalDownloadPath))
+                candidate.StoredDownloadRoot = DownloadRootBinding.Capture(candidate.CanonicalDownloadPath);
             candidate.Validate();
             if (candidate.BoardAdmissionSizeMiB != Config.BoardAdmissionSizeMiB)
                 CheckBoardAdmissionSizeLimit(candidate.BoardAdmissionSizeMiB);
@@ -726,6 +738,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             FirstRunSetupCoordinator.ValidateValues(values, Config.DownloadPathBaseDirectory);
             Config candidate = Config.Clone();
             candidate.DownloadPath = values.DownloadPath;
+            candidate.StoredDownloadRoot = values.VerifiedRoot ?? DownloadRootBinding.Capture(candidate.CanonicalDownloadPath);
+            if (candidate.ConfirmedDownloadRoot == null)
+                throw new DriveNotFoundException("The selected download volume could not be verified.");
             candidate.BandwidthLimiter = values.BandwidthBytesPerSecond;
             candidate.MaxParallelDownloads = values.ParallelDownloads;
             candidate.FirstRunSetupPending = false;

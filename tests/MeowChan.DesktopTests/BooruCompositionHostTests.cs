@@ -225,6 +225,83 @@ public sealed class BooruCompositionHostTests
         Assert.Equal(3, stub.OriginalRequests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstOriginalWaitsForConfirmedVolumeAndFollowsExplicitRootChange(bool reselectSamePath)
+    {
+        using TempDirectory profile = new();
+        using DanbooruStub stub = new();
+        const string postId = "5011";
+        stub.Add(new(5011));
+        string rootA = Path.Combine(profile.Path, "media");
+        string target = reselectSamePath ? rootA : Path.Combine(profile.Path, "replacement");
+        var mounted = new DownloadRootBinding(rootA, "fixture:mounted-volume");
+        SaveTestConfig(profile.Path, paused: false, confirmed: false);
+
+        using (DanbooruTestBinding binding = new(stub))
+        await using (DesktopSessionHost host = await StartAsync(profile.Path, stub, () => binding.Binding, writeConfig: false))
+        {
+            Config unrelated = host.Config.Clone();
+            unrelated.Theme = "Light";
+            await host.ApplySettingsAsync(unrelated).WaitAsync(Deadline);
+            Assert.Null(Config.LoadConfig(profile.Path).ConfirmedDownloadRoot);
+            BooruWorkbenchServices services = host.BooruServices!;
+            BooruPostView post = (await services.Search.ReadPostAsync(postId, default).WaitAsync(Deadline)).Value!;
+            BooruLoadResult legacy = await services.Queue.LoadOriginalAsync(post, BooruLoadOrigin.OneShot, default).WaitAsync(Deadline);
+            Assert.Equal((BooruLoadStatus.Failed, BooruCodes.TargetUnconfirmed), (legacy.Status, legacy.Code));
+            Assert.Null(ReadCatalog(host).TryGetPost("danbooru", postId)!.OriginalOutputVolume);
+            Assert.Equal(0, stub.OriginalRequests);
+
+            // Evidence from the settings probe while the removable volume is mounted.
+            Config confirmation = host.Config.Clone();
+            confirmation.PendingDownloadRootBinding = mounted;
+            await host.ApplySettingsAsync(confirmation).WaitAsync(Deadline);
+        }
+
+        // Restart with the same writable directory now exposing its parent filesystem.
+        Assert.Equal(mounted, Config.LoadConfig(profile.Path).ConfirmedDownloadRoot);
+        using DanbooruTestBinding reopenedBinding = new(stub);
+        await using DesktopSessionHost reopened = await StartAsync(profile.Path, stub, () => reopenedBinding.Binding, writeConfig: false);
+        BooruWorkbenchServices reopenedServices = reopened.BooruServices!;
+        BooruPostView retry = (await reopenedServices.Search.ReadPostAsync(postId, default).WaitAsync(Deadline)).Value!;
+        DownloadQueue queue = Field<DownloadQueue>(reopened, "_downloadQueue");
+        Task<BooruLoadResult> waiting = reopenedServices.Queue.LoadOriginalAsync(retry, BooruLoadOrigin.OneShot, default);
+        await WaitAsync(() => queue.TargetWaitStates.Any(state => state.Path == Path.Combine(rootA, "danbooru", postId)
+            && state.Reason == "target-unavailable"), "the first original to wait for its confirmed volume");
+        Assert.False(waiting.IsCompleted);
+        BooruPostRecord pending = ReadCatalog(reopened).TryGetPost("danbooru", postId)!;
+        Assert.Null(pending.OriginalOutputRoot);
+        Assert.Null(pending.OriginalOutputVolume);
+        Assert.Equal(0, stub.OriginalRequests);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(rootA));
+
+        Config appearance = reopened.Config.Clone();
+        appearance.Theme = "Dark";
+        await reopened.ApplySettingsAsync(appearance).WaitAsync(Deadline);
+        Assert.Equal(mounted, Config.LoadConfig(profile.Path).ConfirmedDownloadRoot);
+
+        Directory.CreateDirectory(target);
+        DownloadDestinationResult check = await DownloadDestinationValidator.Shared.CheckAsync(target, profile.Path, 0, TimeSpan.FromSeconds(5));
+        Assert.True(check.CanApply, check.Status.ToString());
+        DownloadRootBinding selected = Assert.IsType<DownloadRootBinding>(check.VerifiedRoot);
+        Config newSelection = reopened.Config.Clone();
+        newSelection.DownloadPath = target;
+        newSelection.PendingDownloadRootBinding = selected;
+        await reopened.ApplySettingsAsync(newSelection).WaitAsync(Deadline);
+
+        Assert.Equal(BooruLoadStatus.Queued, (await waiting.WaitAsync(Deadline)).Status);
+        Assert.Equal(selected, Config.LoadConfig(profile.Path).ConfirmedDownloadRoot);
+        await WaitAsync(() => ReadCatalog(reopened).TryGetPost("danbooru", postId)!.OriginalIntent == BooruOriginalIntent.Linked,
+            "the original to link in the explicitly confirmed target");
+        BooruPostRecord linked = ReadCatalog(reopened).TryGetPost("danbooru", postId)!;
+        Assert.Equal(selected.Path, linked.OriginalOutputRoot);
+        Assert.Equal(Path.Combine(target, "danbooru", postId, postId + ".png"), linked.LocalPath);
+        Assert.True(File.Exists(linked.LocalPath));
+        Assert.Equal(1, stub.OriginalRequests);
+        if (!reselectSamePath) Assert.Empty(Directory.EnumerateFileSystemEntries(rootA));
+    }
+
     [Fact]
     public async Task ManualBackupExcludesHistoricalBoundMediaAfterRestart()
     {
@@ -1156,12 +1233,19 @@ public sealed class BooruCompositionHostTests
 
     private static BooruCatalogSnapshot ReadCatalog(DesktopSessionHost host) => host.BooruComposition!.Catalog.Read();
 
-    private static void SaveTestConfig(string profile, bool paused) => new Config
+    internal static void SaveTestConfig(string profile, bool paused, bool confirmed = true)
     {
-        DownloadPath = Path.Combine(profile, "media"), DownloadsPaused = paused, SaveUrlsOnExit = true,
-        AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
-        MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0
-    }.SaveConfig(profile);
+        string media = Path.Combine(profile, "media");
+        // The fixture creates media directly below its private profile on the same filesystem.
+        var config = new Config
+        {
+            DownloadPath = media, DownloadsPaused = paused, SaveUrlsOnExit = true,
+            AutomaticUpdateChecks = false, MinimizeToTray = false, CloseToTray = false,
+            MaxParallelDownloads = 1, RecheckTimer = 3600, MinimumFreeSpaceGiB = 0,
+            StoredDownloadRoot = confirmed ? new(media, Assert.IsType<string>(DownloadVolumeIdentity.Read(profile))) : null
+        };
+        config.SaveConfig(profile);
+    }
 
     internal static async Task<DesktopSessionHost> StartAsync(string profile, DanbooruStub stub, Func<BooruProviderBinding?> binding,
         bool paused = false, bool writeConfig = true, DanbooruWatcherSchedulerOptions? options = null,

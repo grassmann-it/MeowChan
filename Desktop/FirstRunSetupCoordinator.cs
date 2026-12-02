@@ -9,11 +9,15 @@ using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 
 namespace MeowChan.Desktop;
 
 internal sealed record FirstRunSetupValues(string DownloadPath, long BandwidthBytesPerSecond, int ParallelDownloads,
-    IReadOnlyList<FirstRunSourceChoice>? SourceChoices = null);
+    IReadOnlyList<FirstRunSourceChoice>? SourceChoices = null)
+{
+    internal DownloadRootBinding? VerifiedRoot { get; init; }
+}
 internal sealed record FirstRunSetupCommitResult(bool Persisted, string? ActivationWarning = null);
 internal enum FirstRunSetupOutcome { NotOffered, Deferred, Completed, PreparationFailed }
 internal sealed record FirstRunSetupRunResult(FirstRunSetupOutcome Outcome, string? Message = null);

@@ -50,7 +50,7 @@ public partial class SettingsEditor
 
     /// <summary>Tracks drafts in the download fields and settings groups, including shortcuts.</summary>
     internal bool HasUnsavedChanges => !_isClosed && (
-        !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
+        _downloadRootReselected || !string.Equals(DownloadPath, _config.DownloadPath, StringComparison.Ordinal)
         || NumberDraftChanged(BandwidthInput, BandwidthLimiterMB, _config.BandwidthLimiter / (1024m * 1024m))
         || NumberDraftChanged(ParallelDownloadsInput, MaxParallelDownloads, _config.MaxParallelDownloads)
         || _groupSlots?.Any(slot => ChangedCount(slot) > 0) == true);

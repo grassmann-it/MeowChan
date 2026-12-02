@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using MeowChan.FolderSources;
+using MeowChan.Downloader;
 using MeowChan.Persistence;
 using Serilog;
 
@@ -282,6 +283,7 @@ internal sealed class ProfileSwitchService
         if (config.Origin != ProfileOrigin.ConfirmedNew)
             throw new InvalidOperationException("The folder changed while the new profile was prepared.");
         config.DownloadPath = downloadFolder;
+        config.StoredDownloadRoot = DownloadRootBinding.Capture(downloadFolder);
         if (!string.IsNullOrWhiteSpace(language)) config.Language = language;
         // The new window will load existing settings. Record the source defaults while new-profile provenance is known.
         if (!new ChanSiteSwitches(lease.ProfileDirectory).EnableBundledDefaultsForNewProfile())

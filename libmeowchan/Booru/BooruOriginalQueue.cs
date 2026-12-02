@@ -30,6 +30,7 @@ internal enum BooruOriginalAdmissionStatus
     NotAdmitted,
     SourceUnavailable,
     ContentBlocked,
+    TargetUnconfirmed,
     /// <summary>The refusal could not be saved; the original remains requested for recovery.</summary>
     RefusalPending
 }
@@ -112,7 +113,7 @@ internal sealed class BooruOriginalQueue
     private readonly BooruAsyncPermits _admissionGate = new(1);
     private readonly DownloadQueue _queue;
     private readonly BooruCatalogStore _catalog;
-    private readonly Func<string> _getOutputRoot;
+    private readonly Func<(string Path, string? Volume)?> _getOutputTarget;
     private readonly HashSet<string> _allowedMediaHosts;
     private readonly TimeProvider _timeProvider;
     private readonly OwnerProvider _provider;
@@ -158,10 +159,29 @@ internal sealed class BooruOriginalQueue
         HttpClient? mediaClient = null, IEnumerable<string>? allowedMediaHosts = null, TimeProvider? timeProvider = null,
         string sourceId = DanbooruPostReference.ProviderId, string instanceId = BooruPostKey.DefaultInstance,
         Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null)
+        : this(queue, catalog, () => (ProfileLease.NormalizeDirectory(getOutputRoot()), null), mediaClient,
+            allowedMediaHosts, timeProvider, sourceId, instanceId, isEnabled, allowsContent)
+    {
+        ArgumentNullException.ThrowIfNull(getOutputRoot);
+    }
+
+    internal BooruOriginalQueue(DownloadQueue queue, BooruCatalogStore catalog, Func<DownloadRootBinding?> getConfirmedRoot,
+        HttpClient? mediaClient = null, IEnumerable<string>? allowedMediaHosts = null, TimeProvider? timeProvider = null,
+        string sourceId = DanbooruPostReference.ProviderId, string instanceId = BooruPostKey.DefaultInstance,
+        Func<bool>? isEnabled = null, Func<BooruPostClaim, bool>? allowsContent = null)
+        : this(queue, catalog, () => getConfirmedRoot() is { } root ? (root.Path, root.Volume) : null, mediaClient,
+            allowedMediaHosts, timeProvider, sourceId, instanceId, isEnabled, allowsContent)
+    {
+        ArgumentNullException.ThrowIfNull(getConfirmedRoot);
+    }
+
+    private BooruOriginalQueue(DownloadQueue queue, BooruCatalogStore catalog, Func<(string Path, string? Volume)?> getOutputTarget,
+        HttpClient? mediaClient, IEnumerable<string>? allowedMediaHosts, TimeProvider? timeProvider,
+        string sourceId, string instanceId, Func<bool>? isEnabled, Func<BooruPostClaim, bool>? allowsContent)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
-        _getOutputRoot = getOutputRoot ?? throw new ArgumentNullException(nameof(getOutputRoot));
+        _getOutputTarget = getOutputTarget;
         _sourceId = sourceId;
         _instanceId = instanceId;
         _isEnabled = isEnabled;
@@ -184,13 +204,6 @@ internal sealed class BooruOriginalQueue
         ArgumentException.ThrowIfNullOrWhiteSpace(outputRoot);
         string normalized = ProfileLease.NormalizeDirectory(outputRoot);
         return () => normalized;
-    }
-
-    private string CurrentOutputRoot()
-    {
-        string? root = _getOutputRoot();
-        ArgumentException.ThrowIfNullOrWhiteSpace(root);
-        return ProfileLease.NormalizeDirectory(root);
     }
 
     /// <summary>Raised outside locks whenever a post's visible download state changes.</summary>
@@ -746,8 +759,13 @@ internal sealed class BooruOriginalQueue
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    accepted = await _queue.EnqueueAsync(owner.CreateItem(_catalog.ProfileLease), cancellationToken)
-                        .ConfigureAwait(false);
+                    DownloadItem? item = owner.CreateItem(_catalog.ProfileLease);
+                    if (item == null)
+                        return await SettlePreAdmissionRejectionAsync(owner, BooruOriginalAdmissionStatus.TargetUnconfirmed,
+                            new(BooruOriginalDownloadState.NotAdmitted, identity,
+                                Failure: "The download folder requires explicit volume confirmation in Settings."))
+                            .ConfigureAwait(false);
+                    accepted = await _queue.EnqueueAsync(item, cancellationToken).ConfigureAwait(false);
                     break;
                 }
                 catch (DownloadAdmissionTargetChangedException)
@@ -1288,9 +1306,12 @@ internal sealed class BooruOriginalQueue
         /// <summary>Caller holds <see cref="Gate"/>.</summary>
         internal bool TryComplete(BooruOriginalDownloadOutcome outcome) => _completion.TrySetResult(outcome);
 
-        internal DownloadItem CreateItem(ProfileLease lease)
+        internal DownloadItem? CreateItem(ProfileLease lease)
         {
-            string outputRoot = OutputRoot = _boundRoot ?? _owner.CurrentOutputRoot();
+            var target = CanChooseTarget ? _owner._getOutputTarget() : (_boundRoot!, BoundVolume);
+            if (target is not { } selected) return null;
+            (string outputRoot, string? volume) = selected;
+            OutputRoot = outputRoot;
             string name = Plan.Identity.UsesLegacyLayout ? Plan.PostId : Plan.MediaIdentifier;
             string root = Plan.Identity.UsesLegacyLayout ? ProviderDirectoryName : "booru";
             string directory = Path.Combine(outputRoot, root, name);
@@ -1302,9 +1323,11 @@ internal sealed class BooruOriginalQueue
                 ContentProfileLease = lease,
                 ExpectedMimeType = Plan.ExpectedMimeType,
                 IsAdmissionTargetCurrent = CanChooseTarget
-                    ? () => ProfileSnapshot.PathComparer.Equals(outputRoot, _owner.CurrentOutputRoot()) : null
+                    ? () => _owner._getOutputTarget() is { } current
+                        && ProfileSnapshot.PathComparer.Equals(outputRoot, current.Path) && volume == current.Volume
+                    : null
             };
-            return item.WithTargetVolume(BoundVolume)
+            return item.WithTargetVolume(volume)
                 .WithPublicationAuthorization(AuthorizeTransfer).WithPublicationFence(PublicationGate.EnterAsync);
         }
 
