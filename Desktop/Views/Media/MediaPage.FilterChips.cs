@@ -245,7 +245,7 @@ public sealed partial class MediaPage
     private MediaFilterChipActions ChipActions => _chipActions ??= new MediaFilterChipActions(
         ShowOnly: ShowOnlyFilterChip, Edit: EditFilterChip, CopyTagName: name => _ = CopyTagNameAsync(name), CopyFilters: () => _ = CopyFiltersAsTextAsync(),
         QueueAll: () => _ = AddAllShownToQueueAsync(),
-        QueueBlocked: () => AddToTagQueue != null && _tiles.Count > 0 && _building == null ? null : MediaMenuReasons.Unavailable,
+        QueueBlocked: () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady ? null : MediaMenuReasons.Unavailable,
         ResetAll: ResetFiltersFromChip, IsSuppressed: () => _lifetime.IsCancellationRequested);
     private MediaFilterChipActions? _chipActions;
 

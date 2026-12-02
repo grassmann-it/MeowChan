@@ -420,20 +420,20 @@ public sealed partial class MediaPage
         await OpenSelectionTagPopoverAsync(SelectedTiles, anchor, initialFocus, services);
     }
 
-    private MediaLibraryTile SingleTagTile(MediaLibraryTile tile) => _passingTagOccurrences is { } passing && tile.IsGroup
+    private MediaLibraryTile MatchingTagTile(MediaLibraryTile tile) => _passingTagOccurrences is { } passing && tile.IsGroup
         ? tile with { Occurrences = tile.Occurrences.Where(passing.Contains).ToArray() } : tile;
 
     private bool SingleTagScopeIsCurrent(long query, long boundary) =>
         !_lifetime.IsCancellationRequested && IsEffectivelyVisible && _building == null
-        && !(_presentPending && !_presentPendingKeepsView) && query == _singleTagQueryVersion && boundary == _stampBoundaryVersion;
+        && !(_presentPending && !_presentPendingKeepsView) && query == _queryVersion && boundary == _stampBoundaryVersion;
 
-    private static MediaSelectionTagServices GuardSingleTagWrites(MediaSelectionTagServices services, Func<bool> current, CancellationToken sidebarToken)
+    private static MediaSelectionTagServices GuardTagWrites(MediaSelectionTagServices services, Func<bool> current, CancellationToken scopeToken)
     {
         async Task<PrivateTagCommit> WriteAsync(CancellationToken token, Func<CancellationToken, Task<PrivateTagCommit>> write)
         {
             if (!current()) throw new OperationCanceledException();
-            if (!sidebarToken.CanBeCanceled) return await write(token);
-            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, sidebarToken);
+            if (!scopeToken.CanBeCanceled) return await write(token);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(token, scopeToken);
             return await write(linked.Token);
         }
         return services with
@@ -448,16 +448,34 @@ public sealed partial class MediaPage
 
     private async Task OpenSelectionTagPopoverAsync(IReadOnlyList<MediaLibraryTile> tiles, Control? anchor,
         QuickTagInitialFocus initialFocus, MediaSelectionTagServices services, string? scopeLabel = null,
-        Func<bool>? singleCurrent = null, int singleIndex = -1, CancellationToken sidebarToken = default)
+        Func<bool>? singleCurrent = null, int singleIndex = -1, CancellationToken sidebarToken = default,
+        CancellationToken matchQuery = default)
     {
         if (tiles.Count == 0 || _selectionBusy) return;
         long boundary = _stampBoundaryVersion;
-        IReadOnlyList<MediaLibraryTile> projection = _tiles;
+        bool matches = matchQuery.CanBeCanceled;
+        bool MatchQueryCurrent() => !matchQuery.IsCancellationRequested && !_lifetime.IsCancellationRequested
+            && IsEffectivelyVisible && boundary == _stampBoundaryVersion;
+        if (matches && !MatchQueryCurrent()) return;
+        static IEnumerable<MediaTagSubject> TagSubjects(IReadOnlyList<MediaLibraryTile> scope) =>
+            MediaLibraryTagging.Candidates(scope).Select(candidate => candidate.Subject).OfType<MediaTagSubject>();
+        HashSet<MediaTagSubject>? subjects = matches ? TagSubjects(tiles).ToHashSet() : null;
+        MediaLibraryTile[] verified = _taggableTiles;
+        bool MatchesCurrent()
+        {
+            if (!MatchQueryCurrent() || !MatchProjectionReady) return false;
+            if (ReferenceEquals(verified, _taggableTiles)) return true;
+            if (!subjects!.SetEquals(TagSubjects(_taggableTiles))) return false;
+            verified = _taggableTiles;
+            return true;
+        }
         bool confirmStamp = false;
         static bool Usable(Control? control) => control != null && control.IsAttachedToVisualTree() && control.IsEffectivelyVisible;
         Control host = Usable(anchor) ? anchor! : Usable(_selTag) ? _selTag : scopeLabel == null && Usable(_selMore) ? _selMore : _grid;
-        if (singleCurrent != null) services = GuardSingleTagWrites(services, singleCurrent, sidebarToken);
-        MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
+        if (singleCurrent != null) services = GuardTagWrites(services, singleCurrent, sidebarToken);
+        using CancellationTokenSource writeLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, matchQuery);
+        MediaSelectionTagSession session = NewSelectionTagSession(tiles,
+            matches ? GuardTagWrites(services, MatchesCurrent, writeLifetime.Token) : services);
         MediaLibraryTileRow? lead = SelectedRow;
         TagContext context = singleCurrent != null
             ? QuickTagPopoverContext.ContextOf(tiles[0].Entry, _shown, singleIndex)
@@ -470,7 +488,7 @@ public sealed partial class MediaPage
         QuickTagPopoverCloseReason reason = QuickTagPopoverCloseReason.Stale;
         Control? origin = null;
         QuickTagPopover? shown = null;
-        using CancellationTokenSource? writeLifetime = singleCurrent != null ? new() : null;
+        QuickTagPopoverDecision? decision = null;
         bool released = false;
         // The busy flag ends with the popover, not with this method's continuation: R or Ctrl+Shift+T right after Esc found the page still busy.
         void Release()
@@ -484,32 +502,31 @@ public sealed partial class MediaPage
         try
         {
             if (quick is not { } sessionForPopover) throw new InvalidOperationException("The quick tag session was unavailable.");
+            decision = DecisionForEntries?.Invoke(tiles.Select(tile => tile.Entry).ToArray(), initialFocus, writeLifetime.Token);
             QuickTagPopover popover = QuickTagPopover.Open(host, sessionForPopover, scopeLabel ?? MediaLibraryCatalog.SelectionCount(tiles.Count), options with
             {
                 ReadSourceTags = ReadBooruCatalog,
-                IsCurrent = singleCurrent ?? (() => !_lifetime.IsCancellationRequested && IsEffectivelyVisible),
+                IsCurrent = singleCurrent ?? MatchQueryCurrent,
                 // The keyboard goes back at once (↑/↓ and R right after Esc); the page places it again below once its tiles were rebuilt.
                 RestoreFocus = true,
                 FocusFallback = () => FocusGridNow(),
                 TooltipKeyContext = "media",
-                ConfirmStamp = scopeLabel == null ? null : () =>
+                ConfirmStamp = !matches ? null : () =>
                 {
                     confirmStamp = true;
                     shown?.Close();
                 },
                 // The rating (and favourite where the shell offers it) of every selected tile rides on top of the tag field.
-                Decision = DecisionForEntries?.Invoke(tiles.Select(tile => tile.Entry).ToArray(), initialFocus)
+                Decision = decision
             });
             // QuickTagPopover owns the session after a successful Open; retain a nullable local so an exception before transfer still disposes it.
             quick = null;
             origin = popover.Origin;
             shown = popover;
             _selectionTagPopover = popover;
-            if (writeLifetime != null && popover.Surface is { } surface)
-            {
+            if ((singleCurrent != null || matches) && popover.Surface is { } surface)
                 surface.WriteToken = writeLifetime.Token;
-                popover.WhenClosed(writeLifetime.Cancel);
-            }
+            popover.WhenClosed(writeLifetime.Cancel);
             popover.WhenClosed(Release);
             reason = await popover.Result;
         }
@@ -521,19 +538,27 @@ public sealed partial class MediaPage
             {
                 // The new tags show at once in filters and details; the tiles are rebuilt, so the focus is placed again. A popover opened again in the
                 // meantime keeps its anchor: the rebuild waits until it closed.
-                if (session.Changed && QuickTagPopover.Current is { } next) next.WhenClosed(() => { if (!_lifetime.IsCancellationRequested) RefreshUserData(); });
-                else if (session.Changed) RefreshUserData();
+                if (session.Changed || decision?.HasChanged?.Invoke() == true)
+                {
+                    if (QuickTagPopover.Current is { } next) next.WhenClosed(() => { if (!_lifetime.IsCancellationRequested) RefreshUserData(); });
+                    else RefreshUserData();
+                }
                 UpdateSelectionBar();
                 if (reason != QuickTagPopoverCloseReason.Advanced && QuickTagPopover.Current == null)
                     RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen() && QuickTagPopover.Current == null);
             }
         }
-        if (confirmStamp && boundary == _stampBoundaryVersion && ReferenceEquals(projection, _tiles))
-            StartMediaStampCommand(MediaStampBar.StampAll, _more);
+        if (matches && (confirmStamp || reason == QuickTagPopoverCloseReason.Advanced))
+        {
+            while (_presentPending && MatchQueryCurrent()) await PresentTask;
+            if (!MatchesCurrent()) return;
+            if (confirmStamp) StartMediaStampCommand(MediaStampBar.StampAll, _more);
+            else await OpenSelectionTagDialogAsync(_taggableTiles, services, MatchesCurrent, matchQuery);
+            return;
+        }
         if (reason != QuickTagPopoverCloseReason.Advanced || _lifetime.IsCancellationRequested) return;
         if (singleCurrent != null) await OpenSelectionTagDialogAsync(tiles, services, singleCurrent);
-        else if (scopeLabel == null) await TagSelectionDialogAsync();
-        else await OpenSelectionTagDialogAsync(tiles, services, () => boundary == _stampBoundaryVersion);
+        else await TagSelectionDialogAsync();
     }
 
     private bool OwnedWindowOpen() => (_owner ?? TopLevel.GetTopLevel(this) as Window)?.OwnedWindows.Any(window => window.IsVisible) == true;
@@ -546,14 +571,18 @@ public sealed partial class MediaPage
     }
 
     private async Task OpenSelectionTagDialogAsync(IReadOnlyList<MediaLibraryTile> tiles, MediaSelectionTagServices services,
-        Func<bool>? isCurrent = null)
+        Func<bool>? isCurrent = null, CancellationToken matchQuery = default)
     {
         if (isCurrent?.Invoke() == false || (_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         tiles = await WithHashedFolderFilesAsync(tiles);
         if (_lifetime.IsCancellationRequested || isCurrent?.Invoke() == false) return;
+        using CancellationTokenSource? writes = matchQuery.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(matchQuery) : null;
+        if (writes != null) services = GuardTagWrites(services, isCurrent!, writes.Token);
         MediaSelectionTagSession session = NewSelectionTagSession(tiles, services);
         MediaSelectionTagDialog dialog = new(session, tiles.Count, ReadBooruCatalog);
+        using CancellationTokenRegistration closeOnQueryChange = matchQuery.Register(dialog.CloseForLifetime);
+        if (writes != null) dialog.Closed += (_, _) => writes.Cancel();
         _selectionTag = dialog;
         _selectionBusy = true;
         UpdateSelectionBar();

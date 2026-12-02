@@ -128,7 +128,7 @@ public sealed partial class MediaPage : UserControl
     /// </summary>
     internal Func<MediaLibraryEntry, Control, TagContext, Func<bool>, RateAndTagRequest, Task>? TagPopoverAsync { get; set; }
     /// <summary>The favourite and rating row of the selection's "Rate and tag" popover over these entries (the shell supplies the decision session); null: no row.</summary>
-    internal Func<IReadOnlyList<MediaLibraryEntry>, QuickTagInitialFocus, QuickTagPopoverDecision?>? DecisionForEntries { get; set; }
+    internal Func<IReadOnlyList<MediaLibraryEntry>, QuickTagInitialFocus, CancellationToken, QuickTagPopoverDecision?>? DecisionForEntries { get; set; }
     /// <summary>Limits and suggestions of the selection's tag popover (the shell binds the saved settings); unset uses the defaults.</summary>
     internal Func<TagContext, QuickTagPopoverOptions>? TagPopoverOptions { get; set; }
     /// <summary>Opens the manager of saved ratings (the shell's dialog); the page re-reads ratings when the dialog has closed.</summary>
@@ -395,7 +395,8 @@ public sealed partial class MediaPage : UserControl
     private long _selectAllStamp = -1;
     private PresentIndexHolder? _presentIndex;
     private IReadOnlySet<MediaLibraryEntry>? _passingTagOccurrences;
-    private long _singleTagQueryVersion;
+    private long _queryVersion;
+    private long _presentedQueryVersion;
 
     private sealed class PresentIndexHolder
     {
@@ -448,12 +449,16 @@ public sealed partial class MediaPage : UserControl
     /// </param>
     private void Present(bool keepView = false, bool boundaryChanged = false)
     {
-        DismissStampAsk();
         _presenting?.Cancel();
         _presenting = null;
         // A query presentation that is still being computed is not turned into a data one by a refresh that replaces it.
         keepView = keepView && !(_presentPending && !_presentPendingKeepsView);
-        if (!keepView) _singleTagQueryVersion++;
+        if (!keepView)
+        {
+            _queryVersion++;
+            InvalidateMatchQuery();
+        }
+        else DismissMatchAsks();
         PresentInputs inputs = CapturePresentInputs() with { KeepView = keepView };
         RefreshThreadMedia(inputs.Filter);
         // Source tags read the Booru catalog: its first read (tens of MiB) never happens on the UI thread (see WarmBooruCatalog).
@@ -469,7 +474,7 @@ public sealed partial class MediaPage : UserControl
         _presenting = presenting;
         _presentPending = true;
         _presentPendingKeepsView = keepView;
-        UpdateMediaStampBar();
+        UpdateSelectionBar();
         if (boundaryChanged && _tiles.Count != 0)
         {
             // Retire the old rows and sidebar before the worker reads the newly restricted catalog.
@@ -643,8 +648,7 @@ public sealed partial class MediaPage : UserControl
         // errorKey is null here exactly when the filter ran; with a text it also tallied. The tiles the scope shows are the grid's own.
         MediaTextCounts? breakdown = tally == null || errorKey != null ? null
             : MediaTextCounts.Of(tally, input.IncludeMissing, input.Filter!.TextFields, shown.Length);
-        // Grouped tiles deliberately retain all admitted duplicates for display and multi-selection. Keep the actual
-        // query matches separately for the one-file tag command; do not reconstruct the query from the representative.
+        // The display group keeps all admitted duplicates. Filter-scoped tag actions use the actual matching occurrences.
         IReadOnlySet<MediaLibraryEntry>? passingTagOccurrences = filterActive && !ReferenceEquals(passing, all) && tiles.Any(tile => tile.IsGroup)
             ? passing.ToHashSet<MediaLibraryEntry>(ReferenceEqualityComparer.Instance) : null;
         return new PresentResult(tiles, shown, MediaLibraryView.PresentIndex(shown), rows, missing, unfiltered, filterActive, errorKey,
@@ -681,9 +685,7 @@ public sealed partial class MediaPage : UserControl
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
         PresentCount++;
         InvalidateSharedMediaMenu();
-        DismissExportAllAsk(); // A pending "export all" question was about tiles that may no longer be shown.
-        DismissQueueAsk();
-        DismissStampAsk();
+        DismissMatchAsks();
         _filterActive = result.FilterActive;
         _filterFailed = result.ErrorKey != null;
         _untaggedTiles = result.UntaggedTiles;
@@ -707,6 +709,7 @@ public sealed partial class MediaPage : UserControl
             : MediaLibrarySelection.Restore(SelectedTiles.Select(MediaLibraryTileKey.Of).ToArray(), result.Tiles);
         _tiles = result.Tiles;
         _passingTagOccurrences = result.PassingTagOccurrences;
+        _presentedQueryVersion = _queryVersion;
         _shown = result.Shown;
         _mediaViewRanks = null;
         PresentPositions = result.PresentPositions;
@@ -1069,9 +1072,9 @@ public sealed partial class MediaPage : UserControl
         if (TagServices is { } services && (row.Tile.IsGroup || entry.FolderItemId != null && entry.Sha256 == null
                 || TagPopoverAsync == null && EditTagsForMenuAsync == null && ExecuteMediaMenuActionAsync == null))
         {
-            long query = _singleTagQueryVersion, boundary = _stampBoundaryVersion;
+            long query = _queryVersion, boundary = _stampBoundaryVersion;
             bool ScopeCurrent() => SingleTagScopeIsCurrent(query, boundary) && (!sidebarToken.CanBeCanceled || current());
-            await OpenSelectionTagPopoverAsync([SingleTagTile(row.Tile)], anchor, initialFocus, ViewTagServices ?? services,
+            await OpenSelectionTagPopoverAsync([MatchingTagTile(row.Tile)], anchor, initialFocus, services,
                 singleCurrent: ScopeCurrent, singleIndex: row.Index, sidebarToken: sidebarToken);
             return;
         }
@@ -1366,7 +1369,7 @@ public sealed partial class MediaPage : UserControl
             blankItems.AddRange(new Control[]
             {
                 MediaMenuBuilder.ContextItem(blank, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, RunBlank, icon: MenuIcon("export.open-all-results-html-dialog")),
-                MediaMenuBuilder.ContextItem(blank, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0, RunBlank,
+                MediaMenuBuilder.ContextItem(blank, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, RunBlank,
                     MediaMenuReasons.Unavailable, MenuIcon("media.queue.all")),
                 new Separator()
             });
@@ -1504,7 +1507,7 @@ public sealed partial class MediaPage : UserControl
             }
             context.Add(MediaMenuBuilder.ContextItem(session, "media.exportAll", ExportAllAsync, () => _exportAll.IsEnabled, Run,
                 icon: MenuIcon("export.open-all-results-html-dialog")));
-            context.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0, Run,
+            context.Add(MediaMenuBuilder.ContextItem(session, "media.queue.all", AddAllShownToQueueAsync, () => AddToTagQueue != null && _tiles.Count > 0 && MatchProjectionReady, Run,
                 MediaMenuReasons.Unavailable, MenuIcon("media.queue.all")));
         }
         IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }

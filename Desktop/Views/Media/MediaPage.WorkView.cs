@@ -188,8 +188,8 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: OpenTaggingPage != null);
         WorkViewGate.Apply(_queueAll, view, stateVisible: AddToTagQueue != null);
-        WorkViewGate.Apply(_tagAllMatches, view, stateVisible: (ViewTagServices ?? TagServices) != null);
-        WorkViewGate.Apply(_stampAllMatches, view, stateVisible: (ViewTagServices ?? TagServices) != null);
+        WorkViewGate.Apply(_tagAllMatches, view, stateVisible: TagServices != null);
+        WorkViewGate.Apply(_stampAllMatches, view, stateVisible: TagServices != null);
         WorkViewGate.Apply(_mediaFolders, view, stateVisible: OpenMediaFoldersRequested != null);
         ApplyToolbarLevel(); // what the page width moves under More as well (MediaPage.Toolbar.cs)
         UpdateMore(_more, HeaderOverflow());

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
@@ -78,10 +79,12 @@ internal sealed partial class DesktopSessionHost
         Volatile.Write(ref _labelValues, snapshot.ToDictionary(entry => entry.Key, entry => entry.Color));
     }
 
-    internal Task<MediaRatingCommit> SetMediaRatingAsync(FavoriteAssetKey key, int? value, CancellationToken token = default)
-        => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token));
+    internal Task<MediaRatingCommit> SetMediaRatingAsync(FavoriteAssetKey key, int? value, CancellationToken token = default,
+        bool checkLocalContent = false)
+        => RunInteractiveAsync(nameof(SetMediaRatingAsync), key.ToString(), () => SetMediaRatingAdmittedCoreAsync(key, value, token, checkLocalContent));
 
-    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token = default)
+    private async Task<MediaRatingCommit> SetMediaRatingAdmittedCoreAsync(FavoriteAssetKey key, int? value, CancellationToken token,
+        bool checkLocalContent)
     {
         await _commands.WaitAsync(token).ConfigureAwait(false);
         try
@@ -91,7 +94,15 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 LoadMediaRatingsIfNeeded();
-                commit = _ratingsStore!.Set(key, value, token);
+                commit = checkLocalContent && BooruMediaIdentity.IsBooruThread(key.Thread)
+                    ? _profileLease.RunExclusive(() =>
+                    {
+                        token.ThrowIfCancellationRequested();
+                        if (!AllowsLocalMediaThread(key.Thread))
+                            throw new InvalidOperationException("The medium is outside the current content boundary.");
+                        return _ratingsStore!.Set(key, value, token);
+                    })
+                    : _ratingsStore!.Set(key, value, token);
                 if (commit.Changed)
                 {
                     var entries = _ratingEntries!.Where(entry => entry.Key != key);

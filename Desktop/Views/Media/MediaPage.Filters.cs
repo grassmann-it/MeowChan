@@ -208,7 +208,9 @@ public sealed partial class MediaPage
         _nameFilter.TextChanging += (_, _) =>
         {
             NoteBooruHandoffInteraction();
-            DismissStampAsk();
+            if (_localizing || _lifetime.IsCancellationRequested) return;
+            InvalidateMatchQuery();
+            Dispatcher.UIThread.Post(() => { if (!_lifetime.IsCancellationRequested) UpdateSelectionBar(); });
         };
         // Click can be delivered by accessibility/commands without a page pointer/key event. These
         // actions change the ordering, not the filter terms, so they do not go through FilterEdited.
