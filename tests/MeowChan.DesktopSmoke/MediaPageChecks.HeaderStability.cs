@@ -15,6 +15,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Ratings;
 using MeowChan.Storage;
+using MeowChan.Tags;
 using MeowChan.Testing;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
@@ -73,6 +74,7 @@ internal static partial class MediaPageChecks
         (string hiddenThread, string shownThread) = await SeedStabilityAsync(profile);
         await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
         await host.StartAsync().WaitAsync(Deadline);
+        Require(host.GetPrivateTagSnapshot().State == PrivateTagLoadState.Ready, "The stability fixture needs its private tag store.");
         string language = Texts.Language;
         TaskCompletionSource hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         bool holding = false;
@@ -82,7 +84,7 @@ internal static partial class MediaPageChecks
             if (holding) await hold.Task.WaitAsync(token); // holds a rebuild open: the selection line then says that the index is being built
             return await MediaAssetReader.OpenAsync(directory, token);
         })
-        { ReadUserData = () => userData };
+        { ReadUserData = () => userData, TagServices = host.SelectionTagServices() };
         Window window = new() { Width = 1440, Height = 760, Content = page, Title = "Media header stability — diagnostic", ShowInTaskbar = false };
         List<string> failures = new(), table = new();
         if (captures != null) Directory.CreateDirectory(captures);
@@ -99,6 +101,8 @@ internal static partial class MediaPageChecks
             Control tags = C<Control>(page, "MediaBooruMode"), media = C<Control>(page, "MediaPanelToggle"), more = C<Control>(page, "MediaMore");
             Panel order = C<Panel>(page, "MediaToolbarSort");
             Button[] buttons = new[] { "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaSelectionExport", "MediaSelectionClear" }.Select(name => C<Button>(page, name)).ToArray();
+            Button tagMatches = C<Button>(page, "MediaStampTagAll");
+            TextBlock matchScope = C<TextBlock>(page, "MediaMatchesScope");
             double X(Control control, Visual to) => control.TranslatePoint(default, to)!.Value.X;
 
             async Task SettleAsync()
@@ -142,6 +146,12 @@ internal static partial class MediaPageChecks
             IEnumerable<Control> VisibleSelectionControls() => actions.Children.Append(reason).Where(child => child.IsVisible);
             Control gridCard = C<Control>(page, "MediaGridSurface");
             double GridTop() { page.UpdateLayout(); return gridCard.TranslatePoint(default, page)!.Value.Y; }
+            void CheckGridTop(string cell, string state, double expected)
+            {
+                double actual = GridTop();
+                if (!Same(actual, expected))
+                    failures.Add("(e) " + cell + " " + state + ": the grid moved from " + F(expected) + " to " + F(actual) + ".");
+            }
             void RequireOneLine(string cell, string state, double gridTopNone)
             {
                 page.UpdateLayout();
@@ -149,9 +159,7 @@ internal static partial class MediaPageChecks
                 if (ys.Length != 1)
                     failures.Add("(e) " + cell + " " + state + ": the selection line wrapped onto " + ys.Length + " lines (Clear short: " + page.ClearLabelShortened + ", under More: "
                         + string.Join(",", page.SelectionActionsMovedByWidth.Select(control => control.Name)) + ")");
-                double top = GridTop();
-                if (Math.Abs(top - gridTopNone) > 0.5)
-                    failures.Add("(e) " + cell + " " + state + ": the grid moved from " + F(gridTopNone) + " to " + F(top) + " when the selection line showed.");
+                CheckGridTop(cell, state, gridTopNone);
             }
 
             void Capture(string name)
@@ -182,21 +190,37 @@ internal static partial class MediaPageChecks
                 string cell = code + "-" + theme + "-" + width.ToString(CultureInfo.InvariantCulture);
                 await SelectAsync(0);
                 HeaderBounds none = Measure(); Record(cell, "none", none); double gridTopNone = GridTop(); Capture("header-" + cell + "-none");
+                string? readyScope = matchScope.Text;
+                string pendingScope = Texts.T("media.matches.updating");
+                Require(matchScope.IsEffectivelyVisible && !string.IsNullOrEmpty(readyScope) && readyScope != pendingScope && tagMatches.IsEnabled,
+                    cell + ": the settled fixture must show the match count and allow tagging matches.");
                 await SelectAsync(1);
                 HeaderBounds one = Measure(); Record(cell, "one", one); RequireOneLine(cell, "one", gridTopNone); Capture("header-" + cell + "-one");
                 await SelectAsync(12);
                 HeaderBounds twelve = Measure(); Record(cell, "twelve", twelve); RequireOneLine(cell, "twelve", gridTopNone); Capture("header-" + cell + "-twelve");
                 await SelectAsync(1);
+                double gridTopOne = GridTop();
                 holding = true;
                 ClickRaise(C<Button>(page, "MediaRefresh"));
-                await UntilAsync(() => !buttons[1].IsEnabled && !buttons[3].IsEnabled);
+                Require(!page.BuildTask.IsCompleted, cell + ": the fixture must hold the rebuild open.");
+                await UntilAsync(() => !tagMatches.IsEnabled && !buttons[1].IsEnabled && !buttons[3].IsEnabled);
                 await SettleAsync();
-                HeaderBounds building = Measure(); Record(cell, "building", building); RequireOneLine(cell, "building", gridTopNone); Capture("header-" + cell + "-building");
+                HeaderBounds building = Measure(); Record(cell, "building", building); RequireOneLine(cell, "building", gridTopOne); Capture("header-" + cell + "-building");
+                if (!matchScope.IsEffectivelyVisible || matchScope.Text != pendingScope || !Equals(ToolTip.GetTip(matchScope), pendingScope))
+                    failures.Add("(e) " + cell + ": the match count and its tooltip must show the updating state while the index is built.");
+                await SelectAsync(0);
+                CheckGridTop(cell, "building with no selection", gridTopNone);
+                await SelectAsync(1);
+                RequireOneLine(cell, "selecting while building", gridTopOne);
                 holding = false;
                 hold.SetResult();
                 await page.BuildTask.WaitAsync(Deadline);
+                await page.PresentTask.WaitAsync(Deadline);
                 hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 await SettleAsync();
+                RequireOneLine(cell, "after rebuilding", gridTopOne);
+                if (!matchScope.IsEffectivelyVisible || matchScope.Text != readyScope || !tagMatches.IsEnabled)
+                    failures.Add("(e) " + cell + ": the settled match count and tagging action did not return after rebuilding.");
                 foreach ((string state, HeaderBounds other) in new[] { ("one", one), ("twelve", twelve), ("building", building) })
                     if (!Same(none.SearchX, other.SearchX) || !Same(none.SearchW, other.SearchW) || !Same(none.FiltersX, other.FiltersX)
                         || !Same(none.SortLeft, other.SortLeft) || !Same(none.SortRight, other.SortRight))
@@ -235,10 +259,11 @@ internal static partial class MediaPageChecks
                         failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): the order runs out of the row at " + F(bounds.SortRight));
                     if (!tags.IsEffectivelyVisible || !media.IsEffectivelyVisible || !more.IsEffectivelyVisible
                         || tags.Parent is not SidebarToggleGroup group || !ReferenceEquals(media.Parent, group)
-                        || Math.Abs(X(media, row) - X(tags, row) - tags.Bounds.Width) > 1
-                        || Math.Abs(X(more, row) - X(media, row) - media.Bounds.Width - ActionToolBarPanel.ItemGap) > 1
-                        || X(more, row) + more.Bounds.Width > bounds.Row + 0.5)
-                        failures.Add(info.Code + " row " + F(bounds.Row) + ": Tag list and Media sidebar must stay joined at the right, directly before More.");
+                        || group.Parent is not StackPanel right || !ReferenceEquals(more.Parent, right)
+                        || Math.Abs(X(media, row) - X(tags, row) - tags.Bounds.Width - group.Spacing) > 1
+                        || Math.Abs(X(more, row) - X(group, row) - group.Bounds.Width - right.Spacing) > 1
+                        || Math.Abs(X(more, row) + more.Bounds.Width - bounds.Row) > 1)
+                        failures.Add(info.Code + " row " + F(bounds.Row) + ": Tag list and Media sidebar must keep the group spacing and sit directly before right-aligned More.");
                 }
             }
             Texts.SetLanguage("en");
