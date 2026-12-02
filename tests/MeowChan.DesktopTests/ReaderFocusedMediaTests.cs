@@ -26,6 +26,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
     private const int ReplyCount = 5;
     private const string FileName = "picture.png";
     private const string PosterVideoFileName = "reader-portrait-poster.mp4";
+    private const string PosterFrameFileName = "reader-portrait-poster.png";
     private const string FixtureUrl = "https://example.invalid/";
 
     [Theory]
@@ -148,7 +149,18 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
         const int width = 288, height = 512;
         using TempDirectory profile = new();
         string fileName = video ? PosterVideoFileName : FileName;
-        MediaAssetSnapshot media = video ? WriteMedia(profile.Path, fileName, ReadVideoFixture()) : WritePicture(profile.Path, width, height);
+        MediaAssetSnapshot media = video ? WriteMedia(profile.Path, fileName, ReadFixture(PosterVideoFileName)) : WritePicture(profile.Path, width, height);
+        if (video)
+        {
+            // The first frame of the exact MP4 at source size. The reader still verifies the original and decodes each requested poster size.
+            byte[] poster = ReadFixture(PosterFrameFileName);
+            using SKBitmap? frame = SKBitmap.Decode(poster);
+            Assert.NotNull(frame);
+            Assert.Equal((width, height), (frame.Width, frame.Height));
+            string cache = Path.Combine(profile.Path, "cache", "video-posters-v1");
+            Directory.CreateDirectory(cache);
+            await File.WriteAllBytesAsync(Path.Combine(cache, Assert.Single(media.GetPage()).Sha256 + ".png"), poster);
+        }
         await CaptureThreadAsync(profile.Path, post, embedded: true, width, height, fileName: fileName);
 
         BooruComponentDispatcher.Run(() =>
@@ -184,12 +196,22 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                 ListBox posts = Posts(window);
                 ArchivePostRow row = Assert.IsType<ArchivePostRow>(posts.SelectedItem);
                 Assert.Equal(postId, row.Id);
-                BooruComponentDispatcher.WaitUntil(() =>
+                string layout = string.Empty;
+                try
                 {
-                    window.UpdateLayout();
-                    return posts.ContainerFromItem(row) is ListBoxItem card
-                        && Picture(card) is { IsArrangeValid: true, Bounds.Width: > 0, Bounds.Height: > 0 };
-                }, "the textless post's portrait preview to be laid out");
+                    BooruComponentDispatcher.WaitUntil(() =>
+                    {
+                        window.UpdateLayout();
+                        ListBoxItem? card = posts.ContainerFromItem(row) as ListBoxItem;
+                        Image? picture = card == null ? null : Picture(card);
+                        layout = $"List {posts.Bounds.Size}, card {card?.Bounds.Size}, sourced preview {picture?.Bounds.Size} DIP.";
+                        return picture is { IsArrangeValid: true, Bounds.Width: > 0, Bounds.Height: > 0 };
+                    }, "the textless post's portrait preview to be laid out");
+                }
+                catch (TimeoutException error)
+                {
+                    throw new TimeoutException($"{error.Message}. {layout}", error);
+                }
 
                 ScrollViewer scroll = Assert.IsType<ScrollViewer>(posts.Scroll);
                 Image CurrentPicture()
@@ -640,13 +662,13 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
         return new(directory, MediaManifestStatus.Available, 1, "fixture", [asset]);
     }
 
-    private static byte[] ReadVideoFixture()
+    private static byte[] ReadFixture(string fileName)
     {
         for (DirectoryInfo? parent = new(AppContext.BaseDirectory); parent != null; parent = parent.Parent)
         {
-            string candidate = Path.Combine(parent.FullName, "tests", "Fixtures", PosterVideoFileName);
+            string candidate = Path.Combine(parent.FullName, "tests", "Fixtures", fileName);
             if (File.Exists(candidate)) return File.ReadAllBytes(candidate);
         }
-        throw new FileNotFoundException("The portrait MP4 fixture is missing.", PosterVideoFileName);
+        throw new FileNotFoundException("The reader portrait fixture is missing.", fileName);
     }
 }
