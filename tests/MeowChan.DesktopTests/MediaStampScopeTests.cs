@@ -143,6 +143,62 @@ public sealed class MediaStampScopeTests
         Assert.Equal(before.TagsOf(target).Select(tag => tag.Id), Snapshot(session).TagsOf(target).Select(tag => tag.Id));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RepeatingTheSameStampKeepsUndoForTheNewAssignment(bool gallery) => WithProfile(async (window, session, fixture) =>
+    {
+        Visual view;
+        Action apply;
+        string prefix;
+        if (gallery)
+        {
+            view = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[0], fixture.Entries[1]);
+            Button stamp = ById<Button>(view, "GalleryStampStampAll");
+            apply = () => { Assert.True(stamp.IsEffectivelyVisible && stamp.IsEnabled); Click(stamp); };
+            prefix = "GalleryStamp";
+        }
+        else
+        {
+            Click(ById<Button>(window, "MediaNavigationButton"));
+            MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+            await page.BuildTask;
+            await page.PresentTask;
+            page.ApplyWorkView(WorkView.Simple, viewChanged: true);
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Flag(MediaFilterField.Favorite)));
+            await page.PresentTask;
+            Assert.Equal(2, ById<ListBox>(page, "MediaGrid").ItemCount);
+            view = page;
+            apply = () => ConfirmMediaMatchStamp(page);
+            prefix = "MediaStamp";
+        }
+
+        AssertInitialTags(session, fixture);
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        Button undo = ById<Button>(view, prefix + "Undo");
+        TextBlock status = ById<TextBlock>(view, prefix + "Status");
+        apply();
+        await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo after the first stamp");
+        PrivateTagStoreSnapshot first = Snapshot(session);
+        Assert.Equal(before.Revision + 1, first.Revision);
+        Assert.All(fixture.Subjects[..2], subject => Assert.Equal("cat", Assert.Single(first.TagsOf(subject)).Name.Display));
+        Assert.All(fixture.Subjects[2..], subject => Assert.Empty(first.TagsOf(subject)));
+
+        apply();
+        string complete = Texts.T("tags.quick.stamp.complete");
+        await BooruTestSupport.WaitAsync(() => status.IsEffectivelyVisible && status.Text?.EndsWith(complete, StringComparison.Ordinal) == true,
+            "the second stamp to report already complete");
+        PrivateTagStoreSnapshot second = Snapshot(session);
+        Assert.Equal(first.Revision, second.Revision);
+        Assert.Equal(first.Fingerprint, second.Fingerprint);
+        Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
+
+        Click(undo);
+        await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "Undo of the first stamp");
+        Assert.Equal(second.Revision + 1, Snapshot(session).Revision);
+        AssertInitialTags(session, fixture);
+    }, stamp: ["cat"]);
+
     [Fact]
     public void MediaPageDisablesStampingAnUnavailableOriginal() => WithProfile(async (window, session, fixture) =>
     {

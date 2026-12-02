@@ -15,8 +15,10 @@ internal sealed class MediaStampRun : IDisposable
     private readonly QuickTagSession _session;
     private readonly Func<string> _scope;
     private readonly string _names;
+    private MediaStampRun? _previous;
+    private Result? _noOpResult;
 
-    internal MediaStampRun(QuickTagPopoverOptions options, IQuickTagTarget target, Func<string> scope)
+    internal MediaStampRun(QuickTagPopoverOptions options, IQuickTagTarget target, Func<string> scope, MediaStampRun? previous)
     {
         _scope = scope;
         _names = options.Stamp is { } stamp
@@ -24,11 +26,14 @@ internal sealed class MediaStampRun : IDisposable
             : string.Empty;
         _session = options.NewSession(target);
         if (options.Recent is { } recent) _session.Applied += change => recent.Touch(change.Tag);
+        if (previous is { HasOwnUndo: true }) _previous = previous;
+        else previous?.Dispose();
     }
 
-    internal bool HasUndo => _session.UndoSteps.Count > 0;
+    private bool HasOwnUndo => _session.UndoSteps.Count > 0;
+    internal bool HasUndo => HasOwnUndo || _previous?.HasOwnUndo == true;
     internal bool CanUndo => _session.CanUndo;
-    private Result CurrentResult => new(_session.Status, HasUndo, _names, _scope);
+    private Result CurrentResult => _noOpResult ?? new(_session.Status, HasOwnUndo, _names, _scope);
     internal string? StatusText => CurrentResult.Text(dock: false);
 
     internal Func<string?> CaptureDockStatus()
@@ -65,16 +70,44 @@ internal sealed class MediaStampRun : IDisposable
 
     private static string Group(int value) => value.ToString("N0", Texts.Culture);
 
-    internal Task ApplyAsync(CancellationToken token) => _session.ApplyStampJoinedAsync(token);
+    internal async Task<MediaStampRun> ApplyAsync(CancellationToken token)
+    {
+        try
+        {
+            QuickTagStampResult result = await _session.ApplyStampJoinedAsync(token);
+            if (!result.Complete || result.Given != 0 || _previous is not { HasOwnUndo: true } previous) return this;
 
-    internal void RetainUndoSubjects(IReadOnlySet<MediaTagSubject> subjects) =>
+            // Report the checked no-op while keeping the original run and its frozen undo target.
+            previous._noOpResult = CurrentResult;
+            _previous = null;
+            Dispose();
+            return previous;
+        }
+        finally
+        {
+            _previous?.Dispose();
+            _previous = null;
+        }
+    }
+
+    internal void RetainUndoSubjects(IReadOnlySet<MediaTagSubject> subjects)
+    {
+        _noOpResult = null;
         _session.RetainUndoSubjects(subject => subjects.Contains(MediaTagSubjects.WithoutRegistration(subject)));
+        _previous?.RetainUndoSubjects(subjects);
+    }
 
     internal Task UndoAsync(CancellationToken token)
     {
+        _noOpResult = null;
         _session.Target.Reload();
         return _session.UndoAsync(token);
     }
 
-    public void Dispose() => _session.Dispose();
+    public void Dispose()
+    {
+        _session.Dispose();
+        _previous?.Dispose();
+        _previous = null;
+    }
 }

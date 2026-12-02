@@ -172,10 +172,12 @@ internal sealed partial class GalleryViewer
             return;
         }
         if (options.Stamp?.Resolve(target.Snapshot).Count is not > 0) return;
-        _galleryStampRun?.Dispose();
-        MediaStampRun run = new(options, target, CountLabel);
+        MediaStampRun run = new(options, target, CountLabel, _galleryStampRun);
         _galleryStampRun = run;
-        OpenActions.Start(() => RunGalleryStampAsync(run.ApplyAsync, writeToken), command);
+        OpenActions.Start(() => RunGalleryStampAsync(async token =>
+        {
+            _galleryStampRun = await run.ApplyAsync(token);
+        }, writeToken), command);
     }
 
     private void OpenGalleryBulkTags(Control origin, IQuickTagTarget target, QuickTagPopoverOptions options, TagContext context, Func<string> countLabel,
