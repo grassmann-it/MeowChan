@@ -197,6 +197,7 @@ internal static class BooruText
     internal static string? Load(BooruResultRowView row) => row.Load switch
     {
         BooruRowLoad.Idle => null,
+        BooruRowLoad.Failed when row.LoadCode == BooruCodes.Cancelled => Texts.T("downloads.watcher.finding.Cancelled"),
         BooruRowLoad.Failed => Texts.T(Prefix + "load.Failed", Code(row.LoadCode)),
         BooruRowLoad.RefusalPending => Texts.T(BooruCodes.Key(BooruCodes.RefusalPending)),
         _ => Texts.T(Prefix + "load." + row.Load, ProviderName(row.Post.SourceId))
@@ -258,7 +259,7 @@ internal static class BooruText
             "booru.ui.tags.follow",
             "booru.ui.tags.copied", "booru.ui.tags.showAll",
             "booru.ui.tags.openWiki", "booru.ui.tags.openWikiTip", "booru.ui.tags.openWikiFailed",
-            "booru.ui.load", "booru.ui.loadFor", "booru.ui.load.saveRefusal",
+            "booru.ui.load", "booru.ui.loadFor", "booru.ui.load.saveRefusal", "downloads.watcher.finding.Cancelled",
             "booru.ui.result.hitName", "booru.ui.result.localYes", "booru.ui.result.localNo",
             "booru.ui.view.listHint", "booru.ui.view.gridHint", "booru.ui.tile.sizeName", "booru.ui.tile.local", "booru.ui.tile.listName",
             "booru.ui.watcher.create", "booru.ui.watcher.createHint", "booru.ui.watcher.created", "booru.ui.watcher.duplicate",

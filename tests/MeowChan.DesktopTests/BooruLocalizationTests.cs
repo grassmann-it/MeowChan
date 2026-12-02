@@ -287,6 +287,41 @@ public sealed class BooruLocalizationTests : IDisposable
     }
 
     [BooruSharedFact]
+    public void OriginalCancellationUsesTheDownloadStatusAndKeepsFailureMessagesSeparate()
+    {
+        Func<string?, string> original = BooruText.CodeText;
+        try
+        {
+            BooruText.CodeText = BooruCodeTexts.Localized;
+            BooruResultRowView cancelled = new(BooruUiFixtures.Post("420102"), BooruRowLoad.Failed, BooruCodes.Cancelled)
+            {
+                Local = new(BooruLocalState.Cancelled)
+            };
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                string? status = Texts.Own("downloads.watcher.finding.Cancelled");
+                Assert.NotNull(status);
+                Assert.Equal(status, BooruText.LocalLoad(cancelled));
+                Assert.Equal(status, BooruText.Load(cancelled with { Local = default })); // A confirmed cancel before the catalog refresh.
+
+                string checkCancelled = Texts.T(BooruCodes.Key(BooruCodes.Cancelled));
+                Assert.NotEqual(status, checkCancelled);
+                BooruNotice check = new(BooruNoticeKind.Warning, "booru.ui.watcher.msg.failed", [BooruCodes.Cancelled]);
+                Assert.Equal(Texts.T(check.Key, checkCancelled), BooruText.Notice(check));
+
+                string notAdmitted = Texts.T(BooruCodes.Key(BooruCodes.NotAdmitted));
+                Assert.Equal(Texts.T("booru.ui.load.Failed", notAdmitted),
+                    BooruText.Load(cancelled with { LoadCode = BooruCodes.NotAdmitted, Local = new(BooruLocalState.NotAdmitted) }));
+                string actionCancelled = Texts.T(BooruCodes.Key(BooruCodes.Canceled));
+                Assert.Equal(Texts.T("booru.ui.load.Failed", actionCancelled),
+                    BooruText.Load(cancelled with { LoadCode = BooruCodes.Canceled, Local = default }));
+            }
+        }
+        finally { BooruText.CodeText = original; }
+    }
+
+    [BooruSharedFact]
     public void APluginBuildForAnotherSdkSaysWhatToDoInsteadOfARawCode()
     {
         BooruSearchView view = new("danbooru", "Danbooru", BooruInputMode.Tags, "blue_eyes", new BooruParsedInput(BooruInputKind.Tags, "blue_eyes"),
