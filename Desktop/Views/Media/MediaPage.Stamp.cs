@@ -26,8 +26,8 @@ public sealed partial class MediaPage
     private readonly Button _stampUndo = new() { Name = "MediaStampUndo", IsVisible = false };
     private readonly TextBlock _stampStatus = new() { Name = "MediaStampStatus", Classes = { "muted" },
         TextWrapping = TextWrapping.Wrap, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock _stampScope = new() { Name = "MediaMatchesScope", Classes = { "muted", "tnum" },
-        TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false, VerticalAlignment = VerticalAlignment.Center,
+    private readonly ReservedTextBlock _stampScope = new() { Name = "MediaMatchesScope", Classes = { "muted", "tnum" },
+        TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false, VerticalAlignment = VerticalAlignment.Center,
         HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Button _stampYes = new() { Name = "MediaStampConfirmYes" };
     private readonly Button _stampNo = new() { Name = "MediaStampConfirmNo" };
@@ -120,16 +120,22 @@ public sealed partial class MediaPage
             : notSaved == selected ? Texts.T("media.selection.note.noneSaved") : null);
         int stampTags = _mediaStamp?.Resolve(loaded?.Snapshot).Count ?? 0;
         string empty = Texts.T("tags.quick.archive.emptyStamp");
-        SetStampAction(_tagAllMatches, MediaStampBar.TagAll, Texts.T("media.matches.tag"), allReason, MatchTaggableScope());
+        string taggableScope = MatchTaggableScope();
+        SetStampAction(_tagAllMatches, MediaStampBar.TagAll, Texts.T("media.matches.tag"), allReason, taggableScope);
         SetStampAction(_stampAllMatches, MediaStampBar.StampAll, Texts.T("media.matches.stamp"),
-            allReason ?? (stampTags == 0 ? empty : null), MatchTaggableScope());
+            allReason ?? (stampTags == 0 ? empty : null), taggableScope);
         string stampLabel = stampTags == 0 ? CommandCatalog.Label(QuickTagCommands.StampApply)
             : Texts.T("media.selection.stampCount", GroupCount(stampTags));
         bool fitChanged = _stampHasTags != (stampTags > 0) || !Equals(_selStamp.Content, stampLabel);
         _stampHasTags = stampTags > 0;
         SetStampAction(_selStamp, QuickTagCommands.StampApply, stampLabel, selectionReason ?? (stampTags == 0 ? empty : null));
-        _stampScope.Text = TagServices != null ? MatchTaggableScope() : Texts.T("media.matches.count", GroupCount(StampScopeTotal));
-        _stampScope.IsVisible = !MatchProjectionPending && !_filterFailed && (StampScopeTotal > 0 || _filterActive);
+        // Keep the scope's place during a refresh. Reserve both captions' width so filter chips do not reflow.
+        bool scopeReady = MatchProjectionReady;
+        string countScope = TagServices != null ? taggableScope : Texts.T("media.matches.count", GroupCount(StampScopeTotal));
+        string pendingScope = Texts.T("media.matches.updating");
+        _stampScope.Text = scopeReady ? countScope : pendingScope;
+        _stampScope.ReserveText = scopeReady ? pendingScope : countScope;
+        _stampScope.IsVisible = !_filterFailed && (StampScopeTotal > 0 || _filterActive);
         ToolTip.SetTip(_stampScope, _stampScope.Text);
         UpdateChipRowVisibility();
         bool undoFocused = _stampUndo.IsKeyboardFocusWithin;

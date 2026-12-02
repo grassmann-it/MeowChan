@@ -143,6 +143,7 @@ internal static class MediaLibraryCatalog
         ("media.selection.stampCount", "Apply stamp ({0})", "Stempel anwenden ({0})"),
         ("media.matches.count", "Matches: {0}", "Treffer: {0}"),
         ("media.matches.taggable", "Taggable matches: {0} of {1}", "Taggbare Treffer: {0} von {1}"),
+        ("media.matches.updating", "Updating matches…", "Treffer werden aktualisiert…"),
         ("media.matches.tag", "Tag all matches…", "Alle Treffer taggen…"),
         ("media.matches.stamp", "Stamp all matches…", "Alle Treffer stempeln…"),
         ("media.matches.stampQuestion", "Apply the stamp to all taggable matches? Files: {0} of {1} · Tags in stamp: {2}.", "Stempel auf alle taggbaren Treffer anwenden? Dateien: {0} von {1} · Tags im Stempel: {2}."),
