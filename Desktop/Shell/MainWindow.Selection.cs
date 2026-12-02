@@ -503,7 +503,7 @@ public partial class MainWindow
         {
             if (isCurrent != null && !isCurrent(target)) return;
             if (retry && target.Kind == DiagnosticTargetKind.Thread)
-            { acceptedMedia += await _session.RetryMissingMediaAsync(target.WatchId); retried = true; }
+            { acceptedMedia += await RetryMissingMediaWithTargetConfirmationAsync(target.WatchId); retried = true; }
             else
             {
                 Interfaces.CheckRequestStatus result = await _session.RequestCheckAsync(target);

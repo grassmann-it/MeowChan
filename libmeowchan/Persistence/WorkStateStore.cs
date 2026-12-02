@@ -48,6 +48,12 @@ public sealed record MediaWork
     /// <summary>The source attachment variant, independent of its raw media identifier.</summary>
     public string Variant { get; init; } = "original";
     public required string DestinationPath { get; init; }
+    // Absent in older journals. The current filesystem is not evidence of the original target.
+    [System.Text.Json.Serialization.JsonInclude]
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    internal string? TargetVolume { get; init; }
+    internal bool RequiresTargetConfirmation => string.IsNullOrWhiteSpace(TargetVolume)
+        && Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded);
     public required string DownloadUrl { get; init; }
     public string? ExpectedMd5 { get; init; }
     public string? ExpectedSha256 { get; init; }

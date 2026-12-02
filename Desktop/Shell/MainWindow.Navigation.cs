@@ -284,7 +284,7 @@ public partial class MainWindow
                     else profile.DiagnosticsActivityCollapsed = collapsed;
                 });
                 _diagnosticsPage.RetryMediaAsync = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
-                    ? _session.RetryMissingMediaAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
+                    ? RetryMissingMediaWithTargetConfirmationAsync(target.WatchId) : System.Threading.Tasks.Task.FromResult(0);
                 _diagnosticsPage.CanRetryMedia = target => !_isClosing && target.Kind == DiagnosticTargetKind.Thread
                     && _session.CanRetryMissingMedia(target.WatchId);
                 _diagnosticsPage.AttachFeedback(_feedback);

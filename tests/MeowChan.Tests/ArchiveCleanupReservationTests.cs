@@ -241,6 +241,7 @@ public sealed class ArchiveCleanupReservationTests
         WorkResource owner = work.CommitIntent(Completed(temp.Path) with { Intent = WorkIntent.Watching });
         Assert.True(work.CommitMedia(new MediaWork { ResourceUrl = Url, Generation = 1, MediaIdentifier = "waiting",
             DestinationPath = Path.Combine(Target(temp.Path).MediaDirectories[0], "waiting.bin"),
+            TargetVolume = DownloadVolumeIdentity.Read(temp.Path),
             DownloadUrl = "https://offline.invalid/waiting", Status = MediaWorkStatus.Waiting, DueAt = DateTimeOffset.UtcNow.AddSeconds(-1) }));
         DownloadQueue queue = new(1, 1L << 30);
         queue.ConfigureWorkState(work);

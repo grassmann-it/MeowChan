@@ -539,6 +539,7 @@ public sealed class WorkStateTransitionTests
     {
         ResourceUrl = Url, Generation = 1, MediaIdentifier = item.MediaIdentifier, Variant = item.Variant,
         DestinationPath = item.DestinationPath, DownloadUrl = item.DownloadUri.AbsoluteUri,
+        TargetVolume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(item.DestinationPath)!),
         ExpectedSize = item.ExpectedSize, AcquisitionRevisionKey = item.AcquisitionRevisionKey,
         AttachmentReferences = item.AttachmentReferences, Status = MediaWorkStatus.Ready
     };

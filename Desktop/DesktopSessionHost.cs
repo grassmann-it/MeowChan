@@ -543,13 +543,16 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     internal static bool HasRetriableMedia(ThreadWorkSnapshot? work, string? mediaIdentifier = null) =>
         work != null && work.Intent != WorkIntent.Suppressed && work.Media.Any(media =>
-            (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && !media.ManualAttempt
+            (mediaIdentifier == null || media.MediaIdentifier == mediaIdentifier) && (!media.ManualAttempt || media.RequiresTargetConfirmation)
             && media.Status is not (MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded));
 
-    internal Task<int> RetryMissingMediaAsync(long watchId, string? mediaIdentifier = null)
-        => RunInteractiveWithAdmissionAsync(nameof(RetryMissingMediaAsync), watchId.ToString(), admission => RetryMissingMediaAdmittedCoreAsync(watchId, mediaIdentifier, admission));
+    internal Task<int> RetryMissingMediaAsync(long watchId, string? mediaIdentifier = null,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets = null)
+        => RunInteractiveWithAdmissionAsync(nameof(RetryMissingMediaAsync), watchId.ToString(),
+            admission => RetryMissingMediaAdmittedCoreAsync(watchId, mediaIdentifier, admission, confirmedTargets));
 
-    private async Task<int> RetryMissingMediaAdmittedCoreAsync(long watchId, string? mediaIdentifier, ProfileAdmissionToken admission)
+    private async Task<int> RetryMissingMediaAdmittedCoreAsync(long watchId, string? mediaIdentifier, ProfileAdmissionToken admission,
+        IReadOnlyDictionary<MediaWork, string>? confirmedTargets)
     {
         await _commands.WaitAsync().ConfigureAwait(false);
         try
@@ -563,7 +566,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (!HasRetriableMedia(work, mediaIdentifier)) return 0;
             // Registry/queue retain lifetime, cooldown, cleanup fences and final manual-attempt authority.
             // A manual retry may record intent while globally paused; it never unpauses transfer.
-            return _registry.RetryMissingMediaAdmitted(thread, mediaIdentifier, admission);
+            return _registry.RetryMissingMediaAdmitted(thread, mediaIdentifier, admission, confirmedTargets);
         }
         finally { _commands.Release(); }
     }

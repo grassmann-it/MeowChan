@@ -312,6 +312,7 @@ public sealed class DiagnosticRetryHostTests
                 if (seedMedia) foreach (string id in new[] { "a", "b" })
                     Assert.True(Store.CommitMedia(new MediaWork { ResourceUrl = url, Generation = 1, MediaIdentifier = id,
                         DestinationPath = Path.Combine(output, url == FirstUrl ? "123" : "456", id + ".jpg"),
+                        TargetVolume = DownloadVolumeIdentity.Read(Directory.Path),
                         DownloadUrl = "https://fixture.invalid/" + id + ".jpg", Status = MediaWorkStatus.NeedsIntervention,
                         Attempts = 2, HttpStatus = 429, Failure = "controlled prior failure" }));
             }

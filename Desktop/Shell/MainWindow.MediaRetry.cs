@@ -1,11 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
 
 namespace MeowChan;
 
@@ -30,7 +35,7 @@ public partial class MainWindow
                 || row.WatchId != watch || !row.CanRetryMedia) return;
 
             RefreshMediaRetryControls();
-            int accepted = await _session.RetryMissingMediaAsync(watch);
+            int accepted = await RetryMissingMediaWithTargetConfirmationAsync(watch);
             ShowNotification(Texts.T("notification.session"), accepted == 0 ? Texts.T(RetryNoneKey(new[] { watch }))
                 : Texts.Count(_session.Projection.IsPaused ? "work.retryPaused" : "work.retryAccepted", accepted),
                 NotificationType.Information, context: watch.ToString(), operation: "media.retry");
@@ -45,6 +50,24 @@ public partial class MainWindow
             _mediaRetryCommands.Remove(watch);
             if (!_isClosing) RefreshWorkspace();
         }
+    }
+
+    private async Task<int> RetryMissingMediaWithTargetConfirmationAsync(long watch)
+    {
+        MediaWork[] pending = _session.Projection.View.Threads.FirstOrDefault(entry => entry.WatchId == watch)?
+            .Snapshot.Work?.Media.Where(media => media.RequiresTargetConfirmation).ToArray() ?? Array.Empty<MediaWork>();
+        Dictionary<MediaWork, string> confirmed = new();
+        foreach (var group in pending.GroupBy(media => Path.GetDirectoryName(media.DestinationPath)!))
+        {
+            string directory = group.Key;
+            string? volume = await Task.Run(() => DownloadVolumeIdentity.Read(directory));
+            if (_isClosing) return 0;
+            if (volume == null) continue;
+            if (await DialogPrompt.ConfirmAsync(this, Texts.T("work.retryTargetTitle"),
+                Texts.T("work.retryTargetHint", directory), Texts.T("work.retryTargetConfirm"), Texts.T("action.cancel"), danger: false))
+                foreach (MediaWork media in group) confirmed.Add(media, volume);
+        }
+        return _isClosing ? 0 : await _session.RetryMissingMediaAsync(watch, confirmedTargets: confirmed);
     }
 
     private void RefreshMediaRetryControls()
