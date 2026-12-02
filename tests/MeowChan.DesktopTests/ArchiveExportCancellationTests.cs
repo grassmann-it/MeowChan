@@ -1,4 +1,6 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
@@ -10,11 +12,11 @@ namespace MeowChan.DesktopTests;
 public sealed class ArchiveExportCancellationTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void UpdateCancellationRespectsPublicationBoundary(bool collection, bool afterSwap) =>
+    [InlineData(false, false, "Close")]
+    [InlineData(false, true, "HeaderClose")]
+    [InlineData(true, false, "Escape")]
+    [InlineData(true, true, "Close")]
+    public void UpdateCancellationRespectsPublicationBoundary(bool collection, bool afterSwap, string cancelAction) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -48,6 +50,7 @@ public sealed class ArchiveExportCancellationTests
                 window.Show();
                 if (collection) await page.OpenExportForThreadsAsync(members, null);
                 else await page.OpenExportForThreadAsync(id, null);
+                AssertCloseLabels("action.close");
                 Find<TextBox>("Destination").Text = destination;
                 Find<CheckBox>("Media").IsChecked = true;
                 Click("Start");
@@ -70,6 +73,18 @@ public sealed class ArchiveExportCancellationTests
                     reached.SetResult();
                     resume.Task.WaitAsync(deadline).GetAwaiter().GetResult();
                 };
+                Button cross = Find<Button>("HeaderClose");
+                Button footer = Find<Button>("Close");
+                bool finalizationProtected = false;
+                cross.PropertyChanged += (_, change) =>
+                {
+                    if (change.Property != InputElement.IsEnabledProperty || cross.IsEnabled) return;
+                    string? status = Find<TextBlock>("Status").Text;
+                    KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                    window.RaiseEvent(escape);
+                    finalizationProtected = !footer.IsEnabled && page.IsExportRunning && escape.Handled
+                        && Find<Border>("Dialog").IsVisible && Find<TextBlock>("Status").Text == status;
+                };
                 SetCheckpoint(checkpoint);
                 try
                 {
@@ -80,7 +95,15 @@ public sealed class ArchiveExportCancellationTests
                     var atCheckpoint = await InspectAsync(destination);
                     Assert.Equal(afterSwap ? 2 : 1, atCheckpoint.Generation);
                     if (!afterSwap) Assert.Equal(before, atCheckpoint);
-                    Click("Close");
+                    Assert.True(cross.IsEnabled && footer.IsEnabled);
+                    AssertCloseLabels("archive.exportCancel");
+                    if (cancelAction == "Escape")
+                    {
+                        KeyEventArgs escape = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape };
+                        footer.RaiseEvent(escape);
+                        Assert.True(escape.Handled);
+                    }
+                    else Click(cancelAction);
                     Assert.Equal(Texts.T("archive.exportCancelling"), Find<TextBlock>("Status").Text);
                     resume.SetResult();
                     await BooruTestSupport.WaitAsync(() => !page.IsExportRunning, "the cancelled update to settle");
@@ -91,7 +114,9 @@ public sealed class ArchiveExportCancellationTests
                     Assert.Empty(Directory.GetFiles(workspace.Path, journalPrefix + "*"));
                     Assert.True(Find<Border>("Dialog").IsVisible);
                     Assert.True(Find<Button>("Previous").IsEnabled);
-                    Assert.True(Find<Button>("Close").IsEnabled);
+                    Assert.True(cross.IsEnabled && footer.IsEnabled);
+                    AssertCloseLabels("action.close");
+                    Assert.Equal(afterSwap, finalizationProtected);
                     Assert.True(string.IsNullOrEmpty(Find<TextBlock>("Error").Text));
                     Assert.Equal(afterSwap, Find<Button>("Open").IsEnabled);
                     Assert.Equal(afterSwap, page.ExportPrimaryIsClose);
@@ -141,6 +166,12 @@ public sealed class ArchiveExportCancellationTests
 
             T Find<T>(string suffix) where T : Control => Assert.IsType<T>(page.FindControl<T>("ArchiveExport" + suffix));
             void Click(string suffix) => Find<Button>(suffix).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            void AssertCloseLabels(string key)
+            {
+                string label = Texts.T(key);
+                Assert.Equal(label, Find<Button>("Close").Content);
+                Assert.Equal(label, AutomationProperties.GetName(Find<Button>("HeaderClose")));
+            }
 
             void SetCheckpoint(Action? callback)
             {

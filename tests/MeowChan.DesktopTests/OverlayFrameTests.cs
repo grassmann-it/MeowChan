@@ -213,16 +213,12 @@ public sealed class OverlayFrameTests
     }
 
     [Fact]
-    public void TheExportOverlayBuildsItsHeaderInCodeAndItsCrossCancelsLikeTheFooterButton()
+    public void TheExportOverlayBuildsItsHeaderInCode()
     {
         string dialog = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.Export.Dialog.cs"));
         Assert.Contains("OverlayFrame.Header(title, headerClose,", dialog);
         // The cross is built as the right-edge child, so no back slot exists in the export header.
         Assert.DoesNotContain("SetIsBack", dialog);
-        Assert.Contains("\"ArchiveExportHeaderClose\"); headerClose.Click += OnExportClose;", dialog);
-        // While an export runs the footer Close is Cancel; the cross takes the same name.
-        Assert.Contains("OverlayFrame.MakeClose(Control<Button>(\"ArchiveExportHeaderClose\"), Texts.T(_exportRunning ? \"archive.exportCancel\" : \"action.close\"))", dialog);
-        Assert.Contains("Control<Button>(\"ArchiveExportClose\").Content = Texts.T(_exportRunning", dialog);
     }
 
     [Fact]

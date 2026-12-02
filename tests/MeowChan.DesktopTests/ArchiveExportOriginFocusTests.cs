@@ -23,7 +23,7 @@ public sealed class ArchiveExportOriginFocusTests
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
-    public void EscapeReturnsToTheWorkItemForDirectAndOverflowedExports(bool results, bool overflow, bool macOS) =>
+    public void ClosingReturnsToTheWorkItemForDirectAndOverflowedExports(bool results, bool overflow, bool macOS) =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter(macOS: macOS);
@@ -101,18 +101,31 @@ public sealed class ArchiveExportOriginFocusTests
                 }
                 Assert.True(row.Focus());
 
-                if (results) await page.OpenExportForAllResultsAsync(origin);
-                else await page.OpenExportForThreadAsync(thread.Summary.Id, origin);
-                Assert.True(page.IsReaderDialogOpen);
-                var destination = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), item => Id(item) == "ArchiveExportDestination");
-                Assert.True(destination.IsKeyboardFocusWithin, $"Expected the export destination, focused {window.FocusManager!.GetFocusedElement()}.");
-                Assert.False(list.IsKeyboardFocusWithin);
-                RateAndTagWindowFixture.Escape(window);
-                Assert.False(page.IsReaderDialogOpen);
-                Assert.Same(row, window.FocusManager!.GetFocusedElement());
-                Dispatcher.UIThread.RunJobs();
-                Assert.Same(row, window.FocusManager.GetFocusedElement());
-                if (results) AssertSelection();
+                foreach (string close in new[] { "Escape", "ArchiveExportHeaderClose", "ArchiveExportClose" })
+                {
+                    if (results) await page.OpenExportForAllResultsAsync(origin);
+                    else await page.OpenExportForThreadAsync(thread.Summary.Id, origin);
+                    Assert.True(page.IsReaderDialogOpen);
+                    var destination = Assert.Single(window.GetVisualDescendants().OfType<TextBox>(), item => Id(item) == "ArchiveExportDestination");
+                    Assert.True(destination.IsKeyboardFocusWithin, $"Expected the export destination, focused {window.FocusManager!.GetFocusedElement()}.");
+                    Assert.False(list.IsKeyboardFocusWithin);
+                    if (close == "Escape") RateAndTagWindowFixture.Escape(window);
+                    else
+                    {
+                        Button button = Assert.IsType<Button>(page.FindControl<Button>(close));
+                        window.UpdateLayout();
+                        Assert.True(button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                        Point point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                        window.MouseDown(point, MouseButton.Left);
+                        window.MouseUp(point, MouseButton.Left);
+                    }
+                    Assert.False(page.IsReaderDialogOpen);
+                    Assert.Same(row, window.FocusManager!.GetFocusedElement());
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Same(row, window.FocusManager.GetFocusedElement());
+                    if (results) AssertSelection();
+                }
 
                 void AssertSelection() => Assert.True(new[] { thread.Summary.Id, leadId }.ToHashSet()
                     .SetEquals(list.SelectedItems!.Cast<ArchiveThreadRow>().Select(hit => hit.Summary.Id)));
