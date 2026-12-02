@@ -2850,8 +2850,8 @@ namespace MeowChan
         {
             ArgumentNullException.ThrowIfNull(source);
             source.Validate();
-            if (source.PendingDownloadRootBinding != null || source.SettingsBaselineDownloadPath is not { } baseline ||
-                !ProfileSnapshot.PathComparer.Equals(source.NormalizeDownloadPath(baseline), source.CanonicalDownloadPath))
+            if (source.PendingDownloadRootBinding != null || source.SettingsBaselineDownloadPath is not { } downloadPathBaseline ||
+                !ProfileSnapshot.PathComparer.Equals(source.NormalizeDownloadPath(downloadPathBaseline), source.CanonicalDownloadPath))
                 DownloadPath = Path.GetFullPath(source.DownloadPath, source._relativePathBaseDirectory);
             StoredDownloadRoot = ConfirmedDownloadRoot;
             ExportFilenameTemplate = source.ExportFilenameTemplate;

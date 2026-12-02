@@ -28,7 +28,7 @@ public sealed record DownloadDestinationResult(DownloadDestinationStatus Status,
 public sealed class DownloadDestinationValidator
 {
     public static DownloadDestinationValidator Shared { get; } = new();
-    private readonly SemaphoreSlim _slots;
+    private int _availableProbeSlots;
     private readonly Func<string, long, DownloadDestinationResult> _probe;
     public event Action? CleanupFailed;
     public bool HasCleanupFailure => Volatile.Read(ref _cleanupFailed) != 0;
@@ -42,7 +42,7 @@ public sealed class DownloadDestinationValidator
     internal DownloadDestinationValidator(int maximumPhysicalProbes, Func<string, long, DownloadDestinationResult> probe)
     {
         if (maximumPhysicalProbes is < 1 or > 4) throw new ArgumentOutOfRangeException(nameof(maximumPhysicalProbes));
-        _slots = new(maximumPhysicalProbes, maximumPhysicalProbes);
+        _availableProbeSlots = maximumPhysicalProbes;
         _probe = probe ?? throw new ArgumentNullException(nameof(probe));
     }
 
@@ -68,7 +68,7 @@ public sealed class DownloadDestinationValidator
         string normalized = syntax.NormalizedPath!;
         if (cancellationToken.IsCancellationRequested) return new(DownloadDestinationStatus.Cancelled, normalized);
         // No waiting queue or Task.Run allocation when all physical slots are occupied.
-        if (!_slots.Wait(0)) return new(DownloadDestinationStatus.Busy, normalized);
+        if (!TryAcquireProbeSlot()) return new(DownloadDestinationStatus.Busy, normalized);
         Task<DownloadDestinationResult> physical;
         try
         {
@@ -90,13 +90,25 @@ public sealed class DownloadDestinationValidator
                     return result;
                 }
                 catch (Exception error) { return ClassifyException(error, normalized); }
-                finally { _slots.Release(); }
-            });
+                finally { Interlocked.Increment(ref _availableProbeSlots); }
+            }, CancellationToken.None);
         }
-        catch { _slots.Release(); throw; }
+        catch { Interlocked.Increment(ref _availableProbeSlots); throw; }
         try { return await physical.WaitAsync(timeout, cancellationToken).ConfigureAwait(false); }
         catch (TimeoutException) { return new(DownloadDestinationStatus.TimedOut, normalized); }
         catch (OperationCanceledException) { return new(DownloadDestinationStatus.Cancelled, normalized); }
+    }
+
+    private bool TryAcquireProbeSlot()
+    {
+        int available = Volatile.Read(ref _availableProbeSlots);
+        while (available > 0)
+        {
+            int observed = Interlocked.CompareExchange(ref _availableProbeSlots, available - 1, available);
+            if (observed == available) return true;
+            available = observed;
+        }
+        return false;
     }
 
     internal static DownloadDestinationResult Capacity(string path, long? available, long reserveBytes)

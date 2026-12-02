@@ -1,5 +1,8 @@
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -29,12 +32,21 @@ public sealed class InlineConfirmationFullscreenTests
         Assert.True(window.ShowTaggingPage());
         await BooruTestSupport.WaitAsync(() => window.TaggingPage is { IsBusy: false, Queue.Count: 1 }, "the tagging queue");
         TaggingPage page = window.TaggingPage!;
-        Button clear = page.Actions.Items.OfType<Button>().Single(button => AutomationProperties.GetAutomationId(button) == "tagging.clear");
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        ToggleButton more = Assert.IsAssignableFrom<ToggleButton>(page.Actions.More);
+        Assert.True(more.IsEffectivelyVisible);
+        more.IsChecked = true;
+        await BooruTestSupport.WaitAsync(() => page.Actions.OverflowHost is { } overflow
+            && FindButton(overflow, "tagging.clear") is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "the clear action in More");
+        Button clear = FindButton(page.Actions.OverflowHost!, "tagging.clear")!;
         Assert.True(clear.Command!.CanExecute(null));
-        clear.Command.Execute(null);
+        ((IInvokeProvider)new ButtonAutomationPeer(clear)).Invoke();
         window.UpdateLayout();
+        Assert.False(more.IsChecked);
         Assert.True(page.ClearQuestionOpen);
-        Assert.True(FindButton(page, "tagging.clear-cancel")!.IsFocused);
+        Button cancel = Assert.IsAssignableFrom<Button>(FindButton(page, "tagging.clear-cancel"));
+        await BooruTestSupport.WaitAsync(() => cancel.IsFocused, "focus on Cancel clear queue");
+        Assert.True(cancel.IsFocused);
 
         Button stamp = Assert.IsAssignableFrom<Button>(FindButton(page, "tagging.stamp"));
         Flyout flyout = Assert.IsType<Flyout>(stamp.Flyout);
