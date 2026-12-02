@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -157,7 +158,9 @@ public sealed partial class MediaPage
                 string tag = TagLabel(Guid.Parse(term.Value));
                 return (Texts.T(term.Exclude ? "tags.filter.excludeChip" : "tags.filter.includeChip", tag), tag);
             case MediaFilterField.Thread:
-                return (Texts.T("media.filter.threadChip", _threadTitle ?? "#" + term.Value), null);
+                string title = BooruMediaIdentity.TryGetPostKey(term.Resource, out var post) ? BooruText.SavedPostLabel(post)
+                    : _threadTitle ?? "#" + term.Value;
+                return (Texts.T("media.filter.threadChip", title), null);
             case MediaFilterField.Threads when term.ThreadSet != null:
                 // The results of an Archive search or the threads picked in a list, handed over as a set (MediaPage.ThreadSet.cs).
                 return (ThreadSetChipText(term.ThreadSet), null);

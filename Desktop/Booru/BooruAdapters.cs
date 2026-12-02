@@ -170,18 +170,20 @@ internal static class BooruCatalogReadMapper
         return states;
     }
 
-    internal static ImmutableArray<BooruWatcherView> Watchers(BooruCatalogSnapshot snapshot, string sourceId)
+    internal static ImmutableArray<BooruWatcherView> Watchers(BooruCatalogSnapshot snapshot, string sourceId,
+        BooruContentFilter? filter = null)
     {
-        // Findings by watcher, computed once per catalog version by the store (not on every list refresh).
-        IReadOnlyDictionary<string, (int Hits, int Loaded)> hits = BooruCatalogStore.WatcherFindingCounts(snapshot, sourceId);
+        var findings = BooruCatalogStore.WatcherFindings(snapshot, filter);
         return snapshot.Watchers
             .Where(record => record.SourceId == sourceId)
             .Select(record =>
             {
-                (int found, int loaded) = hits.GetValueOrDefault(record.WatcherId);
+                // The watcher schema and cursor scheduler use the default instance of each source ID.
+                var hits = findings.GetValueOrDefault((sourceId, BooruPostKey.DefaultInstance, record.WatcherId));
                 return new BooruWatcherView(record.WatcherId, record.Query, Status(record.State), record.CreatedAtUtc,
-                    record.LastCheckedAtUtc, null, record.CooldownUntilUtc, record.ErrorCode, found, loaded,
-                    record.BaselineEstablished, LatestPostId: record.HighWaterMark);
+                    record.LastCheckedAtUtc, null, record.CooldownUntilUtc, record.ErrorCode, hits.Hits, hits.Loaded,
+                    record.BaselineEstablished, LatestPostId: hits.LatestPostId)
+                { LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter };
             })
             .Where(view => view.Status != BooruWatcherStatus.Removed)
             .ToImmutableArray();
@@ -204,7 +206,7 @@ internal static class BooruCatalogReadMapper
     internal static BooruWatcherView View(DanbooruWatcher watcher, DateTimeOffset? nextCheckAt, int hitCount, int queuedCount) =>
         new(watcher.WatcherId, watcher.CanonicalQuery, FromDomain(watcher.State), watcher.CreatedAtUtc,
             watcher.LastCheckedAtUtc, nextCheckAt, watcher.CooldownUntilUtc, watcher.ErrorCode, hitCount, queuedCount,
-            watcher.BaselineEstablished, watcher.Progress.BudgetLimited, watcher.HighWaterMark);
+            watcher.BaselineEstablished, watcher.Progress.BudgetLimited);
 }
 
 /// <summary>Local-state lookups over a catalog read; the read itself is the store's blocking call.</summary>

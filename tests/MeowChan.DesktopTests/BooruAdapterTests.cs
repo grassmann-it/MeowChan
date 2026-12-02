@@ -142,6 +142,45 @@ public sealed class BooruAdapterTests
     }
 
     [Fact]
+    public void WatcherCardUsesOnlyItsAllowedScopedFindingsAndKeepsTheSchedulerHighWaterMark()
+    {
+        BooruWatcherRecord watcher = new("w", "e926", "cat", "Active", Now, HighWaterMark: "420104", BaselineEstablished: true);
+        BooruPostRecord Found(string id, BooruPostClaimRating rating, string? asset, string source = "e926",
+            string? instance = null, string watcherId = "w")
+        {
+            string rawRating = rating == BooruPostClaimRating.General ? "s" : "e";
+            BooruPostClaim claim = new(source, id, BooruPostClaimPresence.Rating, Rating: rating, RawRating: rawRating, InstanceId: instance);
+            return new(source, id, claim, Now, Now, asset,
+                Findings: [new(id, BooruFindingKind.Watcher, watcherId, "cat", Now)], InstanceId: instance);
+        }
+        BooruCatalogSnapshot catalog = new(2,
+        [
+            Found("999", BooruPostClaimRating.General, "older"),
+            Found("1000", BooruPostClaimRating.General, "latest"),
+            Found("420104", BooruPostClaimRating.Explicit, "hidden"),
+            Found("420103", BooruPostClaimRating.Explicit, null),
+            Found("420102", BooruPostClaimRating.General, "foreign-source", source: "e621"),
+            Found("420101", BooruPostClaimRating.General, "foreign-instance", instance: "other"),
+            Found("420100", BooruPostClaimRating.General, "foreign-watcher", watcherId: "other")
+        ], [watcher]);
+        BooruContentFilter broad = new(1, new(BooruPostClaimRating.Explicit, "", []));
+        BooruContentFilter general = new(2, new(BooruPostClaimRating.General, "", []));
+
+        BooruWatcherView previous = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", broad));
+        Assert.Equal((4, 3, "420104"), (previous.HitCount, previous.QueuedCount, previous.LatestPostId));
+        BooruWatcherView shown = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", general));
+        Assert.Equal((2, 2, "1000"), (shown.HitCount, shown.QueuedCount, shown.LatestPostId));
+        Assert.True(shown.LatestPostSaved);
+        Assert.Equal("420104", watcher.HighWaterMark);
+
+        BooruContentFilter blocked = new(3, new(null, "", []));
+        BooruWatcherView hidden = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", blocked));
+        Assert.Equal(0, hidden.HitCount);
+        Assert.Equal(0, hidden.QueuedCount);
+        Assert.Null(hidden.LatestPostId);
+    }
+
+    [Fact]
     public void TheDomainAggregateProjectsToTheViewWithTheSameState()
     {
         Assert.True(DanbooruWatcher.TryCreate("w1", "cat", Now, out DanbooruWatcher? watcher, out _));

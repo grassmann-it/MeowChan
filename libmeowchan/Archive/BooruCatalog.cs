@@ -238,6 +238,8 @@ internal sealed record BooruWatcherRecord(
     public IReadOnlyList<string> KnownPostIds { get; init; } = KnownPostIds ?? Array.Empty<string>();
 }
 
+internal readonly record struct BooruWatcherFindings(int Hits, int Loaded, string? LatestPostId, bool LatestPostSaved);
+
 /// <summary>Versioned additive Booru catalog. The file contains no private-tag data.</summary>
 internal sealed record BooruCatalogSnapshot(
     int SchemaVersion,
@@ -338,7 +340,7 @@ internal sealed class BooruCatalogStore
     /// </summary>
     internal const int MaximumWatcherPage = 1_000_000;
 
-    private static readonly ConditionalWeakTable<BooruCatalogSnapshot, Dictionary<string, IReadOnlyDictionary<string, (int Hits, int Loaded)>>>
+    private static readonly ConditionalWeakTable<BooruCatalogSnapshot, WatcherFindingCache>
         WatcherCounts = new();
 
     private sealed class LocalRatingChanges
@@ -468,34 +470,49 @@ internal sealed class BooruCatalogStore
         }
     });
 
-    /// <summary>
-    /// Findings by watcher: per watcher id, the number of posts of <paramref name="sourceId"/> it found and how many of
-    /// them are linked to a local asset. Computed once per catalog version (snapshot instance) and then reused.
-    /// </summary>
-    internal static IReadOnlyDictionary<string, (int Hits, int Loaded)> WatcherFindingCounts(BooruCatalogSnapshot snapshot,
-        string sourceId)
+    /// <summary>Visible findings, computed across all watcher scopes once per catalog snapshot and content filter.</summary>
+    internal static IReadOnlyDictionary<(string Source, string Instance, string Watcher), BooruWatcherFindings> WatcherFindings(
+        BooruCatalogSnapshot snapshot, BooruContentFilter? filter) =>
+        WatcherCounts.GetValue(snapshot, static value => new WatcherFindingCache(value)).For(filter);
+
+    private sealed class WatcherFindingCache
     {
-        ArgumentNullException.ThrowIfNull(snapshot);
-        Dictionary<string, IReadOnlyDictionary<string, (int Hits, int Loaded)>> bySource = WatcherCounts.GetValue(snapshot,
-            _ => new Dictionary<string, IReadOnlyDictionary<string, (int Hits, int Loaded)>>(StringComparer.Ordinal));
-        lock (bySource)
+        private readonly BooruCatalogSnapshot _snapshot;
+        private readonly Lazy<Dictionary<(string, string, string), BooruWatcherFindings>> _unfiltered;
+        private readonly ConditionalWeakTable<BooruContentFilter, Lazy<Dictionary<(string, string, string), BooruWatcherFindings>>>
+            _filtered = new();
+
+        internal WatcherFindingCache(BooruCatalogSnapshot snapshot)
         {
-            if (bySource.TryGetValue(sourceId, out IReadOnlyDictionary<string, (int Hits, int Loaded)>? known)) return known;
-            Dictionary<string, (int Hits, int Loaded)> counts = new(StringComparer.Ordinal);
+            _snapshot = snapshot;
+            _unfiltered = new(() => Compute(null));
+        }
+
+        internal IReadOnlyDictionary<(string, string, string), BooruWatcherFindings> For(BooruContentFilter? filter) =>
+            filter is null ? _unfiltered.Value : _filtered.GetValue(filter, value => new(() => Compute(value))).Value;
+
+        private Dictionary<(string, string, string), BooruWatcherFindings> Compute(BooruContentFilter? filter)
+        {
+            Dictionary<(string, string, string), BooruWatcherFindings> counts = new();
             HashSet<string> seen = new(StringComparer.Ordinal);
-            foreach (BooruPostRecord post in snapshot.Posts)
+            foreach (BooruPostRecord post in _snapshot.Posts)
             {
-                if (post.SourceId != sourceId) continue;
+                if (!post.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
+                    || filter?.Evaluate(post.Post).IsAllowed == false) continue;
+                bool saved = post.LocalAssetId is { Length: > 0 };
                 seen.Clear();
                 foreach (BooruFinding finding in post.Findings)
                 {
                     if (finding.Kind != BooruFindingKind.Watcher || finding.WatcherId is not { } watcherId || !seen.Add(watcherId))
                         continue;
-                    (int found, int loaded) = counts.GetValueOrDefault(watcherId);
-                    counts[watcherId] = (found + 1, loaded + (post.LocalAssetId is null ? 0 : 1));
+                    var key = (post.SourceId, post.Identity.InstanceId, watcherId);
+                    BooruWatcherFindings countsForWatcher = counts.GetValueOrDefault(key);
+                    bool latest = DanbooruPostReference.IsValidPostId(post.PostId)
+                        && (countsForWatcher.LatestPostId is not { } previous || DanbooruPostReference.ComparePostIds(post.PostId, previous) > 0);
+                    counts[key] = new(countsForWatcher.Hits + 1, countsForWatcher.Loaded + (saved ? 1 : 0),
+                        latest ? post.PostId : countsForWatcher.LatestPostId, latest ? saved : countsForWatcher.LatestPostSaved);
                 }
             }
-            bySource[sourceId] = counts;
             return counts;
         }
     }

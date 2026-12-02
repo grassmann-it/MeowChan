@@ -55,7 +55,7 @@ public sealed class PluralCountTextTests : IDisposable
         ["boardAdmission.startupSizeLimit"] = "the placeholders name two files and a settings key",
         ["booru.crossLinks.navigationFailed"] = "the number is a post id (\"post #{0}\"), not a count",
         ["booru.media.tags.search.tooMany"] = "the Danbooru tag-search limit is a fixed provider constant above 1 and the marked count exceeds it",
-        ["booru.media.tile.inMixed"] = "label form (\"in threads: {0} and Danbooru posts: {1}\"); the pair is shown only for equal bytes in both places",
+        ["booru.media.tile.inMixed"] = "label form (\"in threads: {0} and Booru posts: {1}\"); the pair is shown only for equal bytes in both places",
         ["booru.media.tile.inPosts"] = "shown only for two or more provider posts (guarded by ProviderPostCount > 1)",
         ["booru.ui.result.showInMediaFor"] = "the number is a post id (\"#{0}\") and \"Media\" is the name of a page",
         ["booru.ui.tags.searchFull"] = "the Danbooru tag-search limit is a fixed provider constant above 1",

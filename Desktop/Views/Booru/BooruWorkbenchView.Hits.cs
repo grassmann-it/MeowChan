@@ -7,7 +7,6 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -63,7 +62,6 @@ internal static class BooruHitKeys
             _ => -1
         };
     }
-
 }
 
 /// <summary>Keyboard, focus and menu of the result cards, and the double click of the watcher cards.</summary>
@@ -239,7 +237,7 @@ internal sealed partial class BooruWorkbenchView
     /// cards), Enter on it does what the double click does, and its menu (the card's ContextMenuHost) opens from the focused card on the Menu
     /// key and Shift+F10 as well.
     /// </summary>
-    private void ConfigureWatcherCard(Border card, string query)
+    private void ConfigureWatcherCard(Border card, string query, Action showSearchDraft)
     {
         card.Classes.Add("workspace-card-focusable");
         card.Focusable = true;
@@ -250,7 +248,7 @@ internal sealed partial class BooruWorkbenchView
         {
             if (_closed || !ItemActivation.IsCardDoubleClick(e, card)) return;
             e.Handled = true;
-            ShowWatcherQuery(query);
+            showSearchDraft();
         };
         card.KeyDown += (_, e) =>
         {
@@ -262,7 +260,7 @@ internal sealed partial class BooruWorkbenchView
                     break;
                 case BooruHitKey.Activate:
                     e.Handled = true;
-                    ShowWatcherQuery(query);
+                    showSearchDraft();
                     break;
                 default:
                     e.Handled = true;
@@ -272,21 +270,4 @@ internal sealed partial class BooruWorkbenchView
         };
     }
 
-    internal void ShowWatcherQuery(string query)
-    {
-        if (_closed) return;
-        if (SearchTabs.ActiveId is null)
-        {
-            if (!TryShowQueryInNewTab(query)) return;
-        }
-        else ShowQuery(query);
-        // The search tab may not be laid out yet when the tab changes: focus and caret are settled once it is.
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_closed) return;
-            _input.Focus();
-            _input.ClearSelection();
-            _input.CaretIndex = _input.Text?.Length ?? 0;
-        }, DispatcherPriority.Loaded);
-    }
 }

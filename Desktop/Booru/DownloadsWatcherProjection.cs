@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.PluginHost.Secrets;
@@ -15,7 +17,14 @@ internal readonly record struct DownloadsWatcherKey(string SourceId, string Inst
         new(source.ProviderId, source.InstanceId, watcherId);
 }
 
-internal sealed record DownloadsWatcherFindings(int Hits, int Pending, int Cancelled, BooruPostKey[] Originals);
+internal enum DownloadsWatcherFindingState { Found, Pending, Cancelled, Local, LocalUnavailable }
+
+internal sealed record DownloadsWatcherFinding(BooruPostKey Post, DateTimeOffset FoundAtUtc, DownloadsWatcherFindingState State);
+
+internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int Pending, int Cancelled, int Local)
+{
+    internal int Hits => Rows.Length;
+}
 
 internal static class DownloadsWatcherProjection
 {
@@ -70,21 +79,40 @@ internal static class DownloadsWatcherProjection
     }
 
     internal static DownloadsWatcherFindings? Findings(BooruCatalogSnapshot? catalog, DownloadsWatcherKey watcher,
-        BooruContentFilter? filter = null)
+        BooruContentFilter? filter = null, CancellationToken token = default)
     {
         if (catalog is null) return null;
-        int hits = 0, pending = 0, cancelled = 0;
-        List<BooruPostKey> originals = new();
+        int pending = 0, cancelled = 0, local = 0;
+        List<DownloadsWatcherFinding> rows = new();
         foreach (BooruPostRecord post in catalog.Posts)
         {
-            if (post.Identity.SourceId != watcher.SourceId || post.Identity.InstanceId != watcher.InstanceId
-                || !post.Findings.Any(finding => finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcher.WatcherId)) continue;
+            token.ThrowIfCancellationRequested();
+            BooruPostKey identity = post.Identity;
+            if (identity.SourceId != watcher.SourceId || identity.InstanceId != watcher.InstanceId) continue;
+            DateTimeOffset? found = null;
+            foreach (BooruFinding finding in post.Findings)
+                if (finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcher.WatcherId
+                    && (found is null || finding.FoundAtUtc > found.Value)) found = finding.FoundAtUtc;
+            if (found is null) continue;
             if (filter?.Evaluate(post.Post).IsAllowed == false) continue;
-            hits++;
-            if (post.LocalAssetId is { Length: > 0 }) originals.Add(post.Identity);
-            else if (post.HasPendingOriginal) pending++;
-            else if (post.OriginalIntent == BooruOriginalIntent.Cancelled) cancelled++;
+            DownloadsWatcherFindingState state = FindingState(post);
+            if (state == DownloadsWatcherFindingState.Local) local++;
+            if (state == DownloadsWatcherFindingState.Pending) pending++;
+            if (state == DownloadsWatcherFindingState.Cancelled) cancelled++;
+            rows.Add(new(identity, found.Value, state));
         }
-        return new(hits, pending, cancelled, originals.ToArray());
+        return new(rows.OrderByDescending(row => row.FoundAtUtc)
+            .ThenBy(row => row.Post.PostId, StringComparer.Ordinal).ToArray(), pending, cancelled, local);
     }
+
+    // The catalog link is a committed receipt. Its path must still exist to offer local media navigation,
+    // which checks the exact original again against the media index.
+    private static DownloadsWatcherFindingState FindingState(BooruPostRecord post) => post switch
+    {
+        { LocalAssetId.Length: > 0 } => post.LocalPath is { } path && Path.IsPathFullyQualified(path) && File.Exists(path)
+            ? DownloadsWatcherFindingState.Local : DownloadsWatcherFindingState.LocalUnavailable,
+        { HasPendingOriginal: true } => DownloadsWatcherFindingState.Pending,
+        { OriginalIntent: BooruOriginalIntent.Cancelled } => DownloadsWatcherFindingState.Cancelled,
+        _ => DownloadsWatcherFindingState.Found
+    };
 }

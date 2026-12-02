@@ -663,10 +663,6 @@
                                 <SelectableTextBlock x:Name="DownloadsWatcherQuery" Classes="card-title" TextWrapping="Wrap" />
                                 <TextBlock x:Name="DownloadsWatcherTiming" Classes="workspace-meta" TextWrapping="Wrap" />
                                 <TextBlock x:Name="DownloadsWatcherReason" TextWrapping="Wrap" />
-                                <TextBlock x:Name="DownloadsWatcherCounts" Classes="workspace-meta" TextWrapping="Wrap" />
-                                <ComboBox x:Name="DownloadsWatcherOriginal" HorizontalAlignment="Stretch" IsVisible="False"
-                                          AutomationProperties.AutomationId="DownloadsWatcherOriginal" />
-                                <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" IsVisible="False" />
                                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                     <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
                                     <Button x:Name="DownloadsWatcherPause" />
@@ -674,6 +670,21 @@
                                     <Button x:Name="DownloadsWatcherAccount" Classes="localized" Tag="booru.accounts.title" IsVisible="False" />
                                 </StackPanel>
                                 <TextBlock x:Name="DownloadsWatcherMessage" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                <TextBlock x:Name="DownloadsWatcherCounts" Classes="workspace-meta" TextWrapping="Wrap" Focusable="True" />
+                                <StackPanel x:Name="DownloadsWatcherFindingsPanel" Spacing="{StaticResource Workspace.Space.4}" IsVisible="False">
+                                    <TextBlock x:Name="DownloadsWatcherFindingsHeading" Classes="localized card-title" Tag="downloads.watcher.findings" />
+                                    <ListBox x:Name="DownloadsWatcherFindingsList" AutomationProperties.LabeledBy="{Binding ElementName=DownloadsWatcherFindingsHeading}"
+                                             AutomationProperties.AutomationId="DownloadsWatcherFindingsList" />
+                                    <TextBlock x:Name="DownloadsWatcherFindingsPage" Classes="workspace-meta" AutomationProperties.LiveSetting="Polite" />
+                                    <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                        <Button x:Name="DownloadsWatcherFindingsPrevious" Classes="localized" Tag="booru.ui.page.previous" />
+                                        <Button x:Name="DownloadsWatcherFindingsNext" Classes="localized" Tag="booru.ui.page.next" />
+                                    </WrapPanel>
+                                    <WrapPanel ItemSpacing="4" LineSpacing="4">
+                                        <Button x:Name="DownloadsWatcherOpenPost" Classes="localized" Tag="downloads.watcher.openPost" />
+                                        <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" IsVisible="False" />
+                                    </WrapPanel>
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

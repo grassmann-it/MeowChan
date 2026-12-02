@@ -12,7 +12,7 @@ namespace MeowChan.Desktop.Booru;
 /// </summary>
 internal sealed class BooruWorkbenchModel : IDisposable
 {
-    internal sealed record WatcherBinding(IBooruSearchPort Source, BooruWatcherListModel List);
+    internal sealed record WatcherBinding(IBooruSearchPort Source, BooruWatcherListModel List, BooruWorkspaceContent? Content);
 
     private readonly Dictionary<(string Source, string Instance), WatcherBinding> _watchers;
     private readonly bool _ownsWatcherLists;
@@ -33,7 +33,8 @@ internal sealed class BooruWorkbenchModel : IDisposable
             IsAvailable: Sources.Count > 0)).ToArray(), services.Clock);
         _ownsWatcherLists = watcherList is null;
         _watchers = modelServices.ToDictionary(source => (source.Search.ProviderId, source.Search.InstanceId),
-            source => new WatcherBinding(source.Search, watcherList?.Invoke(source) ?? new BooruWatcherListModel(source.Watchers, source.Clock)));
+            source => new WatcherBinding(source.Search,
+                watcherList?.Invoke(source) ?? new BooruWatcherListModel(source.Watchers, source.Clock), source.Content));
         foreach (WatcherBinding binding in _watchers.Values) binding.List.Changed += OnWatchersChanged;
     }
 

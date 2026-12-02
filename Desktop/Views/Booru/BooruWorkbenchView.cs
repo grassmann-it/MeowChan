@@ -67,6 +67,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     internal const string OpenPostPrefix = "BooruOpenPost:";
     internal const string CopyLinkPrefix = "BooruCopyLink:";
     internal const string WatcherOpenPrefix = "BooruWatcherOpen:";
+    internal const string WatcherSearchPrefix = "BooruWatcherSearch:";
+    internal const string WatcherFindingsPrefix = "BooruWatcherFindings:";
     internal const string WatcherCopyPrefix = "BooruWatcherCopy:";
     internal const string LinkNoteName = "BooruLinkNote";
     internal const string InputIssueName = "BooruInputIssue";
@@ -352,6 +354,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     private readonly Button _contentSettings = new() { Classes = { "bar-flat" } };
     internal Action? EditContent { get; set; }
+    internal Func<IBooruSearchPort, bool>? CanNavigateWatcher { get; set; }
+    internal Func<IBooruSearchPort, string, bool>? ShowWatcherFindings { get; set; }
 
     private Control BuildHeader()
     {
@@ -1014,7 +1018,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         _cooling = string.Join('|', view.Rows.Where(row => model.ActiveCooldown(row.Watcher) is not null).Select(row => row.WatcherId));
         string key = string.Join('\n', Texts.Language, binding.Source.ProviderId,
             binding.Source.InstanceId, _cooling, string.Join('|',
-            view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, row.Busy, row.ConfirmingRemoval,
+            view.Rows.Select(row => string.Join(',', row.WatcherId, row.Watcher, WatcherFindingsCurrent(binding, row.Watcher),
+                row.Busy, row.ConfirmingRemoval,
                 row.Message?.Key, row.Message is { } message
                 ? string.Join(',', message.Args.Select(arg => arg?.ToString())) : string.Empty))));
         // Opening the removal question moves focus to its safe answer; closing it returns focus to "Remove".
@@ -1123,7 +1128,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- result cards ----------------------------------------------------------------------------------
 
-    private Button CreateShowInMediaAction(string name, string accessibleName, BooruPostKey identity, Func<bool> isCurrent)
+    private Button CreateShowInMediaAction(string name, string accessibleName, BooruPostKey identity, Func<bool> isCurrent,
+        Func<Task<bool>> authorize)
     {
         Button show = new() { Name = name, Content = Texts.T("booru.ui.result.showInMedia") };
         CommandBindings.EnsureIconBeforeText(show, CommandCatalog.Get("thread.show-in-media").Icon);
@@ -1131,7 +1137,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetName(show, accessibleName);
         ToolTip.SetTip(show, accessibleName);
         AutomationProperties.SetAutomationId(show, name);
-        show.Click += async (_, _) => await ShowInMediaAsync(identity, isCurrent);
+        show.Click += async (_, _) =>
+        {
+            if (await authorize()) await ShowInMediaAsync(identity, isCurrent);
+        };
         return show;
     }
 
@@ -1153,7 +1162,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     /// <summary>"Open in browser" and "Copy link" for one canonical post URL; nothing else is ever opened or copied.</summary>
     private Control CreateLinkActions(string openName, string copyName, string url, string openAccessibleName, string copyAccessibleName,
-        string provider)
+        string provider, Func<Task<bool>> authorize)
     {
         Button open = new() { Name = openName, Content = Texts.T("booru.ui.post.open") };
         open.Classes.Add("ghost");
@@ -1161,14 +1170,20 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         RegisterWorkViewAction(open, "booru.result.open", _watcherWorkViewActions);
         AutomationProperties.SetName(open, openAccessibleName);
         ToolTip.SetTip(open, Texts.T("booru.ui.post.openTip", url, provider));
-        open.Click += async (_, _) => await OpenLinkAsync(url);
+        open.Click += async (_, _) =>
+        {
+            if (await authorize()) await OpenLinkAsync(url);
+        };
         Button copy = new() { Name = copyName, Content = Texts.T("booru.ui.post.copy") };
         copy.Classes.Add("ghost");
         CommandBindings.ShowIconBeforeText(copy, "copy");
         RegisterWorkViewAction(copy, "booru.result.copy-link", _watcherWorkViewActions);
         AutomationProperties.SetName(copy, copyAccessibleName);
         ToolTip.SetTip(copy, url);
-        copy.Click += async (_, _) => await CopyLinkAsync(url);
+        copy.Click += async (_, _) =>
+        {
+            if (await authorize()) await CopyLinkAsync(url);
+        };
         return new WrapPanel { Classes = { "workspace-toolbar" }, Children = { open, copy } };
     }
 
@@ -1387,6 +1402,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
     // ---- watcher cards ------------------------------------------------------------------------------------
 
+    private static bool WatcherFindingsCurrent(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherView watcher) =>
+        ReferenceEquals(watcher.FindingsFilter, binding.Content?.Snapshot.Filter);
+
     private Control CreateWatcherCard(BooruWorkbenchModel.WatcherBinding binding, BooruWatcherRowView row)
     {
         BooruWatcherListModel model = binding.List;
@@ -1423,25 +1441,35 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 + " · " + Texts.T("booru.ui.watcher.nextCheck", next),
             Classes = { "workspace-meta" }
         });
-        panel.Children.Add(new TextBlock
-        {
-            Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.QueuedCount), Classes = { "workspace-meta" }
-        });
+        bool findingsCurrent = WatcherFindingsCurrent(binding, watcher);
+        if (findingsCurrent)
+            panel.Children.Add(new TextBlock
+            {
+                Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.QueuedCount), Classes = { "workspace-meta" }
+            });
         if (watcher.HiddenCount > 0)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.content.hidden", watcher.HiddenCount),
                 Classes = { "workspace-meta" } });
-        if (watcher.LatestPostId is { } latest)
+        if (findingsCurrent && watcher.LatestPostId is { } latest)
         {
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.latest", latest), Classes = { "workspace-meta" } });
             BooruPostKey identity = new(binding.Source.ProviderId, binding.Source.InstanceId, latest);
-            if (_showInMedia != null && _isPostSavedInMedia?.Invoke(identity) == true)
+            bool CurrentFinding() => !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
+                && ReferenceEquals(DisplayedWatcherBinding, binding) && WatcherFindingsCurrent(binding, watcher)
+                && CanNavigateWatcher?.Invoke(binding.Source) != false
+                && model.View is { Status: BooruWatcherListStatus.Ready } current
+                && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.LatestPostId == latest);
+            async Task<bool> AuthorizeFindingAsync() =>
+                CurrentFinding() && await model.CanOpenFindingAsync(watcher.WatcherId, identity) && CurrentFinding();
+            if (ShowWatcherFindings is null && _showInMedia != null
+                && (watcher.LatestPostSaved ?? _isPostSavedInMedia?.Invoke(identity) ?? false))
                 panel.Children.Add(CreateShowInMediaAction(WatcherShowInMediaPrefix + watcher.WatcherId,
                     Texts.T("booru.ui.watcher.showInMediaFor", latest, watcher.Query), identity,
-                    () => !_closed && ReferenceEquals(DisplayedWatcherBinding, binding)));
+                    CurrentFinding, AuthorizeFindingAsync));
             if (BooruPostLinks.TryCanonical(identity, out string latestUrl))
                 panel.Children.Add(CreateLinkActions(WatcherOpenPrefix + watcher.WatcherId, WatcherCopyPrefix + watcher.WatcherId, latestUrl,
                     Texts.T("booru.ui.watcher.latestOpenFor", latest, watcher.Query),
-                    Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), binding.Source.ProviderName));
+                    Texts.T("booru.ui.watcher.latestCopyFor", latest, watcher.Query), binding.Source.ProviderName, AuthorizeFindingAsync));
         }
         if (!watcher.BaselineEstablished)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.ui.watcher.baseline"), Classes = { "workspace-help" } });
@@ -1466,6 +1494,30 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
 
         WrapPanel actions = new() { Classes = { "workspace-toolbar" } };
+        bool Current() => !_closed && IsEffectivelyVisible && ReferenceEquals(_tabs.SelectedItem, _watchersTab)
+            && ReferenceEquals(DisplayedWatcherBinding, binding)
+            && binding.List.View is { Status: BooruWatcherListStatus.Ready } current
+            && current.Rows.Any(item => item.WatcherId == watcher.WatcherId && item.Watcher.Query == watcher.Query);
+        bool CanNavigate() => CanNavigateWatcher?.Invoke(binding.Source) ?? true;
+        void ReportUnavailable()
+        {
+            if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.status.unavailable", string.Empty, true), revision);
+        }
+        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.openSearch",
+            "downloads.watcher.openSearchFor", watcher.Query, BooruWatcherBlock.None, null, async () =>
+            {
+                if (!Current()) return;
+                if (CanNavigate()) await OpenExactInputAsync(binding.Source, BooruInputMode.Tags, watcher.Query);
+                else ReportUnavailable();
+            }, "search");
+        actions.Children.Add(openSearch);
+        if (ShowWatcherFindings is { } showFindings)
+            actions.Children.Add(WatcherButton(WatcherFindingsPrefix + watcher.WatcherId, "downloads.watcher.findings",
+                "downloads.watcher.findingsFor", watcher.Query, BooruWatcherBlock.None, null, () =>
+                {
+                    if (Current() && (!CanNavigate() || !showFindings(binding.Source, watcher.WatcherId))) ReportUnavailable();
+                    return Task.CompletedTask;
+                }, "list", ghost: true));
         BooruWatcherBlock checkBlock = model.CheckBlock(row);
         Button check = WatcherButton(CheckPrefix + watcher.WatcherId, "booru.ui.watcher.checkNow", "booru.ui.watcher.checkNowFor",
             watcher.Query, checkBlock, cooling, async () => await model.CheckNowAsync(watcher.WatcherId), CommandCatalog.Get("watch.check").Icon);
@@ -1525,7 +1577,12 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         }
         card.Child = panel;
         AttachCardMenu(card, () => ComposeWatcherMenu(card, watcher.WatcherId, watcher.Query));
-        ConfigureWatcherCard(card, watcher.Query);
+        ConfigureWatcherCard(card, watcher.Query, () =>
+        {
+            if (!Current()) return;
+            if (CanNavigate()) TryPrepareExactInput(binding.Source, BooruInputMode.Tags, watcher.Query);
+            else ReportUnavailable();
+        });
         return card;
     }
 
@@ -1537,6 +1594,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // Check now keeps its outline as the card's one findable action, Remove keeps its red one; the rest is quiet (UX round 3).
         if (ghost) button.Classes.Add("ghost");
         string accessible = Texts.T(nameKey, query);
+        AutomationProperties.SetAutomationId(button, name);
         AutomationProperties.SetName(button, accessible);
         string why = BooruText.WatcherBlock(block, cooling);
         ToolTip.SetTip(button, block == BooruWatcherBlock.None ? accessible : why);

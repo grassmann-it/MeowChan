@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Booru;
 
 namespace MeowChan.Desktop.Booru;
 
@@ -58,6 +59,18 @@ internal sealed class BooruWatcherListModel : IDisposable
 
     /// <summary>Watchers that still observe anything (everything but removed ones).</summary>
     internal int Count => View.Rows.Count(row => row.Watcher.Status != BooruWatcherStatus.Removed);
+
+    internal async Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post)
+    {
+        CancellationToken token;
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            token = _lifetime.Token;
+        }
+        try { return await _port.CanOpenFindingAsync(watcherId, post, token).ConfigureAwait(false) && !token.IsCancellationRequested; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
+    }
 
     /// <summary>Cooldown that is still in force at this moment, or null (a passed cooldown is simply over).</summary>
     internal DateTimeOffset? ActiveCooldown(BooruWatcherView watcher) =>

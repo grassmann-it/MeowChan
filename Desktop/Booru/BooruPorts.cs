@@ -205,6 +205,10 @@ internal interface IBooruWatcherPort
     event Action<BooruWatcherCheckNotice>? CheckQueued { add { } remove { } }
 
     Task<IReadOnlyList<BooruWatcherView>> ListAsync(CancellationToken cancellationToken);
+
+    /// <summary>Revalidates the exact stored finding against the live source and content rules before opening it.</summary>
+    Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post, CancellationToken cancellationToken) =>
+        Task.FromResult(false);
     /// <summary>Stores a watcher for the canonical query, starting "from now" (no backfill).</summary>
     Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery, CancellationToken cancellationToken);
     Task<BooruWatcherCommandResult> CheckNowAsync(string watcherId, CancellationToken cancellationToken);

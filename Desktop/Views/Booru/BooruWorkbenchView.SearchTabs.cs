@@ -291,6 +291,40 @@ internal sealed partial class BooruWorkbenchView
         return true;
     }
 
+    // Both watcher entry points use the ordinary search/lookup tab and its provider and content gates.
+    internal async Task<bool> OpenExactInputAsync(IBooruSearchPort source, BooruInputMode mode, string input)
+    {
+        if (!TryPrepareExactInput(source, mode, input)) return false;
+        BooruSearchView view = _model.Search.View;
+        BooruInputKind kind = mode == BooruInputMode.Tags ? BooruInputKind.Tags : BooruInputKind.Post;
+        if (view.Parsed.Kind == kind && view.Status is not (BooruSearchStatus.Results or BooruSearchStatus.Empty or BooruSearchStatus.Searching))
+            await _model.Search.SubmitAsync();
+        return true;
+    }
+
+    private bool TryPrepareExactInput(IBooruSearchPort source, BooruInputMode mode, string input)
+    {
+        if (_closed) return false;
+        if (!_model.Sources.Any(item => ReferenceEquals(item.Search, source)))
+        {
+            if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.status.unavailable", string.Empty, true), revision);
+            return false;
+        }
+        bool reusable = SearchTabs.FindExactInput(source, mode, input) is { } matching && SearchTabs.Select(matching);
+        if (reusable)
+        {
+            _tabs.SelectedItem = ActiveSearchItem;
+            ClearTabLimitNotice();
+            QueueSearchInputFocus(SearchTabs.ActiveId);
+        }
+        else
+        {
+            if (!TryShowQueryInNewTab(input, source)) return false;
+            _model.Search.SetMode(mode);
+        }
+        return true;
+    }
+
     private void SearchOtherSource(string query, IBooruSearchPort source)
     {
         BooruQueryPortability portable = BooruQueryPortability.ForOtherSource(query);

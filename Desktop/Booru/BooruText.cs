@@ -8,7 +8,7 @@ using MeowChan.PluginSdk;
 namespace MeowChan.Desktop.Booru;
 
 /// <summary>
-/// The only place that turns Danbooru UI state into localized text. Views call these methods again after
+/// The only place that turns Booru UI state into localized text. Views call these methods again after
 /// a language change, so no translated sentence is ever stored in a model.
 /// </summary>
 internal static class BooruText
@@ -153,6 +153,25 @@ internal static class BooruText
         _ when SzurubooruSource.Host(sourceId) is { } host => $"Szurubooru ({host})",
         _ => sourceId
     };
+
+    internal static string ProviderDisplayName(BooruPostKey post, string? displayName = null)
+    {
+        string source = string.IsNullOrWhiteSpace(displayName) ? ProviderName(post.SourceId) : displayName;
+        return post.InstanceId == BooruPostKey.DefaultInstance ? source : $"{source} ({post.InstanceId})";
+    }
+
+    internal static string SavedPostLabel(BooruPostKey post) =>
+        post.IsLegacyDanbooru ? Texts.T("booru.media.tile.post", post.PostId)
+            : Texts.T("booru.media.detail.title", post.PostId, ProviderDisplayName(post));
+
+    internal static string SavedGalleryScope(IReadOnlyCollection<BooruPostKey> posts)
+    {
+        BooruPostKey first = posts.First();
+        string count = Texts.T("media.menu.details.posts", posts.Count);
+        if (posts.Any(post => post.SourceId != first.SourceId || post.InstanceId != first.InstanceId)) return count;
+        return first.IsLegacyDanbooru ? Texts.Count("booru.media.gallery.scope", posts.Count)
+            : ProviderDisplayName(first) + " · " + count;
+    }
 
     internal static string ProviderRating(BooruPostView post) =>
         Texts.T("booru.ui.post.rating", Rating(post.Rating), ProviderName(post.SourceId));

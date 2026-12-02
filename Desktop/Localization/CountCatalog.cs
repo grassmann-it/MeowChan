@@ -66,7 +66,7 @@ internal static class CountCatalog
         ("savedSearch.conflictList.one", "The list now contains {0} saved search. Retrying uses this current state.", "Die Liste enthält jetzt {0} gespeicherte Suche. Wiederholen verwendet diesen aktuellen Stand."),
         ("viewer.favorites.exportShownHint.one", "Export the original of the {0} shown favorite. Missing originals are reported before copying.", "Original des {0} angezeigten Favoriten exportieren. Fehlende Originale werden vor dem Kopieren gemeldet."),
         ("archive.media.missingVersions.one", "Not counted: {0:N0} recorded file is missing or has changed.", "Nicht mitgezählt: {0:N0} erfasste Datei fehlt oder hat sich verändert."),
-        ("booru.media.statusCount.one", "{0} Danbooru post downloaded", "{0} Danbooru-Post heruntergeladen"),
+        ("booru.media.statusCount.one", "{0} Booru post downloaded", "{0} Booru-Post heruntergeladen"),
         ("booru.media.gallery.scope.one", "Danbooru · {0} post", "Danbooru · {0} Post"),
         ("booru.media.gallery.tags.one", "{0} source tag from the provider", "{0} Quelltag vom Anbieter"),
         ("booru.media.tags.selection.count.one", "{0} tag marked.", "{0} Tag markiert."),

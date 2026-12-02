@@ -70,7 +70,7 @@ public sealed partial class MediaPage
         // This is navigation, not a refinement of the previous query. Like Reset all, it changes only the
         // page's transient controls (no saved user settings). The existing chips describe the entire new
         // context: source + exact thread/post, never a filename substring masquerading as a post identity.
-        if (!ApplyBooruNavigationFilters(thread, postId)) return Cancelled();
+        if (!ApplyBooruNavigationFilters(thread)) return Cancelled();
         object run = new();
         _returnRun = run; // Supersedes any earlier return/focus; own input cancels this run too.
         RenderTagOptions();
@@ -96,7 +96,7 @@ public sealed partial class MediaPage
     }
 
     // One atomic edit: no intermediate unfiltered presentation and no events with a half-reset query.
-    private bool ApplyBooruNavigationFilters(ResourceId thread, string postId)
+    private bool ApplyBooruNavigationFilters(ResourceId thread)
     {
         bool localizing = _localizing;
         _localizing = true;
@@ -108,7 +108,7 @@ public sealed partial class MediaPage
             _terms.Clear();
             _terms.Add(MediaFilterTerm.InThread(thread));
             _terms.Add(MediaFilterTerm.Source(thread.Source));
-            _threadTitle = Texts.T("booru.media.tile.post", postId);
+            _threadTitle = null;
             _nameFilter.SetTextSilently(string.Empty);
             _tagMode.SelectedIndex = 0;
             ClearQueryHint();

@@ -69,6 +69,19 @@ public sealed class BooruSearchTabIdentityTests
             }
             else
             {
+                e926.Watchers.OnOpenFinding = (id, identity) =>
+                {
+                    Assert.Equal("e926-watch", id);
+                    Assert.Equal(expected, identity);
+                    return false;
+                };
+                Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
+                Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
+                Click(Action(BooruWorkbenchView.WatcherShowInMediaPrefix));
+                Assert.Empty(danbooru.Links.Opened);
+                Assert.Empty(danbooru.Links.Copied);
+                Assert.Empty(shown);
+                e926.Watchers.OnOpenFinding = null;
                 Click(Action(BooruWorkbenchView.WatcherOpenPrefix));
                 Click(Action(BooruWorkbenchView.WatcherCopyPrefix));
                 Assert.Equal(expectedUrl, Assert.Single(danbooru.Links.Opened));
