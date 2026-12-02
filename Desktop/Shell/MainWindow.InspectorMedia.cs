@@ -427,16 +427,21 @@ public partial class MainWindow
         if (CanShowInspectorPreviews()) RefreshWorkspaceInspector();
     }
 
-    private static async Task<GalleryEntry[]> ReadInspectorGalleryAsync(ArchivedThreadView thread,
+    internal static async Task<GalleryEntry[]> ReadInspectorGalleryAsync(ArchivedThreadView thread,
         ReaderPostVerdict[]? verdicts, CancellationToken token)
     {
         List<MediaAssetSnapshot> manifests = new();
+        Exception? manifestFailure = null;
         foreach (string directory in thread.MediaDirectories)
-            manifests.Add(await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false));
+        {
+            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false)); }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            { manifestFailure ??= error; }
+        }
         token.ThrowIfCancellationRequested();
         GalleryThreadResult result = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: false, includeOtherMedia: true, token);
-        if (result.Warnings.Count > 0 && result.Entries.Count == 0)
-            throw new IOException(result.Warnings[0]);
+        if (result.Entries.Count == 0 && (manifestFailure != null || result.Warnings.Count > 0))
+            throw new IOException(manifestFailure?.Message ?? result.Warnings[0], manifestFailure);
         bool concealed = verdicts?.Any(verdict => verdict.Visibility != ReaderPostVisibility.Shown) == true;
         return result.Entries.Where(entry => entry.Kind is SavedMediaKind.Image or SavedMediaKind.Video
             && (!concealed || entry.Post is { } post && InspectorPostProjection.IsShown(verdicts, thread.FindPostIndex(post.PostId))))

@@ -75,24 +75,47 @@ public sealed class DownloadRoutingTests
         }
 
         Volatile.Write(ref firstRun, 0);
+        transport.SetSnapshot([776, 777, 778, 779, 780]);
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
             WorkStateStore work = new(profile.Path, lease);
             await using ThreadContentRuntime runtime = new(profile.Path, lease);
             DownloadQueue queue = new(3, 1L << 30);
-            queue.TargetGate.ProbeOverride = (_, _, _, _) => Task.FromResult<string?>(null);
+            queue.TargetGate.ProbeOverride = (path, _, _, _) => Task.FromResult(
+                path == a && Volatile.Read(ref blockedA) == 1 ? "target-unavailable" : (string?)null);
             await using Registry registry = CreateRegistry(client, b, lease, runtime, work, queue);
-            await registry.StartAsync(lease);
+            using (FileStream oldManifest = new(Path.Combine(ThreadDirectory(a), MediaStore.ManifestFileName),
+                FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                await Assert.ThrowsAnyAsync<IOException>(() => MediaAssetReader.OpenAsync(ThreadDirectory(a)));
+                await registry.StartAsync(lease);
+                await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "780" && item.Status == MediaWorkStatus.Succeeded));
+                Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(b, 780)));
+                Assert.Equal(a, Assert.Single(queue.TargetWaitStates).Path);
+                Assert.False(File.Exists(FilePath(a, 778)));
+                Assert.Equal(1, transport.Requests["778"]);
+                await using ArchiveReader reader = await runtime.OpenReaderAsync();
+                ArchiveHtmlExportResult partial = await ArchiveHtmlExporter.ExportAsync(reader, ThreadId,
+                    Path.Combine(profile.Path, "export-while-locked"));
+                Assert.Equal(1, partial.FileCount);
+                Assert.Equal(3, partial.Omissions.Count);
+                Assert.Equal(2, (await File.ReadAllTextAsync(partial.IndexPath)).Split("class=\"thumb\" href=\"media/").Length - 1);
+            }
+
+            Volatile.Write(ref blockedA, 0);
+            await queue.CheckTargetsAsync();
             IThread thread = Assert.Single(registry.Threads);
-            await TestWait.UntilAsync(() => File.Exists(FilePath(a, 778)));
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Any(item => item.MediaIdentifier == "778" && item.Status == MediaWorkStatus.Succeeded));
+            Assert.Equal(Bytes, await File.ReadAllBytesAsync(FilePath(a, 778)));
             Assert.Equal(retryDue, work.LoadMedia(Url, 1).Single(item => item.MediaIdentifier == "777").DueAt);
             Assert.Equal(1, registry.RetryMissingMedia(thread));
-            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Count(item => item.Status == MediaWorkStatus.Succeeded) == 4);
+            await TestWait.UntilAsync(() => work.LoadMedia(Url, 1).Count(item => item.Status == MediaWorkStatus.Succeeded) == 5);
             await queue.WaitForIdleAsync().WaitAsync(TestWait.Timeout);
             Assert.Equal(1, transport.Requests["776"]);
             Assert.Equal(2, transport.Requests["777"]);
             Assert.Equal(2, transport.Requests["778"]);
             Assert.Equal(1, transport.Requests["779"]);
+            Assert.Equal(1, transport.Requests["780"]);
             Assert.False(File.Exists(FilePath(b, 777)));
             Assert.False(File.Exists(FilePath(b, 778)));
         }
@@ -108,13 +131,15 @@ public sealed class DownloadRoutingTests
             CapturedAttachment attachment = Assert.Single(post.Attachments!);
             ResolvedMediaAttachment resolved = Assert.IsType<ResolvedMediaAttachment>(MediaAttachmentResolver.Resolve(manifests, ThreadId, post.PostId, attachment));
             int media = int.Parse(attachment.MediaId!, System.Globalization.CultureInfo.InvariantCulture);
-            string expected = FilePath(media == 779 ? b : a, media);
+            string expected = FilePath(media >= 779 ? b : a, media);
             Assert.Equal(expected, resolved.Asset.Path);
             Assert.Equal(expected, attachment.PlannedPath);
         }
         ArchiveHtmlExportResult exported = await ArchiveHtmlExporter.ExportAsync(reader, ThreadId, Path.Combine(profile.Path, "export"));
-        Assert.Equal(4, exported.FileCount);
+        Assert.Equal(1, exported.FileCount);
         Assert.Empty(exported.Omissions);
+        Assert.Equal(5, (await File.ReadAllTextAsync(exported.IndexPath)).Split("class=\"thumb\" href=\"media/").Length - 1);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(exported.Directory, "media")))));
     }
 
     [Fact]

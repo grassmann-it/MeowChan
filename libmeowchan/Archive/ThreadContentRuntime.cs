@@ -295,17 +295,22 @@ internal sealed class ThreadContentContext
     {
         IReadOnlyList<CandidateDecision> decisions = await _runtime.Catalog.GetDecisionsAsync(_id, cancellationToken).ConfigureAwait(false);
         foreach (CandidateDecision decision in decisions) _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
-        await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
         return Array.AsReadOnly(decisions.Select(decision => ToItem(decision.Metadata, owner)).ToArray());
     }
 
     internal string? FindPreviouslySavedDestination(string mediaId, string variant) =>
         _previouslySaved?.GetValueOrDefault((mediaId, variant));
 
-    private async Task LoadSavedDestinationsAsync(CancellationToken token)
+    internal async Task LoadSavedDestinationsAsync(CancellationToken token)
     {
         if (_previouslySaved != null) return;
-        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(_directory, token).ConfigureAwait(false);
+        MediaAssetSnapshot manifest;
+        try { manifest = await MediaAssetReader.OpenAsync(_directory, token).ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // The journal and catalog still own known destinations. Retry this legacy lookup on a later observation.
+            return;
+        }
         Dictionary<(string MediaId, string Variant), string> saved = new();
         for (int offset = 0; offset < manifest.Count; offset += 500)
             foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))

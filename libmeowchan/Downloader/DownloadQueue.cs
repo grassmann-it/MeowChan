@@ -46,7 +46,7 @@ public partial class DownloadQueue
     private readonly SemaphoreSlim _pauseTransitions = new(1, 1);
     private CancellationTokenSource _transferEpoch = new();
     private TaskCompletionSource _workersDrained = CreateCompletedSource();
-    // Interrupted reservations retain admission ownership without occupying bounded pending capacity.
+    // Interrupted and target-blocked reservations retain admission ownership outside bounded pending capacity.
     private readonly LinkedList<QueuedDownload> _interruptedDownloads = new();
     private readonly LinkedList<QueuedDownload> _pendingDownloads = new LinkedList<QueuedDownload>();
     private readonly ConditionalWeakTable<IThread, PriorityState> _priorities = new ConditionalWeakTable<IThread, PriorityState>();
@@ -743,7 +743,7 @@ public partial class DownloadQueue
 
     /// <summary>
     /// Pending includes reserved successors of active media revisions, never exceeding the configured cap.
-    /// Interrupted worker reservations remain admitted separately; GetThreadCounts includes them as queued.
+    /// Interrupted workers and blocked targets remain admitted separately; GetThreadCounts includes them as queued.
     /// </summary>
     public (int Active, int Pending, int WaitingAdmission) GetCapacitySnapshot()
     {
@@ -1046,8 +1046,9 @@ public partial class DownloadQueue
             else
             {
 
-                if ((!fromWaiter && (_admissionWaiters.Count > 0))
-                    || _jobs.Count + _reservedSuccessors >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
+                int parked = _interruptedDownloads.Count(job => _targets.IsBlocked(TargetPath(job.Item)));
+                if (_targets.IsBlocked(TargetPath(item)) || (!fromWaiter && (_admissionWaiters.Count > 0))
+                    || _jobs.Count - parked + _reservedSuccessors >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
                     || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked) && _pendingDownloads.Count + _reservedSuccessors >= _maxPendingDownloads))
                 { full = true; return false; }
 
@@ -1283,6 +1284,18 @@ public partial class DownloadQueue
 
     private List<QueuedDownload> ReserveWorkersLocked()
     {
+        // A failed target can also own jobs already accepted into the pending queue.
+        // Keep their identities and owners for recovery while releasing their pending slots.
+        for (LinkedListNode<QueuedDownload>? node = _pendingDownloads.First; node != null;)
+        {
+            LinkedListNode<QueuedDownload>? next = node.Next;
+            if (_targets.IsBlocked(TargetPath(node.Value.Item)))
+            {
+                _pendingDownloads.Remove(node);
+                _interruptedDownloads.AddLast(node);
+            }
+            node = next;
+        }
         List<QueuedDownload> ready = new List<QueuedDownload>();
         while (!_stopping && !_paused && !_producerSuspended && _activeDownloads < EffectiveParallelDownloadsLocked && (_pendingDownloads.Count > 0 || _interruptedDownloads.Count > 0))
         {

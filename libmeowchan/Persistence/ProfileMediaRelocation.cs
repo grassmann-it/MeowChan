@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.FolderSources;
+using MeowChan.Storage;
 using MeowChan.Tags;
 using Microsoft.Data.Sqlite;
 
@@ -201,12 +202,31 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 ReadDocumentRoots(directory, name, suffix, roots, token);
         }
 
+        // A watch can keep its original work root while individual finds are routed elsewhere.
+        ReadDatabaseRoots(directory, "archive.db", """
+            SELECT directory, source, board, thread FROM archive_media_directories;
+            """, roots, token, ReadThreadDownloadRoot);
         foreach (string name in WorkDatabases)
             ReadDatabaseRoots(directory, name, """
                 SELECT value FROM work_resources, json_each(CASE WHEN json_valid(payload) THEN payload ELSE '{}' END)
                     WHERE lower(key)='outputroot' AND type='text';
                 """, roots, token);
         return roots;
+
+        string? ReadThreadDownloadRoot(SqliteDataReader row)
+        {
+            if (row.GetValue(0) is not string path || !Path.IsPathFullyQualified(path)
+                || NormalizeRoot(path) is not { } threadDirectory || !IsStrictDescendant(directory, threadDirectory)
+                || row.GetValue(1) is not string source || string.IsNullOrWhiteSpace(source)
+                || row.GetValue(2) is not string boardCode || string.IsNullOrWhiteSpace(boardCode)
+                || row.GetValue(3) is not string thread || string.IsNullOrWhiteSpace(thread))
+                return null;
+            var id = new ResourceId(source, boardCode, thread);
+            // Catalog entries can also describe imported media. Only the download layout identifies a root.
+            if (StorageLayout.FindBoardDirectory(threadDirectory, id) is not { } board) return null;
+            string root = Path.GetDirectoryName(Path.GetDirectoryName(board)!)!;
+            return IsStrictDescendant(directory, root) ? root : threadDirectory;
+        }
     }
 
     private static void ReadDocumentRoots(string directory, string name, string suffix, HashSet<string> roots, CancellationToken token)
@@ -458,7 +478,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         return changed ? document!.ToJsonString() : value;
     }
 
-    private static void ReadDatabaseRoots(string directory, string name, string query, HashSet<string> roots, CancellationToken token)
+    private static void ReadDatabaseRoots(string directory, string name, string query, HashSet<string> roots,
+        CancellationToken token, Func<SqliteDataReader, string?>? readPath = null)
     {
         token.ThrowIfCancellationRequested();
         string path = Path.Combine(directory, name);
@@ -476,7 +497,8 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             while (rows.Read())
             {
                 token.ThrowIfCancellationRequested();
-                if (rows.GetValue(0) is string value && Path.IsPathFullyQualified(value) && NormalizeRoot(value) is { } root)
+                string? value = readPath is null ? rows.GetValue(0) as string : readPath(rows);
+                if (value is not null && Path.IsPathFullyQualified(value) && NormalizeRoot(value) is { } root)
                     roots.Add(root);
             }
         }

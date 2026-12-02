@@ -186,6 +186,8 @@ public abstract class BaseThread : IThread, ICheckRequestSource
 
     internal void SetMediaOutputRoot(Func<string> readRoot) => _mediaOutputRoot = readRoot;
     internal string MediaOutputRoot => _mediaOutputRoot?.Invoke() ?? OutputDirectory;
+    internal Task LoadSavedMediaDestinationsAsync(CancellationToken cancellationToken) =>
+        _content?.LoadSavedDestinationsAsync(cancellationToken) ?? Task.CompletedTask;
 
     // Take one default for each accepted source observation. The chosen paths
     // then travel with it through final capture, selection and queue admission.

@@ -144,6 +144,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
             throw new PluginWorkerException("invalid_source_result", "Snapshot URL does not identify the requested thread.");
         ResourceId resource = new(Source.Name, Board.BoardCode, ThreadId);
         string outputRoot = MediaOutputRoot;
+        await LoadSavedMediaDestinationsAsync(token).ConfigureAwait(false);
         List<CapturedPost> posts = new();
         Dictionary<string, (SourceAttachment Attachment, string Destination, string? Legacy, string AcquisitionKey)> candidates = new(StringComparer.Ordinal);
         Dictionary<string, List<AttachmentRevisionReference>> references = new(StringComparer.Ordinal);

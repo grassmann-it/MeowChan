@@ -115,6 +115,7 @@ public class FourChanThread : BaseThread, IThread
                 throw new JsonReaderException(exception.Message, exception);
             }
             string outputRoot = MediaOutputRoot;
+            await LoadSavedMediaDestinationsAsync(cancellationToken);
             Dictionary<string, DownloadItem> media = new Dictionary<string, DownloadItem>(StringComparer.Ordinal);
             List<CapturedPost> capturedPosts = new List<CapturedPost>();
             foreach (FourChanParser.Post post in parsed.Posts)
