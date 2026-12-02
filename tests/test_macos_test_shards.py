@@ -137,21 +137,33 @@ class ShardTests(unittest.TestCase):
         cases = [dict(id=f'{name}-{i}', method=name + '.Measured', deferred=False)
                  for name, entry in profile['classes'].items() for i in range(entry['cases'])]
         weights = runner.class_weights(cases, profile)
-        bins = runner.partition(cases)
+        bins = runner.partition(cases, profile)
         flat = [method for shard in bins for method in shard]
         self.assertEqual(len(profile['classes']), len(flat))
         self.assertEqual(len(flat), len(set(flat)))
         self.assertEqual({c['method'] for c in cases}, set(flat))
         loads = [sum(weights[m.rsplit('.', 1)[0]] for m in shard) for shard in bins]
-        self.assertLess(max(loads) - min(loads), 1000)
-        # Reconstruct the retired case-count algorithm on the same measured data.
-        old_bins, counts = [[] for _ in range(8)], [0] * 8
-        for name in sorted(weights, key=lambda n: (-profile['classes'][n]['cases'], n)):
-            shard = min(range(8), key=lambda i: (counts[i], i))
-            old_bins[shard].append(name)
-            counts[shard] += profile['classes'][name]['cases']
-        old_loads = [sum(weights[name] for name in shard) for shard in old_bins]
-        self.assertGreater(max(old_loads), max(loads) * 1.3)
+        peak = max(loads)
+        self.assertLess(peak - min(loads), 1000)
+        # The last (lightest) class on the busiest shard went to a least-loaded
+        # shard. Its weight bounds how far that final load can exceed the mean.
+        last_weight = min(weights[method.rsplit('.', 1)[0]] for method in bins[loads.index(peak)])
+        self.assertLessEqual(len(bins) * peak, sum(weights.values()) + (len(bins) - 1) * last_weight)
+
+    def test_measured_partition_avoids_equal_case_count_weight_trap(self):
+        weights = {'Example.A': 8000, 'Example.B': 2000, 'Example.C': 8000, 'Example.D': 2000}
+        profile = dict(fallback_case_ms=1, classes={name: dict(milliseconds=weight, cases=1)
+                                                    for name, weight in weights.items()})
+        cases = [dict(id=name, method=name + '.Measured', deferred=False) for name in weights]
+        bins = runner.partition(cases, profile, shard_count=2)
+        self.assertCountEqual([case['method'] for case in cases], [method for shard in bins for method in shard])
+        loads = [sum(weights[method.rsplit('.', 1)[0]] for method in shard) for shard in bins]
+        # Equal case counts give the retired planner alphabetical round robin.
+        # That puts A and C together for a 16 s peak while LPT reaches 10 s.
+        alphabetical = sorted(weights)
+        count_peak = max(sum(weights[name] for name in alphabetical[lane::2]) for lane in range(2))
+        self.assertEqual([10000, 10000], loads)
+        self.assertLess(10 * max(loads), 7 * count_peak)
 
     def test_empty_or_invalid_inventory_fails_instead_of_running_unfiltered(self):
         for cases in ([], inventory()[:1], inventory() + inventory()[:1],
