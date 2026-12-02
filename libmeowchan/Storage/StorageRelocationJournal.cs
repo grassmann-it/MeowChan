@@ -41,11 +41,13 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
 
     internal RelocationJournal? Read()
     {
-        if (!StorageRelocationPaths.Exists(_path)) return null;
         lease.EnsureDirectoryIdentity();
         ProfileSnapshot.CheckProfileEntry(_path);
         try
         {
+            // Legacy profiles could contain an ordinary directory with this name.
+            // It was never a journal; leave it in place. Links still fail closed.
+            if ((RegularProfileFile.GetEntryAttributes(_path) & FileAttributes.Directory) != 0) return null;
             using FileStream stream = RegularProfileFile.OpenRead(_path);
             if (stream.Length > MaximumJournalBytes) throw Invalid();
             RelocationJournal journal = JsonSerializer.Deserialize<RelocationJournal>(stream, Json) ?? throw Invalid();
@@ -55,6 +57,7 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
             return journal;
         }
         catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
         catch (JsonException error) { throw new InvalidDataException("The relocation journal is unreadable.", error); }
     }
 
@@ -64,6 +67,8 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
         {
             lease.EnsureDirectoryIdentity();
             ProfileSnapshot.CheckProfileEntry(_path);
+            if (Directory.Exists(_path))
+                throw new IOException("A profile directory occupies the relocation journal path.");
             Validate(journal);
             ValidateProfile(journal);
             // Bound the publication as well as reopening it. A full profile disk

@@ -150,8 +150,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             cancellation.ThrowIfCancellationRequested();
             journal = journal with { ReleaseRequested = true };
             Save(journal, admission);
-            // An explicit pause survives a release request. Release the already
-            // switched copies, then leave future copying to an explicit Resume.
+            // Report protection for already switched copies without resuming an explicit pause.
             return Release(journal, admission, cancellation);
         }, token);
 
@@ -492,10 +491,9 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         string root = journal.Request.DestinationRoot;
         List<StorageRelocationIssue> findings = journal.Findings.Where(issue => issue.Code != StorageRelocationIssueCode.ProtectedSource).ToList();
         var operation = new ProfileCopyOperation(null, null, token);
-        for (int i = 0; i < journal.Completed.Length; i++)
+        foreach (RelocationStage stage in journal.Completed)
         {
             token.ThrowIfCancellationRequested();
-            RelocationStage stage = journal.Completed[i];
             if (stage.Released) continue;
             try
             {
@@ -504,10 +502,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 VerifyTarget(journal, stage, token);
                 using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
                 if (reservation == null) { Protect("A transfer still uses this directory."); continue; }
-                int index = i;
-                journal = _lease.RunStoreWrite(admission, () =>
+                _lease.RunStoreWrite(admission, () =>
                 {
-                    if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return journal; }
+                    _journal.EnsureOwner(journal);
+                    if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return true; }
                     VerifySource(journal, stage.Source, stage.SourceIdentity);
                     foreach (RelocationFile file in stage.Files)
                     {
@@ -516,24 +514,12 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                         if (!stage.Releasing || StorageRelocationPaths.Exists(path)) VerifyFile(operation, path, file);
                     }
                     token.ThrowIfCancellationRequested();
-                    if (!stage.Releasing)
-                    {
-                        stage = stage with { Releasing = true };
-                        journal = ReplaceCompleted(journal, stage, index, admission);
-                    }
-
-                    // Once the release marker is durable, absence of an approved
-                    // file on the same recorded directory is restart-safe.
-                    foreach (RelocationFile file in stage.Files)
-                    {
-                        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
-                        StorageRelocationPaths.VerifyDirectory(stage.Target(root), stage.TargetIdentity);
-                        VerifySource(journal, stage.Source, stage.SourceIdentity);
-                        // Replay skips the marker write, but not its ownership check.
-                        _journal.EnsureOwner(journal);
-                        File.Delete(Path.Combine(stage.Source, file.Name));
-                    }
-                    return ReplaceCompleted(journal, stage with { Released = true }, index, admission);
+                    // Movable media are outside the profile-owned tree. The lease and
+                    // reference checks cover only this profile, not other (possibly
+                    // unlisted or offline) profiles. A legacy release marker is not
+                    // proof of exclusive use either.
+                    Protect("Exclusive use by this profile cannot be established.");
+                    return true;
                 });
             }
             catch (Exception error) when (ExpectedFailure(error)) { Protect(error.Message); }
@@ -541,14 +527,6 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             void Protect(string reason) => findings.Add(new(StorageRelocationIssueCode.ProtectedSource, stage.Source, reason));
         }
         return Save(journal with { Findings = findings.ToArray() }, admission);
-    }
-
-    private RelocationJournal ReplaceCompleted(RelocationJournal journal, RelocationStage stage, int index,
-        ProfileAdmissionToken admission)
-    {
-        RelocationStage[] completed = (RelocationStage[])journal.Completed.Clone();
-        completed[index] = stage;
-        return Save(journal with { Completed = completed }, admission);
     }
 
     private static void VerifyTarget(RelocationJournal journal, RelocationStage stage, CancellationToken token)
