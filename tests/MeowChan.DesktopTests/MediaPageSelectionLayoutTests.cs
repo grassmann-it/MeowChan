@@ -6,6 +6,7 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan.DesktopTests;
 
@@ -31,10 +32,15 @@ public sealed class MediaPageSelectionLayoutTests
             // The fixture's bare visual root has no application resource parent. Supply the same
             // control token locally so the product's DynamicResource bindings resolve in this host.
             page.Resources["Workspace.Size.Control"] = 32d;
-            typeof(MediaPage).GetField("_statusAttention", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(page, false);
+            // The bare tile fixture injects rows without applying a presentation. Finish the loaded state
+            // and update the status before measuring the unselected grid, as ApplyPresent does in the app.
+            typeof(MediaPage).GetField("_snapshot", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(page, new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
+            page.IsAvailable = true;
             DockPanel row = page.GetLogicalDescendants().OfType<DockPanel>().Single(control => control.Name == "MediaSelectionRow");
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             TextBlock reason = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaSelectionReason");
+            TextBlock matchScope = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaMatchesScope");
             ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
             Assert.Equal(new[] { "MediaSelectionStatus", "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaStampApply", "MediaSelectionExport", "MediaSelectionMore", "MediaSelectionClear" },
                 actions.Children.Select(child => child.Name));
@@ -51,6 +57,9 @@ public sealed class MediaPageSelectionLayoutTests
             }
             fixture.Grid.Selection.Clear();
             Layout();
+            Assert.False(row.IsEffectivelyVisible);
+            Assert.True(matchScope.IsEffectivelyVisible);
+            Assert.Equal("Matches: 4", matchScope.Text);
             double before = fixture.Grid.TranslatePoint(default, page)!.Value.Y;
             fixture.Grid.SelectedIndex = 0;
             Layout();
