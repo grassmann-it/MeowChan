@@ -595,43 +595,47 @@ public sealed class DirectSettingsHostAdmissionIntegrationTests
     public async Task InnerPreviewAuthorityFailuresRemainVisibleInsteadOfBecomingCacheWarnings(bool disposedError)
     {
         using TempDirectory profile = new(); Seed(profile.Path, preview: true);
-        DesktopSessionHost host = Host(profile.Path);
         Exception authorityFailure = disposedError
             ? new ObjectDisposedException("synthetic-admitted-preview", "Fixture inner store authority failure")
             : new InvalidOperationException("Fixture inner store authority failure");
-        int beforeCalls = 0, afterCalls = 0;
-        try
+        DesktopSessionHost? disposedHost = null;
+        bool bodyCompleted = false;
+        AggregateException disposed = await Assert.ThrowsAsync<AggregateException>(async () =>
         {
-            await host.StartAsync().WaitAsync(Deadline);
-            byte[] oldCache = File.ReadAllBytes(Cache(profile.Path));
-            string[] authoritativeBefore = SettingsFamily(profile.Path);
-            ProfileAdmissionToken terminal = Epoch(host).Admission!;
-            host.BeforeStartupPreviewAdmittedSaveMutationForTests = token =>
+            await using DesktopSessionHost host = Host(profile.Path);
+            disposedHost = host;
+            int beforeCalls = 0, afterCalls = 0;
+            try
             {
-                Assert.Same(terminal, token); Interlocked.Increment(ref beforeCalls);
-                throw authorityFailure; // Inside REAL inner store/catch, before mutation. Never a successful-save fixture.
-            };
-            host.AfterStartupPreviewAdmittedSaveMutationForTests = _ => Interlocked.Increment(ref afterCalls);
-            await host.BeginShutdown().WaitAsync(Deadline);
-            await host.FlushPreferencesAsync().WaitAsync(Deadline);
-            AggregateException stopped = await Assert.ThrowsAsync<AggregateException>(() => host.StopAsync().WaitAsync(Deadline));
-            Assert.Same(authorityFailure, Assert.Single(stopped.Flatten().InnerExceptions));
-            Assert.Equal(1, beforeCalls); Assert.Equal(0, afterCalls);
-            Assert.Equal(oldCache, File.ReadAllBytes(Cache(profile.Path)));
-            Assert.Equal(authoritativeBefore, SettingsFamily(profile.Path)); AssertNoOwnedTemps(profile.Path);
-            Assert.Equal(ProfileAdmissionPhase.Stopped, Lease(host).Admission.Phase);
-            AggregateException disposed = await Assert.ThrowsAsync<AggregateException>(() => host.DisposeAsync().AsTask().WaitAsync(Deadline));
-            Assert.Same(authorityFailure, Assert.Single(disposed.Flatten().InnerExceptions));
-            Assert.True(host.IsProfileReleased);
-            using ProfileLease reacquired = ProfileLease.Acquire(profile.Path);
-        }
-        finally
-        {
-            host.BeforeStartupPreviewAdmittedSaveMutationForTests = null;
-            host.AfterStartupPreviewAdmittedSaveMutationForTests = null;
-            try { await host.DisposeAsync().AsTask().WaitAsync(Deadline); }
-            catch (AggregateException error) when (error.Flatten().InnerExceptions.Count == 1
-                && ReferenceEquals(error.Flatten().InnerExceptions[0], authorityFailure)) { }
-        }
+                await host.StartAsync().WaitAsync(Deadline);
+                byte[] oldCache = File.ReadAllBytes(Cache(profile.Path));
+                string[] authoritativeBefore = SettingsFamily(profile.Path);
+                ProfileAdmissionToken terminal = Epoch(host).Admission!;
+                host.BeforeStartupPreviewAdmittedSaveMutationForTests = token =>
+                {
+                    Assert.Same(terminal, token); Interlocked.Increment(ref beforeCalls);
+                    throw authorityFailure; // Inside the admitted store, before mutation.
+                };
+                host.AfterStartupPreviewAdmittedSaveMutationForTests = _ => Interlocked.Increment(ref afterCalls);
+                await host.BeginShutdown().WaitAsync(Deadline);
+                await host.FlushPreferencesAsync().WaitAsync(Deadline);
+                AggregateException stopped = await Assert.ThrowsAsync<AggregateException>(() => host.StopAsync().WaitAsync(Deadline));
+                Assert.Same(authorityFailure, Assert.Single(stopped.Flatten().InnerExceptions));
+                Assert.Equal(1, beforeCalls); Assert.Equal(0, afterCalls);
+                Assert.Equal(oldCache, File.ReadAllBytes(Cache(profile.Path)));
+                Assert.Equal(authoritativeBefore, SettingsFamily(profile.Path)); AssertNoOwnedTemps(profile.Path);
+                Assert.Equal(ProfileAdmissionPhase.Stopped, Lease(host).Admission.Phase);
+            }
+            finally
+            {
+                host.BeforeStartupPreviewAdmittedSaveMutationForTests = null;
+                host.AfterStartupPreviewAdmittedSaveMutationForTests = null;
+            }
+            bodyCompleted = true;
+        });
+        Assert.True(bodyCompleted, "Host disposal must follow a completed test body.");
+        Assert.Same(authorityFailure, Assert.Single(disposed.Flatten().InnerExceptions));
+        Assert.True(disposedHost is { IsProfileReleased: true });
+        using ProfileLease reacquired = ProfileLease.Acquire(profile.Path);
     }
 }
