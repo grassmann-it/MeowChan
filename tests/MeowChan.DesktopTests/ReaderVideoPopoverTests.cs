@@ -117,20 +117,26 @@ public sealed class ReaderVideoPopoverTests : IDisposable
         await controller.ConfigureAsync(On());
         FakeOwner viewer = new() { Viewer = true };
         FakeOwner post = new();
-        FakePlayer viewerPlayer = new(), postPlayer = new();
-        Assert.True(await controller.PlayAsync(viewer, () => viewerPlayer));
-        Assert.True(await controller.PlayAsync(post, () => postPlayer));
+        try
+        {
+            FakePlayer? viewerPlayer = null, postPlayer = null;
+            Assert.True(await controller.PlayAsync(viewer, () => viewerPlayer = new()));
+            Assert.True(await controller.PlayAsync(post, () => postPlayer = new()));
+            Assert.NotNull(viewerPlayer);
+            Assert.NotNull(postPlayer);
 
-        await controller.ConfigureAsync(On() with { SidebarLoop = false });
-        Assert.Equal(((int?)null, (bool?)false), Assert.Single(viewerPlayer.Live));
-        Assert.Empty(postPlayer.Live);
-        await controller.ConfigureAsync(On() with { SidebarLoop = false, Repeat = true });
-        Assert.Equal(((int?)null, (bool?)true), postPlayer.Live[0]);
-        Assert.Single(viewerPlayer.Live);
-        await controller.ConfigureAsync(On() with { SidebarLoop = false, Repeat = true, SidebarStartMuted = true });
-        Assert.Equal(true, viewerPlayer.LiveMuted[^1]);
-        Assert.Single(postPlayer.Live);
-        Assert.True(postPlayer.IsPlaying);
+            await controller.ConfigureAsync(On() with { SidebarLoop = false });
+            Assert.Equal(((int?)null, (bool?)false), Assert.Single(viewerPlayer.Live));
+            Assert.Empty(postPlayer.Live);
+            await controller.ConfigureAsync(On() with { SidebarLoop = false, Repeat = true });
+            Assert.Equal(((int?)null, (bool?)true), postPlayer.Live[0]);
+            Assert.Single(viewerPlayer.Live);
+            await controller.ConfigureAsync(On() with { SidebarLoop = false, Repeat = true, SidebarStartMuted = true });
+            Assert.Equal(true, viewerPlayer.LiveMuted[^1]);
+            Assert.Single(postPlayer.Live);
+            Assert.True(postPlayer.IsPlaying);
+        }
+        finally { await controller.ReleaseAllAsync(); }
     }
 
     [Fact]
@@ -278,20 +284,25 @@ public sealed class ReaderVideoPopoverTests : IDisposable
         ReaderInlineVideoController controller = new();
         await controller.ConfigureAsync(On() with { Volume = 70 });
         FakeOwner owner = new();
-        FakePlayer player = new();
-        Assert.True(await controller.PlayAsync(owner, () => player));
-        Assert.True(player.IsPlaying);
+        try
+        {
+            FakePlayer? player = null;
+            Assert.True(await controller.PlayAsync(owner, () => player = new()));
+            Assert.NotNull(player);
+            Assert.True(player.IsPlaying);
 
-        await controller.ConfigureAsync(On() with { Volume = 30 });
-        Assert.Equal((30, (bool?)null), Assert.Single(player.Live));
-        await controller.ConfigureAsync(On() with { Volume = 30, Repeat = true });
-        Assert.Equal(((int?)null, (bool?)true), player.Live[1]);
-        await controller.ConfigureAsync(On() with { Volume = 10, Repeat = false });
-        Assert.Equal((10, (bool?)false), player.Live[2]);
-        Assert.Equal(3, player.Live.Count);
-        Assert.True(player.IsPlaying);              // never paused or restarted
-        Assert.Equal(1, controller.Created);        // never re-created
-        Assert.Equal(0, controller.Released);
+            await controller.ConfigureAsync(On() with { Volume = 30 });
+            Assert.Equal((30, (bool?)null), Assert.Single(player.Live));
+            await controller.ConfigureAsync(On() with { Volume = 30, Repeat = true });
+            Assert.Equal(((int?)null, (bool?)true), player.Live[1]);
+            await controller.ConfigureAsync(On() with { Volume = 10, Repeat = false });
+            Assert.Equal((10, (bool?)false), player.Live[2]);
+            Assert.Equal(3, player.Live.Count);
+            Assert.True(player.IsPlaying);              // never paused or restarted
+            Assert.Equal(1, controller.Created);        // never re-created
+            Assert.Equal(0, controller.Released);
+        }
+        finally { await controller.ReleaseAllAsync(); }
     }
 
     [Fact]
@@ -300,12 +311,17 @@ public sealed class ReaderVideoPopoverTests : IDisposable
         ReaderInlineVideoController controller = new();
         await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true });
         FakeOwner owner = new();
-        FakePlayer player = new();
-        await controller.PlayAsync(owner, () => player);
-        await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true });
-        await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true, AutoplayMuted = true, MaxFileMiB = 64 });
-        await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true, KeepImagesExpanded = true });
-        Assert.Empty(player.Live); // a key's own "L" toggle of one player is not undone by an unrelated setting
+        try
+        {
+            FakePlayer? player = null;
+            Assert.True(await controller.PlayAsync(owner, () => player = new()));
+            Assert.NotNull(player);
+            await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true });
+            await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true, AutoplayMuted = true, MaxFileMiB = 64 });
+            await controller.ConfigureAsync(On() with { Volume = 50, Repeat = true, KeepImagesExpanded = true });
+            Assert.Empty(player.Live); // a key's own "L" toggle of one player is not undone by an unrelated setting
+        }
+        finally { await controller.ReleaseAllAsync(); }
     }
 
     [Fact]
