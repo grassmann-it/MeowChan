@@ -41,9 +41,9 @@ public sealed class PluginSourceRouter(SourceDescription description)
             kind = route.Kind;
             UrlRoute primary = description.Routes.Single(value => value.IsCanonical && value.Kind == route.Kind);
             board = primary.LowercaseBoardId ? candidateBoard.ToLowerInvariant() : candidateBoard;
-            thread = candidateThread;
-            try { canonical = Canonical(kind, board, thread); }
+            try { canonical = Canonical(kind, board, candidateThread); }
             catch (ArgumentException) { continue; }
+            thread = NormalizeThreadId(primary, candidateThread);
             return true;
         }
         return false;
@@ -54,6 +54,7 @@ public sealed class PluginSourceRouter(SourceDescription description)
         UrlRoute route = description.Routes.Single(value => value.IsCanonical && value.Kind == kind);
         if (!ValidIdentity(board, route.BoardIdentifierKind) || thread != null && !ValidIdentity(thread, route.ThreadIdentifierKind))
             throw new ArgumentException("Invalid source resource identity.");
+        thread = NormalizeThreadId(route, thread);
         string template = string.Join('/', route.PathTemplate.Split('/').Select(segment =>
         {
             int start = segment.IndexOf('{'), end = segment.IndexOf('}');
@@ -64,6 +65,16 @@ public sealed class PluginSourceRouter(SourceDescription description)
         if (path.Split('/').Any(segment => Uri.UnescapeDataString(segment) is "." or "..")) throw new ArgumentException("Dot segments cannot identify a source resource.");
         string authority = description.BaseUri.Scheme + "://" + route.Host + (description.BaseUri.IsDefaultPort ? "" : ":" + description.BaseUri.Port);
         return new Uri(authority + path);
+    }
+
+    private static string? NormalizeThreadId(UrlRoute route, string? thread)
+    {
+        if (thread is null || !route.NormalizeDecimalThreadId
+            || route.Kind != SourceResourceKind.Thread || route.ThreadIdentifierKind != RouteIdentifierKind.Decimal)
+            return thread;
+        int first = 0;
+        while (first < thread.Length - 1 && thread[first] == '0') first++;
+        return thread[first..];
     }
 
     private static string NormalizeLiteral(string value) => new Uri("https://route.invalid/_" + value + "_").AbsolutePath[2..^1];

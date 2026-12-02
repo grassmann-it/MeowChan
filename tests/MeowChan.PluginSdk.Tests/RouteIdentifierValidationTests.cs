@@ -15,8 +15,25 @@ public sealed class RouteIdentifierValidationTests
         (SourceResourceKind kind, string host, string path, bool canonical, bool slash, bool title, bool lowercase) = route;
         Assert.Equal(RouteIdentifierKind.PortableSegment, route.BoardIdentifierKind);
         Assert.Equal(RouteIdentifierKind.PortableSegment, route.ThreadIdentifierKind);
+        Assert.False(route.NormalizeDecimalThreadId);
+        Assert.DoesNotContain("normalizeDecimalThreadId", Encoding.UTF8.GetString(SdkJson.Serialize(route)));
         Assert.Equal(route, new UrlRoute(kind, host, path, canonical, slash, title, lowercase));
         Assert.Empty(ValidateSnapshot(route, "board-name", "opaque/id"));
+    }
+
+    [Fact]
+    public void ThreadNormalizationRoundTripsOnlyOnCanonicalDecimalThreadRoutes()
+    {
+        UrlRoute route = StrictRoute() with { NormalizeDecimalThreadId = true };
+        Assert.Equal(route, SdkJson.Deserialize<UrlRoute>(SdkJson.Serialize(route)));
+        foreach (UrlRoute invalid in new[]
+        {
+            route with { IsCanonical = false },
+            route with { ThreadIdentifierKind = RouteIdentifierKind.PortableSegment },
+            route with { Kind = SourceResourceKind.Board, PathTemplate = "/{board}/" }
+        })
+            Assert.Contains(SdkValidation.ValidateDescription(Plugin("strict", invalid)),
+                issue => issue.Path.EndsWith(".normalizeDecimalThreadId", StringComparison.Ordinal));
     }
 
     [Fact]

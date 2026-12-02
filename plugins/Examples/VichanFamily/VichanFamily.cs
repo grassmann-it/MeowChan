@@ -42,7 +42,9 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         // An empty original filename is treated as absent.
         EmptyFileNameIsAbsent = 256,
         // Decimal identities may have leading zeros (they are kept verbatim).
-        LeadingZeroIds = 512
+        LeadingZeroIds = 512,
+        // URL input may pad a canonical decimal thread ID; metadata and requests stay canonical.
+        NormalizeDecimalThreadUrl = 1024
     }
 
     // Adding a site: one entry here, plus evidence under Sites/<Site>/ and fixture tests.
@@ -66,7 +68,7 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         new Site("wizchan", "Wizchan", "wizchan.org", SourceMaturity.Experimental,
             Quirks.BoardIndexRoute | Quirks.DecimalThreadRoute),
         new Site("dobrochan", "Dobrochan Refuge", "rf.dobrochan.net", SourceMaturity.Experimental,
-            Quirks.DecimalThreadRoute | Quirks.DeletedExtensionMarker, PathPrefix: "/vichan")
+            Quirks.DecimalThreadRoute | Quirks.DeletedExtensionMarker | Quirks.NormalizeDecimalThreadUrl, PathPrefix: "/vichan")
     ];
 
     private static readonly IReadOnlyDictionary<string, (Site Site, SourceDescription Description)> BySource =
@@ -93,7 +95,11 @@ public sealed class VichanFamilyPlugin : ISourcePlugin
         if (site.Quirks.HasFlag(Quirks.BoardIndexRoute))
             routes.Add(new UrlRoute(SourceResourceKind.Board, site.Host, boardPath + "index.html", AllowTrailingSlash: false));
         UrlRoute thread = new UrlRoute(SourceResourceKind.Thread, site.Host, boardPath + "res/{thread}.html", IsCanonical: true, AllowTrailingSlash: false);
-        routes.Add(site.Quirks.HasFlag(Quirks.DecimalThreadRoute) ? thread with { ThreadIdentifierKind = RouteIdentifierKind.Decimal } : thread);
+        routes.Add(site.Quirks.HasFlag(Quirks.DecimalThreadRoute) ? thread with
+        {
+            ThreadIdentifierKind = RouteIdentifierKind.Decimal,
+            NormalizeDecimalThreadId = site.Quirks.HasFlag(Quirks.NormalizeDecimalThreadUrl)
+        } : thread);
         return new SourceDescription(site.SourceId, site.Name, site.BaseUri,
             SourceCapabilities.ThreadRead | SourceCapabilities.BoardCatalog | SourceCapabilities.PostCapture | SourceCapabilities.OriginalMedia,
             routes.ToArray(), [new HttpHostDeclaration(site.Host, HttpHostPurpose.Metadata | HttpHostPurpose.OriginalMedia)],

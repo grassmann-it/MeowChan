@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace MeowChan.PluginSdk;
 
 public enum SourceResourceKind { Board, Thread, BoardArchive }
@@ -35,4 +37,11 @@ public sealed record UrlRoute(SourceResourceKind Kind, string Host, string PathT
 
     /// <summary>Optional thread identity alphabet, applied only to routes of kind Thread.</summary>
     public RouteIdentifierKind ThreadIdentifierKind { get; init; } = RouteIdentifierKind.PortableSegment;
+
+    /// <summary>
+    /// Opt in on a canonical decimal thread route when leading zeros in URLs are
+    /// only padding. The host strips them from the URL and identity, retaining a single zero.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NormalizeDecimalThreadId { get; init; }
 }

@@ -842,6 +842,9 @@ public static partial class SdkValidation
             EnumValue(route.Kind, path + ".kind");
             EnumValue(route.BoardIdentifierKind, path + ".boardIdentifierKind");
             EnumValue(route.ThreadIdentifierKind, path + ".threadIdentifierKind");
+            if (route.NormalizeDecimalThreadId && (!route.IsCanonical || route.Kind != SourceResourceKind.Thread
+                || route.ThreadIdentifierKind != RouteIdentifierKind.Decimal))
+                Add(path + ".normalizeDecimalThreadId", "invalid_template", "Only canonical decimal thread routes may normalize thread IDs.");
             Host(route.Host, path + ".host");
             string? template = route.PathTemplate;
             if (string.IsNullOrWhiteSpace(template) || !template.StartsWith('/') || template.Length > 2048
