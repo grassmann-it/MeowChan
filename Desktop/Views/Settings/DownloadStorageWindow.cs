@@ -30,6 +30,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private readonly RadioButton _active = Mode("SelectedThreads", "downloadStorage.selected");
     private readonly RadioButton _all = Mode("AllManaged", "downloadStorage.all");
     private readonly CheckBox _booru = new() { Content = Texts.T("downloadStorage.booru") };
+    private readonly CheckBox _privateDestination = new() { Content = TextLine(text: Texts.T("downloadStorage.privateDestination")) };
+    private readonly TextBlock _privateHint = TextLine(text: Texts.T("downloadStorage.privateHint"));
     private readonly ListBox _threads = new() { MaxHeight = 220 };
     private readonly TextBlock _threadHint = TextLine();
     private readonly TextBlock _priority = TextLine();
@@ -69,6 +71,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         AutomationProperties.SetAutomationId(_threads, "DownloadStorageThreads");
         AutomationProperties.SetName(_threads, Texts.T("downloadStorage.threads"));
         AutomationProperties.SetAutomationId(_booru, "DownloadStorageIncludeBooru");
+        AutomationProperties.SetAutomationId(_privateDestination, "DownloadStoragePrivateDestination");
         AutomationProperties.SetLiveSetting(_statusText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_previewText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_working, AutomationLiveSetting.Polite);
@@ -82,6 +85,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _choices.Children.Add(_selection);
         _choices.Children.Add(_all);
         _choices.Children.Add(_booru);
+        _choices.Children.Add(_privateDestination);
+        _choices.Children.Add(_privateHint);
         _choices.Children.Add(_previewButton);
         _newOnly.IsVisible = saveDestination != null;
         _choices.Children[1].IsVisible = saveDestination != null;
@@ -91,6 +96,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _active.IsCheckedChanged += (_, _) => InvalidatePreview();
         _all.IsCheckedChanged += (_, _) => InvalidatePreview();
         _booru.IsCheckedChanged += (_, _) => InvalidatePreview();
+        _privateDestination.IsCheckedChanged += (_, _) => InvalidatePreview();
 
         var statusActions = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _resume, _pause, _end, _release } };
         var body = new StackPanel { Margin = new Thickness(16, 0, 16, 16), Spacing = 12,
@@ -204,12 +210,14 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         _priority.Text = _selected.Count > 1 && _candidates?.FirstOrDefault(thread => thread.Id == _selected[0]) is { } first
             ? Texts.T("downloadStorage.first", string.IsNullOrWhiteSpace(first.Title) ? first.Url : first.Title) : null;
         _booru.IsVisible = _all.IsChecked == true;
+        _privateDestination.IsVisible = _privateHint.IsVisible = !onlyNew && _actions != null;
         _previewButton.IsVisible = !onlyNew;
         _previewButton.IsEnabled = CanPlan;
         _previewButton.Content = Texts.T(active && _selected.Count == 0 ? "downloadStorage.chooseThreads" : "downloadStorage.preview");
         _save.IsVisible = HasNewDestination && onlyNew;
         _save.IsEnabled = !_busy && CanSaveDestination;
-        _copy.IsVisible = _move.IsVisible = previewReady;
+        _copy.IsVisible = previewReady;
+        _move.IsVisible = previewReady && _preview?.CanMove == true;
         _resume.IsVisible = _status?.CanResume == true;
         _resume.IsEnabled = _statusKnown && !_busy;
         _pause.IsVisible = (_cancelTransfer != null && !_transferCancelRequested) || _status?.CanPause == true;
@@ -226,7 +234,7 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
         if (!CanPlan || _newOnly.IsChecked == true) return;
         bool all = _all.IsChecked == true;
         var request = new DownloadStorageRequest(_destination, all ? DownloadStorageScope.AllManaged : DownloadStorageScope.SelectedThreads,
-            all ? [] : _selected.ToArray(), all && _booru.IsChecked == true);
+            all ? [] : _selected.ToArray(), all && _booru.IsChecked == true, _privateDestination.IsChecked == true);
         InvalidatePreview();
         await RunAsync("downloadStorage.inspecting", "downloadStorage.previewFailed", async () =>
         {
@@ -265,9 +273,11 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private async Task ConfirmTransferAsync(bool move)
     {
         if (!CanPlan || _preview is not { Start: { } start } preview) return;
+        if (move && !preview.CanMove) return;
         string confirm = Texts.T(move ? "downloadStorage.moveConfirm" : "downloadStorage.copyConfirm");
         string summary = Texts.T("downloadStorage.confirmTarget", _destination) + "\n" +
             Texts.T("downloadStorage.files", preview.Files, SizeText.Format(preview.Bytes));
+        if (move) confirm += "\n\n" + Texts.T("downloadStorage.releasePrivateConfirm");
         if (!await DialogPrompt.ConfirmAsync(this, Title!, confirm + "\n\n" + summary,
             Texts.T(move ? "downloadStorage.move" : "downloadStorage.copy"), Texts.T("action.cancel"),
             danger: move, automationId: "DownloadStorageConfirm")) return;
@@ -290,7 +300,8 @@ internal sealed class DownloadStorageWindow : Window, IDisposable
     private async Task ConfirmReleaseAsync()
     {
         if (_busy || !_statusKnown || _status is not { CanRelease: true } status || _actions?.Release is not { } release) return;
-        if (!await DialogPrompt.ConfirmAsync(this, Title!, Texts.T("downloadStorage.releaseConfirm", status.Destination),
+        if (!await DialogPrompt.ConfirmAsync(this, Title!, Texts.T("downloadStorage.releaseConfirm", status.Destination)
+            + "\n\n" + Texts.T("downloadStorage.releasePrivateConfirm"),
             (string)_release.Content!, Texts.T("action.cancel"), automationId: "DownloadStorageReleaseConfirm")) return;
         if (_closed || _busy || !_statusKnown || _status is not { CanRelease: true } current || current.OperationId != status.OperationId) return;
         await RunTransferAsync(token => release(status.OperationId, token));

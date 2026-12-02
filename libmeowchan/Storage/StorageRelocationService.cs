@@ -19,6 +19,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private readonly ProfileLease _lease;
     private readonly DownloadQueue _queue;
     private readonly StorageRelocationJournal _journal;
+    private readonly StorageRelocationOwnership _ownership;
     private readonly StorageRelocationReferences _references;
     private readonly StorageRelocationInventory _inventory;
     private readonly Func<string> _currentRoot;
@@ -42,8 +43,9 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         _lease = lease;
         _queue = queue;
         _journal = new(lease);
+        _ownership = new(lease);
         _references = new(lease, archive, work, booru, imports, privateTags, tagQueue);
-        _inventory = new(lease, queue, _references);
+        _inventory = new(lease, queue, _references, _ownership);
         _currentRoot = currentRoot;
         _reserveBytes = reserveBytes;
         _freeBytes = freeBytes ?? ProfileSnapshot.FreeSpace;
@@ -55,6 +57,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     // authorize a switch or substitute a successful digest.
     internal Action<string>? BeforePublishForTests { get; set; }
     internal Action? AfterSwitchMarkerForTests { get; set; }
+    internal Action? AfterFirstSourceRemovalForTests { get; set; }
 
     internal Task<StorageRelocationPreview> PreviewAsync(StorageRelocationRequest request, CancellationToken token = default,
         long? reserveBytesOverride = null) =>
@@ -73,7 +76,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     findings = [..findings, SpaceIssue(request.DestinationRoot)];
                 return new StorageRelocationPreview(request.DestinationRoot, Array.AsReadOnly(inventory.Plans.Select(plan =>
                     new StorageRelocationCandidate(plan.Directory, Array.AsReadOnly(plan.Threads), plan.Files.Length, plan.Bytes,
-                        plan.Waiting, plan.Booru.Length != 0)).ToArray()), Array.AsReadOnly(inventory.Roots),
+                        plan.Waiting, plan.Booru.Length != 0, plan.Ownership != null && !plan.Shared)).ToArray()),
+                    Array.AsReadOnly(inventory.Roots),
                     bytes, available, reserve, Array.AsReadOnly(findings));
             }
             catch (Exception error) when (ExpectedFailure(error))
@@ -83,7 +87,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             }
         }, token);
 
-    internal Task<StorageRelocationStatus> StartAsync(StorageRelocationRequest request, CancellationToken token = default)
+    internal Task<StorageRelocationStatus> StartAsync(StorageRelocationRequest request, CancellationToken token = default,
+        bool releaseSources = false)
         => RunAsync((previous, admission, cancellation) =>
         {
             if (previous is { State: not StorageRelocationState.Completed })
@@ -97,7 +102,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 issues = [..issues, SpaceIssue(request.DestinationRoot)];
             var next = new RelocationJournal(1, Guid.NewGuid(), request, ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken,
                 identity, inventory.Identities, inventory.Selection, [], null,
-                issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying, false, issues);
+                issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying, releaseSources, issues);
             Save(next, admission);
             return next.State == StorageRelocationState.Blocked ? next : Process(next, admission, cancellation, inventory);
         }, token);
@@ -150,7 +155,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             cancellation.ThrowIfCancellationRequested();
             journal = journal with { ReleaseRequested = true };
             Save(journal, admission);
-            // Report protection for already switched copies without resuming an explicit pause.
+            // Release already switched copies without resuming an explicit pause.
             return Release(journal, admission, cancellation);
         }, token);
 
@@ -249,7 +254,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 {
                     RelocationJournal? checkpoint = Volatile.Read(ref _status);
                     if (checkpoint == null) throw;
-                    RelocationJournal paused = checkpoint with { State = StorageRelocationState.Paused };
+                    RelocationJournal paused = checkpoint.State == StorageRelocationState.Completed
+                        ? checkpoint : checkpoint with { State = StorageRelocationState.Paused };
                     Save(paused, admission);
                     return ToStatus(paused);
                 }
@@ -316,7 +322,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             foreach (RelocationPlan plan in pendingPlans)
             {
                 token.ThrowIfCancellationRequested();
-                RelocationStage next = BeginStage(journal, plan);
+                RelocationStage next = BeginStage(journal, plan, admission);
                 journal = Save(journal with { Current = next }, admission);
                 journal = CopyAndSwitch(journal, next, admission, token);
                 if (journal.Current == null && journal.State != StorageRelocationState.WaitingForTransfers) continue;
@@ -329,18 +335,29 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         return journal.ReleaseRequested ? Release(journal, admission, token) : journal;
     }
 
-    private RelocationStage BeginStage(RelocationJournal journal, RelocationPlan plan)
+    private RelocationStage BeginStage(RelocationJournal journal, RelocationPlan plan, ProfileAdmissionToken admission)
     {
         string root = journal.Request.DestinationRoot;
         StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
         VerifySource(journal, plan.Directory, plan.Identity);
         var stage = new RelocationStage(Guid.NewGuid(), plan.Directory, plan.Identity, "",
-            plan.Threads, plan.WorkUrls, plan.Booru, plan.Imports, plan.Files, plan.RequestedNames);
+            plan.Threads, plan.WorkUrls, plan.Booru, plan.Imports, plan.Files, plan.RequestedNames,
+            SourceOwnership: plan.Shared ? null : plan.Ownership);
         string part = stage.Part(root);
         if (StorageRelocationPaths.Exists(part) || StorageRelocationPaths.Exists(stage.Target(root)))
             throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, part, "The relocation output name is occupied.");
+        if (journal.Request.PrivateDestination && stage.Files.Any(file =>
+            string.Equals(file.Name, StorageRelocationOwnership.ReceiptName, StringComparison.OrdinalIgnoreCase)))
+            throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, stage.Source,
+                "A manifest member occupies the private receipt name. Copy without the exclusive assignment instead.");
         Directory.CreateDirectory(part);
-        return stage with { TargetIdentity = StorageRelocationPaths.DirectoryIdentity(part).RelocationToken };
+        stage = stage with { TargetIdentity = StorageRelocationPaths.DirectoryIdentity(part).RelocationToken };
+        if (journal.Request.PrivateDestination)
+        {
+            stage = stage with { PublishedOwnership = _ownership.OpenPrivateEpoch(admission) };
+            StorageRelocationOwnership.MarkPrivateTarget(journal, stage);
+        }
+        return stage;
     }
 
     private RelocationJournal CopyAndSwitch(RelocationJournal journal, RelocationStage stage,
@@ -384,7 +401,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     Findings = fresh.Findings, State = StorageRelocationState.WaitingForTransfers }, admission);
             }
             token.ThrowIfCancellationRequested();
-            stage = stage with { Switching = true };
+            stage = stage with { Switching = true, SourceOwnership = plan.Shared ? null : stage.SourceOwnership };
             return FinishSwitchLocked(journal, stage, admission, out updates, () =>
             {
                 token.ThrowIfCancellationRequested();
@@ -491,9 +508,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         string root = journal.Request.DestinationRoot;
         List<StorageRelocationIssue> findings = journal.Findings.Where(issue => issue.Code != StorageRelocationIssueCode.ProtectedSource).ToList();
         var operation = new ProfileCopyOperation(null, null, token);
-        foreach (RelocationStage stage in journal.Completed)
+        for (int i = 0; i < journal.Completed.Length; i++)
         {
             token.ThrowIfCancellationRequested();
+            RelocationStage stage = journal.Completed[i];
             if (stage.Released) continue;
             try
             {
@@ -502,11 +520,17 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 VerifyTarget(journal, stage, token);
                 using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
                 if (reservation == null) { Protect("A transfer still uses this directory."); continue; }
-                _lease.RunStoreWrite(admission, () =>
+                journal = _lease.RunStoreWrite(admission, () =>
                 {
                     _journal.EnsureOwner(journal);
-                    if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return true; }
+                    if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return journal; }
                     VerifySource(journal, stage.Source, stage.SourceIdentity);
+                    if (stage.SourceOwnership is not { } proof ||
+                        _ownership.Find(stage.Source, stage.SourceIdentity, stage.Files) != proof)
+                    {
+                        Protect("No current exclusive assignment for these files (legacy, shared, or revoked by a profile backup).");
+                        return journal;
+                    }
                     foreach (RelocationFile file in stage.Files)
                     {
                         string path = Path.Combine(stage.Source, file.Name);
@@ -514,12 +538,29 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                         if (!stage.Releasing || StorageRelocationPaths.Exists(path)) VerifyFile(operation, path, file);
                     }
                     token.ThrowIfCancellationRequested();
-                    // Movable media are outside the profile-owned tree. The lease and
-                    // reference checks cover only this profile, not other (possibly
-                    // unlisted or offline) profiles. A legacy release marker is not
-                    // proof of exclusive use either.
-                    Protect("Exclusive use by this profile cannot be established.");
-                    return true;
+                    if (!stage.Releasing)
+                    {
+                        stage = stage with { Releasing = true };
+                        journal = ReplaceCompleted(journal, stage, i, admission);
+                    }
+
+                    // No recursive cleanup. The ownership receipt remains for safe
+                    // replay, and unrelated files/locks are never release candidates.
+                    bool firstRemoval = true;
+                    foreach (RelocationFile file in stage.Files.OrderBy(file =>
+                        file.Name is MediaStore.ManifestFileName or ".ochan-manifest.json"))
+                    {
+                        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+                        StorageRelocationPaths.VerifyDirectory(stage.Target(root), stage.TargetIdentity);
+                        VerifySource(journal, stage.Source, stage.SourceIdentity);
+                        _journal.EnsureOwner(journal);
+                        string path = Path.Combine(stage.Source, file.Name);
+                        if (!StorageRelocationPaths.Exists(path)) continue;
+                        File.Delete(path);
+                        if (firstRemoval) AfterFirstSourceRemovalForTests?.Invoke();
+                        firstRemoval = false;
+                    }
+                    return ReplaceCompleted(journal, stage with { Released = true }, i, admission);
                 });
             }
             catch (Exception error) when (ExpectedFailure(error)) { Protect(error.Message); }
@@ -527,6 +568,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             void Protect(string reason) => findings.Add(new(StorageRelocationIssueCode.ProtectedSource, stage.Source, reason));
         }
         return Save(journal with { Findings = findings.ToArray() }, admission);
+    }
+
+    private RelocationJournal ReplaceCompleted(RelocationJournal journal, RelocationStage stage, int index,
+        ProfileAdmissionToken admission)
+    {
+        RelocationStage[] completed = (RelocationStage[])journal.Completed.Clone();
+        completed[index] = stage;
+        return Save(journal with { Completed = completed }, admission);
     }
 
     private static void VerifyTarget(RelocationJournal journal, RelocationStage stage, CancellationToken token)
@@ -569,6 +618,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             VerifyFile(verify, path, file);
             File.Delete(path);
         }
+        StorageRelocationOwnership.RemoveUnpublishedReceipt(journal, stage, directory);
         if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
     }
 
@@ -634,11 +684,19 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     private static StorageRelocationIssue SpaceIssue(string path) =>
         new(StorageRelocationIssueCode.InsufficientSpace, path, "The verified copies and configured free-space reserve do not fit.", true);
 
-    private static StorageRelocationStatus ToStatus(RelocationJournal journal)
+    private StorageRelocationStatus ToStatus(RelocationJournal journal)
     {
         long switched = journal.Completed.Sum(stage => stage.Bytes);
         long released = journal.Completed.Where(stage => stage.Released).Sum(stage => stage.Bytes);
+        Guid? epoch = ProfileDirectoryIdentity.TryCapture(_lease.ProfileDirectory)?.RelocationToken == journal.ProfileIdentity
+            ? _ownership.CurrentEpoch() : null;
+        bool IsOwned(RelocationStage stage) => epoch != null && stage.SourceOwnership == epoch;
+        bool canRelease = journal.Completed.Any(stage => !stage.Released && IsOwned(stage));
+        StorageRelocationIssue[] findings = journal.Findings.Concat(journal.Completed
+            .Where(stage => !stage.Released && !IsOwned(stage))
+            .Select(stage => new StorageRelocationIssue(StorageRelocationIssueCode.UnownedSource, stage.Source, "")))
+            .Distinct().ToArray();
         return new(journal.Id, journal.Request, journal.State, switched + (journal.Current is { Copied: true } stage ? stage.Bytes : 0),
-            switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(journal.Findings));
+            switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(findings), canRelease);
     }
 }
