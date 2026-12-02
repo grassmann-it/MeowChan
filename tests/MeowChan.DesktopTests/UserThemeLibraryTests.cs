@@ -4,11 +4,15 @@ using Avalonia.Controls;
 using Avalonia.Styling;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Theming;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
+[Collection("Avalonia global state")]
 public sealed class UserThemeLibraryTests
 {
+    private static readonly TimeSpan HostTimeout = TimeSpan.FromSeconds(15);
+
     private static ThemeColorOverrides BuiltInColors() => ThemeColorOverrides.Create(
         [new("Workspace.Accent", "#234567")], [new("Workspace.Accent", "#ABCDEF")]);
 
@@ -163,4 +167,61 @@ public sealed class UserThemeLibraryTests
         Assert.Equal(source.ThemeOverrides, loaded.EffectiveThemeOverrides);
         Assert.Equal(day, Assert.Single(loaded.UserThemes.Themes));
     }
+
+    [Fact]
+    public void ApplyingAnOlderUnrelatedSettingsDraftKeepsTheNewLibraryColorsAndSelection() => BooruComponentDispatcher.Run(async () =>
+    {
+        using TempDirectory directory = new();
+        new Config { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(directory.Path, "media") }.SaveConfig(directory.Path);
+        await using DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync().WaitAsync(HostTimeout);
+        Config unrelated = host.Config.Clone();
+        unrelated.ShowBoardAdmissionWizard = !unrelated.ShowBoardAdmissionWizard;
+        Config changed = host.Config.Clone();
+        changed.ThemeOverrides = BuiltInColors();
+        UserTheme theme = Add(changed, "Tea", ThemeTokenTheme.Light, changed.ThemeOverrides);
+        changed.Theme = theme.Preference;
+
+        await host.ApplySettingsAsync(changed).WaitAsync(HostTimeout);
+        await host.ApplySettingsAsync(unrelated).WaitAsync(HostTimeout);
+
+        foreach (Config saved in new[] { host.Config, Config.LoadConfig(directory.Path) })
+        {
+            Assert.Equal(unrelated.ShowBoardAdmissionWizard, saved.ShowBoardAdmissionWizard);
+            Assert.Equal(changed.ThemeOverrides, saved.ThemeOverrides);
+            Assert.Equal(theme, Assert.Single(saved.UserThemes.Themes));
+            Assert.Equal(theme, saved.ActiveUserTheme);
+        }
+    });
+
+    [Fact]
+    public void OlderThemeDraftsCanEditDifferentEntriesButCannotOverwriteTheSameSavedTheme() => BooruComponentDispatcher.Run(async () =>
+    {
+        using TempDirectory directory = new();
+        Config initial = new() { AutomaticUpdateChecks = false, SaveUrlsOnExit = false, DownloadPath = Path.Combine(directory.Path, "media") };
+        UserTheme day = Add(initial, "Tea", ThemeTokenTheme.Light, ThemeColorOverrides.Empty);
+        UserTheme night = Add(initial, "Storm", ThemeTokenTheme.Dark, ThemeColorOverrides.Empty);
+        initial.Theme = day.Preference;
+        initial.SaveConfig(directory.Path);
+        await using DesktopSessionHost host = new(directory.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync().WaitAsync(HostTimeout);
+
+        ThemeColorOverrides colors = BuiltInColors();
+        Config dayEdit = host.Config.Clone();
+        dayEdit.UserThemes = dayEdit.UserThemes.Update(day, colors);
+        Config nightEdit = host.Config.Clone();
+        nightEdit.UserThemes = nightEdit.UserThemes.Update(night, colors);
+        nightEdit.Theme = night.Preference;
+        Config conflict = host.Config.Clone();
+        conflict.UserThemes = conflict.UserThemes.Update(day, ThemeColorOverrides.Create([new("Workspace.Accent", "#1C5C36")], null));
+
+        await host.ApplySettingsAsync(dayEdit).WaitAsync(HostTimeout);
+        await host.ApplySettingsAsync(nightEdit).WaitAsync(HostTimeout);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.ApplySettingsAsync(conflict).WaitAsync(HostTimeout));
+
+        Config saved = Config.LoadConfig(directory.Path);
+        Assert.Equal(dayEdit.UserThemes.Find(day.Preference), saved.UserThemes.Find(day.Preference));
+        Assert.Equal(nightEdit.UserThemes.Find(night.Preference), saved.ActiveUserTheme);
+        Assert.Equal(night.Preference, host.Config.Theme);
+    });
 }

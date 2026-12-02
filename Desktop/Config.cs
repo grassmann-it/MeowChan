@@ -2484,6 +2484,7 @@ namespace MeowChan
                 Theme = Theme,
                 UserThemes = UserThemes,
                 ThemeOverrides = ThemeOverrides,
+                SettingsBaselineTheme = new(Theme, UserThemes, ThemeOverrides),
                 Animations = Animations,
                 Language = Language,
                 WorkspaceMode = WorkspaceMode,

@@ -81,6 +81,46 @@ public sealed class UserThemeLibrary
         return Themes.Length == 1 ? Empty : new UserThemeLibrary(Themes.Remove(current));
     }
 
+    internal UserThemeLibrary MergeDraft(UserThemeLibrary baseline, UserThemeLibrary edited)
+    {
+        if (edited.SameAs(baseline)) return this;
+        if (SameAs(baseline) || SameAs(edited)) return edited;
+
+        var merged = Themes.ToDictionary(theme => theme.Id);
+        var changes = edited.Themes.ToDictionary(theme => theme.Id);
+        foreach (UserTheme original in baseline.Themes)
+        {
+            changes.Remove(original.Id, out UserTheme? wanted);
+            if (wanted == original) continue;
+            UserTheme? current = merged.GetValueOrDefault(original.Id);
+            if (current != original && current != wanted)
+                throw new InvalidOperationException("The same theme has changed since the settings were opened.");
+            if (wanted == null) merged.Remove(original.Id);
+            else merged[original.Id] = wanted;
+        }
+
+        foreach (UserTheme added in changes.Values)
+        {
+            if (merged.TryGetValue(added.Id, out UserTheme? current) && current != added)
+                throw new InvalidOperationException("A different theme with the same identity was added since the settings were opened.");
+            merged[added.Id] = added;
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var themes = ImmutableArray.CreateBuilder<UserTheme>();
+        // Keep the live presentation order and append newly added entries in their draft order.
+        foreach (UserTheme entry in Themes.Concat(edited.Themes))
+        {
+            if (!merged.Remove(entry.Id, out UserTheme? theme)) continue;
+            if (!names.Add(theme.Name))
+                throw new InvalidOperationException("A theme with this name was added since the settings were opened.");
+            themes.Add(theme);
+        }
+        return new UserThemeLibrary(themes.ToImmutable());
+    }
+
+    private bool SameAs(UserThemeLibrary other) => ReferenceEquals(this, other) || Themes.SequenceEqual(other.Themes);
+
     private static ThemeColorOverrides KeepBase(ThemeTokenTheme baseTheme, ThemeColorOverrides overrides)
     {
         ArgumentNullException.ThrowIfNull(overrides);
