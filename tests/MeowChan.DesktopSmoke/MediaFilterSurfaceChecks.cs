@@ -344,9 +344,14 @@ internal static partial class MediaPageChecks
             state + ": applied chips or status moved or are hidden by the open section.");
         Require(page.GetVisualDescendants().OfType<Control>().All(control => control.Name != "MediaFilterClose") && surface.ZIndex == 0
             && !surface.Classes.Contains("workspace-overlay"), state + ": the media filter section must have no Close button and no overlay level.");
-        // M5: the fields stand in the column grid of this width, every combo under its label, nothing wider than the section, and the tab key
+        // M5: the fields use the grid's own width, every combo is under its label, nothing is wider than the section, and the tab key
         // walks down one column and on to the next.
-        await UntilAsync(() => { window.UpdateLayout(); return page.FilterGridColumns == MediaFilterGridLayout.Columns(page.Bounds.Width); });
+        await UntilAsync(() =>
+        {
+            window.UpdateLayout();
+            double filterGridWidth = page.FilterGrid.Bounds.Width;
+            return filterGridWidth > 0 && page.FilterGridColumns == MediaFilterGridLayout.Columns(filterGridWidth);
+        });
         Rect viewport = Bounds(scroll);
         Control[] cells = page.FilterGrid.GetVisualDescendants().OfType<Control>().Where(control => control is ComboBox or CheckBox && control.IsEffectivelyVisible).ToArray();
         Require(cells.Length >= 2 && cells.All(cell => Bounds(cell).Left >= viewport.Left - 1 && Bounds(cell).Right <= viewport.Right + 1),
