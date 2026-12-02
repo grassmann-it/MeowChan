@@ -68,7 +68,7 @@ public sealed class MoebooruPlugin : IBooruSourcePlugin
                 "Tag categories come from the provider's tag type table; a post answer without it shows every tag as Unknown. Circle tags are shown as Artist and fault tags as Meta.",
                 "Paging below a known post uses the search term id:<post id>; queries with order:, limit: (and id: together with a cursor) are refused.",
                 "A page with fewer posts than requested is taken as the end; the provider does not state a last page.",
-                "Posts have no favorite count or ban flag here, and a deleted post has no file address.",
+                "Posts have no favorite count or ban flag here. Deleted posts can still list a file address, but MeowChan does not download their originals.",
                 "A throttled request (HTTP 421) or an unavailable server is reported as a pause, never as an empty page."
             })
         }.Concat(MoebooruParser.Instances.Select(instance => new InformationEntry("instance-" + instance.SourceId, instance.Name, InformationKind.Text,

@@ -5,6 +5,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
+using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -107,6 +108,46 @@ public sealed class BooruWorkbenchViewContractTests
             BooruComponentDispatcher.WaitUntil(() => second.Queue.Loads.Count == 1, "the scoped original admission");
             Assert.Empty(first.Queue.Loads);
             Assert.Equal((original.PostId, BooruLoadOrigin.Search), Assert.Single(second.Queue.Loads));
+        }
+        finally { window.Close(); }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MoebooruOriginalActionStaysDisabledForADeletedPostEvenWithAnAddress(bool deleted) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        FakeBooruSearchPort port = new() { ProviderId = "yandere", ProviderName = "yande.re" };
+        Uri url = new("https://files.yande.re/image/7.png");
+        BooruPostView post = BooruPostView.From(new BooruPost(new(port.ProviderId, "7"),
+            BooruFieldPresence.Rating | BooruFieldPresence.Media | BooruFieldPresence.IsDeleted,
+            Rating: BooruRating.General, IsDeleted: deleted, Media: [new(BooruMediaRole.Original, url)]));
+        port.OnPost = (_, _) => Task.FromResult(BooruCallResult<BooruPostView>.Ok(post));
+        using BooruPage page = new(new BooruWorkbenchServices(port, harness.Queue, harness.Watchers, harness.Previews, harness.Clock));
+        page.View.SetResultView(BooruResultView.List, save: false);
+        Window window = new() { Width = 1440, Height = 800, Content = page };
+        try
+        {
+            window.Show();
+            BooruComponentDispatcher.Wait(BooruTestSupport.SearchAsync(page.Model.Search, "7", BooruInputMode.Post));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            BooruResultRowView row = Assert.Single(page.Model.Search.View.Rows);
+            Assert.Equal(url, row.Post.Original?.Url);
+            Assert.Equal(deleted ? BooruOriginalAccess.Restricted : BooruOriginalAccess.Available, row.Post.OriginalAccess);
+            Button load = Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                control => control.Name == BooruWorkbenchView.LoadPrefix + "7");
+            Assert.True(load.IsEffectivelyVisible);
+            Assert.Equal(!deleted, load.IsEffectivelyEnabled);
+            Click(load);
+            if (deleted) Assert.Empty(harness.Queue.Loads);
+            else
+            {
+                BooruComponentDispatcher.WaitUntil(() => harness.Queue.Loads.Count == 1, "the active post's original admission");
+                Assert.Equal(("7", BooruLoadOrigin.OneShot), Assert.Single(harness.Queue.Loads));
+            }
         }
         finally { window.Close(); }
     });
