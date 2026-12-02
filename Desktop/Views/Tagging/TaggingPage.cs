@@ -41,8 +41,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private readonly TextBlock _errorText = new() { Name = "TaggingErrorText", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _errorSource = new() { Name = "TaggingErrorSource", Classes = { "muted" }, TextWrapping = TextWrapping.Wrap };
     private readonly Button _retryLoad = new() { Name = "TaggingRetryLoad", Classes = { "subtle" } };
-    private readonly Grid _progress = new() { Name = "TaggingProgress", ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-        [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
+    private readonly DockPanel _progress = new() { Name = "TaggingProgress",
+        [!DockPanel.HorizontalSpacingProperty] = new DynamicResourceExtension("Workspace.Space.4") };
     private readonly TextBlock _progressText = (new TextBlock { Name = "TaggingProgressText", Classes = { "tnum" },
         VerticalAlignment = VerticalAlignment.Center }).MetaText();
     private readonly ProgressBar _bar = new TaggingProgressTrack() { Name = "TaggingProgressBar", Minimum = 0, Maximum = 100,
@@ -156,9 +156,10 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private TaggingHeader BuildHeader()
     {
         AutomationProperties.SetAutomationId(_bar, "TaggingProgressBar");
-        Grid.SetColumn(_progressText, 1);
-        _progress.Children.Add(_bar);
+        // Reserve the translated count at its measured width before the track takes the remaining space.
+        DockPanel.SetDock(_progressText, Dock.Right);
         _progress.Children.Add(_progressText);
+        _progress.Children.Add(_bar);
         Grid walk = new() { Name = "TaggingWalk", ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"),
             [!Grid.ColumnSpacingProperty] = new DynamicResourceExtension("Workspace.Space.8"),
             Children = { _title, _start, _progress } };

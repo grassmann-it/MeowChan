@@ -61,7 +61,7 @@ public sealed class TaggingRowStructureTests
         Assert.Same(page.Actions, header.Children[^2]);
         Grid walk = Assert.IsType<Grid>(header.Children[0]);
         Assert.Equal(new[] { "TaggingTitle", "TaggingStart", "TaggingProgress" }, walk.Children.Select(c => c.Name));
-        Assert.Equal(new[] { "TaggingProgressBar", "TaggingProgressText" }, Find<Grid>(page, "TaggingProgress").Children.Select(c => c.Name));
+        Assert.Equal(new[] { "TaggingProgressText", "TaggingProgressBar" }, Find<DockPanel>(page, "TaggingProgress").Children.Select(c => c.Name));
         Assert.Contains(page.ProgressText, ((ILogical)header).GetLogicalDescendants());
         ActionToolBar quickActions = Assert.IsType<ActionToolBar>(header.Children[1]);
         Assert.Equal(new Control[] { page.AddButton, page.HelpButton }, quickActions.Items.Cast<Control>());

@@ -31,6 +31,7 @@ public sealed class MediaSelectionCounterEvidenceTests
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());
         TokenApplication.Bind();
+        string previousLanguage = Texts.Language;
         MediaPage page = new(_ => throw new InvalidOperationException("No archive access in the counter contract."));
         try
         {
@@ -50,12 +51,12 @@ public sealed class MediaSelectionCounterEvidenceTests
             {
                 Texts.SetLanguage(language);
                 Invoke("LocalizeSelection");
-                Assert.Equal(Texts.T("media.selection.count", count), counter.Text);
-                Assert.Equal(Texts.T("media.selection.count", 8888), counter.ReserveText);
+                Assert.Equal(Texts.T("media.selection.count", count.ToString("N0", Texts.Culture)), counter.Text);
+                Assert.Equal(Texts.T("media.selection.count", 8888.ToString("N0", Texts.Culture)), counter.ReserveText);
                 Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, counter.TextWrapping);
                 Assert.Equal(Orientation.Horizontal, Get<StackPanel>("_selectionActions").Orientation);
                 // Exercise every pressure level, not just whichever label happened to fit this machine's fonts.
-                for (int level = 0; level <= 4; level++)
+                for (int level = 0; level <= 5; level++)
                 {
                     Set("_selectionLevel", level);
                     Invoke("ApplyClearLabel");
@@ -69,6 +70,10 @@ public sealed class MediaSelectionCounterEvidenceTests
             T Get<T>(string name) => (T)typeof(MediaPage).GetField(name, Private)!.GetValue(page)!;
             void Invoke(string name) => typeof(MediaPage).GetMethod(name, Private)!.Invoke(page, null);
         }
-        finally { page.EndLifetime(); }
+        finally
+        {
+            page.EndLifetime();
+            Texts.SetLanguage(previousLanguage);
+        }
     });
 }

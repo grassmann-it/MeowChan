@@ -66,8 +66,8 @@ public sealed class TaggingLayoutRhythmTests
         Assert.Equal(Token(heading, "Workspace.Space.8"), TaggingHeader.LineSpacing);
         Grid walk = Find<Grid>(page, "TaggingWalk");
         Assert.Equal(Token(walk, "Workspace.Space.8"), walk.ColumnSpacing);
-        Grid progress = Find<Grid>(page, "TaggingProgress");
-        Assert.Equal(Token(progress, "Workspace.Space.4"), progress.ColumnSpacing);
+        DockPanel progress = Find<DockPanel>(page, "TaggingProgress");
+        Assert.Equal(Token(progress, "Workspace.Space.4"), progress.HorizontalSpacing);
         StackPanel error = Assert.IsType<StackPanel>(page.ErrorPanel.Child);
         Assert.Equal(Token(error, "Workspace.Space.8"), error.Spacing);
         Assert.Contains(page.StampButton, heading.Children);

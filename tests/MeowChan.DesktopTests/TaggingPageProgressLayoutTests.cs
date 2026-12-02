@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -153,7 +154,10 @@ public sealed class TaggingPageProgressLayoutTests
         Assert.InRange(number.X - track.Right, 3, 5);
         Assert.InRange(track.X - start.Right, 7, 9);
         Assert.InRange(Math.Abs(number.Center.Y - track.Center.Y), 0, 1);
-        Assert.InRange(count.TextLayout.WidthIncludingTrailingWhitespace, 1, number.Width + 1);
+        TextLayout layout = count.TextLayout;
+        Assert.True(layout.WidthIncludingTrailingWhitespace >= 1 && layout.WidthIncludingTrailingWhitespace <= number.Width + 1,
+            $"{stage} · '{count.Text}' · {count.FontFamily} at {count.FontSize} DIP · text {layout.WidthIncludingTrailingWhitespace:0.##} DIP "
+            + $"({layout.Width:0.##} without trailing whitespace), desired {count.DesiredSize.Width:0.##}, allocated {number.Width:0.##} DIP");
         Assert.False(Assert.Single(count.TextLayout.TextLines).HasCollapsed, stage);
     }
 

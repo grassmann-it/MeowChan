@@ -1,6 +1,7 @@
 using Avalonia.Input;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 
 namespace MeowChan.DesktopTests;
 
@@ -207,10 +208,13 @@ public sealed class MediaFocusModeTests : IDisposable
     public void TheToolbarButtonSitsBetweenRefreshAndMoreAndWorkViewsKnowIt()
     {
         string toolbar = Source("Desktop/Views/Media/MediaPage.Toolbar.cs"), view = Source("Desktop/Views/Media/MediaPage.WorkView.cs");
-        Assert.Contains("{ _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _booruOpen,", toolbar);
+        Assert.Matches(@"_refresh,\s*_layoutButton,\s*_focus,\s*_sidebarToggles,[^}]*\b_more\s*\}", toolbar);
         Assert.Contains("WorkViewElement.SetId(_focus, \"media.toolbar.focus\");", view);
         Assert.Contains("WorkViewGate.Apply(_focus, view);", view);
-        Assert.Contains("Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _mediaFolders)", view);
+        Assert.Matches(@"HeaderOverflow\(\)\s*=>\s*Overflowed\([^)]*\b_focus\b", view);
+        Assert.Equal(Presence.Overflow, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Barebones));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Simple));
+        Assert.Equal(Presence.Direct, WorkViewPolicy.Resolve("media.toolbar.focus", WorkView.Advanced));
         // A narrow page moves it under More first (MediaToolbarLayout.Demotable); the shortcut keeps working.
         Assert.True(MediaToolbarLayout.IsMovedUnderMore(MediaToolbarLayout.Level.Reduced, "media.toolbar.focus"));
         Assert.Equal("media.toolbar.focus", MediaToolbarLayout.MovedUnderMore(MediaToolbarLayout.Level.Compact)[0]);

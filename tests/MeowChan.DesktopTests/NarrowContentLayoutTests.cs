@@ -169,14 +169,14 @@ public sealed class NarrowContentLayoutTests
                 header.Text = longLabel;
                 AssertTrimmedTip(header, longLabel, 80);
                 Assert.IsType<WrapPanel>(controls.Single(control => control.Name == "TaggingEmptyActions"));
-                Grid progress = Assert.IsType<Grid>(controls.Single(control => control.Name == "TaggingProgress"));
-                Assert.Equal(GridLength.Star, progress.ColumnDefinitions[0].Width);
-                Assert.Equal(GridLength.Auto, progress.ColumnDefinitions[1].Width);
-                Assert.Equal(64, progress.Children[0].MinWidth);
+                DockPanel progress = Assert.IsType<DockPanel>(controls.Single(control => control.Name == "TaggingProgress"));
+                Assert.True(progress.LastChildFill);
+                Assert.Equal(Dock.Right, DockPanel.GetDock(progress.Children[0]));
+                Assert.Equal(64, progress.Children[^1].MinWidth);
                 Grid boxes = Assert.IsType<Grid>(controls.Single(control => control.Name == "TaggingResultFilters"));
                 Assert.Equal(new[] { 120d, 112d }, boxes.ColumnDefinitions.Select(column => column.MinWidth));
                 Assert.Equal(new[] { 160d, 144d }, boxes.ColumnDefinitions.Select(column => column.MaxWidth));
-                Assert.Equal(new[] { "TaggingProgressBar", "TaggingProgressText" }, progress.Children.Select(control => control.Name));
+                Assert.Equal(new[] { "TaggingProgressText", "TaggingProgressBar" }, progress.Children.Select(control => control.Name));
             }
             finally { host.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         });
