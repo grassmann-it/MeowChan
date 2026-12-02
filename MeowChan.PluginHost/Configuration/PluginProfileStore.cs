@@ -281,7 +281,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                         bindingMatches = old.BundledSourceOptIn == added && present.Length == 1 &&
                             currentSlot is { Length: 1 } && BundledCandidateMigration.Matches(currentSlot[0], candidate!) &&
                             binding.OriginalRelease is { } original && candidate!.Description is { } targetDescription &&
-                            BundledBooruFamilyExpansion.AddedSource(binding.SlotId, original.Description, targetDescription) == added;
+                            BundledFamilyExpansion.AddedSource(binding.SlotId, original.Description, targetDescription) == added;
                         if (bindingMatches && buildChanged)
                         {
                             // Do not fall back to generic settings migration if the reviewed Pending
@@ -297,7 +297,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
                                 await PluginInstallationInventory.VerifyRepairTargetAsync(currentSlot![0], candidate!.Artifact!,
                                     candidate.Description!, cancellationToken).ConfigureAwait(false);
                                 document = WithCurrentRepairRestrictions(document);
-                                bindingMatches = !BundledBooruFamilyExpansion.HasPriorAuthority(document, added) &&
+                                bindingMatches = !BundledFamilyExpansion.HasPriorAuthority(document, added) &&
                                     !BundledCandidateMigration.HasOwnerConflict(state, pluginId, candidate.Description!);
                             }
                             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException)
@@ -1116,7 +1116,7 @@ public sealed partial class PluginProfileStore : IPluginProfileStore
         {
             RequireIdentity(plugin.PluginId);
             if (plugin.LifecycleRevision < 0 || plugin.Candidates is null) throw new ArgumentException("Invalid lifecycle state.");
-            if (plugin.BundledSourceOptIn is { } optIn && !BundledBooruFamilyExpansion.IsKnownAddition(plugin.PluginId, optIn))
+            if (plugin.BundledSourceOptIn is { } optIn && !BundledFamilyExpansion.IsKnownAddition(plugin.PluginId, optIn))
                 throw new ArgumentException("Invalid bundled source opt-in identity.");
             foreach (PluginCandidateSnapshot candidate in plugin.Candidates)
             {

@@ -612,7 +612,7 @@ internal sealed partial class PluginSession : IAsyncDisposable
             _active[change.PluginId] = activation with { Enabled = change.Enabled, LifecycleRevision = change.LifecycleRevision };
             foreach (KeyValuePair<PluginSourceImageBoard, string> item in _sourceOwners.Where(item => item.Value == change.PluginId))
             {
-                bool enabled = change.Enabled && activation.Active != null && SiteSwitches.IsEnabled(change.PluginId, item.Key.Name);
+                bool enabled = change.Enabled && activation.Active != null && IsChanSiteOn(activation, item.Key.Name);
                 // Invalidate before returning from the synchronous lifecycle notification.
                 SetSourceMediaIntegrityActive(item.Key, enabled);
                 ApplyAdapterState(item.Key, activation, change.Enabled);

@@ -26,6 +26,7 @@
     <Compile Include="../MeowChan.Tests/PersistenceCorruption/DamageVariants.cs" Link="TestSupport/DamageVariants.cs" />
     <Compile Include="../Shared/BooruCompositionFixture.cs" Link="TestSupport/BooruCompositionFixture.cs" />
     <Compile Include="../../plugins/Official/Szurubooru/Szurubooru.cs" Link="Szurubooru.cs" />
+    <Compile Include="../../plugins/Examples/VichanFamily/VichanFamily.cs" Link="VichanFamily.cs" />
     <Compile Include="../Shared/MediaTileScrollScenario.cs" Link="TestSupport/MediaTileScrollScenario.cs" />
     <Compile Include="../MeowChan.DesktopSmoke/SmokeCleanup.cs" Link="TestSupport/SmokeCleanup.cs" />
     <Compile Include="../MeowChan.DesktopSmoke/StatisticsResetContract.cs" Link="TestSupport/StatisticsResetContract.cs" />

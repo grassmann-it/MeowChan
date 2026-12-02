@@ -183,10 +183,10 @@ internal sealed partial class DesktopSessionHost
                 if (activation.Pending is null &&
                     activation.Candidates.Any(candidate => candidate.CandidateId == activation.SelectedCandidateId && !candidate.IsPresent) &&
                     activation.LastGood?.Description.Sources.Any(source =>
-                        BundledBooruFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) != true &&
+                        BundledFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) != true &&
                     !repairs.Rows.Any(row => row.PluginId == pluginId && (row.CanConfirm || row.CanReauthorize)) &&
                     activation.Candidates.Any(candidate => candidate.IsPresent && candidate.Description?.Sources.Any(source =>
-                        BundledBooruFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) == true))
+                        BundledFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) == true))
                     return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"), ProfileRevision: profile.Revision);
             }
 

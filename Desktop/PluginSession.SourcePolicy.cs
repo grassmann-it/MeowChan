@@ -89,7 +89,7 @@ internal sealed partial class PluginSession
     private bool IsSourceMediaIntegrityActive(PluginSourceImageBoard source) => !_disposed
         && _sourceOwners.TryGetValue(source, out string? owner)
         && _active.TryGetValue(owner, out var activation) && activation.Enabled && activation.Active != null
-        && SiteSwitches.IsEnabled(owner, source.Name);
+        && IsChanSiteOn(activation, source.Name);
 
     /// <summary>
     /// Turns one site of an engine-family plugin on or off. The plugin's own enabled state stays the master switch:
@@ -102,12 +102,12 @@ internal sealed partial class PluginSession
             if (_disposed) return false;
             PluginSourceImageBoard? source = Sources.FirstOrDefault(item => item.Name == sourceId);
             if (source == null || !_sourceOwners.TryGetValue(source, out string? owner) || !ChanSourceFamilies.IsFamily(owner)
-                || !SiteSwitches.SetEnabled(owner, sourceId, enabled)) return false;
+                || !_active.TryGetValue(owner, out PluginActivationSnapshot? activation)
+                || !SiteSwitches.SetEnabled(owner, sourceId, enabled, activation.BundledSourceOptIn == sourceId)) return false;
             bool active = IsSourceMediaIntegrityActive(source);
             // Invalidate before returning, as the plugin lifecycle callback does.
             SetSourceMediaIntegrityActive(source, active);
-            if (_active.TryGetValue(owner, out PluginActivationSnapshot? activation)) ApplyAdapterState(source, activation, activation.Enabled);
-            else source.SetEnabled(active);
+            ApplyAdapterState(source, activation, activation.Enabled);
             return true;
         }
     }
@@ -126,7 +126,7 @@ internal sealed partial class PluginSession
             return PluginActivationProblems.RequiresRepairReview(activation.Problem)
                 ? PluginSourceUnavailableReason.NeedsRepairReview : PluginSourceUnavailableReason.NotActive;
         }
-        return SiteSwitches.IsEnabled(activation.PluginId, sourceId) ? PluginSourceUnavailableReason.None : PluginSourceUnavailableReason.SiteDisabled;
+        return IsChanSiteOn(activation, sourceId) ? PluginSourceUnavailableReason.None : PluginSourceUnavailableReason.SiteDisabled;
     }
 
     /// <summary>The plugin that owns this adapter (routing and lifecycle follow it), or null for a foreign adapter.</summary>
@@ -142,8 +142,17 @@ internal sealed partial class PluginSession
     }
 
     /// <summary>The site's own switch, or null for a source that has none (a single-site or non-family plugin).</summary>
-    internal bool? ChanSiteEnabled(string pluginOwnerId, string sourceId) =>
-        ChanSourceFamilies.IsFamily(pluginOwnerId) ? SiteSwitches.IsEnabled(pluginOwnerId, sourceId) : null;
+    internal bool? ChanSiteEnabled(string pluginOwnerId, string sourceId)
+    {
+        if (!ChanSourceFamilies.IsFamily(pluginOwnerId)) return null;
+        lock (_state)
+            return _active.TryGetValue(pluginOwnerId, out var activation)
+                ? IsChanSiteOn(activation, sourceId) : SiteSwitches.IsEnabled(pluginOwnerId, sourceId);
+    }
+
+    // Reviewing a bundled build does not enable its additional source or reuse an unscoped preference.
+    private bool IsChanSiteOn(PluginActivationSnapshot activation, string sourceId) =>
+        SiteSwitches.IsEnabled(activation.PluginId, sourceId, activation.BundledSourceOptIn == sourceId);
 
     // The host serializes site changes. For a combined change, the store also holds the master switch's writer lease
     // from the revision check through commit or site rollback, before it publishes the new plugin lifecycle.
