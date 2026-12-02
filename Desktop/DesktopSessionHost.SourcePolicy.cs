@@ -5,9 +5,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Persistence;
 using MeowChan.PluginHost.Activation;
 using MeowChan.PluginHost.Configuration;
+using Serilog;
 
 namespace MeowChan.Desktop;
 
@@ -145,7 +147,7 @@ internal sealed partial class DesktopSessionHost
                 EnsureReady();
                 if (Plugins is not { } plugins)
                     return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
-                result = await ApplySourceToggleCoreAsync(plugins, pluginId, sourceId, enabled, cancellationToken, expectedRevision).ConfigureAwait(false);
+                result = await ApplySourceToggleCoreAsync(plugins, pluginId, sourceId, enabled, _logger, cancellationToken, expectedRevision).ConfigureAwait(false);
             }
             finally { _commands.Release(); }
             SignalChanged();
@@ -157,8 +159,8 @@ internal sealed partial class DesktopSessionHost
     }
 
     // Caller holds _commands. Shared by SetSourceEnabledAsync and CompleteFirstRunSetupAdmittedCoreAsync.
-    private async Task<SourceToggleResult> ApplySourceToggleCoreAsync(PluginSession plugins, string pluginId, string sourceId,
-        bool enabled, CancellationToken cancellationToken, long? expectedRevision = null)
+    internal static async Task<SourceToggleResult> ApplySourceToggleCoreAsync(PluginSession plugins, string pluginId, string sourceId,
+        bool enabled, ILogger logger, CancellationToken cancellationToken, long? expectedRevision = null)
     {
         try
         {
@@ -168,6 +170,25 @@ internal sealed partial class DesktopSessionHost
             PluginActivationSnapshot? activation = profile.Plugins.FirstOrDefault(plugin => plugin.PluginId == pluginId);
             if (activation is null)
                 return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"));
+
+            if (enabled && activation.Active is null)
+            {
+                var repairs = await plugins.ProfileStore.PreviewBundledRepairsAsync(cancellationToken).ConfigureAwait(false);
+                if (repairs.ProfileRevision != profile.Revision)
+                    throw new PluginProfileConflictException(profile.Revision, repairs.ProfileRevision);
+                if (BundledChangeOffer.Find(repairs, profile.Revision, activation) is not null)
+                    return new SourceToggleResult(false, Texts.T("plugins.step.next.review", Texts.T("plugins.repair.review")),
+                        NeedsRepairReview: true, ProfileRevision: profile.Revision);
+                // A restart cannot replace an absent anchor with an unreviewable family expansion.
+                if (activation.Pending is null &&
+                    activation.Candidates.Any(candidate => candidate.CandidateId == activation.SelectedCandidateId && !candidate.IsPresent) &&
+                    activation.LastGood?.Description.Sources.Any(source =>
+                        BundledBooruFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) != true &&
+                    !repairs.Rows.Any(row => row.PluginId == pluginId && (row.CanConfirm || row.CanReauthorize)) &&
+                    activation.Candidates.Any(candidate => candidate.IsPresent && candidate.Description?.Sources.Any(source =>
+                        BundledBooruFamilyExpansion.IsKnownAddition(pluginId, source.SourceId)) == true))
+                    return new SourceToggleResult(false, Texts.T("sources.inline.unavailable"), ProfileRevision: profile.Revision);
+            }
 
             long savedRevision = await plugins.SetSourceSwitchesAsync(pluginId, sourceId, enabled, activation.Enabled, profile.Revision,
                 cancellationToken).ConfigureAwait(false);
@@ -182,7 +203,7 @@ internal sealed partial class DesktopSessionHost
         catch (Exception error) when ((error is not PluginProfileConflictException || expectedRevision == null)
             && error is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _logger.Warning(error, "Could not change source {Source} ({Plugin}) enabled state to {Enabled}.", sourceId, pluginId, enabled);
+            logger.Warning(error, "Could not change source {Source} ({Plugin}) enabled state to {Enabled}.", sourceId, pluginId, enabled);
             return new SourceToggleResult(false, Texts.T("sources.inline.failed", error.Message));
         }
     }

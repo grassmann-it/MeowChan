@@ -65,7 +65,9 @@ internal sealed class PluginEntryPresentation
     /// observed failing with <c>sdk-mismatch</c> in this session (it runs but cannot work until another build is confirmed).
     /// </summary>
     internal bool NeedsRepairReview => HasSdkMismatch
+        || HasBundledChangeReview
         || !IsActiveCandidate && MeowChan.PluginHost.Configuration.PluginActivationProblems.RequiresRepairReview(ActivationProblem);
+    internal bool HasBundledChangeReview { get; private init; }
     /// <summary>The exact active build was observed failing with <c>sdk-mismatch</c> in this session (presentation evidence only).</summary>
     internal bool HasSdkMismatch { get; private init; }
     /// <summary>No build is active in the profile and a build waits for the next start: only a restart remains.</summary>
@@ -177,6 +179,7 @@ internal sealed class PluginEntryPresentation
             CandidateMissing = candidate?.IsPresent == false,
             HasCandidateConflict = state?.Candidates.Count(item => item.IsPresent) > 1,
             CandidateProblem = candidate?.Problem,
+            HasBundledChangeReview = entry.ChangeReview is { } offer && profileRevision == offer.ProfileRevision,
             ActivationProblem = state?.Problem == PluginActivationProblems.InstalledBuildChanged
                 ? Texts.T("plugins.installedBuildChanged") : state?.Problem,
             HasSdkMismatch = sdkMismatch != null && pluginId != null && state is { Enabled: true, Active: { } running }
