@@ -152,7 +152,7 @@ internal static class ArchiveExportReplacement
             Directory.Move(stage, destination);
             ArchiveExportFaults.AfterNewRename?.Invoke();
             ArchiveExportInspection published = await ArchiveExportMetadataFile.InspectAsync(destination,
-                next.Thread).ConfigureAwait(false);
+                next.Thread, CancellationToken.None).ConfigureAwait(false);
             if (published.Metadata.ExportId != next.ExportId || published.Metadata.Generation != next.Generation || published.RequiresBackup)
                 throw new IOException("The published export failed verification.");
         }
@@ -180,7 +180,8 @@ internal static class ArchiveExportReplacement
         {
             try
             {
-                ArchiveExportInspection fallback = await ArchiveExportMetadataFile.InspectAsync(backup).ConfigureAwait(false);
+                ArchiveExportInspection fallback = await ArchiveExportMetadataFile.InspectAsync(backup,
+                    token: CancellationToken.None).ConfigureAwait(false);
                 if (fallback.ObservedFingerprint == current.ObservedFingerprint && !fallback.RequiresBackup)
                 {
                     ArchiveExportFaults.BeforeBackupCleanup?.Invoke();

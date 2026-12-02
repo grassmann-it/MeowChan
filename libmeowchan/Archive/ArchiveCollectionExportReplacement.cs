@@ -106,7 +106,7 @@ internal static class ArchiveCollectionExportReplacement
             old.Path.StartsWith("media/", StringComparison.Ordinal) &&
             !next.Files.Any(file => file.Path == old.Path));
         bool preserve = current.RequiresBackup || reduction ||
-            await LosesGalleryLinkAsync(current, stage, token).ConfigureAwait(false);
+            await LosesPageMediaLinkAsync(current, stage, token).ConfigureAwait(false);
         if (preserve && !update.ConfirmPreserveBackup)
             throw new IOException("The previous export contains changed, extra, or omitted content. Confirm keeping its backup before replacing.");
         string backupName = ".meowchan-collection-export-backup-" + Guid.NewGuid().ToString("N");
@@ -136,7 +136,7 @@ internal static class ArchiveCollectionExportReplacement
             Directory.Move(stage, destination);
             ArchiveCollectionExportFaults.AfterNewRename?.Invoke();
             ArchiveCollectionExportInspection published = await ArchiveCollectionExportMetadataFile.InspectAsync(destination,
-                next.Members.Select(member => member.Thread).ToArray()).ConfigureAwait(false);
+                next.Members.Select(member => member.Thread).ToArray(), CancellationToken.None).ConfigureAwait(false);
             if (published.Metadata.ExportId != next.ExportId || published.Metadata.Generation != next.Generation || published.RequiresBackup)
                 throw new IOException("The published export failed verification.");
         }
@@ -164,7 +164,8 @@ internal static class ArchiveCollectionExportReplacement
         {
             try
             {
-                ArchiveCollectionExportInspection fallback = await ArchiveCollectionExportMetadataFile.InspectAsync(backup).ConfigureAwait(false);
+                ArchiveCollectionExportInspection fallback = await ArchiveCollectionExportMetadataFile.InspectAsync(backup,
+                    token: CancellationToken.None).ConfigureAwait(false);
                 if (fallback.ObservedFingerprint == current.ObservedFingerprint && !fallback.RequiresBackup)
                 {
                     ArchiveCollectionExportFaults.BeforeBackupCleanup?.Invoke();
@@ -183,18 +184,18 @@ internal static class ArchiveCollectionExportReplacement
     }
 
     // Older receipts list media collection-wide, not per thread. Compare the links
-    // emitted by the gallery renderer, not the page checksum (which also includes export time).
-    private static readonly Regex GalleryMediaLink = new(
+    // emitted by the thread page renderer, whose checksums also cover the export timestamp.
+    private static readonly Regex PageMediaLink = new(
         @"<a class=""(?:thumb|name)"" href=""\.\./(?<path>media/[0-9a-f]{64}\.[a-z0-9]+)""",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
-    private static async Task<bool> LosesGalleryLinkAsync(ArchiveCollectionExportInspection current, string stage,
+    private static async Task<bool> LosesPageMediaLinkAsync(ArchiveCollectionExportInspection current, string stage,
         CancellationToken token)
     {
         var oldMedia = current.Metadata.Files.Where(file => file.Path.StartsWith("media/", StringComparison.Ordinal))
             .Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
         if (oldMedia.Count == 0) return false;
-        foreach (ArchiveCollectionMember member in current.Metadata.Members.Where(member => member.PostCount == 0))
+        foreach (ArchiveCollectionMember member in current.Metadata.Members)
         {
             HashSet<string> before = await ReadLinksAsync(current.Directory, member.PagePath).ConfigureAwait(false);
             before.IntersectWith(oldMedia);
@@ -211,7 +212,7 @@ internal static class ArchiveCollectionExportReplacement
             using StreamReader reader = File.OpenText(path);
             var links = new HashSet<string>(StringComparer.Ordinal);
             while (await reader.ReadLineAsync(token).ConfigureAwait(false) is { } line)
-                foreach (Match match in GalleryMediaLink.Matches(line))
+                foreach (Match match in PageMediaLink.Matches(line))
                     links.Add(match.Groups["path"].Value);
             return links;
         }
