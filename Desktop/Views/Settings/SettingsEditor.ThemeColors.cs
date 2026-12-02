@@ -161,6 +161,7 @@ public partial class SettingsEditor
             }
         }
         catch (OperationCanceledException) { }
+        catch (ThemeExportUnsafeTargetException) { ReportThemeError(UserThemeText + "exportNeedsSafeTarget"); }
         catch (Exception) { ReportThemeError(UserThemeText + "exportFailed"); }
     }
 
