@@ -171,7 +171,8 @@ def main():
     if args.command == 'classes':
         inventory = (native.discovery_inventory(args.discovery) if args.discovery else
                      native.validate_inventory(json.loads(args.inventory.read_text(encoding='utf-8'))))
-        assignments = native.partition(inventory, shard_count=args.shards)
+        assignments = native.partition(inventory, shard_count=args.shards,
+                                       native=args.shards > native.MAX_REGULAR_WORKERS)
         native.require(Counter(method for shard in assignments for method in shard) ==
                        Counter({case['method']: 1 for case in inventory}), 'Missing/duplicate test method')
         weights = native.class_weights(inventory, native.timing_profile())

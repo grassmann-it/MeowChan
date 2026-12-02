@@ -75,6 +75,14 @@ Worker-Watchdog lief bei diesen Fehlern nicht ab.
   berechnen ihre Testfilter aus der vollständigen VSTest-Discovery. Die
   Klasse ist die kleinste Planungseinheit. Neue Klassen erhalten ein
   Gewicht pro entdecktem Testfall, neue Szenen ein Standardgewicht.
+- Bei 16 nativen Workern erhält Desktop-Shard 16 alle Methoden von
+  `StabilityRunnerHostTests`. Die übrigen Desktop-Klassen verteilen sich nach
+  Laufzeitgewicht auf die ersten 15 Shards. Im Intel-Lauf vom 2. Dezember 2026
+  summierten sich die 16 von 23 beobachteten Fällen auf gut 356 Sekunden.
+  Diese Messung liefert eine Untergrenze. Der eigene Shard gibt den sieben
+  übrigen Fällen Spielraum innerhalb der 600-Sekunden-Suitefrist. Der
+  TRX-Abgleich prüft alle entdeckten IDs einschließlich der
+  Theory-Zeilen. [Testdiagnosen](https://github.com/grassmann-it/MeowChan/actions/runs/46970494622/artifacts/15665170106)
 - Der Plan weist die 33 Validate-Szenen und alle vorgesehenen dedizierten
   Checks pro Plattform genau einmal zu. Jeder Worker prüft seine
   Szenenliste gegen die Registry der gebauten Assembly und die tatsächlichen

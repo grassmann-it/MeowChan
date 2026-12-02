@@ -27,6 +27,7 @@ SPEC.loader.exec_module(watchdog)
 SHARD_COUNT = 8
 MAX_REGULAR_WORKERS = 12
 MAX_WORKERS = 16
+STABILITY_HOST_CLASS = 'MeowChan.DesktopTests.StabilityRunnerHostTests'
 PLATFORMS = ('macos-15', 'macos-15-intel')
 ARCHITECTURES = {'macos-15': 'arm64', 'macos-15-intel': 'x86_64'}
 SCHEMA = 1
@@ -127,10 +128,22 @@ def timing_profile():
     return profile
 
 
-def plan_digest(shape, shard_count=SHARD_COUNT):
+def last_shard_class(cases, shard_count, native):
+    if native and shard_count == 16 and any(
+        case['method'].rsplit('.', 1)[0] == STABILITY_HOST_CLASS for case in cases
+    ):
+        return STABILITY_HOST_CLASS
+    return None
+
+
+def plan_digest(shape, shard_count=SHARD_COUNT, *, native=False):
     # Bind the immutable profile AND algorithm, not machine-local timings. The
     # final gate recomputes this and assignments from the same checked-out source.
-    return digest(dict(shard_count=shard_count, inventory=shape, timing_profile=timing_profile()))
+    plan = dict(shard_count=shard_count, inventory=shape, timing_profile=timing_profile())
+    reserved = last_shard_class(shape, shard_count, native)
+    if reserved is not None:
+        plan['last_shard_class'] = reserved
+    return digest(plan)
 
 
 def class_weights(cases, profile):
@@ -160,14 +173,22 @@ def balance(weights, initial_loads):
     return bins, loads
 
 
-def partition(cases, profile=None, shard_count=SHARD_COUNT):
+def partition(cases, profile=None, shard_count=SHARD_COUNT, *, native=False):
     """Deterministic measured-runtime LPT; whole classes remain atomic."""
     require(type(shard_count) is int and 1 <= shard_count <= MAX_WORKERS, 'Invalid shard count')
     weights = class_weights(cases, timing_profile() if profile is None else profile)
     methods = defaultdict(set)
     for case in cases:
         methods[case['method'].rsplit('.', 1)[0]].add(case['method'])
-    bins, _ = balance(weights, [0] * shard_count)
+    reserved = last_shard_class(cases, shard_count, native)
+    if reserved is None:
+        bins, _ = balance(weights, [0] * shard_count)
+    else:
+        # A partial timing observation is a lower bound. Keep the whole class
+        # on its own worker, then balance all other classes across the rest.
+        del weights[reserved]
+        bins, _ = balance(weights, [0] * (shard_count - 1))
+        bins.append([reserved])
     require(all(bins), 'Inventory cannot populate all eight shards' if shard_count == 8 else 'Inventory cannot populate all shards')
     return [sorted(method for name in names for method in methods[name]) for names in bins]
 
@@ -246,8 +267,8 @@ def run_suite(name, project, output, shard, budget, shard_count=SHARD_COUNT):
                                         discovery / 'discovery-inventory.json')
         report['inventory'] = inventory
         report['inventory_sha256'] = digest(inventory)
-        report['plan_sha256'] = plan_digest(inventory_shape(inventory), shard_count)
-        report['assigned'] = assigned = partition(inventory, shard_count=shard_count)[shard - 1]
+        report['plan_sha256'] = plan_digest(inventory_shape(inventory), shard_count, native=True)
+        report['assigned'] = assigned = partition(inventory, shard_count=shard_count, native=True)[shard - 1]
         settings = output / 'shard.runsettings'
         write_settings(settings, assigned)
         remaining = budget - (time.monotonic() - started)
@@ -337,8 +358,9 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
                 if name not in canonical:
                     canonical[name] = inventory_shape(inventory)
                 require(inventory_shape(inventory) == canonical[name], f'Workers disagree on native inventory: {platform}/{name}')
-                require(suite['plan_sha256'] == plan_digest(canonical[name], shard_count), 'Plan digest mismatch')
-                assigned = partition(inventory, shard_count=shard_count)[shard - 1]
+                require(suite['plan_sha256'] == plan_digest(canonical[name], shard_count, native=True),
+                        'Plan digest mismatch')
+                assigned = partition(inventory, shard_count=shard_count, native=True)[shard - 1]
                 require(suite['assigned'] == assigned, 'Wrong shard assignment')
                 coverage = trx_coverage(directory / name / 'run/results', inventory, assigned)
                 require(suite['coverage'] == coverage, 'Worker coverage report differs from TRX')
@@ -349,7 +371,7 @@ def aggregate(root, platforms, source, shard_count=SHARD_COUNT, candidate=None):
                     f'Missing/duplicate method coverage: {platform}/{name}')
             checks.append(dict(platform=platform, suite=name, methods=len(set(observed[name])),
                                discovered_cases=sum(m['concrete'] + m['deferred'] for m in shape),
-                               plan_sha256=plan_digest(shape, shard_count)))
+                               plan_sha256=plan_digest(shape, shard_count, native=True)))
     return dict(passed=True, source=source, shard_count=shard_count, platforms=platforms, coverage=checks)
 
 

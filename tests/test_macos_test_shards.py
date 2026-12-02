@@ -22,6 +22,16 @@ def inventory():
             for i in range(16) for j in range(1 + i % 3)]
 
 
+def stability_cases():
+    cls = 'MeowChan.DesktopTests.StabilityRunnerHostTests'
+    methods = [('HappyPathRunsThreeBoardsWithNineGetsAndSurvivesTheOfflinePhase', 2),
+               ('AnUnexpectedCatalogResponseStopsTheChanAfterOneRequestAndLaterBoardsAreNotRun', 4),
+               ('AnIntegrityMismatchIsAFailureWithoutAnExceptionAndOtherBoardsStillRun', 2)]
+    methods.extend((f'Fact{i}', 1) for i in range(15))
+    return [dict(id=f'{method}-{i}', method=f'{cls}.{method}', deferred=False)
+            for method, count in methods for i in range(count)]
+
+
 def write_trx(path, cases):
     root = ET.Element('TestRun')
     results = ET.SubElement(root, 'Results')
@@ -58,6 +68,31 @@ class ShardTests(unittest.TestCase):
         self.assertEqual(bins, runner.partition(list(reversed(cases))))
         self.assertEqual(next(i for i, b in enumerate(bins) if 'Example.C01.Theory' in b),
                          next(i for i, b in enumerate(bins) if 'Example.C01.Another' in b))
+
+    def test_native_sixteen_reserves_the_complete_stability_class_and_balances_the_rest(self):
+        stability = stability_cases()
+        other = inventory() + [dict(id='similar', method='MeowChan.DesktopTests.OtherStabilityRunnerHostTests.Fact',
+                                    deferred=False)]
+        cases = other + stability
+        bins = runner.partition(cases, shard_count=16, native=True)
+        expected = sorted({case['method'] for case in stability})
+        self.assertEqual(expected, bins[-1])
+        self.assertEqual(runner.partition(other, shard_count=15), bins[:-1])
+        self.assertEqual(bins, runner.partition(cases[::-1], shard_count=16, native=True))
+        allocated = [case['id'] for shard in bins for case in cases if case['method'] in shard]
+        self.assertEqual(sorted(case['id'] for case in cases), sorted(allocated))
+        self.assertEqual(23, sum(case['method'] in bins[-1] for case in cases))
+        path = self.root / 'stability.runsettings'
+        runner.write_settings(path, bins[-1])
+        self.assertEqual('|'.join(f'FullyQualifiedName={method}' for method in expected),
+                         ET.parse(path).findtext('./RunConfiguration/TestCaseFilter'))
+        self.assertEqual(runner.partition(cases, shard_count=12),
+                         runner.partition(cases, shard_count=12, native=True))
+        self.assertEqual(runner.partition(other, shard_count=16),
+                         runner.partition(other, shard_count=16, native=True))
+        shape = runner.inventory_shape(cases)
+        self.assertNotEqual(runner.plan_digest(shape, 16), runner.plan_digest(shape, 16, native=True))
+        self.assertEqual(runner.plan_digest(shape, 12), runner.plan_digest(shape, 12, native=True))
 
     def test_measured_low_row_costs_are_separated_and_growth_has_fallback(self):
         profile = dict(fallback_case_ms=10, classes={
@@ -263,20 +298,24 @@ class ShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.trx_coverage(self.root, cases, [c['method'] for c in cases])
 
-    def matrix(self, platforms=('macos-15',), count=8):
-        cases = runner.validate_inventory(inventory())
-        bins = runner.partition(cases, shard_count=count)
+    def matrix(self, platforms=('macos-15',), count=8, desktop_cases=None):
+        core = runner.validate_inventory(inventory())
+        desktop = runner.validate_inventory(desktop_cases) if desktop_cases is not None else core
+        plans = {name: (cases, runner.partition(cases, shard_count=count, native=True))
+                 for name, cases in (('core', core), ('desktop', desktop))}
         for platform in platforms:
-            for shard, assigned in enumerate(bins, 1):
+            for shard in range(1, count + 1):
                 directory = self.root / platform / f'shard-{shard:02}'
                 suites = []
                 for name, _ in runner.watchdog.PROJECTS:
+                    cases, bins = plans[name]
+                    assigned = bins[shard - 1]
                     target = directory / name / 'run/results'
                     write_trx(target / 'tests.trx', [c for c in cases if c['method'] in assigned])
                     suites.append(dict(name=name, passed=True, budget_seconds=300 if name == 'core' else 600,
                                        discovery=dict(OK, budget_seconds=60), run=dict(OK, budget_seconds=250),
                                        inventory=cases, inventory_sha256=runner.digest(cases), assigned=assigned,
-                                       plan_sha256=runner.plan_digest(runner.inventory_shape(cases), count),
+                                       plan_sha256=runner.plan_digest(runner.inventory_shape(cases), count, native=True),
                                        coverage=runner.trx_coverage(target, cases, assigned)))
                 runner.write_json(directory / 'manifest.json', dict(schema=1, shard=shard, shard_count=count,
                     platform=platform, architecture=runner.ARCHITECTURES[platform], source=SOURCE, candidate=False, suites=suites, passed=True))
@@ -300,13 +339,26 @@ class ShardTests(unittest.TestCase):
             runner.aggregate(self.root, ['macos-15'], SOURCE, 9)
 
     def test_extended_native_gate_requires_worker_sixteen_and_preserves_candidate_bound(self):
-        self.matrix(runner.PLATFORMS, count=16)
+        stability = stability_cases()
+        self.matrix(runner.PLATFORMS, count=16, desktop_cases=inventory() + stability)
         result = runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
         self.assertTrue(result['passed'])
         self.assertEqual(4, len(result['coverage']))
+        worker = self.root / 'macos-15-intel/shard-16'
+        path = worker / 'manifest.json'
+        manifest = json.loads(path.read_text())
+        desktop = manifest['suites'][1]
+        self.assertEqual(sorted({case['method'] for case in stability}), desktop['assigned'])
+        self.assertEqual(23, desktop['coverage']['discovered_cases'])
+        trx = worker / 'desktop/run/results/tests.trx'
+        original = trx.read_bytes()
+        write_trx(trx, stability[1:])
+        with self.assertRaisesRegex(ValueError, 'TRX definition inventory differs'):
+            runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
+        trx.write_bytes(original)
         with self.assertRaisesRegex(ValueError, 'Invalid shard count'):
             runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=True)
-        (self.root / 'macos-15-intel/shard-16/manifest.json').unlink()
+        path.unlink()
         with self.assertRaisesRegex(ValueError, 'Missing/extra workers'):
             runner.aggregate(self.root, list(runner.PLATFORMS), SOURCE, 16, candidate=False)
 
