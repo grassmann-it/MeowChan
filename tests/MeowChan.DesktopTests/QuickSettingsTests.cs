@@ -34,6 +34,7 @@ public sealed class QuickSettingsTests : IDisposable
         // start muted, volume; in the media sidebar: autoplay, repeat, start muted) and "keep images expanded" are in the popover.
         Assert.Equal(new[]
         {
+            SettingsFieldId.ReaderColorScheme,
             ReaderQuickSettings.MediaClickFieldId, SettingsFieldId.ReaderKeepImagesExpanded, SettingsFieldId.ReaderMediaSidebar, SettingsFieldId.ReaderMediaSidebarScope, SettingsFieldId.MediaSidebarInfo, SettingsFieldId.ReaderMediaSidebarSide,
             SettingsFieldId.ReaderTextlessLargeImages, SettingsFieldId.ReaderTextlessMediaWidth,
             SettingsFieldId.ReaderFocusedMediaEnlarge, SettingsFieldId.ReaderFocusedMediaScalePercent, SettingsFieldId.ReaderHoverEnlarge,
@@ -123,7 +124,7 @@ public sealed class QuickSettingsTests : IDisposable
             {
                 keys.Add(field.LabelKey);
                 if (field.HintKey != null) keys.Add(field.HintKey);
-                if (field is QuickChoiceField choice) keys.AddRange(choice.Choices.Select(option => option.LabelKey));
+                if (field is QuickChoiceField choice) keys.AddRange(choice.Choices.Select(option => option.LabelKey).OfType<string>());
             }
             foreach (string key in keys)
             {

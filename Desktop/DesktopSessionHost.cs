@@ -640,6 +640,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         frozen.SettingsBaselineDownloadPath = settings.SettingsBaselineDownloadPath;
         frozen.PendingDownloadRootBinding = settings.PendingDownloadRootBinding;
         frozen.SettingsBaselineReadingFontSize = settings.SettingsBaselineReadingFontSize;
+        frozen.SettingsBaselineReaderColorScheme = settings.SettingsBaselineReaderColorScheme;
         frozen.SettingsBaselineWorkspaceMode = settings.SettingsBaselineWorkspaceMode;
         frozen.SettingsBaselineVideoVolume = settings.SettingsBaselineVideoVolume;
         frozen.SettingsBaselineGalleryPlayback = settings.SettingsBaselineGalleryPlayback;

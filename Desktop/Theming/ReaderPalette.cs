@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Media;
-using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Theming;
 
@@ -37,8 +36,6 @@ internal sealed record ReaderPalette(
             if (string.Equals(preset.Name, value, StringComparison.OrdinalIgnoreCase)) return preset;
         return null;
     }
-
-    internal static string Label(string preference) => preference == AppTheme ? Texts.T("settings.reader.palette.app") : preference;
 
     internal IReadOnlyDictionary<string, string> Colors() => new Dictionary<string, string>(StringComparer.Ordinal)
     {

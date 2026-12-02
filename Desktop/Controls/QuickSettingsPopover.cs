@@ -388,7 +388,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
                 ComboBox box = new()
                 {
                     HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Center,
-                    ItemsSource = choice.Choices.Select(option => new ChoiceItem(option.Value, Texts.T(option.LabelKey))).ToArray()
+                    ItemsSource = choice.Choices.Select(option => new ChoiceItem(option.Value, option.Label)).ToArray()
                 };
                 box.SelectionChanged += (_, _) => { if (box.SelectedItem is ChoiceItem item) Edited(field, item.Value); };
                 editor = box;

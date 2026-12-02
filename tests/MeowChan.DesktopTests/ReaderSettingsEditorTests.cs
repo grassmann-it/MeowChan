@@ -133,10 +133,13 @@ public sealed class ReaderSettingsEditorTests : IDisposable
     public void ReaderChoicesHaveStableSemanticValuesAndLanguageRefreshPreservesDrafts()
     {
         SettingsEditor editor = CreateEditor();
-        Invoke(editor, "RefreshReaderChoices", "SinceOp", "Hover", "Limited");
+        Invoke(editor, "RefreshReaderChoices", "SinceOp", "Hover", "Limited", "Yotsuba B");
         Assert.Equal(new[] { "System", "Long", "SinceOp", "RelativeToNow" }, editor.ReaderDateStyleChoices.Select(item => item.Value));
         Assert.Equal(new[] { "Hide", "Hover", "Always" }, editor.ReaderSpoilersChoices.Select(item => item.Value));
         Assert.Equal(new[] { "Unlimited", "Limited" }, editor.GalleryFitUpscaleChoices.Select(item => item.Value));
+        Assert.Equal(new[] { "AppTheme", "Yotsuba", "Yotsuba B", "Futaba", "Tomorrow", "Photon" },
+            editor.ReaderColorSchemeChoices.Select(item => item.Value));
+        Assert.Equal("App theme", editor.ReaderColorSchemeChoices[0].Label);
         Assert.Equal("SinceOp", editor.SelectedReaderDateStyle!.Value);
         Assert.Equal("Hover", editor.SelectedReaderSpoilers!.Value);
         Assert.True(editor.IsGalleryFitLimited);
@@ -151,6 +154,10 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Equal("SinceOp", editor.SelectedReaderDateStyle!.Value);
         Assert.Equal("Hover", editor.SelectedReaderSpoilers!.Value);
         Assert.Equal("Limited", editor.SelectedGalleryFitUpscale!.Value);
+        Assert.Equal("Yotsuba B", editor.SelectedReaderColorScheme!.Value);
+        Assert.Equal("App-Farbschema", editor.ReaderColorSchemeChoices[0].Label);
+        Assert.Equal(ReaderQuickSettings.ColorSchemeField.Choices.Select(item => (item.Value, item.Label)),
+            editor.ReaderColorSchemeChoices.Select(item => (item.Value, item.Label)));
         Assert.Equal(Texts.T("settings.reader.dateStyle.sinceOp"), editor.SelectedReaderDateStyle.Label);
         Assert.Equal(Texts.T("settings.reader.spoilers.hover"), editor.SelectedReaderSpoilers.Label);
         Assert.Equal(Texts.T("settings.gallery.fitUpscale.limited"), editor.SelectedGalleryFitUpscale.Label);
@@ -406,6 +413,8 @@ public sealed class ReaderSettingsEditorTests : IDisposable
         Assert.Equal(savedBefore, System.Text.Json.JsonSerializer.Serialize(saved));
         if (id == SettingsFieldId.ReadingFontSize)
             Assert.Equal(value, Get<string>(editor, "_initialReadingFontSize"));
+        if (id == SettingsFieldId.ReaderColorScheme)
+            Assert.Equal(value, Get<string>(editor, "_initialReaderColorScheme"));
     }
 
     [Fact]
@@ -534,7 +543,8 @@ public sealed class ReaderSettingsEditorTests : IDisposable
             GetInput(editor, name).Text = value.ToString(CultureInfo.InvariantCulture);
         }
         Invoke(editor, "RefreshReaderChoices", desired.ReaderDateStyle, desired.ReaderSpoilers,
-            desired.GalleryFitUpscaleLimited ? "Limited" : "Unlimited");
+            desired.GalleryFitUpscaleLimited ? "Limited" : "Unlimited", desired.ReaderColorScheme);
+        Set(editor, "_initialReaderColorScheme", saved.ReaderColorScheme);
         Config candidate = saved.Clone();
         Invoke(editor, "ApplyReaderDraft", candidate);
         return candidate;
@@ -557,7 +567,7 @@ public sealed class ReaderSettingsEditorTests : IDisposable
                 Text = value.ToString(CultureInfo.InvariantCulture)
             });
         }
-        Invoke(editor, "RefreshReaderChoices", "SinceOp", "Hover", "Limited");
+        Invoke(editor, "RefreshReaderChoices", "SinceOp", "Hover", "Limited", defaults.ReaderColorScheme);
         return editor;
     }
 

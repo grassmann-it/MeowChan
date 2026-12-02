@@ -4,14 +4,18 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
 
 /// <summary>How a quick setting is edited in the popover.</summary>
 internal enum QuickSettingKind { Choice, Integer, Toggle }
 
-/// <summary>One option of a choice setting: the value stored in the configuration and the key of its label.</summary>
-internal sealed record QuickSettingChoice(string Value, string LabelKey);
+/// <summary>One option of a choice setting. Without a label key, the stored value is its display name.</summary>
+internal sealed record QuickSettingChoice(string Value, string? LabelKey = null)
+{
+    internal string Label => LabelKey == null ? Value : Texts.T(LabelKey);
+}
 
 /// <summary>
 /// One setting offered by a quick settings popover. It names the setting by its <see cref="SettingsFieldId"/> (the same id the

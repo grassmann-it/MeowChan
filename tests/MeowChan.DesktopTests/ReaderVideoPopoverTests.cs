@@ -52,7 +52,11 @@ public sealed class ReaderVideoPopoverTests : IDisposable
         foreach (QuickSettingsEntry entry in ReaderQuickSettings.Layout)
         {
             if (entry is QuickSettingsSection header) section = header.TitleKey;
-            else if (entry is QuickSettingsFieldEntry row) { if (!groups.TryGetValue(section!, out List<string>? list)) groups[section!] = list = new(); list.Add(row.Field.Id); }
+            else if (entry is QuickSettingsFieldEntry row && section != null)
+            {
+                if (!groups.TryGetValue(section, out List<string>? list)) groups[section] = list = new();
+                list.Add(row.Field.Id);
+            }
         }
         Assert.Equal(new[] { SettingsFieldId.ReaderInlineVideoAutoplayMuted, SettingsFieldId.GalleryVideoRepeat, SettingsFieldId.VideoStartMuted, SettingsFieldId.VideoVolume },
             groups["quicksettings.reader.section.postVideo"]);

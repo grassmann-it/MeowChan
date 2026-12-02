@@ -13,6 +13,7 @@ internal static class SettingsFieldId
     internal const string MonitorClipboardUrls = nameof(MonitorClipboardUrls);
     internal const string ReadingFontSize = nameof(ReadingFontSize);
     internal const string ReaderPostWidth = nameof(ReaderPostWidth);
+    internal const string ReaderColorScheme = nameof(ReaderColorScheme);
     internal const string ReaderThumbnailWidth = nameof(ReaderThumbnailWidth);
     internal const string ReaderDateStyle = nameof(ReaderDateStyle);
     internal const string ReaderSpoilers = nameof(ReaderSpoilers);

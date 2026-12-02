@@ -179,10 +179,11 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         string[] sections = layout.OfType<QuickSettingsSection>().Select(section => section.TitleKey).ToArray();
         Assert.Equal(["quicksettings.reader.section.view", "quicksettings.reader.section.media", "quicksettings.reader.section.postVideo",
             "quicksettings.reader.section.sidebarVideo", "quicksettings.reader.section.text", "quicksettings.reader.section.thread"], sections);
-        Assert.IsType<QuickSettingsSection>(layout[0]);
+        Assert.Equal(SettingsFieldId.ReaderColorScheme, Assert.IsType<QuickSettingsFieldEntry>(layout[0]).Field.Id);
+        Assert.IsType<QuickSettingsSection>(layout[1]);
         // Section "view (this session only)": the three switches and the post filters action.
         Assert.Equal(["reader.view.media-only", "reader.view.hide-media", "reader.view.conversation", "reader.post-filters"],
-            layout.Skip(1).TakeWhile(entry => entry is QuickSettingsSessionEntry).Cast<QuickSettingsSessionEntry>().Select(entry => entry.CommandId));
+            layout.Skip(2).TakeWhile(entry => entry is QuickSettingsSessionEntry).Cast<QuickSettingsSessionEntry>().Select(entry => entry.CommandId));
         Assert.True(layout.OfType<QuickSettingsSessionEntry>().Single(entry => entry.CommandId == "reader.post-filters").IsAction);
         // Section "thread" holds "Show new posts automatically".
         Assert.Equal("watch.follow-live", ((QuickSettingsSessionEntry)layout[^1]).CommandId);

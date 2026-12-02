@@ -2,11 +2,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Theming;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Testing;
@@ -57,7 +60,7 @@ internal static class ReaderQuickSettingsChecks
             lease.Dispose();
             Directory.Delete(profile, recursive: true);
         }
-        Console.WriteLine("SMOKE reader quick settings: settings gear, popover under the gear, live edit of width, image width, font size and spoilers, Escape and focus return, all-settings request and failed save passed.");
+        Console.WriteLine("SMOKE reader quick settings: settings gear, live color schemes in light and dark, live display edits, Escape and focus return, all-settings request and failed save passed.");
     }
 
     private static async Task CheckAsync(ArchivePage page, Window window)
@@ -103,6 +106,8 @@ internal static class ReaderQuickSettingsChecks
             + "; header " + surface.Header.Bounds + " at " + surface.Header.TranslatePoint(default, surface) + ", close " + surface.CloseButton.Bounds + " margin " + surface.CloseButton.Margin
             + ", columns " + string.Join("/", surface.Header.ColumnDefinitions.Select(column => column.ActualWidth)) + ", body " + surface.Body.Bounds + " extent " + surface.Body.Extent
             + ", padding " + surface.Padding);
+        ComboBox scheme = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderColorScheme)!;
+        await CheckColorSchemesAsync(page, window, config, scheme, surface);
 
         // A choice and a number are applied to the reader within the live budget and the editors keep showing them.
         ComboBox width = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderPostWidth)!;
@@ -122,8 +127,8 @@ internal static class ReaderQuickSettingsChecks
 
         // A failed save is reported in the popover and the confirmed value comes back. Since W3-15 the popover shows a localized cause
         // (UserFacingError), never Exception.Message: an unknown failure reads "error.cause.other", an IOException "error.cause.io".
-        ComboBox date = (ComboBox)surface.EditorOf(SettingsFieldId.ReaderDateStyle)!;
-        QuickSettingsSurface.ChoiceItem[] dates = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)date.ItemsSource!).ToArray();
+        QuickSettingsSurface.ChoiceItem yotsuba = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)scheme.ItemsSource!)
+            .Single(item => item.Value == "Yotsuba");
         foreach ((Exception failure, string cause) in new (Exception, string)[]
         {
             (new InvalidOperationException("smoke failure"), "error.cause.other"),
@@ -132,10 +137,12 @@ internal static class ReaderQuickSettingsChecks
         {
             fail = failure;
             string expected = Texts.T("quicksettings.failed", Texts.T(cause));
-            date.SelectedItem = dates.Single(item => item.Value == "Long");
+            scheme.SelectedItem = yotsuba;
             await Program.WaitUntilAsync(() => surface.Status.IsVisible && surface.Status.Text == expected, () => "no failure shown as '" + expected + "': " + surface.Status.Text);
-            Require(!surface.Status.Text!.Contains("smoke failure") && config.ReaderDateStyle == "System" && (date.SelectedItem as QuickSettingsSurface.ChoiceItem)?.Value == "System",
-                "A failed save did not keep the confirmed value: " + surface.Status.Text);
+            Require(!surface.Status.Text!.Contains("smoke failure") && config.ReaderColorScheme == ReaderPalette.AppTheme
+                && scheme.SelectedItem is QuickSettingsSurface.ChoiceItem { Value: ReaderPalette.AppTheme }
+                && ThemePresetChecks.Solid(page.FindControl<Grid>("ReaderPostSurface")!.Background) == SmokeThemeResources.Color(window, "Reader.Canvas"),
+                "A failed save did not keep the app palette and confirmed choice: " + surface.Status.Text);
         }
         fail = null;
 
@@ -148,19 +155,57 @@ internal static class ReaderQuickSettingsChecks
             .Single(list => Avalonia.Automation.AutomationProperties.GetAutomationId(list) == "ArchivePosts");
         await Program.WaitUntilAsync(() => posts.IsKeyboardFocusWithin, () => "the focus did not return to the reader posts");
 
-        // "All reader settings" asks the shell for the last changed setting, and the popover is gone afterwards. The page keeps its one
-        // popover (ArchivePage.OpenReaderQuickSettings), so the last edit is still the date style whose save failed above: the
-        // settings page opens where the reader just tried a change.
+        // Simulate the shell applying a palette saved from the full Settings page while the popover is closed.
+        config.ReaderColorScheme = "Photon";
+        ReaderSettingsPreferences.Apply(page, config);
         page.OpenReaderQuickSettings();
         await Program.WaitUntilAsync(() => page.IsQuickSettingsOpen, () => "the popover did not open again");
         QuickSettingsSurface again = page.ReaderQuickSettings!.Surface;
         Require(((ComboBox)again.EditorOf(SettingsFieldId.ReaderPostWidth)!).SelectedItem is QuickSettingsSurface.ChoiceItem { Value: Config.ReaderPostWidthFull },
             "The reopened popover does not show the confirmed values.");
+        Require(scheme.SelectedItem is QuickSettingsSurface.ChoiceItem { Value: "Photon" }, "The reopened popover missed the palette from full Settings.");
+        // "All reader settings" reveals the most recently edited field.
         again.AllSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Program.WaitUntilAsync(() => !page.IsQuickSettingsOpen, () => "all settings did not close the popover");
         Require(ReferenceEquals(again, surface), "Reopening built a second popover surface.");
-        Require(allSettings.Count == 1 && allSettings[0] == SettingsFieldId.ReaderDateStyle, "All reader settings named " + string.Join(",", allSettings));
-        _ = window;
+        Require(allSettings.Count == 1 && allSettings[0] == SettingsFieldId.ReaderColorScheme, "All reader settings named " + string.Join(",", allSettings));
+    }
+
+    private static async Task CheckColorSchemesAsync(ArchivePage page, Window window, Config config, ComboBox scheme, QuickSettingsSurface surface)
+    {
+        QuickSettingsSurface.ChoiceItem[] choices = ((IEnumerable<QuickSettingsSurface.ChoiceItem>)scheme.ItemsSource!).ToArray();
+        Require(choices.Select(item => item.Value).SequenceEqual(new[] { "AppTheme", "Yotsuba", "Yotsuba B", "Futaba", "Tomorrow", "Photon" })
+            && choices[0].Label == Texts.T("settings.reader.palette.app"), "The Reader palette choices differ from Settings.");
+        Point? bottom = scheme.TranslatePoint(new Point(0, scheme.Bounds.Height), surface.Body);
+        Require(scheme.Bounds.Height > 0 && bottom is { } edge && edge.Y <= surface.Body.Viewport.Height,
+            "The Reader color scheme requires scrolling to reach it.");
+
+        Grid postSurface = page.FindControl<Grid>("ReaderPostSurface")!;
+        Border quote = page.FindControl<Border>("QuotePreviewCard")!;
+        ThemeVariant? savedTheme = window.RequestedThemeVariant;
+        try
+        {
+            foreach (ThemeVariant variant in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                window.RequestedThemeVariant = variant;
+                await Program.WaitUntilAsync(() => window.ActualThemeVariant == variant && postSurface.ActualThemeVariant == variant);
+                Color appCanvas = SmokeThemeResources.Color(window, "Reader.Canvas");
+                Color appCard = SmokeThemeResources.Color(window, "Reader.Card");
+                Color appShell = SmokeThemeResources.Color(window, "Workspace.Background");
+                foreach (QuickSettingsSurface.ChoiceItem choice in choices.Skip(1).Append(choices[0]))
+                {
+                    scheme.SelectedItem = choice;
+                    await Program.WaitUntilAsync(() => config.ReaderColorScheme == choice.Value);
+                    ReaderPalette? palette = ReaderPalette.Find(choice.Value);
+                    Color canvas = palette == null ? appCanvas : Color.Parse(palette.Canvas);
+                    Color card = palette == null ? appCard : Color.Parse(palette.Card);
+                    Require(ThemePresetChecks.Solid(postSurface.Background) == canvas && SmokeThemeResources.Color(quote, "Reader.Card") == card
+                        && SmokeThemeResources.Color(window, "Workspace.Background") == appShell,
+                        $"Reader color scheme {choice.Value} did not apply to posts and quote previews in {variant}.");
+                }
+            }
+        }
+        finally { window.RequestedThemeVariant = savedTheme; }
     }
 
     private static void Require(bool condition, string message)

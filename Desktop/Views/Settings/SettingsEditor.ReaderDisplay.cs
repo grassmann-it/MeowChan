@@ -595,6 +595,7 @@ public partial class SettingsEditor
         candidate.ReaderPreviewPrefetchPosts = GetInteger(ReaderPreviewPrefetchPosts, ReaderPreviewPrefetchPostsLabel, Config.ReaderPreviewPrefetchPostsMinimum, Config.ReaderPreviewPrefetchPostsMaximum);
         candidate.ReaderPreviewSizeMemory = GetInteger(ReaderPreviewSizeMemory, ReaderPreviewSizeMemoryLabel, Config.ReaderPreviewSizeMemoryMinimum, Config.ReaderPreviewSizeMemoryMaximum);
         candidate.ReaderColorScheme = SelectedReaderColorScheme?.Value ?? _config.ReaderColorScheme;
+        candidate.SettingsBaselineReaderColorScheme = _initialReaderColorScheme;
         candidate.ReaderDateStyle = SelectedReaderDateStyle?.Value ?? _config.ReaderDateStyle;
         candidate.ReaderSpoilers = SelectedReaderSpoilers?.Value ?? _config.ReaderSpoilers;
         candidate.GalleryFitUpscaleLimited = IsGalleryFitLimited;
@@ -674,6 +675,10 @@ public partial class SettingsEditor
                     break;
                 case SettingsFieldId.ReaderPostWidth:
                     SelectedReaderPostWidth = ReaderPostWidthChoices.FirstOrDefault(item => item.Value == _config.ReaderPostWidth) ?? SelectedReaderPostWidth;
+                    break;
+                case SettingsFieldId.ReaderColorScheme:
+                    _initialReaderColorScheme = _config.ReaderColorScheme;
+                    SelectedReaderColorScheme = Choice(ReaderColorSchemeChoices, _config.ReaderColorScheme);
                     break;
                 case SettingsFieldId.ReaderThumbnailWidth:
                     ReaderThumbnailWidth = _config.ReaderThumbnailWidth;

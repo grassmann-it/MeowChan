@@ -2440,9 +2440,10 @@ does not apply the draft. Applying a saved change keeps your place in the open
 reader: it does not jump to another post, take keyboard focus or switch the
 thread's tab.
 
-Under **Reading & media**, expand **More settings** if needed. In **Display**,
-set **Reader color scheme** to **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
-or **Photon** to change the post area and quote previews, then choose **Save**.
+Open the Reader toolbar’s **Settings** gear and choose **Reader color scheme**.
+**Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** and **Photon** change the
+post area and quote previews. The gear saves your choice immediately. The same
+setting is under **Settings → Reading & media → Display**, where it uses **Save**.
 Choose **App theme** to use the app's colors there again. The rest of the app,
 including the gallery interface, follows **Settings → Interface → Theme**.
 The gallery’s image background defaults to **Black**. Choose **Background → Theme**
@@ -2450,10 +2451,11 @@ in the gallery to use the app color behind images. **OLED Black**
 and **Sepia** are fixed app palettes. **Customize colors…** edits the **Light**
 and **Dark** palettes, which also apply when **System** chooses either one.
 
-Öffne **Einstellungen → Lesen & Medien** und klappe bei Bedarf **Weitere
-Einstellungen** auf. Wähle unter **Darstellung → Farbschema des Readers**
-**Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** oder **Photon** und dann
-**Speichern**. Die Auswahl färbt die Beitragsfläche und die Zitatvorschau.
+Öffne in der Reader-Leiste das Zahnrad **Einstellungen** und wähle
+**Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
+und **Photon** färben die Beitragsfläche und die Zitatvorschau. Das Zahnrad
+speichert deine Auswahl sofort. Unter **Einstellungen → Lesen & Medien →
+Darstellung** übernimmst du dieselbe Einstellung mit **Speichern**.
 Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
 der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
 Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.
@@ -2491,7 +2493,7 @@ not here; lowering them keeps existing entries and only prevents growth beyond t
 
 ### Reader media sidebar and inline video
 
-**View → Reader settings…** opens a small panel with frequently used display
+The Reader toolbar’s **Settings** gear opens a small panel with frequently used display
 settings. Changes are saved and apply immediately; **All reader settings** opens
 the full Settings page. The panel includes reading history, media enlargement,
 sidebar and inline-video controls. The full Settings page still uses Save/Discard.

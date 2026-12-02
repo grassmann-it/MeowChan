@@ -240,6 +240,7 @@ namespace MeowChan
             ShortcutsEditor.DraftEdited += (_, _) => RetireSavedStatus();
             _initialCompactDensity = config.CompactDensity;
             _initialReadingFontSize = config.ReadingFontSize;
+            _initialReaderColorScheme = config.ReaderColorScheme;
             _initialWorkspaceMode = config.WorkspaceMode;
             _initialVideoVolume = config.VideoVolume;
             _applySettings = applySettings;
@@ -814,6 +815,7 @@ namespace MeowChan
         internal void CancelChanges()
         {
             if (IsBusy || !IsAvailable || _isClosed) return;
+            _initialReaderColorScheme = _config.ReaderColorScheme;
             ShortcutsEditor.Load(_config.ShortcutBindings);
             _downloadRootReselected = false;
             DownloadPath = _config.DownloadPath;
@@ -1379,6 +1381,7 @@ namespace MeowChan
                     _config.CopySettingsFieldsFrom(candidate);
                 _initialCompactDensity = _config.CompactDensity;
                 _initialReadingFontSize = _config.ReadingFontSize;
+                _initialReaderColorScheme = _config.ReaderColorScheme;
                 _initialWorkspaceMode = _config.WorkspaceMode;
                 if (!_isClosed)
                 {
