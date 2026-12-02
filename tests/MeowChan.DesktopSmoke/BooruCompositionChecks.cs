@@ -13,6 +13,7 @@ using MeowChan.Testing;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
 using MeowChan.Interfaces;
 using MeowChan.Tests.Shared;
 
@@ -42,12 +43,14 @@ internal static class BooruCompositionChecks
         Directory.CreateDirectory(shots);
         string profile = TemporaryWorkspacePaths.CreateDirectory("booru-composition-");
         string media = Path.Combine(profile, "media");
+        Directory.CreateDirectory(media);
+        DownloadRootBinding target = DownloadRootBinding.Capture(media)
+            ?? throw new InvalidOperationException("Could not identify the temporary download volume for the Booru composition smoke.");
         // This scenario checks the in-memory page lifetime. Persisted tabs are covered separately.
-        new Config { DownloadPath = media, AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
+        new Config { DownloadPath = media, StoredDownloadRoot = target, AutomaticUpdateChecks = false, SaveUrlsOnExit = false, FirstRunSetupVersion = 1,
             MinimumFreeSpaceGiB = 0, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Advanced", MaxParallelDownloads = 1,
             RestoreBooruSearchTabs = false }
             .SaveConfig(profile);
-        Directory.CreateDirectory(media);
         using DanbooruStub stub = new();
         uint[] colors = { 0xFFD9534F, 0xFF5CB85C, 0xFF428BCA, 0xFFF0AD4E };
         for (int index = 0; index < colors.Length; index++)
@@ -225,7 +228,11 @@ internal static class BooruCompositionChecks
 
             // ---- one explicit original into the shared queue ----------------------------------------------------------------
             Click(Find<Button>(page, BooruWorkbenchView.LoadPrefix + "8004"));
-            await Program.WaitUntilAsync(() => Text(page).Contains("Added to the download queue."), () => "queued notice missing");
+            await Program.WaitUntilAsync(() => Text(page).Contains("Added to the download queue."), () =>
+            {
+                BooruResultRowView? row = page.Model.Search.View.Rows.FirstOrDefault(item => item.Post.PostId == "8004");
+                return $"post 8004: load={row?.Load}, code={row?.LoadCode}, local={row?.LocalState}, active originals={host.BooruComposition?.Originals.ActiveCount}";
+            });
             Require(host.BooruComposition.Originals.ActiveCount == 1, "Load original did not admit exactly one queue job.");
             Button queuedAction = ResultAction(page, "8004");
             Require(queuedAction.Name == BooruWorkbenchView.CancelLoadPrefix + "8004" || !queuedAction.IsEnabled,
