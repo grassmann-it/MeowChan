@@ -82,9 +82,14 @@ public sealed class DeadAffordanceGuardTests
         {
             Border card = page.FindControl<Border>("QuotePreviewCard")!;
             Assert.NotNull(card.Background);
+            Assert.True(card.IsHitTestVisible);
             Assert.NotNull(card.Cursor);
-            card.Resources["Workspace.Card"] = Avalonia.Media.Brushes.Magenta;
+            Assert.True(DeadAffordanceGuard.Handles(card, InputElement.PointerReleasedEvent));
+
+            card.Resources["Reader.Card"] = Avalonia.Media.Brushes.Magenta;
             Assert.Same(Avalonia.Media.Brushes.Magenta, card.Background);
+            card.Resources["Reader.Card"] = Avalonia.Media.Brushes.Cyan;
+            Assert.Same(Avalonia.Media.Brushes.Cyan, card.Background);
         }
         finally { page.EndLifetime(); }
     });
