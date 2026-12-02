@@ -100,9 +100,10 @@ internal static class BooruText
             BooruSearchStatus.Searching => view.IsPostResult
                 ? Texts.T("booru.ui.status.lookingUp", view.ExecutedPostId)
                 : Texts.T("booru.ui.status.searching", query),
-            BooruSearchStatus.Results => view.IsPostResult
-                ? Texts.T("booru.ui.status.post", view.ExecutedPostId)
-                : Texts.Count("booru.ui.status.results", view.Rows.Length, view.Rows.Length, view.Page, query),
+            BooruSearchStatus.Results when view.IsPostResult => Texts.T(
+                view.VisibleRows.Any(row => row.CanLoad && !row.CanRetry) ? "booru.ui.status.post" : "booru.ui.status.postFound",
+                view.ExecutedPostId),
+            BooruSearchStatus.Results => Texts.Count("booru.ui.status.results", view.Rows.Length, view.Rows.Length, view.Page, query),
             BooruSearchStatus.Empty => Texts.T("booru.ui.status.empty", query, view.Page),
             BooruSearchStatus.Offline => Texts.T("booru.ui.status.offline"),
             BooruSearchStatus.RateLimited => paused && view.RetryAt is { } until
@@ -207,7 +208,7 @@ internal static class BooruText
             "booru.ui.loadFilter.name", "booru.ui.loadFilter.all", "booru.ui.loadFilter.toLoad", "booru.ui.loadFilter.saved",
             "booru.ui.loadFilter.count", "booru.ui.loadFilter.empty", "booru.ui.loadFilter.unknown",
             "booru.ui.status.idle", "booru.ui.status.idlePost", "booru.ui.status.searching", "booru.ui.status.lookingUp",
-            "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.empty", "booru.ui.status.offline",
+            "booru.ui.status.results", "booru.ui.status.post", "booru.ui.status.postFound", "booru.ui.status.empty", "booru.ui.status.offline",
             "booru.ui.status.rateLimited", "booru.ui.status.cooldown", "booru.ui.status.pauseOver", "booru.ui.status.denied",
             "booru.ui.status.notFound", "booru.ui.status.unavailable", "booru.ui.status.failed", "booru.ui.status.pluginMismatch", "booru.ui.status.retry",
             "booru.ui.status.responseFormat",

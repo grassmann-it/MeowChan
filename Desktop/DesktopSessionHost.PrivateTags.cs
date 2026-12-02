@@ -182,7 +182,8 @@ internal sealed partial class DesktopSessionHost
     internal MediaSelectionTagServices SelectionTagServices(Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
         new(GetPublishedPrivateTagSnapshot,
             (name, subjects, revision, token) => DefineAndSetMediaSubjectTagsAsync(name, subjects, revision, allowsWrite, token),
-            (tag, subjects, assigned, revision, token) => SetMediaSubjectTagsAsync(tag, subjects, assigned, revision, allowsWrite, token));
+            (tag, subjects, assigned, revision, token) => SetMediaSubjectTagsAsync(tag, subjects, assigned, revision, allowsWrite, token),
+            allowsWrite);
 
     private static void RequireAllowedMediaSubjects(IReadOnlyList<MediaTagSubject> subjects,
         Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite)

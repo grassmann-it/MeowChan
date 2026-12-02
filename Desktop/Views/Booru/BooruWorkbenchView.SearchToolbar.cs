@@ -60,8 +60,6 @@ internal sealed partial class BooruWorkbenchView
             return item;
         })).ToArray();
         _sourcePicker.ItemsSource = items;
-        _sourcePicker.IsVisible = items.Length > 1;
-        if (!_sourcePicker.IsVisible) return _sourcePicker;
         _sourcePicker.SelectionChanged += (_, _) =>
         {
             if (_applying || _sourcePicker.SelectedItem is not ComboBoxItem selected) return;
@@ -82,6 +80,7 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_sourcePicker.ItemsSource is not ComboBoxItem[] items) return;
         string label = Texts.T("booru.tabs.source");
+        _sourcePicker.PlaceholderText = label;
         AutomationProperties.SetName(_sourcePicker, label);
         ToolTip.SetTip(_sourcePicker, label);
         foreach (ComboBoxItem item in items)
@@ -94,10 +93,20 @@ internal sealed partial class BooruWorkbenchView
                 AutomationProperties.SetHelpText(item, tip);
                 ToolTip.SetTip(item, tip);
             }
-        _sourcePicker.SelectedItem = items.FirstOrDefault(item => item.Tag is IBooruSearchPort source
+        ComboBoxItem? selection = items.FirstOrDefault(item => item.Tag is IBooruSearchPort source
             ? source.ProviderId == view.ProviderId && source.InstanceId == view.InstanceId
             : item.Tag is BooruDisabledSourceInfo declared && declared.Source.SourceId == view.ProviderId
                 && view.InstanceId == BooruPostKey.DefaultInstance);
+        _sourcePicker.SelectedItem = selection;
+        // A restored draft can refer to a removed source or instance. Let the user choose its replacement.
+        bool visible = items.Length > 1 || (items.Length == 1 && selection is null);
+        if (!visible && _sourcePicker.IsVisible)
+        {
+            bool hadFocus = _sourcePicker.IsKeyboardFocusWithin || _sourcePicker.IsDropDownOpen;
+            _sourcePicker.IsDropDownOpen = false;
+            if (hadFocus && _input.IsEffectivelyVisible) FocusSearchInput();
+        }
+        _sourcePicker.IsVisible = visible;
     }
 
     internal const string SearchOverflowName = "BooruSearchOverflow";

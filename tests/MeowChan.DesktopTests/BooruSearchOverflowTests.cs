@@ -15,6 +15,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -92,6 +93,109 @@ public sealed class BooruSearchOverflowTests
         }
 
         Rect InWindow(Control control) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+    });
+
+    [Theory]
+    [InlineData("konachan", null, false)]
+    [InlineData("danbooru", "old-instance", true)]
+    public void RestoredDraftCanChooseItsOnlyReplacementSource(string source, string? instance, bool keyboard) =>
+        WithPage(340, (window, page, harness) =>
+        {
+            ComboBox picker = Find<ComboBox>(page, "BooruSourcePicker");
+            ComboBox mode = Find<ComboBox>(page, BooruWorkbenchView.ModeName);
+            TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
+            Assert.False(picker.IsEffectivelyVisible);
+
+            BooruSearchTabTarget saved = new(source, instance, null, null,
+                Draft: new(BooruTabDraftKind.Tags, Query: "saved_draft"), CustomTitle: "Old tab");
+            page.View.RestoreSearchTabs(new(0, [saved]), 2, 0);
+            ContextGestures.Settle(window);
+            int tab = Assert.IsType<int>(page.View.SearchTabs.ActiveId);
+            Assert.Equal(BooruSearchStatus.Unavailable, page.Model.Search.View.Status);
+            Assert.Equal("saved_draft", input.Text);
+            Assert.True(picker.IsEffectivelyVisible);
+            Assert.Null(picker.SelectedItem);
+            ComboBoxItem replacement = Assert.IsType<ComboBoxItem>(Assert.Single(picker.Items));
+            Assert.Same(harness.Search, replacement.Tag);
+
+            if (keyboard)
+            {
+                ContextGestures.KeyStroke(input, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
+                Assert.Same(mode, window.FocusManager?.GetFocusedElement());
+                ContextGestures.KeyStroke(mode, Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
+                Assert.Same(picker, window.FocusManager?.GetFocusedElement());
+                ContextGestures.KeyStroke(picker, Key.F4, PhysicalKey.F4);
+                Assert.True(picker.IsDropDownOpen);
+                PressAtFocus(Key.Down, PhysicalKey.ArrowDown);
+                PressAtFocus(Key.Enter, PhysicalKey.Enter);
+            }
+            else
+            {
+                ContextGestures.Click(picker);
+                Assert.True(picker.IsDropDownOpen);
+                ContextGestures.Click(replacement);
+            }
+
+            Assert.False(picker.IsDropDownOpen);
+            Assert.False(picker.IsEffectivelyVisible);
+            Assert.Same(input, window.FocusManager?.GetFocusedElement());
+            Assert.Equal(tab, Assert.Single(page.View.SearchTabs.Ids));
+            Assert.Equal(tab, page.View.SearchTabs.ActiveId);
+            Assert.Equal(BooruSearchStatus.Idle, page.Model.Search.View.Status);
+            Assert.Equal("saved_draft", input.Text);
+            BooruSearchTabTarget switched = Assert.IsType<BooruSearchTabTarget>(Assert.Single(page.View.SearchTabs.CaptureTargets().Tabs));
+            Assert.Equal((harness.Search.ProviderId, harness.Search.InstanceId, "saved_draft", "Old tab"),
+                (switched.Source, switched.Instance, switched.Draft?.Query, switched.CustomTitle));
+            Assert.Equal(0, harness.ProviderRequests);
+
+            void PressAtFocus(Key key, PhysicalKey physicalKey) => ContextGestures.KeyStroke(
+                Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement()), key, physicalKey);
+        });
+
+    [Fact]
+    public void RussianPostModeShrinksBeforeTheSearchRowWraps() => WithPage(760, (window, page, harness) =>
+    {
+        Texts.SetLanguage("ru");
+        ContextGestures.Settle(window);
+        ComboBox mode = Find<ComboBox>(page, BooruWorkbenchView.ModeName);
+        TextBox input = Find<TextBox>(page, BooruWorkbenchView.InputName);
+        Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
+        Button overflow = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        Control row = Find<Control>(page, "BooruSearchToolbar");
+        ContextGestures.Click(mode);
+        Assert.True(mode.IsDropDownOpen);
+        ContextGestures.Click(Assert.Single(mode.Items.OfType<ComboBoxItem>(), item => Equals(item.Tag, BooruInputMode.Post)));
+        Assert.Equal(BooruInputMode.Post, page.Model.Search.View.Mode);
+        Assert.True(mode.Focus(NavigationMethod.Tab));
+        double naturalModeWidth = mode.Bounds.Width;
+        Assert.True(naturalModeWidth > mode.MinWidth + 4);
+
+        BooruReviewTestPlatform.Resize(window, 640);
+        Assert.True(overflow.IsEffectivelyVisible);
+        Assert.InRange(Math.Abs(InRow(mode).Center.Y - InRow(input).Center.Y), 0, 1);
+        const double minimumInput = 160;
+        double gap = InRow(input).Left - InRow(mode).Right;
+        // Put the available mode width strictly between its minimum and natural widths.
+        double constrainedModeWidth = Math.Floor((mode.MinWidth + naturalModeWidth) / 2);
+        double toolbarWidth = constrainedModeWidth + minimumInput + submit.Bounds.Width + overflow.Bounds.Width + 3 * gap;
+        BooruReviewTestPlatform.Resize(window, window.ClientSize.Width - row.Bounds.Width + toolbarWidth);
+        Assert.InRange(mode.Bounds.Width, mode.MinWidth, naturalModeWidth - 1);
+        Assert.InRange(input.Bounds.Width, minimumInput - 0.5, 512);
+        Assert.Same(mode, window.FocusManager?.GetFocusedElement());
+        Rect[] bounds = new Control[] { mode, input, submit, overflow }.Select(InRow).ToArray();
+        Assert.All(bounds, rect => Assert.True(new Rect(row.Bounds.Size).Inflate(0.5).Contains(rect)));
+        for (int i = 1; i < bounds.Length; i++)
+        {
+            Assert.InRange(bounds[i].Left - bounds[i - 1].Right, gap - 1, gap + 1);
+            Assert.InRange(Math.Abs(bounds[i].Center.Y - bounds[0].Center.Y), 0, 1);
+        }
+
+        BooruReviewTestPlatform.Resize(window, 760);
+        Assert.Equal(naturalModeWidth, mode.Bounds.Width, 0);
+        Assert.Same(mode, window.FocusManager?.GetFocusedElement());
+        Assert.Equal(0, harness.ProviderRequests);
+
+        Rect InRow(Control control) => new(control.TranslatePoint(default, row)!.Value, control.Bounds.Size);
     });
 
     [Theory]

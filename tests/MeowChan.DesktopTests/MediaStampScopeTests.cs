@@ -358,6 +358,94 @@ public sealed class MediaStampScopeTests
         Assert.Equal(after.Revision, Snapshot(session).Revision);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat", "dog"]);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DirectGalleryStampDoesNotReportSuccessForTheBlockedFrozenScope(bool alreadyComplete) => WithProfile(async (window, session, fixture) =>
+    {
+        MediaTagSubject allowed = fixture.Subjects[0];
+        MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]);
+        TagId cat = Snapshot(session).Resolve("cat", out _)!.Id;
+        TagId dog = Snapshot(session).Resolve("dog", out _)!.Id;
+        await session.SetMediaSubjectTagAsync(cat, blocked, true);
+        await session.SetMediaSubjectTagAsync(dog, blocked, true);
+        if (alreadyComplete) await session.SetMediaSubjectTagAsync(dog, allowed, true);
+
+        GalleryViewer viewer = await OpenGalleryWithTwoEntriesAsync(window, fixture.Entries[0], fixture.Entries[2]);
+        Button stamp = ById<Button>(viewer, "GalleryStampStampAll");
+        Button undo = ById<Button>(viewer, "GalleryStampUndo");
+        ToggleButton dock = ById<ToggleButton>(viewer, "GalleryThreadTagsToggle");
+        TextBlock summary = Assert.Single(dock.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "GalleryThreadDockSummary");
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        LocalMediaTagTarget blockedRevision = Assert.IsType<LocalMediaTagTarget>(before.ResolveLocal(blocked.Observation).Target);
+        CancellationToken writeToken = viewer.TagPanelController!.WriteToken;
+        Assert.True(stamp.IsEffectivelyVisible && stamp.IsEnabled);
+
+        const string refusal = "menu.unavailable.selection";
+        string expected = Texts.T(refusal);
+        if (alreadyComplete)
+        {
+            string success = Texts.T("tags.quick.stamp.complete");
+            Click(stamp);
+            await BooruTestSupport.WaitAsync(() => stamp.IsEnabled && summary.Text?.EndsWith(success, StringComparison.Ordinal) == true,
+                "the admitted no-op stamp");
+            Assert.False(undo.IsVisible);
+
+            await WithProfileLockAsync(session.ProfileLeaseForTests, async _ =>
+            {
+                Click(stamp);
+                await ProcessDispatcherInputAsync();
+                Assert.False(stamp.IsEnabled);
+                Assert.DoesNotContain(success, summary.Text);
+                Click(dock);
+                Assert.False(dock.IsChecked == true);
+                Assert.DoesNotContain(success, summary.Text);
+                Assert.DoesNotContain(success, AutomationProperties.GetItemStatus(dock));
+            }, beforeUnlock: () => SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General));
+        }
+        else
+        {
+            SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+            expected += " " + Texts.T("tags.entry.added", "dog");
+            Click(stamp);
+        }
+
+        await BooruTestSupport.WaitAsync(() => stamp.IsEnabled && summary.Text == expected, "the direct stamp refusal");
+        Assert.True(summary.IsEffectivelyVisible);
+        Assert.Equal(2, viewer.Filmstrip.Count);
+        Assert.False(writeToken.IsCancellationRequested);
+        PrivateTagStoreSnapshot after = Snapshot(session);
+        Assert.Equal(before.Revision + (alreadyComplete ? 0 : 1), after.Revision);
+        Assert.Equal(new[] { cat, dog }, after.TagsOf(allowed).Select(tag => tag.Id));
+        AssertBlockedUnchanged(after);
+        Assert.Empty(after.TagsOf(fixture.Subjects[1]));
+        Assert.Empty(after.TagsOf(fixture.Subjects[3]));
+
+        if (alreadyComplete)
+        {
+            Assert.False(undo.IsVisible);
+            Assert.Equal(before.Fingerprint, after.Fingerprint);
+        }
+        else
+        {
+            Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
+            Click(undo); // Undo still works for the admitted target while the other target remains blocked.
+            await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "undo of only the admitted write");
+            PrivateTagStoreSnapshot restored = Snapshot(session);
+            Assert.Equal(after.Revision + 1, restored.Revision);
+            Assert.Equal(cat, Assert.Single(restored.TagsOf(allowed)).Id);
+            AssertBlockedUnchanged(restored);
+        }
+
+        void AssertBlockedUnchanged(PrivateTagStoreSnapshot snapshot)
+        {
+            Assert.Equal(before.ResolveLocal(blocked.Observation), snapshot.ResolveLocal(blocked.Observation));
+            Assert.Equal(before.TagsOf(blockedRevision).Select(tag => tag.Id), snapshot.TagsOf(blockedRevision).Select(tag => tag.Id));
+            Assert.Equal(before.LocalRegistry.Find(blockedRevision.Occurrence)!.Revisions,
+                snapshot.LocalRegistry.Find(blockedRevision.Occurrence)!.Revisions);
+        }
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat", "dog"]);
+
     [Fact]
     public void CoveredGalleryStampServesDispatcherInputAndReadsTheCeilingBeforeReporting() => WithProfile(async (window, session, fixture) =>
     {
@@ -770,6 +858,88 @@ public sealed class MediaStampScopeTests
         }
         AssertInitialTags(session, fixture);
     }, ceiling: BooruPostClaimRating.Explicit, stamp: ["dog", "cat"]);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MediaPageWholeViewStampChecksAlreadyTaggedTargetsBeforeReportingCompletion(bool alreadyComplete) => WithProfile(async (window, session, fixture) =>
+    {
+        MediaTagSubject allowed = fixture.Subjects[0];
+        MediaTagSubject.Local blocked = Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]);
+        TagId cat = Snapshot(session).Resolve("cat", out _)!.Id;
+        TagId dog = Snapshot(session).Resolve("dog", out _)!.Id;
+        await session.SetMediaSubjectTagAsync(cat, blocked, true);
+        await session.SetMediaSubjectTagAsync(dog, blocked, true);
+        if (alreadyComplete) await session.SetMediaSubjectTagAsync(dog, allowed, true);
+
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        page.ApplyWorkView(WorkView.Simple, viewChanged: true);
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.Tag(cat.Value)));
+        await page.PresentTask;
+        ListBox grid = ById<ListBox>(page, "MediaGrid");
+        Assert.Equal(new[] { "101", "103" }, grid.Items.Cast<MediaLibraryTileRow>().Select(row => row.Entry.BooruPostId).Order());
+        Assert.Equal(-1, grid.SelectedIndex);
+        Button stamp = ById<Button>(page, "MediaStampStampAll");
+        Button undo = ById<Button>(page, "MediaStampUndo");
+        TextBlock status = ById<TextBlock>(page, "MediaStampStatus");
+        Assert.True(stamp.IsEffectivelyVisible && stamp.IsEnabled);
+
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        LocalMediaTagTarget blockedRevision = Assert.IsType<LocalMediaTagTarget>(before.ResolveLocal(blocked.Observation).Target);
+        Func<BooruContentProfileSnapshot> readProfile = Assert.IsType<Func<BooruContentProfileSnapshot>>(page.ReadContentProfile);
+        BooruContentProfileSnapshot displayed = readProfile();
+        // Keep the admitted projection for the click only. The write and completion checks read the live profile.
+        SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+        page.ReadContentProfile = () => displayed;
+        try { Click(stamp); }
+        finally { page.ReadContentProfile = readProfile; }
+
+        string refusal = Texts.T("menu.unavailable.selection");
+        string expected = alreadyComplete ? refusal : refusal + " " + Texts.T("tags.entry.added", "dog");
+        await BooruTestSupport.WaitAsync(() => stamp.IsEnabled && status.Text == expected, "the whole-view stamp refusal or partial result");
+        Assert.True(status.IsEffectivelyVisible);
+        PrivateTagStoreSnapshot after = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+        Assert.Equal(before.Revision + (alreadyComplete ? 0 : 1), after.Revision);
+        Assert.Equal(new[] { cat, dog }, after.TagsOf(allowed).Select(tag => tag.Id));
+        AssertBlockedUnchanged(after);
+        Assert.Empty(after.TagsOf(fixture.Subjects[1]));
+        Assert.Empty(after.TagsOf(fixture.Subjects[3]));
+
+        if (alreadyComplete)
+        {
+            Assert.False(undo.IsVisible);
+            Assert.Equal(before.Fingerprint, after.Fingerprint);
+            SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.Explicit);
+            Click(stamp);
+            await BooruTestSupport.WaitAsync(() => stamp.IsEnabled &&
+                status.Text?.EndsWith(Texts.T("tags.quick.stamp.complete"), StringComparison.Ordinal) == true, "the admitted whole-view no-op");
+            Assert.False(undo.IsVisible);
+            PrivateTagStoreSnapshot retry = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+            Assert.Equal(after.Revision, retry.Revision);
+            Assert.Equal(after.Fingerprint, retry.Fingerprint);
+        }
+        else
+        {
+            Assert.True(undo.IsEffectivelyVisible && undo.IsEnabled);
+            Click(undo);
+            await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the single whole-view undo step");
+            PrivateTagStoreSnapshot restored = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+            Assert.Equal(after.Revision + 1, restored.Revision);
+            Assert.Equal(cat, Assert.Single(restored.TagsOf(allowed)).Id);
+            AssertBlockedUnchanged(restored);
+        }
+
+        void AssertBlockedUnchanged(PrivateTagStoreSnapshot snapshot)
+        {
+            Assert.Equal(before.ResolveLocal(blocked.Observation), snapshot.ResolveLocal(blocked.Observation));
+            Assert.Equal(before.TagsOf(blockedRevision).Select(tag => tag.Id), snapshot.TagsOf(blockedRevision).Select(tag => tag.Id));
+            Assert.Equal(before.LocalRegistry.Find(blockedRevision.Occurrence)!.Revisions,
+                snapshot.LocalRegistry.Find(blockedRevision.Occurrence)!.Revisions);
+        }
+    }, ceiling: BooruPostClaimRating.Explicit, stamp: ["cat", "dog"]);
 
     [Fact]
     public void MacStampGestureWorksInMediaAndGallery()

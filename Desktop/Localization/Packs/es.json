@@ -3905,6 +3905,7 @@
     "booru.ui.status.lookingUp": "Consultando la publicación #{0}…",
     "booru.ui.status.results": "{0} resultados en la página {1} para «{2}»",
     "booru.ui.status.post": "Publicación #{0}. El original solo se descarga si elige «Descargar original».",
+    "booru.ui.status.postFound": "Se encontró la publicación #{0}.",
     "booru.ui.status.empty": "No se encontraron publicaciones para «{0}» en la página {1}.",
     "booru.ui.status.offline": "No se pudo acceder a la fuente. Compruebe la conexión e inténtelo de nuevo.",
     "booru.ui.status.rateLimited": "{1} pidió una pausa. Las solicitudes se reanudan a las {0}; hasta entonces no se envía nada.",

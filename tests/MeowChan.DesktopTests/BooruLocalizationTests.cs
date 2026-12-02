@@ -237,7 +237,7 @@ public sealed class BooruLocalizationTests : IDisposable
     }
 
     [Fact]
-    public void SinglePostStatusMatchesTheDownloadOriginalActionWithoutPromisingNothingIsLoadedAcrossAllTwelveLanguages()
+    public void SinglePostStatusNamesOnlyAnAvailableDownloadActionAcrossAllTwelveLanguages()
     {
         string[] allLanguages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Distinct(StringComparer.Ordinal).ToArray();
         Assert.Equal(12, allLanguages.Length);
@@ -251,18 +251,38 @@ public sealed class BooruLocalizationTests : IDisposable
         BooruSearchView view = new("danbooru", "Danbooru", BooruInputMode.Post, "42",
             new BooruParsedInput(BooruInputKind.Post, PostId: "42"), BooruSearchStatus.Results,
             null, "42", 1, true, ImmutableArray<BooruResultRowView>.Empty, null, null, null);
+        BooruResultRowView uncheckedRow = new(BooruUiFixtures.Post("42"));
+        BooruResultRowView downloadable = uncheckedRow with { Local = new(BooruLocalState.NotLoaded) };
         foreach (string code in allLanguages)
         {
             Texts.SetLanguage(code);
             Assert.Equal(code, Texts.Language);
-            string raw = Texts.T("booru.ui.status.post");
-            Assert.Equal(new[] { "{0}" }, Placeholders(raw));
+            const string neutralKey = "booru.ui.status.postFound";
+            Assert.Equal(new[] { "{0}" }, Placeholders(Texts.T("booru.ui.status.post")));
+            string neutralTemplate = Texts.T(neutralKey);
+            Assert.Equal(new[] { "{0}" }, Placeholders(neutralTemplate));
+            if (code != "en") Assert.NotEqual(BuiltInCatalog.English[neutralKey], neutralTemplate);
+
             string action = Texts.T("booru.ui.load");
-            string rendered = BooruText.SearchStatus(view, paused: false);
+            string rendered = BooruText.SearchStatus(view with { Rows = [downloadable] }, paused: false);
             Assert.Contains("42", rendered, StringComparison.Ordinal);
             Assert.Contains(action, rendered, StringComparison.Ordinal);
             foreach (string phrase in misleading)
                 Assert.DoesNotContain(phrase, rendered, StringComparison.OrdinalIgnoreCase);
+
+            foreach (BooruSearchView withoutAction in new[]
+            {
+                view,
+                view with { Rows = [uncheckedRow] },
+                view with { Rows = [downloadable with { Load = BooruRowLoad.Failed }] },
+                view with { Rows = [downloadable], LoadFilter = BooruLoadFilter.Saved }
+            })
+            {
+                string neutral = BooruText.SearchStatus(withoutAction, paused: false);
+                Assert.Equal(Texts.T(neutralKey, "42"), neutral);
+                Assert.Contains("42", neutral, StringComparison.Ordinal);
+                Assert.DoesNotContain(action, neutral, StringComparison.Ordinal);
+            }
         }
     }
 }
