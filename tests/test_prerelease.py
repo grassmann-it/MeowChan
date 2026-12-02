@@ -106,6 +106,35 @@ class SourceArchivePathTests(unittest.TestCase):
                 self.assertEqual([str(Path('Windows/System32/tar.exe')), '-tf', str(archive)],
                                  listing.call_args.args[0])
 
+    def test_windows_uses_cmake_listing_only_for_missing_lzma_codec(self):
+        video = A.retained.video
+        archive = Path('fixture.7z').resolve()
+        target = Path('destination')
+        display = 'Type = 7z\nMethod = LZMA2\nSolid = +\n\n----------\nPath = README.md\nPath = manifest.json\n'
+        members = 'README.md\nmanifest.json\n'
+        tar = [str(Path('Windows/System32/tar.exe')), '-tf', str(archive)]
+        cmake = ['cmake', '-E', 'tar', 'tf', str(archive)]
+        no_lzma = subprocess.CalledProcessError(1, tar, stderr='tar.exe: LZMA codec is unsupported')
+        bad_archive = subprocess.CalledProcessError(1, tar, stderr='Invalid archive')
+        bad_fallback = subprocess.CalledProcessError(1, cmake)
+        for results, calls, error in [
+                ([no_lzma, members], [tar, cmake], None),
+                ([bad_archive], [tar], subprocess.CalledProcessError),
+                ([no_lzma, bad_fallback], [tar, cmake], subprocess.CalledProcessError),
+                ([no_lzma, 'README.md\nother.json\n'], [tar, cmake], ValueError)]:
+            with self.subTest(results=results), \
+                    patch.object(video, 'os', SimpleNamespace(name='nt', environ={'SystemRoot': 'Windows'})), \
+                    patch.object(subprocess, 'check_output', side_effect=[display, *results]) as listing, \
+                    patch.object(subprocess, 'run') as extract:
+                if error:
+                    with self.assertRaises(error):
+                        video.unpack(archive, target)
+                    extract.assert_not_called()
+                else:
+                    video.unpack(archive, target)
+                    extract.assert_called_once()
+                self.assertEqual(calls, [call.args[0] for call in listing.call_args_list[1:]])
+
 
 class PrereleaseFixtures(unittest.TestCase):
     version = VERSION

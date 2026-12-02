@@ -401,7 +401,8 @@ def approved_windows(repository, commit):
 
 
 def unpack(archive, directory):
-    command = ['7z', 'l', '-slt', '-sccUTF-8', str(archive.resolve())]
+    archive_file = str(archive.resolve())
+    command = ['7z', 'l', '-slt', '-sccUTF-8', archive_file]
     listing = subprocess.check_output(command, encoding='utf-8')
     header, _, entries = listing.partition('\n----------\n')
     require('Type = 7z\n' in header and 'Method = LZMA2' in header and 'Solid = +\n' in header,
@@ -414,7 +415,17 @@ def unpack(archive, directory):
         # 7z renders both stored '/' and literal backslashes as Windows separators.
         # Windows' libarchive tar lists the stored member names; it adds '/' to directories.
         tar = Path(os.environ['SystemRoot']) / 'System32' / 'tar.exe'
-        stored = subprocess.check_output([str(tar), '-tf', str(archive.resolve())], text=True)
+        try:
+            stored = subprocess.check_output([str(tar), '-tf', archive_file],
+                                             text=True, stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as error:
+            if 'LZMA codec is unsupported' not in error.stderr:
+                error.add_note(error.stderr.strip())
+                raise
+            # Server 2022 ships tar without LZMA. CMake's libarchive can list
+            # the same stored names without using 7z's display normalization.
+            stored = subprocess.check_output(['cmake', '-E', 'tar', 'tf', archive_file],
+                                             encoding='utf-8')
         names = [line.removesuffix('/') for line in stored.splitlines()]
     else:
         names = displayed
@@ -427,7 +438,7 @@ def unpack(archive, directory):
         require(len(displayed) == len(paths) and {name.replace('\\', '/') for name in displayed} == paths,
                 'Source archive member listings disagree')
     require({'manifest.json', 'README.md'} <= paths, 'Source archive lacks its manifest or instructions')
-    subprocess.run(['7z', 'x', '-y', str(archive.resolve())], cwd=directory, check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['7z', 'x', '-y', archive_file], cwd=directory, check=True, stdout=subprocess.DEVNULL)
 
 
 def verify(archive, assets, version, commit, approved):
