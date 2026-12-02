@@ -311,9 +311,12 @@ internal static partial class BooruWorkbenchChecks
             Require(gallery.SelectBox.IsChecked == true, "Space did not mark page 2's second hit.");
             await native.ClickAsync(add);
             await Program.WaitUntilAsync(() => input.IsFocused && gallery.CurrentPostId is null);
+            TabItem empty = (TabItem)tabs.SelectedItem!;
             await native.ClickAsync(original);
             await Picture("202", focused: false);
             Require(gallery.SelectBox.IsChecked == true, "A visit to an empty tab lost the original mark.");
+            await native.ClickAsync(Find<Button>(empty, BooruWorkbenchView.CloseSearchTabName));
+            await Program.WaitUntilAsync(() => !tabs.Items.Contains(empty) && original.IsSelected);
 
             await native.RightClickAsync((Control)original.Header!);
             await Program.WaitUntilAsync(() => original.ContextMenu?.IsOpen == true);
@@ -321,6 +324,8 @@ internal static partial class BooruWorkbenchChecks
             await native.ClickAsync(duplicate);
             await Picture("202", focused: false);
             TabItem copy = (TabItem)tabs.SelectedItem!;
+            Require(tabs.Items.IndexOf(copy) == tabs.Items.IndexOf(original) + 1,
+                "The duplicate must be the next tab for the loaded-tab arrow-key check.");
             Require(gallery.SelectBox.IsChecked == false && page.Model.Search.View.Page == 2, "The duplicate did not take the page and cursor with an independent selection.");
             gallery.NextButton.Focus(NavigationMethod.Tab);
             await native.KeyAsync(MediaNativeInput.Space);
@@ -485,7 +490,10 @@ internal static partial class BooruWorkbenchChecks
         Task Switched(TabItem item, int pageNumber) => Program.WaitUntilAsync(
             () => item.IsSelected && item.IsFocused && page.View.SearchTabs.ActiveId == (int)item.Tag! && HasCards(pageNumber)
                 && Marker(item) && !Marker(ReferenceEquals(item, original) ? copy : original),
-            () => $"Keyboard tab switch did not select page {pageNumber}; focus: {Describe(window.FocusManager?.GetFocusedElement())}.");
+            () => $"Expected tab {item.Tag}, page {pageNumber}. Selected={item.IsSelected}, focused={item.IsFocused}, "
+                + $"active tab={page.View.SearchTabs.ActiveId}, page={page.Model.Search.View.Page}, "
+                + $"cards=[{string.Join(", ", Cards(page, "BooruResult:").Select(card => card.Name))}], "
+                + $"markers (original, copy)=({Marker(original)}, {Marker(copy)}).");
 
         static bool Marker(TabItem item) => item.GetVisualDescendants().OfType<Border>()
             .Any(border => border.Name == "BooruTabSelection" && border.IsEffectivelyVisible);
