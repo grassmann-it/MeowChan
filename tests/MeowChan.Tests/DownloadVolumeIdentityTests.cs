@@ -68,6 +68,21 @@ public sealed class DownloadVolumeIdentityTests
     }
 
     [Fact]
+    public void WindowsVolumeAndFreeSpaceRemainReadableAfterCreatingALongTargetDirectory()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory directory = new();
+        string target = Path.Combine(directory.Path, new string('a', 100), new string('b', 100), new string('c', 100));
+        string acceptedVolume = Assert.IsType<string>(DownloadVolumeIdentity.Read(target));
+
+        Directory.CreateDirectory(target);
+
+        Assert.Equal(acceptedVolume, DownloadVolumeIdentity.Read(target, requireExistingDirectory: true));
+        Assert.True(DownloadVolumeIdentity.TryGetWindowsFreeSpace(target, out long available));
+        Assert.True(available >= 0);
+    }
+
+    [Fact]
     public void LinuxDanglingTargetDoesNotInheritParentIdentity()
     {
         if (!OperatingSystem.IsLinux()) return;

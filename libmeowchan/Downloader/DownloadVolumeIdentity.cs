@@ -166,9 +166,10 @@ internal static class DownloadVolumeIdentity
         string? unc = WindowsShareIdentity(existing);
         if (unc != null) return unc;
 
-        StringBuilder root = new(4096);
+        string nativePath = WindowsNativePath(existing);
+        StringBuilder root = new(Math.Max(4096, nativePath.Length + 2));
         StringBuilder volume = new(64);
-        string? mount = GetVolumePathName(existing, root, root.Capacity) ? root.ToString() : null;
+        string? mount = GetVolumePathName(nativePath, root, root.Capacity) ? root.ToString() : null;
         if (mount != null && GetVolumeNameForVolumeMountPoint(mount, volume, volume.Capacity))
             return "win:" + volume.ToString().ToUpperInvariant();
 
@@ -215,9 +216,19 @@ internal static class DownloadVolumeIdentity
     internal static bool TryGetWindowsFreeSpace(string path, out long available)
     {
         string directory = Path.EndsInDirectorySeparator(path) ? path : path + '\\';
-        bool ok = GetDiskFreeSpaceEx(directory, out ulong free, out _, out _);
+        bool ok = GetDiskFreeSpaceEx(WindowsNativePath(directory), out ulong free, out _, out _);
         available = (long)Math.Min(free, (ulong)long.MaxValue);
         return ok;
+    }
+
+    // Managed directory creation supports long paths. Use the same path for native volume checks
+    // even when the host process has not opted in to Win32 long-path behavior.
+    private static string WindowsNativePath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal)
+            || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
 
     // Reserve room for the native struct and read only its fixed-width fields.
