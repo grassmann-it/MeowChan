@@ -14,11 +14,9 @@ public partial class DownloadQueue
     // Scheduler entries remain visible while outside _stateLock awaiting target admission.
     private readonly HashSet<DownloadItem> _cleanupTransits = new(ReferenceEqualityComparer.Instance);
 
-    internal IDisposable? TryReserveArchiveCleanup(IReadOnlyList<ArchiveCleanupResource> resources) =>
-        TryReserveCleanupScope(new CleanupTargetReservation(this, resources));
-
-    private IDisposable? TryReserveCleanupScope(CleanupTargetReservation candidate)
+    internal IDisposable? TryReserveArchiveCleanup(IReadOnlyList<ArchiveCleanupResource> resources)
     {
+        CleanupTargetReservation candidate = new(this, resources);
         lock (_stateLock)
         {
             if (_stopping || _cleanupReservations.Any(existing => existing.Overlaps(candidate))) return null;
@@ -67,13 +65,11 @@ public partial class DownloadQueue
         private readonly string[] _directories;
         internal TaskCompletionSource Released { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal CleanupTargetReservation(DownloadQueue owner, IReadOnlyList<ArchiveCleanupResource> resources)
-            : this(owner, resources.Select(resource => resource.Id), resources.SelectMany(resource => resource.MediaDirectories))
-        { }
-        internal CleanupTargetReservation(DownloadQueue owner, IEnumerable<ResourceId> ids, IEnumerable<string> directories)
         {
             _owner = owner;
-            _ids = ids.ToHashSet();
-            _directories = directories.Select(directory => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))).ToArray();
+            _ids = resources.Select(resource => resource.Id).ToHashSet();
+            _directories = resources.SelectMany(resource => resource.MediaDirectories)
+                .Select(directory => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))).ToArray();
         }
         internal bool Contains(ResourceId id) => _ids.Contains(id);
         internal bool Matches(IThread thread) => _ids.Contains(new ResourceId(thread.Board.ImageBoard.Name,

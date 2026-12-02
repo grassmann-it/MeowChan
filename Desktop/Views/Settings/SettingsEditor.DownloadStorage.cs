@@ -11,11 +11,11 @@ namespace MeowChan;
 
 public partial class SettingsEditor
 {
-    private Func<DownloadStorageActions?>? _getDownloadStorage;
+    private Func<long?, DownloadStorageActions?>? _getDownloadStorage;
     public bool HasDownloadStorage => _getDownloadStorage != null;
     public string ManageDownloadStorageLabel => Texts.T("downloadStorage.manage");
 
-    internal void ConnectDownloadStorage(Func<DownloadStorageActions?> getActions)
+    internal void ConnectDownloadStorage(Func<long?, DownloadStorageActions?> getActions)
     {
         _getDownloadStorage = getActions;
         foreach (string property in new[] { nameof(HasDownloadStorage), nameof(DestinationScopeHint), nameof(PathHint), nameof(DownloadPathHelp) })
@@ -30,7 +30,8 @@ public partial class SettingsEditor
             return true;
         }
         if (TopLevel.GetTopLevel(this) is not Window owner) return false;
-        var dialog = new DownloadStorageWindow(candidate.DownloadPath, _getDownloadStorage(), () =>
+        long draftReserveBytes = (long)candidate.MinimumFreeSpaceGiB * 1024 * 1024 * 1024;
+        using var dialog = new DownloadStorageWindow(candidate.DownloadPath, _getDownloadStorage(draftReserveBytes), () =>
         {
             if (_isClosed || !IsAvailable) throw new InvalidOperationException("The settings editor is unavailable.");
             return ShortcutBindingsCommit.PersistAsync(candidate, _applySettings);
@@ -42,7 +43,10 @@ public partial class SettingsEditor
     private async void OnManageDownloadStorageClick(object? sender, RoutedEventArgs e)
     {
         if (!IsEditable || _isClosed || _getDownloadStorage == null || TopLevel.GetTopLevel(this) is not Window owner) return;
-        await OpenActions.RunAsync(() =>
-            new DownloadStorageWindow(_config.DownloadPath, _getDownloadStorage()).ShowDialog(owner), "settings.downloadStorage");
+        await OpenActions.RunAsync(async () =>
+        {
+            using var dialog = new DownloadStorageWindow(_config.DownloadPath, _getDownloadStorage(null));
+            await dialog.ShowDialog(owner);
+        }, "settings.downloadStorage");
     }
 }

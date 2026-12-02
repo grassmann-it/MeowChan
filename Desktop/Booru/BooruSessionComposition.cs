@@ -130,7 +130,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     private int _stopped;
 
     private BooruSessionComposition(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
-        string outputRoot, BooruProducerLifecycle producers, TimeProvider? clock, DanbooruWatcherSchedulerOptions? options,
+        Func<string> getOutputRoot, BooruProducerLifecycle producers, TimeProvider? clock, DanbooruWatcherSchedulerOptions? options,
         BooruWorkspaceContent? content)
     {
         _binding = binding;
@@ -170,7 +170,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             string sourceId = binding.Source.SourceId;
             var mediaHosts = binding.Source.HttpHosts.Where(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia))
                 .Select(host => host.Host).ToArray();
-            Originals = new BooruOriginalQueue(queue, catalog, outputRoot, _mediaClient,
+            Originals = new BooruOriginalQueue(queue, catalog, getOutputRoot, _mediaClient,
                 allowedMediaHosts: sourceId == DanbooruPostReference.ProviderId && mediaHosts.Length == 0 ? null : mediaHosts,
                 timeProvider: clock, sourceId: sourceId, isEnabled: content is null ? null : () => binding.IsSourceEnabled,
                 allowsContent: content is null ? null : content.Allows);
@@ -217,22 +217,22 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     internal event Action? AvailabilityChanged;
 
     internal static BooruSessionComposition Create(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
-        string outputRoot, BooruProducerLifecycle producers, TimeProvider? clock = null, DanbooruWatcherSchedulerOptions? options = null,
+        Func<string> getOutputRoot, BooruProducerLifecycle producers, TimeProvider? clock = null, DanbooruWatcherSchedulerOptions? options = null,
         BooruWorkspaceContent? content = null)
     {
         ArgumentNullException.ThrowIfNull(binding);
         ArgumentNullException.ThrowIfNull(queue);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(producers);
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputRoot);
+        ArgumentNullException.ThrowIfNull(getOutputRoot);
         if (content is null && binding.PluginId is not null)
             content = BooruWorkspaceContent.ForProfile(catalog.ProfileLease);
-        return new BooruSessionComposition(binding, queue, catalog, outputRoot, producers, clock, options, content);
+        return new BooruSessionComposition(binding, queue, catalog, getOutputRoot, producers, clock, options, content);
     }
 
     /// <summary>
-    /// <see cref="DanbooruWatcherHost.StartAsync"/>: re-admit pending originals from local data and start the
-    /// scheduler loop for sources that support watchers.
+    /// <see cref="DanbooruWatcherHost.StartAsync"/> re-admits pending originals from local data.
+    /// Sources that support watchers also load their stored watchers and start the scheduler.
     /// </summary>
     internal async Task StartAsync(CancellationToken cancellationToken)
     {

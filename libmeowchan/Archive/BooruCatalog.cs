@@ -45,6 +45,12 @@ internal enum BooruOriginalIntent
     Linked
 }
 
+/// <summary>Changes an intent and, when admitted, binds its download root.</summary>
+internal readonly record struct BooruOriginalIntentUpdate(BooruOriginalIntent Intent, string? OutputRoot = null)
+{
+    public static implicit operator BooruOriginalIntentUpdate(BooruOriginalIntent intent) => new(intent);
+}
+
 /// <summary>A durable local observation connecting a provider post to a search or watcher.</summary>
 internal sealed record BooruFinding(
     string FindingId,
@@ -142,7 +148,10 @@ internal sealed record BooruPostClaim(
     public IReadOnlyList<BooruPostClaimMedia> Media { get; init; } = Media ?? Array.Empty<BooruPostClaimMedia>();
 }
 
-/// <summary>Durable provider claims plus the optional local asset link.</summary>
+/// <summary>
+/// Durable provider claims, the original's bound target and the optional local asset link.
+/// A missing original root leaves a legacy or unaccepted request unbound until queue admission.
+/// </summary>
 internal sealed record BooruPostRecord(
     string SourceId,
     string PostId,
@@ -153,7 +162,8 @@ internal sealed record BooruPostRecord(
     [property: JsonRequired] string? LocalPath = null,
     IReadOnlyList<BooruFinding>? Findings = null,
     BooruOriginalIntent OriginalIntent = BooruOriginalIntent.None,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstanceId = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstanceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OriginalOutputRoot = null)
 {
     internal BooruPostKey Identity => new(SourceId, InstanceId ?? BooruPostKey.DefaultInstance, PostId);
     internal BooruMediaKey OriginalIdentity => BooruMediaKey.Original(Identity);
@@ -401,8 +411,9 @@ internal sealed class BooruCatalogStore
     });
 
     internal void SwitchStoragePaths(ProfileAdmissionToken admission, IReadOnlyDictionary<string, string> paths,
-        IReadOnlySet<BooruPostKey> selected)
+        IReadOnlySet<BooruPostKey> selected, string? destinationRoot = null)
     {
+        string? normalizedRoot = NormalizeOutputRoot(destinationRoot);
         _lease.RunStoreWrite(admission, () =>
         {
             lock (_sync)
@@ -414,7 +425,11 @@ internal sealed class BooruCatalogStore
                     BooruPostRecord post = cache.Snapshot.Posts[i];
                     if (!selected.Contains(post.Identity) || post.LocalPath is not { } source
                         || !paths.TryGetValue(source, out string? target)) continue;
-                    BooruPostRecord relocated = post with { LocalPath = target };
+                    BooruPostRecord relocated = post with
+                    {
+                        LocalPath = target,
+                        OriginalOutputRoot = post.OriginalOutputRoot is null ? null : (normalizedRoot ?? post.OriginalOutputRoot)
+                    };
                     ValidatePostRecord(relocated);
                     (posts ??= cache.Snapshot.Posts.ToArray())[i] = relocated;
                 }
@@ -549,12 +564,12 @@ internal sealed class BooruCatalogStore
     /// <summary>
     /// One explicit observation in a single durable write: the claim is merged (as <see cref="UpsertPost"/>), the
     /// finding is added (as <see cref="AddFinding"/>) and, if <paramref name="decideIntent"/> returns a value, the
-    /// original intent is set (as <see cref="SetOriginalIntent(BooruPostKey, BooruOriginalIntent, CancellationToken)"/>) on the merged record. The callback runs inside
+    /// original intent is set (as <see cref="SetOriginalIntent(BooruPostKey, BooruOriginalIntentUpdate, CancellationToken)"/>) on the merged record. The callback runs inside
     /// the store's write lock: it must be fast, must not take other locks and must not call the store. A crash
     /// leaves either the previous document or all three changes, never a claim whose request is missing.
     /// </summary>
     internal BooruPostRecord RecordObservation(BooruPostClaim post, DateTimeOffset observedAtUtc, BooruFindingKind kind,
-        string? watcherId, string? query, Func<BooruPostRecord, BooruOriginalIntent?>? decideIntent = null,
+        string? watcherId, string? query, Func<BooruPostRecord, BooruOriginalIntentUpdate?>? decideIntent = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(post);
@@ -570,12 +585,8 @@ internal sealed class BooruCatalogStore
                 int index = IndexOf(cache, post.Identity);
                 DateTimeOffset observed = observedAtUtc.ToUniversalTime();
                 BooruPostRecord next = WithFinding(Merged(cache, index, FreezeClaim(post), observed), kind, watcherId, query, observed);
-                if (decideIntent?.Invoke(next) is BooruOriginalIntent intent)
-                {
-                    if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(decideIntent));
-                    RejectLinkedWithoutAsset(next, intent);
-                    next = next with { OriginalIntent = intent };
-                }
+                if (decideIntent?.Invoke(next) is BooruOriginalIntentUpdate update)
+                    next = WithOriginalIntent(next, update);
                 return WritePostLocked(cache, index, next, admission, cancellationToken);
             }
         });
@@ -605,9 +616,9 @@ internal sealed class BooruCatalogStore
                         Media = media.Select(item => item.Role == BooruPostClaimMediaRole.Original
                             ? item with { Url = null } : item).ToArray()
                     },
-                    OriginalIntent = current.HasPendingOriginal ? BooruOriginalIntent.Unavailable : current.OriginalIntent,
                     LastSeenAtUtc = Latest(current.LastSeenAtUtc, observed.ToUniversalTime())
                 };
+                if (current.HasPendingOriginal) next = WithOriginalIntent(next, BooruOriginalIntent.Unavailable);
                 WritePostLocked(cache, index, next, admission, cancellationToken);
                 return true;
             }
@@ -627,11 +638,12 @@ internal sealed class BooruCatalogStore
 
     internal BooruPostRecord LinkLocalAssetAdmitted(BooruPostKey identity, string assetId,
         string? localPath, ProfileAdmissionToken admission, CancellationToken cancellationToken = default,
-        Action<BooruPostClaim>? authorizeClaim = null)
+        Action<BooruPostClaim>? authorizeClaim = null, string? outputRoot = null)
     {
         ValidateIdentity(identity);
         ValidateRequiredText(assetId, nameof(assetId), 512);
         ValidateOptionalText(localPath, nameof(localPath), 4096);
+        string? normalizedRoot = NormalizeOutputRoot(outputRoot);
         return _lease.RunStoreWrite(admission, () =>
         {
             lock (_sync)
@@ -640,13 +652,15 @@ internal sealed class BooruCatalogStore
                 Cache cache = LoadLocked();
                 int index = IndexOf(cache, identity);
                 if (index < 0) throw new InvalidOperationException("A provider post must be stored before its asset link.");
-                authorizeClaim?.Invoke(cache.Snapshot.Posts[index].Post);
                 // A committed link is a terminal intent; anything else would look pending after a restart.
-                BooruPostRecord next = cache.Snapshot.Posts[index] with
+                BooruPostRecord current = cache.Snapshot.Posts[index];
+                authorizeClaim?.Invoke(current.Post);
+                BooruPostRecord next = current with
                 {
                     LocalAssetId = assetId,
                     LocalPath = localPath,
-                    OriginalIntent = BooruOriginalIntent.Linked
+                    OriginalIntent = BooruOriginalIntent.Linked,
+                    OriginalOutputRoot = current.OriginalOutputRoot ?? normalizedRoot
                 };
                 return WritePostLocked(cache, index, next, admission, cancellationToken);
             }
@@ -661,22 +675,22 @@ internal sealed class BooruCatalogStore
         CancellationToken cancellationToken = default) =>
         SetOriginalIntent(BooruPostKey.FromLegacy(sourceId, postId), intent, cancellationToken);
 
-    internal BooruPostRecord SetOriginalIntent(BooruPostKey identity, BooruOriginalIntent intent,
+    internal BooruPostRecord SetOriginalIntent(BooruPostKey identity, BooruOriginalIntentUpdate update,
         CancellationToken cancellationToken = default)
     {
         using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(cancellationToken);
-        return SetOriginalIntentAdmitted(identity, intent, admission, cancellationToken);
+        return SetOriginalIntentAdmitted(identity, update, admission, cancellationToken);
     }
 
     internal BooruPostRecord SetOriginalIntentAdmitted(string sourceId, string postId, BooruOriginalIntent intent,
         ProfileAdmissionToken admission, CancellationToken cancellationToken = default) =>
         SetOriginalIntentAdmitted(BooruPostKey.FromLegacy(sourceId, postId), intent, admission, cancellationToken);
 
-    internal BooruPostRecord SetOriginalIntentAdmitted(BooruPostKey identity, BooruOriginalIntent intent,
-        ProfileAdmissionToken admission, CancellationToken cancellationToken = default)
+    internal BooruPostRecord SetOriginalIntentAdmitted(BooruPostKey identity, BooruOriginalIntentUpdate update,
+        ProfileAdmissionToken admission, CancellationToken cancellationToken = default,
+        Action<BooruPostRecord>? authorizeUpdate = null)
     {
         ValidateIdentity(identity);
-        if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(intent));
         return _lease.RunStoreWrite(admission, () =>
         {
             lock (_sync)
@@ -686,10 +700,13 @@ internal sealed class BooruCatalogStore
                 int index = IndexOf(cache, identity);
                 if (index < 0) throw new InvalidOperationException("A provider post must be stored before its download intent.");
                 BooruPostRecord current = cache.Snapshot.Posts[index];
-                RejectLinkedWithoutAsset(current, intent);
-                if (current.OriginalIntent == intent) return current;
-                return WritePostLocked(cache, index, current with { OriginalIntent = intent }, admission, cancellationToken,
-                    stateChangeOnly: true);
+                authorizeUpdate?.Invoke(current);
+                BooruPostRecord next = WithOriginalIntent(current, update);
+                if (next == current) return current;
+                // First-time binding of an output root adds data and must respect the configured catalog size limit.
+                bool stateChangeOnly = !(current.OriginalOutputRoot is null && next.OriginalOutputRoot is not null);
+                return WritePostLocked(cache, index, next, admission, cancellationToken,
+                    stateChangeOnly: stateChangeOnly);
             }
         });
     }
@@ -890,12 +907,27 @@ internal sealed class BooruCatalogStore
         return widened with { Findings = FreezeFindings(current.Findings.Append(new(findingId, kind, watcherId, query, observed))) };
     }
 
-    private static void RejectLinkedWithoutAsset(BooruPostRecord record, BooruOriginalIntent intent)
+    private static BooruPostRecord WithOriginalIntent(BooruPostRecord record, BooruOriginalIntentUpdate update)
     {
+        BooruOriginalIntent intent = update.Intent;
+        if (!Enum.IsDefined(intent)) throw new ArgumentOutOfRangeException(nameof(update));
         // Linked is only ever reached through LinkLocalAssetAdmitted, which records the committed asset in the
         // same write. Claiming it here without an asset is a caller error, not corrupt storage.
         if (intent == BooruOriginalIntent.Linked && record.LocalAssetId == null)
-            throw new ArgumentException("A linked original needs a committed local asset; use LinkLocalAsset.", nameof(intent));
+            throw new ArgumentException("A linked original needs a committed local asset; use LinkLocalAsset.", nameof(update));
+        string? root = intent is BooruOriginalIntent.Requested or BooruOriginalIntent.Linked
+            ? record.OriginalOutputRoot ?? NormalizeOutputRoot(update.OutputRoot)
+            : null;
+        return record with { OriginalIntent = intent, OriginalOutputRoot = root };
+    }
+
+    private static string? NormalizeOutputRoot(string? outputRoot)
+    {
+        if (outputRoot is null) return null;
+        ValidateOptionalText(outputRoot, nameof(outputRoot), 4096);
+        if (!Path.IsPathFullyQualified(outputRoot))
+            throw new ArgumentException("The original download root must be an absolute path.", nameof(outputRoot));
+        return ProfileLease.NormalizeDirectory(outputRoot);
     }
 
     /// <summary>Replaces (or appends, index -1) one post and writes the document. Caller holds the write lock.</summary>
@@ -1161,6 +1193,14 @@ internal sealed class BooruCatalogStore
             throw new InvalidDataException("The Booru catalog contains an invalid observation range.");
         ValidateOptionalText(post.LocalAssetId, nameof(post.LocalAssetId), 512);
         ValidateOptionalText(post.LocalPath, nameof(post.LocalPath), 4096);
+        ValidateOptionalText(post.OriginalOutputRoot, nameof(post.OriginalOutputRoot), 4096);
+        if (post.OriginalOutputRoot is { } root)
+        {
+            if (!Path.IsPathFullyQualified(root) || root != ProfileLease.NormalizeDirectory(root))
+                throw new InvalidDataException("The Booru catalog contains a non-canonical original download root.");
+            if (post.OriginalIntent is not (BooruOriginalIntent.Requested or BooruOriginalIntent.Linked))
+                throw new InvalidDataException("The Booru catalog retains an original download root without a requested or linked original.");
+        }
         if (post.LocalAssetId is null && post.LocalPath is not null)
             throw new InvalidDataException("The Booru catalog contains a local path without an asset identity.");
         if (!Enum.IsDefined(post.OriginalIntent))

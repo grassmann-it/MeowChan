@@ -18,13 +18,14 @@ internal sealed record DownloadStoragePreview(IReadOnlyList<DownloadStorageThrea
 
 internal sealed record DownloadStorageStatus(Guid OperationId, string Phase, string Destination, string Scope, long CopiedBytes, long SwitchedBytes,
     long ReleasedBytes, long ProtectedBytes, bool ReleaseRequested, IReadOnlyList<string> Findings, bool BlocksNewOperation,
-    bool CanResume, bool CanPause, bool CanRelease);
+    bool CanResume, bool CanPause, bool CanRelease, bool CanEnd = false);
 
 internal sealed record DownloadStorageActions(
     Func<DownloadStorageRequest, CancellationToken, Task<DownloadStoragePreview>> Preview,
     Func<CancellationToken, Task<DownloadStorageStatus?>> ReadStatus,
     Func<CancellationToken, Task> Resume,
     Func<CancellationToken, Task> Pause,
-    Func<Guid, CancellationToken, Task>? Release);
+    Func<Guid, CancellationToken, Task>? Release,
+    Func<CancellationToken, Task>? End = null);
 
 internal sealed class DownloadStoragePreviewChangedException : Exception { }

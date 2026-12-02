@@ -1,4 +1,5 @@
 using System.Net;
+using System.Threading.Channels;
 using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Downloader;
@@ -12,8 +13,15 @@ namespace MeowChan.PluginHost.Sources;
 internal sealed class PluginSourceThread(PluginSourceBoard board, string threadId, Uri canonical) : BaseThread
 {
     private readonly Dictionary<string, DownloadItem> _knownMedia = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _readGate = new(1, 1);
+    private readonly Channel<byte> _readGate = CreateReadGate();
     private SourceValidators? _validators;
+
+    private static Channel<byte> CreateReadGate()
+    {
+        Channel<byte> gate = Channel.CreateBounded<byte>(1);
+        gate.Writer.TryWrite(0);
+        return gate;
+    }
     private bool _hasSnapshot;
     private DateTimeOffset? _retryAt;
     private SourceCheckDeferredException? _deferredHistory;
@@ -35,7 +43,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
 
     public override async Task checkThreadAsync(DownloadQueue queue, CancellationToken cancellationToken = default)
     {
-        await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _readGate.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             // Before the base check marks the thread "Checking": a switched-off source is an expected state, so the
@@ -51,7 +59,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         {
             // History is retired before this clear; the gate still excludes a successor.
             SetRequestProgress(null);
-            _readGate.Release();
+            _readGate.Writer.TryWrite(0);
         }
     }
 

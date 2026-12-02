@@ -168,7 +168,8 @@ public sealed class DesktopSessionHostTests
     {
         using TempDirectory directory = new TempDirectory();
         new Config { DownloadsPaused = true, DownloadPath = Path.Combine(directory.Path, "media") }.SaveConfig(directory.Path);
-        using HttpClient client = new HttpClient(new FixtureTransport());
+        using FixtureTransport transport = new FixtureTransport();
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, new[] { new FourChanImageBoard(client) });
         try
         {
@@ -195,8 +196,8 @@ public sealed class DesktopSessionHostTests
     {
         using TempDirectory directory = new TempDirectory();
         new Config { DownloadsPaused = true, DownloadPath = Path.Combine(directory.Path, "media") }.SaveConfig(directory.Path);
-        FixtureTransport initialTransport = new FixtureTransport();
-        using HttpClient initialClient = new HttpClient(initialTransport);
+        using FixtureTransport initialTransport = new FixtureTransport();
+        using HttpClient initialClient = new HttpClient(initialTransport, disposeHandler: false);
         DesktopSessionHost first = new DesktopSessionHost(directory.Path, new[] { new FourChanImageBoard(initialClient) });
         try
         {
@@ -206,8 +207,8 @@ public sealed class DesktopSessionHostTests
         }
         finally { await first.DisposeAsync().AsTask().WaitAsync(Timeout); }
         Assert.Equal(0, initialTransport.Requests);
-        FixtureTransport restoredTransport = new FixtureTransport();
-        using HttpClient restoredClient = new HttpClient(restoredTransport);
+        using FixtureTransport restoredTransport = new FixtureTransport();
+        using HttpClient restoredClient = new HttpClient(restoredTransport, disposeHandler: false);
         DesktopSessionHost restored = new DesktopSessionHost(directory.Path, new[] { new FourChanImageBoard(restoredClient) });
         try
         {
@@ -306,15 +307,17 @@ public sealed class DesktopSessionHostTests
     {
         using TempDirectory directory = new TempDirectory();
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>());
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
-        Assert.Throws<IOException>(() => new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>()));
+        try
+        {
+            Assert.Throws<IOException>(() => new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>()));
 
-        await host.StartAsync().WaitAsync(Timeout);
-        await host.StopAsync().WaitAsync(Timeout);
+            await host.StartAsync().WaitAsync(Timeout);
+            await host.StopAsync().WaitAsync(Timeout);
 
-        Assert.Equal(DesktopSessionState.Stopped, host.State);
-        Assert.Throws<IOException>(() => ProfileLease.Acquire(directory.Path));
-        await host.DisposeAsync().AsTask().WaitAsync(Timeout);
+            Assert.Equal(DesktopSessionState.Stopped, host.State);
+            Assert.Throws<IOException>(() => ProfileLease.Acquire(directory.Path));
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
         using ProfileLease lease = ProfileLease.Acquire(directory.Path);
         Assert.Equal(directory.Path, lease.ProfileDirectory);
     }
@@ -328,19 +331,21 @@ public sealed class DesktopSessionHostTests
             Load = () => Task.FromException<SessionLoadResult>(new IOException("Synthetic profile read failure"))
         };
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>(), (_, _) => store);
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
+        try
+        {
+            Task start = host.StartAsync();
+            await start.WaitAsync(Timeout);
 
-        Task start = host.StartAsync();
-        await start.WaitAsync(Timeout);
-
-        Assert.Same(start, host.StartAsync());
-        Assert.Equal(DesktopSessionState.RecoveryFailed, host.State);
-        Assert.Contains("Synthetic profile read failure", host.StartupError);
-        Assert.Equal(host.StartupError, host.GetView().StartupError);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => host.ApplySettingsAsync(host.Config.Clone()).WaitAsync(Timeout));
-        Assert.Equal(0, store.Saves);
-        Assert.False(File.Exists(Path.Combine(directory.Path, "settings.json")));
+            Assert.Same(start, host.StartAsync());
+            Assert.Equal(DesktopSessionState.RecoveryFailed, host.State);
+            Assert.Contains("Synthetic profile read failure", host.StartupError);
+            Assert.Equal(host.StartupError, host.GetView().StartupError);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => host.ApplySettingsAsync(host.Config.Clone()).WaitAsync(Timeout));
+            Assert.Equal(0, store.Saves);
+            Assert.False(File.Exists(Path.Combine(directory.Path, "settings.json")));
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
     [Fact]
@@ -358,7 +363,6 @@ public sealed class DesktopSessionHostTests
             }
         };
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>(), (_, _) => store);
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
         CancellationToken startupToken = default;
         host.AfterStartupPreviewForTests = token => { startupToken = token; return Task.CompletedTask; };
         ConcurrentQueue<DesktopSessionState> states = new ConcurrentQueue<DesktopSessionState>();
@@ -399,6 +403,7 @@ public sealed class DesktopSessionHostTests
         {
             // Failed pre-release assertions must not leave await-disposal waiting on our own fixture forever.
             restore.TrySetResult(new SessionLoadResult(new SessionSnapshot(), null, false));
+            await host.DisposeAsync().AsTask().WaitAsync(Timeout);
         }
     }
 
@@ -406,79 +411,91 @@ public sealed class DesktopSessionHostTests
     public async Task StaleThreadCommandCannotRemoveAReadmittedWatch()
     {
         using TempDirectory directory = new TempDirectory();
-        using HttpClient client = new HttpClient(new FixtureTransport());
+        using FixtureTransport transport = new FixtureTransport();
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, new IImageBoard[] { new FourChanImageBoard(client) });
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
-        await host.StartAsync().WaitAsync(Timeout);
+        try
+        {
+            await host.StartAsync().WaitAsync(Timeout);
 
-        DesktopAdmissionResult first = await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
-        DesktopAdmissionResult duplicate = await host.AddAsync("https://boards.4channel.org/g/thread/123/title#p124").WaitAsync(Timeout);
-        long firstId = Assert.IsType<long>(first.WatchId);
-        Assert.Equal(AdmissionStatus.AlreadyPresent, duplicate.Status);
-        Assert.Equal(firstId, duplicate.WatchId);
-        await host.RemoveThreadAsync(firstId).WaitAsync(Timeout);
+            DesktopAdmissionResult first = await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
+            DesktopAdmissionResult duplicate = await host.AddAsync("https://boards.4channel.org/g/thread/123/title#p124").WaitAsync(Timeout);
+            long firstId = Assert.IsType<long>(first.WatchId);
+            Assert.Equal(AdmissionStatus.AlreadyPresent, duplicate.Status);
+            Assert.Equal(firstId, duplicate.WatchId);
+            await host.RemoveThreadAsync(firstId).WaitAsync(Timeout);
 
-        DesktopAdmissionResult readmitted = await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
-        long nextId = Assert.IsType<long>(readmitted.WatchId);
-        Assert.True(nextId > firstId);
-        await host.RemoveThreadAsync(firstId).WaitAsync(Timeout);
+            DesktopAdmissionResult readmitted = await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
+            long nextId = Assert.IsType<long>(readmitted.WatchId);
+            Assert.True(nextId > firstId);
+            await host.RemoveThreadAsync(firstId).WaitAsync(Timeout);
 
-        Assert.Equal(nextId, Assert.Single(host.GetView().Threads).WatchId);
+            Assert.Equal(nextId, Assert.Single(host.GetView().Threads).WatchId);
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
     [Fact]
     public async Task RemovingBoardRetainsThreadsAndStaleBoardCommandCannotRemoveItsReplacement()
     {
         using TempDirectory directory = new TempDirectory();
-        using HttpClient client = new HttpClient(new FixtureTransport());
+        using FixtureTransport transport = new FixtureTransport();
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, new IImageBoard[] { new FourChanImageBoard(client) });
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
-        await host.StartAsync().WaitAsync(Timeout);
-        DesktopAdmissionResult thread = await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
-        DesktopAdmissionResult board = await host.AddAsync("https://boards.4chan.org/g/").WaitAsync(Timeout);
-        long boardId = Assert.IsType<long>(board.WatchId);
+        try
+        {
+            await host.StartAsync().WaitAsync(Timeout);
+            DesktopAdmissionResult thread = await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
+            DesktopAdmissionResult board = await host.AddAsync("https://boards.4chan.org/g/").WaitAsync(Timeout);
+            long boardId = Assert.IsType<long>(board.WatchId);
 
-        await host.RemoveBoardAsync(boardId).WaitAsync(Timeout);
-        Assert.Equal(thread.WatchId, Assert.Single(host.GetView().Threads).WatchId);
-        Assert.Empty(host.GetView().Boards);
-        DesktopAdmissionResult replacement = await host.AddAsync("https://boards.4chan.org/g/catalog").WaitAsync(Timeout);
-        await host.RemoveBoardAsync(boardId).WaitAsync(Timeout);
+            await host.RemoveBoardAsync(boardId).WaitAsync(Timeout);
+            Assert.Equal(thread.WatchId, Assert.Single(host.GetView().Threads).WatchId);
+            Assert.Empty(host.GetView().Boards);
+            DesktopAdmissionResult replacement = await host.AddAsync("https://boards.4chan.org/g/catalog").WaitAsync(Timeout);
+            await host.RemoveBoardAsync(boardId).WaitAsync(Timeout);
 
-        Assert.NotEqual(boardId, replacement.WatchId);
-        Assert.Equal(replacement.WatchId, Assert.Single(host.GetView().Boards).WatchId);
+            Assert.NotEqual(boardId, replacement.WatchId);
+            Assert.Equal(replacement.WatchId, Assert.Single(host.GetView().Boards).WatchId);
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
     [Fact]
     public async Task FailedSettingsWritePreservesActiveValuesAndSuccessfulChangesKeepExistingTargets()
     {
         using TempDirectory directory = new TempDirectory();
-        using HttpClient client = new HttpClient(new FixtureTransport());
+        using FixtureTransport transport = new FixtureTransport();
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, new IImageBoard[] { new FourChanImageBoard(client) });
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
-        await host.StartAsync().WaitAsync(Timeout);
-        await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
-        DesktopThreadEntry existing = Assert.Single(host.GetView().Threads);
-        Config original = host.Config.Clone();
-        Config candidate = host.Config.Clone();
-        candidate.DownloadPath = Path.Combine(directory.Path, "new-downloads");
-        candidate.MaxParallelDownloads = 9;
-        candidate.BandwidthLimiter = 3 * 1024 * 1024;
-        string settingsPath = Path.Combine(directory.Path, "settings.json");
-        File.Delete(settingsPath);
-        Directory.CreateDirectory(settingsPath);
+        try
+        {
+            await host.StartAsync().WaitAsync(Timeout);
+            await host.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
+            DesktopThreadEntry existing = Assert.Single(host.GetView().Threads);
+            Config original = host.Config.Clone();
+            Config candidate = host.Config.Clone();
+            candidate.DownloadPath = Path.Combine(directory.Path, "new-downloads");
+            candidate.MaxParallelDownloads = 9;
+            candidate.BandwidthLimiter = 3 * 1024 * 1024;
+            string settingsPath = Path.Combine(directory.Path, "settings.json");
+            File.Delete(settingsPath);
+            Directory.CreateDirectory(settingsPath);
 
-        await Assert.ThrowsAnyAsync<Exception>(() => host.ApplySettingsAsync(candidate).WaitAsync(Timeout));
+            await Assert.ThrowsAnyAsync<Exception>(() => host.ApplySettingsAsync(candidate).WaitAsync(Timeout));
 
-        Assert.Equal(original.DownloadPath, host.Config.DownloadPath);
-        Assert.Equal(original.MaxParallelDownloads, host.Config.MaxParallelDownloads);
-        Directory.Delete(settingsPath);
-        await host.ApplySettingsAsync(candidate).WaitAsync(Timeout);
-        Assert.Equal(candidate.DownloadPath, host.Config.DownloadPath);
-        Assert.Equal(9, Config.LoadConfig(directory.Path).MaxParallelDownloads);
-        Assert.Equal(existing.Snapshot.DownloadDirectory, Assert.Single(host.GetView().Threads).Snapshot.DownloadDirectory);
-        await host.AddAsync("https://boards.4chan.org/g/thread/456").WaitAsync(Timeout);
-        Assert.Contains(host.GetView().Threads, entry => entry.Snapshot.Id.Thread == "456"
-            && entry.Snapshot.DownloadDirectory.StartsWith(candidate.DownloadPath + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            Assert.Equal(original.DownloadPath, host.Config.DownloadPath);
+            Assert.Equal(original.MaxParallelDownloads, host.Config.MaxParallelDownloads);
+            Directory.Delete(settingsPath);
+            await host.ApplySettingsAsync(candidate).WaitAsync(Timeout);
+            Assert.Equal(candidate.DownloadPath, host.Config.DownloadPath);
+            Assert.Equal(9, Config.LoadConfig(directory.Path).MaxParallelDownloads);
+            Assert.Equal(existing.Snapshot.DownloadDirectory, Assert.Single(host.GetView().Threads).Snapshot.DownloadDirectory);
+            await host.AddAsync("https://boards.4chan.org/g/thread/456").WaitAsync(Timeout);
+            Assert.Contains(host.GetView().Threads, entry => entry.Snapshot.Id.Thread == "456"
+                && entry.Snapshot.DownloadDirectory.StartsWith(candidate.DownloadPath + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
     [Fact]
@@ -486,15 +503,18 @@ public sealed class DesktopSessionHostTests
     {
         using TempDirectory directory = new TempDirectory();
         DesktopSessionHost host = new DesktopSessionHost(directory.Path, Array.Empty<IImageBoard>());
-        await using BoundedHostDisposal cleanup = new BoundedHostDisposal(host);
-        int observed = 0;
-        host.StateChanged += () => throw new InvalidOperationException("Synthetic observer failure");
-        host.StateChanged += () => Interlocked.Increment(ref observed);
+        try
+        {
+            int observed = 0;
+            host.StateChanged += () => throw new InvalidOperationException("Synthetic observer failure");
+            host.StateChanged += () => Interlocked.Increment(ref observed);
 
-        await host.StartAsync().WaitAsync(Timeout);
+            await host.StartAsync().WaitAsync(Timeout);
 
-        Assert.Equal(DesktopSessionState.Ready, host.State);
-        Assert.True(Volatile.Read(ref observed) > 0);
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.True(Volatile.Read(ref observed) > 0);
+        }
+        finally { await host.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
     [Fact]
@@ -507,65 +527,71 @@ public sealed class DesktopSessionHostTests
         initial.DownloadPath = originalRoot;
         initial.SaveConfig();
         byte[] payload = Encoding.UTF8.GetBytes("Synthetic MeowChan host integration media.");
-        FixtureTransport transport = new FixtureTransport { MediaPayload = payload };
-        using HttpClient client = new HttpClient(transport);
+        using FixtureTransport transport = new FixtureTransport { MediaPayload = payload };
+        using HttpClient client = new HttpClient(transport, disposeHandler: false);
         string savedFile = StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "777", ".png");
         string newFile = StorageLayout.GetMediaPath(futureRoot, "4chan", "g", "123", "778", ".png");
         string assignedDirectory;
 
         {
             DesktopSessionHost first = new DesktopSessionHost(directory.Path, new IImageBoard[] { new FourChanImageBoard(client) });
-            await using BoundedHostDisposal cleanup = new BoundedHostDisposal(first);
-            await first.StartAsync().WaitAsync(Timeout);
-            DesktopAdmissionResult admitted = await first.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
-            DesktopThreadEntry downloaded = await WaitForSavedThreadAsync(first);
-            assignedDirectory = downloaded.Snapshot.DownloadDirectory;
-            Assert.Equal(payload, await File.ReadAllBytesAsync(savedFile));
-            Assert.Equal(1, transport.MediaRequests);
+            try
+            {
+                await first.StartAsync().WaitAsync(Timeout);
+                DesktopAdmissionResult admitted = await first.AddAsync("https://boards.4chan.org/g/thread/123").WaitAsync(Timeout);
+                DesktopThreadEntry downloaded = await WaitForSavedThreadAsync(first);
+                assignedDirectory = downloaded.Snapshot.DownloadDirectory;
+                Assert.Equal(payload, await File.ReadAllBytesAsync(savedFile));
+                Assert.Equal(1, transport.MediaRequests);
 
-            Config candidate = first.Config.Clone();
-            candidate.DownloadPath = futureRoot;
-            candidate.Theme = "Light";
-            candidate.Language = "de";
-            candidate.WorkspaceMode = "Advanced";
-            candidate.CompactDensity = true;
-            candidate.MaxParallelDownloads = 2;
-            candidate.RecheckTimer = 120;
-            await first.ApplySettingsAsync(candidate).WaitAsync(Timeout);
+                Config candidate = first.Config.Clone();
+                candidate.DownloadPath = futureRoot;
+                candidate.Theme = "Light";
+                candidate.Language = "de";
+                candidate.WorkspaceMode = "Advanced";
+                candidate.CompactDensity = true;
+                candidate.MaxParallelDownloads = 2;
+                candidate.RecheckTimer = 120;
+                await first.ApplySettingsAsync(candidate).WaitAsync(Timeout);
 
-            DesktopThreadEntry afterPreferences = Assert.Single(first.GetView().Threads);
-            Assert.Equal(admitted.WatchId, afterPreferences.WatchId);
-            Assert.Equal(assignedDirectory, afterPreferences.Snapshot.DownloadDirectory);
-            Assert.Equal(ThreadSourceState.Active, afterPreferences.Snapshot.SourceState);
-            Assert.Equal(1, afterPreferences.Snapshot.CompletedMedia);
+                DesktopThreadEntry afterPreferences = Assert.Single(first.GetView().Threads);
+                Assert.Equal(admitted.WatchId, afterPreferences.WatchId);
+                Assert.Equal(assignedDirectory, afterPreferences.Snapshot.DownloadDirectory);
+                Assert.Equal(ThreadSourceState.Active, afterPreferences.Snapshot.SourceState);
+                Assert.Equal(1, afterPreferences.Snapshot.CompletedMedia);
 
-            Volatile.Write(ref transport.IncludeNewMedia, 1);
-            Assert.Contains(await first.RequestCheckAsync(new DiagnosticTarget(DiagnosticTargetKind.Thread, admitted.WatchId)).WaitAsync(Timeout),
-                new[] { CheckRequestStatus.Scheduled, CheckRequestStatus.AlreadyScheduled });
-            await WaitForSavedThreadAsync(first, mediaCount: 2);
-            Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
-            Assert.False(File.Exists(StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "778", ".png")));
-            Assert.Equal(2, transport.MediaRequests);
-            await first.StopAsync().WaitAsync(Timeout);
+                Volatile.Write(ref transport.IncludeNewMedia, 1);
+                Assert.Contains(await first.RequestCheckAsync(new DiagnosticTarget(DiagnosticTargetKind.Thread, admitted.WatchId!.Value)).WaitAsync(Timeout),
+                    new[] { CheckRequestStatus.Scheduled, CheckRequestStatus.AlreadyScheduled });
+                await WaitForSavedThreadAsync(first, mediaCount: 2);
+                Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
+                Assert.False(File.Exists(StorageLayout.GetMediaPath(originalRoot, "4chan", "g", "123", "778", ".png")));
+                Assert.Equal(2, transport.MediaRequests);
+                await first.StopAsync().WaitAsync(Timeout);
+            }
+            finally { await first.DisposeAsync().AsTask().WaitAsync(Timeout); }
         }
 
         DesktopSessionHost restored = new DesktopSessionHost(directory.Path, new IImageBoard[] { new FourChanImageBoard(client) });
-        await using BoundedHostDisposal restoredCleanup = new BoundedHostDisposal(restored);
-        await restored.StartAsync().WaitAsync(Timeout);
-        DesktopThreadEntry restoredThread = await WaitForSavedThreadAsync(restored, mediaCount: 2);
+        try
+        {
+            await restored.StartAsync().WaitAsync(Timeout);
+            DesktopThreadEntry restoredThread = await WaitForSavedThreadAsync(restored, mediaCount: 2);
 
-        Assert.Equal(assignedDirectory, restoredThread.Snapshot.DownloadDirectory);
-        Assert.Equal(ThreadSourceState.Active, restoredThread.Snapshot.SourceState);
-        Assert.Equal(payload, await File.ReadAllBytesAsync(savedFile));
-        Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
-        Assert.Equal(2, transport.MediaRequests);
-        Assert.Equal(futureRoot, restored.Config.DownloadPath);
-        Assert.Equal("Light", restored.Config.Theme);
-        Assert.Equal("de", restored.Config.Language);
-        Assert.Equal("Advanced", restored.Config.WorkspaceMode);
-        Assert.True(restored.Config.CompactDensity);
-        Assert.Equal(2, restored.Config.MaxParallelDownloads);
-        Assert.Equal(120, restored.Config.RecheckTimer);
+            Assert.Equal(assignedDirectory, restoredThread.Snapshot.DownloadDirectory);
+            Assert.Equal(ThreadSourceState.Active, restoredThread.Snapshot.SourceState);
+            Assert.Equal(payload, await File.ReadAllBytesAsync(savedFile));
+            Assert.Equal(payload, await File.ReadAllBytesAsync(newFile));
+            Assert.Equal(2, transport.MediaRequests);
+            Assert.Equal(futureRoot, restored.Config.DownloadPath);
+            Assert.Equal("Light", restored.Config.Theme);
+            Assert.Equal("de", restored.Config.Language);
+            Assert.Equal("Advanced", restored.Config.WorkspaceMode);
+            Assert.True(restored.Config.CompactDensity);
+            Assert.Equal(2, restored.Config.MaxParallelDownloads);
+            Assert.Equal(120, restored.Config.RecheckTimer);
+        }
+        finally { await restored.DisposeAsync().AsTask().WaitAsync(Timeout); }
     }
 
     private static async Task<DesktopThreadEntry> WaitForSavedThreadAsync(DesktopSessionHost host, int mediaCount = 1)
@@ -585,11 +611,6 @@ public sealed class DesktopSessionHostTests
             return await saved.Task.WaitAsync(Timeout);
         }
         finally { host.StateChanged -= ReadSnapshot; }
-    }
-
-    private sealed class BoundedHostDisposal(DesktopSessionHost host) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync() => await host.DisposeAsync().AsTask().WaitAsync(Timeout);
     }
 
     private sealed class ControlledStore : ISessionStore

@@ -54,6 +54,7 @@ public partial class DownloadQueue
     private TaskCompletionSource _capacityChanged = CreateCompletionSource();
     private readonly int _maxPendingDownloads;
     private int _reservedSuccessors;
+    private int _reservedExternalAdmissions;
     private bool _preferManualAdmission = true;
     private bool _preferManualDispatch = true;
     private long _dispatchSequence;
@@ -747,7 +748,7 @@ public partial class DownloadQueue
     /// </summary>
     public (int Active, int Pending, int WaitingAdmission) GetCapacitySnapshot()
     {
-        lock (_stateLock) return (_activeDownloads, _pendingDownloads.Count + _reservedSuccessors,
+        lock (_stateLock) return (_activeDownloads, _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions,
             _admissionWaiters.Count);
     }
 
@@ -768,7 +769,7 @@ public partial class DownloadQueue
         {
             using Transition transition = EnterDurable(item);
             if (!PrepareDurableAdmission(ref item, prepared, admission: transition.Admission)) return false;
-            return TryEnqueuePrepared(item, prepared, out _, fromWaiter: false);
+            return TryEnqueuePrepared(item, prepared, out _, fromWaiter: false, admission: transition.Admission);
         }
         catch (ProducerSuspendedException) { return false; }
     }
@@ -906,7 +907,7 @@ public partial class DownloadQueue
         using Transition transition = EnterDurable(item);
         if (!CanRunDurableLocked(item, transition.Admission)) return false;
         lock (_stateLock) changed = _capacityChanged.Task;
-        bool accepted = TryEnqueuePrepared(item, prepared, out full, fromWaiter: true, expectedWaiter: waiter);
+        bool accepted = TryEnqueuePrepared(item, prepared, out full, fromWaiter: true, expectedWaiter: waiter, admission: transition.Admission);
         if (!full)
         {
             lock (_stateLock) _preferManualAdmission = GetPriorityLocked(waiter.Thread) != DownloadPriority.Manual;
@@ -1003,8 +1004,11 @@ public partial class DownloadQueue
         }
     }
 
-    private bool TryEnqueuePrepared(DownloadItem item, PreparedDownload prepared, out bool full, bool fromWaiter, AdmissionWaiter? expectedWaiter = null)
+    private bool TryEnqueuePrepared(DownloadItem item, PreparedDownload prepared, out bool full, bool fromWaiter,
+        AdmissionWaiter? expectedWaiter = null, ProfileAdmissionToken? admission = null)
     {
+        if (item.Thread is IExternalMediaWorkOwner external)
+            return TryEnqueueExternalPrepared(item, prepared, external, out full, fromWaiter, expectedWaiter, admission);
         full = false;
         ThreadIdentity threadIdentity = prepared.Thread;
         JobIdentity jobIdentity = prepared.Job;
@@ -1031,7 +1035,7 @@ public partial class DownloadQueue
                     bool needsSuccessor = !SameRetrieval(existing.Item, item);
                     if (needsSuccessor && existing.Replacement == null)
                     {
-                        if (_pendingDownloads.Count + _reservedSuccessors >= _maxPendingDownloads)
+                        if (_pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads)
                         { full = true; return false; }
                         _reservedSuccessors++;
                         if (expectedWaiter != null) RecordUserReservationLocked(expectedWaiter.Thread, admission: true);
@@ -1048,8 +1052,9 @@ public partial class DownloadQueue
 
                 int parked = _interruptedDownloads.Count(job => _targets.IsBlocked(TargetPath(job.Item)));
                 if (_targets.IsBlocked(TargetPath(item)) || (!fromWaiter && (_admissionWaiters.Count > 0))
-                    || _jobs.Count - parked + _reservedSuccessors >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
-                    || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked) && _pendingDownloads.Count + _reservedSuccessors >= _maxPendingDownloads))
+                    || _jobs.Count - parked + _reservedSuccessors + _reservedExternalAdmissions >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
+                    || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked)
+                        && _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads))
                 { full = true; return false; }
 
                 if (_threads.TryGetValue(threadIdentity, out ThreadState? threadState))
@@ -1080,6 +1085,104 @@ public partial class DownloadQueue
                 threadState.OutstandingJobs++;
                 ready = ReserveWorkersLocked();
             }
+        }
+
+        StartWorkers(ready);
+        _changes.Signal();
+        return true;
+    }
+
+    // Three-phase handover for external owners: reserve capacity under _stateLock (no I/O),
+    // commit durable admission outside _stateLock under the caller's profile admission token,
+    // then publish the job and start workers (or release the reservation fail-closed).
+    private bool TryEnqueueExternalPrepared(DownloadItem item, PreparedDownload prepared, IExternalMediaWorkOwner external,
+        out bool full, bool fromWaiter, AdmissionWaiter? expectedWaiter, ProfileAdmissionToken? admission)
+    {
+        full = false;
+        ThreadIdentity threadIdentity = prepared.Thread;
+        JobIdentity jobIdentity = prepared.Job;
+        string url = item.DownloadUri.ToString();
+        bool addedTransit = false;
+        lock (_stateLock)
+        {
+            if (expectedWaiter != null && !ReferenceEquals(NextWaiterLocked(), expectedWaiter)) { full = true; return false; }
+            if (CleanupWaitLocked(item) != null) { full = true; return false; }
+            if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
+            if (_jobs.ContainsKey(jobIdentity)) return false;
+            int parked = _interruptedDownloads.Count(job => _targets.IsBlocked(TargetPath(job.Item)));
+            if (_targets.IsBlocked(TargetPath(item)) || (!fromWaiter && (_admissionWaiters.Count > 0))
+                || _jobs.Count - parked + _reservedSuccessors + _reservedExternalAdmissions >= (long)_maxPendingDownloads + EffectiveParallelDownloadsLocked
+                || ((_paused || _activeDownloads >= EffectiveParallelDownloadsLocked)
+                    && _pendingDownloads.Count + _reservedSuccessors + _reservedExternalAdmissions >= _maxPendingDownloads))
+            { full = true; return false; }
+            if (_threads.TryGetValue(threadIdentity, out ThreadState? existingThread)
+                && !ReferenceEquals(existingThread.Thread, item.Thread))
+                return false;
+            _reservedExternalAdmissions++;
+            addedTransit = _cleanupTransits.Add(item);
+        }
+
+        bool committed;
+        try
+        {
+            committed = external.TryCommitAdmission(item, admission);
+        }
+        catch
+        {
+            lock (_stateLock)
+            {
+                _reservedExternalAdmissions--;
+                if (addedTransit) _cleanupTransits.Remove(item);
+                PulseCapacityLocked();
+            }
+            throw;
+        }
+
+        List<QueuedDownload> ready;
+        bool stoppedAfterCommit = false;
+        lock (_stateLock)
+        {
+            _reservedExternalAdmissions--;
+            if (addedTransit) _cleanupTransits.Remove(item);
+            if (!committed || _cancelledThreads.TryGetValue(item.Thread, out _))
+            {
+                PulseCapacityLocked();
+                return false;
+            }
+            if (_stopping)
+            {
+                PulseCapacityLocked();
+                stoppedAfterCommit = true;
+                ready = new List<QueuedDownload>();
+            }
+            else if (_jobs.ContainsKey(jobIdentity)
+                || (_threads.TryGetValue(threadIdentity, out ThreadState? existing) && !ReferenceEquals(existing.Thread, item.Thread)))
+            {
+                PulseCapacityLocked();
+                return false;
+            }
+            else
+            {
+                if (!_threads.TryGetValue(threadIdentity, out ThreadState? threadState))
+                {
+                    threadState = new ThreadState(threadIdentity, item.Thread) { LastDispatch = _dispatchSequence - 1 };
+                    _threads.Add(threadIdentity, threadState);
+                }
+                if (_jobs.Count == 0) _idleCompletion = CreateCompletionSource();
+                QueuedDownload job = new QueuedDownload(jobIdentity, url, item, threadState);
+                _jobs.Add(jobIdentity, job);
+                AttachFilter(job);
+                _pendingDownloads.AddLast(job);
+                if (expectedWaiter != null) RecordUserReservationLocked(expectedWaiter.Thread, admission: true);
+                threadState.OutstandingJobs++;
+                ready = ReserveWorkersLocked();
+            }
+        }
+
+        if (stoppedAfterCommit)
+        {
+            NotifyExternalCancelled(item, ExternalMediaCancellation.Stopped);
+            return true;
         }
 
         StartWorkers(ready);

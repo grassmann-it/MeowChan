@@ -459,6 +459,33 @@ internal sealed partial class PrivateTagStore
             return removed + gone.Count;
         }
 
+        internal bool RelocateOccurrences(IReadOnlySet<ResourceId> threads, string source, string destination,
+            IReadOnlySet<string> allowedNames)
+        {
+            List<LocalMediaOccurrence>? updated = null;
+            HashSet<LocalMediaLocator>? claimed = null;
+            for (int i = 0; i < Occurrences.Count; i++)
+            {
+                LocalMediaOccurrence current = Occurrences[i];
+                if (!threads.Contains(current.Locator.Thread)
+                    || !allowedNames.Contains(current.Locator.RequestedFileName)
+                    || !Path.IsPathFullyQualified(current.Locator.Directory)
+                    || !StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(current.Locator.Directory), source))
+                    continue;
+                LocalMediaLocator nextLocator = current.Locator with { Directory = destination };
+                if (nextLocator == current.Locator) continue;
+                claimed ??= new HashSet<LocalMediaLocator>();
+                if (OccurrenceByLocator.ContainsKey(nextLocator) || !claimed.Add(nextLocator))
+                    throw new InvalidDataException("A private tag local occurrence already exists at the relocation destination.");
+                updated ??= new List<LocalMediaOccurrence>(Occurrences);
+                updated[i] = new LocalMediaOccurrence(current.Id, nextLocator, current.Revisions);
+            }
+            if (updated is null) return false;
+            Occurrences.Clear(); OccurrenceByLocator.Clear(); OccurrenceById.Clear(); LocalRevisionCount = 0;
+            foreach (LocalMediaOccurrence occurrence in updated) AddOccurrence(occurrence);
+            return true;
+        }
+
         private Guid NewId()
         {
             // Occurrence and revision IDs are unique across the whole registry document.
@@ -1123,13 +1150,25 @@ internal sealed partial class PrivateTagStore
         });
     }
 
+    internal PrivateTagCommit SwitchStorageDirectoryAdmitted(IReadOnlySet<ResourceId> threads, string source,
+        string destination, IReadOnlySet<string> allowedNames, ProfileAdmissionToken admission, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(threads);
+        ArgumentNullException.ThrowIfNull(allowedNames);
+        if (!LocalMediaObservation.ValidText(destination, LocalMediaObservation.MaximumDirectoryLength))
+            throw new InvalidDataException("The relocation destination exceeds the private tag directory limit.");
+        return Mutate(admission, null, token, (model, _) =>
+            (model.RelocateOccurrences(threads, source, destination, allowedNames), default),
+            ignoreConfiguredLimit: true);
+    }
+
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
         Func<Model, (bool Changed, TagId Tag)> change)
         => Mutate(admission, expectedRevision, token, (model, _) => change(model));
 
     // The change also sees the exact bytes it starts from (a merge keeps them for its undo).
     private PrivateTagCommit Mutate(ProfileAdmissionToken admission, long? expectedRevision, CancellationToken token,
-        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null)
+        Func<Model, byte[], (bool Changed, TagId Tag)> change, Action? beforePublish = null, bool ignoreConfiguredLimit = false)
     {
         ArgumentNullException.ThrowIfNull(admission);
         return _lease.RunStoreWrite(admission, () =>
@@ -1146,7 +1185,7 @@ internal sealed partial class PrivateTagStore
             // A newer or damaged backup must never be rotated away by this writer.
             try { CheckBackup(); }
             catch (FileNotFoundException) { }
-            byte[] next = PrepareWrite(model, bytes.Length, out bool upgradesV1);
+            byte[] next = PrepareWrite(model, bytes.Length, out bool upgradesV1, ignoreConfiguredLimit);
             beforePublish?.Invoke();
             // The exact v1 bytes are secured before the replace; ".bak" alone would lose them at the next write.
             if (upgradesV1) KeepV1Backup(bytes, token);
@@ -1160,7 +1199,7 @@ internal sealed partial class PrivateTagStore
         });
     }
 
-    private byte[] PrepareWrite(Model model, int priorLength, out bool upgradesV1)
+    private byte[] PrepareWrite(Model model, int priorLength, out bool upgradesV1, bool ignoreConfiguredLimit = false)
     {
         model.PruneReviewOwnership();
         model.Revision++;
@@ -1171,7 +1210,7 @@ internal sealed partial class PrivateTagStore
         model.Version = Math.Max(model.Version, needed);
         byte[] next = Serialize(model);
         // Only growth past the configured limit is refused, so removals still work after the limit was lowered.
-        if (next.Length > Limits.DocumentLimitBytes && next.Length > priorLength)
+        if (next.Length > MaximumBytes || !ignoreConfiguredLimit && next.Length > Limits.DocumentLimitBytes && next.Length > priorLength)
             throw new PrivateTagStoreException(PrivateTagStoreError.DocumentLimitReached);
         return next;
     }

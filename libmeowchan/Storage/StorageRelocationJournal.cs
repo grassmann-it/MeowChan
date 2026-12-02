@@ -50,7 +50,8 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
             if (stream.Length > MaximumJournalBytes) throw Invalid();
             RelocationJournal journal = JsonSerializer.Deserialize<RelocationJournal>(stream, Json) ?? throw Invalid();
             Validate(journal);
-            ValidateProfile(journal);
+            if (journal.State != StorageRelocationState.Completed || journal.Current != null)
+                ValidateProfile(journal);
             return journal;
         }
         catch (FileNotFoundException) { return null; }

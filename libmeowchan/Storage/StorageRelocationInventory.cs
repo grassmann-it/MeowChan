@@ -73,7 +73,11 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         if (snapshot.ExternalRoots.Any(root => StorageRelocationReferences.Overlap(root, destination)))
             findings.Add(new(StorageRelocationIssueCode.ExternalFolder, destination, "The destination overlaps a read-only folder source.", true));
         if (currentRoot != null)
-            CheckRoot(StorageRelocationPaths.Normalize(currentRoot));
+        {
+            string normalizedCurrent = StorageRelocationPaths.Normalize(currentRoot);
+            if (!StorageRelocationPaths.Equal(normalizedCurrent, destination))
+                CheckRoot(normalizedCurrent, allowAbsent: true);
+        }
         ResourceId[] priority = (request.Threads ?? []).ToArray();
         foreach (string directory in candidates.OrderBy(Priority).ThenBy(path => path, StringComparer.Ordinal))
         {
@@ -208,16 +212,26 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                 .DefaultIfEmpty(int.MaxValue).Min();
         }
 
-        void CheckRoot(string root)
+        void CheckRoot(string root, bool allowAbsent = false)
         {
             if (identities.ContainsKey(root)) return;
             try
             {
+                if (allowAbsent && !StorageRelocationPaths.Exists(root))
+                {
+                    if (StorageRelocationPaths.Inside(root, destination) || StorageRelocationPaths.Inside(destination, root))
+                        throw new StorageRelocationFileException(StorageRelocationIssueCode.UnsafePath, root, "The source and destination overlap.");
+                    ProfileSnapshot.CheckProfileEntry(root);
+                    if (expectedIdentities?.ContainsKey(root) == true)
+                        throw new StorageRelocationFileException(StorageRelocationIssueCode.DeviceChanged, root, "The recorded source directory is absent.");
+                    return;
+                }
                 StorageRelocationPaths.VerifySeparate(root, destination);
                 CheckIdentity(root, StorageRelocationPaths.DirectoryIdentity(root));
                 roots.Add(root);
             }
             catch (StorageRelocationFileException error) { findings.Add(error.Issue with { BlocksStart = true }); }
+            catch (ProfileLinkedEntryException error) { findings.Add(new(StorageRelocationIssueCode.UnsafePath, error.Path, error.Message, true)); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             { findings.Add(new(StorageRelocationIssueCode.DeviceChanged, root, error.Message, true)); }
         }

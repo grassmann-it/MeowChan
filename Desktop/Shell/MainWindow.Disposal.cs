@@ -72,6 +72,7 @@ public partial class MainWindow : IAsyncDisposable
         _booruAddLifetime.Cancel();
         try { await Task.WhenAll(_booruAdmissionWork.ToArray()); }
         finally { _booruAddLifetime.Dispose(); }
+        _activeDownloadStorageCommand?.Dispose();
         _galleryCancellation?.Dispose();
         if (_rulesPage != null) await _rulesPage.DisposeAsync();
         if (_gallery != null) await _gallery.DisposeAsync();
