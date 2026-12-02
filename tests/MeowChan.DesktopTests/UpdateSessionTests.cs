@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Updates;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -128,7 +129,7 @@ public sealed class UpdateSessionTests
     [Fact]
     public async Task SessionStopCancelsPendingHttpBeforeReleasingProfileLease()
     {
-        string path = NewProfile();
+        string path = TemporaryWorkspacePaths.CreateDirectory("meowchan-update-session-");
         using Handler handler = new() { Block = true };
         using HttpClient client = new(handler, disposeHandler: true);
         try
@@ -136,6 +137,7 @@ public sealed class UpdateSessionTests
             await using DesktopSessionHost host = new(path, [], updateSessionFactory: (profile, config) =>
                 new UpdateSession(profile, config, client, disableEnvironment: () => null));
             await host.StartAsync();
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Task check = host.Updates.CheckAsync();
             await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await host.DisposeAsync();
