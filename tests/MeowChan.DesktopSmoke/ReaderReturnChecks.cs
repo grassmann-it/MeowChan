@@ -142,8 +142,11 @@ internal static class ReaderReturnChecks
     {
         // Use the actual MainWindow detach/attach/close path. The embedded reader
         // already has a visible anchor before opening the large reader.
-        window.Width = 1915; window.Height = 1045;
+        const double width = 1915, height = 1045;
+        window.Width = width; window.Height = height;
         window.Activate();
+        await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, height),
+            () => $"Large reader fixture size: requested={width}×{height}, client={window.ClientSize}, frame={window.FrameSize}, scale={window.RenderScaling}.");
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         ArchivePage page = window.ArchivePage;
         await Program.WaitUntilAsync(() => !page.IsBusy);
@@ -151,13 +154,27 @@ internal static class ReaderReturnChecks
         await page.FocusPostAsync("1000");
         await page.MediaLoadTask;
         await Flush(window);
+        await page.InlineReplyCountsTask;
+        await Flush(window);
         ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
-        ScrollViewer scroll = posts.GetVisualDescendants().OfType<ScrollViewer>().First();
-        scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + 42);
+        ScrollViewer scroll = (ScrollViewer)posts.Scroll!;
+        await Program.WaitUntilAsync(() => posts.IsEffectivelyVisible && scroll.Viewport.Height > 0
+            && scroll.Extent.Height > scroll.Viewport.Height && double.IsFinite(Top(posts, "1000")),
+            () => $"Opening post not ready: client={window.ClientSize}, scale={window.RenderScaling}, extent={scroll.Extent}, "
+                + $"viewport={scroll.Viewport}, offset={scroll.Offset}, anchor={page.CurrentReaderAnchor}.");
+        // Move the card's measured top to -42 DIP. Its initial inset depends on native layout.
+        const double partialTop = -42;
+        double initialTop = Top(posts, "1000");
+        double requestedOffset = scroll.Offset.Y + initialTop - partialTop;
+        scroll.Offset = new Vector(scroll.Offset.X, requestedOffset);
         await Flush(window);
         double expectedTop = Top(posts, "1000");
         string? expectedSelection = (posts.SelectedItem as ArchivePostRow)?.Id;
-        Require(expectedTop < -20, "Large reader focus fixture did not retain a nonzero partial origin anchor.");
+        Require(expectedTop < -20 && expectedSelection == "1000"
+            && page.CurrentReaderAnchor is { PostId: "1000", Top: < -20 },
+            $"Large reader focus fixture did not retain a nonzero partial origin anchor. Initial top={initialTop:F2}, "
+            + $"requested offset={requestedOffset:F2}, actual offset={scroll.Offset}, top={expectedTop:F2}, anchor={page.CurrentReaderAnchor}, "
+            + $"selected={expectedSelection}, client={window.ClientSize}, scale={window.RenderScaling}, extent={scroll.Extent}, viewport={scroll.Viewport}.");
         TextBox origin = page.FindControl<TextBox>("ArchiveSearchText")!;
         Require(origin.IsEffectivelyVisible && origin.IsEffectivelyEnabled && origin.Focus(),
             $"Large reader origin could not receive focus: visible={origin.IsEffectivelyVisible}, enabled={origin.IsEffectivelyEnabled}, page={page.Bounds}, active={window.IsActive}.");
