@@ -12,7 +12,8 @@ using MeowChan.Persistence;
 namespace MeowChan.Storage;
 
 internal sealed record RelocationPlan(string Directory, string Identity, ResourceId[] Threads, string[] WorkUrls,
-    BooruPostKey[] Booru, Guid[] Imports, RelocationFile[] Files, string[] RequestedNames, bool Waiting)
+    BooruPostKey[] Booru, Guid[] Imports, RelocationFile[] Files, string[] RequestedNames, bool Waiting, Guid? Ownership,
+    bool Shared)
 {
     internal long Bytes => Files.Sum(file => file.Length);
 }
@@ -26,7 +27,8 @@ internal sealed record RelocationInventory(RelocationPlan[] Plans, string[] Root
         || Array.Exists(Findings, issue => issue.Code == StorageRelocationIssueCode.PendingTransfer);
 }
 
-internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQueue queue, StorageRelocationReferences references)
+internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQueue queue, StorageRelocationReferences references,
+    StorageRelocationOwnership ownership)
 {
     internal RelocationInventory Read(StorageRelocationRequest request, string? currentRoot,
         IReadOnlyDictionary<string, string>? expectedIdentities, CancellationToken token,
@@ -118,10 +120,11 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
             if (pending)
                 findings.Add(new(StorageRelocationIssueCode.PendingTransfer, directory, "A transfer or capture is still pending at this directory."));
             bool SelectedArchive(RelocationArchiveOwner owner) => Selected(owner.Id) || all && selectedUrls.Contains(owner.Url);
-            if (archiveOwners.Any(owner => !SelectedArchive(owner))
+            bool shared = archiveOwners.Any(owner => !SelectedArchive(owner))
                 || importOwners.Any(batch => !selectedImports.Contains(batch.Id))
                 || booruOwners.Any(post => !selectedBooru.Contains(post.Identity))
-                || workItems.Any(item => !selectedUrls.Contains(item.Entry.Resource.Url)))
+                || workItems.Any(item => !selectedUrls.Contains(item.Entry.Resource.Url));
+            if (shared)
                 findings.Add(new(StorageRelocationIssueCode.SharedDirectory, directory, "Another owner can retain references to this source."));
             try
             {
@@ -165,13 +168,17 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                     findings.Add(new(StorageRelocationIssueCode.UnresolvedReference, directory, "A catalog link has no matching published asset in this manifest."));
                     continue;
                 }
+                Guid? sourceOwnership = ownership.Find(directory, identity.RelocationToken, files);
+                if (sourceOwnership is null)
+                    findings.Add(new(StorageRelocationIssueCode.UnownedSource, directory, ""));
                 plans.Add(new(directory, identity.RelocationToken,
                     archiveOwners.Where(SelectedArchive).Select(owner => owner.Id).Distinct().ToArray(),
                     archiveOwners.Where(SelectedArchive).Select(owner => owner.Url)
                         .Concat(workItems.Where(item => selectedUrls.Contains(item.Entry.Resource.Url))
                             .Select(item => item.Entry.Resource.Url)).Distinct(StringComparer.Ordinal).ToArray(),
                     booruOwners.Where(post => selectedBooru.Contains(post.Identity)).Select(post => post.Identity).ToArray(),
-                    importOwners.Where(batch => selectedImports.Contains(batch.Id)).Select(batch => batch.Id).ToArray(), files, requested, pending));
+                    importOwners.Where(batch => selectedImports.Contains(batch.Id)).Select(batch => batch.Id).ToArray(),
+                    files, requested, pending, sourceOwnership, shared));
             }
             catch (StorageRelocationFileException error) { findings.Add(error.Issue with { BlocksStart = true }); }
             catch (ProfileLinkedEntryException error)
@@ -279,7 +286,8 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
 
         int unknown = Directory.EnumerateFileSystemEntries(directory)
             .Count(path => !files.ContainsKey(Path.GetFileName(path))
-                && Path.GetFileName(path) is not (".meowchan-store.lock" or ".ochan-store.lock"));
+                && Path.GetFileName(path) is not (".meowchan-store.lock" or ".ochan-store.lock"
+                    or StorageRelocationOwnership.ReceiptName));
         if (unknown != 0)
             findings.Add(new(StorageRelocationIssueCode.UnmanagedEntries, directory,
                 FormattableString.Invariant($"{unknown} entries are outside the verified manifest and will stay at the source.")));

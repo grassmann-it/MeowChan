@@ -8,17 +8,19 @@ internal enum StorageRelocationState { Copying, Switching, WaitingForTransfers, 
 internal enum StorageRelocationIssueCode
 {
     UnsafePath, DeviceChanged, InsufficientSpace, PendingTransfer, MissingMedia, SharedDirectory,
-    UnmanagedEntries, ProfileOwned, ExternalFolder, Collision, UnresolvedReference, ProtectedSource, StoppedByUser, IoFailure
+    UnmanagedEntries, ProfileOwned, ExternalFolder, Collision, UnresolvedReference, ProtectedSource, StoppedByUser, IoFailure,
+    UnownedSource
 }
 
 internal sealed record StorageRelocationRequest(string DestinationRoot, StorageRelocationScope Scope,
-    IReadOnlyList<ResourceId>? Threads = null, bool IncludeBooru = false, string? PreviousRoot = null);
+    IReadOnlyList<ResourceId>? Threads = null, bool IncludeBooru = false, string? PreviousRoot = null,
+    bool PrivateDestination = false);
 
 internal sealed record StorageRelocationIssue(StorageRelocationIssueCode Code, string Path, string Detail,
     bool BlocksStart = false);
 
 internal sealed record StorageRelocationCandidate(string Directory, IReadOnlyList<ResourceId> Threads,
-    int FileCount, long Bytes, bool WaitingForTransfers, bool IncludesBooru);
+    int FileCount, long Bytes, bool WaitingForTransfers, bool IncludesBooru, bool MayRelease);
 
 internal sealed record StorageRelocationPreview(string DestinationRoot, IReadOnlyList<StorageRelocationCandidate> Candidates,
     IReadOnlyList<string> SourceRoots, long Bytes, long? AvailableBytes, long ReserveBytes,
@@ -29,7 +31,7 @@ internal sealed record StorageRelocationPreview(string DestinationRoot, IReadOnl
 
 internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocationRequest Request,
     StorageRelocationState State, long CopiedBytes, long SwitchedBytes, long ReleasedBytes, long ProtectedBytes,
-    bool ReleaseRequested, IReadOnlyList<StorageRelocationIssue> Findings);
+    bool ReleaseRequested, IReadOnlyList<StorageRelocationIssue> Findings, bool CanReleaseSources);
 
 internal static class StorageRelocationIssues
 {

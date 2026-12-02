@@ -63,6 +63,125 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal("keep", File.ReadAllText(foreign));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrivatePublishedCopyCanReleaseOnLaterMoveAndReplaysInterruptedDeletion(bool allManaged)
+    {
+        using TempDirectory temp = new();
+        string source, initial, targetRoot, foreign, manifest;
+        long switchedBytes;
+        Guid operation;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            (initial, source) = await SeedPrivateCopyAsync(f);
+            string directory = Path.GetDirectoryName(source)!;
+            foreign = Path.Combine(directory, "notes.txt");
+            manifest = Path.Combine(directory, MediaStore.ManifestFileName);
+            File.WriteAllText(foreign, "keep");
+            targetRoot = f.CurrentRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+            StorageRelocationRequest request = new(targetRoot,
+                allManaged ? StorageRelocationScope.AllManaged : StorageRelocationScope.SelectedThreads,
+                allManaged ? null : [First], PreviousRoot: f.Target);
+            Assert.True(Assert.Single((await f.Service.PreviewAsync(request)).Candidates).MayRelease);
+            StorageRelocationStatus copied = await f.Service.StartAsync(request);
+            operation = copied.OperationId;
+            switchedBytes = copied.SwitchedBytes;
+            Assert.True(copied.CanReleaseSources);
+            Assert.Equal(0, copied.ReleasedBytes);
+            Assert.Equal(Bytes, File.ReadAllBytes(source));
+            string target = Path.Combine(await f.DirectoryOfAsync(First), Path.GetFileName(source));
+
+            File.WriteAllBytes(target, [144, 89, 33, 21]);
+            Assert.Equal(0, (await f.Service.ReleaseSourcesAsync()).ReleasedBytes);
+            Assert.Equal(Bytes, File.ReadAllBytes(source));
+            File.WriteAllBytes(target, Bytes);
+
+            f.Service.AfterFirstSourceRemovalForTests = () => throw new IOException("fixture interrupted release");
+            StorageRelocationStatus interrupted = await f.Service.ReleaseSourcesAsync();
+            Assert.True(interrupted.ReleaseRequested);
+            Assert.True(interrupted.CanReleaseSources);
+            Assert.False(File.Exists(source));
+            Assert.True(File.Exists(manifest));
+        }
+
+        await using Fixture reopened = await Fixture.OpenAsync(temp.Path);
+        reopened.CurrentRoot = targetRoot;
+        StorageRelocationStatus result = await reopened.Service.ResumeAsync();
+        Assert.Equal(operation, result.OperationId);
+        Assert.Equal(switchedBytes, result.ReleasedBytes);
+        Assert.Equal(0, result.ProtectedBytes);
+        Assert.False(result.CanReleaseSources);
+        Assert.False(File.Exists(source));
+        Assert.False(File.Exists(manifest));
+        Assert.Equal("keep", File.ReadAllText(foreign));
+        Assert.Equal(Bytes, File.ReadAllBytes(initial));
+        string newDirectory = await reopened.DirectoryOfAsync(First);
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(newDirectory, Path.GetFileName(source))));
+        Assert.Single((await MediaAssetReader.OpenAsync(newDirectory)).GetPage());
+    }
+
+    [Fact]
+    public async Task PrivatePublishedCopyStillProtectsAnUnselectedOwner()
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        var (_, source) = await SeedPrivateCopyAsync(f);
+        string directory = Path.GetDirectoryName(source)!;
+        await f.RegisterAsync(Second, directory);
+        f.CurrentRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+        StorageRelocationRequest request = new(f.CurrentRoot, StorageRelocationScope.SelectedThreads, [First], PreviousRoot: f.Target);
+        Assert.False(Assert.Single((await f.Service.PreviewAsync(request)).Candidates).MayRelease);
+        StorageRelocationStatus result = await f.Service.StartAsync(request, releaseSources: true);
+        Assert.Equal(StorageRelocationState.Completed, result.State);
+        Assert.Equal(0, result.ReleasedBytes);
+        Assert.Equal(result.SwitchedBytes, result.ProtectedBytes);
+        Assert.Contains(result.Findings, issue => issue.Code == StorageRelocationIssueCode.ProtectedSource
+            && issue.Detail.Contains("live archive", StringComparison.Ordinal));
+        Assert.Equal(directory, await f.DirectoryOfAsync(Second));
+        Assert.NotEqual(directory, await f.DirectoryOfAsync(First));
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+        Assert.Single((await MediaAssetReader.OpenAsync(directory)).GetPage());
+    }
+
+    [Fact]
+    public async Task MetadataOnlySnapshotRevokesPrivateAssignmentsBeforeExportingReferences()
+    {
+        using TempDirectory temp = new();
+        string source;
+        string targetRoot = Directory.CreateDirectory(Path.Combine(temp.Path, "C")).FullName;
+        await using (Fixture f = await Fixture.OpenAsync(temp.Path))
+        {
+            (_, source) = await SeedPrivateCopyAsync(f);
+            string backup = Directory.CreateDirectory(Path.Combine(temp.Path, "backup")).FullName;
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(f.Lease, backup,
+                ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []),
+                f.Target, _ => 1L << 30, new(null, null, CancellationToken.None));
+            Assert.DoesNotContain(snapshot.Files, file => StorageRelocationOwnership.IsLocalMetadata(file.Name));
+            await using ArchiveReader saved = await ArchiveReader.OpenAsync(Path.Combine(backup, ProfileSnapshot.DataName));
+            Assert.Equal(Path.GetDirectoryName(source), Assert.Single(await saved.GetMediaDirectoriesAsync(First)));
+        }
+        await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+        var request = new StorageRelocationRequest(targetRoot, StorageRelocationScope.AllManaged, PreviousRoot: reopened.Target);
+        Assert.False(Assert.Single((await reopened.Service.PreviewAsync(request)).Candidates).MayRelease);
+        reopened.CurrentRoot = targetRoot;
+        StorageRelocationStatus result = await reopened.Service.StartAsync(request, releaseSources: true);
+        Assert.Equal(StorageRelocationState.Completed, result.State);
+        Assert.Equal(0, result.ReleasedBytes);
+        Assert.Contains(result.Findings, issue => issue.Code == StorageRelocationIssueCode.UnownedSource);
+        Assert.Equal(Bytes, File.ReadAllBytes(source));
+    }
+
+    private static async Task<(string Initial, string Private)> SeedPrivateCopyAsync(Fixture f)
+    {
+        string initial = await f.SeedAsync(First);
+        f.CurrentRoot = f.Target;
+        StorageRelocationStatus copy = await f.Service.StartAsync(f.Select(First) with { PrivateDestination = true });
+        Assert.Equal(StorageRelocationState.Completed, copy.State);
+        Assert.Contains(copy.Findings, issue => issue.Code == StorageRelocationIssueCode.UnownedSource);
+        return (initial, Path.Combine(await f.DirectoryOfAsync(First), Path.GetFileName(initial)));
+    }
+
     [Fact]
     public async Task NewJournalCannotReleaseAnOfflineProfilesHistoricalDownloadDirectory()
     {

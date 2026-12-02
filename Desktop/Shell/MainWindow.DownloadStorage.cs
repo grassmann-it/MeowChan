@@ -49,7 +49,7 @@ public partial class MainWindow
             var request = new StorageRelocationRequest(selection.Destination,
                 all ? StorageRelocationScope.AllManaged : StorageRelocationScope.SelectedThreads,
                 all ? null : discovering ? active.Keys.ToArray() : selection.Threads, all && selection.IncludeBooru,
-                PreviousRoot: effectivePrevious);
+                PreviousRoot: effectivePrevious, PrivateDestination: selection.PrivateDestination);
             if (discovering && active.Count == 0)
                 return new([], [], 0, 0, null, 0, [], null);
             StorageRelocationPreview preview = await service.PreviewAsync(request, token, draftReserveBytes);
@@ -62,7 +62,7 @@ public partial class MainWindow
             if (!discovering && !hasWork) findings = [.. findings, Texts.T("downloadStorage.noFiles")];
             var result = new DownloadStoragePreview(candidates, preview.SourceRoots,
                 preview.Candidates.Sum(candidate => candidate.FileCount), preview.Bytes, preview.AvailableBytes, preview.ReserveBytes,
-                Findings: findings, Start: null);
+                Findings: findings, Start: null, CanMove: preview.Candidates.Any(candidate => candidate.MayRelease));
             return !discovering && eligible && preview.CanStart && hasWork
                 ? result with { Start = StartConfirmedAsync } : result;
 
@@ -72,13 +72,12 @@ public partial class MainWindow
                 StorageRelocationPreview current = await service.PreviewAsync(request, currentToken);
                 if (!SameStoragePreview(preview, current)) throw new DownloadStoragePreviewChangedException();
                 StorageRelocationStatus? before = await service.GetStatusAsync(currentToken);
-                StorageRelocationStatus started = await service.StartAsync(request, currentToken);
+                StorageRelocationStatus started = await service.StartAsync(request, currentToken, releaseSources: move);
                 if (started.OperationId == before?.OperationId || started.Request.DestinationRoot != current.DestinationRoot ||
                     started.Request.Scope != request.Scope || started.Request.IncludeBooru != request.IncludeBooru ||
+                    started.Request.PrivateDestination != request.PrivateDestination || started.ReleaseRequested != move ||
                     !(started.Request.Threads ?? []).SequenceEqual(request.Threads ?? []))
                     throw new InvalidOperationException("The confirmed transfer was not recorded as a new operation.");
-                if (move && !currentToken.IsCancellationRequested)
-                    await ReleaseAsync(started.OperationId, currentToken);
             }, cancellation);
         }
 
@@ -88,7 +87,7 @@ public partial class MainWindow
             if (status == null) return null;
             bool completed = status.State == StorageRelocationState.Completed;
             bool recoverable = status.State is StorageRelocationState.Paused or StorageRelocationState.Blocked or StorageRelocationState.WaitingForTransfers;
-            bool retryRelease = completed && status.ReleaseRequested && status.ProtectedBytes > 0;
+            bool retryRelease = completed && status.ReleaseRequested && status.CanReleaseSources;
             bool running = _activeDownloadStorageCommand != null;
             string phase = Texts.T("downloadStorage.phase." + status.State);
             string scope = status.Request.Scope == StorageRelocationScope.AllManaged
@@ -100,7 +99,7 @@ public partial class MainWindow
                 CanResume: !running && (recoverable || retryRelease),
                 CanPause: _activeDownloadStorageCommand is { IsCancellationRequested: false } ||
                     !running && status.State == StorageRelocationState.WaitingForTransfers,
-                CanRelease: !running && !status.ReleaseRequested && (recoverable || completed && status.SwitchedBytes > 0),
+                CanRelease: !running && !status.ReleaseRequested && status.CanReleaseSources,
                 CanEnd: !running && recoverable);
         }
 
@@ -147,7 +146,8 @@ public partial class MainWindow
         expected.Candidates.Count == current.Candidates.Count && expected.Candidates.Zip(current.Candidates).All(pair =>
             pair.First.Directory == pair.Second.Directory && pair.First.FileCount == pair.Second.FileCount &&
             pair.First.Bytes == pair.Second.Bytes && pair.First.WaitingForTransfers == pair.Second.WaitingForTransfers &&
-            pair.First.IncludesBooru == pair.Second.IncludesBooru && pair.First.Threads.SequenceEqual(pair.Second.Threads));
+            pair.First.IncludesBooru == pair.Second.IncludesBooru && pair.First.MayRelease == pair.Second.MayRelease &&
+            pair.First.Threads.SequenceEqual(pair.Second.Threads));
 
     private static string DescribeStorageFinding(StorageRelocationIssue finding)
     {

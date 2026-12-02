@@ -137,6 +137,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
             // a partially published switch before the host can replay it.
             if (new StorageRelocationJournal(source).Read()?.Current is { Switching: true })
                 throw new InvalidDataException("The scheduled backup must wait for relocation recovery.");
+            new StorageRelocationOwnership(source).RevokeForProfileCopy();
             string root = source.ProfileDirectory;
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);
             var excluded = ProfileMediaRelocation.ProfileMediaDirectories(root, legacyDownloads, settingsValues, operation.Token);
@@ -158,6 +159,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         return source.RunExclusive(() =>
         {
             source.EnsureDirectoryIdentity();
+            new StorageRelocationOwnership(source).RevokeForProfileCopy();
             string root = source.ProfileDirectory;
             // Keep legacy profile payload even when it shares a name with a current backup request.
             Dictionary<string, JsonElement> settingsValues = new(StringComparer.Ordinal);

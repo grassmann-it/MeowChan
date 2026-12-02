@@ -13,7 +13,8 @@ internal sealed record RelocationFile(string Name, long Length, string Sha256);
 
 internal sealed record RelocationStage(Guid Id, string Source, string SourceIdentity, string TargetIdentity,
     ResourceId[] Threads, string[] WorkUrls, BooruPostKey[] Booru, Guid[] Imports, RelocationFile[] Files,
-    string[] RequestedNames, bool Copied = false, bool Switching = false, bool Releasing = false, bool Released = false)
+    string[] RequestedNames, bool Copied = false, bool Switching = false, bool Releasing = false, bool Released = false,
+    Guid? SourceOwnership = null, Guid? PublishedOwnership = null)
 {
     internal long Bytes => Files.Sum(file => file.Length);
     internal string Part(string root) => Path.Combine(root, ".meowchan-relocation-part-" + Id.ToString("N"));
@@ -27,7 +28,7 @@ internal sealed record RelocationJournal(int Version, Guid Id, StorageRelocation
 internal sealed class StorageRelocationJournal(ProfileLease lease)
 {
     internal const string FileName = "storage-relocation.json";
-    internal static bool IsLocalMetadata(string name) => name == FileName
+    internal static bool IsLocalMetadata(string name) => name == FileName || StorageRelocationOwnership.IsLocalMetadata(name)
         || name.StartsWith(FileName + ".pending-", StringComparison.Ordinal)
             && Guid.TryParseExact(name.AsSpan(FileName.Length + ".pending-".Length), "N", out _);
 
@@ -126,6 +127,7 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
                 || !journal.SourceIdentities.TryGetValue(stage.Source, out string? identity) || identity != stage.SourceIdentity
                 || stage.Threads == null || stage.WorkUrls == null || stage.Booru == null || stage.Imports == null
                 || stage.Files == null || stage.RequestedNames == null || stage.Files.Length == 0
+                || stage.SourceOwnership == Guid.Empty || stage.PublishedOwnership == Guid.Empty
                 || stage.Switching && !stage.Copied || stage.Releasing && (!completed || !journal.ReleaseRequested) || stage.Released && !stage.Releasing || completed && !stage.Switching
                 || stage.Files.Any(file => file == null || !SafeFileName(file.Name) || file.Length < 0
                     || !MediaIntegrityValidation.IsSha256(file.Sha256))

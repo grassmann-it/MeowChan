@@ -139,6 +139,7 @@ public sealed class DownloadStorageWorkflowTests
             Assert.False(Find<Button>(dialog, "DownloadStorageCopy").IsVisible);
             Click(Find<Button>(dialog, "DownloadStoragePreview"));
             Assert.Equal(threads[0].Id, Assert.Single(requests[^1].Threads));
+            Assert.False(Find<Button>(dialog, "DownloadStorageMove").IsVisible);
             Click(Find<Button>(dialog, "DownloadStorageCopy"));
             Window prompt = await OwnedAsync(dialog, "DownloadStorageConfirm");
             prompt.Close();
@@ -172,7 +173,7 @@ public sealed class DownloadStorageWorkflowTests
                 status = new(operation, Texts.T("downloadStorage.phase.WaitingForTransfers"), destination, Texts.T("downloadStorage.allWithBooru"),
                     20, 10, 5, 5, true, ["fixture protected reference"], true, true, true, false, CanEnd: true);
                 return Task.CompletedTask;
-            }));
+            }, canMove: true));
         }, _ => Task.FromResult(status), _ =>
         {
             Assert.Equal(operation, status?.OperationId);
@@ -206,11 +207,13 @@ public sealed class DownloadStorageWorkflowTests
             Click(Find<Button>(dialog, "DownloadStoragePreview"));
             Assert.False(Assert.Single(requests).IncludeBooru);
             Find<CheckBox>(dialog, "DownloadStorageIncludeBooru").IsChecked = true;
+            Find<CheckBox>(dialog, "DownloadStoragePrivateDestination").IsChecked = true;
             Assert.False(Find<Button>(dialog, "DownloadStorageMove").IsVisible);
             Click(Find<Button>(dialog, "DownloadStoragePreview"));
             DownloadStorageRequest confirmed = requests[^1];
             Assert.Equal(DownloadStorageScope.AllManaged, confirmed.Scope);
             Assert.True(confirmed.IncludeBooru);
+            Assert.True(confirmed.PrivateDestination);
             Assert.Empty(confirmed.Threads);
             string summary = Find<TextBlock>(dialog, "DownloadStoragePreview").Text!;
             Assert.Contains(Texts.T("downloadStorage.free", "50 B"), summary);
@@ -253,9 +256,10 @@ public sealed class DownloadStorageWorkflowTests
     private static DownloadStorageThread Thread(string id) => new(new("test", "b", id), "Thread " + id,
         "https://fixture.invalid/b/thread/" + id, 1, 10);
 
-    private static DownloadStoragePreview Preview(IReadOnlyList<DownloadStorageThread> threads, Func<bool, CancellationToken, Task> start) =>
+    private static DownloadStoragePreview Preview(IReadOnlyList<DownloadStorageThread> threads,
+        Func<bool, CancellationToken, Task> start, bool canMove = false) =>
         new(threads, [Path.GetFullPath("source")], 3, 30, 50, 1,
-            ["fixture finding: 2 files outside the verified inventory"], start);
+            ["fixture finding: 2 files outside the verified inventory"], start, CanMove: canMove);
 
     private static void Click(Button button)
     {
