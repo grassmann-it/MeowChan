@@ -57,11 +57,11 @@ internal static class BundledBooruStartup
         bool identical = BundledCandidateMigration.SameExecutableAndDescription(prior, target);
         if (!identical && BundledCandidateMigration.HasInheritedRights(document, plugin, target, changed: true)) return null;
 
-        string? added = BundledBooruFamilyExpansion.AddedSource(slot, before, description);
+        string? added = BundledFamilyExpansion.AddedSource(slot, before, description);
         PluginConfiguration configuration = prior.Configuration;
         if (added is not null)
         {
-            if (BundledBooruFamilyExpansion.HasPriorAuthority(document, added)) return null;
+            if (BundledFamilyExpansion.HasPriorAuthority(document, added)) return null;
             // The recognized addition has an empty schema. Retain all of the existing settings.
             Dictionary<string, SettingsSnapshot> sources = new(configuration.SourceSettings, StringComparer.Ordinal)
             {

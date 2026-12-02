@@ -7,6 +7,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Plugins;
 using MeowChan.Desktop.Views.Shortcuts;
 
 namespace MeowChan.DesktopTests;
@@ -277,6 +278,57 @@ public sealed class MouseKeyboardQuickWinsTests : IDisposable
         search.Next(Names, -1, "a", Start);
         Assert.True(search.Accepts(" "), "inside a word a space is a letter");
     }
+
+    [Fact]
+    public void PluginTypeAheadKeepsItsPrefixAcrossRowsAndClearsItWhenFocusLeavesTheList() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        PluginListRow beta = Row("beta", "Beta");
+        PluginListRow bravo = Row("bravo", "Bravo");
+        PluginListRow romeo = Row("romeo", "Romeo");
+        PluginSelectionList list = new();
+        list.Present([beta, bravo, romeo], searching: false);
+        list.AttachTypeAhead();
+        Button outside = new() { Content = "Outside" };
+        DockPanel.SetDock(outside, Dock.Bottom);
+        Window window = new() { Width = 480, Height = 400, Content = new DockPanel { Children = { outside, list } } };
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.UpdateLayout();
+            ListBoxItem betaItem = Assert.IsType<ListBoxItem>(list.Realized(beta.Id));
+            ListBoxItem bravoItem = Assert.IsType<ListBoxItem>(list.Realized(bravo.Id));
+            ListBoxItem romeoItem = Assert.IsType<ListBoxItem>(list.Realized(romeo.Id));
+            list.SelectId(romeo.Id);
+            Assert.True(romeoItem.Focus());
+
+            Type("b");
+            Assert.Same(beta, list.Current);
+            Assert.Same(betaItem, window.FocusManager!.GetFocusedElement());
+            Type("r");
+            Assert.Same(bravo, list.Current);
+            Assert.Same(bravoItem, window.FocusManager.GetFocusedElement());
+
+            Assert.True(outside.Focus());
+            Assert.True(bravoItem.Focus());
+            Type("r");
+            Assert.Same(romeo, list.Current);
+            Assert.Same(romeoItem, window.FocusManager.GetFocusedElement());
+        }
+        finally { window.Close(); }
+
+        void Type(string text)
+        {
+            InputElement focused = Assert.IsAssignableFrom<InputElement>(window.FocusManager!.GetFocusedElement());
+            TextInputEventArgs input = new() { RoutedEvent = InputElement.TextInputEvent, Text = text };
+            focused.RaiseEvent(input);
+            Assert.True(input.Handled);
+        }
+
+        static PluginListRow Row(string id, string name) =>
+            new(id, id, PluginListGroup.Other, name, name, "", Active: true, Problem: false, AccountRequired: false, Enabled: null);
+    });
 
     [Fact]
     public void TypeAheadIsWiredOnTheThreeSurfacesWithTheirOwnGuards()
