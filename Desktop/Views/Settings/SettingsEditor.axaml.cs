@@ -186,6 +186,7 @@ namespace MeowChan
         public event EventHandler? Cancelled;
         private bool _isAvailable = true;
         private string? _statusMessage;
+        private Action? _returnToReader;
 
         public bool IsAvailable
         {
@@ -445,6 +446,15 @@ namespace MeowChan
         public string ImportGroupLabel => Texts.T("budgets.group.import");
 
         public string SettingsTitle => Texts.T("settings.title");
+        public string ReaderSettingsReturnLabel => Texts.T("quicksettings.reader.return");
+
+        internal void SetReaderReturn(Action? returnToReader)
+        {
+            _returnToReader = returnToReader;
+            SettingsReaderReturn.IsVisible = returnToReader != null;
+        }
+
+        private void OnReaderSettingsReturnClick(object? sender, RoutedEventArgs e) => _returnToReader?.Invoke();
         public string SettingsSubtitle => Texts.T("settings.subtitle");
         public string DownloadsTitle => Texts.T("settings.downloads");
         public string InterfaceTitle => Texts.T("settings.interface");
@@ -956,6 +966,7 @@ namespace MeowChan
 
                 RefreshChoiceLabels();
                 RefreshProfileBackupText();
+                Raise([nameof(ReaderSettingsReturnLabel)]);
                 // Refresh only labels/help; a language change is not a numeric Value change.
                 foreach (string property in new[]
                 {

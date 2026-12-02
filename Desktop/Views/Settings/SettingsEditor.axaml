@@ -71,6 +71,8 @@
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto">
         <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header" Margin="16,12,16,12" MaxWidth="1088" HorizontalAlignment="Center">
+            <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
+                    Content="{Binding ReaderSettingsReturnLabel}" HorizontalAlignment="Left" Click="OnReaderSettingsReturnClick" />
             <StackPanel x:Name="SettingsTitleBlock" Classes="workspace-page-header">
                 <TextBlock Text="{Binding SettingsTitle}" Classes="page-title" />
                 <TextBlock Text="{Binding SettingsSubtitle}" Classes="muted" TextWrapping="Wrap" />

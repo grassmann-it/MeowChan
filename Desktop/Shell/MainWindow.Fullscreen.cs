@@ -877,7 +877,7 @@ public partial class MainWindow
             }
             if (_selectedPage == WorkspacePage.Settings && _settingsEditor?.TryDismissFolderSourceRemoval() == true)
             { e.Handled = true; return; }
-            if (_selectedPage == WorkspacePage.Settings && _gallery == null && !_largeReaderOpen
+            if (_selectedPage == WorkspacePage.Settings && !_largeReaderOpen && (_gallery == null || _readerSettingsVisit != null && _gallerySuspended)
                 && _settingsEditor?.TryDismissSectionNavigation() == true)
             { e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Tagging && _taggingPage?.TryDismissClearQuestion() == true)
@@ -983,6 +983,7 @@ public partial class MainWindow
         else if (CommandBindings.Matches(e, "navigation.settings"))
         {
             e.Handled = true;
+            if (_readerSettingsVisit != null) return;
             if (_gallery != null) CloseGallery(restoreOrigin: false);
             if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
             NavigateWorkspace(WorkspacePage.Settings);

@@ -1006,6 +1006,17 @@ internal static class TaggingPageChecks
             "Leaving fullscreen changed the gallery opened from Tagging.");
         GalleryViewerChecksAccess.Click(opened, "GalleryClose");
         await window.GalleryCleanupTask.WaitAsync(deadline);
+
+        SelectOnly(tagging, tagging.Rows.Single(row => row.Key == chosen.Key));
+        await tagging.ExecuteRowCommandAsync(TaggingCommands.ShowInThread).WaitAsync(deadline);
+        Require(window.TaggingReturnAvailableForTests, "The Tagging jump lost its original row.");
+        await ReaderQuickSettingsChecks.CheckSettingsRoundTripAsync(window, chosen.PostId!);
+        Button taggingReturn = window.ArchivePage.FindControl<Button>("ArchiveMediaReturn")!;
+        Require(taggingReturn.IsEffectivelyVisible && window.TaggingReturnAvailableForTests,
+            "The Tagging return is missing after Reader settings.");
+        taggingReturn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Tagging && !window.TaggingReturnAvailableForTests
+            && tagging.ShownList.SelectedItem is TaggingQueueRow row && row.Key == chosen.Key && QueueRowHasFocus(window, tagging));
         Console.WriteLine("SMOKE tagging-page gallery: missing bytes and missing manifest warn, an old visit cannot open, and a current visit opens the chosen medium.");
     }
 

@@ -14,12 +14,60 @@ public partial class MainWindow
     private Action? _readerRestoreOrigin;
     private WorkspacePage _readerOriginPage;
     private Control? _readerOriginFocus;
+    private sealed record ReaderSettingsVisit(WorkspacePage Origin, Action RestorePlace);
+    private ReaderSettingsVisit? _readerSettingsVisit;
+
+    private void ShowReaderSettingsAt(string? fieldId)
+    {
+        if (!_largeReaderOpen)
+        {
+            ShowSettingsAt(fieldId);
+            return;
+        }
+        WorkspacePage origin = _selectedPage;
+        Action restorePlace = ArchivePage.CaptureReaderSettingsReturn(() => _largeReaderOpen && !_isClosing);
+        if (!NavigateWorkspaceCore(WorkspacePage.Settings, activateArchive: false, openDisabledBooru: false, preserveReader: true)) return;
+
+        // Keep the frame and its return routes alive while Settings is shown.
+        _readerSettingsVisit = new(origin, restorePlace);
+        _largeReaderOpen = false;
+        ReaderHost.IsVisible = false;
+        if (origin != WorkspacePage.Archive) _ = ArchivePage.PauseInlineVideos(); // leaving the archive already pauses them
+        _settingsEditor?.SetReaderReturn(ReturnFromReaderSettings);
+        UpdateMediaReturn();
+        RefreshReadingResumePresentation();
+        RevealSettingsField(fieldId);
+    }
+
+    private bool CanReturnFromReaderSettings => _readerSettingsVisit != null && _selectedPage == WorkspacePage.Settings && !WorkspaceCommandBusy;
+
+    private void ReturnFromReaderSettings()
+    {
+        if (!CanReturnFromReaderSettings || _readerSettingsVisit is not { } visit) return;
+        if (!NavigateWorkspaceCore(visit.Origin, activateArchive: false, openDisabledBooru: false, preserveReader: true)) return;
+
+        EndReaderSettingsVisit();
+        _largeReaderOpen = true;
+        ReaderHost.IsVisible = true;
+        PauseInspectorPreviews();
+        UpdateMediaFocusChrome();
+        RefreshReadingResumePresentation();
+        UpdateMediaReturn();
+        Dispatcher.UIThread.Post(visit.RestorePlace, DispatcherPriority.Loaded);
+    }
+
+    private void EndReaderSettingsVisit()
+    {
+        if (_readerSettingsVisit == null) return;
+        _readerSettingsVisit = null;
+        _settingsEditor?.SetReaderReturn(null);
+    }
 
     private void OpenLargeReader(Control? origin = null) => OpenLargeReader(origin, null);
 
     private void OpenLargeReader(Control? origin, IReadOnlyList<ResourceId>? frozenThreads)
     {
-        if (_largeReaderOpen || _isClosing || _archivePage?.IsReaderDialogOpen == true) return;
+        if (_largeReaderOpen || _readerSettingsVisit != null || _isClosing || _archivePage?.IsReaderDialogOpen == true) return;
         try
         {
             // Geometry restoration must not take focus from the original host.
@@ -83,7 +131,8 @@ public partial class MainWindow
 
     private void CloseLargeReader(bool restoreOrigin = true)
     {
-        if (!_largeReaderOpen || (restoreOrigin && _archivePage?.IsFilenameSearchOpen == true)) return;
+        if ((!_largeReaderOpen && _readerSettingsVisit == null) || (restoreOrigin && _archivePage?.IsFilenameSearchOpen == true)) return;
+        EndReaderSettingsVisit();
         if (_gallery != null && restoreOrigin) CloseGallery(restoreOrigin: false);
         ContentControl host = ReaderHost;
         Control pane = (Control)host.Content!;

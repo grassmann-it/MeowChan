@@ -98,6 +98,7 @@ internal static partial class MediaPageChecks
             Key(Tile(chosen), Avalonia.Input.Key.T);
             await InArchiveAsync(target.Thread.Thread!, target.PostId!);
             await UntilAsync(() => mediaReturn.IsEffectivelyVisible);
+            await ReaderQuickSettingsChecks.CheckSettingsRoundTripAsync(shell, target.PostId!);
             Require(!galleryReturn.IsVisible && shell.MediaReturnAvailableForTests, "Only the Medien return belongs to this jump.");
             Require(mediaReturn.Content?.ToString()?.Contains(Texts.T("command.media.return")) == true
                 || Avalonia.Automation.AutomationProperties.GetName(mediaReturn) == Texts.T("command.media.return")

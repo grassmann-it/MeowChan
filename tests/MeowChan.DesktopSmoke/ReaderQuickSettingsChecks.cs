@@ -26,6 +26,36 @@ internal static class ReaderQuickSettingsChecks
 {
     private const string ThreadId = "700";
 
+    internal static async Task CheckSettingsRoundTripAsync(MainWindow shell, string postId)
+    {
+        ArchivePage archive = shell.ArchivePage;
+        ContentControl reader = shell.FindControl<ContentControl>("ReaderHost")!;
+        ContentControl settings = shell.FindControl<ContentControl>("SettingsPageHost")!;
+        ListBox posts = archive.FindControl<ListBox>("ArchivePosts")!;
+        await Program.WaitUntilAsync(() => reader.IsEffectivelyVisible && (posts.SelectedItem as ArchivePostRow)?.Id == postId);
+        object? frame = reader.Content;
+        var thread = archive.CurrentThread;
+        var anchor = archive.CurrentReaderAnchor;
+        QuickSettingsSurface gear = await ReaderSettingsProbe.OpenAsync(archive);
+        gear.AllSettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Button back = shell.SettingsEditor.FindControl<Button>("SettingsReaderReturn")!;
+        ComboBox field = shell.SettingsEditor.FindControl<ComboBox>("ReaderColorSchemeInput")!;
+        await Program.WaitUntilAsync(() => !archive.IsQuickSettingsOpen && !reader.IsEffectivelyVisible && settings.IsEffectivelyVisible
+            && back.IsEffectivelyVisible && field.IsEffectivelyVisible && field.IsKeyboardFocusWithin,
+            () => "All reader settings did not expose and focus the real color-scheme editor.");
+        Require(ReferenceEquals(reader.Content, frame), "Entering Settings replaced the existing full Reader frame.");
+
+        back.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Program.WaitUntilAsync(() => !settings.IsEffectivelyVisible && !back.IsVisible && reader.IsEffectivelyVisible
+            && posts.IsKeyboardFocusWithin && (posts.SelectedItem as ArchivePostRow)?.Id == postId,
+            () => "Back to post did not restore the full Reader and its selected post focus.");
+        Require(ReferenceEquals(reader.Content, frame) && ReferenceEquals(archive.CurrentThread, thread),
+            "Back to post must resume the same Reader session.");
+        Require(anchor == null || archive.CurrentReaderAnchor is { } returned && returned.PostId == anchor.Value.PostId
+            && Math.Abs(returned.Top - anchor.Value.Top) < 3, "Back to post lost the reading position.");
+    }
+
     internal static async Task RunAsync(MainWindow owner)
     {
         string profile = Path.Combine(TemporaryWorkspacePaths.TempRoot, "meowchan-reader-quick-settings-" + Guid.NewGuid().ToString("N"));

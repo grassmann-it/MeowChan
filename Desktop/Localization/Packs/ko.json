@@ -2637,6 +2637,7 @@
     "command.reader.quick-settings": "리더 설정…",
     "quicksettings.reader.title": "리더 설정",
     "quicksettings.reader.all": "모든 리더 설정",
+    "quicksettings.reader.return": "게시물로 돌아가기",
     "reader.settings.button": "설정",
     "reader.settings.active": "보기 필터가 켜져 있습니다",
     "quicksettings.reader.section.view": "보기 (이 세션에만)",

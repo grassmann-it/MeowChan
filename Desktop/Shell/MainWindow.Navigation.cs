@@ -161,7 +161,7 @@ public partial class MainWindow
         _archivePage.ReadingFontSizePreference = ReadingFontSize();
         _archivePage.ReaderPostWidthPreference = _config.ReaderPostWidth;
         ReaderSettingsPreferences.Apply(_archivePage, _config);
-        _archivePage.QuickSettingsHost = CreateQuickSettingsHost();
+        _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
         _archivePage.GetFavorites = _session.GetFavorites;
         _archivePage.GetMediaRating = _session.GetMediaRating;
         _archivePage.SetMediaRatingAsync = SetMediaRatingAsync;
@@ -383,7 +383,7 @@ public partial class MainWindow
     private bool NavigateWorkspace(WorkspacePage page, bool activateArchive = true) =>
         NavigateWorkspaceCore(page, activateArchive, openDisabledBooru: false);
 
-    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru)
+    private bool NavigateWorkspaceCore(WorkspacePage page, bool activateArchive, bool openDisabledBooru, bool preserveReader = false)
     {
         if ((!_restoreCompleted && !(page == WorkspacePage.Status && _session.Projection.View.State == DesktopSessionState.RecoveryFailed)
                 && !(EarlyPageChoice && IsEarlyPage(page)))
@@ -396,8 +396,13 @@ public partial class MainWindow
             && page != WorkspacePage.Booru)
             EnsureDeferredWorkspacePages();
         if (page == WorkspacePage.Booru && !EnsureBooruPage(openDisabledBooru)) return false;
+        if (!preserveReader && page != WorkspacePage.Settings && _readerSettingsVisit != null)
+        {
+            if (_gallerySuspended) CloseGallery(restoreOrigin: false);
+            CloseLargeReader(restoreOrigin: false);
+        }
         if (page != WorkspacePage.Archive) _archivePage?.CancelPendingGalleryOpen();
-        if (page != WorkspacePage.Archive) ForgetMediaReturn(); // the way back belongs to the archive the Medien page opened
+        if (page != WorkspacePage.Archive && !preserveReader && _readerSettingsVisit == null) ForgetMediaReturn();
         if (page != _selectedPage)
         {
             ++_mediaPageNavigationRevision;

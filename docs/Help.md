@@ -2444,6 +2444,8 @@ Open the Reader toolbar’s **Settings** gear and choose **Reader color scheme**
 **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow** and **Photon** change the
 post area and quote previews. The gear saves your choice immediately. The same
 setting is under **Settings → Reading & media → Display**, where it uses **Save**.
+From the full Reader, **All reader settings** opens the corresponding field in
+Settings. **Back to post** returns to the same reading position.
 Choose **App theme** to use the app's colors there again. The rest of the app,
 including the gallery interface, follows **Settings → Interface → Theme**.
 The gallery’s image background defaults to **Black**. Choose **Background → Theme**
@@ -2455,7 +2457,9 @@ and **Dark** palettes, which also apply when **System** chooses either one.
 **Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
 und **Photon** färben die Beitragsfläche und die Zitatvorschau. Das Zahnrad
 speichert deine Auswahl sofort. Unter **Einstellungen → Lesen & Medien →
-Darstellung** übernimmst du dieselbe Einstellung mit **Speichern**.
+Darstellung** übernimmst du dieselbe Einstellung mit **Speichern**. Im großen
+Reader öffnet **Alle Reader-Einstellungen** das passende Feld in den
+Einstellungen. Mit **Zurück zum Post** liest du an derselben Stelle weiter.
 Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
 der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
 Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.

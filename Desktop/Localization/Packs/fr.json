@@ -3178,6 +3178,7 @@
     "command.reader.quick-settings": "Paramètres du lecteur…",
     "quicksettings.reader.title": "Paramètres du lecteur",
     "quicksettings.reader.all": "Tous les paramètres du lecteur",
+    "quicksettings.reader.return": "Revenir au message",
     "reader.settings.button": "Paramètres",
     "reader.settings.active": "Un filtre d’affichage est actif",
     "quicksettings.reader.section.view": "Affichage (cette session seulement)",

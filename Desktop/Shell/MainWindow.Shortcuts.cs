@@ -33,7 +33,8 @@ public partial class MainWindow
         }
         if (_settingsEditor is { } settings)
         {
-            bool SettingsActive() => _selectedPage == WorkspacePage.Settings && !_largeReaderOpen && _gallery == null;
+            bool SettingsActive() => _selectedPage == WorkspacePage.Settings && !_largeReaderOpen
+                && (_gallery == null || _readerSettingsVisit != null && _gallerySuspended);
             Register(settings, SettingsActive, () => settings.CanOpenSectionNavigation, settings.ToggleSectionNavigation,
                 () => settings.SelectedSectionId, settings.CanGoToSection, settings.GoToSection);
             _shortcutRouter.RegisterOwned(new CommandRegistration("input.focus-settings-search", settings,
