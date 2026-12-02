@@ -561,6 +561,48 @@ public sealed class WorkStateStore : IWorkStateStore, IConditionalWorkStateStore
         return (reader.GetInt64(0), reader.GetInt64(1));
     }
 
+    internal void SwitchCompletedStoragePaths(ProfileAdmissionToken admission, IReadOnlySet<string> urls,
+        string source, string destination, IReadOnlySet<string> names)
+    {
+        if (urls.Count == 0) return;
+        _lease.RunStoreWrite(admission, () =>
+        {
+            foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
+                ProfileSnapshot.CheckProfileEntry(_databasePath + suffix);
+            using SqliteConnection db = Open(SqliteOpenMode.ReadWrite);
+            db.CreateFunction("relocated_work_path", (string? path) =>
+            {
+                if (path == null || !Path.IsPathFullyQualified(path)) return path;
+                string full = Path.GetFullPath(path);
+                string name = Path.GetFileName(full);
+                return StorageRelocationPaths.Equal(Path.GetDirectoryName(full), source) && names.Contains(name)
+                    ? Path.Combine(destination, name) : path;
+            });
+            using SqliteTransaction transaction = db.BeginTransaction();
+            using SqliteCommand command = db.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE work_media
+                SET target=relocated_work_path(target),
+                    payload=json_set(payload,'$.destinationPath',relocated_work_path(target),
+                        '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath')))
+                WHERE resource_url=$url AND json_extract(payload,'$.status')=$succeeded
+                    AND (target IS NOT relocated_work_path(target)
+                    OR json_extract(payload,'$.legacyPath') IS NOT relocated_work_path(json_extract(payload,'$.legacyPath')));
+                """;
+            command.Parameters.AddWithValue("$succeeded", (int)MediaWorkStatus.Succeeded);
+            SqliteParameter urlParameter = command.Parameters.Add("$url", SqliteType.Text);
+            foreach (string url in urls)
+            {
+                urlParameter.Value = url;
+                command.ExecuteNonQuery();
+            }
+            transaction.Commit();
+            foreach (string url in urls) WorkStateAccess.For(this).MarkDirty(url);
+            return true;
+        });
+    }
+
     private SqliteConnection OpenReadOnly() => Open(SqliteOpenMode.ReadOnly);
 
     // Only admitted runtime/initialization cores open a writable connection.

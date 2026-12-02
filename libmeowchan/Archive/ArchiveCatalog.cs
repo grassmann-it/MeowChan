@@ -116,6 +116,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
                 }
                 // An additive index also applies to catalogs already at the current schema version.
                 ArchiveSql.EnsureBoardTitleHistoryIndex(connection, transaction, cancellationToken);
+                EnsureStorageRelocationSchema(connection, transaction);
                 cancellationToken.ThrowIfCancellationRequested();
                 transaction.Commit();
             }
@@ -258,7 +259,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 CapturedPost merged = prior.TryGetValue(next.PostId, out CapturedPost? previous)
-                    ? ArchiveCaptureMerge.MergePost(previous, next) : next;
+                    ? ArchiveCaptureMerge.MergePost(previous, KeepRelocatedAttachmentPaths(connection, transaction, captured.Id, previous, next)) : next;
                 WritePost(connection, transaction, captured.Id, merged);
                 if (previous == null || previous.Html != merged.Html || urlChanged)
                     ArchiveSql.WriteQuotes(connection, transaction, current.Summary, merged);
@@ -365,6 +366,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
     private static void Register(SqliteConnection connection, SqliteTransaction transaction,
         ArchiveThreadRegistration registration, DateTimeOffset firstSeenAt, bool observedContent = false)
     {
+        string mediaDirectory = RelocatedRegistrationDirectory(connection, transaction, registration.Id, registration.MediaDirectory);
         using SqliteCommand command = ArchiveSql.Command(connection, transaction, """
             INSERT INTO archive_threads(source,board,thread,url,title,media_directory,source_state,capture_enabled,first_seen_at,revision,search_text)
             VALUES($source,$board,$thread,$url,$title,$directory,$state,$capture,$first,0,$search)
@@ -379,7 +381,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
         command.Parameters.AddWithValue("$title", string.IsNullOrWhiteSpace(registration.Title) ? string.Empty : registration.Title);
         command.Parameters.AddWithValue("$hasTitle", string.IsNullOrWhiteSpace(registration.Title) ? 0 : 1);
         command.Parameters.AddWithValue("$search", registration.Id.Source + "\n" + registration.Id.Board + "\n" + registration.Id.Thread + "\n" + ArchiveText.PlainText(registration.Title));
-        command.Parameters.AddWithValue("$directory", registration.MediaDirectory);
+        command.Parameters.AddWithValue("$directory", mediaDirectory);
         command.Parameters.AddWithValue("$state", (int)registration.SourceState);
         command.Parameters.AddWithValue("$capture", registration.CaptureEnabled ? 1 : 0);
         command.Parameters.AddWithValue("$first", ArchiveSql.Date(firstSeenAt));
@@ -390,7 +392,7 @@ public sealed partial class ArchiveCatalog : IAsyncDisposable
             VALUES($source,$board,$thread,$directory) ON CONFLICT DO NOTHING
             """);
         ArchiveSql.AddId(directory, registration.Id);
-        directory.Parameters.AddWithValue("$directory", registration.MediaDirectory);
+        directory.Parameters.AddWithValue("$directory", mediaDirectory);
         directory.ExecuteNonQuery();
     }
 

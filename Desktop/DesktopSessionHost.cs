@@ -295,6 +295,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             // bypassed by restarting the ordinary producer/queue epoch.
             await ResolveInterruptedTransfersAsync(_startupCancellation.Token).ConfigureAwait(false);
             await _content.Catalog.EnsureNativeMediaRecoveryClearAsync(_startupCancellation.Token).ConfigureAwait(false);
+            await PrepareStorageRelocationAsync(_profileStartupAdmission
+                ?? throw new InvalidOperationException("No profile startup admission."), _startupCancellation.Token).ConfigureAwait(false);
             // Thread marks belong to the readable archive, not plugin/registry readiness. Read only
             // this bounded profile index on the existing startup worker before admitting reader views.
             _startupCancellation.Token.ThrowIfCancellationRequested();
@@ -360,6 +362,7 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
             if (State == DesktopSessionState.Ready) StartFolderSources();
             // In the background: recovering pending originals may wait for queue admission (paused queue, space gate).
             if (State == DesktopSessionState.Ready) StartBooruInBackground();
+            StorageRelocation?.StartFollowUp();
         }
         catch (Exception exception)
         {
@@ -923,6 +926,8 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
         { try { await task.ConfigureAwait(false); } catch (Exception error) { errors.Add(error); } }
         await Drain(startupCanceled).ConfigureAwait(false);
         await Drain(restoration).ConfigureAwait(false);
+        if (Volatile.Read(ref _storageRelocation) is { } relocation)
+            await Drain(relocation.DisposeAsync().AsTask()).ConfigureAwait(false);
         await Drain(_mediaTagReconcile ?? Task.CompletedTask).ConfigureAwait(false);
         await Drain(StopFolderSourcesAsync()).ConfigureAwait(false);
         Task registryStopped = _registry.StopAsync();

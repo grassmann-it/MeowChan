@@ -1,0 +1,626 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Archive;
+using MeowChan.Downloader;
+using MeowChan.Import;
+using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan.Storage;
+
+/// <summary>Profile-owned copy, reference switch and separately authorized source release.</summary>
+internal sealed class StorageRelocationService : IAsyncDisposable
+{
+    private readonly ProfileLease _lease;
+    private readonly DownloadQueue _queue;
+    private readonly StorageRelocationJournal _journal;
+    private readonly StorageRelocationReferences _references;
+    private readonly StorageRelocationInventory _inventory;
+    private readonly Func<string> _currentRoot;
+    private readonly Func<long> _reserveBytes;
+    private readonly Func<string, long> _freeBytes;
+    private readonly SemaphoreSlim _operation = new(1, 1);
+    private readonly CancellationTokenSource _stop = new();
+    private readonly object _lifetime = new();
+    private RelocationJournal? _status;
+    private Task? _followUp;
+    private bool _accepting = true;
+
+    internal StorageRelocationService(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
+        BooruCatalogStore booru, ManualImportCatalogStore imports, DownloadQueue queue, Func<string> currentRoot,
+        Func<long> reserveBytes, Func<string, long>? freeBytes = null)
+    {
+        _lease = lease;
+        _queue = queue;
+        _journal = new(lease);
+        _references = new(lease, archive, work, booru, imports);
+        _inventory = new(lease, queue, _references);
+        _currentRoot = currentRoot;
+        _reserveBytes = reserveBytes;
+        _freeBytes = freeBytes ?? ProfileSnapshot.FreeSpace;
+    }
+
+    // Test seams observe real filesystem/SQLite checkpoints. Neither can
+    // authorize a switch or substitute a successful digest.
+    internal Action<string>? BeforePublishForTests { get; set; }
+    internal Action? AfterSwitchMarkerForTests { get; set; }
+
+    internal Task<StorageRelocationPreview> PreviewAsync(StorageRelocationRequest request, CancellationToken token = default) =>
+        Task.Run(() =>
+        {
+            request = Normalize(request);
+            long reserve = _reserveBytes();
+            try
+            {
+                ValidateDestination(request.DestinationRoot);
+                RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot ?? _currentRoot(), null, token);
+                long available = _freeBytes(request.DestinationRoot);
+                long bytes = inventory.Plans.Sum(plan => plan.Bytes);
+                StorageRelocationIssue[] findings = inventory.Findings;
+                if (available - reserve < bytes)
+                    findings = [..findings, SpaceIssue(request.DestinationRoot)];
+                return new StorageRelocationPreview(request.DestinationRoot, Array.AsReadOnly(inventory.Plans.Select(plan =>
+                    new StorageRelocationCandidate(plan.Directory, Array.AsReadOnly(plan.Threads), plan.Files.Length, plan.Bytes,
+                        plan.Waiting, plan.Booru.Length != 0)).ToArray()), Array.AsReadOnly(inventory.Roots),
+                    bytes, available, reserve, Array.AsReadOnly(findings));
+            }
+            catch (Exception error) when (ExpectedFailure(error))
+            {
+                return new(request.DestinationRoot, [], [], 0, null, reserve,
+                    [Issue(error, request.DestinationRoot) with { BlocksStart = true }]);
+            }
+        }, token);
+
+    internal Task<StorageRelocationStatus> StartAsync(StorageRelocationRequest request, CancellationToken token = default)
+        => RunAsync((previous, admission, cancellation) =>
+        {
+            if (previous is { State: not StorageRelocationState.Completed })
+                throw new InvalidOperationException("Resume the existing relocation before starting a new one.");
+            request = Normalize(request);
+            RequireCurrentDestination(request);
+            string identity = ValidateDestination(request.DestinationRoot).RelocationToken;
+            RelocationInventory inventory = _inventory.Read(request, request.PreviousRoot, null, cancellation);
+            StorageRelocationIssue[] issues = inventory.Findings;
+            if (_freeBytes(request.DestinationRoot) - _reserveBytes() < inventory.Plans.Sum(plan => plan.Bytes))
+                issues = [..issues, SpaceIssue(request.DestinationRoot)];
+            var next = new RelocationJournal(1, Guid.NewGuid(), request, ProfileDirectoryIdentity.Capture(_lease.ProfileDirectory).RelocationToken,
+                identity, inventory.Identities, inventory.Selection, [], null,
+                issues.AnyBlocksStart() ? StorageRelocationState.Blocked : StorageRelocationState.Copying, false, issues);
+            Save(next, admission);
+            return next.State == StorageRelocationState.Blocked ? next : Process(next, admission, cancellation, inventory);
+        }, token);
+
+    internal Task<StorageRelocationStatus?> GetStatusAsync(CancellationToken token = default) =>
+        Task.Run(() =>
+        {
+            RelocationJournal? journal = Volatile.Read(ref _status) ?? _journal.Read();
+            return journal == null ? null : ToStatus(journal);
+        }, token);
+
+    internal Task<StorageRelocationStatus> ResumeAsync(CancellationToken token = default)
+        => RunAsync((journal, admission, cancellation) => Process(RequireJournal(journal), admission, cancellation), token);
+
+    internal Task<StorageRelocationStatus> PauseAsync(CancellationToken token = default)
+        => RunAsync((journal, admission, _) =>
+        {
+            journal = RequireJournal(journal);
+            return journal.State is StorageRelocationState.Completed or StorageRelocationState.Paused
+                ? journal : Save(journal with { State = StorageRelocationState.Paused }, admission);
+        }, token);
+
+    internal Task<StorageRelocationStatus> EndAsync(CancellationToken token = default)
+        => RunAsync((journal, admission, cancellation) =>
+        {
+            journal = RequireJournal(journal);
+            cancellation.ThrowIfCancellationRequested();
+            if (journal.State == StorageRelocationState.Completed) return journal;
+            if (journal.Current is { Switching: true } interrupted)
+            {
+                journal = ResumeSwitch(journal, interrupted, admission, cancellation);
+                if (journal.Current != null) return journal;
+            }
+            List<StorageRelocationIssue> findings = [..journal.Findings];
+            if (journal.Current is { } unswitched)
+            {
+                try { AbandonUnswitchedStage(journal, unswitched); }
+                catch (Exception error) when (ExpectedFailure(error))
+                { findings.Add(Issue(error, unswitched.Source)); }
+            }
+            findings.Add(new(StorageRelocationIssueCode.StoppedByUser, journal.Request.DestinationRoot,
+                "The remaining selection was stopped. Previously switched copies stay in use."));
+            return Save(journal with { Current = null, State = StorageRelocationState.Completed, Findings = findings.ToArray() }, admission);
+        }, token);
+
+    internal Task<StorageRelocationStatus> ReleaseSourcesAsync(CancellationToken token = default)
+        => RunAsync((journal, admission, cancellation) =>
+        {
+            journal = RequireJournal(journal);
+            cancellation.ThrowIfCancellationRequested();
+            journal = journal with { ReleaseRequested = true };
+            Save(journal, admission);
+            // An explicit pause survives a release request. Release the already
+            // switched copies, then leave future copying to an explicit Resume.
+            return Release(journal, admission, cancellation);
+        }, token);
+
+    internal Task RecoverAtStartupAsync(ProfileAdmissionToken admission, CancellationToken token) => Task.Run(() =>
+    {
+        RelocationJournal? journal = _journal.Read();
+        if (journal == null) return;
+        Volatile.Write(ref _status, journal);
+        if (journal.Current is { Switching: true } stage)
+        {
+            // Complete partial metadata publication before opening producers or
+            // catalog readers. A missing/replaced target leaves the startup fence in place.
+            StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
+            VerifyTarget(journal, stage, token);
+            journal = FinishSwitch(journal, stage, admission);
+            Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission);
+        }
+        else if (journal.State is StorageRelocationState.Copying or StorageRelocationState.Switching)
+            Save(journal with { State = StorageRelocationState.Paused }, admission);
+    }, token);
+
+    internal void StartFollowUp()
+    {
+        lock (_lifetime)
+            if (_accepting) _followUp ??= Task.Run(FollowUpAsync);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Task? followUp;
+        lock (_lifetime)
+        {
+            if (!_accepting) return;
+            _accepting = false;
+            followUp = _followUp;
+        }
+        await _stop.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            if (followUp != null) await followUp.ConfigureAwait(false);
+        }
+        finally
+        {
+            await _operation.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            _operation.Dispose();
+            _stop.Dispose();
+        }
+    }
+
+    private async Task FollowUpAsync()
+    {
+        using PeriodicTimer timer = new(TimeSpan.FromSeconds(4));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token).ConfigureAwait(false))
+            {
+                if (Volatile.Read(ref _status)?.State != StorageRelocationState.WaitingForTransfers || _operation.CurrentCount == 0) continue;
+                await RunAsync((journal, admission, token) => journal is { State: StorageRelocationState.WaitingForTransfers }
+                    ? Process(journal, admission, token) : RequireJournal(journal), _stop.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (ObjectDisposedException) when (!_accepting) { }
+        catch (InvalidOperationException) when (_stop.IsCancellationRequested || _lease.Admission.Phase != ProfileAdmissionPhase.Ready) { }
+    }
+
+    private Task<StorageRelocationStatus> RunAsync(
+        Func<RelocationJournal?, ProfileAdmissionToken, CancellationToken, RelocationJournal> action, CancellationToken token)
+    {
+        CancellationTokenSource linked;
+        Task wait;
+        lock (_lifetime)
+        {
+            ObjectDisposedException.ThrowIf(!_accepting, this);
+            linked = CancellationTokenSource.CreateLinkedTokenSource(token, _stop.Token);
+            wait = _operation.WaitAsync(linked.Token);
+        }
+        return Task.Run(async () =>
+        {
+            using (linked)
+            {
+                await wait.ConfigureAwait(false);
+                try
+                {
+                    using ProfileAdmissionToken admission = _lease.Admission.EnterStoreWriter(linked.Token);
+                    RelocationJournal? current = Volatile.Read(ref _status) ?? _journal.Read();
+                    try { return ToStatus(action(current, admission, linked.Token)); }
+                    catch (OperationCanceledException) when (linked.IsCancellationRequested)
+                    {
+                        RelocationJournal? checkpoint = Volatile.Read(ref _status);
+                        if (checkpoint == null) throw;
+                        RelocationJournal paused = checkpoint with { State = StorageRelocationState.Paused };
+                        Save(paused, admission);
+                        return ToStatus(paused);
+                    }
+                    catch (Exception exception) when (ExpectedFailure(exception))
+                    {
+                        RelocationJournal? checkpoint = Volatile.Read(ref _status);
+                        if (checkpoint == null) throw;
+                        var blocked = checkpoint with
+                        {
+                            State = StorageRelocationState.Blocked,
+                            Findings = [..checkpoint.Findings, Issue(exception, checkpoint.Request.DestinationRoot)]
+                        };
+                        Save(blocked, admission);
+                        return ToStatus(blocked);
+                    }
+                }
+                finally { _operation.Release(); }
+            }
+        }, CancellationToken.None);
+    }
+
+    private RelocationJournal Process(RelocationJournal journal, ProfileAdmissionToken admission, CancellationToken token,
+        RelocationInventory? initial = null)
+    {
+        StorageRelocationRequest request = journal.Request;
+        RequireCurrentDestination(request);
+        StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, journal.TargetIdentity);
+        if (journal.Current is { Switching: true } interrupted)
+        {
+            journal = ResumeSwitch(journal, interrupted, admission, token);
+            if (journal.Current != null) return journal;
+        }
+        if (journal.State == StorageRelocationState.Completed)
+            return journal.ReleaseRequested ? Release(journal, admission, token) : journal;
+
+        RelocationInventory inventory = initial ?? _inventory.Read(request, request.PreviousRoot, journal.SourceIdentities, token, journal.Selection);
+        if (inventory.Findings.AnyBlocksStart())
+            return Save(journal with { State = StorageRelocationState.Blocked, Findings = inventory.Findings }, admission);
+        var identities = new Dictionary<string, string>(journal.SourceIdentities, StorageRelocationPaths.Comparer);
+        foreach (var pair in inventory.Identities) identities.TryAdd(pair.Key, pair.Value);
+        journal = Save(journal with { SourceIdentities = identities, Findings = inventory.Findings,
+            State = StorageRelocationState.Copying }, admission);
+        bool waiting = inventory.Waiting;
+        if (journal.Current is { } stage)
+        {
+            RelocationPlan? same = inventory.Plans.FirstOrDefault(plan => StorageRelocationPaths.Equal(plan.Directory, stage.Source));
+            if (same is { Waiting: true }) waiting = true;
+            else if (same == null || !Matches(stage, same))
+            {
+                AbandonUnswitchedStage(journal, stage);
+                journal = Save(journal with { Current = null }, admission);
+            }
+            else
+            {
+                journal = CopyAndSwitch(journal, stage, admission, token);
+                waiting |= journal.Current != null || journal.State == StorageRelocationState.WaitingForTransfers;
+            }
+        }
+
+        HashSet<string> switchedNow = journal.Completed.Select(stage => stage.Source).ToHashSet(StorageRelocationPaths.Comparer);
+        var pendingPlans = inventory.Plans.Where(plan => !plan.Waiting && !switchedNow.Contains(plan.Directory)).ToArray();
+        if (journal.Current == null && pendingPlans.Length != 0)
+        {
+            CheckSpace(request.DestinationRoot, pendingPlans.Sum(plan => plan.Bytes));
+            foreach (RelocationPlan plan in pendingPlans)
+            {
+                token.ThrowIfCancellationRequested();
+                RelocationStage next = BeginStage(journal, plan);
+                journal = Save(journal with { Current = next }, admission);
+                journal = CopyAndSwitch(journal, next, admission, token);
+                if (journal.Current == null && journal.State != StorageRelocationState.WaitingForTransfers) continue;
+                waiting = true;
+                break;
+            }
+        }
+        bool unresolved = journal.Findings.Any(issue => issue.Code is StorageRelocationIssueCode.MissingMedia
+            or StorageRelocationIssueCode.UnresolvedReference);
+        StorageRelocationState state = waiting ? StorageRelocationState.WaitingForTransfers
+            : unresolved ? StorageRelocationState.Blocked : StorageRelocationState.Completed;
+        journal = Save(journal with { State = state }, admission);
+        return journal.ReleaseRequested ? Release(journal, admission, token) : journal;
+    }
+
+    private RelocationStage BeginStage(RelocationJournal journal, RelocationPlan plan)
+    {
+        string root = journal.Request.DestinationRoot;
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+        VerifySource(journal, plan.Directory, plan.Identity);
+        var stage = new RelocationStage(Guid.NewGuid(), plan.Directory, plan.Identity, "",
+            plan.Threads, plan.WorkUrls, plan.Booru, plan.Imports, plan.Files, plan.RequestedNames);
+        string part = stage.Part(root);
+        if (StorageRelocationPaths.Exists(part) || StorageRelocationPaths.Exists(stage.Target(root)))
+            throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, part, "The relocation output name is occupied.");
+        Directory.CreateDirectory(part);
+        return stage with { TargetIdentity = StorageRelocationPaths.DirectoryIdentity(part).RelocationToken };
+    }
+
+    private RelocationJournal CopyAndSwitch(RelocationJournal journal, RelocationStage stage,
+        ProfileAdmissionToken admission, CancellationToken token)
+    {
+        string root = journal.Request.DestinationRoot;
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+        VerifySource(journal, stage.Source, stage.SourceIdentity);
+        string part = stage.Part(root);
+        string target = stage.Target(root);
+        if (StorageRelocationPaths.Exists(part))
+        {
+            StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
+            CopyFiles(journal, stage, part, token);
+            BeforePublishForTests?.Invoke(target);
+            token.ThrowIfCancellationRequested();
+            StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+            StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
+            if (StorageRelocationPaths.Exists(target))
+                throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, target, "A foreign entry occupies the relocation target.");
+            Directory.Move(part, target);
+        }
+        VerifyTarget(journal, stage, token);
+        stage = stage with { Copied = true };
+        journal = Save(journal with { Current = stage }, admission);
+
+        // A path-scoped reservation includes admissions, scheduled retries and
+        // physical publications. Unrelated paths and watches stay dispatchable.
+        using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
+        if (reservation == null) return journal;
+        return _lease.RunStoreWrite(admission, () =>
+        {
+            RelocationInventory fresh = _inventory.Read(journal.Request, null, journal.SourceIdentities, token, journal.Selection, stage.Source);
+            RelocationPlan? plan = fresh.Plans.FirstOrDefault(item => StorageRelocationPaths.Equal(item.Directory, stage.Source));
+            if (fresh.Findings.AnyBlocksStart() || plan == null || plan.Waiting || !Matches(stage, plan))
+            {
+                if (plan is { Waiting: true }) return journal;
+                AbandonUnswitchedStage(journal, stage);
+                return Save(journal with { Current = null,
+                    Findings = fresh.Findings, State = StorageRelocationState.WaitingForTransfers }, admission);
+            }
+            token.ThrowIfCancellationRequested();
+            VerifySource(journal, stage.Source, stage.SourceIdentity);
+            StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+            StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+            stage = stage with { Switching = true };
+            journal = Save(journal with { Current = stage, State = StorageRelocationState.Switching }, admission);
+            AfterSwitchMarkerForTests?.Invoke();
+            return FinishSwitch(journal, stage, admission);
+        });
+    }
+
+    private void CopyFiles(RelocationJournal journal, RelocationStage stage, string part, CancellationToken token)
+    {
+        string root = journal.Request.DestinationRoot;
+        var operation = new ProfileCopyOperation(null, null, token);
+        foreach (RelocationFile file in stage.Files)
+        {
+            token.ThrowIfCancellationRequested();
+            StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+            StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
+            VerifySource(journal, stage.Source, stage.SourceIdentity);
+            string source = Path.Combine(stage.Source, file.Name);
+            string output = Path.Combine(part, file.Name);
+            ProfileSnapshot.CheckProfileEntry(source);
+            ProfileSnapshot.CheckProfileEntry(output);
+            if (StorageRelocationPaths.Exists(output))
+            {
+                VerifyFile(operation, output, file);
+                continue;
+            }
+
+            CheckSpace(root, file.Length);
+            string temporary = Path.Combine(part, ".copy-" + Guid.NewGuid().ToString("N"));
+            if (StorageRelocationPaths.Exists(temporary))
+                throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, temporary, "A staging file name is occupied.");
+            try
+            {
+                if (operation.Copy(source, temporary, file.Length) != file.Sha256)
+                    throw new InvalidDataException($"The source and its manifest digest disagree for '{source}'.");
+                token.ThrowIfCancellationRequested();
+                StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+                StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
+                File.Move(temporary, output, overwrite: false);
+            }
+            finally
+            {
+                // In particular, do not clean a similarly named file on a replacement volume.
+                if (ProfileDirectoryIdentity.TryCapture(part)?.RelocationToken == stage.TargetIdentity)
+                    File.Delete(temporary);
+            }
+        }
+    }
+
+    private RelocationJournal ResumeSwitch(RelocationJournal journal, RelocationStage stage,
+        ProfileAdmissionToken admission, CancellationToken token)
+    {
+        StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
+        VerifyTarget(journal, stage, token);
+        using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
+        return reservation == null
+            ? Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission)
+            : FinishSwitch(journal, stage, admission);
+    }
+
+    private RelocationJournal FinishSwitch(RelocationJournal journal, RelocationStage stage, ProfileAdmissionToken admission)
+        => _lease.RunStoreWrite(admission, () =>
+        {
+            StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
+            StorageRelocationPaths.VerifyDirectory(stage.Target(journal.Request.DestinationRoot), stage.TargetIdentity);
+            _references.Switch(admission, stage, stage.Target(journal.Request.DestinationRoot));
+            return Save(journal with
+            {
+                Completed = [..journal.Completed, stage],
+                Current = null,
+                State = StorageRelocationState.Copying
+            }, admission);
+        });
+
+    private RelocationJournal Release(RelocationJournal journal, ProfileAdmissionToken admission, CancellationToken token)
+    {
+        string root = journal.Request.DestinationRoot;
+        List<StorageRelocationIssue> findings = journal.Findings.Where(issue => issue.Code != StorageRelocationIssueCode.ProtectedSource).ToList();
+        var operation = new ProfileCopyOperation(null, null, token);
+        for (int i = 0; i < journal.Completed.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            RelocationStage stage = journal.Completed[i];
+            if (stage.Released) continue;
+            try
+            {
+                StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+                VerifySource(journal, stage.Source, stage.SourceIdentity);
+                VerifyTarget(journal, stage, token);
+                using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
+                if (reservation == null) { Protect("A transfer still uses this directory."); continue; }
+                int index = i;
+                journal = _lease.RunStoreWrite(admission, () =>
+                {
+                    if (_references.FindProtection(stage, token) is { } reason) { Protect(reason); return journal; }
+                    VerifySource(journal, stage.Source, stage.SourceIdentity);
+                    foreach (RelocationFile file in stage.Files)
+                    {
+                        string path = Path.Combine(stage.Source, file.Name);
+                        ProfileSnapshot.CheckProfileEntry(path);
+                        if (!stage.Releasing || StorageRelocationPaths.Exists(path)) VerifyFile(operation, path, file);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (!stage.Releasing)
+                    {
+                        stage = stage with { Releasing = true };
+                        journal = ReplaceCompleted(journal, stage, index, admission);
+                    }
+
+                    // Once the release marker is durable, absence of an approved
+                    // file on the same recorded directory is restart-safe.
+                    foreach (RelocationFile file in stage.Files)
+                    {
+                        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+                        StorageRelocationPaths.VerifyDirectory(stage.Target(root), stage.TargetIdentity);
+                        VerifySource(journal, stage.Source, stage.SourceIdentity);
+                        File.Delete(Path.Combine(stage.Source, file.Name));
+                    }
+                    return ReplaceCompleted(journal, stage with { Released = true }, index, admission);
+                });
+            }
+            catch (Exception error) when (ExpectedFailure(error)) { Protect(error.Message); }
+
+            void Protect(string reason) => findings.Add(new(StorageRelocationIssueCode.ProtectedSource, stage.Source, reason));
+        }
+        return Save(journal with { Findings = findings.ToArray() }, admission);
+    }
+
+    private RelocationJournal ReplaceCompleted(RelocationJournal journal, RelocationStage stage, int index,
+        ProfileAdmissionToken admission)
+    {
+        RelocationStage[] completed = (RelocationStage[])journal.Completed.Clone();
+        completed[index] = stage;
+        return Save(journal with { Completed = completed }, admission);
+    }
+
+    private static void VerifyTarget(RelocationJournal journal, RelocationStage stage, CancellationToken token)
+    {
+        string target = stage.Target(journal.Request.DestinationRoot);
+        StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+        ProfileCopyOperation operation = new(null, null, token);
+        foreach (RelocationFile file in stage.Files) VerifyFile(operation, Path.Combine(target, file.Name), file);
+        StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+    }
+
+    private static void VerifyFile(ProfileCopyOperation operation, string path, RelocationFile file)
+    {
+        ProfileSnapshot.CheckProfileEntry(path);
+        operation.Verify(path, new ProfileSnapshotFile(file.Name, file.Length, file.Sha256));
+    }
+
+    private static void VerifySource(RelocationJournal journal, string source, string identity)
+    {
+        StorageRelocationPaths.VerifyDirectory(source, identity);
+        foreach (var pair in journal.SourceIdentities)
+            if (!StorageRelocationPaths.Equal(source, pair.Key) && StorageRelocationPaths.Inside(pair.Key, source))
+                StorageRelocationPaths.VerifyDirectory(pair.Key, pair.Value);
+    }
+
+    private static void AbandonUnswitchedStage(RelocationJournal journal, RelocationStage stage)
+    {
+        string root = journal.Request.DestinationRoot;
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+        string part = stage.Part(root);
+        string target = stage.Target(root);
+        string directory = StorageRelocationPaths.Exists(part) ? part : target;
+        if (!StorageRelocationPaths.Exists(directory)) return;
+        StorageRelocationPaths.VerifyDirectory(directory, stage.TargetIdentity);
+        ProfileCopyOperation verify = new(null, null, CancellationToken.None);
+        foreach (RelocationFile file in stage.Files)
+        {
+            string path = Path.Combine(directory, file.Name);
+            if (!StorageRelocationPaths.Exists(path)) continue;
+            VerifyFile(verify, path, file);
+            File.Delete(path);
+        }
+        if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
+    }
+
+    private void CheckSpace(string root, long length)
+    {
+        if (_freeBytes(root) - _reserveBytes() < length)
+            throw new StorageRelocationFileException(StorageRelocationIssueCode.InsufficientSpace, root, SpaceIssue(root).Detail);
+    }
+
+    private RelocationJournal Save(RelocationJournal journal, ProfileAdmissionToken admission)
+    {
+        _journal.Write(journal, admission);
+        Volatile.Write(ref _status, journal);
+        return journal;
+    }
+
+    private ProfileDirectoryIdentity ValidateDestination(string destination)
+    {
+        if (StorageRelocationReferences.Overlap(_lease.ProfileDirectory, destination))
+            throw new StorageRelocationFileException(StorageRelocationIssueCode.UnsafePath, destination, "The destination overlaps the profile directory.");
+        return StorageRelocationPaths.DirectoryIdentity(destination);
+    }
+
+    private void RequireCurrentDestination(StorageRelocationRequest request)
+    {
+        if (!StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(_currentRoot()), request.DestinationRoot))
+            throw new InvalidOperationException("Save the new download root before starting or resuming relocation.");
+    }
+
+    private static StorageRelocationRequest Normalize(StorageRelocationRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ResourceId[] threads = (request.Threads ?? []).Distinct().ToArray();
+        if (!Enum.IsDefined(request.Scope) || request.Scope == StorageRelocationScope.SelectedThreads
+                && (threads.Length == 0 || request.IncludeBooru)
+            || threads.Any(id => id == null || id.Thread == null))
+            throw new ArgumentException("Select concrete threads or the managed inventory.", nameof(request));
+        return request with
+        {
+            DestinationRoot = StorageRelocationPaths.Normalize(request.DestinationRoot),
+            Threads = Array.AsReadOnly(threads),
+            PreviousRoot = request.PreviousRoot == null ? null : StorageRelocationPaths.Normalize(request.PreviousRoot)
+        };
+    }
+
+    private static bool Matches(RelocationStage stage, RelocationPlan plan) => stage.SourceIdentity == plan.Identity
+        && stage.Files.SequenceEqual(plan.Files) && stage.Threads.ToHashSet().SetEquals(plan.Threads)
+        && stage.WorkUrls.ToHashSet(StringComparer.Ordinal).SetEquals(plan.WorkUrls)
+        && stage.Booru.ToHashSet().SetEquals(plan.Booru) && stage.Imports.ToHashSet().SetEquals(plan.Imports);
+
+    private static bool ExpectedFailure(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException
+        or SqliteException or ManualImportException or System.Text.Json.JsonException;
+
+    private static RelocationJournal RequireJournal(RelocationJournal? journal) =>
+        journal ?? throw new InvalidOperationException("There is no confirmed relocation.");
+
+    private static StorageRelocationIssue Issue(Exception error, string path) =>
+        error is StorageRelocationFileException typed ? typed.Issue
+        : error is ProfileLinkedEntryException linked ? new(StorageRelocationIssueCode.UnsafePath, linked.Path, linked.Message)
+        : new(StorageRelocationIssueCode.IoFailure, path, error.Message);
+
+    private static StorageRelocationIssue SpaceIssue(string path) =>
+        new(StorageRelocationIssueCode.InsufficientSpace, path, "The verified copies and configured free-space reserve do not fit.", true);
+
+    private static StorageRelocationStatus ToStatus(RelocationJournal journal)
+    {
+        long switched = journal.Completed.Sum(stage => stage.Bytes);
+        long released = journal.Completed.Where(stage => stage.Released).Sum(stage => stage.Bytes);
+        return new(journal.Id, journal.Request, journal.State, switched + (journal.Current is { Copied: true } stage ? stage.Bytes : 0),
+            switched, released, switched - released, journal.ReleaseRequested, Array.AsReadOnly(journal.Findings));
+    }
+}
