@@ -357,27 +357,15 @@ internal sealed class QuickSettingsApplier
     {
         while (true)
         {
-            AsyncCancellationLink? wait = null;
             long generation;
+            bool debounce;
             lock (_gate)
             {
                 if (_pending.Count == 0) { _running = false; return; }
                 generation = _generation;
-                if (!_flushNow)
-                {
-                    wait = new AsyncCancellationLink();
-                    _cancelWait = wait.RequestCancellation;
-                }
+                debounce = !_flushNow;
             }
-            using (wait)
-            {
-                if (wait != null)
-                {
-                    try { await _delay(_debounce, wait.Token).ConfigureAwait(true); }
-                    catch (OperationCanceledException) { }
-                    finally { lock (_gate) { _cancelWait = null; } }
-                }
-            }
+            if (debounce) await WaitForDebounceAsync(generation).ConfigureAwait(true);
             string[] ids;
             Action<Config>[] changes;
             lock (_gate)
@@ -401,5 +389,19 @@ internal sealed class QuickSettingsApplier
             }
             Applied?.Invoke(ids);
         }
+    }
+
+    private async Task WaitForDebounceAsync(long generation)
+    {
+        using AsyncCancellationLink wait = new();
+        lock (_gate)
+        {
+            // An edit or flush may have arrived before the cancellation action was published.
+            if (_flushNow || generation != _generation) return;
+            _cancelWait = wait.RequestCancellation;
+        }
+        try { await _delay(_debounce, wait.Token).ConfigureAwait(true); }
+        catch (OperationCanceledException) { }
+        finally { lock (_gate) { _cancelWait = null; } }
     }
 }
