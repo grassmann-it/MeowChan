@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using Serilog;
 
@@ -18,7 +20,9 @@ internal sealed class BooruTabPersistence : IDisposable
     private BooruSearchView _observed;
     private BooruSearchTabState _observedSnapshot;
     private BooruSearchTabState _lastSnapshot;
+    private BooruSearchTabState? _lastSavedDocument;
     private Task<bool> _lastSave = Task.FromResult(true);
+    private readonly ConcurrentQueue<BooruContentFilter> _pendingContentFilters = new();
     private bool _restoring;
     private bool _loadFailed;
     private bool _disposed;
@@ -33,6 +37,7 @@ internal sealed class BooruTabPersistence : IDisposable
         _debounce = new QueryDebounce(Save, post: callback => view.Dispatcher.Post(callback));
         view.SearchTabs.Changed += Schedule;
         view.Model.Search.Changed += OnSearchChanged;
+        view.Model.Search.ContentChanged += OnContentChanged;
     }
 
     private BooruSearchTabState Capture(int tabLimit) =>
@@ -58,12 +63,28 @@ internal sealed class BooruTabPersistence : IDisposable
             _loadFailed = failed;
             if (snapshot is not null && _config.RestoreBooruSearchTabs)
             {
-                _view.RestoreSearchTabs(snapshot, _config.BooruSavedTabs, _config.BooruSavedResultsPerTab);
+                BooruSearchTabState redacted = _view.Model.Search.RedactCachedRows(snapshot);
+                foreach (BooruContentFilter filter in _pendingContentFilters) redacted = redacted.RedactCachedRows(filter);
+                _view.RestoreSearchTabs(redacted, _config.BooruSavedTabs, _config.BooruSavedResultsPerTab);
                 _observed = _view.Model.Search.View;
                 _lastSnapshot = _observedSnapshot = Capture(Config.BooruSavedTabsMaximum);
+                // Persist restrictions applied during restore in the full document, including rows outside the view limits.
+                BooruSearchTabState restored = ApplyAIBooruRestrictions(redacted, _lastSnapshot);
+                _lastSavedDocument = restored;
+                if (!ReferenceEquals(snapshot, restored)) _lastSave = _store.Save(restored, inspectExisting: true);
             }
             _restoring = false;
             _view.SetSearchTabsRestoring(false);
+            if (!_pendingContentFilters.IsEmpty) Schedule();
+        });
+    }
+
+    private void OnContentChanged(BooruContentFilter filter)
+    {
+        _pendingContentFilters.Enqueue(filter);
+        _view.Dispatcher.Post(() =>
+        {
+            if (!_disposed) Save();
         });
     }
 
@@ -78,18 +99,63 @@ internal sealed class BooruTabPersistence : IDisposable
 
     private void Save()
     {
-        if (_loadFailed || _restoring || !_config.RestoreBooruSearchTabs) return;
+        if (_restoring) return;
+        bool contentChanged = false;
+        BooruSearchTabState? previous = _lastSavedDocument;
+        while (_pendingContentFilters.TryDequeue(out BooruContentFilter? filter))
+        {
+            contentChanged = true;
+            _view.SearchTabs.RedactCachedRows(filter);
+            _lastSnapshot = _lastSnapshot.RedactCachedRows(filter);
+            _observedSnapshot = _observedSnapshot.RedactCachedRows(filter);
+            previous = previous?.RedactCachedRows(filter);
+        }
+        if (_loadFailed || !_config.RestoreBooruSearchTabs)
+        {
+            _lastSavedDocument = previous;
+            return;
+        }
         BooruSearchTabState current = Capture(Config.BooruSavedTabsMaximum);
-        // Switching tabs can update the active index without discarding previously saved drafts.
-        int tabLimit = current.HasSameTabs(_observedSnapshot)
-            ? Math.Max(_config.BooruSavedTabs, _lastSnapshot.Tabs.Length)
+        // Switching tabs or changing the content rules preserves previously saved drafts.
+        int tabLimit = contentChanged || current.HasSameTabs(_observedSnapshot)
+            ? Math.Max(_config.BooruSavedTabs, previous?.Tabs.Length ?? _lastSnapshot.Tabs.Length)
             : _config.BooruSavedTabs;
         _observedSnapshot = current;
         BooruSearchTabState snapshot = current.Tabs.Length <= tabLimit ? current : Capture(tabLimit);
-        if (snapshot.HasSameContent(_lastSnapshot) && (!_lastSave.IsCompleted || _lastSave.IsCompletedSuccessfully && _lastSave.Result))
-            return;
-        _lastSnapshot = snapshot;
+        // The content filter can also restrict the AIBooru browser link for an existing search.
+        BooruSearchTabState baseline = contentChanged && previous is not null
+            ? ApplyAIBooruRestrictions(_lastSnapshot, snapshot) : _lastSnapshot;
+        if (snapshot.HasSameContent(baseline, ignoreHiddenRowOrder: contentChanged))
+        {
+            // A filter-only update keeps the full disk document and its row order.
+            _lastSnapshot = snapshot;
+            if (previous is not null)
+            {
+                if (contentChanged) previous = ApplyAIBooruRestrictions(previous, snapshot);
+                snapshot = _view.Model.Search.RedactCachedRows(previous);
+            }
+            if ((previous is null || ReferenceEquals(snapshot, _lastSavedDocument))
+                && (!_lastSave.IsCompleted || _lastSave.IsCompletedSuccessfully && _lastSave.Result)) return;
+        }
+        else _lastSnapshot = snapshot;
+        _lastSavedDocument = snapshot;
         _lastSave = _store.Save(snapshot, inspectExisting: true);
+    }
+
+    private static BooruSearchTabState ApplyAIBooruRestrictions(BooruSearchTabState saved, BooruSearchTabState projection)
+    {
+        if (saved.Tabs.Length != projection.Tabs.Length) return saved;
+        BooruSearchTabTarget?[]? tabs = null;
+        for (int index = 0; index < saved.Tabs.Length; index++)
+        {
+            if (projection.Tabs[index] is not { AIBooruGeneralOnly: true } restricted
+                || saved.Tabs[index] is not { AIBooruGeneralOnly: false } target
+                || target.Source != restricted.Source || target.Instance != restricted.Instance || target.Query != restricted.Query)
+                continue;
+            tabs ??= (BooruSearchTabTarget?[])saved.Tabs.Clone();
+            tabs[index] = target with { AIBooruGeneralOnly = true };
+        }
+        return tabs is null ? saved : saved with { Tabs = tabs };
     }
 
     public void Dispose()
@@ -98,6 +164,7 @@ internal sealed class BooruTabPersistence : IDisposable
         _disposed = true;
         _view.SearchTabs.Changed -= Schedule;
         _view.Model.Search.Changed -= OnSearchChanged;
+        _view.Model.Search.ContentChanged -= OnContentChanged;
         _debounce.Dispose();
         Save();
     }

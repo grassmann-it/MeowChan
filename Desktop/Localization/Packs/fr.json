@@ -3898,7 +3898,7 @@
     "booru.ui.status.searching": "Recherche de « {0} »…",
     "booru.ui.status.lookingUp": "Consultation de la publication #{0}…",
     "booru.ui.status.results": "{0} résultats sur la page {1} pour « {2} »",
-    "booru.ui.status.post": "Publication #{0}. Rien n’est chargé tant que vous ne choisissez pas Charger l’original.",
+    "booru.ui.status.post": "Publication #{0}. L’original n’est téléchargé que lorsque vous choisissez « Télécharger l’original ».",
     "booru.ui.status.empty": "Aucune publication trouvée pour « {0} » sur la page {1}.",
     "booru.ui.status.offline": "La source est inaccessible. Vérifiez votre connexion et réessayez.",
     "booru.ui.status.rateLimited": "{1} a demandé une pause. Les requêtes reprennent à {0} ; rien n’est envoyé d’ici là.",

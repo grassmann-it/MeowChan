@@ -504,6 +504,38 @@ public sealed class SourceOnboardingTests : IDisposable
     });
 
     [Fact]
+    public void DisabledTabRejectsRemovedReplacedAndActiveSourcesBeforeAddingATab() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness other = new();
+        var source = MakeBooruSource("konachan", "Konachan", "konachan.com");
+        BooruDisabledSourceInfo opened = new(source, "meowchan.official.moebooru");
+        FakeBooruSearchPort search = new() { ProviderId = source.SourceId };
+        var active = new BooruWorkbenchServices(search,
+            other.Queue, other.Watchers, other.Previews);
+        Check([], [other.Services]);
+        Check([opened with { PluginId = "other" }], [other.Services]);
+        Check([opened with { Source = source with { } }], [other.Services]);
+        Check([opened], [other.Services, active]);
+
+        void Check(BooruDisabledSourceInfo[] installed, BooruWorkbenchServices[] sources)
+        {
+            List<BooruDisabledSourceInfo> current = [opened];
+            using BooruPage page = new(other.Services, sources, installedSources: current);
+            Assert.True(page.View.TryShowQueryInNewTab("existing_draft", other.Search));
+            var before = page.View.SearchTabs.CaptureTargets();
+            current.Clear();
+            current.AddRange(installed);
+            Assert.False(page.View.TryShowDisabledSourceInNewTab(opened, "blue_sky"));
+            Assert.True(before.HasSameContent(page.View.SearchTabs.CaptureTargets()));
+            Assert.Single(page.View.SearchTabs.Ids);
+            Assert.Equal("existing_draft", page.Model.Search.View.Input);
+            Assert.Equal(0, other.ProviderRequests);
+            Assert.Equal(0, search.Requests);
+        }
+    });
+
+    [Fact]
     public void BooruWorkbenchAllowsSelectingDisabledSourceEnablesInlineAndShowsInOtherSourceMenu() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

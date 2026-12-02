@@ -395,15 +395,11 @@ public partial class MainWindow
     // The same details for a downloaded provider medium from the media page and from the gallery. Local data only.
     private async Task ShowBooruMediaDetailsAsync(GalleryEntry entry, BooruPostKey identity, Control? origin)
     {
-        // The dialog may remain open across a plugin/profile presentation change. Capture the
-        // exact service object that was current at open time; the live gate below refuses to
-        // hand the old dialog's query to a later composition.
+        // Keep the destination chosen at open time. An installed-only source that finishes
+        // starting while the dialog is open needs a fresh dialog and the active content choice.
         BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault(services =>
             services.Search.ProviderId == identity.SourceId && services.Search.InstanceId == identity.InstanceId) : null;
-        BooruDisabledSourceInfo? disabledServices = openedServices is null && CanOpenBooru
-            && identity.InstanceId == BooruPostKey.DefaultInstance
-            ? _session.GetInstalledBooruWorkbenchSources().FirstOrDefault(source => source.Source.SourceId == identity.SourceId)
-            : null;
+        BooruDisabledSourceInfo? disabledServices = openedServices is null ? FindDisabledBooruSource(identity) : null;
         BooruMediaDetails? details = null;
         // Off the UI thread: a cold catalog cache parses the whole file once.
         try { if (await Task.Run(_session.ReadBooruCatalog) is { } catalog) details = BooruMediaProjection.Find(catalog, identity, localFilePresent: true); }
@@ -428,14 +424,18 @@ public partial class MainWindow
                 await Clipboard.SetTextAsync(text);
             },
             openedServices is not null ? query => UseAsBooruSearchForDialog(query, openedServices)
-                : disabledServices is not null ? query => UseAsDisabledBooruSearchForDialog(query, disabledServices)
+                : disabledServices is not null ? query => UseAsDisabledBooruSearchForDialog(query, identity, disabledServices)
                 : null,
             openedServices is not null ? () => IsBooruSearchAvailable(openedServices)
-                : disabledServices is not null ? () => !_isClosing && CanOpenBooru
+                : disabledServices is not null ? () => disabledServices.Matches(FindDisabledBooruSource(identity))
                 : null,
             async owner =>
             {
-                if (disabledServices is null && !await EnsureBooruContentChoiceAsync(owner)) return false;
+                if (disabledServices is null)
+                {
+                    if (!await EnsureBooruContentChoiceAsync(owner)) return false;
+                }
+                else if (!disabledServices.Matches(FindDisabledBooruSource(identity))) return false;
                 if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
@@ -467,15 +467,21 @@ public partial class MainWindow
         return OpenMediaBooruSearchDraft(page, query, openedServices);
     }
 
-    private (bool Opened, int? Limit) UseAsDisabledBooruSearchForDialog(string query, BooruDisabledSourceInfo disabled)
+    private (bool Opened, int? Limit) UseAsDisabledBooruSearchForDialog(string query, BooruPostKey identity, BooruDisabledSourceInfo disabled)
     {
-        if (!_restoreCompleted || WorkspaceCommandBusy || _isClosing || !CanOpenBooru || !EnsureBooruPage(openDisabledBooru: true)
-            || _booruPage is not { } page) return default;
+        if (!_restoreCompleted || WorkspaceCommandBusy || _booruPage is not { } page
+            || !page.HasSources(_session.ActiveBooruServices) || !disabled.Matches(FindDisabledBooruSource(identity))) return default;
         if (!page.View.TryShowDisabledSourceInNewTab(disabled, query, BooruInputMode.Tags, autoSubmitOnEnable: false))
-            return (false, page.View.SearchTabs.Limit);
+            return (false, page.View.SearchTabs.CanAdd ? null : page.View.SearchTabs.Limit);
         if (!NavigateWorkspace(WorkspacePage.Booru)) return default;
         if (_gallery != null) CloseGallery(restoreOrigin: false);
         if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
         return (true, null);
     }
+
+    private BooruDisabledSourceInfo? FindDisabledBooruSource(BooruPostKey identity) =>
+        !_isClosing && CanOpenBooru
+            ? BooruWorkbenchModel.FindDisabledSource(identity.SourceId, identity.InstanceId,
+                _session.ActiveBooruServices, _session.GetInstalledBooruWorkbenchSources())
+            : null;
 }

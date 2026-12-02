@@ -38,14 +38,20 @@ internal sealed class BooruWorkbenchModel : IDisposable
     internal IReadOnlyList<BooruWorkbenchServices> Sources { get; }
     internal IReadOnlyList<SourceDescription> SwitchedSources { get; }
     internal IReadOnlyList<BooruDisabledSourceInfo> InstalledSources { get; }
-    internal IReadOnlyList<BooruDisabledSourceInfo> DisabledSources => InstalledSources
-        .Where(installed => !Sources.Any(active =>
+    private static IEnumerable<BooruDisabledSourceInfo> InstalledOnly(IReadOnlyList<BooruWorkbenchServices> sources,
+        IReadOnlyList<BooruDisabledSourceInfo> installedSources) =>
+        installedSources.Where(installed => !sources.Any(active =>
             active.Search.ProviderId == installed.Source.SourceId
-            && active.Search.InstanceId == MeowChan.Booru.BooruPostKey.DefaultInstance))
-        .ToArray();
+            && active.Search.InstanceId == MeowChan.Booru.BooruPostKey.DefaultInstance));
+
+    internal IReadOnlyList<BooruDisabledSourceInfo> DisabledSources => InstalledOnly(Sources, InstalledSources).ToArray();
     internal BooruDisabledSourceInfo? FindDisabledSource(string sourceId, string instanceId) =>
+        FindDisabledSource(sourceId, instanceId, Sources, InstalledSources);
+
+    internal static BooruDisabledSourceInfo? FindDisabledSource(string sourceId, string instanceId,
+        IReadOnlyList<BooruWorkbenchServices> sources, IReadOnlyList<BooruDisabledSourceInfo> installedSources) =>
         instanceId == MeowChan.Booru.BooruPostKey.DefaultInstance
-            ? DisabledSources.FirstOrDefault(item => item.Source.SourceId == sourceId)
+            ? InstalledOnly(sources, installedSources).FirstOrDefault(item => item.Source.SourceId == sourceId)
             : null;
     internal BooruSearchModel Search { get; }
     internal BooruWatcherListModel Watchers => WatchersFor(Search.View).List;

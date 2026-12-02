@@ -60,7 +60,10 @@ public sealed class BooruPresentationActionGateTests
 
         Assert.Contains("BooruWorkbenchServices? openedServices = CanOpenBooru ? _session.ActiveBooruServices.FirstOrDefault", gallery, StringComparison.Ordinal);
         Assert.Contains("services.Search.ProviderId == identity.SourceId && services.Search.InstanceId == identity.InstanceId", gallery, StringComparison.Ordinal);
-        Assert.Contains("openedServices is null ? null : () => IsBooruSearchAvailable(openedServices)", gallery, StringComparison.Ordinal);
+        Assert.Matches(@"openedServices is not null \? query => UseAsBooruSearchForDialog\(query, openedServices\)\s*"
+            + @": disabledServices is not null \? query => UseAsDisabledBooruSearchForDialog\(query, identity, disabledServices\)\s*: null,", gallery);
+        Assert.Matches(@"openedServices is not null \? \(\) => IsBooruSearchAvailable\(openedServices\)\s*"
+            + @": disabledServices is not null \? \(\) => disabledServices\.Matches\(FindDisabledBooruSource\(identity\)\)\s*: null,", gallery);
         Assert.Contains("_session.ActiveBooruServices.Contains(openedServices)", gallery, StringComparison.Ordinal);
         Assert.Contains("page.Model.Sources.Contains(openedServices)", gallery, StringComparison.Ordinal);
         Assert.DoesNotContain("            UseAsBooruSearch);", gallery, StringComparison.Ordinal);

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MeowChan.Archive;
 using MeowChan.Booru;
 
 namespace MeowChan.Persistence;
@@ -73,6 +74,70 @@ internal static class BooruTabDocument
         foreach (JsonNode? tab in tabs) changed |= NormalizeTarget(tab, legacy: version != Version);
         if (changed) root["version"] = Version;
         return changed;
+    }
+
+    // Called after normalization. The SDK's persisted enums have the same numeric values as the
+    // corresponding archive enums. Only the claims used by the content policy are needed here.
+    internal static bool RedactCachedRows(JsonObject document, BooruContentFilter filter)
+    {
+        bool changed = false;
+        foreach (JsonNode? node in ReadTabs((JsonObject)document["state"]!))
+        {
+            if (node is not JsonObject target || target["rows"] is not JsonArray rows) continue;
+            string source = String(target, "sourceId") ?? DanbooruPostReference.ProviderId;
+            string instance = String(target, "instanceId") ?? BooruPostKey.DefaultInstance;
+            for (int index = 0; index < rows.Count; index++)
+            {
+                if (rows[index] is not JsonObject row || row["post"] is not JsonObject post || post["id"] is not JsonObject id
+                    || String(id, "sourceId") != source || String(id, "postId") is not { } postId
+                    || !new BooruPostKey(source, instance, postId).IsValid)
+                    throw InvalidDocument();
+                if ((id.Count == 2 && IsKeyOnly(row, post)) || AllowsCachedPost(post, source, instance, postId, filter)) continue;
+                rows[index] = new JsonObject
+                {
+                    ["post"] = new JsonObject
+                    {
+                        ["id"] = new JsonObject { ["sourceId"] = source, ["postId"] = postId },
+                        ["fields"] = 0
+                    },
+                    ["preview"] = null
+                };
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static bool IsKeyOnly(JsonObject row, JsonObject post) =>
+        row.Count == 2 && row.ContainsKey("preview") && row["preview"] is null && Integer(post, "fields") == 0
+        && post.All(property => property.Key switch
+        {
+            "id" or "fields" => true,
+            "rating" => property.Value is JsonValue rating && rating.TryGetValue<int>(out int number) && number == 0,
+            "isDeleted" or "isBanned" => property.Value is JsonValue flag && flag.TryGetValue<bool>(out bool enabled) && !enabled,
+            "postUrl" or "createdAt" or "rawRating" or "score" or "favoriteCount" or "tags" or "media" or "sourceClaim"
+                => property.Value is null,
+            _ => false
+        });
+
+    private static bool AllowsCachedPost(JsonObject post, string source, string instance, string postId,
+        BooruContentFilter filter)
+    {
+        try
+        {
+            BooruPostClaimPresence fields = (BooruPostClaimPresence)(Integer(post, "fields") ?? 0);
+            if ((fields & ~BooruPostClaimPresence.All) != 0 || !fields.HasFlag(BooruPostClaimPresence.Rating))
+                return false;
+            int? score = fields.HasFlag(BooruPostClaimPresence.Score) && Integer(post, "score") is int value and >= 0
+                ? value : null;
+            BooruPostClaimTag[]? tags = fields.HasFlag(BooruPostClaimPresence.Tags) && post["tags"] is JsonArray items
+                ? items.Select(item => item is JsonObject tag && String(tag, "name") is { } name
+                    ? new BooruPostClaimTag(name, BooruPostClaimTagCategory.Unknown) : throw InvalidDocument()).ToArray()
+                : null;
+            return filter.Evaluate(new(source, postId, fields, Rating: (BooruPostClaimRating)(Integer(post, "rating") ?? 0),
+                RawRating: String(post, "rawRating"), Score: score, Tags: tags, InstanceId: instance)).IsAllowed;
+        }
+        catch (InvalidDataException) { return false; }
     }
 
     private static JsonObject ConvertScoped(JsonObject root)

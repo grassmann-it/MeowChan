@@ -69,7 +69,7 @@ internal static class BooruUiCatalog
         ("booru.ui.status.searching", "Searching for “{0}”…", "Suche nach „{0}“ läuft…"),
         ("booru.ui.status.lookingUp", "Looking up post #{0}…", "Post #{0} wird abgerufen…"),
         ("booru.ui.status.results", "{0} results on page {1} for “{2}”", "{0} Treffer auf Seite {1} für „{2}“"),
-        ("booru.ui.status.post", "Post #{0}. Nothing is loaded until you choose Load original.", "Post #{0}. Es wird nichts geladen, bis du Original laden wählst."),
+        ("booru.ui.status.post", "Post #{0}. The original is only downloaded when you choose “Download original”.", "Post #{0}. Das Original wird erst heruntergeladen, wenn du „Original herunterladen“ wählst."),
         ("booru.ui.status.empty", "No posts on page {1} for “{0}”. Only the pages loaded here were checked, so this does not say the source has nothing more.", "Keine Posts auf Seite {1} für „{0}“. Geprüft wurden nur die hier geladenen Seiten; das heißt nicht, dass die Quelle sonst nichts hat."),
         ("booru.ui.status.offline", "The source could not be reached. Check your connection and try again.", "Die Quelle war nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."),
         ("booru.ui.status.rateLimited", "{1} asked for a pause. Requests resume at {0}; nothing is sent until then.", "{1} hat um eine Pause gebeten. Anfragen sind ab {0} wieder möglich; bis dahin wird nichts gesendet."),

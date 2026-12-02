@@ -49,34 +49,49 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     public Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, CancellationToken cancellationToken) =>
         LoadOriginalAsync(post, origin, null, cancellationToken);
 
+    public Task<BooruLoadResult> ObserveOriginalWithdrawalAsync(BooruPostView post, CancellationToken cancellationToken) =>
+        post.WithdrawsOriginal ? LoadOriginalAsync(post, BooruLoadOrigin.OneShot, cancellationToken)
+            : throw new ArgumentException("Expected a provider withdrawal.", nameof(post));
+
     public async Task<BooruLoadResult> LoadOriginalAsync(BooruPostView post, BooruLoadOrigin origin, string? query,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(post);
         cancellationToken.ThrowIfCancellationRequested();
-        if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId)
+        if (post.SourceId != _sourceId || post.Identity.InstanceId != _instanceId || !_originals.Owns(post.Identity))
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.BooruSource);
         using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
         if (Volatile.Read(ref _disposed) != 0 || operation == null) return Unavailable();
-        // Decided from the validated provider claim before anything is stored or queued.
-        if (post.OriginalAccess == BooruOriginalAccess.NotOffered) return new BooruLoadResult(BooruLoadStatus.NoOriginal);
-        if (post.OriginalAccess == BooruOriginalAccess.Restricted) return new BooruLoadResult(BooruLoadStatus.Restricted);
+        if (post.OriginalAccess != BooruOriginalAccess.Available && !post.WithdrawsOriginal)
+            return BooruLoadResult.ForUnavailableOriginal(post);
         BooruPostClaim claim;
         try { claim = BooruClaimMapper.Map(post.Post, _sourceId, _instanceId); }
         catch (Exception exception) when (exception is ArgumentException or InvalidDataException or FormatException or OverflowException)
         {
             return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.MalformedPost);
         }
-        if (!_originals.AllowsContent(claim)) return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
         BooruFindingKind kind = origin == BooruLoadOrigin.OneShot ? BooruFindingKind.OneShot : BooruFindingKind.Search;
         BooruOriginalAdmission? admission;
         try
         {
+            if (post.WithdrawsOriginal)
+            {
+                bool changed = await Task.Run(async () =>
+                {
+                    if (!operation.TryStart(() => _originals.WithdrawOriginalAsync(claim.Identity, operation.Token),
+                        out Task<bool> pending)) return false;
+                    return await pending.ConfigureAwait(false);
+                }, operation.Token).ConfigureAwait(false);
+                if (!operation.IsCurrent) return Unavailable();
+                if (changed) RaiseLocalStatesChanged();
+                return BooruLoadResult.ForUnavailableOriginal(post);
+            }
+            if (!_originals.AllowsContent(claim)) return new BooruLoadResult(BooruLoadStatus.Failed, BooruCodes.ContentBlocked);
             // The admission writes the catalog synchronously before its first await: never on the UI thread.
             admission = await Task.Run(async () =>
             {
                 if (!operation.TryStart(() => _originals.AdmitAsync(claim, kind, query: Provenance(kind, query, _sourceId, _profile),
-                    cancellationToken: operation.Token), out Task<BooruOriginalAdmission> pending)) return null;
+                    cancellationToken: operation.Token, observationStamp: post.ObservationStamp), out Task<BooruOriginalAdmission> pending)) return null;
                 return await pending.ConfigureAwait(false);
             }, operation.Token).ConfigureAwait(false);
         }
@@ -220,9 +235,10 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
                 // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
                 BooruLocalState state = LocalState(record, outcome);
-                // Unavailable records a failed plan. A result with a plannable original can be handed over normally.
+                // Unavailable records a failed plan or withdrawn original. Only a newer provider observation
+                // can reopen it to NotLoaded; an older or restored tab keeps Unavailable.
                 if (state == BooruLocalState.Unavailable && posts?.GetValueOrDefault(postId) is { } post
-                    && CanPlanOriginal(post))
+                    && CanReopenUnavailable(post))
                     state = BooruLocalState.NotLoaded;
                 // Only a verified commit for the catalog's linked asset can supply the saved size.
                 long? savedLength = record is { LocalAssetId: { } assetId, LocalPath: { } path }
@@ -233,6 +249,9 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             }
             return states;
         }, cancellationToken);
+
+    private bool CanReopenUnavailable(BooruPostView post) =>
+        post.ObservationStamp > _originals.UnavailableSince(post.PostId) && CanPlanOriginal(post);
 
     private bool CanPlanOriginal(BooruPostView post)
     {
@@ -248,6 +267,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
     private static BooruLocalState LocalState(BooruPostRecord? record, BooruOriginalDownloadOutcome? outcome)
     {
         if (record?.LocalAssetId != null) return BooruLocalState.Loaded;
+        if (record?.OriginalIntent == BooruOriginalIntent.Unavailable) return BooruLocalState.Unavailable;
         return outcome?.State switch
         {
             BooruOriginalDownloadState.Queued => BooruLocalState.Queued,

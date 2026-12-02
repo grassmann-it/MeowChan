@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -156,6 +157,7 @@ internal sealed partial class BooruWorkbenchView
         BooruInputMode mode = BooruInputMode.Tags, bool autoSubmitOnEnable = false)
     {
         ArgumentNullException.ThrowIfNull(disabled);
+        if (!disabled.Matches(_model.FindDisabledSource(disabled.Source.SourceId, BooruPostKey.DefaultInstance))) return false;
         if (!OpenSearchTab()) return false;
         SearchTabs.SelectDisabledSource(disabled.Source);
         _tabs.SelectedItem = ActiveSearchItem;

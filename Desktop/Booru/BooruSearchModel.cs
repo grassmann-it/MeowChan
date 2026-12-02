@@ -51,7 +51,8 @@ internal sealed record BooruSearchView(
     internal long ResultId { get; init; }
     internal BooruPagerLimits PagerLimits { get; init; } = BooruPagerLimits.Default;
     internal int? LastResultPage { get; init; }
-    internal int HiddenCount { get; init; }
+    internal ImmutableArray<BooruPostId> HiddenPosts { get; init; } = [];
+    internal int HiddenCount => HiddenPosts.Length;
     internal bool HasContentRules { get; init; }
     internal bool AIBooruGeneralOnly { get; init; }
     internal bool HasInputEdit { get; init; }
@@ -335,23 +336,20 @@ internal sealed partial class BooruSearchModel : IDisposable
                 }
                 else
                 {
-                    BooruContentFilter? filter = _content?.Snapshot.Filter;
                     ImmutableArray<BooruResultRowView> rows = value.Posts
-                        .Where(post => BooruWorkspaceContent.Allows(filter, post))
                         .Select(post => new BooruResultRowView(post,
                             Preview: post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Loading))
                         .ToImmutableArray();
-                    _view = _view with
+                    _view = FilterView(_view with
                     {
                         Status = value.Posts.IsEmpty ? BooruSearchStatus.Empty : BooruSearchStatus.Results,
                         Rows = rows, IsEnd = value.IsEnd || value.Posts.IsEmpty,
-                        HiddenCount = value.Posts.Length - rows.Length,
                         // A jump to an empty page cannot establish how many preceding pages have results.
                         LastResultPage = value.Posts.IsEmpty ? null : value.IsEnd ? page
                             : _view.LastResultPage > page ? _view.LastResultPage : null,
                         Code = null, RetryAt = null
-                    };
-                    follow = !rows.IsEmpty;
+                    });
+                    follow = !_view.Rows.IsEmpty;
                 }
             }
             else _view = ApplyFailure(_view, result);
@@ -370,7 +368,7 @@ internal sealed partial class BooruSearchModel : IDisposable
         BooruCallResult<BooruPostView> result;
         try
         {
-            result = await binding.Search.ReadPostAsync(postId, token).ConfigureAwait(false);
+            result = await binding.Search.ReadObservedPostAsync(postId, binding.Queue, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -389,7 +387,7 @@ internal sealed partial class BooruSearchModel : IDisposable
                 _view = _view with
                 {
                     Status = BooruSearchStatus.Results,
-                    IsEnd = true, Code = null, RetryAt = null, HiddenCount = follow ? 0 : 1,
+                    IsEnd = true, Code = null, RetryAt = null, HiddenPosts = follow ? [] : [post.Post.Id],
                     Rows = follow ? ImmutableArray.Create(new BooruResultRowView(post,
                         Preview: post.PreviewUrl is null ? BooruPreviewState.None : BooruPreviewState.Loading)) : []
                 };
@@ -415,7 +413,7 @@ internal sealed partial class BooruSearchModel : IDisposable
             {
                 Status = status, ExecutedQuery = query, ExecutedPostId = postId, Page = page,
                 Rows = ImmutableArray<BooruResultRowView>.Empty, Code = null, RetryAt = null, IsEnd = false, Notice = null,
-                HiddenCount = 0,
+                HiddenPosts = [],
                 AIBooruGeneralOnly = query is not null && IsAIBooruGeneralOnly(_view),
                 LastResultPage = newSearch || postId != null ? null : _view.LastResultPage,
                 Restored = false, NeedsLoad = false, PagerLimits = pagerLimits, ResultId = _requestId

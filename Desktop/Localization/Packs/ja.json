@@ -3704,7 +3704,7 @@
     "booru.ui.status.searching": "「{0}」を検索中…",
     "booru.ui.status.lookingUp": "投稿 #{0} を照会しています…",
     "booru.ui.status.results": "「{2}」のページ{1}に{0}件の結果",
-    "booru.ui.status.post": "投稿 #{0}。「オリジナルを読み込む」を選ぶまで何も読み込みません。",
+    "booru.ui.status.post": "投稿 #{0}。オリジナルは「オリジナルをダウンロード」を選んだときにのみダウンロードされます。",
     "booru.ui.status.empty": "「{0}」のページ{1}に投稿は見つかりませんでした。",
     "booru.ui.status.offline": "ソースに接続できませんでした。接続を確認してもう一度お試しください。",
     "booru.ui.status.rateLimited": "{1}が待機を求めました。リクエストは {0} に再開され、それまで何も送信されません。",

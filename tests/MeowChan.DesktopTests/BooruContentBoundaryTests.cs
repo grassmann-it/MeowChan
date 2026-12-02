@@ -269,8 +269,78 @@ public sealed class BooruContentBoundaryTests
         await model.RetryOriginalAsync("41", target);
 
         Assert.Empty(model.View.Rows);
+        Assert.Equal(1, model.View.HiddenCount);
+        Assert.Equal(1, harness.Previews.Requests);
+        Assert.Empty(harness.Previews.SampleRequests);
         Assert.Empty(harness.Queue.Loads);
         Assert.Empty(harness.Queue.Retries);
+    }
+
+    [Fact]
+    public async Task MetadataCompletingAfterTighteningDoesNotStartMedia()
+    {
+        BooruUiHarness harness = new();
+        BooruWorkspaceContent content = new(Rules(1, BooruPostClaimRating.Explicit));
+        using BooruSearchModel model = Create(harness, content);
+        BooruSearchTabs tabs = new(model);
+        TaskCompletionSource<BooruCallResult<BooruPostView>> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Search.OnPost = (_, _) => pending.Task;
+
+        Task lookup = BooruTestSupport.SearchAsync(model, "41", BooruInputMode.Post);
+        try
+        {
+            await BooruTestSupport.WaitAsync(() => harness.Search.Requests == 1, "the pending post lookup");
+            content.Publish(Rules(2, BooruPostClaimRating.General));
+        }
+        finally
+        {
+            pending.TrySetResult(BooruCallResult<BooruPostView>.Ok(Post("41", rating: BooruRating.Explicit, sample: true)));
+        }
+        await lookup.WaitAsync(TimeSpan.FromSeconds(5));
+        await model.RetryAsync();
+        await model.RetryOriginalAsync("41");
+
+        Assert.Equal("41", Assert.Single(harness.Search.PostReads));
+        Assert.Empty(model.View.Rows);
+        Assert.Equal(1, model.View.HiddenCount);
+        Assert.Equal(0, harness.Previews.Requests);
+        Assert.Empty(harness.Previews.SampleRequests);
+        Assert.Empty(harness.Queue.Loads);
+        Assert.Empty(harness.Queue.Retries);
+        BooruSearchTabRow saved = Assert.Single(Assert.Single(tabs.CaptureTargets().Tabs)!.Rows!);
+        Assert.Equal(new BooruPost(new("danbooru", "41"), BooruFieldPresence.None), saved.Post);
+        Assert.Null(saved.Preview);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProductionPortsDropMediaAlreadyInFlightAfterTightening(bool sample)
+    {
+        using SuspendedPreviewTransport transport = new();
+        using HttpClient client = new(transport, disposeHandler: false);
+        SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single(source => source.SourceId == "danbooru");
+        using BooruPreviewHttp http = new(client, source);
+        BooruWorkspaceContent content = new(Rules(1, BooruPostClaimRating.Explicit));
+        BooruHostPreviewPort port = new(http, source.SourceId, content: content);
+        BooruPostView post = Post("41", rating: BooruRating.Explicit, sample: true);
+
+        Task<byte[]?> pending = ReadMediaAsync();
+        try
+        {
+            CancellationToken onWire = await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            content.Publish(Rules(2, BooruPostClaimRating.General));
+            Assert.True(onWire.IsCancellationRequested);
+        }
+        finally { transport.Release.TrySetResult(); }
+
+        Assert.Null(await pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Null(await ReadMediaAsync());
+        Assert.Equal(1, http.RequestCount);
+
+        async Task<byte[]?> ReadMediaAsync() => sample
+            ? (await port.LoadSampleAsync(post, 1024 * 1024, 1024 * 1024, TimeSpan.FromSeconds(10), CancellationToken.None)).Bytes
+            : await port.LoadPreviewAsync(post, CancellationToken.None);
     }
 
     [Fact]
@@ -334,6 +404,24 @@ public sealed class BooruContentBoundaryTests
             null, TimeSpan.Zero, (bytes, width, pixels) => BooruGalleryPanel.DecodeBitmap(bytes, width, pixels),
             _ => false, () => { }));
         Assert.Empty(previews.SampleRequests);
+    }
+
+    private sealed class SuspendedPreviewTransport : HttpMessageHandler
+    {
+        internal TaskCompletionSource<CancellationToken> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult(cancellationToken);
+            // Return a late success even after cancellation to exercise the media publication boundary.
+            await Release.Task.ConfigureAwait(false);
+            return new(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new ByteArrayContent(BooruUiFixtures.Png(3))
+            };
+        }
     }
 
     private sealed class PreviewTransport : HttpMessageHandler

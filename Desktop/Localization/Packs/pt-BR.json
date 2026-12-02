@@ -3515,7 +3515,7 @@
     "booru.ui.status.searching": "Buscando “{0}”…",
     "booru.ui.status.lookingUp": "Buscando a postagem #{0}…",
     "booru.ui.status.results": "{0} resultados na página {1} para “{2}”",
-    "booru.ui.status.post": "Postagem #{0}. Nada é carregado até você escolher Carregar original.",
+    "booru.ui.status.post": "Postagem #{0}. O original só é baixado quando você escolhe “Baixar original”.",
     "booru.ui.status.empty": "Nenhuma postagem encontrada para “{0}” na página {1}.",
     "booru.ui.status.offline": "Não foi possível acessar a fonte. Verifique a conexão e tente novamente.",
     "booru.ui.status.rateLimited": "O {1} pediu uma pausa. As requisições recomeçam às {0}; nada é enviado até lá.",

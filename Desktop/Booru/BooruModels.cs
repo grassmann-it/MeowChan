@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using MeowChan.PluginSdk;
 using MeowChan.Booru;
 
@@ -46,15 +47,20 @@ internal sealed record BooruPostView
     internal int? Score { get; private init; }
     internal int? FavoriteCount { get; private init; }
     internal DateTimeOffset? CreatedAt { get; private init; }
+    private static readonly ConditionalWeakTable<BooruPostView, StrongBox<long>> ObservationStamps = new();
+
     internal ImmutableArray<BooruTag> Tags { get; private init; } = ImmutableArray<BooruTag>.Empty;
     internal BooruMediaVariant? Original { get; private init; }
     internal BooruOriginalAccess OriginalAccess { get; private init; }
+    internal bool WithdrawsOriginal => IsDeleted || IsBanned || (Post.Fields.HasFlag(BooruFieldPresence.Media)
+        && Original?.Url is null);
+    internal long ObservationStamp => ObservationStamps.TryGetValue(this, out StrongBox<long>? stamp) ? stamp.Value : 0L;
     internal bool IsDeleted { get; private init; }
     internal bool IsBanned { get; private init; }
 
     internal static BooruPostView From(BooruPost post) => From(post, BooruPostKey.DefaultInstance);
 
-    internal static BooruPostView From(BooruPost post, string instanceId)
+    internal static BooruPostView From(BooruPost post, string instanceId, bool cached = false)
     {
         ArgumentNullException.ThrowIfNull(post);
         BooruFieldPresence fields = post.Fields;
@@ -67,7 +73,7 @@ internal sealed record BooruPostView
             : original.Url is null || post.Id.SourceId == DerpibooruRules.SourceId
                 && (original.ExpectedSize is not > 0 || original.ExpectedMd5 is null) ? BooruOriginalAccess.Restricted
             : BooruOriginalAccess.Available;
-        return new BooruPostView(post, instanceId)
+        BooruPostView view = new(post, instanceId)
         {
             PostUrl = post.PostUrl,
             PreviewUrl = DisplayUrl(preview, original?.Url),
@@ -84,6 +90,8 @@ internal sealed record BooruPostView
             IsDeleted = post.IsDeleted,
             IsBanned = post.IsBanned
         };
+        if (!cached) ObservationStamps.Add(view, new StrongBox<long>(BooruObservationClock.Next()));
+        return view;
     }
 
     private static Uri? DisplayUrl(BooruMediaVariant? variant, Uri? original) =>

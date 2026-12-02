@@ -235,4 +235,34 @@ public sealed class BooruLocalizationTests : IDisposable
         // Every other failure keeps the generic sentence with its code.
         Assert.Contains("(plugin-error)", BooruText.SearchStatus(view with { Code = "plugin-error" }, false));
     }
+
+    [Fact]
+    public void SinglePostStatusMatchesTheDownloadOriginalActionWithoutPromisingNothingIsLoadedAcrossAllTwelveLanguages()
+    {
+        string[] allLanguages = new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Distinct(StringComparer.Ordinal).ToArray();
+        Assert.Equal(12, allLanguages.Length);
+        string[] misleading =
+        {
+            "Nothing is loaded", "nichts geladen", "Nic se nenačte", "No se carga nada",
+            "Rien n’est chargé", "Non viene caricato nulla", "何も読み込みません",
+            "아무것도 불러오지 않습니다", "Nic nie jest wczytywane", "Nada é carregado",
+            "Ничего не загружается", "不会加载任何内容"
+        };
+        BooruSearchView view = new("danbooru", "Danbooru", BooruInputMode.Post, "42",
+            new BooruParsedInput(BooruInputKind.Post, PostId: "42"), BooruSearchStatus.Results,
+            null, "42", 1, true, ImmutableArray<BooruResultRowView>.Empty, null, null, null);
+        foreach (string code in allLanguages)
+        {
+            Texts.SetLanguage(code);
+            Assert.Equal(code, Texts.Language);
+            string raw = Texts.T("booru.ui.status.post");
+            Assert.Equal(new[] { "{0}" }, Placeholders(raw));
+            string action = Texts.T("booru.ui.load");
+            string rendered = BooruText.SearchStatus(view, paused: false);
+            Assert.Contains("42", rendered, StringComparison.Ordinal);
+            Assert.Contains(action, rendered, StringComparison.Ordinal);
+            foreach (string phrase in misleading)
+                Assert.DoesNotContain(phrase, rendered, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

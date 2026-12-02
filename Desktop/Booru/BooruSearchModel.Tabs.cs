@@ -85,30 +85,31 @@ internal sealed partial class BooruSearchModel
         if (executedPost is not null && mode == BooruInputMode.Tags)
             executedPost = BooruPostInput.CanonicalUrl(target.Source, executedPost) ?? executedPost;
         string input = target.Draft?.ToInput(target.Source, mode == BooruInputMode.Post) ?? executedPost ?? target.Query ?? string.Empty;
-        int hidden = 0;
+        var hidden = ImmutableArray.CreateBuilder<BooruPostId>();
+        BooruContentFilter? filter = _content?.Snapshot.Filter;
         ImmutableArray<BooruResultRowView> rows = bound && target.Rows is { } cached
             ? cached.Take(resultLimit).Where(row => IsValidCachedPost(row.Post, target, source)).SelectMany(row =>
             {
-                BooruPostView post = BooruPostView.From(row.Post, target.Instance);
-                if (!IsMediaAllowed(post))
+                if (row.IsKeyOnly || !BooruWorkspaceContent.Allows(filter, row.Post, target.Instance))
                 {
-                    hidden++;
+                    hidden.Add(row.Post.Id);
                     return Array.Empty<BooruResultRowView>();
                 }
+                BooruPostView post = BooruPostView.From(row.Post, target.Instance, cached: true);
                 BooruPreviewState preview = row.Preview is not null ? BooruPreviewState.Ready
                     : post.PreviewUrl is not null ? BooruPreviewState.Unavailable : BooruPreviewState.None;
                 return new[] { new BooruResultRowView(post, Preview: preview, PreviewBytes: row.Preview) };
             }).ToImmutableArray()
             : ImmutableArray<BooruResultRowView>.Empty;
         BooruSearchStatus status = !bound ? BooruSearchStatus.Unavailable
-            : !rows.IsEmpty || hidden > 0 ? BooruSearchStatus.Results : target.Empty ? BooruSearchStatus.Empty : BooruSearchStatus.Idle;
+            : !rows.IsEmpty || hidden.Count > 0 ? BooruSearchStatus.Results : target.Empty ? BooruSearchStatus.Empty : BooruSearchStatus.Idle;
         return new BooruSearchView(target.Source, binding?.Search.ProviderName ?? target.Source, mode, input,
             ParseInput(mode, input, target.Source, source), status, target.Query, target.PostId, target.Page, target.IsEnd, rows,
             null, bound ? null : BooruCodes.SourceUnavailable, null, InstanceId: target.Instance,
             NeedsLoad: status == BooruSearchStatus.Idle
                 && (!string.IsNullOrWhiteSpace(input) || target.Query is not null || target.PostId is not null))
         {
-            PagerLimits = limits, LastResultPage = target.KnownLastResultPage(limits.Pages), HiddenCount = hidden,
+            PagerLimits = limits, LastResultPage = target.KnownLastResultPage(limits.Pages), HiddenPosts = hidden.ToImmutable(),
             HasContentRules = _content is not null, HasInputEdit = target.Draft is not null,
             AIBooruGeneralOnly = target.AIBooruGeneralOnly
         };
