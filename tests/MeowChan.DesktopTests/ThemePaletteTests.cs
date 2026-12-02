@@ -49,25 +49,18 @@ public sealed class ThemePaletteTests
         }
     }
 
-    // The rules that do not reproduce today's value: documented here and in ThemePalette, base value kept while the seeds are unchanged.
-    [Theory]
-    [InlineData("Dark", "#4C535B", "ButtonDefaultDisabledBorderBrush", "ButtonSolidDisabledBorderBrush", "CheckBoxCheckedDisabledBackground",
-        "CheckBoxCheckedDisabledBorderBrush", "CheckBoxCardCheckedDisabledBorderBrush", "RadioButtonCheckIconDisabledBackground",
-        "RadioButtonCheckIconDisabledBorderBrush", "SliderThumbDisabledBorderBrush", "ToggleSwitchContainerCheckedDisabledBackground")]
-    [InlineData("Light", "#5B5346", "ScrollBarThumbPointeroverForeground")]
-    public void OnlyTheDocumentedVariationsArePinnedExceptions(string themeName, string ruleValue, params string[] keys)
+    [Fact]
+    public void OnlyTheLightScrollThumbHoverHasAPinnedValue()
     {
-        ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
-        ThemePaletteBase basePalette = Base(theme);
-        ThemePalette palette = ThemePalette.Build(basePalette);
-        Assert.Equal(keys.Order(StringComparer.Ordinal), palette.Pinned.Order(StringComparer.Ordinal));
-        ThemeTokenMap map = ThemeTokens.ForTheme(theme);
-        foreach (string key in keys)
-        {
-            ThemeVariationRule rule = ThemePalette.Rules(theme)[map.Variations[key]];
-            Assert.Equal(ruleValue, ThemePalette.Hex(rule.Derive(seed => basePalette.Colors[seed])));
-            Assert.Equal(basePalette.Colors[key], palette.Colors[key]);
-        }
+        Assert.Empty(ThemePalette.Build(Base(ThemeTokenTheme.Dark)).Pinned);
+
+        ThemePaletteBase light = Base(ThemeTokenTheme.Light);
+        ThemePalette palette = ThemePalette.Build(light);
+        string key = Assert.Single(palette.Pinned);
+        Assert.Equal("ScrollBarThumbPointeroverForeground", key);
+        ThemeVariationRule rule = ThemePalette.Rules(ThemeTokenTheme.Light)[ThemeTokenVariation.ScrollBarHover];
+        Assert.Equal("#5B5346", ThemePalette.Hex(rule.Derive(seed => light.Colors[seed])));
+        Assert.Equal(light.Colors[key], palette.Colors[key]);
     }
 
     [Theory, InlineData("Dark"), InlineData("Light")]
@@ -108,8 +101,8 @@ public sealed class ThemePaletteTests
         Color outline = Color.Parse("#8090A0");
         ThemePalette dark = ThemePalette.Build(Base(ThemeTokenTheme.Dark), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });
         Assert.Empty(dark.Pinned);
-        // (0x80 + 0x1B) / 2 = 77.5 → 78, (0x90 + 0x1E) / 2 = 87, (0xA0 + 0x22) / 2 = 97 (half away from zero).
-        Assert.Equal("#4E5761", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
+        // The disabled outline rounds the midpoint between #8090A0 and #101014 away from zero.
+        Assert.Equal("#48505A", ThemePalette.Hex(dark.Colors["ButtonDefaultDisabledBorderBrush"]));
         Assert.Equal(outline, dark.Colors["TextBoxDefaultBorderBrush"]);
 
         ThemePalette light = ThemePalette.Build(Base(ThemeTokenTheme.Light), new Dictionary<string, Color> { ["Workspace.ControlBorder"] = outline });

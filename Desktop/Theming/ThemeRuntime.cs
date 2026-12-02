@@ -22,7 +22,7 @@ internal sealed class ThemeRuntimeHost
 {
     private readonly IResourceDictionary _target;
     private readonly FrozenDictionary<ThemeTokenTheme, ThemePaletteBase> _bases;
-    private readonly Dictionary<ThemeVariant, ThemePalette> _presets;
+    private readonly ThemePalette _sepia;
     private readonly Dictionary<ThemeTokenTheme, ThemePalette> _palettes = new();
     // The stored overrides last handled per base (applied or refused), so an unchanged settings save does not rebuild the palette.
     private readonly Dictionary<ThemeTokenTheme, IReadOnlyDictionary<string, string>> _requested = new();
@@ -36,11 +36,7 @@ internal sealed class ThemeRuntimeHost
         if (dark.Theme != ThemeTokenTheme.Dark || light.Theme != ThemeTokenTheme.Light)
             throw new ArgumentException("The Dark and Light bases must be the Dark and Light palettes.");
         _bases = new Dictionary<ThemeTokenTheme, ThemePaletteBase> { [ThemeTokenTheme.Dark] = dark, [ThemeTokenTheme.Light] = light }.ToFrozenDictionary();
-        _presets = new()
-        {
-            [ThemePreference.OledVariant] = WorkspaceThemePresets.Build(dark),
-            [ThemePreference.SepiaVariant] = WorkspaceThemePresets.Build(light)
-        };
+        _sepia = WorkspaceThemePresets.BuildSepia(light);
     }
 
     /// <summary>The merged dictionary that currently carries the generated palettes; null before the first apply.</summary>
@@ -50,7 +46,7 @@ internal sealed class ThemeRuntimeHost
     internal ThemePalette? Current(ThemeTokenTheme theme) => _palettes.GetValueOrDefault(theme);
 
     internal ThemePalette? Current(ThemeVariant variant) =>
-        _presets.GetValueOrDefault(variant) ?? Current(ThemeRuntime.Base(variant));
+        variant == ThemePreference.SepiaVariant ? _sepia : Current(ThemeRuntime.Base(variant));
 
     /// <summary>The built-in base of a theme as read at startup.</summary>
     internal ThemePaletteBase BaseOf(ThemeTokenTheme theme) => _bases[theme];
@@ -111,7 +107,7 @@ internal sealed class ThemeRuntimeHost
         foreach (ThemePalette palette in palettes) _palettes[palette.Theme] = palette;
         var next = new ResourceDictionary();
         foreach (var (key, value) in _palettes) next.ThemeDictionaries[ThemeRuntime.Variant(key)] = ToDictionary(value);
-        foreach (var (variant, palette) in _presets) next.ThemeDictionaries[variant] = ToDictionary(palette);
+        next.ThemeDictionaries[ThemePreference.SepiaVariant] = ToDictionary(_sepia);
         // Add the new one before removing the old one: a lookup never falls back to the XAML palette in between.
         _target.MergedDictionaries.Add(next);
         if (_generated != null) _target.MergedDictionaries.Remove(_generated);
@@ -137,7 +133,7 @@ internal sealed class ThemeRuntimeHost
 /// dictionaries sit in <c>Application.Resources</c>, which Avalonia consults before <c>Application.Styles</c>.
 /// <para>
 /// No configuration is read here; the window passes <c>Config.ThemeOverrides</c> to <see cref="ApplyOverrides"/> (TH2). The requested variant and <see cref="ThemeLogo"/>
-/// are untouched by color overrides. OLED and Sepia use their own generated palettes and inherit Dark and Light respectively.
+/// are untouched by color overrides. Sepia uses its own generated palette and inherits Light.
 /// If the base cannot be read, the XAML palette stays in use.
 /// </para>
 /// Resources resolved once in code (a <c>TryFindResource</c> whose result is cached) or through <c>StaticResource</c> do not

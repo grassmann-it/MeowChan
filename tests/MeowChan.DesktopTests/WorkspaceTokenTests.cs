@@ -18,12 +18,14 @@ public sealed class WorkspaceTokenTests
     };
 
     [Theory]
-    [InlineData("Dark", "Workspace.Card", "#20242A")]
-    [InlineData("Dark", "Workspace.CardEdge", "#5A636E")]
+    [InlineData("Dark", "Workspace.Card", "#101013")]
+    [InlineData("Dark", "Workspace.CardEdge", "#666676")]
+    [InlineData("Dark", "Workspace.Overlay", "#17171B")]
     [InlineData("Dark", "Workspace.Scrim", "#66000000")]
     [InlineData("Dark", "Workspace.Shadow.Overlay", "0 4 16 0 #66000000")]
     [InlineData("Light", "Workspace.Card", "#FAF7F1")]
     [InlineData("Light", "Workspace.CardEdge", "#726858")]
+    [InlineData("Light", "Workspace.Overlay", "#EFECE6")]
     [InlineData("Light", "Workspace.Scrim", "#66000000")]
     [InlineData("Light", "Workspace.Shadow.Overlay", "0 4 16 0 #26000000")]
     public void SurfaceTokensExistInBothThemesWithTheDesignValues(string theme, string key, string value) =>
@@ -32,10 +34,9 @@ public sealed class WorkspaceTokenTests
     [Theory]
     [InlineData("Dark")]
     [InlineData("Light")]
-    public void OverlayEqualsPanelAndTheLightCardEdgeEqualsTheControlBorder(string theme)
+    public void SurfaceRolesExistAndTheLightCardEdgeEqualsTheControlBorder(string theme)
     {
         XElement dictionary = Theme(theme);
-        Assert.Equal(Entry(dictionary, "Workspace.Panel").Value, Entry(dictionary, "Workspace.Overlay").Value);
         if (theme == "Light")
             Assert.Equal(Entry(dictionary, "Workspace.ControlBorder").Value, Entry(dictionary, "Workspace.CardEdge").Value);
         foreach (string key in SurfaceKeys) Assert.NotNull(Entry(dictionary, key));
@@ -48,7 +49,6 @@ public sealed class WorkspaceTokenTests
     {
         XElement dictionary = Theme(theme);
         double edge = Luminance(Entry(dictionary, "Workspace.CardEdge").Value.Trim());
-        // Computed, not natively measured. Dark keeps the reader study's 3.03:1 edge (design language 4.3 proposed a softer #4A525C; D3 kept the shipped reader edge).
         Assert.True(Contrast(edge, Luminance(Entry(dictionary, "Workspace.Card").Value.Trim())) >= 1.9);
         Assert.True(Contrast(edge, Luminance(Entry(dictionary, "Workspace.Background").Value.Trim())) >= 2.3);
         Assert.NotEqual(Entry(dictionary, "Workspace.Card").Value, Entry(dictionary, "Workspace.Panel").Value);

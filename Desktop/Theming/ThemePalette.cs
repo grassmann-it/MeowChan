@@ -78,7 +78,6 @@ internal sealed class ThemePalette
 
     private static readonly FrozenDictionary<ThemeTokenVariation, ThemeVariationRule> DarkRules = new ThemeVariationRule[]
     {
-        // Pinned exception: the rule gives #4C535B for the base, today's value is #4A525C.
         new(ThemeTokenVariation.DisabledOutline, ["Workspace.ControlBorder", "Workspace.Panel"],
             seed => Mix(seed("Workspace.ControlBorder"), seed("Workspace.Panel"), DisabledOutlineMix), "ControlBorder mixed 50 % into Panel"),
         // Dark selection controls press back to the accent itself.

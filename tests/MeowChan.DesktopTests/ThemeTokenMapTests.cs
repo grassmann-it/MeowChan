@@ -98,25 +98,25 @@ public sealed class ThemeTokenMapTests
     {
         ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
         var expected = new Dictionary<string, (ThemeTokenVariation Kind, string Dark, string Light)>(StringComparer.Ordinal);
-        Add(ThemeTokenVariation.DisabledOutline, "#4A525C", "#948A7D",
+        Add(ThemeTokenVariation.DisabledOutline, "#4B4B55", "#948A7D",
             "ButtonDefaultDisabledBorderBrush", "ButtonSolidDisabledBorderBrush",
             "CheckBoxCheckedDisabledBackground", "CheckBoxCheckedDisabledBorderBrush", "CheckBoxCardCheckedDisabledBorderBrush",
             "RadioButtonCheckIconDisabledBackground", "RadioButtonCheckIconDisabledBorderBrush", "SliderThumbDisabledBorderBrush",
             "ToggleSwitchContainerCheckedDisabledBackground");
-        Add(ThemeTokenVariation.PrimaryPressedAccent, "#5586CC", "#662F05",
+        Add(ThemeTokenVariation.PrimaryPressedAccent, "#688FCC", "#662F05",
             "ButtonSolidPrimaryPressedBackground", "ButtonSolidPrimaryPressedBorderBrush");
-        Add(ThemeTokenVariation.SegmentPressed, "#363C45", "#CAC2B6", "Workspace.SegmentPressed");
-        Add(ThemeTokenVariation.PressedAccent, "#6AA7FF", "#662F05",
+        Add(ThemeTokenVariation.SegmentPressed, "#2F2F38", "#CAC2B6", "Workspace.SegmentPressed");
+        Add(ThemeTokenVariation.PressedAccent, "#82B3FF", "#662F05",
             "CheckBoxCheckedPressedBackground", "CheckBoxCheckedPressedBorderBrush",
             "RadioButtonCheckIconPressedBackground", "RadioButtonCheckIconPressedBorderBrush", "SliderThumbPressedBorderBrush",
             "ToggleSwitchContainerCheckedPressedBackground");
-        Add(ThemeTokenVariation.PressedAccentBorder, "#8ABBFF", "#662F05",
+        Add(ThemeTokenVariation.PressedAccentBorder, "#A2C7FF", "#662F05",
             "CheckBoxPressedBorderBrush", "CheckBoxCardCheckedPressedBorderBrush",
             "RadioButtonUncheckIconPressedBorderBrush", "RadioButtonCardCheckPressedBorderBrush");
-        Add(ThemeTokenVariation.PressedAccentText, "#8ABBFF", "#662F05", "BreadcrumbItemPressedForeground");
-        Add(ThemeTokenVariation.ToolbarToggleSurface, "#25344A", "#7D7367", "Workspace.ToolbarToggleSurface");
-        Add(ThemeTokenVariation.MediaBarScrim, "#E6181A1F", "#E6FAF7F1", "Workspace.MediaBarScrim");
-        Add(ThemeTokenVariation.AccentPreview, "#666AA7FF", "#66803B06",
+        Add(ThemeTokenVariation.PressedAccentText, "#A2C7FF", "#662F05", "BreadcrumbItemPressedForeground");
+        Add(ThemeTokenVariation.ToolbarToggleSurface, "#202B41", "#7D7367", "Workspace.ToolbarToggleSurface");
+        Add(ThemeTokenVariation.MediaBarScrim, "#E6080608", "#E6FAF7F1", "Workspace.MediaBarScrim");
+        Add(ThemeTokenVariation.AccentPreview, "#6682B3FF", "#66803B06",
             "GridSplitterPreviewBackground", "DataGridDropLocationIndicatorBackground");
         if (theme == ThemeTokenTheme.Light)
         {

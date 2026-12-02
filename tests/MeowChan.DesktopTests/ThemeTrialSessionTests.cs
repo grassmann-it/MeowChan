@@ -263,9 +263,9 @@ public sealed class ThemeTrialSessionTests
     }
 
     [Theory]
-    [InlineData("Oled", true)]
+    [InlineData("Dark", true)]
     [InlineData("Sepia", false)]
-    public void ClosingOrSwitchingOffRestoresThePresetAndTheSavedReaderColors(string preference, bool darkFirst)
+    public void ClosingOrSwitchingOffRestoresTheThemeChoiceAndTheSavedReaderColors(string preference, bool darkFirst)
     {
         ThemeTokenTheme initial = darkFirst ? ThemeTokenTheme.Dark : ThemeTokenTheme.Light;
         ThemeTokenTheme other = darkFirst ? ThemeTokenTheme.Light : ThemeTokenTheme.Dark;
@@ -289,7 +289,7 @@ public sealed class ThemeTrialSessionTests
         session.SetVariant(initial);
         session.SetOn(true);
         Assert.Equal(ThemeRuntime.Variant(initial), shown);
-        session.SetOn(false); // The fixed palette must return even when there was no dirty draft.
+        session.SetOn(false); // The previous palette must return even when there was no dirty draft.
         Assert.Equal(preset, shown);
         Assert.Equal(restored, ReadLink(shown));
 

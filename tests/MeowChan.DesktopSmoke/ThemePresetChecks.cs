@@ -15,17 +15,18 @@ namespace MeowChan.DesktopSmoke;
 internal static class ThemePresetChecks
 {
     internal static bool ExtraEvidence => Environment.GetEnvironmentVariable("MEOWCHAN_PALETTE_EVIDENCE") == "1";
-    internal static ThemeVariant[] WorkspaceVariants => [ThemePreference.OledVariant, ThemePreference.SepiaVariant];
+    internal static ThemeVariant[] WorkspaceVariants => [ThemeVariant.Dark, ThemePreference.SepiaVariant];
 
     internal static async Task RunAsync(MainWindow window)
     {
         SettingsEditor editor = window.SettingsEditor;
-        await SelectAsync("Oled", "Yotsuba");
+        await SelectAsync("Dark", "Yotsuba");
         await SelectAsync("Sepia", "Tomorrow");
 
         async Task SelectAsync(string theme, string scheme)
         {
             ThemeVariant variant = ThemePreference.Variant(theme);
+            bool previewsChosenVariantInOwner = variant == ThemePreference.SepiaVariant;
             WorkViewCaptures.Click(window.FindControl<Button>("SettingsNavigationButton")!);
             await Program.WaitUntilAsync(() => editor.IsEffectivelyVisible && editor.IsEditable);
             await SettingsSectionChecks.OpenAsync(editor, "settings.interface");
@@ -76,8 +77,9 @@ internal static class ThemePresetChecks
             Program.CaptureWindow(dialog, $"smoke-r1d-{tag}-dialog-trial.png");
             WorkViewCaptures.Click(dialog.CancelButton);
             await Program.WaitUntilAsync(() => dialog.IsAsking && dialog.OwnedWindows.Count == 1);
-            if (!dialog.IsVisible || dialog.ActualThemeVariant != ThemeRuntime.Variant(other)
-                || SmokeThemeResources.Color(window, "Reader.Link") != preset.For(other))
+            ThemeVariant trialOwnerVariant = previewsChosenVariantInOwner ? ThemeRuntime.Variant(other) : variant;
+            if (!dialog.IsVisible || dialog.ActualThemeVariant != trialOwnerVariant
+                || SmokeThemeResources.Color(window, "Reader.Link") != preset.For(ThemeRuntime.Base(trialOwnerVariant)))
                 throw new InvalidOperationException("The trial ended before the discard was confirmed.");
             Button discard = dialog.OwnedWindows.Single().GetVisualDescendants().OfType<Button>()
                 .Single(button => Equals(button.Content, Texts.T("dialog.discardChanges")));
@@ -93,7 +95,7 @@ internal static class ThemePresetChecks
             WorkViewCaptures.Click(window.FindControl<Button>("DownloadsNavigationButton")!);
             await Program.WaitUntilAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Downloads);
             await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-            Color expected = Color.Parse(theme == "Oled" ? "#000000" : "#EBD8AE");
+            Color expected = Color.Parse(theme == "Dark" ? "#000000" : "#EBD8AE");
             Grid canvas = window.FindControl<Grid>("WorkspaceRoot")!;
             if (Solid(canvas.Background) != expected)
                 throw new InvalidOperationException($"The live Downloads window did not use {theme}'s canvas.");
@@ -103,15 +105,16 @@ internal static class ThemePresetChecks
 
             async Task WaitForTrialAsync(ThemeTokenTheme baseTheme)
             {
-                ThemeVariant trialVariant = ThemeRuntime.Variant(baseTheme);
+                ThemeVariant trialVariant = previewsChosenVariantInOwner ? ThemeRuntime.Variant(baseTheme) : variant;
                 Color trialAccent = preset.For(baseTheme) ?? throw new InvalidOperationException("The trial preset needs an explicit accent.");
+                Color? appliedAccent = preset.For(ThemeRuntime.Base(trialVariant));
                 await Program.WaitUntilAsync(() => window.ActualThemeVariant == trialVariant && dialog.IsVisible
                     && dialog.ActualThemeVariant == trialVariant && dialog.Variant == baseTheme
                     && intro.IsEffectivelyVisible && dialog.ApplyButton.IsEffectivelyVisible
-                    && SmokeThemeResources.Color(window, "Reader.Link") == trialAccent
-                    && dialog.ApplyButton.Background is ISolidColorBrush { Opacity: 1 } brush && brush.Color == trialAccent,
+                    && SmokeThemeResources.Color(window, "Reader.Link") == appliedAccent
+                    && dialog.ApplyButton.Background is ISolidColorBrush { Opacity: 1 } brush && brush.Color == appliedAccent,
                     () => $"{theme} trial for {baseTheme}: window {window.ActualThemeVariant}, dialog {dialog.ActualThemeVariant}, "
-                        + $"editor {dialog.Variant}, Apply background {dialog.ApplyButton.Background}, expected accent {trialAccent}");
+                        + $"editor {dialog.Variant}, Apply background {dialog.ApplyButton.Background}, expected accent {appliedAccent}");
                 IBrush backdrop = Backdrop(intro);
                 if (Solid(backdrop) != ThemeRuntime.Current(trialVariant)!.Colors["Workspace.Background"]
                     || Solid(dialog.Preview.AccentButton.Background) != trialAccent)

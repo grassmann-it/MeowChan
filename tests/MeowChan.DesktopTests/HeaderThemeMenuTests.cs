@@ -33,12 +33,13 @@ public sealed class HeaderThemeMenuTests : IDisposable
         Assert.Equal(expected, ThemePreference.FollowSystemToggled(preference, effectiveDark));
 
     [Theory]
-    [InlineData(" oled ", "Oled"), InlineData("SEPIA", "Sepia")]
+    [InlineData(" oled ", "Dark"), InlineData("OLED", "Dark"), InlineData("SEPIA", "Sepia")]
     [InlineData("Light", "Light"), InlineData("SYSTEM", "System"), InlineData("Dark", "Dark"), InlineData(null, "Dark"), InlineData("", "Dark")]
     public void PreferencesReadLikeTheConfig(string? stored, string expected)
     {
         Assert.Equal(expected, ThemePreference.Normalize(stored));
         Assert.Equal(expected, new Config { Theme = stored! }.Theme);
+        Assert.Equal(ThemePreference.Variant(expected), ThemePreference.Variant(stored));
     }
 
     [Theory]

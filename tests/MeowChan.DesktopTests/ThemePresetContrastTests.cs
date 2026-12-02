@@ -8,6 +8,7 @@ namespace MeowChan.DesktopTests;
 public sealed class ThemePresetContrastTests
 {
     [Theory]
+    [InlineData("Dark", "Dark", "#000000")]
     [InlineData("Oled", "Dark", "#000000")]
     [InlineData("Sepia", "Light", "#EBD8AE")]
     public void WorkspaceStatesUseReadableTextAndBoundaries(string preference, string baseTheme, string canvas)
@@ -15,7 +16,8 @@ public sealed class ThemePresetContrastTests
         ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(baseTheme);
         ThemeVariant variant = ThemePreference.Variant(preference);
         Assert.Equal(theme, ThemeRuntime.Base(variant));
-        ThemePalette palette = WorkspaceThemePresets.Build(ThemePaletteTests.Base(theme));
+        ThemePaletteBase basis = ThemePaletteTests.Base(theme);
+        ThemePalette palette = variant == ThemePreference.SepiaVariant ? WorkspaceThemePresets.BuildSepia(basis) : ThemePalette.Build(basis);
         Assert.Empty(ThemeCustomization.CheckContrast(palette).Errors);
         IReadOnlyDictionary<string, string> colors = palette.ToContrastPalette().Values;
         Assert.Equal(canvas, colors["Workspace.Background"]);
@@ -79,7 +81,8 @@ public sealed class ThemePresetContrastTests
         {
             ThemePaletteBase basis = ThemePaletteTests.Base(theme);
             CheckMarks(ThemePalette.Build(basis).ToContrastPalette().Values, theme.ToString());
-            CheckMarks(WorkspaceThemePresets.Build(basis).ToContrastPalette().Values, theme == ThemeTokenTheme.Dark ? "OLED" : "Sepia");
+            if (theme == ThemeTokenTheme.Light)
+                CheckMarks(WorkspaceThemePresets.BuildSepia(basis).ToContrastPalette().Values, "Sepia");
         }
 
         static void CheckMarks(IReadOnlyDictionary<string, string> colors, string name)
@@ -95,7 +98,7 @@ public sealed class ThemePresetContrastTests
     }
 
     [Fact]
-    public void LightAndDarkOverridesCanBeEditedWhileFixedPalettesKeepTheirColors()
+    public void TheLegacyOledPreferenceUsesEditableDarkAndSepiaKeepsItsOwnColors()
     {
         var resources = new ResourceDictionary();
         var host = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
@@ -107,14 +110,22 @@ public sealed class ThemePresetContrastTests
             return Assert.IsAssignableFrom<ISolidColorBrush>(value).Color;
         }
 
-        Color oled = Lookup("Workspace.Accent", ThemePreference.OledVariant);
+        ThemeVariant migrated = ThemePreference.Variant("OLED");
+        Assert.Equal(ThemeVariant.Dark, migrated);
+        Assert.Equal(ThemeVariant.Default, ThemePreference.Variant("System"));
+        Assert.Equal(Color.Parse("#000000"), Lookup("Workspace.Background", migrated));
+        Assert.Equal(Color.Parse("#82B3FF"), Lookup("Workspace.Accent", migrated));
         Color sepia = Lookup("Workspace.Accent", ThemePreference.SepiaVariant);
         Color custom = Color.Parse("#5EC793");
-        host.Apply(ThemeTokenTheme.Dark, new Dictionary<string, Color> { ["Workspace.Accent"] = custom });
+        ThemeColorOverrides colors = ThemeColorOverrides.Empty
+            .WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, custom)
+            .WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Favorite, Color.Parse("#F283A8"));
+        Assert.True(host.ApplyOverrides(colors).Accepted);
         Assert.Equal(custom, Lookup("Workspace.Accent", ThemeVariant.Dark));
-        Assert.Equal(oled, Lookup("ButtonSolidPrimaryBackground", ThemePreference.OledVariant));
+        Assert.Equal(custom, Lookup("ButtonSolidPrimaryBackground", migrated));
         Assert.Equal(sepia, Lookup("ButtonSolidPrimaryBackground", ThemePreference.SepiaVariant));
-        Assert.Equal(oled, Lookup("Reader.Link", ThemePreference.OledVariant));
+        Assert.Equal(custom, Lookup("Reader.Link", migrated));
+        Assert.Equal(Color.Parse("#F283A8"), Lookup("Reader.Favorite", migrated));
         Assert.Equal(sepia, Lookup("Reader.Link", ThemePreference.SepiaVariant));
         Assert.NotEqual(Lookup("Workspace.Card", ThemeVariant.Light), Lookup("Workspace.Card", ThemePreference.SepiaVariant));
     }

@@ -33,8 +33,8 @@ internal enum ThemeTokenVariation
 /// <summary>
 /// T1 inventory of WorkspaceStyles.axaml, not a theme loader or a palette replacement.
 /// Only exact, semantically justified aliases are mirrors. Workspace colour roles remain
-/// independent seeds even when their current values coincide (e.g. Overlay/Panel,
-/// ChipSurface/Raised, Progress/Accent in Dark). State variations are explicit findings;
+/// independent seeds even when their current values coincide (e.g. Overlay/Panel in Light,
+/// ChipSurface/Raised and Progress/Accent in Dark). State variations are explicit findings;
 /// <see cref="ThemePalette"/> gives each one an explicit derivation rule (TH1).
 /// No resource dictionaries, brushes or application state are read or changed here.
 /// </summary>

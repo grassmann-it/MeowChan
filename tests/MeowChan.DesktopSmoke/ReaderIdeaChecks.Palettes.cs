@@ -205,8 +205,8 @@ internal static partial class ReaderIdeaChecks
     {
         Application app = Application.Current!;
         ThemeVariant? saved = app.RequestedThemeVariant;
-        ThemeVariant other = fixture.Window.ActualThemeVariant == ThemePreference.OledVariant
-            ? ThemePreference.SepiaVariant : ThemePreference.OledVariant;
+        ThemeVariant other = fixture.Window.ActualThemeVariant == ThemeVariant.Dark
+            ? ThemePreference.SepiaVariant : ThemeVariant.Dark;
         Color classicCard = ThemePresetChecks.Solid(presenter.Background);
         Color classicSelection = ThemePresetChecks.Solid(body.SelectionBrush);
         await Dispatcher.UIThread.InvokeAsync(fixture.Window.UpdateLayout, DispatcherPriority.Background);

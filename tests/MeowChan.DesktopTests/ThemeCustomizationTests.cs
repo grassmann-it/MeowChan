@@ -143,7 +143,6 @@ public sealed class ThemeCustomizationTests
             Color r0 = basePalette.Colors[seed], r1 = preview.Palette.Colors[seed];
             Assert.Equal((Clamp(p1.R + r0.R - p0.R), Clamp(p1.G + r0.G - p0.G), Clamp(p1.B + r0.B - p0.B)), (r1.R, r1.G, r1.B));
         }
-        Assert.Equal(p1, preview.Palette.Colors["Workspace.Overlay"]); // equal to the panel in the base: stays equal
         Assert.Equal(basePalette.Colors["Workspace.Background"], preview.Palette.Colors["Workspace.Background"]);
         static int Clamp(int value) => Math.Clamp(value, 0, 255);
     }
@@ -165,7 +164,8 @@ public sealed class ThemeCustomizationTests
     [Fact]
     public void TextBelowFourPointFiveIsRefusedWithTheFailingPairs()
     {
-        ThemePreview preview = ThemeCustomization.Preview(Base(ThemeTokenTheme.Dark), Seeds(("Workspace.Text", "#1B1E22")));
+        ThemePaletteBase dark = Base(ThemeTokenTheme.Dark);
+        ThemePreview preview = ThemeCustomization.Preview(dark, new Dictionary<string, Color> { ["Workspace.Text"] = dark.Colors["Workspace.Panel"] });
         Assert.False(preview.Accepted);
         ThemeContrastIssue panel = Assert.Single(preview.Contrast.Errors, issue => issue is { Foreground: "Workspace.Text", Background: "Workspace.Panel" });
         Assert.Equal(ThemeContrastSeverity.Error, panel.Severity);

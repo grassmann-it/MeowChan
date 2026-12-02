@@ -4,19 +4,17 @@ using Avalonia.Media;
 
 namespace MeowChan.Desktop.Theming;
 
-// Fixed variants use the same seed expansion as the customizable Light and Dark palettes.
+// Sepia uses the same seed expansion as the customizable Light and Dark palettes.
 internal static class WorkspaceThemePresets
 {
-    internal static ThemePalette Build(ThemePaletteBase basePalette) =>
-        ThemePalette.Build(basePalette, basePalette.Theme == ThemeTokenTheme.Dark ? Oled : Sepia);
+    internal static ThemePalette BuildSepia(ThemePaletteBase light) => ThemePalette.Build(light, Sepia);
 
-    private static readonly IReadOnlyDictionary<string, Color> Oled = Seeds(ThemePreference.Oled);
-    private static readonly IReadOnlyDictionary<string, Color> Sepia = Seeds(ThemePreference.Sepia);
+    private static readonly IReadOnlyDictionary<string, Color> Sepia = ReadSepiaSeeds();
 
-    private static IReadOnlyDictionary<string, Color> Seeds(string preset)
+    private static IReadOnlyDictionary<string, Color> ReadSepiaSeeds()
     {
         var colors = new Dictionary<string, Color>(StringComparer.Ordinal);
-        foreach (var (role, hex) in ThemePresetColors.For(preset))
+        foreach (var (role, hex) in ThemePresetColors.For(ThemePreference.Sepia))
             colors.Add("Workspace." + role, ThemeCustomization.ParseHex(hex));
         return colors;
     }

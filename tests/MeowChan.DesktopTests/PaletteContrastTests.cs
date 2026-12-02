@@ -132,8 +132,7 @@ public sealed class PaletteContrastTests
             AssertContrast(theme, "Workspace.Progress", surface, 3.0);
     }
 
-    // Owner decision: the Dark fill is the accent blue again (it was a light grey). UX review 2026-11-13: the track moved from #30363E
-    // (the Hover fill, 1.00:1, so the empty part vanished on a hovered row) to #424A54; the fill reads on it at 3.67:1.
+    // The track stays distinct from the hover fill so the empty part of the progress bar is visible on a hovered row.
     [Fact]
     public void DarkProgressFillIsTheAccentBlueAndReadsOnItsTrack()
     {
@@ -146,7 +145,7 @@ public sealed class PaletteContrastTests
     [InlineData("Workspace.Panel", 1.8), InlineData("Workspace.Raised", 1.6), InlineData("Workspace.Hover", 1.3), InlineData("Workspace.AccentSurface", 1.35)]
     public void DarkProgressTrackIsNotTheHoverFillAndStaysVisibleOnTheRowStates(string surface, double minimum)
     {
-        Assert.Equal("#424A54", Color("Dark", "Workspace.ProgressTrack"));
+        Assert.Equal("#474754", Color("Dark", "Workspace.ProgressTrack"));
         Assert.NotEqual(Color("Dark", "Workspace.Hover"), Color("Dark", "Workspace.ProgressTrack"));
         AssertContrast("Dark", "Workspace.ProgressTrack", surface, minimum);
     }
@@ -345,9 +344,11 @@ public sealed class PaletteContrastTests
             ThemePaletteBase basis = ThemePaletteTests.Base(theme);
             IReadOnlyDictionary<string, string> app = ThemePalette.Build(basis).ToContrastPalette().Values;
             CheckRail(app, theme.ToString());
-            CheckRail(WorkspaceThemePresets.Build(basis).ToContrastPalette().Values, theme == ThemeTokenTheme.Dark ? "OLED" : "Sepia");
             if (theme == ThemeTokenTheme.Light)
+            {
+                CheckRail(WorkspaceThemePresets.BuildSepia(basis).ToContrastPalette().Values, "Sepia");
                 Assert.True(Contrast(ContrastRules.Blend(app[key], app["Reader.Card"], opacity), app["Reader.Card"]) >= 4.5);
+            }
         }
 
         void CheckRail(IReadOnlyDictionary<string, string> colors, string scheme)

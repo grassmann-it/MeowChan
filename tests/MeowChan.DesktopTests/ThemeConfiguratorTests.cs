@@ -355,7 +355,7 @@ public sealed class ThemeConfiguratorTests : IDisposable
     {
         string[] keys = ThemeColorsCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
-        foreach (string key in new[] { "theme.oled", "theme.sepia", "settings.reader.palette", "settings.reader.palette.hint", "settings.reader.palette.app" })
+        foreach (string key in new[] { "theme.sepia", "settings.reader.palette", "settings.reader.palette.hint", "settings.reader.palette.app" })
             Assert.Contains(key, keys);
         foreach (ThemeUserColor role in ThemeUserColors.All)
             Assert.Contains(ThemeColorsCatalog.Entries, entry => entry.Key == "theme.color." + role.Id);

@@ -250,7 +250,7 @@ internal static class GalleryCaptionChecks
             SetContext(viewer, true);
             GalleryViewerState held = viewer.CaptureState();
             ThemeVariant[] variants = ThemePresetChecks.ExtraEvidence
-                ? [ThemeVariant.Light, ThemeVariant.Dark, .. ThemePresetChecks.WorkspaceVariants, ThemeVariant.Light]
+                ? [ThemeVariant.Light, .. ThemePresetChecks.WorkspaceVariants, ThemeVariant.Light]
                 : [ThemeVariant.Light, ThemeVariant.Dark, ThemeVariant.Light];
             foreach (ThemeVariant variant in variants)
             {

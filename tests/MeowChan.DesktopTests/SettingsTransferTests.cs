@@ -33,14 +33,23 @@ public sealed class SettingsTransferTests
         Assert.Equal(2_000_123, restored.SidebarPreviewMaximumPixels);
     }
 
-    [Fact]
-    public void ColorPreferencesSurviveCloneSettingsCopyAndPortableJson()
+    [Theory]
+    [InlineData(" oled ", "Dark")]
+    [InlineData("OLED", "Dark")]
+    [InlineData("light", "Light")]
+    [InlineData("sepia", "Sepia")]
+    [InlineData("system", "System")]
+    public void ColorPreferencesSurviveProfileLoadCloneSettingsCopyAndPortableJson(string storedTheme, string expectedTheme)
     {
-        Config source = new() { Theme = " oled ", ReaderColorScheme = "yotsuba b" };
+        string profile = $$"""
+            { "Theme": "{{storedTheme}}", "ReaderColorScheme": "yotsuba b", "ThemeOverrides": { "Dark": { "Workspace.Accent": "#4CC38A" } } }
+            """;
+        Config source = JsonSerializer.Deserialize(profile, ConfigJsonContext.Default.Config)!;
         Config copy = new();
         copy.CopySettingsFieldsFrom(source.Clone());
         Config restored = JsonSerializer.Deserialize(SettingsTransfer.Export(copy, "1.2.0").ToJsonString(), ConfigJsonContext.Default.Config)!;
-        Assert.Equal("Oled", restored.Theme);
+        Assert.Equal(expectedTheme, restored.Theme);
+        Assert.Equal("#4CC38A", restored.ThemeOverrides.Dark["Workspace.Accent"]);
         Assert.Equal("Yotsuba B", restored.ReaderColorScheme);
         Assert.Equal("AppTheme", new Config { ReaderColorScheme = "unknown" }.ReaderColorScheme);
     }
