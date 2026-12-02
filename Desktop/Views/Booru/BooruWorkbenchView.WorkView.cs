@@ -61,6 +61,7 @@ internal sealed partial class BooruWorkbenchView
         IReadOnlyList<WorkViewMoreSurface.Entry> entries = MoreEntries();
         if (entries.Count == 0) return;
         ContextMenu menu = WorkViewMoreSurface.CreateMenu(entries, _more);
+        menu.Placement = PlacementMode.BottomEdgeAlignedRight;
         _more.ContextMenu = menu;
         PopupToggle.Track(_more, menu);
         menu.Closed += (_, _) =>

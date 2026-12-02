@@ -5,7 +5,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
-using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -323,40 +322,52 @@ public sealed class BooruResultActionsTests
         Button more = SidePanelDesignTests.ById<Button>(fixture.View, "BooruMore");
         Border storage = SidePanelDesignTests.ById<Border>(fixture.View, BooruWorkbenchView.CatalogStorageName);
         Assert.False(storage.IsVisible);
+        Assert.True(more.Focus(NavigationMethod.Tab));
 
         ContextMenu Open()
         {
-            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(more);
             fixture.Settle();
             ContextMenu menu = Assert.IsType<ContextMenu>(more.ContextMenu);
             Assert.True(menu.IsOpen);
+            Assert.Equal(PlacementMode.BottomEdgeAlignedRight, menu.Placement);
             return menu;
         }
 
-        void ToggleUsage(ContextMenu menu)
+        void ToggleUsage(ContextMenu menu, bool wasRevealed)
         {
             MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(),
                 item => AutomationProperties.GetAutomationId(item) == "booru.catalog.usage");
+            Assert.Equal(wasRevealed, entry.IsChecked);
             Click(entry);
             fixture.Settle();
+            Assert.False(menu.IsOpen);
         }
 
         ContextMenu opened = Open();
         if (selectCatalog)
         {
-            ToggleUsage(opened);
+            ToggleUsage(opened, wasRevealed: false);
             Assert.True(storage.IsEffectivelyVisible);
             Assert.True(more.IsVisible);
-            ToggleUsage(Open());
+            ContextMenu reopened = Open();
+            Assert.NotSame(opened, reopened);
+            ToggleUsage(reopened, wasRevealed: true);
             Assert.False(storage.IsVisible);
         }
         else
         {
-            more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(more);
             fixture.Settle();
+            Assert.False(opened.IsOpen);
             Assert.False(more.ContextMenu?.IsOpen == true);
+            Assert.False(storage.IsVisible);
+            ContextMenu reopened = Open();
+            Assert.NotSame(opened, reopened);
+            Click(more);
+            fixture.Settle();
+            Assert.False(reopened.IsOpen);
         }
-        Assert.False(more.Focusable);
     });
 
     internal static ContextMenu OpenContext(Window window, Border hit)
