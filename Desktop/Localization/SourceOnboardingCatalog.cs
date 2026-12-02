@@ -19,7 +19,7 @@ internal static class SourceOnboardingCatalog
         ("downloads.disabledSource.enabling", "Enabling…", "Wird aktiviert…"),
         ("downloads.disabledSource.enableNamed", "Enable {0} and add URL", "{0} aktivieren und URL übernehmen"),
         ("downloads.disabledSource.enableTip", "Enables {0} and immediately applies the entered URL.", "Aktiviert {0} und übernimmt die eingegebene URL direkt."),
-        ("booru.disabledSource.banner", "{0}: Plugin disabled — click Enable to use this source here.", "{0}: Plugin deaktiviert – klicken zum Aktivieren."),
+        ("booru.disabledSource.banner", "{0} is disabled. You can enable this source here.", "{0} ist deaktiviert. Du kannst diese Quelle hier aktivieren."),
         ("booru.disabledSource.enable", "Enable", "Aktivieren"),
         ("booru.disabledSource.enabling", "Enabling…", "Wird aktiviert…"),
         ("booru.disabledSource.enableNamed", "Enable {0}", "{0} aktivieren"),

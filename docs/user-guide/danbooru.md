@@ -27,10 +27,16 @@
    Booru-Medien unter Medien und in der Galerie. Unter **Inhaltsregeln** kannst
    du die Obergrenze und die Tag-Blacklist ändern.
 2. Wähle **e926**, gib einen Tag ein und klicke auf **Suchen**. Danbooru und
-   e926 sind standardmäßig aktiv. Wenn du **e621** verwenden möchtest, wähle
-   unter **Plugins → Quellen** e621 und klicke auf **Diese Website einschalten**.
-   Wähle anschließend e621 in Booru. Die mitgelieferten Booru-Quellen arbeiten
-   mit anonymen Anfragen.
+   e926 sind standardmäßig aktiv. Ist **e621** deaktiviert, wähle es in der
+   Quellenauswahl von **Booru** und klicke im Tab auf **Aktivieren**.
+
+Nach einer bestätigten Familienreparatur und dem Neustart bleiben neu
+hinzugekommene Quellen zunächst aus. Das gilt auch beim Start mit
+`--accept-bundled-plugins`. Wähle in der Quellenauswahl von **Booru**
+**AIBooru · Deaktiviert** oder **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab
+auf **Aktivieren**. Das erteilt keine Konto- oder Watcherfreigabe. AIBooru
+funktioniert anonym; für Gelbooru.com brauchst du ein freigegebenes Konto
+([Booru-Konten](../Help.md#booru-accounts)).
 
 Die Blacklist blendet passende Treffer aus und zeigt ihre Anzahl.
 Suchbeobachtungen überspringen gefilterte Treffer. Bereits gespeicherte

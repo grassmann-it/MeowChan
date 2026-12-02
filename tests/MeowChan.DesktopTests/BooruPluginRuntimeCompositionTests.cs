@@ -7,6 +7,7 @@ using MeowChan.Http;
 using MeowChan.PluginHost.Http;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Booru;
@@ -647,31 +648,36 @@ public sealed partial class BooruPluginRuntimeCompositionTests
     }
 
     [Released110DanbooruProfileFact]
-    public async Task ReleasedDanbooruMovesToTheCurrentDeliveredBuildAndKeepsTheOldBuildForRollback()
+    public async Task ReleasedDanbooruFamilyExpansionRequiresReviewAndCanRunTheReleasedBuildAfterRollback()
     {
         string releasedProfile = Environment.GetEnvironmentVariable(ReleasedProfileVariable)!;
-        var releasedStore = new PluginProfileStore(releasedProfile);
-        PluginProfileSnapshot released = await releasedStore.ReadAsync();
-        PluginActivationSnapshot old = Danbooru(released);
-        PluginReleaseSnapshot prior = Assert.IsType<PluginReleaseSnapshot>(old.Active);
-        string oldManifest = Assert.Single(old.Candidates, item => item.CandidateId == prior.CandidateId).CandidatePath!;
-        Assert.Equal(DanbooruManifest, Path.GetFileName(oldManifest));
-        Assert.Equal(ManifestAssemblyHash(oldManifest), prior.Artifact.AssemblySha256);
-        Assert.True(File.Exists(prior.Artifact.AssemblyPath), prior.Artifact.AssemblyPath);
-        Assert.Null(old.Pinned);
-        Assert.Empty(released.Grants);
-        Assert.True(old.Enabled);
-
-        string newManifest = Path.Combine(AppContext.BaseDirectory, "plugins", DanbooruManifest);
-        string assemblyHash = ManifestAssemblyHash(newManifest);
-        Assert.NotEqual(oldManifest, newManifest);
-        Assert.NotEqual(prior.Artifact.AssemblySha256, assemblyHash);
+        string fixtureStatePath = new PluginProfileStore(releasedProfile).StorePath;
+        byte[] fixtureState = await File.ReadAllBytesAsync(fixtureStatePath);
         using TempDirectory profile = new();
         using DanbooruStub stub = new();
         Configure(profile.Path);
         var store = new PluginProfileStore(profile.Path);
         Directory.CreateDirectory(Path.GetDirectoryName(store.StorePath)!);
-        File.Copy(releasedStore.StorePath, store.StorePath);
+        // Keep delivery proofs and path-derived IDs in the original envelope, but only
+        // open a profile-store lock on the isolated copy. Other families are out of scope.
+        await File.WriteAllBytesAsync(store.StorePath, fixtureState);
+        PluginProfileSnapshot released = await store.ReadAsync();
+        PluginActivationSnapshot old = Danbooru(released);
+        PluginReleaseSnapshot prior = Assert.IsType<PluginReleaseSnapshot>(old.Active);
+        const string releasedHash = "10eaae9cb54a21eee157887e09bce0fdd791a5ba739c980a8b301ee6e3420f27";
+        string oldManifest = Assert.Single(old.Candidates, item => item.CandidateId == prior.CandidateId).CandidatePath!;
+        Assert.Equal(DanbooruManifest, Path.GetFileName(oldManifest));
+        Assert.Equal(releasedHash, ManifestAssemblyHash(oldManifest));
+        Assert.Equal(releasedHash, prior.Artifact.AssemblySha256);
+        Assert.Equal(releasedHash, AssemblyHash(prior.Artifact.AssemblyPath));
+        Assert.Null(old.Pinned);
+        Assert.DoesNotContain(released.Grants, grant => grant.PluginId == PluginId);
+        Assert.True(old.Enabled);
+
+        string newManifest = Path.Combine(ProcessEntry.PayloadDirectory(), "plugins", DanbooruManifest);
+        string assemblyHash = ManifestAssemblyHash(newManifest);
+        Assert.NotEqual(oldManifest, newManifest);
+        Assert.NotEqual(releasedHash, assemblyHash);
 
         Assert.Equal("1.1.0", prior.Description.SdkVersion);
         Assert.Equal("danbooru", Assert.Single(prior.Description.Sources).SourceId);
@@ -680,16 +686,26 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         {
             await reviewHost.StartAsync().WaitAsync(Deadline);
             Assert.True(reviewHost.State == DesktopSessionState.Ready, reviewHost.StartupError);
-            Assert.Null(Danbooru(await store.ReadAsync()).Active);
             var profileStore = reviewHost.Plugins!.ProfileStore;
+            var blocked = Danbooru(await profileStore.ReadAsync());
+            Assert.Null(blocked.Active);
+            if (blocked.Pending is { } pending)
+                Assert.Equal(prior.ExecutionRevision, pending.ExecutionRevision);
+            Assert.Equal(prior.ExecutionRevision, blocked.LastGood!.ExecutionRevision);
             var preview = await profileStore.PreviewBundledRepairsAsync();
             var row = Assert.Single(preview.Rows, item => item.PluginId == PluginId);
             Assert.True(PluginsPage.TryReadBundledChangeReview(row, out var review));
             Assert.Equal("aibooru", review.AddedSourceId);
+            var target = Assert.Single(blocked.Candidates, item => item.CandidateId == row.NewCandidateId);
+            Assert.True(target.IsPresent);
+            Assert.Equal(newManifest, target.CandidatePath);
+            Assert.Equal(assemblyHash, target.Artifact!.AssemblySha256);
             var configuration = new MeowChan.Desktop.Plugins.BundledPluginChangeDraft(review).Configuration(out var errors);
             Assert.Empty(errors);
-            await profileStore.ConfirmBundledChangeAsync(row, configuration, true, true, preview.ProfileRevision);
-            Assert.Null(Danbooru(await store.ReadAsync()).Active);
+            var confirmed = Danbooru(await profileStore.ConfirmBundledChangeAsync(row, configuration, true, true, preview.ProfileRevision));
+            Assert.Null(confirmed.Active);
+            Assert.Equal(target.Artifact.ExecutionRevision, confirmed.Pending!.ExecutionRevision);
+            Assert.Empty(stub.Requests);
         }
         finally { await StopAsync(reviewHost); }
 
@@ -702,7 +718,9 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 await host.StartAsync().WaitAsync(Deadline);
                 Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
                 await BooruCompositionHostTests.WaitAsync(() => host.BooruServices != null, "Booru services after the packaged upgrade");
-                PluginActivationSnapshot current = Danbooru(await host.Plugins!.ProfileStore.ReadAsync());
+                var plugins = host.Plugins!;
+                PluginProfileSnapshot state = await plugins.ProfileStore.ReadAsync();
+                PluginActivationSnapshot current = Danbooru(state);
                 PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(current.Active);
                 Assert.Equal(newManifest, Assert.Single(current.Candidates, item => item.CandidateId == active.CandidateId).CandidatePath);
                 Assert.Equal(assemblyHash, active.Artifact.AssemblySha256);
@@ -710,29 +728,73 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 Assert.NotEqual(prior.ExecutionRevision, active.ExecutionRevision);
                 Assert.Equal(revision ??= active.ExecutionRevision, active.ExecutionRevision);
                 Assert.Equal(prior.ExecutionRevision, current.LastGood!.ExecutionRevision);
+                Assert.Equal(releasedHash, current.LastGood.Artifact.AssemblySha256);
                 Assert.Equal("1.2.0", active.Description.SdkVersion);
                 Assert.Equal(["danbooru", "aibooru"], active.Description.Sources.Select(source => source.SourceId));
-                Assert.False(host.Plugins.BooruSources["aibooru"].IsSourceEnabled);
+                Assert.True(plugins.BooruSources["danbooru"].IsSourceEnabled);
+                Assert.False(plugins.BooruSources["aibooru"].IsSourceEnabled);
+                Assert.False(state.SelectedSourceOwners.ContainsKey("aibooru"));
                 Assert.Null(current.Pinned);
-                Assert.Null(host.Plugins.StartupRepairWarning);
+                // Unrelated candidates in the released profile may still offer repairs.
+                Assert.Null(current.Problem);
+                Assert.DoesNotContain((await plugins.ProfileStore.PreviewBundledRepairsAsync()).Rows,
+                    row => row.PluginId == PluginId && (row.CanConfirm || row.CanReauthorize || row.CanReviewChanges));
+                Assert.DoesNotContain((await plugins.ProfileStore.PreviewBundledReselectionsAsync()).Rows,
+                    row => row.PluginId == PluginId && row.CanConfirm);
                 Assert.Empty(stub.Requests);
+                if (start == 1)
+                {
+                    var selection = Danbooru(await plugins.ProfileStore.SelectRollbackAsync(PluginId, state.Revision));
+                    Assert.Equal(active.ExecutionRevision, selection.Active!.ExecutionRevision);
+                    Assert.Equal(prior.ExecutionRevision, selection.Pending!.ExecutionRevision);
+                    Assert.Equal(prior.ExecutionRevision, selection.Pinned!.ExecutionRevision);
+                }
             }
             finally { await StopAsync(host); }
         }
 
-        PluginProfileSnapshot upgraded = await store.ReadAsync();
-        await store.SelectRollbackAsync(PluginId, upgraded.Revision);
         DesktopSessionHost rolledBack = Create(profile.Path, stub);
         try
         {
             await rolledBack.StartAsync().WaitAsync(Deadline);
             Assert.True(rolledBack.State == DesktopSessionState.Ready, rolledBack.StartupError);
-            PluginActivationSnapshot current = Danbooru(await rolledBack.Plugins!.ProfileStore.ReadAsync());
-            Assert.Equal(prior.ExecutionRevision, current.Active!.ExecutionRevision);
+            var plugins = rolledBack.Plugins!;
+            var state = await plugins.ProfileStore.ReadAsync();
+            PluginActivationSnapshot current = Danbooru(state);
+            var restored = Assert.IsType<PluginReleaseSnapshot>(current.Active);
+            Assert.Equal(prior.ExecutionRevision, restored.ExecutionRevision);
             Assert.Equal(prior.ExecutionRevision, current.Pinned!.ExecutionRevision);
+            Assert.Equal(prior.CandidateId, current.SelectedCandidateId);
+            Assert.Null(current.Pending);
+            Assert.Equal("1.1.0", restored.Description.SdkVersion);
+            Assert.Equal("danbooru", Assert.Single(restored.Description.Sources).SourceId);
+            Assert.Equal(releasedHash, restored.Artifact.AssemblySha256);
+            Assert.Equal(releasedHash, AssemblyHash(restored.Artifact.AssemblyPath));
+            Assert.Equal(PluginId, state.SelectedSourceOwners["danbooru"]);
+            Assert.False(state.SelectedSourceOwners.ContainsKey("aibooru"));
+            Assert.False(plugins.BooruSources.ContainsKey("aibooru"));
+            Assert.DoesNotContain(plugins.GetBooruAccounts(), account => account.Source.SourceId is "danbooru" or "aibooru");
+            await BooruCompositionHostTests.WaitAsync(() => rolledBack.BooruComposition?.IsAvailable == true, "the restored Danbooru workbench");
             Assert.Empty(stub.Requests);
+            var post = stub.Add(new(7001));
+            var read = await rolledBack.BooruComposition!.Services.Search.ReadPostAsync(post.PostId, default).WaitAsync(Deadline);
+            Assert.True(read.Status == BooruCallStatus.Ok, $"Released worker post read: {read.Status} {read.Code}");
+            Assert.Equal(post.PostId, read.Value!.PostId);
+            var worker = Assert.Single(plugins.GetProductionWorkerSnapshots(), item => item.PluginId == PluginId).Worker;
+            Assert.True(worker.ProcessId is > 0);
+            Assert.Equal(prior.ExecutionRevision, worker.Identity.ExecutionRevision);
+            Assert.Equal(prior.Configuration.Revision, worker.Identity.ConfigurationRevision);
+            Assert.Equal("https://danbooru.donmai.us/posts/7001.json", Assert.Single(stub.Requests));
+            Assert.Empty(stub.Violations);
         }
         finally { await StopAsync(rolledBack); }
+        Assert.Equal(fixtureState, await File.ReadAllBytesAsync(fixtureStatePath));
+
+        static string AssemblyHash(string path)
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
     }
 
     private static PluginActivationSnapshot Danbooru(PluginProfileSnapshot state) =>

@@ -167,7 +167,8 @@ public partial class PluginsPage
         if (review.AddedSourceId is { } addedSource)
         {
             SourceDescription source = review.NewDescription.Sources.Single(item => item.SourceId == addedSource);
-            content.Children.Add(RepairText(PluginChangeReviewCatalog.T("plugins.changeReview.addedSource", source.Name, addedSource)));
+            content.Children.Add(RepairText(PluginChangeReviewCatalog.T("plugins.changeReview.addedSource",
+                source.Name, addedSource, Texts.T("nav.booru"), Texts.T("plugins.state.disabled"), Texts.T("booru.disabledSource.enable"))));
         }
         content.Children.Add(new TextBlock { Text = PluginChangeReviewCatalog.T("plugins.changeReview.capabilities"), FontWeight = Avalonia.Media.FontWeight.SemiBold });
         content.Children.Add(new Grid
