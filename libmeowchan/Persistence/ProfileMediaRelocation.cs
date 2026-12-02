@@ -413,6 +413,13 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
                 WHERE destination_path IS NOT upgrade_path(destination_path) OR legacy_path IS NOT upgrade_path(legacy_path);
             """;
         command.ExecuteNonQuery();
+        using (SqliteCommand aliases = ArchiveSql.Command(connection, transaction,
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='storage_relocation_directories'"))
+            if (aliases.ExecuteScalar() != null)
+            {
+                command.CommandText = "UPDATE storage_relocation_directories SET current=upgrade_path(current);";
+                command.ExecuteNonQuery();
+            }
         if (version >= 7)
         {
             command.CommandText = """

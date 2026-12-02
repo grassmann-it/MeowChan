@@ -122,6 +122,7 @@ internal sealed class ThreadContentContext
     // and leaves no disposable wait handle on the individual watch.
     private readonly Channel<byte> _captureGate = Channel.CreateBounded<byte>(1);
     private readonly ConcurrentDictionary<(string MediaId, string Variant), CandidateDecision> _decisions = new();
+    private long _decisionRelocationRevision;
     private readonly ConcurrentDictionary<(string MediaId, string Variant), (string PostId, int Position)> _postIds = new();
     private readonly ConcurrentDictionary<string, IReadOnlyList<AttachmentRevisionReference>> _attachmentReferences = new(StringComparer.Ordinal);
     private FailureInfo? _filterFailure;
@@ -330,6 +331,13 @@ internal sealed class ThreadContentContext
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
+            long relocationRevision = _runtime.Catalog.StorageRelocationRevision;
+            if (relocationRevision != Volatile.Read(ref _decisionRelocationRevision))
+            {
+                _decisions.Clear();
+                _previouslySaved = null;
+                Volatile.Write(ref _decisionRelocationRevision, relocationRevision);
+            }
             await LoadSavedDestinationsAsync(cancellationToken).ConfigureAwait(false);
             List<DownloadItem> selected = new List<DownloadItem>();
             int excluded = 0;

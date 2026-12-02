@@ -464,6 +464,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                 using FileStream stream = RegularProfileFile.OpenRead(entry);
                 if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
                 if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
+                if (excludeTabResidue && MeowChan.Storage.StorageRelocationJournal.IsLocalMetadata(name)) continue;
                 files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
             }
         }

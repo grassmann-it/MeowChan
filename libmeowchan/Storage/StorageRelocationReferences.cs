@@ -1,0 +1,272 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.FolderSources;
+using MeowChan.Import;
+using MeowChan.Persistence;
+using MeowChan.Tags;
+using Microsoft.Data.Sqlite;
+
+namespace MeowChan.Storage;
+
+internal sealed record RelocationArchiveOwner(ResourceId Id, string Url, string Directory);
+internal sealed record RelocationWorkEntry(WorkResource Resource, IReadOnlyList<MediaWork> Media);
+internal sealed record RelocationReferences(RelocationArchiveOwner[] Archives, RelocationWorkEntry[] Work,
+    BooruPostRecord[] Booru, ManualImportBatch[] Imports, string[] ExternalRoots, string[] ProfileRoots);
+
+internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
+    BooruCatalogStore booru, ManualImportCatalogStore imports)
+{
+    internal RelocationReferences Read(CancellationToken token) => lease.RunExclusive(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        using SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadOnly);
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        List<RelocationArchiveOwner> owners = new();
+        using (SqliteCommand command = ArchiveSql.Command(connection, transaction, """
+            SELECT source,board,thread,url,media_directory FROM archive_threads
+            UNION SELECT t.source,t.board,t.thread,t.url,d.directory FROM archive_media_directories d
+                JOIN archive_threads t USING(source,board,thread);
+            """))
+        using (SqliteDataReader rows = command.ExecuteReader())
+            while (rows.Read())
+            {
+                token.ThrowIfCancellationRequested();
+                owners.Add(new(new(rows.GetString(0), rows.GetString(1), rows.GetString(2)),
+                    rows.GetString(3), StorageRelocationPaths.Normalize(rows.GetString(4))));
+            }
+
+        // Native transfer payloads have operation receipts tied to their profile-local
+        // directory/manifest pairs. Include both published and preparing operation roots.
+        string[] profileRoots = QueryPaths(connection, transaction, """
+            SELECT operations_parent FROM archive_media_import_operations
+            UNION SELECT candidate_directory FROM archive_media_import_operations
+            UNION SELECT operations_parent FROM archive_media_merge_operations
+            UNION SELECT full_directory FROM archive_media_merge_operations
+            UNION SELECT safe_directory FROM archive_media_merge_operations;
+            """, token);
+        transaction.Commit();
+        string folderPath = Path.Combine(lease.ProfileDirectory, FolderSourceCatalog.FileName);
+        ProfileSnapshot.CheckProfileEntry(folderPath);
+        string[] external = new FolderSourceCatalog(lease.ProfileDirectory, lease).ReadRoots().Select(root => root.Path).ToArray();
+        RelocationWorkEntry[] entries = work.LoadResources().Select(resource =>
+        {
+            token.ThrowIfCancellationRequested();
+            return new RelocationWorkEntry(resource, work.LoadMedia(resource.Url, resource.Generation));
+        }).ToArray();
+        return new(owners.ToArray(), entries, booru.ReadStorageRelocationSnapshot().Posts.ToArray(),
+            imports.Read(token).Batches.ToArray(), external, profileRoots);
+    });
+
+    internal void Switch(ProfileAdmissionToken admission, RelocationStage stage, string target)
+    {
+        HashSet<string> allowed = stage.RequestedNames.Concat(stage.Files.Select(file => file.Name))
+            .ToHashSet(StorageRelocationPaths.Comparer);
+        Dictionary<string, string> files = stage.Files.ToDictionary(file => Path.Combine(stage.Source, file.Name),
+            file => Path.Combine(target, file.Name), StorageRelocationPaths.Comparer);
+        // Each store commits in its own transaction/replacement. A durable Switching
+        // checkpoint precedes this call. Repeating any prefix converges to the same paths.
+        using (SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadWrite))
+        using (SqliteTransaction transaction = connection.BeginTransaction(deferred: false))
+        {
+            foreach (ResourceId id in stage.Threads)
+                ArchiveCatalog.SwitchStorageDirectory(connection, transaction, id, stage.Source, target, allowed);
+            transaction.Commit();
+        }
+        if (stage.Threads.Length != 0) archive.NotifyStorageRelocation();
+        work.SwitchCompletedStoragePaths(admission, stage.WorkUrls.ToHashSet(StringComparer.Ordinal),
+            stage.Source, target, allowed);
+        if (stage.Booru.Length != 0) booru.SwitchStoragePaths(admission, files, stage.Booru.ToHashSet());
+        foreach (Guid batchId in stage.Imports)
+        {
+            ManualImportCatalogSnapshot current = imports.Read();
+            if (current.Find(batchId) is { State: ManualImportBatchState.Completed } batch
+                && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
+                imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
+        }
+    }
+
+    internal string? FindProtection(RelocationStage stage, CancellationToken token)
+    {
+        string source = stage.Source;
+        ProfileDirectoryIdentity identity = StorageRelocationPaths.DirectoryIdentity(source);
+        var nameChecks = new Dictionary<string, bool>(StorageRelocationPaths.Comparer);
+        RelocationReferences current = Read(token);
+        if (current.Archives.Any(owner => NamesSource(owner.Directory))
+            || current.Imports.Any(batch => NamesSource(batch.Directory))
+            || current.Booru.Any(post => NamesSource(post.LocalPath))
+            || current.ExternalRoots.Any(NamesSource)
+            || current.ProfileRoots.Any(NamesSource))
+            return "A live archive, catalog, transfer operation or folder source still references this directory.";
+        if (current.Work.Any(entry => entry.Media.Any(media => NamesSource(media.DestinationPath) || NamesSource(media.LegacyPath))))
+            return "A current durable transfer or retry still references this directory.";
+        foreach (string manifest in new[] { MediaStore.ManifestFileName, ".ochan-manifest.json" })
+            if (!stage.Files.Any(file => file.Name == manifest) && StorageRelocationPaths.Exists(Path.Combine(source, manifest)))
+                return "An additional source manifest remains outside the verified copy.";
+        using (SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadOnly))
+        {
+            string[] paths = QueryPaths(connection, null, """
+                SELECT planned_path FROM archive_attachments WHERE planned_path IS NOT NULL
+                UNION SELECT destination_path FROM media_decisions
+                UNION SELECT legacy_path FROM media_decisions WHERE legacy_path IS NOT NULL;
+                """, token);
+            if (paths.Any(NamesSource)) return "A stored attachment or acquisition still references this directory.";
+            // Prepared and committed merges may pin the old manifest generation even
+            // when their own published folders are elsewhere.
+            foreach (string roots in QueryPaths(connection, null, "SELECT roots_json FROM archive_media_merge_operations", token))
+            {
+                using JsonDocument document = JsonDocument.Parse(roots);
+                if (document.RootElement.EnumerateArray().Any(root => NamesSource(root.GetProperty("Directory").GetString())))
+                    return "A native media merge still references this directory.";
+            }
+        }
+        if (HasDocumentReference(source, PrivateTagStore.FileName, "LocalOccurrences", "Directory", token)
+            || HasDocumentReference(source, TagQueueStore.FileName, "Items", "Directory", token)
+            || HasDocumentReference(source, "private-tags.v1.bak", "LocalOccurrences", "Directory", token))
+            return "A local tag or tagging job still references this directory.";
+        if (HasDocumentReference(source, ManualImportCatalogStore.FileName, "Batches", "Directory", token, backupOnly: true)
+            || HasDocumentReference(source, BooruCatalogStore.FileName, "posts", "localPath", token, backupOnly: true)
+            || HasWorkBackupReference(source, token))
+            return "A profile recovery copy still references this directory.";
+        foreach (ProfileSnapshotEntry entry in ProfileSnapshotRequest.ReadStatus(lease.ProfileDirectory).Entries)
+        {
+            token.ThrowIfCancellationRequested();
+            ProfileSnapshot snapshot = ProfileSnapshot.Read(entry.Path);
+            if ((snapshot.ManagedMedia ?? []).Any(media => Overlap(source, media.Root))
+                || snapshot.ExternalMedia is { } external && Overlap(source, external.Root)
+                || snapshot.LegacyDownloads is { } downloads && Overlap(source, downloads)
+                || snapshot.ExcludedMediaReferences?.Keys.Any(NamesSource) == true
+                || SnapshotReferences(source, entry.Path, token))
+                return "A profile snapshot can still reference this directory.";
+        }
+        return null;
+
+        bool NamesSource(string? path)
+        {
+            if (path == null) return false;
+            path = StorageRelocationPaths.Normalize(path);
+            if (nameChecks.TryGetValue(path, out bool known)) return known;
+            string recorded = path;
+            bool referencesSource = Overlap(source, path);
+            if (!referencesSource && ProfileSnapshot.FindLinkedEntry(path) is { } linked)
+            {
+                // Refuse to infer absence of an owner from an unresolved link.
+                FileSystemInfo entry = (RegularProfileFile.GetEntryAttributes(linked) & FileAttributes.Directory) != 0
+                    ? new DirectoryInfo(linked) : new FileInfo(linked);
+                string target = entry.ResolveLinkTarget(returnFinalTarget: true)?.FullName
+                    ?? throw new InvalidDataException("A linked reference could not be resolved for source release.");
+                if (!StorageRelocationPaths.Exists(target))
+                    throw new InvalidDataException("A linked reference has an unavailable target.");
+                string suffix = Path.GetRelativePath(linked, path);
+                path = StorageRelocationPaths.Normalize(Path.Combine(target, suffix == "." ? "" : suffix));
+                referencesSource = Overlap(source, path);
+            }
+            if (!referencesSource)
+                for (string? parent = path; parent != null; parent = Path.GetDirectoryName(parent))
+                    if (identity.Matches(parent)) { referencesSource = true; break; }
+            nameChecks[recorded] = referencesSource;
+            return referencesSource;
+        }
+    }
+
+    private bool HasDocumentReference(string source, string file, string collection, string field, CancellationToken token,
+        bool backupOnly = false, string? profile = null)
+    {
+        foreach (string name in backupOnly ? new[] { file + ".bak" } : new[] { file, file + ".bak" })
+        {
+            token.ThrowIfCancellationRequested();
+            string path = Path.Combine(profile ?? lease.ProfileDirectory, name);
+            ProfileSnapshot.CheckProfileEntry(path);
+            if (!StorageRelocationPaths.Exists(path)) continue;
+            using FileStream stream = RegularProfileFile.OpenRead(path);
+            if (stream.Length > 256L * 1024 * 1024) throw new InvalidDataException("A recovery document is too large to inspect.");
+            if (ProfileManifest.HasUtf8Bom(stream)) stream.Position = 3;
+            using JsonDocument document = JsonDocument.Parse(stream, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (document.RootElement.TryGetProperty(collection, out JsonElement rows))
+                foreach (JsonElement row in rows.EnumerateArray())
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (row.TryGetProperty(field, out JsonElement value) && value.GetString() is { } recorded
+                        && Overlap(source, StorageRelocationPaths.Normalize(recorded))) return true;
+                }
+        }
+        return false;
+    }
+
+    private bool HasWorkBackupReference(string source, CancellationToken token, string? profile = null,
+        string file = "work-state.before-prune.sqlite")
+    {
+        string path = Path.Combine(profile ?? lease.ProfileDirectory, file);
+        ProfileSnapshot.CheckProfileEntry(path);
+        if (!StorageRelocationPaths.Exists(path)) return false;
+        using (RegularProfileFile.OpenRead(path)) { }
+        using SqliteConnection db = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
+        return QueryPaths(db, null, """
+            SELECT target FROM work_media
+            UNION SELECT json_extract(payload,'$.legacyPath') FROM work_media
+            UNION SELECT json_extract(payload,'$.outputRoot') FROM work_resources;
+            """, token).Any(value => Overlap(source, StorageRelocationPaths.Normalize(value)));
+    }
+
+    private bool SnapshotReferences(string source, string snapshot, CancellationToken token)
+    {
+        string profile = Path.Combine(snapshot, ProfileSnapshot.DataName);
+        if (HasDocumentReference(source, BooruCatalogStore.FileName, "posts", "localPath", token, profile: profile)
+            || HasDocumentReference(source, ManualImportCatalogStore.FileName, "Batches", "Directory", token, profile: profile)
+            || HasDocumentReference(source, PrivateTagStore.FileName, "LocalOccurrences", "Directory", token, profile: profile)
+            || HasDocumentReference(source, TagQueueStore.FileName, "Items", "Directory", token, profile: profile)
+            || HasWorkBackupReference(source, token, profile, "work-state.sqlite")
+            || HasWorkBackupReference(source, token, profile)) return true;
+
+        string path = Path.Combine(profile, "archive.db");
+        ProfileSnapshot.CheckProfileEntry(path);
+        if (!StorageRelocationPaths.Exists(path)) return false;
+        using (RegularProfileFile.OpenRead(path)) { }
+        using SqliteConnection db = ArchiveSql.OpenConnection(path, SqliteOpenMode.ReadOnly);
+        int version = ArchiveSql.GetPragma(db, "user_version");
+        using (SqliteCommand identity = db.CreateCommand())
+        {
+            identity.CommandText = "PRAGMA application_id";
+            if (Convert.ToInt64(identity.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != ArchiveSql.ApplicationId)
+                throw new InvalidDataException("A profile snapshot contains an unrecognized archive database.");
+        }
+        // Earlier archives recorded their primary directory only.
+        string additional = version >= 3 ? " UNION SELECT directory FROM archive_media_directories" : "";
+        return QueryPaths(db, null, """
+            SELECT media_directory FROM archive_threads
+            UNION SELECT planned_path FROM archive_attachments
+            UNION SELECT destination_path FROM media_decisions
+            UNION SELECT legacy_path FROM media_decisions
+            """ + additional, token).Any(value => Overlap(source, StorageRelocationPaths.Normalize(value)));
+    }
+
+    private SqliteConnection OpenArchive(SqliteOpenMode mode)
+    {
+        foreach (string suffix in new[] { "", "-journal", "-wal", "-shm" })
+            ProfileSnapshot.CheckProfileEntry(archive.DatabasePath + suffix);
+        using (RegularProfileFile.OpenRead(archive.DatabasePath)) { }
+        return ArchiveSql.OpenConnection(archive.DatabasePath, mode);
+    }
+
+    internal static bool Overlap(string a, string b) =>
+        StorageRelocationPaths.Inside(a, b) || StorageRelocationPaths.Inside(b, a);
+
+    private static string[] QueryPaths(SqliteConnection connection, SqliteTransaction? transaction, string sql,
+        CancellationToken token)
+    {
+        List<string> paths = new();
+        using SqliteCommand command = ArchiveSql.Command(connection, transaction, sql);
+        using SqliteDataReader rows = command.ExecuteReader();
+        while (rows.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            if (!rows.IsDBNull(0)) paths.Add(rows.GetString(0));
+        }
+        return paths.ToArray();
+    }
+}
