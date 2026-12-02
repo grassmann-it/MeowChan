@@ -19,9 +19,11 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Tags;
 using MeowChan.Testing;
 using MeowChan.Tests.Shared;
 using SkiaSharp;
@@ -66,7 +68,8 @@ internal static class BooruMediaChecks
                 + "source tags apart from an unavailable own-tag section, open and copy of the canonical post link, copy of source tags (all, per category, marked, "
                 + "explicitly as a two-tag query, refused over two tags, failing clipboard), unsent draft on the hosted Booru page, no search action when unavailable or hidden, "
                 + "no stale handoff after availability, presentation or composition changes, gallery provider context, a favorite shared by gallery and "
-                + "media page, nothing written to private tags; identical after watcher removal and a restart without a provider. Light and Dark screenshots.");
+                + "media page, and separate private tags and ratings checked with temporary writes. Source-tag actions never write private tags. "
+                + "The local media are identical after watcher removal and a restart without a provider. Light and Dark screenshots.");
         }
         finally
         {
@@ -821,20 +824,54 @@ internal static class BooruMediaChecks
         return copied;
     }
 
-    private static async Task TagActionAsync(MainWindow shell, MediaPage page, MediaLibraryTileRow row, DesktopSessionHost host, string phase)
+    private static async Task TagActionAsync(MediaPage page, MediaLibraryTileRow row, DesktopSessionHost host, string phase)
     {
         await SelectAsync(page, row);
         MenuItem tags = await MenuItemAsync(page, "media.rating.edit");
         Require(row.State?.CanEditMediaTags == true && tags.IsEnabled && tags.Command!.CanExecute(null),
             phase + ": a saved provider original must offer private tags for its local media.");
-        tags.Command!.Execute(null);
-        page.MediaMenu!.Close();
-        await UntilAsync(() => shell.MediaPageTagPopover is { IsOpen: true });
-        QuickTagPopover popover = shell.MediaPageTagPopover!;
-        Require(popover is { Surface: { Session.IsSelection: false, AssignedButtons.Count: 0 }, DecisionRow: not null },
-            phase + ": rate and tag must open a single-medium editor with no provider tags assigned as private tags.");
-        popover.Close();
-        Require(host.GetPrivateTagSnapshot().Snapshot!.Tags.Count == 0, phase + ": opening the editor created a private tag.");
+        tags.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await UntilAsync(() => page.SelectionTagPopover is { IsOpen: true });
+        QuickTagPopover popover = page.SelectionTagPopover!;
+        try
+        {
+            Require(popover is { Surface: { Session.IsSelection: true, AssignedButtons.Count: 0 },
+                    DecisionRow.View: { Available: true, Count: 1 } },
+                phase + ": the grouped tile must open one rating target and a tag editor with no provider tags assigned as private tags.");
+            QuickTagSurface surface = popover.Surface!;
+            Require(surface.Session.Target.Coverage().Total == 2,
+                phase + ": the tag editor must cover both local copies of the displayed bytes.");
+            PrivateTagStoreSnapshot Snapshot() => host.GetPrivateTagSnapshot().Snapshot!;
+            PrivateTagStoreSnapshot before = Snapshot();
+            Require(before.Tags.Count == 0, phase + ": opening the editor created a private tag.");
+
+            MediaLibraryEntry[] occurrences = row.Tile.Occurrences.ToArray();
+            MediaTagSubject.Local[] subjects = occurrences.Select(entry => MediaTagSubjects.Of(entry) as MediaTagSubject.Local
+                ?? throw new InvalidOperationException(phase + ": the saved post has no local tag target.")).ToArray();
+            Require(subjects.Distinct().Count() == 2 && row.Entry.BooruPostId == "125",
+                phase + ": the equal-byte group must keep two private-tag identities and show post 125.");
+            FavoriteAssetKey displayed = MediaLibraryFilterEngine.AssetKey(row.Entry)!;
+            FavoriteAssetKey other = MediaLibraryFilterEngine.AssetKey(occurrences.Single(entry => entry.BooruPostId == "123"))!;
+            GalleryDecisionRow decisions = popover.DecisionRow!;
+            decisions.StarButtons[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => decisions.View.Rating == 3 && host.GetMediaRating(displayed) == 3);
+            Require(host.GetMediaRating(other) == null, phase + ": rating the displayed post also rated the other local copy.");
+            decisions.ClearButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => decisions.View.Rating == null && host.GetMediaRating(displayed) == null);
+
+            const string privateTag = "booru-local-smoke";
+            await surface.Session.AddAsync(privateTag, surface.WriteToken).WaitAsync(Deadline);
+            PrivateTagStoreSnapshot tagged = Snapshot();
+            Require(tagged.Revision == before.Revision + 1 && tagged.LocalAssignments.Count == 2
+                && tagged.MediaAssignments.Count == 0 && tagged.ThreadAssignments.Count == 0
+                && subjects.All(subject => tagged.TagsOf(subject).SingleOrDefault()?.Name.Display == privateTag),
+                phase + ": tagging the group must write only its two local post copies in one revision.");
+            await host.DeletePrivateTagAsync(tagged.Tags.Single().Id, tagged.Revision).WaitAsync(Deadline);
+            PrivateTagStoreSnapshot cleared = Snapshot();
+            Require(cleared.Tags.Count == 0 && cleared.LocalAssignments.Count == 0,
+                phase + ": the temporary private tag still exists after cleanup.");
+        }
+        finally { popover.Close(); }
     }
 
     private static async Task GalleryAsync(MainWindow shell, MediaPage page, MediaLibraryTileRow group, DesktopSessionHost host, string phase,
@@ -910,7 +947,7 @@ internal static class BooruMediaChecks
             await SourceFilterAsync(page, "first session");
             MediaLibraryTileRow group = Rows(page).Single(row => row.Tile.IsGroup);
             await OccurrencesAsync(page, group, "first session");
-            await TagActionAsync(shell, page, group, host, "first session");
+            await TagActionAsync(page, group, host, "first session");
             // Light and Dark shots of the page itself and of the gallery and details that belong to it.
             foreach ((ThemeVariant theme, string name) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })
             {
