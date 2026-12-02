@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using MeowChan.Archive;
@@ -917,6 +918,7 @@ public sealed class BooruSearchTabPersistenceTests
     [Fact]
     public void LegacyAIBooruGeneralRestrictionSurvivesTwoOfflineReopens() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
         SourceDescription source = DanbooruTestPlugin.Plugin.Describe().Sources.Single(value => value.SourceId == AIBooruSource.Id);
         BooruUiHarness offline = new();
@@ -991,7 +993,9 @@ public sealed class BooruSearchTabPersistenceTests
             {
                 BooruComponentDispatcher.Wait(page.RestoreSearchTabs(store, config));
                 BooruSearchModel search = page.Model.Search;
-                Assert.Equal(restrictedUrl, BooruSearchLinks.ForSearch(search.View));
+                using TestWindow window = new(page);
+                AssertSentQueryAndOpen(page, "cat rating:g");
+                Assert.Equal(restrictedUrl, Assert.Single(offline.Links.Opened));
                 Assert.Equal(["44", "42"], search.View.Rows.Select(row => row.Post.PostId));
                 Assert.Equal(firstPreview, search.View.Rows[0].PreviewBytes);
                 Assert.Equal(lastPreview, search.View.Rows[1].PreviewBytes);
@@ -1001,7 +1005,8 @@ public sealed class BooruSearchTabPersistenceTests
 
                 BooruComponentDispatcher.Wait(search.SubmitAsync());
                 Assert.Equal(("cat", 1), Assert.Single(port.Searches));
-                Assert.Equal("https://aibooru.online/posts?tags=cat&page=1", BooruSearchLinks.ForSearch(search.View));
+                AssertSentQueryAndOpen(page, "cat");
+                Assert.Equal(new[] { restrictedUrl, "https://aibooru.online/posts?tags=cat&page=1" }, offline.Links.Opened);
             }
             Assert.True(BooruComponentDispatcher.Wait(store.PendingSave));
             BooruSearchTabState state = Assert.IsType<BooruSearchTabState>(store.Read());
@@ -1010,6 +1015,19 @@ public sealed class BooruSearchTabPersistenceTests
 
         BooruPage OpenPage(ProfileLease lease) => new(new BooruWorkbenchServices(port, offline.Queue, offline.Watchers,
             offline.Previews, offline.Clock, offline.Links.Actions) { Source = source, Content = BooruWorkspaceContent.ForProfile(lease) });
+
+        static void AssertSentQueryAndOpen(BooruPage page, string query)
+        {
+            Dispatcher.UIThread.RunJobs();
+            page.UpdateLayout();
+            TextBox input = Assert.Single(page.GetVisualDescendants().OfType<TextBox>(), control => control.Name == BooruWorkbenchView.InputName);
+            Assert.Equal("cat", input.Text);
+            Assert.Contains(Texts.T("booru.ui.query.sent", query),
+                AutomationProperties.GetHelpText(input)!.Split(Environment.NewLine));
+            Button open = Assert.Single(page.GetVisualDescendants().OfType<Button>(), control => control.Name == BooruWorkbenchView.OpenSearchName);
+            Assert.True(open.IsEffectivelyEnabled);
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
     });
 
     [Fact]

@@ -525,6 +525,19 @@ public sealed class MoebooruSourceTests
         Assert.NotNull(post.Media![1].Url);
     }
 
+    [Theory]
+    [InlineData("active", false)]
+    [InlineData("deleted", true)]
+    public async Task AnOriginalAddressCanBeReportedEvenForADeletedPost(string status, bool deleted)
+    {
+        const string url = "https://files.yande.re/image/7.png";
+        BooruPost post = await PostFrom($"\"status\":\"{status}\",\"file_url\":\"{url}\"");
+        Assert.Equal(deleted, post.IsDeleted);
+        Assert.Equal(new Uri(url), Assert.Single(post.Media!, variant => variant.Role == BooruMediaRole.Original).Url);
+        Assert.Contains("Posts have no favorite count or ban flag here. Deleted posts can still list a file address, but MeowChan does not download their originals.",
+            Plugin.Describe().Information.Single(entry => entry.Key == "limits").Items!);
+    }
+
     [Fact]
     public async Task PostNullFieldsFixtureSeparatesNullEmptyAndAbsent()
     {

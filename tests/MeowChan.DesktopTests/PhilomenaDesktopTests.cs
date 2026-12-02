@@ -57,6 +57,51 @@ public sealed class PhilomenaDesktopTests
     }
 
     [Theory]
+    [InlineData(",")]
+    [InlineData("%2C")]
+    public void SearchLinkCommaStaysInTheQueryForAddAndImmediatePaste(string comma)
+    {
+        string url = $"https://derpibooru.org/search?q=pony{comma}%20safe&page=2";
+        const string next = "https://derpibooru.org/images/42";
+        (SourceDescription, string?)[] known = [(Source, DerpibooruRules.PluginId)];
+
+        Assert.True(MainWindow.ArePastedUrls(url));
+        Assert.True(MainWindow.ArePastedUrls(url + "\n" + next));
+        Assert.Equal(new[] { url, next }, AddInput.Split(url + "," + next));
+        Assert.Equal(new[] { url, next }, AddInput.Split(url + ", " + next));
+        string queryOnly = $"https://derpibooru.org/search?q=pony{comma}%20safe";
+        Assert.Equal(new[] { queryOnly, next }, AddInput.Split(queryOnly + "," + next));
+        Assert.True(BooruSourceAddress.TryParse(Assert.Single(AddInput.Split(url)), known, out var parsed));
+        Assert.Equal(DanbooruAddressKind.Search, parsed!.Kind);
+        Assert.Equal("pony safe", parsed.PrefilledQuery(out _));
+    }
+
+    [Theory]
+    [InlineData("https://derpibooru.org.evil.example/search?q=pony")]
+    [InlineData("https://derpibooru.org/images/42?q=pony")]
+    [InlineData("https://derpibooru.org/search?q=pony&ignored=value")]
+    public void CommasOutsideAnOfficialSearchQueryStillSeparateEntries(string first) =>
+        Assert.Equal(new[] { first, "safe" }, AddInput.Split(first + ",safe"));
+
+    [Theory]
+    [InlineData(200, true)]
+    [InlineData(201, false)]
+    public void GeneratedUnicodeSearchPasteExceptionStopsAtTheProviderPageLimit(int page, bool eligible)
+    {
+        string query = LongSearchQuery(unicode: true);
+        using BooruSearchModel search = Model();
+        string lastPage = Assert.IsType<string>(BooruSearchLinks.ForSearch(search.View with { ExecutedQuery = query, Page = 200 }));
+        string url = lastPage.Replace("page=200", $"page={page}", StringComparison.Ordinal);
+        (SourceDescription, string?)[] known = [(Source, DerpibooruRules.PluginId)];
+
+        Assert.Equal(eligible, BooruSearchLinks.IsGeneratedDerpibooruSearch(url));
+        Assert.Equal(eligible || new Uri(url).IsWellFormedOriginalString(), MainWindow.ArePastedUrls(url));
+        // Manual import still creates a query-only draft, independent of the link's page.
+        Assert.True(BooruSourceAddress.TryParse(Assert.Single(AddInput.Split(url)), known, out var parsed));
+        Assert.Equal(query, parsed!.PrefilledQuery(out _));
+    }
+
+    [Theory]
     [InlineData("en", "Tag limit: 8. For example, enter rainbow_dash -comic rating:safe.")]
     [InlineData("cs", "Limit tagů: 8. Zadejte například rainbow_dash -comic rating:safe.")]
     [InlineData("pl", "Limit tagów: 8. Wpisz na przykład rainbow_dash -comic rating:safe.")]

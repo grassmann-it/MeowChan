@@ -55,6 +55,9 @@ internal sealed record BooruSearchView(
     internal int HiddenCount => HiddenPosts.Length;
     internal bool HasContentRules { get; init; }
     internal bool AIBooruGeneralOnly { get; init; }
+    // Keep the stored input separate from the restriction captured with this search target.
+    internal string? EffectiveExecutedQuery => ExecutedQuery is { Length: > 0 } query && ProviderId == AIBooruSource.Id && AIBooruGeneralOnly
+        ? AIBooruSource.RestrictToGeneral(query) : ExecutedQuery;
     internal bool HasInputEdit { get; init; }
     internal BooruLoadFilter LoadFilter { get; init; }
     /// <summary>The portion of the current content-authorized page shown by the local filter.</summary>
