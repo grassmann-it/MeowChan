@@ -23,6 +23,41 @@ public sealed class BooruPortAvailabilityTests
     private static readonly byte[] Image = [0xFF, 0xD8, 0xFF, 1, 2, 3, 4];
 
     [Fact]
+    public async Task WatcherFindingActionRechecksLiveContentScopeAndSourceAvailability()
+    {
+        await using Fixture f = new(pluginSource: true);
+        string watcherId = f.SeedPausedWatcher();
+        await f.StartAsync();
+        IBooruWatcherPort port = f.Composition.Services.Watchers;
+        DateTimeOffset seen = DateTimeOffset.UtcNow;
+        BooruPostClaim allowed = new("danbooru", "42", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
+        f.Catalog.RecordObservation(allowed, seen, BooruFindingKind.Watcher, watcherId, "cat");
+        f.Catalog.RecordObservation(allowed with { PostId = "43" }, seen, BooruFindingKind.OneShot, null, null);
+        BooruWatcherView card = Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal("42", card.LatestPostId);
+        Assert.True(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity with { InstanceId = "other" },
+            CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity with { PostId = "43" },
+            CancellationToken.None).WaitAsync(Deadline));
+        Assert.False(await port.CanOpenFindingAsync("different-watcher", allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+
+        BooruWorkspaceContent content = f.Composition.Services.Content!;
+        BooruContentProfileSnapshot before = content.Snapshot;
+        BooruContentSettings stricter = before.Settings with { GlobalBlacklist = "rating:g" };
+        content.Publish(new(BooruContentProfileState.Ready, stricter, new(before.Revision + 1, stricter)));
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        BooruWatcherView filtered = Assert.Single(await port.ListAsync(CancellationToken.None).WaitAsync(Deadline));
+        Assert.Equal(0, filtered.HitCount);
+        Assert.Null(filtered.LatestPostId);
+
+        content.Publish(before);
+        Assert.True(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+        f.SetEnabled(false);
+        Assert.False(await port.CanOpenFindingAsync(watcherId, allowed.Identity, CancellationToken.None).WaitAsync(Deadline));
+    }
+
+    [Fact]
     public async Task HeldPortsRejectEveryMutationWhileDisabledAndReuseTheOriginalQueueOnReenable()
     {
         await using Fixture f = new();

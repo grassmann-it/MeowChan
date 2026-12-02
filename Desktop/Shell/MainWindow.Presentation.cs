@@ -73,6 +73,7 @@ public partial class MainWindow
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
         EndDownloadsWatcherVisit();
+        _downloadsWatcherMenu?.Dispose();
         _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
         ClearInspectorPreviews();

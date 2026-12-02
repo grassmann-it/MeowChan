@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
@@ -179,6 +180,37 @@ public sealed class BooruMediaHostTests : IDisposable
             MediaLibraryTileRow ordinary = new(new MediaLibraryTile(chan, new[] { chan }), 0);
             Assert.False(ordinary.IsProviderMedium);
             Assert.DoesNotContain(Texts.T("booru.media.tile.post", "123"), ordinary.ThreadLabel);
+        }
+    }
+
+    [Fact]
+    public void SavedBooruLabelsUseExactSourcesAndInstancesInEveryLanguage()
+    {
+        BooruPostKey e926 = BooruPostKey.FromLegacy("e926", "420101");
+        BooruPostKey gelbooru = BooruPostKey.FromLegacy("gelbooru", "420101");
+        BooruPostKey custom = new("custom-booru", "north", "420101");
+        BooruPostKey otherInstance = custom with { InstanceId = "south" };
+        (BooruPostKey Post, string Source)[] cases =
+            [(e926, "e926"), (gelbooru, "Gelbooru (gelbooru.com)"), (custom, "custom-booru (north)")];
+        foreach (LanguageInfo language in Texts.Languages)
+        {
+            Texts.SetLanguage(language.Code);
+            foreach (var (post, source) in cases)
+            {
+                MediaLibraryEntry entry = new(BooruMediaIdentity.Thread(post), "Old caption", 0, Observed, Observed,
+                    null, null, null, null, null, "/x", "asset", null, 123, null, "original", "example.png",
+                    SavedMediaKind.Image, MediaLibraryPresence.Present, true, false) { BooruPostId = post.PostId };
+                MediaLibraryTileRow row = new(new MediaLibraryTile(entry, [entry]), 0);
+                Assert.Equal(Texts.T("booru.media.detail.title", post.PostId, source), row.ThreadLabel);
+                Assert.Contains(source, row.ThreadLabel);
+                Assert.Contains("420101", row.ThreadLabel);
+                Assert.Equal(source + " · " + Texts.T("media.menu.details.posts", 1), BooruText.SavedGalleryScope([post]));
+            }
+            Assert.Equal(Texts.T("media.menu.details.posts", 2), BooruText.SavedGalleryScope([e926, gelbooru]));
+            Assert.Equal(Texts.T("media.menu.details.posts", 2), BooruText.SavedGalleryScope([custom, otherInstance]));
+            Assert.Equal("Local artwork (north)", BooruText.ProviderDisplayName(custom, "Local artwork"));
+            Assert.DoesNotContain("Danbooru", Texts.Count("booru.media.statusCount", 1), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Danbooru", Texts.Count("booru.media.statusCount", 4), StringComparison.OrdinalIgnoreCase);
         }
     }
 

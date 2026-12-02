@@ -236,6 +236,7 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     internal Func<string, BooruWatcherCommandResult>? OnCreate { get; set; }
     internal Func<IReadOnlyList<BooruWatcherView>>? OnList { get; set; }
     internal Func<string, BooruWatcherCommandResult>? OnRemove { get; set; }
+    internal Func<string, BooruPostKey, bool>? OnOpenFinding { get; set; }
 
     public event Action? Changed;
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
@@ -257,6 +258,14 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
     {
         Record("list");
         lock (_gate) return Task.FromResult(OnList?.Invoke() ?? (IReadOnlyList<BooruWatcherView>)_watchers.ToArray());
+    }
+
+    public Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_gate)
+            return Task.FromResult(OnOpenFinding?.Invoke(watcherId, post)
+                ?? _watchers.Any(item => item.WatcherId == watcherId && item.LatestPostId == post.PostId));
     }
 
     public Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery, CancellationToken cancellationToken)

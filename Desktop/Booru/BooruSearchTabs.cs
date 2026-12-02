@@ -42,7 +42,32 @@ internal sealed class BooruSearchTabs
     internal int? ActiveId => _activeId;
     internal IReadOnlyList<int> Ids => _slots.Where(slot => !slot.IsDeferred).Select(slot => slot.Id).ToArray();
     internal int Limit => Math.Clamp(_limit(), Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum);
-    internal bool CanAdd => _slots.Count(slot => !slot.IsDeferred) < Limit && _slots.Count < Config.BooruSavedTabsMaximum;
+    internal bool CanAdd
+    {
+        get
+        {
+            int startDraft = _activeId is null && HasStartDraft(_search.View) ? 1 : 0;
+            return _slots.Count(slot => !slot.IsDeferred) + startDraft < Limit
+                && _slots.Count + startDraft < Config.BooruSavedTabsMaximum;
+        }
+    }
+
+    internal int? FindExactInput(IBooruSearchPort source, BooruInputMode mode, string input)
+    {
+        bool Matches(Slot slot)
+        {
+            if (slot.IsDeferred || slot.IsSafebooru || ViewOf(slot.Id) is not { } view
+                || view.Status == BooruSearchStatus.Unavailable || view.Mode != mode
+                || view.ProviderId != source.ProviderId || view.InstanceId != source.InstanceId) return false;
+            if (mode == BooruInputMode.Tags ? view.ExecutedPostId is not null : view.ExecutedQuery is not null) return false;
+            string? executed = mode == BooruInputMode.Tags ? view.ExecutedQuery : view.ExecutedPostId;
+            if (view.Input == input) return executed is null || executed == input;
+            return !view.HasInputEdit && executed == input
+                && (mode == BooruInputMode.Tags ? view.Parsed.Canonical : view.Parsed.PostId) == input;
+        }
+
+        return Find(_activeId) is { } active && Matches(active) ? active.Id : _slots.Find(Matches)?.Id;
+    }
 
     internal BooruSearchView? ViewOf(int id) => id == _activeId ? _search.View : Find(id)?.Snapshot;
 

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia.Controls;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -74,6 +75,28 @@ public sealed class BooruCrossLinkExactFilterTests
         Assert.Equal(Texts.T("media.filter.threadChip", Texts.T("booru.media.tile.post", "123")), Property(chips[0], "Label"));
         Assert.Equal(Texts.T("archive.sourceChip", Texts.T("booru.media.source")), Property(chips[1], "Label"));
         Assert.DoesNotContain(chips, chip => Property(chip, "Key") == "name");
+    });
+
+    [Fact]
+    public void ResetNavigationNamesOtherProviderPostsInTheCurrentLanguage() => OnDispatcher(() =>
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            BooruPostKey post = BooruPostKey.FromLegacy("e926", "420101");
+            ResourceId thread = BooruMediaIdentity.Thread(post);
+            using var model = new FilterModel(Entry(post.PostId, Md5Name) with { Thread = thread });
+            Assert.True(model.Apply(thread));
+            foreach (string language in new[] { "en", "de", "ja" })
+            {
+                Texts.SetLanguage(language);
+                object chip = ((IEnumerable)Call(model.Page, "ActiveFilterChips")!).Cast<object>().First();
+                string label = (string)chip.GetType().GetProperty("Label")!.GetValue(chip)!;
+                Assert.Equal(Texts.T("media.filter.threadChip", Texts.T("booru.media.detail.title", post.PostId, "e926")), label);
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
     });
 
     [Fact]
@@ -327,7 +350,8 @@ public sealed class BooruCrossLinkExactFilterTests
                 MediaFilterTerm.Board("old", "board"), MediaFilterTerm.Board(BooruMediaIdentity.Source, BooruMediaIdentity.Board, exclude: true)
             });
         }
-        internal bool Apply(string post) => (bool)Call(Page, "ApplyBooruNavigationFilters", BooruMediaIdentity.Thread(post), post)!;
+        internal bool Apply(string post) => Apply(BooruMediaIdentity.Thread(post));
+        internal bool Apply(ResourceId thread) => (bool)Call(Page, "ApplyBooruNavigationFilters", thread)!;
         public void Dispose() => _lifetime.Dispose();
     }
 

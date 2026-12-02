@@ -14,6 +14,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -37,7 +38,8 @@ internal sealed record MediaLibraryTileRow(MediaLibraryTile Tile, int Index, Fun
     public bool IsImported => Entry.ImportItemId != null;
     /// <summary>True for a file of a read-only folder source.</summary>
     public bool IsFolderFile => Entry.FolderItemId != null;
-    public string ThreadLabel => IsProviderMedium ? Texts.T("booru.media.tile.post", Entry.BooruPostId!)
+    public string ThreadLabel => Entry.BooruIdentity is { } post ? BooruText.SavedPostLabel(post)
+        : Entry.BooruPostId is { } postId ? Texts.T("booru.tabs.post", postId)
         : IsImported ? Texts.T("import.media.tile", Entry.ThreadTitle)
         : IsFolderFile ? Texts.T("folderSource.media.board", Entry.ThreadTitle)
         : Texts.T("media.tile.thread", string.IsNullOrWhiteSpace(Entry.ThreadTitle) ? "#" + Entry.Thread.Thread : Entry.ThreadTitle);

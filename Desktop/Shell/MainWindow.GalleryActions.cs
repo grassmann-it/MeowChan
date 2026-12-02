@@ -379,7 +379,7 @@ public partial class MainWindow
     private IReadOnlyList<string>? BooruGalleryContext(GalleryEntry entry)
     {
         if (!BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var identity)) return null;
-        List<string> lines = new() { Texts.T("booru.media.tile.post", identity.PostId) };
+        List<string> lines = new() { BooruText.SavedPostLabel(identity) };
         try
         {
             if (_session.ReadBooruCatalog() is { } catalog && BooruMediaProjection.Find(catalog, identity) is { } details)
@@ -439,7 +439,7 @@ public partial class MainWindow
                 if (!EnsureBooruPage(openDisabledBooru: disabledServices is not null) || _booruPage is not { } page) return false;
                 await page.SearchTabsReady;
                 return !_isClosing && ReferenceEquals(_booruPage, page) && owner.IsVisible;
-            }, openedServices?.Search.ProviderName ?? BooruText.ProviderName(identity.SourceId));
+            }, BooruText.ProviderDisplayName(identity, openedServices?.Search.ProviderName ?? disabledServices?.Source.Name));
         BooruDetailsWindow = dialog;
         try { await dialog.ShowDialog(this); }
         finally

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -99,25 +100,38 @@ public sealed class DownloadsBooruWatcherTests
     [Fact]
     public void FindsByExactWatcherAndPostScopeAndCountsAnOriginalOnlyAfterTheLocalLink()
     {
-        var first = new DownloadsWatcherKey("danbooru", BooruPostKey.DefaultInstance, "w1");
+        using TempDirectory directory = new();
+        string original = Path.Combine(directory.Path, "present.png");
+        File.WriteAllBytes(original, [1]);
+        var first = new DownloadsWatcherKey("e926", BooruPostKey.DefaultInstance, "w1");
         var second = first with { WatcherId = "w2" };
         var foreign = first with { SourceId = "aibooru" };
         var otherInstance = first with { InstanceId = "other" };
-        BooruPostRecord linked = Post(first, "7", BooruOriginalIntent.Linked, "asset-a", "w1", "w2");
-        BooruCatalogSnapshot catalog = new(2, [linked,
-            Post(first, "8", BooruOriginalIntent.Requested, null, "w1"),
+        BooruPostRecord linked = Post(first, "7", BooruOriginalIntent.Linked, "asset-a", "w1", "w2") with { LocalPath = original };
+        BooruPostRecord pending = Post(first, "8", BooruOriginalIntent.Requested, null, "w1");
+        pending = pending with { Findings = [pending.Findings[0] with { FoundAtUtc = Now.AddMinutes(2) },
+            new("other-watch", BooruFindingKind.Watcher, "w2", "same query", Now.AddMinutes(8))] };
+        BooruPostRecord searchOnly = Post(first, "12", BooruOriginalIntent.None, null, "w1");
+        searchOnly = searchOnly with { Findings = [searchOnly.Findings[0] with { Kind = BooruFindingKind.Search }] };
+        BooruCatalogSnapshot catalog = new(2, [linked, pending,
             Post(first, "9", BooruOriginalIntent.Cancelled, null, "w1"),
             Post(first, "10", BooruOriginalIntent.None, null, "w1"),
+            Post(first, "11", BooruOriginalIntent.Linked, "stale", "w1") with { LocalPath = Path.Combine(directory.Path, "missing.png") },
             Post(foreign, "7", BooruOriginalIntent.Linked, "asset-b", "w1"),
             Post(otherInstance, "7", BooruOriginalIntent.Linked, "asset-c", "w1"),
-            Post(first, "11", BooruOriginalIntent.Linked, "asset-d", "w3")], []);
+            Post(first, "13", BooruOriginalIntent.Linked, "asset-d", "w3"), searchOnly], []);
 
         DownloadsWatcherFindings details = DownloadsWatcherProjection.Findings(catalog, first)!;
-        Assert.Equal((4, 1, 1), (details.Hits, details.Pending, details.Cancelled));
-        Assert.Equal(linked.Identity, Assert.Single(details.Originals));
-        Assert.Equal(linked.Identity, Assert.Single(DownloadsWatcherProjection.Findings(catalog, second)!.Originals));
-        Assert.Equal("aibooru", Assert.Single(DownloadsWatcherProjection.Findings(catalog, foreign)!.Originals).SourceId);
-        Assert.Equal("other", Assert.Single(DownloadsWatcherProjection.Findings(catalog, otherInstance)!.Originals).InstanceId);
+        Assert.Equal((5, 1, 1, 1), (details.Hits, details.Pending, details.Cancelled, details.Local));
+        Assert.Equal(new DownloadsWatcherFinding(pending.Identity, Now.AddMinutes(2), DownloadsWatcherFindingState.Pending), details.Rows[0]);
+        Assert.Equal(new[] { "8", "10", "11", "7", "9" }, details.Rows.Select(row => row.Post.PostId));
+        Assert.Equal(linked.Identity, Assert.Single(details.Rows, row => row.State == DownloadsWatcherFindingState.Local).Post);
+        Assert.Equal("11", Assert.Single(details.Rows, row => row.State == DownloadsWatcherFindingState.LocalUnavailable).Post.PostId);
+        Assert.Equal(Now.AddMinutes(8), DownloadsWatcherProjection.Findings(catalog, second)!.Rows[0].FoundAtUtc);
+        Assert.Equal("aibooru", Assert.Single(DownloadsWatcherProjection.Findings(catalog, foreign)!.Rows).Post.SourceId);
+        Assert.Equal("other", Assert.Single(DownloadsWatcherProjection.Findings(catalog, otherInstance)!.Rows).Post.InstanceId);
+        File.Delete(original);
+        Assert.Equal(0, DownloadsWatcherProjection.Findings(catalog, first)!.Local);
         Assert.Null(DownloadsWatcherProjection.Findings(null, first));
     }
 
@@ -131,8 +145,66 @@ public sealed class DownloadsBooruWatcherTests
         var filter = new BooruContentFilter(1, new(BooruPostClaimRating.General, string.Empty, []));
         DownloadsWatcherFindings details = DownloadsWatcherProjection.Findings(catalog, watcher, filter)!;
         Assert.Equal(0, details.Hits);
-        Assert.Empty(details.Originals);
+        Assert.Empty(details.Rows);
     }
+
+    [Fact]
+    public void OpenFindingsRefreshOnRuleChangeAndClearWhenTheirSourceIsReplaced() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w", "sky", clock: harness.Clock));
+        FakeBooruSearchPort search = new() { ProviderId = "e926", InstanceId = "fixture-instance" };
+        BooruContentProfileSnapshot Rules(BooruPostClaimRating maximum, int revision)
+        {
+            BooruContentSettings settings = new(maximum, string.Empty, []);
+            return new(BooruContentProfileState.Ready, settings, new(revision, settings));
+        }
+        BooruWorkspaceContent content = new(Rules(BooruPostClaimRating.Questionable, 1));
+        session.BooruServices = new(search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { Content = content };
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        BooruCatalogStore catalog = new(profile.Path, session.ProfileLeaseForTests);
+        BooruPostClaim allowed = new(search.ProviderId, "41", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General,
+            RawRating: "s", InstanceId: search.InstanceId);
+        catalog.RecordObservation(allowed, Now, BooruFindingKind.Watcher, "w", "sky");
+        catalog.RecordObservation(allowed with { PostId = "42", Rating = BooruPostClaimRating.Questionable, RawRating = "q" },
+            Now.AddMinutes(1), BooruFindingKind.Watcher, "w", "sky");
+        catalog.RecordObservation(allowed with { PostId = "43", InstanceId = BooruPostKey.DefaultInstance },
+            Now.AddMinutes(2), BooruFindingKind.Watcher, "w", "sky");
+
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        ListBox watchers = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        ListBox findings = window.FindControl<ListBox>("DownloadsWatcherFindingsList")!;
+        await BooruTestSupport.WaitAsync(() => watchers.ItemCount == 1, "the scoped e926 watcher");
+        watchers.SelectedIndex = 0;
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2, "both visible findings of the exact instance");
+        Assert.Equal("42", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+
+        content.Publish(Rules(BooruPostClaimRating.General, 2));
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 1, "the open list narrowed by the new rules");
+        Assert.Equal("41", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+        Assert.Equal(Texts.T("downloads.watcher.counts", 1, 0, 0, 0),
+            window.FindControl<TextBlock>("DownloadsWatcherCounts")!.Text);
+
+        session.BooruServices = new BooruUiHarness().Services;
+        typeof(MainWindow).GetMethod("OnBooruChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+        await BooruTestSupport.WaitAsync(() => findings.ItemCount == 0 && !findings.IsEffectivelyVisible, "source replacement cleared the detail");
+        window.FindControl<Button>("DownloadsWatcherOpenPost")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(0, search.Requests);
+        Assert.Empty(harness.Queue.Loads);
+    });
 
     [Fact]
     public async Task ClosingAndReopeningAWorkbenchKeepsTheProfileOwnedWatcherModel()
@@ -233,7 +305,10 @@ public sealed class DownloadsBooruWatcherTests
                 BooruPostClaim generalPost = new("danbooru", "101", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.General, RawRating: "g");
                 BooruPostClaim explicitPost = new("danbooru", "102", BooruPostClaimPresence.Rating, Rating: BooruPostClaimRating.Explicit, RawRating: "e");
                 catalog.RecordObservation(generalPost, Now, BooruFindingKind.Watcher, "w-active", "landscape", _ => BooruOriginalIntent.Requested);
-                catalog.LinkLocalAsset("danbooru", "101", "asset-g", Path.Combine(profile.Path, "media", "101.png"));
+                string original = Path.Combine(profile.Path, "media", "101.png");
+                Directory.CreateDirectory(Path.GetDirectoryName(original)!);
+                File.WriteAllBytes(original, [1]);
+                catalog.LinkLocalAsset("danbooru", "101", "asset-g", original);
                 catalog.RecordObservation(explicitPost, Now, BooruFindingKind.Watcher, "w-active", "landscape", _ => BooruOriginalIntent.Requested);
                 catalog.LinkLocalAsset("danbooru", "102", "asset-e", Path.Combine(profile.Path, "media", "102.png"));
             }
@@ -508,6 +583,86 @@ public sealed class DownloadsBooruWatcherTests
             Assert.False(check.IsEnabled);
         }
         Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+    });
+
+    [Fact]
+    public void WatcherRowMenuKeepsItsPointerTargetAndRejectsRetiredActions() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(
+            BooruUiFixtures.Watcher("w-first", "same query", clock: harness.Clock),
+            BooruUiFixtures.Watcher("w-target", "same query", BooruWatcherStatus.Paused, harness.Clock));
+        session.BooruServices = harness.Services;
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "watcher rows");
+        list.SelectedIndex = 0;
+        ContextGestures.Settle(window);
+        ListBoxItem second = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+        Assert.False(second.IsSelected);
+        ContextMenu menu = RightClickRow(1);
+        var oldResume = Command(menu, "booru.ui.watcher.resume");
+        Command(menu, "watch.check").Execute(null);
+        Assert.Equal(["check:w-target"], MutationCalls());
+
+        BooruWatcherListModel model = session.GetBooruWatcherList(harness.Services);
+        await harness.Watchers.ResumeAsync("w-target", CancellationToken.None);
+        await model.RefreshAsync();
+        oldResume.Execute(null);
+        Assert.Equal(["check:w-target", "resume:w-target"], MutationCalls());
+        await BooruTestSupport.WaitAsync(() => !menu.IsOpen, "menu closed after watcher status change");
+
+        menu = RightClickRow(1);
+        var removedCheck = Command(menu, "watch.check");
+        await harness.Watchers.RemoveAsync("w-target", CancellationToken.None);
+        await model.RefreshAsync();
+        removedCheck.Execute(null);
+        Assert.Equal(["check:w-target", "resume:w-target", "remove:w-target"], MutationCalls());
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 1, "removed watcher disappeared");
+
+        menu = RightClickRow(0);
+        var retiredCheck = Command(menu, "watch.check");
+        BooruUiHarness replacement = new();
+        replacement.Watchers.Seed(BooruUiFixtures.Watcher("w-first", "same query", clock: replacement.Clock));
+        session.BooruServices = replacement.Services;
+        retiredCheck.Execute(null);
+        Assert.Equal(["check:w-target", "resume:w-target", "remove:w-target"], MutationCalls());
+        Assert.Empty(replacement.Watchers.Calls);
+
+        ContextMenu RightClickRow(int index)
+        {
+            ContextGestures.Settle(window);
+            ListBoxItem row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(index));
+            ContextGestures.RightClick(row);
+            ContextMenu opened = Assert.IsType<ContextMenu>(row.ContextMenu);
+            Assert.True(opened.IsOpen);
+            return opened;
+        }
+
+        static System.Windows.Input.ICommand Command(ContextMenu open, string id)
+        {
+            MenuItem item = Assert.Single(open.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
+            Assert.True(item.IsEnabled);
+            return Assert.IsAssignableFrom<System.Windows.Input.ICommand>(item.Command);
+        }
+
+        string[] MutationCalls() => harness.Watchers.Calls.Where(call => call != "list").ToArray();
     });
 
     [Fact]

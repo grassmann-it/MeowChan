@@ -376,6 +376,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         _beginTransportCooldownReset = beginTransportCooldownReset;
         _content = content;
         _scheduler.Changed += OnSchedulerChanged;
+        if (_content is not null) _content.Changed += NotifyChanged;
     }
 
     public event Action? Changed;
@@ -390,18 +391,19 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             DanbooruWatcherScheduler scheduler = _scheduler;
             DanbooruWatcherSchedulerSnapshot snapshot = scheduler.GetSnapshot();
+            BooruContentFilter? filter = _content?.Snapshot.Filter;
             // A load fault (unreadable catalog, invalid record) means nothing is scheduled: show it, not an empty list.
             if (snapshot.FaultCode is { } fault) throw new BooruPortException(fault);
             // Before the user confirms Booru content rules, the composition keeps the scheduler unloaded so no
             // automatic checks or recovery writes run. Project stored watchers read-only from the profile catalog.
             if (_content is not null && !scheduler.IsLoaded && !scheduler.IsStopping)
-                return ReadStoredWatchers();
+                return ReadStoredWatchers(filter);
             Dictionary<string, BooruWatcherView> counts = new(StringComparer.Ordinal);
             if (_catalog != null)
             {
                 try
                 {
-                    foreach (BooruWatcherView stored in BooruCatalogReadMapper.Watchers(_catalog.Read(), _sourceId))
+                    foreach (BooruWatcherView stored in BooruCatalogReadMapper.Watchers(_catalog.Read(), _sourceId, filter))
                         counts[stored.WatcherId] = stored;
                 }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
@@ -415,7 +417,38 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 counts.GetValueOrDefault(status.WatcherId))).ToArray();
         }, cancellationToken);
 
-    private IReadOnlyList<BooruWatcherView> ReadStoredWatchers()
+    public async Task<bool> CanOpenFindingAsync(string watcherId, BooruPostKey post, CancellationToken cancellationToken)
+    {
+        if (_catalog is not { } catalog || post.SourceId != _sourceId || post.InstanceId != BooruPostKey.DefaultInstance
+            || !post.IsValid || Volatile.Read(ref _disposed) != 0) return false;
+        using BooruPortAvailabilityGate.Lease? operation = _availability.TryEnter(cancellationToken);
+        if (operation is null) return false;
+        BooruContentFilter? filter = _content?.Snapshot.Filter;
+        try
+        {
+            bool allowed = await Task.Run(() =>
+            {
+                if (!operation.IsCurrent) return false;
+                BooruCatalogSnapshot snapshot = catalog.Read();
+                return snapshot.Watchers.Any(watcher => watcher.SourceId == _sourceId && watcher.WatcherId == watcherId
+                        && BooruCatalogReadMapper.Status(watcher.State) != BooruWatcherStatus.Removed)
+                    && snapshot.TryGetPost(post) is { } stored
+                    && stored.Findings.Any(finding => finding.Kind == BooruFindingKind.Watcher && finding.WatcherId == watcherId)
+                    && filter?.Evaluate(stored.Post).IsAllowed != false;
+            }, operation.Token).ConfigureAwait(false);
+            return allowed && operation.IsCurrent && Volatile.Read(ref _disposed) == 0
+                && ReferenceEquals(filter, _content?.Snapshot.Filter);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (!operation.IsCurrent) { return false; }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
+            or InvalidOperationException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    private IReadOnlyList<BooruWatcherView> ReadStoredWatchers(BooruContentFilter? filter)
     {
         if (_catalog is null) return [];
         BooruCatalogSnapshot catalog;
@@ -425,7 +458,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         {
             throw new BooruPortException(BooruCodes.CatalogUnreadable);
         }
-        IReadOnlyDictionary<string, (int Hits, int Loaded)> counts = BooruCatalogStore.WatcherFindingCounts(catalog, _sourceId);
+        var counts = BooruCatalogStore.WatcherFindings(catalog, filter);
         List<DanbooruWatcher> watchers = new();
         foreach (BooruWatcherRecord record in catalog.Watchers)
         {
@@ -438,8 +471,11 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             .ThenBy(item => item.WatcherId, StringComparer.Ordinal)
             .Select(watcher =>
             {
-                (int found, int loaded) = counts.GetValueOrDefault(watcher.WatcherId);
-                return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, found, loaded);
+                var hits = counts.GetValueOrDefault((_sourceId, BooruPostKey.DefaultInstance, watcher.WatcherId));
+                return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, hits.Hits, hits.Loaded) with
+                {
+                    LatestPostId = hits.LatestPostId, LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter
+                };
             })
             .ToArray();
     }
@@ -460,7 +496,11 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         return new BooruWatcherView(status.WatcherId, status.Query, mapped, status.CreatedAtUtc, status.LastCheckedAtUtc,
             mapped is BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown ? status.NextCheckAtUtc : null, cooldown, error,
             stored?.HitCount ?? 0, stored?.QueuedCount ?? 0, status.BaselineEstablished, status.BudgetLimited,
-            stored?.LatestPostId) { HiddenCount = status.LastCheck?.HiddenCount ?? 0, LastCheck = status.LastCheck };
+            stored?.LatestPostId)
+        {
+            HiddenCount = status.LastCheck?.HiddenCount ?? 0, LastCheck = status.LastCheck,
+            LatestPostSaved = stored?.LatestPostSaved, FindingsFilter = stored?.FindingsFilter
+        };
     }
 
     // Called only with availability closed and the old host physically drained. Escaped UI handles stay valid,
@@ -674,6 +714,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _scheduler.Changed -= OnSchedulerChanged;
+        if (_content is not null) _content.Changed -= NotifyChanged;
     }
 }
 

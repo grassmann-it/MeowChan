@@ -74,6 +74,11 @@ public partial class MainWindow
         BooruPage page = new(services, sources, installedSources: installedSources, watcherList: _session.GetBooruWatcherList);
         page.View.EditContent = () => RequestBooruContentChoice();
         page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
+        DesktopSessionHost session = _session;
+        page.View.CanNavigateWatcher = source => ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page)
+            && CanOpenBooru && _profileDialog is null && _selectedPage == WorkspacePage.Booru
+            && _session.ActiveBooruServices.Any(active => ReferenceEquals(active.Search, source));
+        page.View.ShowWatcherFindings = ShowDownloadsWatcherFindings;
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);
         // The sdk-mismatch repair route (MainWindow.BooruRepair): review, confirm, restart.

@@ -22,6 +22,70 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class BooruSearchDestinationTests
 {
+    [Theory]
+    [InlineData(BooruPostKey.DefaultInstance)]
+    [InlineData("second-instance")]
+    public void WatcherSearchUsesTheExactE926BindingAndPreservesEditsAtTheTabLimit(string instance) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness danbooru = new();
+            BooruUiHarness e926 = new();
+            FakeBooruSearchPort source = new() { ProviderId = "e926", ProviderName = "e926", InstanceId = instance };
+            FakeBooruSearchPort otherInstance = new()
+            {
+                ProviderId = "e926", InstanceId = instance == BooruPostKey.DefaultInstance ? "other" : BooruPostKey.DefaultInstance
+            };
+            const string watchedQuery = "wolf rating:s";
+            e926.Watchers.Seed(BooruUiFixtures.Watcher("w", watchedQuery, clock: e926.Clock));
+            BooruWorkbenchServices selected = new(source, e926.Queue, e926.Watchers, e926.Previews, e926.Clock);
+            BooruUiHarness foreign = new();
+            BooruWorkbenchServices other = new(otherInstance, foreign.Queue, foreign.Watchers, foreign.Previews, foreign.Clock);
+            using BooruPage page = new(danbooru.Services, [danbooru.Services, other, selected]);
+            Window window = new() { Content = page, Width = 1000, Height = 650 };
+            try
+            {
+                window.Show();
+                BooruComponentDispatcher.Wait(page.ActivateAsync());
+                BooruWorkbenchView view = page.View;
+                view.SearchTabsLimit = () => Config.BooruSearchTabsMinimum;
+                Assert.True(view.TryShowQueryInNewTab(watchedQuery, otherInstance));
+                int draft = Assert.Single(view.SearchTabs.Ids);
+                OpenWatcherSearch();
+                Assert.Equal((watchedQuery, 1), Assert.Single(source.Searches));
+                Assert.Equal(instance, page.Model.Search.View.InstanceId);
+                Assert.Equal(0, otherInstance.Requests);
+                Assert.Equal(0, danbooru.Search.Requests);
+                Assert.Equal(2, view.SearchTabs.Ids.Count);
+                int search = view.SearchTabs.ActiveId!.Value;
+
+                OpenWatcherSearch();
+                Assert.Equal(search, view.SearchTabs.ActiveId);
+                Assert.Single(source.Searches);
+                Assert.Equal(watchedQuery, view.SearchTabs.ViewOf(draft)!.Input);
+
+                view.ShowQuery("unfinished_edit");
+                OpenWatcherSearch();
+                Assert.Equal("unfinished_edit", page.Model.Search.View.Input);
+                Assert.Single(source.Searches);
+                Assert.Equal(Texts.T("booru.tabs.limit", 2), FindVisual<TextBlock>(view, BooruWorkbenchView.TabLimitNoticeName).Text);
+
+                view.CanNavigateWatcher = _ => false;
+                OpenWatcherSearch();
+                Assert.Equal(Texts.T("booru.ui.status.unavailable"), FindVisual<TextBlock>(view, BooruWorkbenchView.LinkNoteName).Text);
+                Assert.Single(source.Searches);
+
+                void OpenWatcherSearch()
+                {
+                    view.ShowWatchers(source);
+                    Settle(window);
+                    Click(FindVisual<Button>(view, BooruWorkbenchView.WatcherSearchPrefix + "w"));
+                    Settle(window);
+                }
+            }
+            finally { window.Close(); }
+        });
+
     [Fact]
     public void AlternateSubmissionPreservesSafebooruOrigin() => BooruComponentDispatcher.Run(() =>
     {

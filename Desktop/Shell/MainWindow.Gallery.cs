@@ -13,6 +13,7 @@ using Avalonia.Input;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Feedback;
 using MeowChan.Desktop.Localization;
@@ -476,12 +477,16 @@ public partial class MainWindow
     private void UpdateGalleryScope()
     {
         ResourceId? thread = _galleryThreads.FirstOrDefault() ?? _galleryEntries.FirstOrDefault()?.Key.Thread;
-        int providerPosts = _galleryEntries.Select(entry => entry.Key.Thread).Where(BooruMediaIdentity.IsBooruThread).Distinct().Count();
+        HashSet<BooruPostKey> providerPosts = new();
+        if (!_galleryResultsScope)
+            foreach (GalleryEntry entry in _galleryEntries)
+                if (BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out var post)) providerPosts.Add(post);
+        int threadCount = providerPosts.Count == 0 ? 0 : _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count();
         // Downloaded provider posts are no chan thread: a window of them is named by its source, a mixed one is a result list.
-        string scope = providerPosts > 0 && !_galleryResultsScope
-            ? providerPosts == _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count()
-                ? Texts.Count("booru.media.gallery.scope", providerPosts)
-                : Texts.T("gallery.results") + " · " + _galleryEntries.Select(entry => entry.Key.Thread).Distinct().Count() + " " + Texts.T("gallery.threads")
+        string scope = providerPosts.Count > 0
+            ? providerPosts.Count == threadCount
+                ? BooruText.SavedGalleryScope(providerPosts)
+                : Texts.T("gallery.results") + " · " + threadCount + " " + Texts.T("gallery.threads")
             : _galleryResultsScope
             ? Texts.T("gallery.results") + " · " + _galleryThreads.Count + " " + Texts.T("gallery.threads")
             : Texts.T("gallery.thread") + " · " + (thread == null ? string.Empty
