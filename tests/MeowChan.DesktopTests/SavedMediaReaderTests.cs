@@ -272,7 +272,7 @@ public sealed class SavedMediaReaderTests
 
         now += ReaderMediaSidebarRules.FollowIntervalMs;
         await ShowSidebarSelectionAsync(page, window, sidebar, b.Version);
-        QuickTagPopover shown = OpenSidebarEditor(window, sidebar);
+        QuickTagPopover shown = await OpenSidebarEditorAsync(window, sidebar);
         IdentitySuggestionBox input = ById<IdentitySuggestionBox>(shown.Frame, "ArchiveTagPopoverInput");
         EnterTag(window, input, "chosen-revision");
         await BooruTestSupport.WaitAsync(() => ReadTags(host).TagsOf(subjects['b']).Any(tag => tag.Name.Display == "chosen-revision"),
@@ -305,7 +305,7 @@ public sealed class SavedMediaReaderTests
         now += ReaderMediaSidebarRules.FollowIntervalMs;
         await ShowSidebarSelectionAsync(page, window, sidebar, "post.png");
 
-        QuickTagPopover editor = OpenSidebarEditor(window, sidebar);
+        QuickTagPopover editor = await OpenSidebarEditorAsync(window, sidebar);
         EnterTag(window, ById<IdentitySuggestionBox>(editor.Frame, "ArchiveTagPopoverInput"), "reference-post");
         await BooruTestSupport.WaitAsync(() => ReadTags(host).TagsOf(subjects['c']).Any(tag => tag.Name.Display == "reference-post"),
             "the tag on the post shown beside References");
@@ -337,7 +337,7 @@ public sealed class SavedMediaReaderTests
             tiles.SelectedItem = selected;
             ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
             await ShowSidebarSelectionAsync(page, window, sidebar, selected.Version);
-            QuickTagPopover editor = OpenSidebarEditor(window, sidebar);
+            QuickTagPopover editor = await OpenSidebarEditorAsync(window, sidebar);
             MediaTagDialog? dialog = null;
             if (advanced)
             {
@@ -591,9 +591,13 @@ public sealed class SavedMediaReaderTests
         return edit;
     }
 
-    private static QuickTagPopover OpenSidebarEditor(MainWindow window, ReaderMediaSidebar sidebar)
+    private static async Task<QuickTagPopover> OpenSidebarEditorAsync(MainWindow window, ReaderMediaSidebar sidebar)
     {
-        Click(window, SidebarEditButton(window, sidebar));
+        Button edit = SidebarEditButton(window, sidebar);
+        Click(window, edit);
+        // Opening the editor first verifies the displayed original on a worker.
+        await BooruTestSupport.WaitAsync(() => window.ArchiveTagPopover is { IsOpen: true } popover
+            && ReferenceEquals(popover.Anchor, edit), "the tag editor anchored to the reader sidebar button");
         QuickTagPopover editor = Assert.IsType<QuickTagPopover>(window.ArchiveTagPopover);
         Assert.Same(editor, QuickTagPopover.Current);
         Assert.True(editor.IsOpen);
