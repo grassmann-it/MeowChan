@@ -41,7 +41,7 @@ internal sealed record TagQueueItem(ResourceId Thread, string Directory, string 
     string Name, SavedMediaKind Kind, TagQueueState State, DateTimeOffset AddedAtUtc, DateTimeOffset? DoneAtUtc = null, string? GroupId = null, string? AttachmentRevisionKey = null)
 {
     internal const int MaximumNameCharacters = 256;
-    internal const int MaximumPathCharacters = 1_024;
+    internal const int MaximumPathCharacters = LocalMediaObservation.MaximumDirectoryLength;
     internal const int MaximumTokenCharacters = 256;
     internal const int MaximumGroupIdCharacters = 64;
 
@@ -97,7 +97,7 @@ internal sealed record TagQueueItem(ResourceId Thread, string Directory, string 
             : value.Length > 0 && value.Length <= maximum && !value.Any(char.IsControl);
         if (Thread == null || !Token(Thread.Source, MaximumTokenCharacters, false) || !Token(Thread.Board, MaximumTokenCharacters, false)
             || !Token(Thread.Thread, MaximumTokenCharacters, false)) return "thread";
-        if (!Token(Directory, MaximumPathCharacters, false)) return "directory";
+        if (!LocalMediaObservation.ValidText(Directory, MaximumPathCharacters)) return "directory";
         if (!Token(AssetId, MaximumTokenCharacters, false)) return "asset";
         if (Sha256?.Length != 64 || !Sha256.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f')) return "sha256";
         if (Length < 0) return "length";

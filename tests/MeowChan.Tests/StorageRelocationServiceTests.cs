@@ -452,6 +452,55 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal(newBooruDir, queueAfter.Items.Single(i => i.Thread == booruThread).Directory);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TagQueueDomainRefusalPrecedesSwitchMarkerAndAllReferenceWrites(bool newerBackup)
+    {
+        using TempDirectory temp = new();
+        await using Fixture f = await Fixture.OpenAsync(temp.Path);
+        MediaCommitResult media = await f.CommitAsync(First, "loose.bin");
+        string source = Path.GetDirectoryName(media.Path)!;
+        await f.RegisterAsync(First, source);
+        string name = Path.GetFileName(media.Path);
+        Assert.True(LocalMediaObservation.TryCreate(First, source, name, media.AssetId, media.Length, media.Sha256,
+            out LocalMediaObservation? observation));
+        PrivateTagStore tags = new(f.Profile, f.Lease);
+        tags.SetMediaSubjects(tags.Define("local").Tag, [new MediaTagSubject.Local(observation!, null)], assigned: true);
+        TagQueueStore queue = new(f.Profile, f.Lease);
+        Assert.Equal(1, queue.Add([new(First, source, media.AssetId!, media.Sha256.ToLowerInvariant(), media.Length,
+            "41", "original", null, null, null, null, false, name, name, SavedMediaKind.Other,
+            TagQueueState.Open, DateTimeOffset.UtcNow)]).Added);
+        string tagFile = Path.Combine(f.Profile, PrivateTagStore.FileName);
+        string queueFile = Path.Combine(f.Profile, TagQueueStore.FileName);
+        byte[] tagBytes = File.ReadAllBytes(tagFile), queueBytes = File.ReadAllBytes(queueFile);
+        string incompatibleFile = newerBackup ? queueFile + ".bak" : queueFile;
+        File.WriteAllText(incompatibleFile, """{"Version":99}""");
+        byte[] incompatibleBytes = File.ReadAllBytes(incompatibleFile);
+
+        f.CurrentRoot = f.Target;
+        StorageRelocationStatus blocked = await f.Service.StartAsync(f.Select(First));
+        Assert.Equal(StorageRelocationState.Blocked, blocked.State);
+        Assert.Equal(0, blocked.SwitchedBytes);
+        RelocationJournal journal = Assert.IsType<RelocationJournal>(new StorageRelocationJournal(f.Lease).Read());
+        Assert.True(journal.Current is { Copied: true, Switching: false });
+        Assert.Equal(source, await f.DirectoryOfAsync(First));
+        Assert.Equal(tagBytes, File.ReadAllBytes(tagFile));
+        Assert.Equal(incompatibleBytes, File.ReadAllBytes(incompatibleFile));
+        if (newerBackup) Assert.Equal(queueBytes, File.ReadAllBytes(queueFile));
+        Assert.Equal(Bytes, File.ReadAllBytes(media.Path));
+
+        if (newerBackup) File.Delete(incompatibleFile);
+        else File.WriteAllBytes(queueFile, queueBytes);
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.ResumeAsync()).State);
+        string target = await f.DirectoryOfAsync(First);
+        Assert.NotEqual(source, target);
+        Assert.Equal(target, Assert.Single(tags.ReadSnapshot().LocalRegistry.Occurrences).Locator.Directory);
+        Assert.Equal(target, Assert.Single(queue.Read().Items).Directory);
+        Assert.Equal(Bytes, File.ReadAllBytes(media.Path));
+        Assert.Equal(Bytes, File.ReadAllBytes(Path.Combine(target, name)));
+    }
+
     [Fact]
     public async Task NonBlockingFindingsCompleteVisiblyAndEndAsyncUnblocksStoppedOperation()
     {
@@ -526,6 +575,76 @@ public sealed class StorageRelocationServiceTests
         StorageRelocationStatus next = await reopened.Service.StartAsync(new(nextTarget, StorageRelocationScope.SelectedThreads, [Second]));
         Assert.Equal(StorageRelocationState.Completed, next.State);
         Assert.NotEqual(Path.GetDirectoryName(secondMedia), await reopened.DirectoryOfAsync(Second));
+    }
+
+    [Fact]
+    public async Task ReleaseReplayDeletesOriginalFilesOnlyForOwningProfile()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string journalPath = Path.Combine(profile, StorageRelocationJournal.FileName);
+        string targetRoot;
+        RelocationStage stage;
+        Guid operationId;
+        await using (Fixture owner = await Fixture.OpenAsync(temp.Path))
+        {
+            string source = await owner.SeedAsync(First);
+            targetRoot = owner.CurrentRoot = owner.Target;
+            StorageRelocationStatus completed = await owner.Service.StartAsync(owner.Select(First));
+            Assert.Equal(StorageRelocationState.Completed, completed.State);
+            operationId = completed.OperationId;
+
+            // Persist the checkpoint left by interruption after the release
+            // marker and before the first deletion. Keep real A/B files and references.
+            StorageRelocationJournal store = new(owner.Lease);
+            RelocationJournal journal = Assert.IsType<RelocationJournal>(store.Read());
+            Assert.Null(journal.Current);
+            stage = Assert.Single(journal.Completed) with { Releasing = true };
+            Assert.False(stage.Released);
+            Assert.Contains(stage.Files, file => Path.Combine(stage.Source, file.Name) == source);
+            using ProfileAdmissionToken admission = owner.Lease.Admission.EnterStoreWriter();
+            store.Write(journal with { ReleaseRequested = true, Completed = [stage] }, admission);
+        }
+
+        var files = stage.Files.Select(file =>
+        {
+            string source = Path.Combine(stage.Source, file.Name);
+            return (Source: source, Target: Path.Combine(stage.Target(targetRoot), file.Name), Content: File.ReadAllBytes(source));
+        }).ToArray();
+        byte[] checkpoint = File.ReadAllBytes(journalPath);
+        string copiedRoot = Path.Combine(temp.Path, "copied-root");
+        string copiedProfile = Directory.CreateDirectory(Path.Combine(copiedRoot, "profile")).FullName;
+        foreach (string file in Directory.EnumerateFiles(profile))
+            File.Copy(file, Path.Combine(copiedProfile, Path.GetFileName(file)));
+
+        await using (Fixture copy = await Fixture.OpenAsync(copiedRoot))
+        {
+            copy.CurrentRoot = targetRoot; // Pass the destination check against the actual B.
+            StorageRelocationStatus status = Assert.IsType<StorageRelocationStatus>(await copy.Service.GetStatusAsync());
+            Assert.Equal(operationId, status.OperationId);
+            Assert.Equal(StorageRelocationState.Completed, status.State);
+            Assert.True(status.ReleaseRequested);
+            Assert.True(status.ProtectedBytes > 0);
+            await Assert.ThrowsAsync<InvalidDataException>(() => copy.Service.ResumeAsync());
+            Assert.Equal(checkpoint, File.ReadAllBytes(journalPath));
+            Assert.Equal(checkpoint, File.ReadAllBytes(Path.Combine(copiedProfile, StorageRelocationJournal.FileName)));
+            foreach (var file in files)
+            {
+                Assert.Equal(file.Content, File.ReadAllBytes(file.Source));
+                Assert.Equal(file.Content, File.ReadAllBytes(file.Target));
+            }
+        }
+
+        await using Fixture reopened = await Fixture.OpenAsync(temp.Path, configuredTarget: true);
+        StorageRelocationStatus released = await reopened.Service.ResumeAsync();
+        Assert.Equal(operationId, released.OperationId);
+        Assert.Equal(StorageRelocationState.Completed, released.State);
+        Assert.Equal(stage.Bytes, released.ReleasedBytes);
+        foreach (var file in files)
+        {
+            Assert.False(File.Exists(file.Source));
+            Assert.Equal(file.Content, File.ReadAllBytes(file.Target));
+        }
     }
 
     private static string Url(ResourceId id) => $"https://stub.test/{id.Board}/thread/{id.Thread}";

@@ -85,6 +85,12 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
         });
     }
 
+    internal void EnsureOwner(RelocationJournal journal)
+    {
+        lease.EnsureDirectoryIdentity();
+        ValidateProfile(journal);
+    }
+
     private void ValidateProfile(RelocationJournal journal)
     {
         if (ProfileDirectoryIdentity.Capture(lease.ProfileDirectory).RelocationToken != journal.ProfileIdentity)

@@ -67,14 +67,30 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             imports.Read(token).Batches.ToArray(), external, profileRoots);
     });
 
-    internal RelocationSwitchUpdates Switch(ProfileAdmissionToken admission, RelocationStage stage, string target)
+    internal RelocationSwitchUpdates Switch(ProfileAdmissionToken admission, RelocationStage stage, string target,
+        Action beforeWrite)
     {
         HashSet<string> allowed = stage.RequestedNames.Concat(stage.Files.Select(file => file.Name))
             .ToHashSet(StorageRelocationPaths.Comparer);
         Dictionary<string, string> files = stage.Files.ToDictionary(file => Path.Combine(stage.Source, file.Name),
             file => Path.Combine(target, file.Name), StorageRelocationPaths.Comparer);
-        // Each store commits in its own transaction/replacement. A durable Switching
-        // checkpoint precedes this call. Repeating any prefix converges to the same paths.
+        HashSet<ResourceId> switchedThreads = stage.Threads
+            .Concat(stage.Imports.Select(ManualImportIdentity.Thread))
+            .Concat(stage.Booru.Select(BooruMediaIdentity.Thread))
+            .ToHashSet();
+        // The caller holds the profile write lock. Check both document changes before
+        // recording Switching or updating the archive. Replay uses the same checks
+        // and prepares only the references that still name the source.
+        Func<PrivateTagStoreSnapshot>? publishTags = null;
+        Func<TagQueueSnapshot>? publishQueue = null;
+        if (switchedThreads.Count != 0)
+        {
+            publishTags = _privateTags.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
+            publishQueue = _tagQueue.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
+        }
+        beforeWrite();
+        // Each store commits separately after the durable marker. Repeating any
+        // prefix converges to the same paths.
         using (SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadWrite))
         using (SqliteTransaction transaction = connection.BeginTransaction(deferred: false))
         {
@@ -93,19 +109,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
-        HashSet<ResourceId> switchedThreads = stage.Threads
-            .Concat(stage.Imports.Select(ManualImportIdentity.Thread))
-            .Concat(stage.Booru.Select(BooruMediaIdentity.Thread))
-            .ToHashSet();
-        PrivateTagStoreSnapshot? updatedTags = null;
-        TagQueueSnapshot? updatedQueue = null;
-        if (switchedThreads.Count != 0)
-        {
-            PrivateTagCommit tagCommit = _privateTags.SwitchStorageDirectoryAdmitted(switchedThreads, stage.Source, target, allowed, admission);
-            if (tagCommit.Changed) updatedTags = tagCommit.Snapshot;
-            updatedQueue = _tagQueue.SwitchStorageDirectoryAdmitted(switchedThreads, stage.Source, target, allowed, admission);
-        }
-        return new(updatedTags, updatedQueue);
+        return new(publishTags?.Invoke(), publishQueue?.Invoke());
     }
 
     internal string? FindProtection(RelocationStage stage, CancellationToken token)
