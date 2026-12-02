@@ -148,6 +148,7 @@ internal sealed partial class BooruWorkbenchView
         _searchOverflow.Focusable = true;
         bool pointerActivation = false;
         bool restoreOverflowFocus = false;
+        int? overflowTabId = null;
         _searchOverflow.AddHandler(PointerPressedEvent, (_, _) => pointerActivation = true,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         _searchOverflow.AddHandler(KeyDownEvent, (_, _) => pointerActivation = false,
@@ -178,17 +179,22 @@ internal sealed partial class BooruWorkbenchView
         ];
         menu.Opening += (_, _) =>
         {
+            overflowTabId = SearchTabs.ActiveId;
             restoreOverflowFocus = _searchOverflow.IsFocused && !pointerActivation;
             pointerActivation = false;
             EffectiveShortcutBindings bindings = ShortcutService.Current;
             foreach (SearchAction action in actions) action.RefreshGesture(bindings);
         };
-        menu.Closed += (_, _) => Dispatcher.UIThread.Post(() =>
+        menu.Closed += (_, _) =>
         {
-            if (menu.IsOpen || !_input.IsEffectivelyVisible) return;
-            if (!restoreOverflowFocus || !_searchOverflow.IsEffectivelyVisible || !_searchOverflow.Focus())
-                FocusSearchInput();
-        }, DispatcherPriority.Input);
+            int? closedTabId = overflowTabId;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_closed || menu.IsOpen || SearchTabs.ActiveId != closedTabId || !_input.IsEffectivelyVisible) return;
+                if (!restoreOverflowFocus || !_searchOverflow.IsEffectivelyVisible || !_searchOverflow.Focus())
+                    FocusSearchInput();
+            }, DispatcherPriority.Input);
+        };
 
         SearchToolbar toolbar = new(BuildSourcePicker(), _mode, _input, _submit, _cancel, _searchOverflow, menu, actions);
         AutomationProperties.SetAutomationId(toolbar, "BooruSearchToolbar");

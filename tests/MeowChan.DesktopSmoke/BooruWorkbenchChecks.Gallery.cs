@@ -427,7 +427,8 @@ internal static partial class BooruWorkbenchChecks
                 "Switching two loaded tabs disconnected the shared search surface.");
 
             await native.ClickAsync(Find<Button>(page, BooruWorkbenchView.OpenWatchersName));
-            await Program.WaitUntilAsync(() => page.View.Tabs.SelectedItem is TabItem { Name: BooruWorkbenchView.WatchersTabName });
+            await Program.WaitUntilAsync(() => page.View.Tabs.SelectedItem is TabItem selected
+                && selected.Name == BooruWorkbenchView.WatchersTabName);
             TabItem watchers = (TabItem)page.View.Tabs.SelectedItem!;
             Control watcherList = Find<Control>(page, BooruWorkbenchView.WatchersName);
             await Program.WaitUntilAsync(WatchersSelected);

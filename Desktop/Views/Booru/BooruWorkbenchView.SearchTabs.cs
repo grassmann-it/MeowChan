@@ -444,14 +444,16 @@ internal sealed partial class BooruWorkbenchView
     {
         bool showWatchers = ReferenceEquals(_tabs.SelectedItem, _watchersTab);
         if (_watchersContent.IsVisible == showWatchers) return;
-        if (showWatchers)
-        {
-            DismissLocalTags();
-            _mode.IsDropDownOpen = _sourcePicker.IsDropDownOpen = false;
-            _searchOverflow.Flyout?.Hide();
-        }
+        if (showWatchers) DismissSearchPopups();
         SearchContent.IsVisible = !showWatchers;
         _watchersContent.IsVisible = showWatchers;
+    }
+
+    private void DismissSearchPopups()
+    {
+        DismissLocalTags();
+        _mode.IsDropDownOpen = _sourcePicker.IsDropDownOpen = false;
+        _searchOverflow.Flyout?.Hide();
     }
 
     private TabResults CurrentTabResults() => new(_resultViewer?.CurrentPostId ?? _cursorPostId, _selectedResults);
@@ -462,7 +464,7 @@ internal sealed partial class BooruWorkbenchView
         if (_closed || _searchTabs is not { } tabs) return;
         if (_renderedSearchTab != tabs.ActiveId)
         {
-            DismissLocalTags();
+            DismissSearchPopups();
             if (_renderedSearchTab is { } previous) _tabResults[previous] = CurrentTabResults();
             _renderedSearchTab = tabs.ActiveId;
             DismissResultViewer();
