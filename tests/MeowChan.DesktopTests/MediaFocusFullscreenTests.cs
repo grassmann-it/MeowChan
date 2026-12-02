@@ -286,8 +286,8 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         string media = Source("Desktop/Shell/MainWindow.Media.cs"), navigation = Source("Desktop/Shell/MainWindow.Navigation.cs"),
             presentation = Source("Desktop/Shell/MainWindow.Presentation.cs"), gallery = Source("Desktop/Shell/MainWindow.Gallery.cs");
         Assert.Contains("_mediaPage.FocusModeChanged += on => { _mediaFocusActive = on; UpdateMediaFocusChrome(); };", media);
-        // Every navigation re-applies the rule (the page keeps its mode while another page is shown).
-        Assert.Contains("_selectedPage = page;\n        UpdateMediaFocusChrome();", navigation.Replace("\r\n", "\n"));
+        // Navigation reapplies the chrome after changing the page, with room for other unconditional hooks.
+        Assert.Matches(@"(?m)^        _selectedPage = page;\r?\n(?:        \w+\(\);\r?\n)*        UpdateMediaFocusChrome\(\);", navigation);
         // A saved setting applies to a mode that is already on.
         Assert.Contains("UpdateMediaFocusChrome();", presentation);
         // A gallery covering Media recomputes media focus. Window fullscreen controls the shared title bar independently.
