@@ -9,6 +9,46 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class ArchiveExportMediaSelectionTests
 {
+    [Fact]
+    public void DetachedExportDialogsKeepTheirModeSelectionsIndependent() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory workspace = new();
+        ArchivePage first = CreatePage();
+        ArchivePage second = CreatePage();
+        try
+        {
+            ResourceId id = new("4chan", "g", "42");
+            await first.OpenExportForThreadAsync(id, null);
+            RadioButton firstNew = Find<RadioButton>(first, "New");
+            RadioButton firstUpdate = Find<RadioButton>(first, "Update");
+            Assert.True(firstNew.IsChecked);
+            firstUpdate.IsChecked = true;
+            Assert.False(firstNew.IsChecked);
+
+            await second.OpenExportForThreadAsync(id, null);
+            RadioButton secondNew = Find<RadioButton>(second, "New");
+            RadioButton secondUpdate = Find<RadioButton>(second, "Update");
+            Assert.True(secondNew.IsChecked);
+            Assert.True(firstUpdate.IsChecked);
+            secondUpdate.IsChecked = true;
+            Assert.False(secondNew.IsChecked);
+            Assert.True(firstUpdate.IsChecked);
+
+            firstNew.IsChecked = true;
+            Assert.False(firstUpdate.IsChecked);
+            Assert.True(secondUpdate.IsChecked);
+        }
+        finally
+        {
+            first.EndLifetime();
+            second.EndLifetime();
+        }
+
+        ArchivePage CreatePage() => new(_ => throw new InvalidOperationException("The mode controls do not need an archive."),
+            (_, _) => Task.CompletedTask, _ => { }) { IsAvailable = true, LastExportDirectoryPreference = workspace.Path };
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
