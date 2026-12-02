@@ -119,7 +119,7 @@ internal static class ReaderReturnChecks
 
     private static async Task CheckCloseFocusAsync(MainWindow window)
     {
-        double width = window.Width, height = window.Height;
+        Size originalClient = window.ClientSize;
         PixelPoint position = window.Position;
         Exception? failureBeforeCleanup = null;
         try { await CheckCloseFocusCoreAsync(window); }
@@ -130,9 +130,9 @@ internal static class ReaderReturnChecks
             {
                 // The wide focus fixture must not become the following gallery
                 // fullscreen check's normal origin on a smaller scaled desktop.
-                window.Width = width; window.Height = height;
+                window.Width = originalClient.Width; window.Height = originalClient.Height;
                 window.Position = position;
-                await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, height));
+                await Program.WaitUntilAsync(() => MatchesClient(window, originalClient));
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
             }, exception => Console.Error.WriteLine("SMOKE cleanup failed in ReaderReturnChecks: " + exception));
         }
@@ -142,11 +142,18 @@ internal static class ReaderReturnChecks
     {
         // Use the actual MainWindow detach/attach/close path. The embedded reader
         // already has a visible anchor before opening the large reader.
-        const double width = 1915, height = 1045;
-        window.Width = width; window.Height = height;
+        Size preferred = new(1915, 1045);
+        WindowStartupFit target = ReaderUxChecks.SetFittedReaderWindow(window, preferred);
         window.Activate();
-        await Program.WaitUntilAsync(() => PresentationChecks.MatchesRequestedSize(window, width, height),
-            () => $"Large reader fixture size: requested={width}×{height}, client={window.ClientSize}, frame={window.FrameSize}, scale={window.RenderScaling}.");
+        string Geometry() => $"preferred={preferred}, fitted={target.Client}, client={window.ClientSize}, frame={window.FrameSize}, "
+            + $"position={window.Position}, scale={window.RenderScaling}, workingArea={window.Screens.ScreenFromWindow(window)?.WorkingArea}.";
+        await Program.WaitUntilAsync(() => MatchesClient(window, target.Client), () => "Large reader fixture size: " + Geometry());
+        Size frame = window.FrameSize ?? window.ClientSize;
+        Require(window.Screens.ScreenFromWindow(window) is { } screen
+            && frame.Width * window.RenderScaling <= screen.WorkingArea.Width + 1
+            && frame.Height * window.RenderScaling <= screen.WorkingArea.Height + 1,
+            "Large reader fixture frame exceeds its working area: " + Geometry());
+        Console.WriteLine("SMOKE reader return F8 geometry: " + Geometry());
         SmokeNavigation.GoTo(window, MainWindow.WorkspacePage.Archive);
         ArchivePage page = window.ArchivePage;
         await Program.WaitUntilAsync(() => !page.IsBusy);
@@ -220,6 +227,11 @@ internal static class ReaderReturnChecks
     private static double Top(ListBox list, string id) => list.GetVisualDescendants().OfType<ListBoxItem>()
         .Where(item => item.DataContext is ArchivePostRow row && row.Id == id)
         .Select(item => item.TranslatePoint(default, list)?.Y ?? double.NaN).DefaultIfEmpty(double.NaN).Single();
+    private static bool MatchesClient(Window window, Size size)
+    {
+        window.UpdateLayout();
+        return PresentationChecks.MatchesRequestedSize(window, size.Width, size.Height);
+    }
     private static async Task Flush(Window window)
     {
         await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Loaded);

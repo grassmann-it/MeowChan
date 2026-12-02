@@ -247,18 +247,16 @@ internal static class ReaderUxChecks
         Console.WriteLine("SMOKE reader UX: full-window ownership, readable media, real arrow routing, continuous post list, frozen thread navigation, A→D return, zoom, Tab and list-origin restore passed.");
     }
 
-    // Each scoped journey starts from its own real archive query and opened reader.
-    // No prior journey's selected post, gallery session or query snapshot is reused.
-    private static WindowStartupFit SetReaderJourneyGeometry(MainWindow window)
+    internal static WindowStartupFit SetFittedReaderWindow(MainWindow window, Size desired)
     {
         Avalonia.Platform.Screen screen = window.Screens.ScreenFromWindow(window)
             ?? throw new InvalidOperationException("Reader journey fixture has no native screen.");
         Size client = window.ClientSize;
         Size frame = window.FrameSize ?? client;
         WindowStartupFit target = WindowStartupGeometry.Fit(
-            new Size(1520, 920),
-            new Size(1520 + Math.Max(0, frame.Width - client.Width),
-                920 + Math.Max(0, frame.Height - client.Height)),
+            desired,
+            new Size(desired.Width + Math.Max(0, frame.Width - client.Width),
+                desired.Height + Math.Max(0, frame.Height - client.Height)),
             new Size(window.MinWidth, window.MinHeight), screen.WorkingArea, window.RenderScaling,
             window.Position, WindowStartupGeometry.NormalFrameInsetPixels);
         window.Width = target.Client.Width;
@@ -269,7 +267,8 @@ internal static class ReaderUxChecks
 
     internal static async Task RunJourneyAsync(MainWindow window, string id)
     {
-        WindowStartupFit target = SetReaderJourneyGeometry(window);
+        // Each scoped journey starts from its own real archive query and opened reader.
+        WindowStartupFit target = SetFittedReaderWindow(window, new Size(1520, 920));
         try
         {
             await Program.WaitUntilAsync(() =>
