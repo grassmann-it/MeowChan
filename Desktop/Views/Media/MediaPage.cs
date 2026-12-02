@@ -1062,7 +1062,7 @@ public sealed partial class MediaPage : UserControl
 
     /// <summary>
     /// Common entry to "Rate and tag…" for the selection row, menu, keyboard and inspector. The inspector
-    /// continues to act on its displayed tile independently of the grid selection.
+    /// continues to act on its displayed occurrence independently of the grid selection.
     /// </summary>
     private async Task OpenRateAndTagAsync(MediaLibraryEntry entry, MediaLibraryTileRow row, Control anchor, Func<bool> current, QuickTagInitialFocus initialFocus,
         CancellationToken sidebarToken = default)

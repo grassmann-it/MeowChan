@@ -83,9 +83,12 @@ public sealed partial class MediaPage
         // While a different filtered representative is loading, the preview is not a tag target of the new view.
         if (RowOfTile(MediaLibraryTileKey.Of(row.Tile), row.Index) is not { } shown || !SamePanelTagTarget(shown.Entry, row.Entry))
             return Task.CompletedTask;
-        bool Current() => !token.IsCancellationRequested && !_lifetime.IsCancellationRequested && _building == null
-            && _panelShown && !_panelObscured && IsEffectivelyVisible && anchor.IsEffectivelyVisible && SamePanelTagTarget(row.Entry, _panelRow?.Entry);
-        return OpenRateAndTagAsync(shown.Entry, shown, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        bool Current() => !token.IsCancellationRequested && SingleTagScopeIsCurrent(query, boundary)
+            && _panelShown && !_panelObscured && anchor.IsEffectivelyVisible && SamePanelTagTarget(row.Entry, _panelRow?.Entry);
+        // The sidebar shows one verified file, even when its tile groups several occurrences.
+        MediaLibraryTileRow target = shown.Tile.IsGroup ? shown with { Tile = shown.Tile with { Occurrences = [shown.Entry] } } : shown;
+        return OpenRateAndTagAsync(target.Entry, target, anchor, Current, QuickTagInitialFocus.TagInput, sidebarToken: token);
     }
 
     private Task RunMediaCommandOnPanelAsync(string id, MediaLibraryTileRow row)

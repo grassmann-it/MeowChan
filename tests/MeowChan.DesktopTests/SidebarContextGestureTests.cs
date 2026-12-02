@@ -129,9 +129,11 @@ public sealed class SidebarContextGestureTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MediaPanelGesturesFollowTheNewOccurrenceOfTheSameTile(bool useFilter) => Run(async (window, media) =>
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MediaPanelGesturesFollowTheNewOccurrenceOfTheSameTile(bool useFilter, bool keyboardTag) => Run(async (window, media) =>
     {
         MediaPage page = await OpenMediaAsync(window, tileCount: 1);
         MediaLibraryTileRow first = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>());
@@ -178,13 +180,38 @@ public sealed class SidebarContextGestureTests
         await BooruTestSupport.WaitAsync(() => externalPaths.Count != 0, "the new occurrence to open externally");
         Assert.Equal(media[1].Path, Assert.Single(externalPaths));
 
-        ContextGestures.RightClick(picture);
-        QuickTagSurface editor = await OpenTagsAsync(page.MediaMenu);
+        PrivateTagStoreSnapshot before = ReadSavedTags(window);
+        QuickTagSurface draft = await OpenEditorAsync();
+        draft.Input.Text = "discarded-occurrence";
+        ContextGestures.Click(draft.CloseButton);
+        await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current == null, "the draft to close");
+        PrivateTagStoreSnapshot discarded = ReadSavedTags(window);
+        Assert.Equal(before.Revision, discarded.Revision);
+        Assert.Empty(discarded.MediaAssignments);
+
+        QuickTagSurface editor = await OpenEditorAsync();
+        Assert.Equal(1, editor.Session.Target.Coverage().Total);
         editor.Input.Text = "new-occurrence";
         Assert.True(await editor.CommitTypedAsync());
         PrivateTagStoreSnapshot saved = ReadSavedTags(window);
+        Assert.Equal(before.Revision + 1, saved.Revision);
+        Assert.Single(saved.MediaAssignments);
+        Assert.Empty(saved.ThreadAssignments);
+        Assert.Empty(saved.LocalAssignments);
         Assert.Empty(saved.TagsOf(media[0].Subject));
         Assert.Equal("new-occurrence", Assert.Single(saved.TagsOf(media[1].Subject)).Name.Display);
+
+        async Task<QuickTagSurface> OpenEditorAsync()
+        {
+            if (!keyboardTag)
+            {
+                ContextGestures.RightClick(picture);
+                return await OpenTagsAsync(page.MediaMenu);
+            }
+            ContextGestures.KeyStroke(frame, Key.R, PhysicalKey.R);
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }, "the sidebar tag shortcut");
+            return QuickTagPopover.Current!.Surface!;
+        }
     }, identicalOccurrences: true);
 
     [Fact]
