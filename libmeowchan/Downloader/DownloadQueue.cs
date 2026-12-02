@@ -8,6 +8,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Boards.Base;
 using MeowChan.Interfaces;
 using MeowChan.Notifications;
 using MeowChan.Storage;
@@ -812,11 +813,11 @@ public partial class DownloadQueue
 
     // A watch must be free to observe other media while a durable destination is
     // blocked. The scheduler retains this admission and wakes on target recovery.
-    internal Task<bool> EnqueueObservedMediaAsync(DownloadItem item, CancellationToken cancellationToken)
-        => EnqueueCoreAsync(item, cancellationToken, parkBlocked: JournalFor(item) != null);
+    internal Task<bool> EnqueueObservedMediaAsync(DownloadItem item, CancellationToken cancellationToken, BaseThread? route = null)
+        => EnqueueCoreAsync(item, cancellationToken, parkBlocked: JournalFor(item) != null, route: route);
 
     private async Task<bool> EnqueueCoreAsync(DownloadItem item, CancellationToken cancellationToken, MediaWork? expected = null,
-        bool parkBlocked = false)
+        bool parkBlocked = false, BaseThread? route = null)
     {
         using IDisposable admissionTransition = BeginTransition(item, executing: false);
         PreparedDownload prepared = Prepare(item);
@@ -828,7 +829,7 @@ public partial class DownloadQueue
             lock (_stateLock)
             {
                 if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
-                cleanup = CleanupWaitLocked(item);
+                cleanup = route == null ? CleanupWaitLocked(item) : null;
             }
             if (cleanup == null)
             {
@@ -848,23 +849,35 @@ public partial class DownloadQueue
                 LinkedListNode<AdmissionWaiter>? createdNode = null;
                 try
                 {
-                using (Transition transition = EnterDurable(item))
-                {
-                    // Store I/O happens outside the state lock; ownership is re-validated before publication.
-                    if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission)) return false;
-                    lock (_stateLock)
+                    // Catalog-free Chan watches bind at the journal. Capacity and target
+                    // waits below never hold the settings gate.
+                    using IDisposable? routing = route == null ? null
+                        : await route.EnterChanMediaAdmissionAsync(cancellationToken).ConfigureAwait(false);
+                    if (route != null)
                     {
-                        if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
-                        cleanup = CleanupWaitLocked(item);
-                        if (cleanup == null)
+                        cancellationToken.ThrowIfCancellationRequested();
+                        item = route.RouteObservedMedia(item, route.MediaOutputRoot);
+                        prepared = Prepare(item);
+                        lock (_stateLock) cleanup = CleanupWaitLocked(item);
+                    }
+                    if (cleanup == null)
+                    {
+                        using Transition transition = EnterDurable(item);
+                        // Store I/O happens outside the state lock; ownership is re-validated before publication.
+                        if (!PrepareDurableAdmission(ref item, prepared, expected, transition.Admission, route)) return false;
+                        lock (_stateLock)
                         {
-                            created = new AdmissionWaiter(item);
-                            createdNode = _admissionWaiters.AddLast(created);
-                            PulseCapacityLocked();
-                            admitted = true;
+                            if (_stopping || _cancelledThreads.TryGetValue(item.Thread, out _)) return false;
+                            cleanup = CleanupWaitLocked(item);
+                            if (cleanup == null)
+                            {
+                                created = new AdmissionWaiter(item);
+                                createdNode = _admissionWaiters.AddLast(created);
+                                PulseCapacityLocked();
+                                admitted = true;
+                            }
                         }
                     }
-                }
                 }
                 catch (ProducerSuspendedException) { continue; }
                 if (admitted)
@@ -959,7 +972,8 @@ public partial class DownloadQueue
     }
 
     /// <summary>Caller holds the resource fence, never _stateLock during I/O.</summary>
-    private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null, ProfileAdmissionToken? admission = null)
+    private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
+        ProfileAdmissionToken? admission = null, BaseThread? route = null)
     {
         IWorkStateStore? store = JournalFor(item);
         if (store == null) return true;
@@ -1015,6 +1029,7 @@ public partial class DownloadQueue
         if (next.Status is MediaWorkStatus.NeedsIntervention or MediaWorkStatus.Expired or MediaWorkStatus.Excluded) return false;
         if (!next.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && next.HttpStatus == 404 && now >= end.AddHours(12)) return false;
         if (!WorkStateAccess.For(store).TryCommitMedia(next, previous, admission)) return false;
+        route?.RememberJournalDestination(item);
         if (next.DueAt is DateTimeOffset due && due > now)
         {
             lock (_stateLock)

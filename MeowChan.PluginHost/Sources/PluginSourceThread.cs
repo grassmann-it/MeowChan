@@ -33,6 +33,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
     public override Uri ThreadUri { get; } = canonical;
     public override string NiceName => $"{Title} ({ThreadId})";
     public override bool SupportsContent => true;
+    internal override bool RoutesChanMedia => true;
     private string _catalogOpeningText = string.Empty;
     public string CatalogOpeningText
     {
@@ -187,7 +188,7 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
                             _ => null
                         };
                         string key = MediaKey(mediaId, attachment.Variant);
-                        (destination, legacy) = ResolveObservedMediaPath(_knownMedia, key, mediaId, attachment.Variant,
+                        (destination, legacy) = ResolveStandaloneMediaPath(_knownMedia, key, mediaId, attachment.Variant,
                             destination, legacy);
                         string acquisitionKey = MediaRevisionKeys.CreateAcquisitionKey(resource, provider!);
                         if (!references.TryGetValue(acquisitionKey, out List<AttachmentRevisionReference>? acquisitionReferences))
@@ -230,16 +231,14 @@ internal sealed class PluginSourceThread(PluginSourceBoard board, string threadI
         CapturedThreadSnapshot capture = new(resource, Url, title,
             state, DateTimeOffset.UtcNow, DownloadDirectory, posts.AsReadOnly())
             { DecimalPostOrder = Source.Description.PostOrder == PostOrderKind.DecimalPostId };
-        if (state == ThreadSourceState.Archived) await ObserveSourceEndWithCancellationAsync(state, capture, token).ConfigureAwait(false);
-        Title = title;
-        foreach (KeyValuePair<string, DownloadItem> item in observedMedia) _knownMedia[item.Key] = item.Value;
-        await CaptureContentAsync(capture, token, contentScope).ConfigureAwait(false);
+        IReadOnlyList<DownloadItem>? selected = await AcceptChanObservationAsync(_knownMedia, observedMedia,
+            capture, state == ThreadSourceState.Archived, token, contentScope).ConfigureAwait(false);
         _validators = snapshot.Validators;
         _hasSnapshot = true;
         _retryAt = null;
-                _deferredHistory = null;
-                _retryFailure = null;
-        await EnqueueKnownMediaAsync(queue, _knownMedia, token, contentScope).ConfigureAwait(false);
+        _deferredHistory = null;
+        _retryFailure = null;
+        await EnqueueSelectedMediaAsync(queue, selected, token).ConfigureAwait(false);
         if (state != ThreadSourceState.Active) await SettleTerminalWorkAsync().ConfigureAwait(false);
     }
 

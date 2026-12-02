@@ -48,7 +48,7 @@ public class DownloadItem
     }
 
     public Uri DownloadUri { get; }
-    public string DestinationPath { get; }
+    public string DestinationPath { get; private set; }
     public IImageBoard ImageBoard { get; }
     public IThread Thread { get; }
     public string MediaIdentifier { get; }
@@ -123,7 +123,15 @@ public class DownloadItem
         return copy;
     }
     public string? OriginalFileName { get; }
-    public string? LegacyPath { get; }
+    public string? LegacyPath { get; private set; }
+    internal DownloadItem WithObservedPaths(string destination, string? legacy)
+    {
+        if (DestinationPath == destination && LegacyPath == legacy) return this;
+        DownloadItem copy = (DownloadItem)MemberwiseClone();
+        copy.DestinationPath = destination;
+        copy.LegacyPath = legacy;
+        return copy;
+    }
     internal IOriginalMediaFilter? Filter { get; set; }
     internal string? FilterPostId { get; set; }
     internal int FilterPosition { get; set; }

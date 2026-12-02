@@ -39,6 +39,7 @@ public class FourChanThread : BaseThread, IThread
         set { _catalogOpeningText = value; SetOpeningTitle(value); }
     }
     public override bool SupportsContent => true;
+    internal override bool RoutesChanMedia => true;
     public override IBoard Board { get; }
     public override string ThreadId { get; }
     public override string NiceName => $"{Title} ({ThreadId})";
@@ -152,12 +153,11 @@ public class FourChanThread : BaseThread, IThread
                 string.IsNullOrWhiteSpace(sourceTitle) ? SourceTitle : sourceTitle,
                 archived ? ThreadSourceState.Archived : SourceState, DateTimeOffset.UtcNow, DownloadDirectory,
                 capturedPosts.AsReadOnly());
-            if (archived) await ObserveSourceEndAsync(ThreadSourceState.Archived, capturedSnapshot);
-            foreach (KeyValuePair<string, DownloadItem> item in media) _knownMedia[item.Key] = item.Value;
-            await CaptureContentAsync(capturedSnapshot, cancellationToken);
+            IReadOnlyList<DownloadItem>? selected = await AcceptChanObservationAsync(_knownMedia, media,
+                capturedSnapshot, archived, cancellationToken);
             _lastModified = response.Content.Headers.LastModified;
             _hasSnapshot = true;
-            await EnqueueKnownMediaAsync(queue, _knownMedia, cancellationToken);
+            await EnqueueSelectedMediaAsync(queue, selected, cancellationToken);
             if (archived) await SettleTerminalWorkAsync();
         }
         finally
@@ -170,7 +170,7 @@ public class FourChanThread : BaseThread, IThread
     {
         string destination = StorageLayout.GetMediaPath(outputRoot, Board.ImageBoard.Name,
             Board.BoardCode, ThreadId, file.Id!, file.Extension!);
-        var (boundDestination, legacy) = ResolveObservedMediaPath(_knownMedia, file.Id!, file.Id!, "original",
+        var (boundDestination, legacy) = ResolveStandaloneMediaPath(_knownMedia, file.Id!, file.Id!, "original",
             destination, GetLegacyPath(outputRoot, file.FileName!));
         return new DownloadItem(file.Url!, boundDestination, Board.ImageBoard, this, file.Id!,
             file.Size, file.Md5, file.FileName, legacy);

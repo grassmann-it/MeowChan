@@ -62,7 +62,7 @@ public sealed class ThreadContentRuntime : IAsyncDisposable
         ArchiveThreadSummary summary = await Catalog.RegisterThreadAdmittedAsync(admission, new ArchiveThreadRegistration(id, thread.Url,
             thread.SourceTitle, directory, !restored), cancellationToken).ConfigureAwait(false);
         ThreadContentContext context = new ThreadContentContext(this, summary);
-        await context.InitializeFiltersAsync(cancellationToken).ConfigureAwait(false);
+        await context.InitializeFiltersAsync(cancellationToken, thread.HasChanMediaRouting).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         ValidateAdmission(admission);
         thread.RestoreTitleMetadata(summary.Title, context.OpeningTitle);
@@ -122,6 +122,7 @@ internal sealed class ThreadContentContext
     // and leaves no disposable wait handle on the individual watch.
     private readonly Channel<byte> _captureGate = Channel.CreateBounded<byte>(1);
     private readonly ConcurrentDictionary<(string MediaId, string Variant), CandidateDecision> _decisions = new();
+    private readonly Dictionary<(string MediaId, string Variant), string> _capturedDestinations = new();
     private long _decisionRelocationRevision;
     private readonly ConcurrentDictionary<(string MediaId, string Variant), (string PostId, int Position)> _postIds = new();
     private readonly ConcurrentDictionary<string, IReadOnlyList<AttachmentRevisionReference>> _attachmentReferences = new(StringComparer.Ordinal);
@@ -204,12 +205,13 @@ internal sealed class ThreadContentContext
     internal Task SetCaptureEnabledAsync(bool enabled, CancellationToken cancellationToken)
         => _runtime.WithStoreWriterAsync(admission => SetCaptureEnabledAdmittedAsync(admission, enabled, cancellationToken), cancellationToken);
 
-    internal async Task SetCaptureEnabledAdmittedAsync(ProfileAdmissionToken admission, bool enabled, CancellationToken cancellationToken)
+    internal async Task SetCaptureEnabledAdmittedAsync(ProfileAdmissionToken admission, bool enabled, CancellationToken cancellationToken,
+        Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? route = null)
     {
         ValidateAdmission(admission);
         await _runtime.Catalog.SetCaptureEnabledAdmittedAsync(admission, _id, enabled, cancellationToken).ConfigureAwait(false);
         lock (_state) { _enabled = enabled; }
-        if (enabled) await CaptureAdmittedAsync(admission, null, cancellationToken, forceLatest: true).ConfigureAwait(false);
+        if (enabled) await CaptureAdmittedAsync(admission, null, cancellationToken, forceLatest: true, route: route).ConfigureAwait(false);
     }
 
     internal Task CaptureAsync(CapturedThreadSnapshot? observed, CancellationToken cancellationToken, bool forceLatest = false,
@@ -218,7 +220,8 @@ internal sealed class ThreadContentContext
             restoredObservation), cancellationToken);
 
     internal async Task CaptureAdmittedAsync(ProfileAdmissionToken admission, CapturedThreadSnapshot? observed,
-        CancellationToken cancellationToken, bool forceLatest = false, bool restoredObservation = false)
+        CancellationToken cancellationToken, bool forceLatest = false, bool restoredObservation = false,
+        Func<CapturedThreadSnapshot, CapturedThreadSnapshot>? route = null)
     {
         ValidateAdmission(admission);
         await _captureGate.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
@@ -253,9 +256,11 @@ internal sealed class ThreadContentContext
         {
             // Pending post captures can predate later metadata-only observations.
             string title = _pendingTitle ?? _savedTitle;
-            await _runtime.Catalog.CapturePreservingRevisionsAdmittedAsync(admission, _pending with {
+            CapturedThreadSnapshot capture = route?.Invoke(_pending) ?? _pending;
+            await _runtime.Catalog.CapturePreservingRevisionsAdmittedAsync(admission, capture with {
                 Title = title, SourceState = _lastObservedSourceState ?? _pending.SourceState
             }, cancellationToken).ConfigureAwait(false);
+            if (route != null) RememberCapturedDestinations(capture.Posts);
             _savedTitle = title;
             _pendingTitle = null;
             lock (_state)
@@ -301,6 +306,23 @@ internal sealed class ThreadContentContext
 
     internal string? FindPreviouslySavedDestination(string mediaId, string variant) =>
         _previouslySaved?.GetValueOrDefault((mediaId, variant));
+
+    internal CandidateDecision? FindDecision(string mediaId, string variant) =>
+        _decisions.GetValueOrDefault((mediaId, variant));
+
+    internal string? FindCapturedDestination(string mediaId, string variant)
+    {
+        lock (_state) return _capturedDestinations.GetValueOrDefault((mediaId, variant));
+    }
+
+    private void RememberCapturedDestinations(IEnumerable<CapturedPost> posts)
+    {
+        lock (_state)
+            foreach (CapturedPost post in posts)
+                foreach (CapturedAttachment attachment in post.Attachments ?? Array.Empty<CapturedAttachment>())
+                    if (attachment.MediaId != null && attachment.PlannedPath != null)
+                        _capturedDestinations.TryAdd((attachment.MediaId, attachment.Variant), attachment.PlannedPath);
+    }
 
     internal async Task LoadSavedDestinationsAsync(CancellationToken token)
     {
@@ -446,7 +468,7 @@ internal sealed class ThreadContentContext
         return item;
     }
 
-    internal async Task InitializeFiltersAsync(CancellationToken token)
+    internal async Task InitializeFiltersAsync(CancellationToken token, bool restoreDestinations = false)
     {
         foreach (CandidateDecision decision in await _runtime.Catalog.GetDecisionsAsync(_id, token).ConfigureAwait(false))
             _decisions[(decision.Metadata.Key.MediaId, decision.Metadata.Key.Variant)] = decision;
@@ -460,7 +482,12 @@ internal sealed class ThreadContentContext
         ArchivedThreadView? view = await reader.ReadThreadAsync(_id, token).ConfigureAwait(false);
         if (view != null)
             OpeningTitle = ArchiveText.PlainText(ThreadTitleText.OpeningHtml(_id, view.Posts));
-        if (view != null) for (int offset = 0; offset < view.PostCount; offset += 500) RememberPostIds(view.GetPosts(offset, 500));
+        if (view != null) for (int offset = 0; offset < view.PostCount; offset += 500)
+        {
+            IReadOnlyList<CapturedPost> posts = view.GetPosts(offset, 500);
+            RememberPostIds(posts);
+            if (restoreDestinations) RememberCapturedDestinations(posts);
+        }
     }
 
     internal void RememberPostIds(IEnumerable<CapturedPost> posts)
