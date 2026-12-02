@@ -105,13 +105,15 @@ internal sealed class BooruWatcherListModel : IDisposable
     internal async Task RefreshAsync()
     {
         long id;
+        CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return;
             id = ++_refreshId;
+            token = _lifetime.Token;
         }
         IReadOnlyList<BooruWatcherView> list;
-        try { list = await _port.ListAsync(_lifetime.Token).ConfigureAwait(false); }
+        try { list = await _port.ListAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -129,7 +131,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         }
         // The catalog size is a convenience next to the list: a failed read only hides the warning.
         BooruCatalogUsageView? storage;
-        try { storage = await _port.GetCatalogUsageAsync(_lifetime.Token).ConfigureAwait(false); }
+        try { storage = await _port.GetCatalogUsageAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
         catch (Exception exception) when (exception is not OutOfMemoryException) { storage = null; }
         lock (_gate)
@@ -174,14 +176,16 @@ internal sealed class BooruWatcherListModel : IDisposable
 
     internal async Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery)
     {
+        CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Failed, "closed");
             if (_view.Creating) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "busy");
             _view = _view with { Creating = true };
+            token = _lifetime.Token;
         }
         RaiseChanged();
-        BooruWatcherCommandResult result = await RunAsync(() => _port.CreateAsync(canonicalQuery, _lifetime.Token)).ConfigureAwait(false);
+        BooruWatcherCommandResult result = await RunAsync(() => _port.CreateAsync(canonicalQuery, token)).ConfigureAwait(false);
         lock (_gate) _view = _view with { Creating = false };
         RaiseChanged();
         if (result.Status == BooruWatcherCommandStatus.Done) await RefreshAsync().ConfigureAwait(false);
@@ -211,14 +215,16 @@ internal sealed class BooruWatcherListModel : IDisposable
     /// <summary>Clears only the Danbooru host/provider cooldown; it never starts a check or queues an original.</summary>
     internal async Task<BooruWatcherCommandResult> ResetProviderCooldownAsync()
     {
+        CancellationToken token;
         lock (_gate)
         {
             if (_disposed) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Failed, "closed");
             if (_view.Resetting) return new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "busy");
             _view = _view with { Resetting = true, Notice = null };
+            token = _lifetime.Token;
         }
         RaiseChanged();
-        BooruWatcherCommandResult result = await RunAsync(() => _port.ResetProviderCooldownAsync(_lifetime.Token)).ConfigureAwait(false);
+        BooruWatcherCommandResult result = await RunAsync(() => _port.ResetProviderCooldownAsync(token)).ConfigureAwait(false);
         lock (_gate)
         {
             _view = _view with
@@ -302,6 +308,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         Func<string, CancellationToken, Task<BooruWatcherCommandResult>> call,
         Func<BooruWatcherCommandResult, BooruNotice?> success, bool refreshAfter)
     {
+        CancellationToken token;
         lock (_gate)
         {
             int index = _view.Rows.IndexWhere(row => row.WatcherId == watcherId);
@@ -309,9 +316,10 @@ internal sealed class BooruWatcherListModel : IDisposable
             // checking or removed watcher never reaches the port.
             if (_disposed || index < 0 || block(_view.Rows[index]) != BooruWatcherBlock.None) return null;
             _view = _view with { Rows = _view.Rows.SetItem(index, _view.Rows[index] with { Busy = true, Message = null }) };
+            token = _lifetime.Token;
         }
         RaiseChanged();
-        BooruWatcherCommandResult result = await RunAsync(() => call(watcherId, _lifetime.Token)).ConfigureAwait(false);
+        BooruWatcherCommandResult result = await RunAsync(() => call(watcherId, token)).ConfigureAwait(false);
         lock (_gate)
         {
             int index = _view.Rows.IndexWhere(row => row.WatcherId == watcherId);
@@ -369,6 +377,7 @@ internal sealed class BooruWatcherListModel : IDisposable
         }
         _port.Changed -= OnPortChanged;
         _lifetime.Cancel();
+        _lifetime.Dispose();
         Changed = null;
     }
 }

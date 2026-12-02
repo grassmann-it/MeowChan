@@ -111,6 +111,8 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
     internal event Action? Changed;
 
     internal TimeSpan Interval => _options.Interval;
+    internal bool IsLoaded { get { lock (_sync) return _loaded; } }
+    internal bool IsStopping { get { lock (_sync) return _stopping; } }
 
     /// <summary>
     /// Loads every stored watcher, recovers checks interrupted by a crash, restores the provider cooldown

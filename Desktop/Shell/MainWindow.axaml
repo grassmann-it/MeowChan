@@ -455,6 +455,7 @@
                                 <TextBlock x:Name="DownloadsWatcherListState" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                 <WrapPanel>
                                     <Button x:Name="DownloadsWatcherReload" Classes="localized" Tag="booru.ui.watchers.retry" IsVisible="False" />
+                                    <Button x:Name="DownloadsWatcherContentRules" AutomationProperties.AutomationId="DownloadsWatcherContentRules" Classes="localized primary" Tag="booru.content.title" IsVisible="False" />
                                     <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.openBooru" IsVisible="False" />
                                 </WrapPanel>
                             </StackPanel>

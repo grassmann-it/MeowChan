@@ -29,6 +29,9 @@ internal static class DownloadsWatcherProjection
         _ => DownloadsWatcherFilter.Waiting
     };
 
+    internal static int VisibleNewPosts(DanbooruWatcherCheckSummary check) =>
+        Math.Max(0, check.NewPosts - check.HiddenCount);
+
     internal static DateTimeOffset? RetryAt(BooruWatcherView watcher, DateTimeOffset now)
     {
         DateTimeOffset? unavailable = watcher.LastCheck is { Kind: DanbooruWatcherCheckKind.SourceUnavailable } check

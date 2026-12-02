@@ -116,6 +116,7 @@ public partial class MainWindow
         DownloadsWatcherCheck.Click += (_, _) => RunDownloadsWatcherCommand(check: true);
         DownloadsWatcherPause.Click += (_, _) => RunDownloadsWatcherCommand(check: false);
         DownloadsWatcherReload.Click += (_, _) => RefreshDownloadsWatcherLists();
+        DownloadsWatcherContentRules.Click += (_, _) => { if (CanUseDownloadsWatchers) RequestBooruContentChoice(); };
         DownloadsWatcherBrowse.Click += (_, _) => { if (CanUseDownloadsWatchers) ShowBooruWorkbench(); };
         DownloadsWatcherOpenBooru.Click += (_, _) => OpenActions.Start(OpenDownloadsWatcherInBooruAsync, "downloads.watcher.open");
         DownloadsWatcherAccount.Click += (_, _) => OpenDownloadsWatcherAccount();
@@ -232,10 +233,14 @@ public partial class MainWindow
             OpenActions.Start(source.Model.RefreshAsync, "downloads.watcher.list");
     }
 
+    internal Func<BooruWorkbenchServices, BooruAccountManagement?>? DownloadsWatcherAccountForTests { get; set; }
+
     private BooruAccountManagement? GetDownloadsWatcherAccount(BooruWorkbenchServices services) =>
-        _session.Plugins?.GetBooruAccounts().FirstOrDefault(account => account.Scope.PluginId == services.PluginId
-            && account.Scope.SourceId == services.Search.ProviderId && account.Scope.InstanceId == services.Search.InstanceId
-            && account.Descriptor.Operations.HasFlag(BooruAccountOperations.Watcher));
+        DownloadsWatcherAccountForTests is { } overrideAccount
+            ? overrideAccount(services)
+            : _session.Plugins?.GetBooruAccounts().FirstOrDefault(account => account.Scope.PluginId == services.PluginId
+                && account.Scope.SourceId == services.Search.ProviderId && account.Scope.InstanceId == services.Search.InstanceId
+                && account.Descriptor.Operations.HasFlag(BooruAccountOperations.Watcher));
 
     private async Task ReadDownloadsWatcherAccountAsync(WatcherSource source, BooruAccountManagement account, CancellationToken token)
     {
@@ -250,6 +255,20 @@ public partial class MainWindow
             RenderDownloadsWatchers();
         }
     }
+
+    private bool DownloadsWatcherNeedsContentChoice => _downloadsWatcherContent?.HasChoice == false;
+
+    private string? DownloadsWatcherContentProblem()
+    {
+        if (_downloadsWatcherContent is not { HasChoice: false } content) return null;
+        return content.Snapshot.State is BooruContentProfileState.Unreadable or BooruContentProfileState.Unsupported
+            ? Texts.T("booru.content.readError", BooruContentProfileStore.FileName)
+            : Texts.T("booru.content.prompt");
+    }
+
+    private bool DownloadsWatcherAccountPending(WatcherSource source) =>
+        GetDownloadsWatcherAccount(source.Services) is { Descriptor.Access: BooruAccountAccess.Required }
+        && !_downloadsWatcherAccounts.ContainsKey(source.Services);
 
     private string? DownloadsWatcherGrantProblem(WatcherSource source) =>
         _downloadsWatcherAccounts.TryGetValue(source.Services, out var account)
@@ -266,6 +285,8 @@ public partial class MainWindow
         bool loading = !_restoreCompleted;
         bool anyRows = false;
         bool sessionPaused = _session.Projection.IsPaused;
+        bool contentBlocked = DownloadsWatcherNeedsContentChoice;
+        string? contentProblem = DownloadsWatcherContentProblem();
         _downloadsWatcherHasRetry = false;
         foreach (WatcherSource source in _downloadsWatcherSources.Values)
         {
@@ -282,7 +303,7 @@ public partial class MainWindow
                 BooruWatcherView watcher = row.Watcher;
                 DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, now);
                 _downloadsWatcherHasRetry |= retry.HasValue;
-                bool blocked = view.Status == BooruWatcherListStatus.Failed || DownloadsWatcherAccountProblem(source, watcher) is not null;
+                bool blocked = contentBlocked || view.Status == BooruWatcherListStatus.Failed || DownloadsWatcherAccountProblem(source, watcher) is not null;
                 DownloadsWatcherFilter state = DownloadsWatcherProjection.State(watcher, retry, blocked, sessionPaused);
                 if (_downloadsWatcherFilter != DownloadsWatcherFilter.All && state != _downloadsWatcherFilter) continue;
                 rows.Add(new(DownloadsWatcherKey.From(search, row.WatcherId), name, watcher.Query,
@@ -290,15 +311,23 @@ public partial class MainWindow
             }
         }
         ReplaceDownloadsWatcherRows(rows);
+        bool showContentChoice = !loading && contentProblem is not null
+            && (anyRows || _downloadsWatcherContent?.Snapshot.State is BooruContentProfileState.Unreadable or BooruContentProfileState.Unsupported);
         if (loading) errors.Add(Texts.T("booru.ui.watchers.loading"));
-        else if (errors.Count == 0 && rows.Count == 0)
-            errors.Add(Texts.T(anyRows ? "downloads.watcher.filteredEmpty"
-                : CanOpenBooru ? "downloads.watcher.empty" : "booru.ui.status.unavailable"));
+        else
+        {
+            if (showContentChoice) errors.Add(contentProblem!);
+            if (rows.Count == 0 && (anyRows || (errors.Count == 0 && !showContentChoice)))
+                errors.Add(Texts.T(anyRows ? "downloads.watcher.filteredEmpty"
+                    : CanOpenBooru ? "downloads.watcher.empty" : "booru.ui.status.unavailable"));
+        }
         DownloadsWatcherListState.Text = string.Join(Environment.NewLine, errors);
         DownloadsWatcherListState.IsVisible = errors.Count != 0;
         DownloadsWatcherReload.IsVisible = _downloadsWatcherSources.Values.Any(source => source.Model.View.Status == BooruWatcherListStatus.Failed);
         DownloadsWatcherReload.IsEnabled = CanUseDownloadsWatchers;
-        DownloadsWatcherBrowse.IsVisible = !loading && !anyRows && CanOpenBooru;
+        DownloadsWatcherContentRules.IsVisible = showContentChoice && CanOpenBooru;
+        DownloadsWatcherContentRules.IsEnabled = CanUseDownloadsWatchers;
+        DownloadsWatcherBrowse.IsVisible = !loading && !anyRows && !showContentChoice && CanOpenBooru;
         DownloadsWatcherBrowse.IsEnabled = CanUseDownloadsWatchers;
         RenderDownloadsWatcherInspector();
     }
@@ -414,9 +443,11 @@ public partial class MainWindow
         DownloadsWatcherQuery.Text = watcher.Query;
         DownloadsWatcherTiming.Text = selected.Source + " · " + selected.Status + Environment.NewLine
             + Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never")) + Environment.NewLine + selected.Next;
+        string? contentProblem = DownloadsWatcherContentProblem();
         string? account = DownloadsWatcherAccountProblem(source, watcher);
         DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, source.Services.Clock.GetUtcNow());
         List<string> reasons = new();
+        if (contentProblem is not null) reasons.Add(contentProblem);
         if (account is not null) reasons.Add(Texts.T(account));
         if (!watcher.BaselineEstablished) reasons.Add(Texts.T("booru.ui.watcher.createHint"));
         else if (watcher.LastCheck?.Kind == DanbooruWatcherCheckKind.BaselineEstablished)
@@ -435,14 +466,18 @@ public partial class MainWindow
         DownloadsWatcherMessage.IsVisible = row.Message is not null;
 
         bool enabled = CanUseDownloadsWatchers && source.Model.View.Status == BooruWatcherListStatus.Ready;
+        bool contentBlocked = contentProblem is not null;
         bool paused = watcher.Status == BooruWatcherStatus.Paused;
         SetDownloadsWatcherButton(DownloadsWatcherPause, paused ? "booru.ui.watcher.resume" : "booru.ui.watcher.pause",
             paused ? "booru.ui.watcher.resumeFor" : "booru.ui.watcher.pauseFor", watcher.Query,
-            enabled, paused ? source.Model.ResumeBlock(row) : source.Model.PauseBlock(row), retry);
+            enabled && !contentBlocked, paused ? source.Model.ResumeBlock(row) : source.Model.PauseBlock(row), retry, contentProblem);
         string? grantProblem = DownloadsWatcherGrantProblem(source);
+        bool accountPending = DownloadsWatcherAccountPending(source);
+        string? checkProblem = contentProblem ?? (grantProblem is not null ? Texts.T(grantProblem)
+            : accountPending ? Texts.T("booru.ui.watchers.loading") : null);
         BooruWatcherBlock checkBlock = retry.HasValue ? BooruWatcherBlock.CoolingDown : source.Model.CheckBlock(row);
         SetDownloadsWatcherButton(DownloadsWatcherCheck, "downloads.watcher.check", "booru.ui.watcher.checkNowFor", watcher.Query,
-            enabled && grantProblem is null, checkBlock, retry, grantProblem);
+            enabled && checkProblem is null, checkBlock, retry, checkProblem);
         DownloadsWatcherOpenBooru.IsEnabled = enabled && CanOpenBooru;
         DownloadsWatcherAccount.IsVisible = GetDownloadsWatcherAccount(source.Services) is not null;
         DownloadsWatcherAccount.IsEnabled = enabled;
@@ -450,12 +485,12 @@ public partial class MainWindow
     }
 
     private static void SetDownloadsWatcherButton(Button button, string label, string name, string query,
-        bool enabled, BooruWatcherBlock block, DateTimeOffset? retry, string? problem = null)
+        bool enabled, BooruWatcherBlock block, DateTimeOffset? retry, string? problemText = null)
     {
         button.Content = Texts.T(label);
         button.IsEnabled = enabled && block == BooruWatcherBlock.None;
         string accessible = Texts.T(name, query);
-        string tip = problem is not null ? Texts.T(problem) : block == BooruWatcherBlock.None ? accessible : BooruText.WatcherBlock(block, retry);
+        string tip = problemText ?? (block == BooruWatcherBlock.None ? accessible : BooruText.WatcherBlock(block, retry));
         AutomationProperties.SetName(button, accessible);
         AutomationProperties.SetHelpText(button, tip);
         ToolTip.SetShowOnDisabled(button, true);
@@ -470,8 +505,8 @@ public partial class MainWindow
         string count = findings is { } known
             ? Texts.T("downloads.watcher.counts", known.Hits, known.Pending, known.Cancelled, known.Originals.Length)
             : Texts.T(loaded ? "downloads.watcher.detailsUnavailable" : "downloads.watcher.detailsLoading");
-        if (lastCheck is { NewPosts: > 0, Manual: false } check)
-            count += Environment.NewLine + Texts.T("booru.ui.watcher.msg.checked", check.NewPosts, check.Queued);
+        if (lastCheck is { Manual: false } check && DownloadsWatcherProjection.VisibleNewPosts(check) is > 0 and int visibleNew)
+            count += Environment.NewLine + Texts.T("booru.ui.watcher.msg.checked", visibleNew, check.Queued);
         DownloadsWatcherCounts.Text = count;
         if (DownloadsWatcherOriginal.ItemsSource is not WatcherOriginalChoice[] previous
             || !previous.Select(choice => choice.Post).SequenceEqual(findings?.Originals ?? []))
@@ -487,14 +522,15 @@ public partial class MainWindow
 
     private void RunDownloadsWatcherCommand(bool check)
     {
-        if (!CanUseDownloadsWatchers || SelectedDownloadsWatcher is not { } selected
+        if (!CanUseDownloadsWatchers || DownloadsWatcherNeedsContentChoice || SelectedDownloadsWatcher is not { } selected
             || ResolveDownloadsWatcherSource(selected.Key) is not { } source || !IsDownloadsWatcherCurrent(source, selected.Key)) return;
         string id = selected.Key.WatcherId;
         BooruWatcherRowView? row = source.Model.View.Rows.FirstOrDefault(item => item.WatcherId == id);
         if (row is null) return;
         if (check)
         {
-            if (DownloadsWatcherGrantProblem(source) is null && DownloadsWatcherProjection.RetryAt(row.Watcher, source.Services.Clock.GetUtcNow()) is null)
+            if (!DownloadsWatcherAccountPending(source) && DownloadsWatcherGrantProblem(source) is null
+                && DownloadsWatcherProjection.RetryAt(row.Watcher, source.Services.Clock.GetUtcNow()) is null)
                 OpenActions.Start(() => source.Model.CheckNowAsync(id), "downloads.watcher.check");
         }
         else if (row.Watcher.Status == BooruWatcherStatus.Paused)
