@@ -812,9 +812,10 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         return self.evaluate(expression, mode, scenario, platform, event)
 
     def evaluate(self, expression, mode='validate', scenario='all', platform='all',
-                 event='workflow_dispatch', matrix=None):
+                 event='workflow_dispatch', matrix=None, *, macos_playback=False):
         symbols = {'github.event_name': event, 'inputs.mode': mode,
-                   'inputs.scenario': scenario, 'inputs.platform': platform}
+                   'inputs.scenario': scenario, 'inputs.platform': platform,
+                   'inputs.macos_playback': macos_playback}
         if matrix is not None:
             symbols.update({'matrix.mac_shard': None})  # Missing Actions property is null, not an undefined symbol.
             symbols.update({f'matrix.{key}': value for key, value in matrix.items()})
@@ -842,6 +843,40 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         self.assertIn('needs: [macos-package, package-media, linux-distribution]',
                       self.jobs['macos-source-candidate'])
         self.assertIn('needs: validate', self.jobs['library-package'])
+
+    def test_manual_full_validate_opts_into_mac_debug_playback_without_binary_upload(self):
+        self.assertRegex(self.workflow, r'(?m)^      macos_playback:\n        description: .+\n'
+                                          r'        type: boolean\n        required: false\n        default: false$')
+        job = self.jobs['macos-package']
+        self.assertCountEqual(['osx-arm64', 'osx-x64'], re.findall(r'^          - runtime: (\S+)$', job, re.M))
+        steps = dict(re.findall(r'^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)', job, re.M | re.S))
+        playback = steps['Exercise native gallery playback from the non-shipping Debug DMG-installed apphost']
+        upload = steps['Retain Release DMG candidate plus separate Debug acceptance evidence']
+        evidence = steps['Retain native macOS evidence']
+        self.assertIn('artifacts/acceptance-macos-extracted/MeowChan.app/Contents/MacOS/MeowChan', playback)
+        self.assertIn('artifacts/acceptance-macos-evidence/playback', playback)
+        self.assertIn('        if: always()\n', evidence)
+        self.assertNotIn('macos-packages/', evidence)
+        self.assertIn('artifacts/macos-packages/*.dmg', upload)
+        playback_if, upload_if = (re.search(r'^        if: (.+)$', step, re.M)[1] for step in (playback, upload))
+        packaging_modes = ('macos-package', 'package-media', 'prerelease-candidate', 'stable-candidate')
+        for event, mode, scenario, platform, full_manual in (
+            ('workflow_dispatch', 'validate', 'all', 'all', True),
+            ('workflow_dispatch', 'validate', 'gui-only', 'all', False),
+            ('workflow_dispatch', 'validate', 'all', 'macos-15-intel', False),
+            ('workflow_dispatch', 'offline-retest', 'all', 'all', False),
+            ('push', 'validate', 'all', 'all', False),
+            ('pull_request', 'validate', 'all', 'all', False),
+            *(('workflow_dispatch', mode, 'all', 'all', False) for mode in packaging_modes),
+        ):
+            runs = self.condition('macos-package', mode, scenario, platform, event)
+            for enabled in (False, True):
+                with self.subTest(event=event, mode=mode, scenario=scenario, platform=platform, enabled=enabled):
+                    context = (mode, scenario, platform, event)
+                    self.assertEqual(mode in packaging_modes or (full_manual and enabled),
+                                     runs and self.evaluate(playback_if, *context, macos_playback=enabled))
+                    self.assertEqual(mode in packaging_modes,
+                                     runs and self.evaluate(upload_if, *context, macos_playback=enabled))
 
     def test_portable_coverage_gate_only_accepts_complete_nonmac_validation_scope(self):
         job = self.jobs['desktop-offline-gate']

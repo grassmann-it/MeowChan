@@ -68,6 +68,11 @@ on:
         description: Native workers per macOS architecture (8–12, up to 16 for manual validate all or GUI-only)
         type: number
         default: 9
+      macos_playback:
+        description: Run playback on the non-shipping Debug DMGs during full manual validation
+        type: boolean
+        required: false
+        default: false
       scenario:
         description: Native GUI scenarios (Focused gallery/GIF/media-input/tray diagnostics; candidates require all)
         type: choice
@@ -1250,7 +1255,7 @@ jobs:
       - name: Start and gracefully stop the non-shipping Debug DMG-installed apphost
         run: python3 scripts/macos-apphost-smoke.py artifacts/acceptance-macos-extracted/MeowChan.app/Contents/MacOS/MeowChan --evidence-dir artifacts/acceptance-macos-evidence
       - name: Exercise native gallery playback from the non-shipping Debug DMG-installed apphost
-        if: inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')
+        if: inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'validate' && inputs.macos_playback)
         run: python3 scripts/apphost-playback-smoke.py artifacts/acceptance-macos-extracted/MeowChan.app/Contents/MacOS/MeowChan --allow-native-desktop --evidence-dir artifacts/acceptance-macos-evidence/playback
       - name: Exercise the non-shipping Debug DMG-installed apphost download, restore, export and desktop workflow
         if: inputs.mode == 'macos-package' || inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')
