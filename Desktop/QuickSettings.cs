@@ -311,7 +311,7 @@ internal sealed class QuickSettingsApplier
     {
         ArgumentNullException.ThrowIfNull(field);
         if (!field.TryCreateChange(value, out Action<Config>? change)) return false;
-        TaskCompletionSource? start = null;
+        TaskCompletionSource<Task>? start = null;
         lock (_gate)
         {
             if (!_pending.ContainsKey(field.Id)) _order.Add(field.Id);
@@ -321,11 +321,14 @@ internal sealed class QuickSettingsApplier
             if (!_running)
             {
                 start = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                _run = start.Task;
+                // A reentrant Flush can occur as soon as the delay starts. Publish and observe this run first.
+                Task running = start.Task.Unwrap();
+                _run = running;
+                OpenActions.Start(() => running, "quicksettings.apply");
                 _running = true;
             }
         }
-        if (start != null) _ = CompleteRunAsync(start);
+        if (start != null) start.SetResult(RunAsync());
         return true;
     }
 
@@ -339,21 +342,20 @@ internal sealed class QuickSettingsApplier
         }
     }
 
-    private async Task CompleteRunAsync(TaskCompletionSource completion)
+    private async Task RunAsync()
     {
         try
         {
-            await RunAsync().ConfigureAwait(true);
-            completion.SetResult();
+            await SavePendingAsync().ConfigureAwait(true);
         }
-        catch (Exception error)
+        catch
         {
             lock (_gate) { _running = false; }
-            completion.SetException(error);
+            throw;
         }
     }
 
-    private async Task RunAsync()
+    private async Task SavePendingAsync()
     {
         while (true)
         {

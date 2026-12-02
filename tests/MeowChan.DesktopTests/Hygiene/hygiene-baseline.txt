@@ -115,7 +115,6 @@ async-void-unguarded	Desktop/Views/Sources/SourcesPage.axaml.cs::OnSourcesEmptyA
 discarded-task	Desktop/ArchiveAttachmentView.cs	7
 discarded-task	Desktop/ArchiveMediaTileView.cs	2
 discarded-task	Desktop/Booru/BooruSessionComposition.cs	1
-discarded-task	Desktop/Booru/BooruWatcherModel.cs	1
 discarded-task	Desktop/Booru/MainWindow.BooruNavigation.cs	2
 discarded-task	Desktop/Controls/FilmstripThumbnailWindow.cs	1
 discarded-task	Desktop/Controls/GalleryThreadTagSection.cs	1
@@ -165,7 +164,7 @@ discarded-task	Desktop/Shell/MainWindow.Priority.cs	1
 discarded-task	Desktop/Shell/MainWindow.Profiles.cs	3
 discarded-task	Desktop/Shell/MainWindow.ReaderGroups.cs	1
 discarded-task	Desktop/Shell/MainWindow.Resume.cs	8
-discarded-task	Desktop/Shell/MainWindow.Shortcuts.cs	5
+discarded-task	Desktop/Shell/MainWindow.Shortcuts.cs	4
 discarded-task	Desktop/Shell/MainWindow.Status.cs	1
 discarded-task	Desktop/Shell/MainWindow.TagQueue.cs	1
 discarded-task	Desktop/Shell/MainWindow.TaggingPage.cs	4
