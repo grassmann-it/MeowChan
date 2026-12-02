@@ -101,8 +101,9 @@ def create_and_verify(bundle: Path, dmg: Path, copied_root: Path, runtime: str) 
                 shutil.copyfileobj(source, target)
         with dmg.open('rb') as stream:
             dmg_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
+            dmg_bytes = os.fstat(stream.fileno()).st_size
         return {'runtime': runtime, 'dmg': dmg.name,
-                'dmgSha256': dmg_hash,
+                'dmgSha256': dmg_hash, 'dmgBytes': dmg_bytes,
                 'appTreeEntries': len(source_tree),
                 'apphostSha256': hashlib.sha256((copied_root / 'MeowChan.app/Contents/MacOS/MeowChan').read_bytes()).hexdigest(),
                 'mountedAndCopied': True, 'applicationsShortcut': '/Applications',

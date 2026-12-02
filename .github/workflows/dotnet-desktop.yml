@@ -1195,7 +1195,7 @@ jobs:
       - name: Sign app inside-out and verify ZIP round trip
         run: python3 scripts/package-macos.py --publish-dir artifacts/macos-publish --output-dir artifacts/macos-bundle --version ${{ steps.metadata.outputs.version }} --runtime ${{ matrix.runtime }} --sign-adhoc --archive artifacts/macos-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}.zip
       - name: Create DMG and verify mounted, copied app and Applications shortcut
-        run: python3 scripts/package-macos-dmg.py --bundle artifacts/macos-bundle/MeowChan.app --dmg artifacts/macos-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}.dmg --copied-root artifacts/macos-extracted --runtime ${{ matrix.runtime }} > artifacts/macos-evidence/dmg.json
+        run: python3 scripts/package-macos-dmg.py --bundle artifacts/macos-bundle/MeowChan.app --dmg artifacts/macos-packages/MeowChan-${{ steps.metadata.outputs.version }}-${{ matrix.runtime }}.dmg --copied-root artifacts/macos-extracted --runtime ${{ matrix.runtime }} > "$RUNNER_TEMP/meowchan-release-dmg.json"
       - name: Retain signature and closure evidence from DMG-installed app
         shell: bash
         run: |
@@ -1206,6 +1206,7 @@ jobs:
           python3 scripts/package-plugins.py --verify artifacts/macos-extracted/MeowChan.app/Contents/Resources/application --runtime ${{ matrix.runtime }} --report artifacts/macos-evidence/plugins.json
           shasum -a 256 "$archive" > "$archive.sha256"
           cp "$archive.sha256" artifacts/macos-evidence/archive.sha256
+          mv "$RUNNER_TEMP/meowchan-release-dmg.json" artifacts/macos-evidence/dmg.json
           echo "Native self-contained ad-hoc DMG; mounted and copied app verified. No Developer ID, notarization or Gatekeeper acceptance claim. Real VLC playback remains a separate acceptance check." >> "$GITHUB_STEP_SUMMARY"
       - name: Record Release versus Debug acceptance boundary
         shell: bash

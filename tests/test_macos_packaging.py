@@ -1,9 +1,11 @@
 """Fixture-only packaging checks; these do not launch or validate a macOS app."""
 
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
 import plistlib
+import shutil
 import stat
 import struct
 import subprocess
@@ -526,6 +528,42 @@ class MacosDmgCreateRetryTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('meowchan_macos_dmg_retry', SCRIPT.with_name('package-macos-dmg.py'))
         self.dmg = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.dmg)
+
+    @unittest.skipIf(os.name == "nt", "DMG fixture requires a POSIX Applications symlink")
+    def test_verified_report_records_final_dmg_size_and_hash(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            bundle = root / 'MeowChan.app'
+            apphost = bundle / 'Contents/MacOS/MeowChan'
+            apphost.parent.mkdir(parents=True)
+            apphost.write_bytes(b'fixture apphost')
+            target = root / 'release.dmg'
+            image = b'\x00fixture disk image\xff'
+            signing = SimpleNamespace(validate=mock.Mock(return_value={'verified': True}))
+
+            def run(command, **_):
+                tool, *args = command
+                if tool == '/usr/bin/ditto':
+                    shutil.copytree(*args, symlinks=True)
+                elif args[0] == 'create':
+                    Path(args[-1]).write_bytes(image)
+                elif args[0] == 'attach':
+                    shutil.copytree(Path(args[-1]).parent / 'volume', args[-2], symlinks=True, dirs_exist_ok=True)
+                else:
+                    self.assertEqual('detach', args[0])
+                return SimpleNamespace(returncode=0)
+
+            modules = {'package-macos': packaging, 'macos-signing': signing}
+            with mock.patch.object(self.dmg.sys, 'platform', 'darwin'), \
+                 mock.patch.object(self.dmg, 'sibling_module', side_effect=modules.__getitem__), \
+                 mock.patch.object(self.dmg.subprocess, 'run', side_effect=run):
+                report = self.dmg.create_and_verify(bundle, target, root / 'installed', 'osx-arm64')
+
+            self.assertTrue(report['mountedAndCopied'])
+            self.assertEqual(3, signing.validate.call_count)
+            self.assertEqual(image, target.read_bytes())
+            self.assertEqual(len(image), report['dmgBytes'])
+            self.assertEqual(hashlib.sha256(image).hexdigest(), report['dmgSha256'])
 
     def test_transient_hdiutil_create_failure_retries_from_a_clean_target(self):
         with tempfile.TemporaryDirectory() as temporary:
