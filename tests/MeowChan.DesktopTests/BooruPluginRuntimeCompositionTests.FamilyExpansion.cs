@@ -26,14 +26,17 @@ namespace MeowChan.DesktopTests;
 public sealed partial class BooruPluginRuntimeCompositionTests
 {
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, true, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, false, true, false)]
     public async Task DeliveredFamilyExpansionRepairsOnlyTheBuildAndRequiresSeparateSourceOptIn(
-        bool gelbooru, bool acceptBundledPlugins, bool retainedDanbooruAccount)
+        bool gelbooru, bool acceptBundledPlugins, bool retainedDanbooruAccount, bool retainedIntegrityPermission)
     {
         using TempDirectory folder = new();
         string profile = Path.Combine(folder.Path, "profile");
@@ -49,8 +52,10 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         StagePredecessor(gelbooru, retainedDanbooruAccount, oldInstall, manifest, targetPath);
         using DesktopPluginFixtures transport = new() { RejectAll = true };
         Config config = new();
-        config.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(pluginId, oldSource)] =
-            new(pluginId, oldSource, true, 1);
+        string[] oldRestrictions = retainedIntegrityPermission ? [oldSource] : [];
+        if (retainedIntegrityPermission)
+            config.SourceMediaIntegrityPermissions[SourceMediaIntegrityPermission.CreateKey(pluginId, oldSource)] =
+                new(pluginId, oldSource, true, 1);
         var switches = new ChanSiteSwitches(profile);
         Assert.True(switches.EnableBundledDefaultsForNewProfile());
         Assert.True(switches.SetBooruEnabled(oldSource, true));
@@ -78,11 +83,11 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             oldProof = await PluginInstallationInventory.RecordDeliveredAsync(oldInstall, old, artifact, description);
             oldObservation = new(old.CandidateId, pluginId, artifact, description, CandidatePath: old.Path);
             var state = await store.ApplyBundledStartupAsync(
-                [oldObservation], [oldProof], [oldSource], 0);
+                [oldObservation], [oldProof], oldRestrictions, 0);
             state = await store.SelectCandidateAsync(pluginId, old.CandidateId, state.Revision);
             // Model a completed predecessor start, not an old selection still pending
             // when the delivery disappears. Pending and Active have different authority.
-            state = await store.ApplyBundledStartupAsync([oldObservation], [oldProof], [oldSource], state.Revision);
+            state = await store.ApplyBundledStartupAsync([oldObservation], [oldProof], oldRestrictions, state.Revision);
             prior = Assert.IsType<PluginReleaseSnapshot>(Family(state).Active);
             Assert.Null(Family(state).Pending);
             Assert.Equal(pluginId, state.SelectedSourceOwners[oldSource]);
@@ -105,15 +110,21 @@ public sealed partial class BooruPluginRuntimeCompositionTests
         // A Release install is not part of the Debug startup inventory. Leave only the
         // retained profile/cache basis, not even the old manifest at its former path.
         File.Delete(Path.Combine(oldInstall, manifest));
+        byte[] beforeStartup = await File.ReadAllBytesAsync(store.StorePath);
 
         await UseSessionAsync(acceptBundledPlugins, async session =>
         {
             await session.StartAsync(default).WaitAsync(Deadline);
             var state = await store.ReadAsync();
             Assert.False(Assert.Single(Family(state).Candidates, candidate => candidate.CandidateId == prior.CandidateId).IsPresent);
-            if (acceptBundledPlugins)
+            if (acceptBundledPlugins || !retainedIntegrityPermission)
             {
                 await AssertActivatedAsync(session);
+                if (!retainedIntegrityPermission)
+                {
+                    Assert.Equal(beforeStartup, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
+                    Assert.DoesNotContain((await store.PreviewBundledRepairsAsync()).Rows, row => row.PluginId == pluginId);
+                }
                 return;
             }
             AssertInactive(state, "before manual review");
@@ -292,7 +303,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
             var family = Family(state);
             var active = Assert.IsType<PluginReleaseSnapshot>(family.Active);
             Assert.Equal(targetHash, active.Artifact.AssemblySha256);
-            Assert.Equal(prior.CandidateId, family.SelectedCandidateId);
+            Assert.Equal(retainedIntegrityPermission ? prior.CandidateId : active.CandidateId, family.SelectedCandidateId);
             Assert.Equal(prior.ExecutionRevision, family.LastGood!.ExecutionRevision);
             Assert.Equal("1.2.0", active.Description.SdkVersion);
             Assert.Equal([oldSource, newSource], active.Description.Sources.Select(s => s.SourceId));

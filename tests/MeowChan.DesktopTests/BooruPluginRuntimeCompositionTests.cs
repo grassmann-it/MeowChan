@@ -668,7 +668,7 @@ public sealed partial class BooruPluginRuntimeCompositionTests
     }
 
     [Released110DanbooruProfileFact]
-    public async Task ReleasedDanbooruFamilyExpansionRequiresReviewAndCanRunTheReleasedBuildAfterRollback()
+    public async Task ReleasedDanbooruFamilyExpansionStartsNormallyAndCanRunTheReleasedBuildAfterRollback()
     {
         string releasedProfile = Environment.GetEnvironmentVariable(ReleasedProfileVariable)!;
         string fixtureStatePath = new PluginProfileStore(releasedProfile).StorePath;
@@ -701,34 +701,6 @@ public sealed partial class BooruPluginRuntimeCompositionTests
 
         Assert.Equal("1.1.0", prior.Description.SdkVersion);
         Assert.Equal("danbooru", Assert.Single(prior.Description.Sources).SourceId);
-        DesktopSessionHost reviewHost = Create(profile.Path, stub);
-        try
-        {
-            await reviewHost.StartAsync().WaitAsync(Deadline);
-            Assert.True(reviewHost.State == DesktopSessionState.Ready, reviewHost.StartupError);
-            var profileStore = reviewHost.Plugins!.ProfileStore;
-            var blocked = Danbooru(await profileStore.ReadAsync());
-            Assert.Null(blocked.Active);
-            if (blocked.Pending is { } pending)
-                Assert.Equal(prior.ExecutionRevision, pending.ExecutionRevision);
-            Assert.Equal(prior.ExecutionRevision, blocked.LastGood!.ExecutionRevision);
-            var preview = await profileStore.PreviewBundledRepairsAsync();
-            var row = Assert.Single(preview.Rows, item => item.PluginId == PluginId);
-            Assert.True(PluginsPage.TryReadBundledChangeReview(row, out var review));
-            Assert.Equal("aibooru", review.AddedSourceId);
-            var target = Assert.Single(blocked.Candidates, item => item.CandidateId == row.NewCandidateId);
-            Assert.True(target.IsPresent);
-            Assert.Equal(newManifest, target.CandidatePath);
-            Assert.Equal(assemblyHash, target.Artifact!.AssemblySha256);
-            var configuration = new MeowChan.Desktop.Plugins.BundledPluginChangeDraft(review).Configuration(out var errors);
-            Assert.Empty(errors);
-            var confirmed = Danbooru(await profileStore.ConfirmBundledChangeAsync(row, configuration, true, true, preview.ProfileRevision));
-            Assert.Null(confirmed.Active);
-            Assert.Equal(target.Artifact.ExecutionRevision, confirmed.Pending!.ExecutionRevision);
-            Assert.Empty(stub.Requests);
-        }
-        finally { await StopAsync(reviewHost); }
-
         string? revision = null;
         for (int start = 0; start < 2; start++)
         {
@@ -744,17 +716,24 @@ public sealed partial class BooruPluginRuntimeCompositionTests
                 PluginReleaseSnapshot active = Assert.IsType<PluginReleaseSnapshot>(current.Active);
                 Assert.Equal(newManifest, Assert.Single(current.Candidates, item => item.CandidateId == active.CandidateId).CandidatePath);
                 Assert.Equal(assemblyHash, active.Artifact.AssemblySha256);
-                Assert.Equal(prior.CandidateId, current.SelectedCandidateId);
+                Assert.Equal(active.CandidateId, current.SelectedCandidateId);
+                Assert.NotEqual(prior.CandidateId, current.SelectedCandidateId);
                 Assert.NotEqual(prior.ExecutionRevision, active.ExecutionRevision);
                 Assert.Equal(revision ??= active.ExecutionRevision, active.ExecutionRevision);
                 Assert.Equal(prior.ExecutionRevision, current.LastGood!.ExecutionRevision);
                 Assert.Equal(releasedHash, current.LastGood.Artifact.AssemblySha256);
                 Assert.Equal("1.2.0", active.Description.SdkVersion);
                 Assert.Equal(["danbooru", "aibooru"], active.Description.Sources.Select(source => source.SourceId));
+                Assert.True(current.Enabled);
+                Assert.Equal("aibooru", current.BundledSourceOptIn);
+                Assert.Null(current.Pending);
+                Assert.Null(current.AutomaticSdkTransition);
                 Assert.True(plugins.BooruSources["danbooru"].IsSourceEnabled);
                 Assert.False(plugins.BooruSources["aibooru"].IsSourceEnabled);
+                Assert.Null(await plugins.BooruSources["aibooru"].GetWorkerAsync(default));
                 Assert.False(state.SelectedSourceOwners.ContainsKey("aibooru"));
                 Assert.Null(current.Pinned);
+                Assert.Equal(fixtureState, await File.ReadAllBytesAsync(store.PreReselectionBackupPath));
                 // Unrelated candidates in the released profile may still offer repairs.
                 Assert.Null(current.Problem);
                 Assert.DoesNotContain((await plugins.ProfileStore.PreviewBundledRepairsAsync()).Rows,
