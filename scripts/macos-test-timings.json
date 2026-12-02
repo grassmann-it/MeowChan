@@ -453,6 +453,10 @@
       "cases": 52,
       "milliseconds": 293
     },
+    "MeowChan.DesktopTests.BooruSearchOverflowTests": {
+      "cases": 22,
+      "milliseconds": 21000
+    },
     "MeowChan.DesktopTests.BooruSearchTabPersistenceTests": {
       "cases": 68,
       "milliseconds": 19000
@@ -1279,7 +1283,7 @@
     },
     "MeowChan.DesktopTests.GalleryTagPanelTests": {
       "cases": 23,
-      "milliseconds": 8480
+      "milliseconds": 21000
     },
     "MeowChan.DesktopTests.GalleryTaggingChromeTests": {
       "cases": 17,
@@ -1290,8 +1294,8 @@
       "milliseconds": 39
     },
     "MeowChan.DesktopTests.GalleryToolbarFitTests": {
-      "cases": 124,
-      "milliseconds": 32864
+      "cases": 162,
+      "milliseconds": 73000
     },
     "MeowChan.DesktopTests.GalleryVideoPlayerScrubTests": {
       "cases": 10,
@@ -1421,6 +1425,10 @@
       "cases": 58,
       "milliseconds": 25000
     },
+    "MeowChan.DesktopTests.InlineConfirmationFullscreenTests": {
+      "cases": 2,
+      "milliseconds": 10000
+    },
     "MeowChan.DesktopTests.InlineTextCatalogTests": {
       "cases": 6,
       "milliseconds": 2147
@@ -1504,6 +1512,10 @@
     "MeowChan.DesktopTests.KeyNamesTests": {
       "cases": 71,
       "milliseconds": 20601
+    },
+    "MeowChan.DesktopTests.KeyboardLayoutDigitKeyTests": {
+      "cases": 15,
+      "milliseconds": 16000
     },
     "MeowChan.DesktopTests.LanguagePackAuditRegressionTests": {
       "cases": 43,
@@ -1604,6 +1616,10 @@
     "MeowChan.DesktopTests.ManualImportTagBatchTests": {
       "cases": 5,
       "milliseconds": 7000
+    },
+    "MeowChan.DesktopTests.MarketplaceTests": {
+      "cases": 33,
+      "milliseconds": 82000
     },
     "MeowChan.DesktopTests.MaximizedWindowEdgeRegressionTests": {
       "cases": 26,
@@ -1907,7 +1923,7 @@
     },
     "MeowChan.DesktopTests.NavigationMediaShortcutTests": {
       "cases": 37,
-      "milliseconds": 16050
+      "milliseconds": 22000
     },
     "MeowChan.DesktopTests.NewSourceWaveLiveAcceptanceTests": {
       "cases": 1,
@@ -2464,6 +2480,10 @@
     "MeowChan.DesktopTests.RetiredShortcutCommandTests": {
       "cases": 2,
       "milliseconds": 194
+    },
+    "MeowChan.DesktopTests.ReviewLimitSettingsTests": {
+      "cases": 4,
+      "milliseconds": 11000
     },
     "MeowChan.DesktopTests.RowRefreshTests": {
       "cases": 3,
@@ -3293,6 +3313,10 @@
       "cases": 18,
       "milliseconds": 577
     },
+    "MeowChan.DesktopTests.WorkerMulticallTests": {
+      "cases": 6,
+      "milliseconds": 15000
+    },
     "MeowChan.DesktopTests.WorkspaceChipLogicalParentTests": {
       "cases": 4,
       "milliseconds": 1935
@@ -3900,6 +3924,13 @@
       "label": "run46970494622-artifact15664080308-macos-15-intel-native-01-desktop",
       "observed_ms": 625851,
       "sha256": "f6e6f2062e5a6d188198e48c0e1a50a0987a383a01df25287b3bd6be2b7a18a9"
+    },
+    {
+      "classes": 89,
+      "kind": "vstest-stats-complete-classes",
+      "label": "run46970494622-artifact15663524078-macos-15-intel-native-07-desktop",
+      "observed_ms": 624169,
+      "sha256": "6701a7a7027611d7f9e5df310a70018c2b0e274eafff292f814efe6cdc9fd525"
     }
   ]
 }
