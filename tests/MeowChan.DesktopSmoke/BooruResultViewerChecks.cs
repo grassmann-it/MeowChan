@@ -56,13 +56,16 @@ internal static class BooruResultViewerChecks
             Send(image, Key.F);
             Require(viewer.WindowState == WindowState.Normal, "Plain F must retain its gallery meaning.");
             Send(image, Key.F11);
-            await Program.WaitUntilAsync(() => viewer.WindowState == WindowState.FullScreen);
+            await Program.WaitUntilAsync(() => viewer.WindowState == WindowState.FullScreen,
+                () => $"F11 did not enter fullscreen. Viewer state: {viewer.WindowState}.");
             Send(image, Key.F11);
-            await Program.WaitUntilAsync(() => viewer.WindowState == WindowState.Normal);
+            await Program.WaitUntilAsync(() => viewer.WindowState == WindowState.Normal,
+                () => $"F11 did not leave fullscreen. Viewer state: {viewer.WindowState}.");
             await SmokeDispatcher.SettleAsync();
+            var screen = viewer.Screens.ScreenFromWindow(viewer) ?? throw new InvalidOperationException("The open viewer has no screen.");
             viewer.Width = Math.Max(viewer.MinWidth, viewer.Width - 64);
             viewer.Height = Math.Max(viewer.MinHeight, viewer.Height - 48);
-            viewer.Position += new PixelPoint(-16, -16);
+            viewer.Position = new PixelPoint(screen.WorkingArea.X, viewer.Position.Y);
             await SmokeDispatcher.SettleAsync();
 
             Send(image, Key.Space);
@@ -91,6 +94,8 @@ internal static class BooruResultViewerChecks
             Require(viewer.CurrentPostId == "703", "Next wrapped past the last result.");
             await SmokeDispatcher.SettleAsync();
             Require(Find<Image>(viewer, "GalleryImage").Source == null, "Missing preview retained the previous image.");
+            Size? frame = viewer.FrameSize;
+            Size minimum = new(viewer.MinWidth, viewer.MinHeight);
             Send(viewer, Key.Escape);
             await viewer.Cleanup;
             await SmokeDispatcher.SettleAsync();
@@ -99,14 +104,17 @@ internal static class BooruResultViewerChecks
                 "Escape did not close or selection was lost from the result cards.");
             Require(host.FocusManager?.GetFocusedElement() is Control { Name: "BooruResult:703" },
                 "Closing did not restore focus to the browsed result.");
-            var remembered = viewer.NormalBounds;
+            var remembered = viewer.NormalBounds ?? throw new InvalidOperationException("Closing lost the viewer's normal bounds.");
+            // A moved window can touch the work-area edge. Reopening reserves the same screen margin as other dialogs.
+            var restoreScreen = host.Screens.ScreenFromPoint(remembered.Position) ?? screen;
+            var expected = DialogFit.Compute(remembered.Size, frame, minimum, restoreScreen.WorkingArea, restoreScreen.Scaling, remembered.Position);
             Send(Find<Border>(view, "BooruResult:701"), Key.Enter);
             Require(view.ResultView == BooruResultView.Gallery && view.Gallery.CurrentPostId == "701", "Card Enter did not open the inline gallery.");
             Click(Find<Button>(view, "BooruGalleryOpenWindow"));
             viewer = host.OwnedWindows.OfType<BooruResultViewerWindow>().Single();
             await SmokeDispatcher.SettleAsync();
-            Require(remembered is not null && viewer.NormalBounds == remembered,
-                $"Reopening lost the popout's normal bounds. Saved {remembered}, restored {viewer.NormalBounds}.");
+            await Program.WaitUntilAsync(() => viewer.NormalBounds == (expected.Client, expected.Position),
+                () => $"Reopening lost the popout's normal bounds. Saved {remembered}, expected {expected}, restored {viewer.NormalBounds}.");
             Require(Find<CheckBox>(viewer, "BooruViewerSelect").IsChecked == true, "Card Enter did not reopen with per-image selection.");
             Click(Find<Button>(viewer, "BooruViewerDownload"));
             await Program.WaitUntilAsync(() => h.Queue.Loads.Count == 2);
