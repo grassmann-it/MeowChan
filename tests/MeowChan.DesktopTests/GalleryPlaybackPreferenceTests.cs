@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MeowChan.Desktop;
 using MeowChan.Interfaces;
+using MeowChan.Testing;
 
 namespace MeowChan.DesktopTests;
 
@@ -113,6 +114,7 @@ public sealed class GalleryPlaybackPreferenceTests
         await using (var host = new DesktopSessionHost(profile.Path, Array.Empty<IImageBoard>()))
         {
             await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Config draft = host.Config.Clone();
             draft.GallerySlideshowSeconds = 21;
             var direct = new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 8, true, true, true, false, VideoRepeat: true);
@@ -140,6 +142,7 @@ public sealed class GalleryPlaybackPreferenceTests
         await using (var host = new DesktopSessionHost(profile.Path, Array.Empty<IImageBoard>()))
         {
             await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Config draft = host.Config.Clone();
             draft.GallerySlideshowSeconds = 21;
             if (editPair)
@@ -341,7 +344,7 @@ public sealed class GalleryPlaybackPreferenceTests
 
     private sealed class Profile : IDisposable
     {
-        public string Path { get; } = Directory.CreateTempSubdirectory("meowchan-gallery-prefs-").FullName;
+        public string Path { get; } = TemporaryWorkspacePaths.CreateDirectory("meowchan-gallery-prefs-");
         public void Dispose() => Directory.Delete(Path, true);
     }
 }
