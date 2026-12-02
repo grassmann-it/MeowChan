@@ -247,7 +247,7 @@ public sealed class TargetBudgetTests
     [Fact]
     public async Task RecheckDoesNotReplaceTheVolumeSeenBeforeAReserveWait()
     {
-        await using DownloadTargetGate gate = new(TimeProvider.System, default);
+        DownloadTargetGate gate = new(TimeProvider.System, default);
         string path = Path.GetTempPath();
         string volume = "initial-volume";
         string? blocked = "free-space-reserve";
@@ -273,7 +273,7 @@ public sealed class TargetBudgetTests
     public async Task RealDiskProbeHonorsReserveAndExpectedSize()
     {
         using TempDirectory directory = new();
-        await using DownloadTargetGate gate = new(TimeProvider.System, default);
+        DownloadTargetGate gate = new(TimeProvider.System, default);
         gate.UpdateReserve(long.MaxValue);
         Assert.False(await gate.CheckAsync(directory.Path, null, default));
         Assert.Equal("free-space-reserve", Assert.Single(gate.Snapshot()).Reason);

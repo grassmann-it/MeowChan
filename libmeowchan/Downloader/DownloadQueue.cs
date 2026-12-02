@@ -1994,7 +1994,7 @@ public partial class DownloadQueue
             finally
             {
                 _targets.Changed -= OnTargetsChanged;
-                await _targets.DisposeAsync().ConfigureAwait(false);
+                await _targets.StopAsync().ConfigureAwait(false);
             }
             if (_ownsProducerEpoch && _producerEpoch is { } epoch)
             {

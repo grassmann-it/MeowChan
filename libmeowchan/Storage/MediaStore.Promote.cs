@@ -100,7 +100,7 @@ public sealed partial class MediaStore
             try { if (Directory.Exists(part)) Directory.Delete(part, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             throw;
         }
-        byte[] bytes = await ReadManifestBytesAsync(Path.Combine(target, ManifestFileName), token, root: null).ConfigureAwait(false);
+        byte[] bytes = await ReadManifestBytesAsync(Path.Combine(target, ManifestFileName), token).ConfigureAwait(false);
         return new(target, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), manifest.AttachmentBindings.Count);
     }
 

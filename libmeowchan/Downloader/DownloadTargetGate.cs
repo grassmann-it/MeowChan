@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Booru;
 
 /// <summary>Why a destination is waiting and when its next availability check is due.</summary>
 public sealed class DownloadTargetWaitState
@@ -17,7 +18,7 @@ public sealed class DownloadTargetWaitState
         => (Path, Reason, NextCheckAt) = (path, reason, nextCheckAt);
 }
 
-internal sealed class DownloadTargetGate : IAsyncDisposable
+internal sealed class DownloadTargetGate
 {
     internal const long DefaultReserveBytes = 1L << 30;
     internal static readonly TimeSpan RecheckInterval = TimeSpan.FromSeconds(60);
@@ -25,13 +26,13 @@ internal sealed class DownloadTargetGate : IAsyncDisposable
     private readonly object _sync = new();
     private readonly TimeProvider _clock;
     private readonly Dictionary<(string Path, string? Volume, bool CaptureVolume), Entry> _targets = new();
-    private readonly SemaphoreSlim _probes = new(4, 4);
+    private readonly BooruAsyncPermits _probes = new(4);
     private readonly CancellationToken _lifetime;
     private long _reserve = DefaultReserveBytes;
     private TaskCompletionSource _changed = Signal();
     private int _activeProbes;
     private TaskCompletionSource? _drained;
-    private Task? _disposal;
+    private Task? _shutdown;
     internal Func<string, long, long?, CancellationToken, Task<string?>>? ProbeOverride { get; set; }
     internal Func<string, string?> VolumeOverride { get; set; } = DownloadVolumeIdentity.Read;
     internal readonly record struct ProbeResult(bool Ready, string? Volume);
@@ -76,7 +77,7 @@ internal sealed class DownloadTargetGate : IAsyncDisposable
         Entry entry;
         lock (_sync)
         {
-            if (_disposal != null || _lifetime.IsCancellationRequested) return default;
+            if (_shutdown != null || _lifetime.IsCancellationRequested) return default;
             entry = GetEntryLocked(path, volume, captureVolume);
             entry.ExpectedSize = entry.Probe == null ? expectedSize : Math.Max(entry.ExpectedSize ?? 0, expectedSize ?? 0);
             if (entry.Probe != null) check = entry.Probe;
@@ -115,7 +116,7 @@ internal sealed class DownloadTargetGate : IAsyncDisposable
     {
         lock (_sync)
         {
-            if (_disposal != null) return;
+            if (_shutdown != null) return;
             Entry entry = GetEntryLocked(path, volume);
             entry.Revision++;
             entry.Reason = IsDiskFull(failure) ? "disk-full" : "target-unavailable";
@@ -134,22 +135,14 @@ internal sealed class DownloadTargetGate : IAsyncDisposable
     }
     private static bool IsDiskFull(Exception failure) => (failure.HResult & 0xffff) is 28 or 39 or 112;
 
-    public ValueTask DisposeAsync()
+    internal Task StopAsync()
     {
         lock (_sync)
         {
-            // Caller cancellation can end a CheckAsync before its physical probe finishes.
-            // Close probe creation under the same lock used to count probes; drain queued and
-            // running probes before disposing their shared semaphore.
-            return new ValueTask(_disposal ??= DrainAndDisposeAsync(
-                _activeProbes == 0 ? Task.CompletedTask : (_drained = Signal()).Task));
+            // Callers can cancel before their physical probe finishes. Close admission
+            // under the same lock used to count probes and wait for every one to exit.
+            return _shutdown ??= _activeProbes == 0 ? Task.CompletedTask : (_drained = Signal()).Task;
         }
-    }
-
-    private async Task DrainAndDisposeAsync(Task drained)
-    {
-        await drained.ConfigureAwait(false);
-        _probes.Dispose();
     }
 
     private async Task<ProbeResult> ProbeAsync(Entry entry)

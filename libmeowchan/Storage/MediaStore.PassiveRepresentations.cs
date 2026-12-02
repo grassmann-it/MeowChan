@@ -307,7 +307,7 @@ public sealed partial class MediaStore
         NativeMediaCandidateInventory inventory, CancellationToken token)
     {
         ValidateCandidateRegularFile(Path.Combine(directory, ManifestFileName));
-        byte[] actual = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token, root: null).ConfigureAwait(false);
+        byte[] actual = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token).ConfigureAwait(false);
         if (Convert.ToHexString(SHA256.HashData(actual)).ToLowerInvariant() != generation)
             throw new InvalidDataException("The candidate manifest changed during inspection.");
         byte[] expected = JsonSerializer.SerializeToUtf8Bytes(CreateRepresentationCandidateManifest(inventory, token), JsonOptions);

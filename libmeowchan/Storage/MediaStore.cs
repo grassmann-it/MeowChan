@@ -1053,7 +1053,7 @@ public sealed partial class MediaStore
         return new ManifestRead(new MediaManifest { Version = ManifestVersion }, corrupt, missing, null, null);
     }
 
-    private static async Task<byte[]> ReadManifestBytesAsync(string path, CancellationToken cancellationToken, SafeFileHandle? root)
+    private static async Task<byte[]> ReadManifestBytesAsync(string path, CancellationToken cancellationToken, SafeFileHandle? root = null)
     {
         // Readers need no writer lease and may retain the old complete file across atomic replacement.
         await using FileStream stream = root == null
