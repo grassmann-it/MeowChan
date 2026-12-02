@@ -49,6 +49,7 @@ public partial class MainWindow
         InitializeShellPresentation();
         InitializeFooterDisplays();
         InitializeDownloadsHeader();
+        InitializeDownloadsWatchers();
         InitializeWorkViews();
         InitializeInspectorMedia();
         WorkspaceInspector.SizeChanged += OnInspectorSizeChanged;
@@ -70,6 +71,8 @@ public partial class MainWindow
         CloseGallery(restoreOrigin: false);
         CloseLargeReader(restoreOrigin: false);
         if (!_workspaceInitialized) return;
+        EndDownloadsWatcherVisit();
+        _downloadsWatcherUpdate?.Dispose();
         _workspaceInitialized = false;
         ClearInspectorPreviews();
         WorkspaceInspector.SizeChanged -= OnInspectorSizeChanged;
@@ -311,6 +314,7 @@ public partial class MainWindow
             }
         }
         LocalizeDownloadsIntake();
+        LocalizeDownloadsWatchers();
         RefreshWorkspaceModeDescriptions();
         RefreshWorkViewNotice();
         AutomationProperties.SetName(WorkspaceModeComboBox, Texts.T("shell.mode"));
@@ -362,6 +366,7 @@ public partial class MainWindow
     private void RefreshWorkspace()
     {
         if (!_workspaceInitialized) return;
+        RefreshDownloadsWatcherVisit();
         if (_galleryCoversWorkspace || _sessionRowsApplying)
         {
             // Covered by the gallery: only the small always-visible shell state stays current. Filtering,
@@ -451,7 +456,7 @@ public partial class MainWindow
 
     private object? GetWorkspaceSelection()
     {
-        if (_sessionRowsApplying) return null;
+        if (_sessionRowsApplying || IsDownloadsWatcherTab) return null;
         if (DownloadsTabs.SelectedIndex == 1)
         {
             BoardRow? board = LeadBoard;
@@ -463,7 +468,18 @@ public partial class MainWindow
 
     private void RefreshWorkspaceInspector()
     {
-        if (!_workspaceInitialized || _sessionRowsApplying || _galleryCoversWorkspace) return;
+        if (!_workspaceInitialized || _galleryCoversWorkspace) return;
+        if (IsDownloadsWatcherTab)
+        {
+            InspectorSummaryScroll.IsVisible = InspectorFooter.IsVisible = false;
+            InspectorPreviewHeader.IsVisible = InspectorMediaBody.IsVisible = InspectorPostBody.IsVisible = false;
+            ClearInspectorPreviews();
+            BindInspectorCopyValues(null, null, null);
+            RenderDownloadsWatcherInspector();
+            return;
+        }
+        DownloadsWatcherInspector.IsVisible = false;
+        if (_sessionRowsApplying) return;
         RefreshInspectorRemoveLabel();
         if (!WorkspaceInspector.IsVisible || _selectedPage != WorkspacePage.Downloads)
         {
@@ -620,12 +636,14 @@ public partial class MainWindow
             body.Margin = retainedErrorLayout ? new Thickness(barebones ? 8 : WorkspacePageInset, 8)
                 : new Thickness(WorkspacePageInset);
             UpdateDownloadsIntakeLayout();
+            ArrangeDownloadsTabsHeader();
             double rowHeight = barebones || _config.CompactDensity ? 32 : 44;
             content.MinHeight = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + 32 + rowHeight + 2 : 0;
             if (!_workspaceNarrowLayout && content.ColumnDefinitions[2].ActualWidth > 0)
                 _workspaceInspectorWidth = Math.Clamp(content.ColumnDefinitions[2].ActualWidth, 260, 520);
             _workspaceNarrowLayout = narrow;
-            bool visible = narrow ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
+            bool visible = IsDownloadsWatcherTab ? _downloadsWatcherDetailsOpen
+                : narrow ? _workspaceNarrowInspectorVisible : _workspaceInspectorVisible;
             if (inspector.IsVisible != visible)
             {
                 inspector.IsVisible = visible;
@@ -661,12 +679,23 @@ public partial class MainWindow
     {
         bool closingFromInspector = ReferenceEquals(sender, InspectorCloseButton);
         ToggleWorkspaceDetails();
-        if (closingFromInspector && DetailsToggleButton.IsEffectivelyVisible) DetailsToggleButton.Focus();
+        if (closingFromInspector && !IsDownloadsWatcherTab && DetailsToggleButton.IsEffectivelyVisible) DetailsToggleButton.Focus();
     }
 
     private void ToggleWorkspaceDetails()
     {
         bool closing = WorkspaceInspector.IsVisible;
+        if (IsDownloadsWatcherTab)
+        {
+            if (!closing) ShowDownloadsWatcherDetails();
+            else
+            {
+                _downloadsWatcherDetailsOpen = false;
+                UpdateWorkspaceLayout();
+                FocusDownloadsWatcherList();
+            }
+            return;
+        }
         if (closing && WorkspaceInspector.IsKeyboardFocusWithin) DownloadList(DownloadsTabs.SelectedIndex == 1).Focus();
         if (_workspaceNarrowLayout) _workspaceNarrowInspectorVisible = !_workspaceNarrowInspectorVisible;
         else _workspaceInspectorVisible = !_workspaceInspectorVisible;
@@ -676,8 +705,11 @@ public partial class MainWindow
 
     private void OnWorkspaceTabChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_workspaceInitialized && ReferenceEquals(e.Source, DownloadsTabs))
-            DownloadsColumnsButton.ContextMenu?.Close();
+        if (!_workspaceInitialized || !ReferenceEquals(e.Source, DownloadsTabs)) return;
+        DownloadsColumnsButton.ContextMenu?.Close();
+        RefreshDownloadSearchPresentation();
+        UpdateWorkspaceLayout();
+        RefreshWorkspaceInspector();
         RefreshWorkspace();
     }
     private void OnDownloadsNavigationClick(object? sender, RoutedEventArgs e) => GoToDownloads();
@@ -685,7 +717,9 @@ public partial class MainWindow
     // The footer button and the empty states of Archive and Media share this destination.
     private void GoToDownloads()
     {
-        if (NavigateWorkspace(WorkspacePage.Downloads)) UrlInput.Focus();
+        if (!NavigateWorkspace(WorkspacePage.Downloads)) return;
+        if (IsDownloadsWatcherTab) FocusDownloadsWatcherList();
+        else UrlInput.Focus();
     }
     private void OnSettingsNavigationClick(object? sender, RoutedEventArgs e) => OnSettingsMenuItemClick(sender, e);
 

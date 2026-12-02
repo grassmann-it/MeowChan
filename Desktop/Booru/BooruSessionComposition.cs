@@ -180,7 +180,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             _queuePort = new BooruOriginalQueuePort(Originals, catalog, binding.Source.SourceId, _availability, profile: binding.Source.BooruProfile);
             var watcherAvailability = binding.SupportsWatchers ? _availability : new BooruPortAvailabilityGate(static () => false);
             _watcherPort = new BooruSchedulerWatcherPort(WatcherHost.Scheduler, catalog, binding.Source.SourceId, watcherAvailability,
-                () => binding.Services.BeginCooldownReset(binding.Source.SourceId));
+                () => binding.Services.BeginCooldownReset(binding.Source.SourceId), content);
             Services = new BooruWorkbenchServices(
                 new BooruHostSearchAdapter(
                     Search, binding.GetWorkerAsync, binding.Source.SourceId, binding.Source.Name, _availability),
@@ -248,7 +248,10 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
             // holding the monitor across StartAsync's synchronous prefix deadlocks shutdown against a held start.
             // The canceled lease token prevents a scheduled-but-not-yet-entered start from doing any work.
             if (start != null && start.TryStart(() => Task.Run(() => WatcherHost.StartAsync(start.Token), CancellationToken.None), out Task pending))
+            {
                 await pending.ConfigureAwait(false);
+                if (WatcherHost.Scheduler.GetSnapshot().FaultCode is not null) _watcherPort.NotifyChanged();
+            }
         }
         catch { _started = false; throw; }
         finally { _lifecycle.Release(); }

@@ -286,7 +286,7 @@ public partial class MainWindow
         { e.Handled = true; return; }
         if (sender is not DataGrid grid || e.Handled || !IsListCommandSource(e.Source, grid)
             || _largeReaderOpen || (_gallery != null && !_gallerySuspended) || !IsEnabled
-            || _selectedPage != WorkspacePage.Downloads || RowCommandBusy || _selectionCommandRunning) return;
+            || _selectedPage != WorkspacePage.Downloads || IsDownloadsWatcherTab || RowCommandBusy || _selectionCommandRunning) return;
         bool boards = ReferenceEquals(grid, DownloadList(true));
         bool contextKey;
         using (EffectiveShortcutBindings.EnterKeyContext("downloads")) contextKey = ContextClick.IsKey(e);
@@ -399,6 +399,7 @@ public partial class MainWindow
 
     private Task RemoveDownloadSelectionAsync(bool boards)
     {
+        if (IsDownloadsWatcherTab) return Task.CompletedTask;
         long[] ids = boards ? SelectedBoards().Select(row => row.WatchId).ToArray() : SelectedThreads().Select(row => row.WatchId).ToArray();
         return RemoveWatchesWithUndoAsync(ids, boards, id => RemoveVisibleDownloadWatchAsync(id, boards));
     }
@@ -473,6 +474,7 @@ public partial class MainWindow
 
     private Task CheckDownloadSelectionAsync(bool boards, bool retry)
     {
+        if (IsDownloadsWatcherTab) return Task.CompletedTask;
         DiagnosticTarget[] targets = boards
             ? SelectedBoards().Where(row => _session.CanRequestCheck(new DiagnosticTarget(DiagnosticTargetKind.Board, row.WatchId)))
                 .Select(row => new DiagnosticTarget(DiagnosticTargetKind.Board, row.WatchId)).ToArray()

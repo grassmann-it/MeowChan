@@ -732,7 +732,12 @@ public partial class MainWindow
                 foreach (var pair in new[] { ("PreviousReferences", "pagination.previous"), ("NextReferences", "pagination.next") })
                     if (_archivePage.FindControl<Button>(pair.Item1)?.IsEnabled == true) ids.Insert(0, pair.Item2);
         }
-        else if (_selectedPage == WorkspacePage.Downloads && _restoreCompleted && !WorkspaceCommandBusy)
+        else if (CanUseDownloadsWatchers)
+        {
+            ids.Insert(0, "watch.import-clipboard");
+            if (SelectedDownloadsWatcher is not null) ids.InsertRange(0, new[] { "thread.details", "watch.check" });
+        }
+        else if (_selectedPage == WorkspacePage.Downloads && !IsDownloadsWatcherTab && _restoreCompleted && !WorkspaceCommandBusy)
         {
             ids.InsertRange(0, new[] { "input.focus-download-search", "selection.select-all", "menu.context-open", "watch.import-clipboard" });
             bool boards = DownloadsTabs.SelectedIndex == 1;
@@ -768,7 +773,8 @@ public partial class MainWindow
         };
         ids.AddRange(CommandCatalog.All.Where(command => command.IsImplemented
             && (command.ExecutionContexts.Contains(activeContext) || command.ExecutionContexts.Contains("shell"))
-            && (activeContext != "downloads" || !downloadSelectionCommands.Contains(command.Id))
+            && (activeContext != "downloads" || (!downloadSelectionCommands.Contains(command.Id)
+                && (!IsDownloadsWatcherTab || !command.ExecutionContexts.Contains("downloads"))))
             && command.ShortcutDisplay != null).Select(command => command.Id));
         // R9: a shortcut whose button this view keeps under "More" says so.
         WorkView helpView = ConfiguredWorkView;
@@ -860,6 +866,8 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
+            if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
+            { e.Handled = true; ToggleWorkspaceDetails(); return; }
             if (CanFocusDownloadSearch && (WorkspaceInspector.IsVisible || _downloadSearchOpen))
             {
                 e.Handled = true;
@@ -950,6 +958,7 @@ public partial class MainWindow
                 }
                 return;
             }
+            if (RouteDownloadsWatcherKey(e)) return;
             if (CanFocusDownloadSearch && DownloadsMatches(e, "input.focus-download-search"))
             {
                 e.Handled = true;

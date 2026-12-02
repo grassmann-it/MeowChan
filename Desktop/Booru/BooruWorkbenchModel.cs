@@ -15,10 +15,12 @@ internal sealed class BooruWorkbenchModel : IDisposable
     internal sealed record WatcherBinding(IBooruSearchPort Source, BooruWatcherListModel List);
 
     private readonly Dictionary<(string Source, string Instance), WatcherBinding> _watchers;
+    private readonly bool _ownsWatcherLists;
 
     internal BooruWorkbenchModel(BooruWorkbenchServices services, IReadOnlyList<BooruWorkbenchServices>? sources = null,
         IReadOnlyList<SourceDescription>? switchedSources = null,
-        IReadOnlyList<BooruDisabledSourceInfo>? installedSources = null)
+        IReadOnlyList<BooruDisabledSourceInfo>? installedSources = null,
+        Func<BooruWorkbenchServices, BooruWatcherListModel>? watcherList = null)
     {
         Services = services ?? throw new ArgumentNullException(nameof(services));
         Sources = sources ?? [services];
@@ -29,8 +31,9 @@ internal sealed class BooruWorkbenchModel : IDisposable
         Search = new BooruSearchModel(modelServices.Select(source => new BooruSearchModel.Binding(
             source.Search, source.Queue, source.Previews, source.Source, source.Content, source.SupportsWatchers,
             IsAvailable: Sources.Count > 0)).ToArray(), services.Clock);
+        _ownsWatcherLists = watcherList is null;
         _watchers = modelServices.ToDictionary(source => (source.Search.ProviderId, source.Search.InstanceId),
-            source => new WatcherBinding(source.Search, new BooruWatcherListModel(source.Watchers, source.Clock)));
+            source => new WatcherBinding(source.Search, watcherList?.Invoke(source) ?? new BooruWatcherListModel(source.Watchers, source.Clock)));
         foreach (WatcherBinding binding in _watchers.Values) binding.List.Changed += OnWatchersChanged;
     }
 
@@ -124,7 +127,7 @@ internal sealed class BooruWorkbenchModel : IDisposable
         foreach (WatcherBinding binding in _watchers.Values)
         {
             binding.List.Changed -= OnWatchersChanged;
-            binding.List.Dispose();
+            if (_ownsWatcherLists) binding.List.Dispose();
         }
     }
 }

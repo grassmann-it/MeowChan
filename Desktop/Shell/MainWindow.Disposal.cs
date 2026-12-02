@@ -50,6 +50,8 @@ public partial class MainWindow : IAsyncDisposable
         _tagQueueRegistration?.Dispose();
         _experimentalAdmissionFocusReturn?.Dispose();
         _workspaceRefresh?.Dispose();
+        _downloadsWatcherUpdate?.Dispose();
+        _downloadsWatcherVisit?.Dispose();
         _admissionStatusTimeout?.Dispose();
         _inspectorMediaRead?.Dispose();
         _inspectorPostRead?.Dispose();

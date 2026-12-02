@@ -380,6 +380,22 @@ internal sealed partial class BooruWorkbenchView
         OnModelChanged();
     }
 
+    internal async Task<bool> ShowWatcherAsync(IBooruSearchPort source, string watcherId, Func<bool> isCurrent)
+    {
+        if (_closed || !isCurrent()) return false;
+        ShowWatchers(source);
+        Render(force: false);
+        return await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_closed || !isCurrent() || !ReferenceEquals(_watchersSource, source)
+                || !ReferenceEquals(_tabs.SelectedItem, _watchersTab)) return false;
+            if (_watchers.Children.OfType<Border>().FirstOrDefault(card => card.Name == "BooruWatcher:" + watcherId) is not { } target)
+                return false;
+            target.BringIntoView();
+            return target.Focus(NavigationMethod.Tab);
+        }, DispatcherPriority.Loaded);
+    }
+
     internal void CloseWatchers()
     {
         if (_closed || !_watchersOpen) return;

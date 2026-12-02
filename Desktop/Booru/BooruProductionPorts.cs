@@ -324,19 +324,21 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     private readonly BooruCatalogStore? _catalog;
     private readonly string _sourceId;
     private readonly Func<BooruHostHttp.CooldownReset?>? _beginTransportCooldownReset;
+    private readonly BooruWorkspaceContent? _content;
     private readonly object _noticeGate = new();
     private readonly Dictionary<string, DateTimeOffset> _reported = new(StringComparer.Ordinal);
     private int _disposed;
 
     internal BooruSchedulerWatcherPort(DanbooruWatcherScheduler scheduler, BooruCatalogStore? catalog = null,
         string sourceId = DanbooruPostReference.ProviderId, BooruPortAvailabilityGate? availability = null,
-        Func<BooruHostHttp.CooldownReset?>? beginTransportCooldownReset = null)
+        Func<BooruHostHttp.CooldownReset?>? beginTransportCooldownReset = null, BooruWorkspaceContent? content = null)
     {
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _availability = availability ?? new BooruPortAvailabilityGate();
         _catalog = catalog;
         _sourceId = sourceId;
         _beginTransportCooldownReset = beginTransportCooldownReset;
+        _content = content;
         _scheduler.Changed += OnSchedulerChanged;
     }
 
@@ -344,13 +346,20 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 
     public event Action<BooruWatcherCheckNotice>? CheckQueued;
 
+    internal void NotifyChanged() => OnSchedulerChanged();
+
     public Task<IReadOnlyList<BooruWatcherView>> ListAsync(CancellationToken cancellationToken) =>
         Task.Run<IReadOnlyList<BooruWatcherView>>(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            DanbooruWatcherSchedulerSnapshot snapshot = _scheduler.GetSnapshot();
+            DanbooruWatcherScheduler scheduler = _scheduler;
+            DanbooruWatcherSchedulerSnapshot snapshot = scheduler.GetSnapshot();
             // A load fault (unreadable catalog, invalid record) means nothing is scheduled: show it, not an empty list.
             if (snapshot.FaultCode is { } fault) throw new BooruPortException(fault);
+            // Before the user confirms Booru content rules, the composition keeps the scheduler unloaded so no
+            // automatic checks or recovery writes run. Project stored watchers read-only from the profile catalog.
+            if (_content is not null && !scheduler.IsLoaded && !scheduler.IsStopping)
+                return ReadStoredWatchers();
             Dictionary<string, BooruWatcherView> counts = new(StringComparer.Ordinal);
             if (_catalog != null)
             {
@@ -370,11 +379,40 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
                 counts.GetValueOrDefault(status.WatcherId))).ToArray();
         }, cancellationToken);
 
+    private IReadOnlyList<BooruWatcherView> ReadStoredWatchers()
+    {
+        if (_catalog is null) return [];
+        BooruCatalogSnapshot catalog;
+        try { catalog = _catalog.Read(); }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
+            or InvalidOperationException or ObjectDisposedException)
+        {
+            throw new BooruPortException(BooruCodes.CatalogUnreadable);
+        }
+        IReadOnlyDictionary<string, (int Hits, int Loaded)> counts = BooruCatalogStore.WatcherFindingCounts(catalog, _sourceId);
+        List<DanbooruWatcher> watchers = new();
+        foreach (BooruWatcherRecord record in catalog.Watchers)
+        {
+            if (record.SourceId != _sourceId || record.State == nameof(DanbooruWatcherState.Removed)) continue;
+            try { watchers.Add(DanbooruWatcher.RecoverAfterRestart(DanbooruWatcherRecordMapper.FromRecord(record, _sourceId))); }
+            catch (InvalidDataException) { throw new BooruPortException("watcher_record_invalid"); }
+        }
+        return watchers
+            .OrderBy(item => item.CreatedAtUtc)
+            .ThenBy(item => item.WatcherId, StringComparer.Ordinal)
+            .Select(watcher =>
+            {
+                (int found, int loaded) = counts.GetValueOrDefault(watcher.WatcherId);
+                return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, found, loaded);
+            })
+            .ToArray();
+    }
+
     internal static BooruWatcherView View(DanbooruWatcherStatus status, DateTimeOffset? providerCooldown, BooruWatcherView? stored)
     {
         BooruWatcherStatus mapped = status.Activity switch
         {
-            DanbooruWatcherActivity.Checking => BooruWatcherStatus.Checking,
+            DanbooruWatcherActivity.Checking or DanbooruWatcherActivity.QueuedForCheck => BooruWatcherStatus.Checking,
             DanbooruWatcherActivity.Paused => BooruWatcherStatus.Paused,
             DanbooruWatcherActivity.Cooldown => BooruWatcherStatus.Cooldown,
             DanbooruWatcherActivity.Error => BooruWatcherStatus.Error,
@@ -384,9 +422,9 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             ?? (mapped == BooruWatcherStatus.Cooldown ? providerCooldown : null);
         string? error = status.ErrorCode;
         return new BooruWatcherView(status.WatcherId, status.Query, mapped, status.CreatedAtUtc, status.LastCheckedAtUtc,
-            mapped is BooruWatcherStatus.Active ? status.NextCheckAtUtc : null, cooldown, error,
+            mapped is BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown ? status.NextCheckAtUtc : null, cooldown, error,
             stored?.HitCount ?? 0, stored?.QueuedCount ?? 0, status.BaselineEstablished, status.BudgetLimited,
-            stored?.LatestPostId) { HiddenCount = status.LastCheck?.HiddenCount ?? 0 };
+            stored?.LatestPostId) { HiddenCount = status.LastCheck?.HiddenCount ?? 0, LastCheck = status.LastCheck };
     }
 
     // Called only with availability closed and the old host physically drained. Escaped UI handles stay valid,

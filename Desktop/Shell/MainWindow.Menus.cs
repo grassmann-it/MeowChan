@@ -26,6 +26,7 @@ public partial class MainWindow
 
     private DownloadMenuTarget? CaptureDownloadMenu(bool boards)
     {
+        if (IsDownloadsWatcherTab) return null;
         DesktopSessionProjection projection = _session.Projection;
         bool CanCheck(DiagnosticTarget target) => DesktopSessionHost.CanRequestCheck(projection, target);
         if (boards)
@@ -142,7 +143,7 @@ public partial class MainWindow
 
     private DownloadMenuTarget? RevalidateDownloadMenu(DownloadMenuTarget frozen)
     {
-        if (RowCommandBusy) return null;
+        if (RowCommandBusy || IsDownloadsWatcherTab) return null;
         long[] selected = frozen.Boards ? SelectedBoards().Select(row => row.WatchId).ToArray()
             : SelectedThreads().Select(row => row.WatchId).ToArray();
         if (!selected.Contains(frozen.LeadWatch)) return null;

@@ -37,6 +37,7 @@ public sealed class ToolbarVisualIconAuditTests
         ["DiagnosticsSegmentTab"] = "Tab with a live problem-count badge.",
         ["ThreadsTab"] = "Tab controlling the visible download list.",
         ["BoardsTab"] = "Tab controlling the visible download list.",
+        ["BooruWatchersTab"] = "Tab controlling the visible download list.",
         ["CancelResetButton"] = "Safe answer to the statistics reset prompt.",
         ["ConfirmResetButton"] = "Explicit destructive confirmation."
     };
@@ -152,7 +153,7 @@ public sealed class ToolbarVisualIconAuditTests
         {
             window.Show();
             Settle(window);
-            Audit(Bar(window, "DownloadsTabs"), "ThreadsTab", "BoardsTab");
+            Audit(Bar(window, "DownloadsTabs"), "ThreadsTab", "BoardsTab", "BooruWatchersTab");
             window.FindControl<SearchBox>("DownloadSearchInput")!.ShowSearchIcon = false;
             window.FocusDownloadSearch();
             Settle(window);
