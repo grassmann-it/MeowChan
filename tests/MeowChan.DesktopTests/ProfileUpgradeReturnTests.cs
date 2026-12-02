@@ -921,9 +921,23 @@ public sealed class ProfileUpgradeReturnTests
         main.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.True(main.SettingsPageVisible);
         SettingsEditor editor = main.SettingsEditor;
+        // Selecting Settings is synchronous; its hosted editor and responsive navigation need a layout pass.
+        await Dispatcher.UIThread.InvokeAsync(main.UpdateLayout, DispatcherPriority.Background);
+        Assert.True(editor.CanOpenSectionNavigation);
+        const string storageSection = "settings.worker-budgets";
         var categories = editor.FindControl<StackPanel>("SettingsCategoryLinks")!;
-        Button storage = Assert.Single(categories.Children.OfType<Button>(), button => Equals(button.Tag, "settings.worker-budgets"));
-        storage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (categories.IsEffectivelyVisible)
+        {
+            Button storage = Assert.Single(categories.Children.OfType<Button>(), button => Equals(button.Tag, storageSection));
+            Assert.True(storage.IsEffectivelyVisible && storage.IsEffectivelyEnabled);
+            storage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        else
+        {
+            editor.OpenSectionNavigation();
+            Assert.True(editor.CanGoToSection(storageSection));
+            editor.GoToSection(storageSection);
+        }
         ContextGestures.Settle(main);
         Expander backups = SidePanelDesignTests.ById<Expander>(editor, "ProfileBackups");
         Assert.True(backups.IsEffectivelyVisible);
