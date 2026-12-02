@@ -1,7 +1,9 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 
 namespace MeowChan.Desktop;
@@ -34,6 +36,33 @@ public sealed class ReaderPostList : ListBox
     protected override Type StyleKeyOverride => typeof(ListBox);
 
     protected override Control CreateContainerForItemOverride(object? item, int index, object? recycleKey) => new ReaderPostItem();
+}
+
+/// <summary>Gives the thread viewport a longer step for ordinary vertical wheel notches.</summary>
+public sealed class ReaderPostScrollContentPresenter : ScrollContentPresenter
+{
+    // Avalonia uses 50 DIP per unit for physical scrolling. Whole deltas are the only notch signal it exposes.
+    private const double WheelMultiplier = 2.2;
+
+    protected override Type StyleKeyOverride => typeof(ScrollContentPresenter);
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        Vector delta = e.Delta;
+        if (e.KeyModifiers != KeyModifiers.None || e.Pointer.Type != PointerType.Mouse
+            || delta.X != 0 || delta.Y == 0 || !double.IsInteger(delta.Y))
+        {
+            base.OnPointerWheelChanged(e);
+            return;
+        }
+
+        // Pass a scaled delta to the stock handler without re-raising the event. The original delta
+        // still reaches any enclosing scroll area when Avalonia allows chaining at the edge.
+        PointerWheelEventArgs wheel = new(e.Source, e.Pointer, this, e.GetPosition(null), e.Timestamp,
+            e.Properties, e.KeyModifiers, new Vector(0, delta.Y * WheelMultiplier));
+        base.OnPointerWheelChanged(wheel);
+        e.Handled = wheel.Handled;
+    }
 }
 
 /// <summary>A card of the <see cref="ReaderPostList"/>: a size change of its content is laid out by the panel (see there).</summary>

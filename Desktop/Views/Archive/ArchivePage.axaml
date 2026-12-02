@@ -469,6 +469,35 @@
                                                      Background="{DynamicResource Reader.Canvas}" Padding="0,4"
                                                      ContainerPrepared="OnReaderPostContainerPrepared">
                                                 <ListBox.Styles>
+                                                    <!-- Semi's ScrollViewer template with the thread wheel presenter. -->
+                                                    <Style Selector="ListBox#ArchivePosts /template/ ScrollViewer#PART_ScrollViewer">
+                                                        <Setter Property="Template">
+                                                            <ControlTemplate TargetType="ScrollViewer">
+                                                                <Grid ColumnDefinitions="*,Auto" RowDefinitions="*,Auto">
+                                                                    <desktop:ReaderPostScrollContentPresenter Name="PART_ContentPresenter"
+                                                                            Grid.RowSpan="2" Grid.ColumnSpan="2"
+                                                                            Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                                                            HorizontalSnapPointsAlignment="{TemplateBinding HorizontalSnapPointsAlignment}"
+                                                                            HorizontalSnapPointsType="{TemplateBinding HorizontalSnapPointsType}"
+                                                                            ScrollViewer.IsScrollInertiaEnabled="{TemplateBinding IsScrollInertiaEnabled}"
+                                                                            VerticalSnapPointsAlignment="{TemplateBinding VerticalSnapPointsAlignment}"
+                                                                            VerticalSnapPointsType="{TemplateBinding VerticalSnapPointsType}">
+                                                                        <desktop:ReaderPostScrollContentPresenter.GestureRecognizers>
+                                                                            <ScrollGestureRecognizer
+                                                                                CanHorizontallyScroll="{ReflectionBinding CanHorizontallyScroll, ElementName=PART_ContentPresenter}"
+                                                                                CanVerticallyScroll="{ReflectionBinding CanVerticallyScroll, ElementName=PART_ContentPresenter}"
+                                                                                IsScrollInertiaEnabled="{ReflectionBinding (ScrollViewer.IsScrollInertiaEnabled), ElementName=PART_ContentPresenter}"
+                                                                                Offset="{ReflectionBinding Offset, ElementName=PART_ContentPresenter}"
+                                                                                Viewport="{ReflectionBinding Viewport, ElementName=PART_ContentPresenter}"
+                                                                                Extent="{ReflectionBinding Extent, ElementName=PART_ContentPresenter}" />
+                                                                        </desktop:ReaderPostScrollContentPresenter.GestureRecognizers>
+                                                                    </desktop:ReaderPostScrollContentPresenter>
+                                                                    <ScrollBar Name="PART_HorizontalScrollBar" Grid.Row="1" Grid.Column="0" Orientation="Horizontal" />
+                                                                    <ScrollBar Name="PART_VerticalScrollBar" Grid.Row="0" Grid.Column="1" Orientation="Vertical" />
+                                                                </Grid>
+                                                            </ControlTemplate>
+                                                        </Setter>
+                                                    </Style>
                                                     <Style Selector="ListBoxItem">
                                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                                         <Setter Property="Background" Value="{DynamicResource Reader.Card}" />
