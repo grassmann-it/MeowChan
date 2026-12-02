@@ -521,12 +521,23 @@ public sealed class LegacyPluginCompatibilityTests(ITestOutputHelper output)
 
         internal ReferenceWorker(string sdk, string workspace)
         {
-            // The released workers are architecture-specific managed executables. Their SDK bytes are identical.
-            string worker = RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            const string workerName = "MeowChan.PluginWorker.dll";
+            bool arm64 = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+            string worker = arm64
                 ? "plugin-worker/MeowChan.PluginWorker.linux-arm64.dll"
-                : "plugin-worker/MeowChan.PluginWorker.dll";
+                : "plugin-worker/" + workerName;
             string assembly = PinnedFile(sdk, worker);
-            _ = PinnedFile(sdk, "plugin-worker/MeowChan.PluginSdk.dll");
+            string sdkAssembly = PinnedFile(sdk, "plugin-worker/MeowChan.PluginSdk.dll");
+            if (arm64)
+            {
+                // CoreCLR can bind to the x64 sibling with the same assembly name.
+                // Stage the verified ARM64 worker and SDK under their released names.
+                string directory = Directory.CreateDirectory(Path.Combine(workspace, "reference-worker")).FullName;
+                string workerPath = Path.Combine(directory, workerName);
+                File.Copy(assembly, workerPath);
+                File.Copy(sdkAssembly, Path.Combine(directory, Path.GetFileName(sdkAssembly)));
+                assembly = workerPath;
+            }
             ProcessStartInfo start = new(PluginProbeEnvironment.ResolveDotnetHost())
             {
                 UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
