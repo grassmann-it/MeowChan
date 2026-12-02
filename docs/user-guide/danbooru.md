@@ -46,6 +46,14 @@ beobachtet nur diesen Tag auf derselben Quelle und Instanz. Die erste erfolgreic
 Prüfung erfasst den Ausgangsbestand, ohne vorhandene Originale zu laden. Erst
 spätere Prüfungen reihen neue passende Originale ein.
 
+Nach einer bestätigten Familienreparatur und dem Neustart bleiben neu
+hinzugekommene Quellen zunächst aus. Das gilt auch beim Start mit
+`--accept-bundled-plugins`. Wähle in der Quellenauswahl von **Booru**
+**AIBooru · Deaktiviert** oder **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab
+auf **Aktivieren**. Das erteilt keine Konto- oder Watcherfreigabe. AIBooru
+funktioniert anonym; für Gelbooru.com brauchst du ein freigegebenes Konto
+([Booru-Konten](../Help.md#booru-accounts)).
+
 Die Blacklist blendet passende Treffer aus und zeigt ihre Anzahl.
 Suchbeobachtungen überspringen gefilterte Treffer. Bereits gespeicherte
 Originale bleiben bei Regeländerungen erhalten. Beim Tippen eines Tags zeigt

@@ -40,6 +40,7 @@ internal static class PluginChangeReviewCatalog
         ("plugins.changeReview.filters", "Filters and data access", "Filter und Datenzugriff"),
         ("plugins.changeReview.domains", "Allowed hosts: {0}", "Erlaubte Hosts: {0}"),
         ("plugins.changeReview.addedSource", "New source: {0} ({1}). It stays off after restart until you enable it in Sources. This repair does not approve any account or watcher access.", "Neue Quelle: {0} ({1}). Sie bleibt nach dem Neustart aus, bis du sie unter Quellen einschaltest. Diese Reparatur erteilt keine Konto- oder Watcherfreigabe."),
+        ("plugins.changeReview.addedSourceBooru", "New source: {0} ({1}). It stays off after restart. To use it, open {2}, select “{0} · {3}” in the source picker and click “{4}” in the tab. This repair does not approve any account or watcher access.", "Neue Quelle: {0} ({1}). Sie bleibt nach dem Neustart aus. Öffne zur Aktivierung {2}, wähle in der Quellenliste „{0} · {3}“ und klicke im Tab auf „{4}“. Diese Reparatur erteilt keine Konto- oder Watcherfreigabe."),
         ("plugins.changeReview.account", "Account: {0}. Supported operations (not approved here): {1}.", "Konto: {0}. Unterstützte Vorgänge (hier nicht freigegeben): {1}."),
         ("plugins.changeReview.accountRequired", "required", "erforderlich"),
         ("plugins.changeReview.accountOptional", "optional", "optional"),

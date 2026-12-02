@@ -121,8 +121,8 @@ Older Derpibooru tabs saved in format V2 can contain a pasted image link
 reduced to its number. On import, a bare number follows the stored mode:
 Tags searches for that number and Post opens the image with that ID.
 
-AIBooru has its own source switch. Existing profiles without bundled setup
-defaults can enable it under **Plugins → Sources**.
+AIBooru has its own source switch. If it is off, select **AIBooru · Disabled**
+in the **Booru** source picker and click **Enable** in the tab.
 With **General only (g)**, MeowChan limits AIBooru tag searches and watcher
 queries to `rating:g` and checks each returned post before displaying it
 or fetching media. **Open search in browser** keeps that restriction for a
@@ -177,10 +177,14 @@ when switching from Release to Debug. Without the flag, choose **Review bundled
 repairs** on the affected source or plugin card when offered. Compare the
 endpoints, parameters and account declarations, confirm the change and any
 listed existing rights, then restart MeowChan. Restarting before confirmation
-does not apply the replacement. The new source stays off until you enable it
-in Sources, with or without the flag. Existing Danbooru account permissions are
-not changed or copied to the new source. If the Danbooru build changes, account
-use still requires confirmation for that build.
+does not apply the replacement. With or without the flag, the new source stays
+off. After the replacement is active, open **Booru**, select
+**AIBooru · Disabled** or **Gelbooru (gelbooru.com) · Disabled** in the source
+picker, and click **Enable** in the tab. That step does not grant account or
+watcher access.
+Existing Danbooru account permissions are not changed or copied to the new
+source. If the Danbooru build changes, account use still requires confirmation
+for that build.
 
 ### Open a local folder and set up a local image tagger
 
@@ -274,7 +278,9 @@ eingefügten Links bleiben in der laufenden Sitzung. Die zuletzt ausgeführte
 Suche wird separat gespeichert.
 
 AIBooru ist im Setup standardmäßig aktiviert und hat einen eigenen
-Quellenschalter. Bei **Nur allgemein (g)** beschränkt MeowChan Tag-Suchen
+Quellenschalter. Ist die Quelle aus, wähle in der Quellenauswahl von **Booru**
+**AIBooru · Deaktiviert** und klicke im Tab auf **Aktivieren**. Bei
+**Nur allgemein (g)** beschränkt MeowChan Tag-Suchen
 und Suchbeobachtungen auf AIBooru auf `rating:g` und prüft jeden Treffer
 vor der Anzeige oder dem Medienabruf. Ein optionales Konto für AIBooru
 kannst du unter **Einstellungen → Quellen / Konten** hinterlegen. Die
@@ -327,10 +333,13 @@ Pluginkarte, sofern die Aktion angeboten wird. Vergleiche Endpunkte, Parameter
 und Kontodeklarationen, bestätige die Änderung und gegebenenfalls die
 angezeigten vorhandenen Rechte und starte MeowChan neu. Ein Neustart vor
 der Bestätigung übernimmt den Ersatz nicht. Die neue Quelle bleibt mit und
-ohne Flag aus, bis du sie unter Quellen einschaltest. Vorhandene
-Danbooru-Kontorechte werden weder geändert noch auf die neue Quelle kopiert.
-Bei einem Danbooru-Buildwechsel muss die Kontonutzung für den neuen Build
-weiterhin bestätigt werden.
+ohne Flag aus. Sobald der Ersatz aktiv ist, öffne **Booru**, wähle
+**AIBooru · Deaktiviert** oder **Gelbooru (gelbooru.com) · Deaktiviert** in der
+Quellenauswahl und klicke im Tab auf **Aktivieren**. Das erteilt keine Konto-
+oder Watcherfreigabe.
+Vorhandene Danbooru-Kontorechte werden weder geändert noch auf die neue Quelle
+kopiert. Bei einem Danbooru-Buildwechsel muss die Kontonutzung für den neuen
+Build weiterhin bestätigt werden.
 
 ### Ordnerstart und lokaler Bildtagger
 
@@ -787,8 +796,9 @@ key at provider** opens the provider page for managing or revoking the key.
 - **AIBooru** works anonymously. An optional account takes a username and API
   key, as do the separate accounts for Danbooru, e621 and e926. AIBooru's test
   checks reachability. Both permissions apply only to `aibooru.online`.
-- **Gelbooru (gelbooru.com)** starts disabled. Enable it under **Plugins → Sources**
-  or in the **Booru** tab, then save an API key and numeric **User ID**. MeowChan
+- **Gelbooru (gelbooru.com)** starts disabled. In **Booru**, select
+  **Gelbooru (gelbooru.com) · Disabled** in the source picker and click **Enable** in the tab.
+  Then save an API key and numeric **User ID**. MeowChan
   sends DAPI requests for searches and single posts only after their approval.
   That permission does not cover saved watches. Choose **Allow for watchers**
   separately and confirm with **Allow**. The dialog names the fields, destination
@@ -820,9 +830,10 @@ verwalten** öffnet die Anbieterseite zur Verwaltung oder zum Widerruf des Schl�
   und **API-Schlüssel**, ebenso die getrennten Konten für Danbooru, e621 und e926.
   Der AIBooru-Test prüft die Erreichbarkeit. Beide Freigaben gelten nur für
   `aibooru.online`.
-- **Gelbooru (gelbooru.com)** startet deaktiviert. Aktiviere die Quelle unter
-  **Plugins → Quellen** oder im **Booru**-Tab und speichere einen **API-Schlüssel**
-  und die numerische **Benutzer-ID**. MeowChan sendet DAPI-Anfragen für Suchen
+- **Gelbooru (gelbooru.com)** startet deaktiviert. Wähle in der Quellenauswahl
+  von **Booru** **Gelbooru (gelbooru.com) · Deaktiviert** und klicke im Tab auf **Aktivieren**.
+  Speichere dann einen **API-Schlüssel** und die numerische **Benutzer-ID**.
+  MeowChan sendet DAPI-Anfragen für Suchen
   und Einzelposts erst nach deren Freigabe. Wähle für Suchbeobachtungen
   **Für Watcher freigeben** und bestätige mit **Freigeben**. Der separate Dialog
   nennt Felder, Zielhost und die stündliche Prüfung von bis zu fünf Ergebnisseiten
