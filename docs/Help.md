@@ -295,7 +295,14 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
 2. Open Settings, choose your download folder and media rules, and Save. Changing the folder affects newly admitted watches; existing watches keep their assigned folders, including threads later found by an already watched board.
 3. Paste a thread or board URL into Downloads and choose Add. Commas and newlines separate multiple URLs. Enter imports; Shift+Enter inserts a newline. Each URL receives its own result. Plugins lists the registered adapters and their capabilities; registration does not prove the site is currently reachable.
 4. Let media download. Progress means **saved / selected media**, with rule exclusions separate. A living thread remains watched even at 100%. New watches capture posts by default; older restored watches can be media-only until capture is explicitly enabled. Pause now requests a full pause of source checks and active transfers. The Pausing state remains until cancellation has quiesced; Resume retries unfinished work.
-5. Open Archive. Select the thread to inspect it, double-click its card or row to open the Reader, or right-click for **Read posts**, **Open in gallery** and **Export as HTML**. Downloads thread rows also open the reader on double-click; use Shift+Enter or the context menu for the gallery; board rows retain their details action. Opening local content never initiates a download. Saved media remain usable offline; post reading requires captured posts.
+5. Open Archive. Select the thread to inspect it, double-click its card or row
+   to open the Reader, or right-click for **Read posts**, **Open in gallery** and
+   **Export as HTML**. Downloads thread rows also open the reader on double-click;
+   use Shift+Enter or the context menu for the gallery. Board rows open their
+   details instead. To jump straight to a captured post, click it under
+   **Recent posts** in the Downloads thread details, or select it there and press
+   Enter or Space. Opening local content never initiates a download. Saved media
+   remain usable offline; post reading requires captured posts.
 
 The header uses words beside the rates: **Down / Up** for network traffic and
 **Read / Write** for disk traffic (German: **Download / Upload**, **Lesen / Schreiben**),
@@ -386,7 +393,7 @@ on the page.
   shuffling, export and less common filters move to **More** or **More filters**;
   active filters and selections remain visible.
 - **Booru:** search input, search mode, Search/Cancel, results, the watcher list
-  and safety notices stay available in every work view. **Load original** and
+  and safety notices stay available in every work view. **Download original** and
   watcher check/pause/remove stay direct; result browser/copy actions move to
   More in Barebones. **Restart from now** and catalog usage are under More in
   Barebones and Simple and directly available in Advanced. Hiding Booru with its
@@ -477,6 +484,18 @@ appended. This action itself adds nothing.
 The interface calls ongoing observation **watch** (German: **beobachten**).
 **Show details** (**Details anzeigen**) opens details in Downloads, Archive and
 Plugins; it is not a command to start watching or downloading.
+
+#### Import a public video link
+
+In **Downloads**, open **⋯** next to the URL field and choose **Import video link…**.
+Enter one public YouTube video URL or X (Twitter) status URL, check the displayed
+import folder, and choose **Download and import**. The finished video appears in
+**Media**. Install yt-dlp separately and make it available on the PATH used by
+MeowChan. Some videos also need FFmpeg available to yt-dlp.
+
+The video must play without signing in. Playlist and channel links are not
+supported. Pasting into the Downloads URL field, using **Add**, or enabling
+clipboard monitoring does not start a video import.
 
 ### Moving from GChan
 
@@ -632,6 +651,11 @@ can see pending requests, failures and posts whose local state is still unknown.
 Switching the filter keeps the current search and page. **Download all of this search**
 still applies to the whole search.
 
+The size beside a saved original in the result list comes from the confirmed
+local download. The size in the result details comes from the provider and can
+differ. Older saved originals without a recorded local download size show no
+byte count in the saved status.
+
 Use **Follow tag** in a result tag’s context menu to save a watcher for that single
 tag on the result’s source. The watcher follows the profile’s Booru content rules and
 the source’s watcher permissions. The first scheduled check can run immediately. It
@@ -692,7 +716,9 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 
 #### Booru accounts
 
-**English:** Open **Settings → Sources / Accounts**, or select the source under
+**English:** MeowChan reads from Booru providers; it does not post, edit or vote
+there. Whether you can read anonymously depends on the source.
+Open **Settings → Sources / Accounts**, or select the source under
 **Plugins → Sources** and choose **Manage account** when available. **Save
 account** stores the credentials in the system keyring. **Test** shows the fields
 and destination host before a one-time request. Use **Allow for search and
@@ -706,10 +732,10 @@ key at provider** opens the provider page for managing or revoking the key.
   checks reachability. Both permissions apply only to `aibooru.online`.
 - **Gelbooru (gelbooru.com)** starts disabled. Enable it under **Plugins → Sources**
   or in the **Booru** tab, then save an API key and numeric **User ID**. MeowChan
-  sends DAPI requests for searches and single posts only after their approval. For
-  saved watches, choose **Allow for watchers** and confirm with **Allow**. The
-  separate dialog names the fields, destination and hourly checks of up to five
-  result pages per watcher. After granting access, use **Check now** to retry a
+  sends DAPI requests for searches and single posts only after their approval.
+  That permission does not cover saved watches. Choose **Allow for watchers**
+  separately and confirm with **Allow**. The dialog names the fields, destination
+  and hourly checks of up to five result pages per watcher. Use **Check now** to retry a
   check manually if the watcher shows **Error**. If it shows **Paused**, use
   **Resume** to re-enable automatic checks. Safebooru.org is a separate, anonymous
   source.
@@ -769,12 +795,13 @@ Use the arrows or enter a page number below the results. A plus means the total 
 pager's tooltip and accessible status name the query for the current results.
 The search field's tooltip explains the query syntax and how originals are queued.
 
-Choose **Post link or ID** and **Look up post** for a single Danbooru post.
-Looking it up shows provider metadata and previews; it does not create a watcher
-or load the original. **Load original** explicitly hands an available original
-to the normal download queue. Post addresses submitted through Downloads → Add
-perform that lookup and original admission as a one-shot in one action. A search
-address or site address only opens and prefills the Booru page. In a batch with
+On the **Booru** page, choose **Post link or ID** and **Look up post**.
+Looking up a single post shows provider metadata and available previews. It
+does not create a watcher or queue the original. If the original is available,
+choose **Download original** to hand it to the normal download queue.
+Submitting a supported post URL through **Downloads → Add** runs the lookup and
+requests its original in one step. A search URL or site URL only opens and
+prefills the Booru page; it does not submit a search. In a batch with
 several search addresses, only the last one prefills the page; the others are
 reported as unused. When the URL belongs to a known disabled source, **Enable**
 next to the Downloads URL field enables the source and submits the address.
@@ -791,7 +818,7 @@ post that watcher has seen. These deliberate browser actions leave the local app
 and can access the provider. A post loaded from a search records that search as
 where it was found; a post loaded by link or number records no search provenance.
 Preview and sample variants never silently replace a missing, restricted or
-withdrawn original. The displayed reason explains why **Load original** is
+withdrawn original. The displayed reason explains why **Download original** is
 unavailable. Provider size/hash verification still applies. Already queued or
 saved posts are not admitted as a second active download; additional search,
 one-shot and watcher findings retain their provenance.
@@ -854,7 +881,7 @@ controls. Local-media rating and tagging actions do not apply to these previews.
 - **Remove.** Ends that watcher, but keeps downloaded media, provider metadata,
   findings and your own tags. Creating a watcher later creates a new observation.
 - **Plugin disabled or quitting.** While the Danbooru plugin is disabled or not
-  running, new searches, lookups, **Load original** and watcher commands are
+  running, new searches, lookups, **Download original** and watcher commands are
   refused with a notice that the plugin is not available, and no watcher check
   runs. A check still in flight when the plugin is disabled is discarded and
   establishes no baseline. Originals already accepted into the download queue
@@ -1275,15 +1302,21 @@ details**, German **Details ausblenden**) and Archive preview (**Close preview**
 search bar. Closing it with the button, shortcut or **Esc** keeps the query and
 result count on screen. Use **Clear** to remove the filter. In the Reader toolbar,
 **Find** and **Tags** show a small × while their bar is open. Click the button
-again or press **Esc** to close the bar.
+again, or press **Esc** from that bar to dismiss it. An open tag suggestion list
+takes the first press.
+
 The gallery keeps **Back to {target}** at the far left, followed by the favorite
 heart and, when there is room, the rating stars. Tooltips and screen-reader names
-keep the full action and target, including in narrow rows. Esc closes as before.
+keep the full action and target, including in narrow rows. **Esc** first dismisses
+open controls such as a menu or help, then leaves fullscreen, and only then
+closes the gallery or the large Reader.
+
 Dialogs keep their title-bar × at the right; information windows such as media
 details and About have no extra Close button. Esc first ends a local edit, recording
 or question; it does not close while saving or deleting. Settings asks about unsaved
-changes. In an in-window overlay, the top-right × and Esc close the overlay; during
-HTML export they cancel the export instead.
+changes before closing. In the HTML export overlay, the top-right × and **Esc**
+close the overlay when idle. They request cancellation instead of closing it
+while an export is running. A separate folder picker handles its own Escape.
 
 ### Rule templates
 
@@ -1962,7 +1995,8 @@ the image is then centered and pan resets. Drag a zoomed image or video to pan;
 wheel zoom and double-click window fullscreen work on
 videos too. **Shift+R** or **Rotate 90°** under More (also in the player menu)
 rotates the shown image or video clockwise. Rotation changes only the view, never
-the file, and resets for each new medium. Escape closes the gallery.
+the file, and resets for each new medium. See [Back and Close](#back-and-close)
+for how Escape closes the gallery.
 Photos with a stored rotation (EXIF orientation, such as phone photos) are shown
 upright in the gallery, previews and tiles automatically; the file itself is never
 changed (German: Fotos mit gespeicherter Drehung werden in Galerie, Vorschauen und
@@ -2704,6 +2738,8 @@ or favorite by itself, and a favorite is not a tag.
   the panel changes these on the shown medium or marked media, never thread tags.
 - **Thread tags** mark the thread, not its media files. The **Thread** dock stays at
   the bottom of the gallery's Tags sidebar and shows tag, media and selection counts.
+  When you switch from reading a thread to its gallery, open **Tags → Thread**
+  to work with the thread's tags without opening a separate tag dialog.
   Click **Thread** or press Ctrl+T (Command+T) in the Tags sidebar to open the dock
   and focus **Add a thread tag** when available. Click a thread tag to remove it.
   Press Ctrl+T again to collapse the dock and return to the media tag field.
@@ -3049,6 +3085,9 @@ the menu or drop files and folders onto the window. In the dialog you collect th
 selection with **Add files…** and **Add folder…**; **Include subfolders** and **Also
 other files (PDF, ZIP, audio)** widen it. Other files are kept without a preview.
 
+To bring in a video from a supported public link instead of a local file, use
+[Import a public video link](#import-a-public-video-link) in Downloads.
+
 MeowChan first looks through the selection and checks every file by SHA-256. The
 list shows for each file whether it is new, already there, selected twice, not
 supported, an other file that is switched off, too large, not readable or skipped (a
@@ -3276,7 +3315,9 @@ HTML controls are independent of the desktop theme.
 The export frame follows the app language and is translated for English, German,
 Spanish, French, Russian, Czech, Italian, Japanese, Korean, Polish, Brazilian
 Portuguese and Simplified Chinese. Unsupported languages use English. Captured
-post text, source names and other saved content are not translated.
+post text, source names and other saved content are not translated. Reader post
+filters affect the app's display only; check the exported pages themselves before
+sharing them.
 
 ### Combined export of selected threads
 
@@ -3418,8 +3459,9 @@ plugin replacement is not currently implemented.
 
 If an update changes a bundled plugin's capabilities or settings (for example
 Danbooru), choose **Repair…** in the startup warning. You can also open the
-same wizard under **Plugins → Review bundled repairs**. Expand **How the review
-works** for details about permissions and backups.
+same wizard under **Plugins → Review bundled repairs**. Restarting alone does not
+approve a build waiting for review. Expand **How the review works** for details
+about permissions and backups.
 
 1. Review the old and new capabilities. Technical identities and exact review
    data are available under **Technical details**.

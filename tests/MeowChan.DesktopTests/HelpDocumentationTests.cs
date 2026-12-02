@@ -193,7 +193,9 @@ public sealed class HelpDocumentationTests
         Assert.DoesNotContain("not additional Settings choices", text);
         Assert.Contains("translated for English, German", text);
         Assert.Contains("Simplified Chinese", text);
+        Assert.Contains("HTML export always includes every saved post", text);
         Assert.Contains("**Plugins → Review bundled repairs**", text);
+        Assert.Contains("Restarting alone does not approve a build waiting for review", Plain(text));
         Assert.DoesNotContain("Review bundled updates", text);
         Assert.Contains("[1.2.0 release page](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0)\nfor published builds and release information", text);
         Assert.DoesNotContain("not a claim of release acceptance", text);
@@ -813,10 +815,13 @@ public sealed class HelpDocumentationTests
         Assert.Contains("come first in the Tab order", text, StringComparison.Ordinal);
         Assert.Contains("Inline rows keep their × close action at the far right", text, StringComparison.Ordinal);
         Assert.Contains("The gallery keeps Back to {target} at the far left", text, StringComparison.Ordinal);
-        Assert.Contains("Esc closes as before", text, StringComparison.Ordinal);
+        Assert.Contains("Esc first dismisses open controls such as a menu or help, then leaves fullscreen, and only then closes the gallery or the large Reader",
+            text, StringComparison.Ordinal);
         Assert.Contains("Dialogs keep their title-bar × at the right", text, StringComparison.Ordinal);
         Assert.Contains("Esc first ends a local edit, recording or question; it does not close while saving or deleting", text, StringComparison.Ordinal);
         Assert.Contains("Settings asks about unsaved changes", text, StringComparison.Ordinal);
+        Assert.Contains("In the HTML export overlay, the top-right × and Esc close the overlay when idle. They request cancellation instead of closing it while an export is running",
+            text, StringComparison.Ordinal);
         // Source contracts, not a claim that every window or native title bar has been accepted.
         Assert.Contains("WindowChrome.Frame(window, content, KindFor(modal), captionName)", Read("Desktop/Controls/DialogWindow.cs"), StringComparison.Ordinal);
         string escape = Read("Desktop/Controls/DialogEscape.cs");
@@ -1319,7 +1324,8 @@ public sealed class HelpDocumentationTests
         Assert.Contains($"Titel {title.German}", guide, StringComparison.Ordinal);
         Assert.Contains($"titled {title.English}", help, StringComparison.Ordinal);
 
-        Assert.Contains("While the Danbooru plugin is disabled or not running, new searches, lookups, Load original and watcher commands are refused with a notice that the plugin is not available, and no watcher check runs", help, StringComparison.Ordinal);
+        string downloadOriginal = BuiltInCatalog.English["booru.ui.load"];
+        Assert.Contains($"While the Danbooru plugin is disabled or not running, new searches, lookups, {downloadOriginal} and watcher commands are refused with a notice that the plugin is not available, and no watcher check runs", help, StringComparison.Ordinal);
         Assert.Contains("A check still in flight when the plugin is disabled is discarded and establishes no baseline", help, StringComparison.Ordinal);
         Assert.Contains("Originals already accepted into the download queue stay there", help, StringComparison.Ordinal);
         Assert.Contains("Enabling the plugin again restarts watcher scheduling from the saved catalog", help, StringComparison.Ordinal);
@@ -2078,7 +2084,8 @@ public sealed class HelpDocumentationTests
     private static string WithoutFencedCode(string markdown) =>
         Regex.Replace(markdown, @"(?ms)^\s{0,3}(?<fence>`{3,}|~{3,})[^\r\n]*\r?\n.*?^\s{0,3}\k<fence>\s*$", "");
 
-    private static string Read(string relative) => File.ReadAllText(Root(relative));
+    // These are text contracts; a Windows checkout may use CRLF in both Markdown and source.
+    private static string Read(string relative) => File.ReadAllText(Root(relative)).ReplaceLineEndings("\n");
 
     private static string Root(string relative, [CallerFilePath] string sourcePath = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative));
