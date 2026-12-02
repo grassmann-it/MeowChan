@@ -922,6 +922,8 @@ public partial class DownloadQueue
         using Transition transition = EnterDurable(item);
         if (!CanRunDurableLocked(item, transition.Admission)) return false;
         lock (_stateLock) changed = _capacityChanged.Task;
+        // A target change may have completed the previous signal. Recheck before a full queue can send us to sleep.
+        RequireCurrentAdmissionTarget(item);
         bool accepted = TryEnqueuePrepared(item, prepared, out full, fromWaiter: true, expectedWaiter: waiter, admission: transition.Admission);
         if (!full)
         {

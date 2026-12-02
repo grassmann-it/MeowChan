@@ -12,40 +12,57 @@ public sealed partial class BooruOriginalQueueTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task WaitingFirstOfferBindsBWhenCapacityReturnsAfterTheSwitch(bool watcher)
+    public async Task WaitingFirstOfferRechecksSwitchedTargetBeforeCapacityReturns(bool watcher)
     {
         using TempDirectory directory = new();
         using FakeCdn cdn = new();
         string rootA = Path.Combine(directory.Path, "media-a");
         string rootB = Path.Combine(directory.Path, "media-b");
         string currentRoot = rootA;
+        Action? afterRootRead = null;
+        string GetOutputRoot()
+        {
+            string root = Volatile.Read(ref currentRoot);
+            Interlocked.Exchange(ref afterRootRead, null)?.Invoke();
+            return root;
+        }
+
         BooruPostClaim blocker = Post("131", Bytes(131), cdn);
         BooruPostClaim post = Post("132", Bytes(132), cdn);
         await using (Session first = new(directory.Path, cdn, maxPendingDownloads: 1,
-            getOutputRoot: () => Volatile.Read(ref currentRoot)))
+            getOutputRoot: GetOutputRoot))
         {
+            first.Queue.UpdateMinimumFreeSpaceBytes(0);
             await first.Queue.SetPausedAsync(true);
             Assert.Equal(BooruOriginalAdmissionStatus.Queued,
                 (await first.Booru.AdmitAsync(blocker, BooruFindingKind.OneShot).WaitAsync(TestWait.Timeout)).Status);
-            TaskCompletionSource checkedA = new(TaskCreationOptions.RunContinuationsAsynchronously);
             TaskCompletionSource checkedB = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            string targetA = Path.Combine(rootA, "danbooru", "132", "132.png");
+            string targetB = Path.Combine(rootB, "danbooru", "132", "132.png");
             first.Queue.BeforeFinalAdmission = item =>
             {
-                if (item.DestinationPath == Path.Combine(rootA, "danbooru", "132", "132.png")) checkedA.TrySetResult();
-                if (item.DestinationPath == Path.Combine(rootB, "danbooru", "132", "132.png")) checkedB.TrySetResult();
+                if (item.DestinationPath == targetA)
+                {
+                    // The next read is the selected waiter's target check after capturing the capacity
+                    // signal. Return the captured A, but publish and pulse B before the signal is refreshed.
+                    Volatile.Write(ref afterRootRead, () =>
+                    {
+                        Volatile.Write(ref currentRoot, rootB);
+                        first.Queue.NotifyAdmissionTargetsChanged();
+                    });
+                }
+                if (item.DestinationPath == targetB) checkedB.TrySetResult();
                 return Task.CompletedTask;
             };
             Task<BooruOriginalAdmission> waiting = first.Booru.AdmitAsync(post,
                 watcher ? BooruFindingKind.Watcher : BooruFindingKind.OneShot,
                 watcher ? "w-switch" : null, watcher ? "cat" : null);
-            await checkedA.Task.WaitAsync(TestWait.Timeout);
+
+            // B must be probed while the queue is still paused and full; freeing capacity would hide a lost pulse.
+            await checkedB.Task.WaitAsync(TestWait.Timeout);
+            Assert.Equal((0, 1, 1), first.Queue.GetCapacitySnapshot());
             Assert.False(waiting.IsCompleted);
             Assert.Null(first.Catalog.TryGetPost(post.Identity)!.OriginalOutputRoot);
-
-            Volatile.Write(ref currentRoot, rootB);
-            first.Queue.NotifyAdmissionTargetsChanged();
-            await checkedB.Task.WaitAsync(TestWait.Timeout);
-            Assert.False(waiting.IsCompleted);
             Assert.Equal(rootA, first.Catalog.TryGetPost(blocker.Identity)!.OriginalOutputRoot);
             Assert.True(await first.Booru.CancelAsync(blocker.PostId).WaitAsync(TestWait.Timeout));
             Assert.Equal(BooruOriginalAdmissionStatus.Queued, (await waiting.WaitAsync(TestWait.Timeout)).Status);
