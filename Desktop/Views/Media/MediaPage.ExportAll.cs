@@ -61,7 +61,7 @@ public sealed partial class MediaPage
     private void UpdateExportAll()
     {
         // While the sound check still runs, a sound filter re-presents the grid with every report, so "all matches" keeps changing.
-        string? reason = _building != null ? Texts.T("media.selection.reason.building")
+        string? reason = MatchProjectionPending || _filterFailed ? Texts.T("media.selection.reason.building")
             : SoundFilterActive && _audioProgress != null ? Texts.T("media.exportAll.reason.probing")
             : _tiles.Count == 0 ? Texts.T("media.exportAll.reason.none") : null;
         SetAction(_exportAll, reason == null && !_selectionBusy && !_lifetime.IsCancellationRequested && ExportOriginals != null,
@@ -81,7 +81,7 @@ public sealed partial class MediaPage
     /// <summary>Exports the originals of every shown tile, one per tile. Asks first above <see cref="ExportAllConfirmAbove"/>.</summary>
     internal async Task ExportAllAsync()
     {
-        if (!_exportAll.IsEnabled || ExportOriginals == null) return;
+        if (!MatchProjectionReady || !_exportAll.IsEnabled || ExportOriginals == null) return;
         DismissStampAsk();
         IReadOnlyList<MediaLibraryTile> tiles = _tiles; // Replaced, never changed in place: a frozen view of what is shown now.
         MediaLibraryExportSize size = MediaLibraryExport.Measure(tiles);
@@ -100,7 +100,7 @@ public sealed partial class MediaPage
     {
         IReadOnlyList<MediaLibraryTile>? tiles = _exportAllPending;
         DismissExportAllAsk();
-        if (tiles == null || _selectionBusy || !_exportAll.IsEnabled || ExportOriginals == null) return;
+        if (tiles == null || !MatchProjectionReady || _selectionBusy || !_exportAll.IsEnabled || ExportOriginals == null) return;
         await ExportTilesAsync(tiles, Texts.T("media.exportAll.scope"), preparing: tiles.Count);
     }
 }

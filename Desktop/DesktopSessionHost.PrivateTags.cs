@@ -151,11 +151,9 @@ internal sealed partial class DesktopSessionHost
     {
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(SetMediaSubjectTagsAsync), tag.Value.ToString("N") + " " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store =>
-            {
-                RequireAllowedMediaSubjects(frozen, allowsWrite);
-                return store.SetMediaSubjectsAdmitted(tag, frozen, assigned, admission, expectedRevision, token);
-            }, token, assigned ? ct => RevalidateLocalSubjectsAsync(frozen, ct) : null));
+            admission => MutatePrivateTagsAsync(store => WriteAllowedMediaSubjects(frozen, allowsWrite,
+                () => store.SetMediaSubjectsAdmitted(tag, frozen, assigned, admission, expectedRevision, token)),
+                token, assigned ? ct => RevalidateLocalSubjectsAsync(frozen, ct) : null));
     }
 
     internal Task<PrivateTagCommit> SetMediaSubjectTagAsync(TagId tag, MediaTagSubject subject, bool assigned,
@@ -187,11 +185,9 @@ internal sealed partial class DesktopSessionHost
     {
         MediaTagSubject[] frozen = (subjects ?? throw new ArgumentNullException(nameof(subjects))).ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(DefineAndSetMediaSubjectTagsAsync), "definition " + SubjectKey(frozen),
-            admission => MutatePrivateTagsAsync(store =>
-            {
-                RequireAllowedMediaSubjects(frozen, allowsWrite);
-                return store.DefineAndSetMediaSubjectsAdmitted(name, frozen, admission, expectedRevision, token);
-            }, token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
+            admission => MutatePrivateTagsAsync(store => WriteAllowedMediaSubjects(frozen, allowsWrite,
+                () => store.DefineAndSetMediaSubjectsAdmitted(name, frozen, admission, expectedRevision, token)),
+                token, ct => RevalidateLocalSubjectsAsync(frozen, ct)));
     }
 
     internal MediaSelectionTagServices SelectionTagServices(Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite = null) =>
@@ -200,11 +196,15 @@ internal sealed partial class DesktopSessionHost
             (tag, subjects, assigned, revision, token) => SetMediaSubjectTagsAsync(tag, subjects, assigned, revision, allowsWrite, token),
             allowsWrite);
 
-    private static void RequireAllowedMediaSubjects(IReadOnlyList<MediaTagSubject> subjects,
-        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite)
+    private PrivateTagCommit WriteAllowedMediaSubjects(IReadOnlyList<MediaTagSubject> subjects,
+        Func<IReadOnlyList<MediaTagSubject>, bool>? allowsWrite, Func<PrivateTagCommit> write)
     {
-        if (allowsWrite?.Invoke(subjects) == false)
-            throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+        if (allowsWrite == null) return write();
+        return _profileLease.RunExclusive(() =>
+        {
+            if (!allowsWrite(subjects)) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
+            return write();
+        });
     }
 
     /// <summary>

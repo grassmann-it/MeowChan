@@ -209,6 +209,214 @@ public sealed class MediaStampScopeTests
         flyout.Hide();
     });
 
+    [Theory]
+    [InlineData("matches")]
+    [InlineData("selection-button")]
+    [InlineData("selection-shortcut")]
+    [InlineData("match-editor")]
+    public void FilteredGroupedTileWritesOnlyTheMatchingOccurrence(string action) =>
+        RateAndTagWindowFixture.RunMediaPage(async (_, page, session) =>
+        {
+            MediaLibraryTile group = Assert.Single(page.Tiles);
+            MediaLibraryEntry a = Assert.Single(group.Occurrences, entry => entry.Thread.Thread == "42");
+            MediaLibraryEntry b = Assert.Single(group.Occurrences, entry => entry.Thread.Thread == "41");
+            Assert.Equal(a.Sha256, b.Sha256);
+            MediaTagSubject subjectA = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(a));
+            MediaTagSubject subjectB = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(b));
+            Assert.NotEqual(subjectA, subjectB);
+            TagId tag = (await session.DefinePrivateTagAsync("filtered-stamp")).Tag;
+            Assert.IsType<QuickTagStamp>(page.TagPopoverOptions?.Invoke(TagContext.Empty).Stamp).Replace(["filtered-stamp"]);
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(a.Thread)));
+            await page.PresentTask;
+            Assert.Equal(2, Assert.Single(page.Tiles).Occurrences.Count);
+            page.Grid.Selection.Clear();
+
+            if (action == "matches")
+            {
+                InvokeMediaMatchAction(page, "MediaStampStampAll");
+                Assert.Contains("1 of 1", ById<TextBlock>(page, "MediaStampConfirmText").Text);
+                Assert.Empty(Snapshot(session).TagsOf(subjectA));
+                Click(ById<Button>(page, "MediaStampConfirmYes"));
+            }
+            else if (action == "match-editor")
+            {
+                InvokeMediaMatchAction(page, "MediaStampTagAll");
+                QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+                QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+                Assert.Equal(1, surface.Session.Target.Coverage().Total);
+                await surface.Session.AddAsync("filtered-stamp", surface.WriteToken);
+                popover.Close();
+            }
+            else
+            {
+                page.Grid.SelectedIndex = 0;
+                if (action == "selection-shortcut") PressMediaStamp(page.Grid);
+                else Click(ById<Button>(page, "MediaStampApply"));
+            }
+
+            Button undo = ById<Button>(page, "MediaStampUndo");
+            if (action != "match-editor")
+                await BooruTestSupport.WaitAsync(() => undo.IsEffectivelyVisible && undo.IsEnabled, "Undo for the filtered stamp");
+            PrivateTagStoreSnapshot saved = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+            Assert.Equal(tag, Assert.Single(saved.TagsOf(subjectA)).Id);
+            Assert.Empty(saved.TagsOf(subjectB));
+            if (action == "match-editor") return;
+            Click(undo);
+            await BooruTestSupport.WaitAsync(() => !undo.IsEffectivelyVisible, "the filtered stamp to be undone");
+            saved = Assert.IsType<PrivateTagStoreSnapshot>(session.GetPrivateTagSnapshot().Snapshot);
+            Assert.Empty(saved.TagsOf(subjectA));
+            Assert.Empty(saved.TagsOf(subjectB));
+        }, duplicateBytes: true);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MatchEditorHandoffUsesTheRefreshedTagSubjects(bool withoutTags) => WithProfile(async (window, session, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Null(page.AddFilterTerm(withoutTags ? MediaFilterTerm.Flag(MediaFilterField.Untagged)
+            : MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
+        await page.PresentTask;
+
+        InvokeMediaMatchAction(page, "MediaStampTagAll");
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(popover.Surface);
+        int files = surface.Session.Target.Coverage().Total;
+        Assert.True(files >= 2);
+        await surface.Session.AddAsync("manual-review", surface.WriteToken);
+        long tagged = Snapshot(session).Revision;
+        int presented = page.PresentCount;
+        page.BackgroundPresentEntries = 0;
+        Click(withoutTags ? surface.AdvancedButton : surface.StampButton);
+        await BooruTestSupport.WaitAsync(() => page.PresentCount > presented, "the filter to pick up the manual tags");
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (withoutTags)
+        {
+            Assert.Empty(page.Tiles);
+            Assert.Null(page.SelectionTagWindow);
+        }
+        else
+        {
+            Button yes = ById<Button>(page, "MediaStampConfirmYes");
+            await BooruTestSupport.WaitAsync(() => yes.IsEffectivelyVisible, "confirmation for the unchanged subjects");
+            Assert.Contains($"{files} of {page.StampScopeTotal}", ById<TextBlock>(page, "MediaStampConfirmText").Text);
+        }
+        Assert.Equal(tagged, Snapshot(session).Revision);
+    });
+
+    [Fact]
+    public void ConfirmedMatchStampStopsAtANameEditBeforeTheFirstWrite() => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        var (entered, release) = HoldStampWrite(session, Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[1]));
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        try
+        {
+            ConfirmMediaMatchStamp(page);
+            CancellationToken write = await entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            page.NameFilter.Debounce = TimeSpan.FromMinutes(1);
+            page.NameFilter.Text = "no-fixture-matches";
+            Assert.True(page.NameFilter.IsQueryPending);
+            await BooruTestSupport.WaitAsync(() => write.IsCancellationRequested, "the name edit to cancel validation during debounce");
+        }
+        finally { release.TrySetResult(); }
+        await BooruTestSupport.WaitAsync(() => session.AcceptedCommandCount == 0, "the cancelled stamp to finish");
+        Assert.Equal(before.Fingerprint, session.GetPrivateTagSnapshot().Snapshot?.Fingerprint);
+        Assert.False(ById<Button>(page, "MediaStampUndo").IsEffectivelyVisible);
+    });
+
+    [Fact]
+    public void MatchQueueAndExportCannotCaptureThePreviousProjection() => WithProfile(async (window, _, _) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.NotEmpty(page.Tiles);
+        page.AddToTagQueue = _ => throw new InvalidOperationException("The queue received the stale matches.");
+        page.ExportOriginals = (_, _, _) => throw new InvalidOperationException("The exporter received the stale matches.");
+        page.BackgroundPresentEntries = 0;
+        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        page.PresentGate = (_, token) => release.Task.WaitAsync(token);
+        try
+        {
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Video)));
+            Assert.False(page.PresentTask.IsCompleted);
+            Assert.NotEmpty(page.Tiles);
+            await page.AddAllShownToQueueAsync();
+            await page.ExportAllAsync();
+            Assert.False(page.QueueAsking);
+            Assert.False(page.ExportAllAsking);
+        }
+        finally { release.TrySetResult(); }
+        await page.PresentTask;
+        Assert.Empty(page.Tiles);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelectionStampRechecksTheContentBoundaryAfterFileValidation(bool shortcut) => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(fixture.Entries[2].Key.Thread)));
+        await page.PresentTask;
+        page.Grid.SelectedIndex = 0;
+        Button apply = ById<Button>(page, "MediaStampApply");
+        var (entered, release) = HoldStampWrite(session, Assert.IsType<MediaTagSubject.Local>(fixture.Subjects[2]));
+        PrivateTagStoreSnapshot before = Snapshot(session);
+        try
+        {
+            if (shortcut) PressMediaStamp(page.Grid);
+            else Click(apply);
+            CancellationToken write = await entered.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
+            SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General);
+            Assert.False(write.IsCancellationRequested);
+        }
+        finally { release.TrySetResult(); }
+        await BooruTestSupport.WaitAsync(() => apply.IsEnabled, "the refused selection stamp to finish");
+        Assert.Equal(Texts.T("tags.media.error.unavailable"), ById<TextBlock>(page, "MediaStampStatus").Text);
+        Assert.Equal(before.Fingerprint, session.GetPrivateTagSnapshot().Snapshot?.Fingerprint);
+    }, ceiling: BooruPostClaimRating.Explicit);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void MatchEditorRatingsStopOnCloseOrAtTheCurrentContentBoundary(bool close) => WithProfile(async (window, session, fixture) =>
+    {
+        Click(ById<Button>(window, "MediaNavigationButton"));
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        await page.BuildTask;
+        await page.PresentTask;
+        if (!close)
+        {
+            Assert.Null(page.AddFilterTerm(MediaFilterTerm.InThread(fixture.Entries[2].Key.Thread)));
+            await page.PresentTask;
+        }
+        InvokeMediaMatchAction(page, "MediaStampTagAll");
+        QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+        GalleryDecisionRow decision = Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
+        Assert.Equal(close ? 4 : 1, popover.Surface!.Session.Target.Coverage().Total);
+        await WithProfileLockAsync(session.ProfileLeaseForTests, _ =>
+        {
+            Assert.True(decision.RequestRating(5));
+            Assert.Equal(1, session.AcceptedCommandCount);
+            if (close) popover.Close();
+            return Task.CompletedTask;
+        }, beforeUnlock: close ? null : () => SetCeiling(session.ProfileLeaseForTests, BooruPostClaimRating.General));
+        await BooruTestSupport.WaitAsync(() => session.AcceptedCommandCount == 0, "the queued rating to finish");
+        Assert.All(fixture.Entries, entry => Assert.Null(session.GetMediaRating(FavoriteAssetKey.From(entry.Key.Thread, entry.Asset))));
+    }, ceiling: BooruPostClaimRating.Explicit);
+
     [Fact]
     public void GalleryUsesOnlyAdmittedEntriesAndKeepsUndoAcrossPanelClose() => WithProfile(async (window, session, fixture) =>
     {

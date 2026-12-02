@@ -62,6 +62,10 @@ namespace MeowChan.Desktop
         internal BooruCatalogStore? LocalMediaCatalog => _registry.BooruCatalog;
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
 
+        private bool AllowsLocalMediaThread(ResourceId thread) =>
+            MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter ||
+            new MediaContentBoundary(filter, ReadBooruCatalog).Allows(thread);
+
         internal bool AllowsLocalMediaSubjects(IReadOnlyList<MediaTagSubject> subjects)
         {
             if (MediaContentBoundary.RatingFilter(ReadLocalMediaContentProfile()) is not { } filter) return true;

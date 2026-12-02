@@ -269,7 +269,11 @@ public partial class MainWindow
     /// The row for a media page selection: the rating of every selected medium by its identity, no favourite button (the page has no favourites call
     /// for several media). Media without a hashed identity are skipped; none readable shows the row as unavailable.
     /// </summary>
-    internal QuickTagPopoverDecision? DecisionForMediaEntries(IReadOnlyList<MediaLibraryEntry> entries, QuickTagInitialFocus initialFocus)
+    internal QuickTagPopoverDecision? DecisionForMediaEntries(IReadOnlyList<MediaLibraryEntry> entries, QuickTagInitialFocus initialFocus) =>
+        DecisionForMediaEntries(entries, initialFocus, default);
+
+    internal QuickTagPopoverDecision? DecisionForMediaEntries(IReadOnlyList<MediaLibraryEntry> entries, QuickTagInitialFocus initialFocus,
+        CancellationToken token)
     {
         if (_isClosing) return null;
         FavoriteAssetKey[] keys = entries.Where(entry => entry.Sha256 != null && entry.MediaId != null)
@@ -290,8 +294,13 @@ public partial class MainWindow
         {
             foreach (FavoriteAssetKey key in keys)
             {
+                if (token.IsCancellationRequested) break;
                 if (_isClosing || !_ratingChanges.Add(key)) continue;
-                try { await _session.SetMediaRatingAsync(key, value); changed = true; }
+                try
+                {
+                    changed |= (await _session.SetMediaRatingAsync(key, value, token, checkLocalContent: token.CanBeCanceled)).Changed;
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { break; }
                 catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
                 {
                     if (!_isClosing) ShowNotification(Texts.T("notification.error"), MediaRatingText.FormatError(MediaRatingText.Catalog("media.rating.error.save"), error.Message),

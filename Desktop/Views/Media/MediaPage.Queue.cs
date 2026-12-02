@@ -175,8 +175,8 @@ public sealed partial class MediaPage
     {
         bool wired = AddToTagQueue != null;
         SetAction(_selQueue, ready && wired, reason, wired, "media.selection.queue.hint");
-        // The page-wide entry does not depend on the selection: it needs shown tiles and an index that is not being built.
-        string? allReason = _building != null ? Texts.T("media.selection.reason.building") : _tiles.Count == 0 ? Texts.T("media.queueAll.reason.none") : null;
+        string? allReason = !MatchProjectionReady ? Texts.T("media.selection.reason.building")
+            : _tiles.Count == 0 ? Texts.T("media.queueAll.reason.none") : null;
         SetAction(_queueAll, allReason == null && wired && !_selectionBusy && !_lifetime.IsCancellationRequested, allReason, wired, "media.queueAll.hint");
     }
 
@@ -196,7 +196,8 @@ public sealed partial class MediaPage
     /// <summary>Adds every tile the active filter shows right now. Asks first above <see cref="TagQueueConfirmAbove"/>.</summary>
     internal Task AddAllShownToQueueAsync()
     {
-        if (AddToTagQueue == null || _selectionBusy || _building != null || _lifetime.IsCancellationRequested || _tiles.Count == 0) return Task.CompletedTask;
+        if (AddToTagQueue == null || _selectionBusy || !MatchProjectionReady || _lifetime.IsCancellationRequested || _tiles.Count == 0)
+            return Task.CompletedTask;
         return AddTilesToQueueAsync(_tiles); // Replaced, never changed in place: a frozen view of what is shown now.
     }
 
