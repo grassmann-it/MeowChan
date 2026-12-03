@@ -119,13 +119,28 @@ public sealed class ProfileSnapshotRequestTests
         string profile = CreateProfile(folder.Path, legacy: false);
         string name = managed ? ManagedMediaDatabase.FileName : LegacyTrashStore.FileName;
         string db = Path.Combine(profile, name);
-        int applicationId = managed ? 0x4D434D4D : 0x4D434C54;
-        using (SqliteConnection sqlite = new(new SqliteConnectionStringBuilder { DataSource = db, Pooling = false }.ToString()))
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
         {
-            sqlite.Open();
-            using SqliteCommand command = sqlite.CreateCommand();
-            command.CommandText = FormattableString.Invariant($"PRAGMA application_id={applicationId}; CREATE TABLE synthetic (id INTEGER);");
-            command.ExecuteNonQuery();
+            if (managed)
+            {
+                ManagedMediaDatabase.Create(lease, ProfileInstanceIdentity.ReadOrCreateAdmitted(lease, admission).Id);
+                ManagedMediaDatabase.PrepareProfileCopy(profile, recover: true);
+            }
+            else
+            {
+                string mediaRoot = Path.Combine(folder.Path, "external");
+                LegacyTrashSnapshot selection = new(mediaRoot, "root", new(Path.Combine(mediaRoot, "album"), "album", "image.bin"),
+                    new(new("volume", "file", null), 1, new string('a', 64), 1));
+                LegacyTrashEntry pending = new(Guid.NewGuid(), selection, null, "selection", [],
+                    DateTimeOffset.UtcNow, LegacyTrashPhase.Preparing);
+                lease.RunStoreWrite(admission, () =>
+                {
+                    new LegacyTrashStore(lease).Insert(pending);
+                    return true;
+                });
+                LegacyTrashStore.PrepareProfileCopy(profile);
+            }
         }
         byte[] before = await File.ReadAllBytesAsync(db);
         byte[] sidecar = "unexpected managed SQLite WAL"u8.ToArray();
