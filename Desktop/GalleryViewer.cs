@@ -31,6 +31,7 @@ internal sealed record GalleryViewerState(GalleryAssetKey? Key, string? PostId, 
     bool ManualZoom, double PhysicalZoom, double PanX, double PanY, bool ContextOpen, bool ActualZoom, int Rotation = 0)
 {
     internal bool Flipped { get; init; }
+    internal string? AssetSha256 { get; init; }
 }
 
 // A frozen mapping revision owns only data, never controls. Navigation uses an O(1) asset lookup;
@@ -448,6 +449,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _actualRow = Command(_overflowPanel, "GalleryActualMenu", "1:1", ActualPixels, overflow: true, keepOpen: true);
         _actualRow.IsVisible = false;
         _rotate = Command(_overflowPanel, "GalleryRotate", CommandCatalog.Label("gallery.rotate"), () => RotateView(), overflow: true, keepOpen: true);
+        InitializeSavedRotationMenu();
         InitializeAppearanceMenu();
         AddOverflowSeparator();
         CommandBindings.Apply(_manageRatingsButton, "media.rating.manage");
@@ -995,6 +997,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         CancelFilmstripContextRequest();
         int failureRequest = ++_request;
         CancelLoads(); UnbindVideoPlaybackSignals();
+        ResetSavedRotation();
         _mediaFailed = true; _navigationPending = false; _browseQueue.Clear();
         UpdatePictureBackground();
         _imageReadyRequest = _videoReadyRequest = -1;
@@ -1033,6 +1036,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         _fit.IsEnabled = _actual.IsEnabled = _actualRow.IsEnabled = _zoomIn.IsEnabled = _zoomOut.IsEnabled = _rotate.IsEnabled = enabled;
         _flipHorizontal.IsEnabled = enabled && CanFlipView;
+        RefreshSavedRotationMenu();
         RefreshFitModeRows();
     }
 
@@ -1227,7 +1231,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     }
 
     internal GalleryViewerState CaptureState() => new(_entry?.Key, _entry?.Post?.PostId, _entry?.Attachment?.Position,
-        _manualZoom, _zoom, _panX, _panY, _contextOpen, _actualZoom, _rotation) { Flipped = _flipped };
+        _manualZoom, _zoom, _panX, _panY, _contextOpen, _actualZoom, _rotation)
+        { Flipped = _flipped, AssetSha256 = _entry?.Asset.Sha256 };
     internal void RestoreState(GalleryViewerState state)
     {
         _restore = state;
@@ -1237,6 +1242,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_restore is not { } state || _entry == null || state.Key != _entry.Key || state.PostId != _entry.Post?.PostId
             || state.AttachmentPosition != _entry.Attachment?.Position) return;
+        if (state.AssetSha256 != _entry.Asset.Sha256) { _restore = null; return; }
         _restore = null; _contextOpen = state.ContextOpen;
         if (_contextOpen) HoldSlideshowAdvance();
         EnsureContextCurrent(); LayoutContext(); UpdateContextButton();
@@ -1244,6 +1250,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _manualZoom = state.ManualZoom; _actualZoom = state.ActualZoom;
         _rotation = GalleryRotation.Normalize(state.Rotation);
         SetFlipped(state.Flipped);
+        RefreshSavedRotationMenu();
         double fit = CurrentFit, maxZoom = CurrentGeometry?.MaxZoom ?? Math.Max(16, fit);
         _zoom = _actualZoom && state.PhysicalZoom < fit
             ? Math.Clamp(state.PhysicalZoom, 1, maxZoom)
@@ -1322,6 +1329,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _navigationId = PerformanceDiagnostics.NextId();
         PerformanceDiagnostics.Record("gallery.navigation", "accepted", _navigationId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: AssociationRevision);
         // Invalidate old image input before an asynchronous video stop can yield.
+        bool keepCurrentRotation = _rotationImageVerified && IsSameViewMedium(entry);
+        ResetSavedRotation();
         _info = null; SetImageCommands(false); ClearBitmaps();
         _sessionCancellation = cancellationToken; _videoSuspended = false;
         if (_entry?.Key != entry.Key) SetFavoriteError(null);
@@ -1420,7 +1429,9 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             CompleteFilmstripContextRequest(entry, filmstripContextRequest);
             return;
         }
-        await RequestDecodeAsync(CurrentFitRequest(), debounce: false);
+        await LoadSavedRotationAsync(entry, request, keepCurrentRotation, cancellationToken);
+        if (!IsSavedRotationCurrent(request, entry, cancellationToken)) return;
+        await RequestDecodeAsync(CurrentFitRequest(_rotationToRestore), debounce: false);
         CompleteFilmstripContextRequest(entry, filmstripContextRequest);
     }
 
@@ -1517,6 +1528,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 DisposeBitmap(previous, entry.Key, decodeId, mappingRevision); // Switch Source before releasing its old backing pixels.
                 _status.Text = string.Empty;
                 _mediaFailed = false;
+                AdoptVerifiedImageRotation();
                 SetImageCommands(true);
                 FitIfAutomatic();
                 ApplyRestoredState();

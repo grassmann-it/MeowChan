@@ -116,7 +116,7 @@ internal sealed partial class GalleryViewer
         return available;
     }
 
-    private GalleryDecodeRequest.Fit CurrentFitRequest()
+    private GalleryDecodeRequest.Fit CurrentFitRequest(int? initialRotation = null)
     {
         Size available = GetFitViewport();
         double scale = DisplayScale;
@@ -124,7 +124,7 @@ internal sealed partial class GalleryViewer
         (double width, double height) = GalleryViewGeometry.FitBounds(
             available.Width * scale, available.Height * scale, _fitPreferences.Mode);
         bool fill = _fitPreferences.Mode == GalleryFitMode.Fill;
-        return GalleryRotation.IsQuarterTurn(_rotation) ? new(height, width, fill) : new(width, height, fill);
+        return GalleryRotation.IsQuarterTurn(initialRotation ?? _rotation) ? new(height, width, fill) : new(width, height, fill);
     }
 
     private bool RouteFitScrollKey(KeyEventArgs e)

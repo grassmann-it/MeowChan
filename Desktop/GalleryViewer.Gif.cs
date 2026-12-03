@@ -119,6 +119,7 @@ internal sealed partial class GalleryViewer
             _status.IsVisible = false;
             _image.IsVisible = true;
             player.Adopt();
+            AdoptVerifiedImageRotation();
             SetImageCommands(true);
             FitIfAutomatic(); ApplyRestoredState(); MarkVisibleImageReady(); UpdateGifPresentation();
             return true;
