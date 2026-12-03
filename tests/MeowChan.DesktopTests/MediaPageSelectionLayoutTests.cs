@@ -44,7 +44,7 @@ public sealed class MediaPageSelectionLayoutTests
             Control statusRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaStatusRow");
             Control chipRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaFilterChipRow");
             ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
-            Assert.Equal(new[] { "MediaSelectionStatus", "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaStampApply", "MediaSelectionExport", "MediaSelectionMore", "MediaSelectionClear" },
+            Assert.Equal(new[] { "MediaSelectionStatus", "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaStampApply", "MediaSelectionExport", "MediaSelectionAddToAlbum", "MediaSelectionMore", "MediaSelectionClear" },
                 actions.Children.Select(child => child.Name));
             Assert.Equal(Dock.Left, DockPanel.GetDock(actions));
             Assert.Equal("MediaSelectionReason", row.Children.Last().Name);
