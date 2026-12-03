@@ -2,6 +2,7 @@ using MeowChan.Desktop;
 using MeowChan.Favorites;
 using MeowChan.Interop.Sidecars;
 using MeowChan.Persistence;
+using MeowChan.Ratings;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Transfer;
@@ -84,6 +85,57 @@ public sealed class MediaSidecarImportTests
         Assert.True(preview.HasTags);
         Assert.Empty(preview.Tags);
         Assert.Equal("media.sidecar.noTags", preview.TagNoticeKey);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConfirmedImportFeedbackSurvivesAConflictInTheOtherStoreAndExpiresAtANewPair(bool tagsFirst)
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = ProfileLease.Acquire(folder.Path);
+        PrivateTagStore tags = new(folder.Path, lease);
+        MediaRatingStore ratings = new(folder.Path, lease);
+        ResourceId thread = new("source", "board", "42");
+        string sha256 = new('c', 64);
+        FavoriteAssetKey key = new(thread, "image", "original", sha256);
+        Assert.True(PrivateMediaTagTarget.TryCreate(new AttachmentRevisionReference(thread, "100", 0,
+            "att-v2:" + new string('a', 64)), key.MediaIdentifier, key.Variant, TransferMediaRole.Original,
+            sha256, out PrivateMediaTagTarget? target, out _));
+
+        TagId tag = tags.Define("coast").Tag;
+        long tagRevision = tags.ReadSnapshot().Revision;
+        ratings.Set(key, 3);
+        string firstPath = Path.Combine(folder.Path, "first.png.xmp");
+        MediaSidecarCommitStatus status = new();
+        status.SelectPair(firstPath);
+        if (tagsFirst)
+        {
+            Assert.True(tags.SetMedia(tag, target, true, tagRevision).Changed);
+            status.TagsSaved = "tags saved";
+            ratings.Set(key, 2);
+            Assert.False(ratings.TryApplySidecar(key, (3, null), (4, null), default));
+            Assert.Equal(2, Assert.Single(ratings.List()).Value);
+            Assert.Equal(tag, Assert.Single(tags.ReadSnapshot().TagsOf(target!)).Id);
+            Assert.Equal("tags saved", status.Summary);
+        }
+        else
+        {
+            Assert.True(ratings.TryApplySidecar(key, (3, null), (4, null), default));
+            status.RatingsSaved = "rating saved";
+            tags.Define("changed");
+            var conflict = Assert.Throws<PrivateTagStoreException>(() => tags.SetMedia(tag, target, true, tagRevision));
+            Assert.Equal(PrivateTagStoreError.StaleRevision, conflict.Error);
+            Assert.Equal(4, Assert.Single(ratings.List()).Value);
+            Assert.Empty(tags.ReadSnapshot().TagsOf(target!));
+            Assert.Equal("rating saved", status.Summary);
+        }
+
+        string? saved = status.Summary;
+        status.SelectPair(firstPath);
+        Assert.Equal(saved, status.Summary);
+        status.SelectPair(Path.Combine(folder.Path, "different.png.xmp"));
+        Assert.Null(status.Summary);
     }
 
     [Fact]

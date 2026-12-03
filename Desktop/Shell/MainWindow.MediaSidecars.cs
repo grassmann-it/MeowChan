@@ -66,6 +66,7 @@ public partial class MainWindow
         TextBlock tagPreview = Wrap("", "MediaSidecarTagPreview");
         TextBlock status = Wrap("", "MediaSidecarStatus");
         TextBlock error = Wrap("", "MediaSidecarError");
+        MediaSidecarCommitStatus commits = new();
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
         StackPanel body = new() { Margin = new Thickness(16, 0, 16, 12), Spacing = 8,
             Children = {
@@ -84,7 +85,13 @@ public partial class MainWindow
         MediaSidecarImport? preview = null;
         MediaSidecarTagChanges? tagPlan = null;
         (int? Rating, string? Color)? ratingPlan = null;
-        bool busy = false, applying = false, revoked = false;
+        bool busy = false, applying = false, revoked = false, refocusBrowse = false;
+        void RestoreBrowseFocus()
+        {
+            if (refocusBrowse && !busy && dialog.IsActive && browse.Focus())
+                refocusBrowse = false;
+        }
+        dialog.Activated += (_, _) => Dispatcher.UIThread.Post(RestoreBrowseFocus, DispatcherPriority.Input);
         dialog.Closing += (_, e) => { if (applying && !revoked && !_isClosing) e.Cancel = true; };
 
         void UpdateActions()
@@ -101,7 +108,7 @@ public partial class MainWindow
             preview = null;
             tagPlan = null;
             ratingPlan = null;
-            picked.Text = mapping.Text = losses.Text = tagPreview.Text = string.Empty;
+            mapping.Text = losses.Text = tagPreview.Text = string.Empty;
             stars.IsVisible = color.IsVisible = false;
             stars.IsChecked = color.IsChecked = false;
         }
@@ -109,7 +116,7 @@ public partial class MainWindow
         async Task RunAsync(Func<Task> action, string errorKey, bool writes = false)
         {
             if (busy) return;
-            error.Text = status.Text = string.Empty;
+            if (writes) error.Text = string.Empty;
             if (!Current()) { ClearPreview(); UpdateActions(); error.Text = Texts.T("media.sidecar.targetChanged"); return; }
             busy = true;
             applying = writes;
@@ -128,6 +135,7 @@ public partial class MainWindow
                 {
                     UpdateActions();
                     if (writes) close.Focus();
+                    else Dispatcher.UIThread.Post(RestoreBrowseFocus, DispatcherPriority.Input);
                 }
             }
         }
@@ -135,6 +143,7 @@ public partial class MainWindow
         browse.Click += async (_, _) => await RunAsync(async () =>
         {
             if (!dialog.StorageProvider.CanOpen) { error.Text = Texts.T("settings.pickerUnavailable"); return; }
+            refocusBrowse = true;
             IReadOnlyList<IStorageFile> files = await dialog.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
                 Title = Texts.T("media.sidecar.browse"), AllowMultiple = false,
@@ -144,7 +153,11 @@ public partial class MainWindow
             {
                 if (token.IsCancellationRequested || files.Count != 1) return;
                 ClearPreview();
-                if (files[0].TryGetLocalPath() is not { } path)
+                picked.Text = error.Text = string.Empty;
+                string? localPath = files[0].TryGetLocalPath();
+                commits.SelectPair(localPath);
+                status.Text = commits.Summary;
+                if (localPath is not { } path)
                 { error.Text = Texts.T("settings.pickerLocalOnly"); return; }
                 var loaded = await Task.Run(async () =>
                 {
@@ -200,7 +213,8 @@ public partial class MainWindow
             if (token.IsCancellationRequested) return;
             mapping.Text = Texts.T("media.sidecar.tagsSaved", plan.Tags.Count);
             tagPreview.Text = string.Empty;
-            status.Text = mapping.Text;
+            commits.TagsSaved = mapping.Text;
+            status.Text = commits.Summary;
         }, "media.sidecar.tagsFailed", writes: true);
 
         ratings.Click += async (_, _) => await RunAsync(async () =>
@@ -209,6 +223,11 @@ public partial class MainWindow
             var changes = preview.SelectChanges(old, stars.IsChecked == true, color.IsChecked == true);
             if (!await _session.ImportSidecarRatingsAsync(entry, target, old, changes, token))
             { ClearPreview(); error.Text = Texts.T("media.sidecar.conflict"); return; }
+            if (!token.IsCancellationRequested)
+            {
+                commits.RatingsSaved = Texts.T("media.sidecar.ratingsSaved");
+                status.Text = commits.Summary;
+            }
             if (_isClosing) return;
             _archivePage?.RefreshMediaRatings();
             RefreshGalleryRating();
@@ -219,7 +238,6 @@ public partial class MainWindow
             stars.IsVisible &= old.Rating == changes.Rating;
             color.IsVisible &= old.Color == changes.Color;
             stars.IsChecked = color.IsChecked = false;
-            status.Text = Texts.T("media.sidecar.ratingsSaved");
         }, "media.sidecar.ratingsFailed", writes: true);
         stars.IsCheckedChanged += (_, _) => UpdateActions();
         color.IsCheckedChanged += (_, _) => UpdateActions();

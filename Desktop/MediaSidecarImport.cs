@@ -75,3 +75,24 @@ internal sealed record MediaSidecarImport(IReadOnlyList<string> Tags, bool IsXmp
 
 internal sealed record MediaSidecarTagChanges(long Revision, IReadOnlyList<string> Tags, int Invalid, int Repeated,
     int Aliases, int AlreadyAssigned);
+
+
+// Confirmed writes belong to the selected pair and outlive its review, which may be
+// invalidated by a conflict in the other store.
+internal sealed class MediaSidecarCommitStatus
+{
+    private string? _path;
+
+    internal string? TagsSaved { get; set; }
+    internal string? RatingsSaved { get; set; }
+
+    internal string? Summary => TagsSaved == null ? RatingsSaved
+        : RatingsSaved == null ? TagsSaved : TagsSaved + Environment.NewLine + RatingsSaved;
+
+    internal void SelectPair(string? path)
+    {
+        if (path != null && path == _path) return;
+        _path = path;
+        TagsSaved = RatingsSaved = null;
+    }
+}
