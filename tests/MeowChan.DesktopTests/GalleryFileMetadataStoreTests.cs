@@ -77,7 +77,8 @@ public sealed class GalleryFileMetadataStoreTests
             File.WriteAllText(Path.Combine(profile, stagingName), "interrupted");
             ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
             ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(lease, backup, manifest,
-                Path.Combine(root.Path, "downloads"), _ => long.MaxValue, default);
+                Path.Combine(root.Path, "downloads"), _ => long.MaxValue, default)
+                with { MediaRelocationVersion = 1 };
             Assert.DoesNotContain(snapshot.Files, file => file.Name == stagingName);
             snapshot.Restore(backup, target, availableBytes: _ => long.MaxValue);
         }
