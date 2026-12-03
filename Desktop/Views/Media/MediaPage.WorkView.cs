@@ -66,6 +66,8 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_sizeOverviewTool, "media.toolbar.size-overview");
         _sizeOverviewTool.Click += (_, _) => ShowSizeOverview();
         WorkViewElement.SetId(_manageRatings, "media.toolbar.manage-ratings");
+        WorkViewElement.SetId(_collections, CollectionsWorkViewId);
+        _collections.Click += (_, _) => RequestCollections();
         WorkViewElement.SetId(_booruOpen, "media.toolbar.booru");
         _booruOpen.Click += (_, _) => InvokeBooruOverflow();
         WorkViewElement.SetId(_booruMode, "media.toolbar.tag-list"); // MP4 (the "Booru mode" switch, since MP5 "Tag list")
@@ -142,6 +144,7 @@ public sealed partial class MediaPage
         _moreFilters.Content = Texts.T("workview.moreFilters");
         CommandBindings.EnsureIconBeforeText(_moreFilters, "filter");
         LocalizeBooruOverflow();
+        LocalizeCollections();
         RefreshWorkView(); // UpdateMore sets name and tooltip of both "More" buttons in the current language.
     }
 
@@ -186,6 +189,7 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_exportAll, view);
         WorkViewGate.Apply(_manageRatings, view);
         WorkViewGate.Apply(_sizeOverviewTool, view);
+        WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
         WorkViewGate.Apply(_booruOpen, view, stateVisible: _canOpenBooru?.Invoke() == true);
         WorkViewGate.Apply(_booruMode, view);
         WorkViewGate.Apply(_layoutButton, view);
@@ -229,8 +233,8 @@ public sealed partial class MediaPage
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
-    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders)
-        .Where(control => MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
+    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections)
+        .Where(control => (ReferenceEquals(control, _collections) && CollectionsMovedUnderMore) || MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
 
     // The selection line's More: what the view moved there and what the line's width moved there (FitSelectionLine), in policy order.
     private List<Control> SelectionOverflow() => _selectionViewOverflow.Union(SelectionMovedByWidth(_selectionLevel))
@@ -310,6 +314,11 @@ public sealed partial class MediaPage
                 AutomationProperties.SetAutomationId(item, item.Name);
             }
             if (ReferenceEquals(control, _booruOpen)) item.Name = "MediaBooruOpen";
+            if (ReferenceEquals(control, _collections))
+            {
+                item.Name = "MediaCollectionsOverflow";
+                AutomationProperties.SetAutomationId(item, item.Name);
+            }
             if (control is Button tool && OverflowIconOf(tool) is { } icon)
                 item.Icon = CommandBindings.NamedIcon(icon);
             AutomationProperties.SetName(item, item.Header as string);

@@ -68,6 +68,11 @@ internal static partial class MediaPageChecks
             await RunColorLabelsAsync(owner);
             return;
         }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_MEDIA_COLLECTIONS_ONLY") == "1")
+        {
+            await CollectionsJourneyAsync(owner);
+            return;
+        }
         if (HeaderCaptureDirectory is { } captures)
         {
             // Evidence run of the header and grid stability check only (MediaPageChecks.HeaderStability.cs).
@@ -85,6 +90,7 @@ internal static partial class MediaPageChecks
             await RunPanelSelectionAsync(owner);
             await RatingsManagerEntryAsync(owner, profile);
             await RunColorLabelsAsync(owner);
+            await CollectionsJourneyAsync(owner);
             await FilterJourneyAsync(owner, profile);
             await BackgroundPresentRacesAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-present-races-"));
             await FilterSurfaceAsync(owner, TemporaryWorkspacePaths.CreateDirectory("media-page-filter-surface-"));

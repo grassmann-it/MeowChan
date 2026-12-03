@@ -143,6 +143,7 @@ public partial class MainWindow
             ManageMediaRatingsAsync = ManageMediaRatingsAsync,
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
+        _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync, TrashExistingMediaAsync);
         _mediaPage.PlaybackGate = _playbackGate;
         // The order the user chose last visit; the random order is not kept, the last other choice stays (MediaSortPreference.Remember).

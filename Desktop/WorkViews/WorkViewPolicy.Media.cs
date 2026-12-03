@@ -16,6 +16,7 @@ public static partial class WorkViewPolicy
         Same("media.search", WorkViewPage.Media, WorkViewKind.Element, Required, "input.focus-media-search"),
         Same("media.filter.toggle", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.sort", WorkViewPage.Media, WorkViewKind.Element, Required),
+        new("media.toolbar.collections", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 8),
         // The "More" (⋯) button itself: shown whenever the view keeps something under it.
         Same("media.toolbar.more", WorkViewPage.Media, WorkViewKind.Element, Required),
         // M4: the focus mode (⤢) hides the header rows above the grid; Barebones keeps it under More, from Simple it is a button of the

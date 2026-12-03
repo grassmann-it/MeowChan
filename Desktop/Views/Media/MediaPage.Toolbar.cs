@@ -27,6 +27,7 @@ public sealed partial class MediaPage
     private const double ToolbarGap = ActionToolBarPanel.ItemGap;
     private MediaToolbarLayout.Level _toolbarLevel = MediaToolbarLayout.Level.Wide;
     private Grid? _toolbar;
+    private bool _collectionsFit = true;
     private readonly SidebarToggleGroup _sidebarToggles = new() { Name = "MediaSidebarToggles" };
     private Func<bool>? _canOpenBooru;
     private Action? _openBooru;
@@ -48,6 +49,7 @@ public sealed partial class MediaPage
         if (destination == null || _more.Parent is not Panel current || ReferenceEquals(current, destination)) return;
         current.Children.Remove(_more);
         destination.Children.Add(_more);
+        RefreshWorkView();
     }
 
     /// <summary>Attaches the optional action to the ordinary registered work-view overflow surface.</summary>
@@ -101,7 +103,7 @@ public sealed partial class MediaPage
         _sidebarToggles.Children.Add(_booruMode);
         _sidebarToggles.Children.Add(_panelToggle);
         // Keep the independent switches together, after the focus-mode button.
-        foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen,
+        foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _collections,
             _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _more })
         {
             control.VerticalAlignment = VerticalAlignment.Center;
@@ -128,8 +130,10 @@ public sealed partial class MediaPage
     internal void ApplyToolbarWidth(double width)
     {
         MediaToolbarLayout.Level level = MediaToolbarLayout.For(width);
-        if (level == _toolbarLevel || _lifetime.IsCancellationRequested) return;
+        bool collectionsFit = MediaToolbarLayout.ShowsCollections(width);
+        if (_lifetime.IsCancellationRequested || (level == _toolbarLevel && collectionsFit == _collectionsFit)) return;
         _toolbarLevel = level;
+        _collectionsFit = collectionsFit;
         ApplyToolbarMinWidths();
         RefreshWorkView();
     }
@@ -159,6 +163,7 @@ public sealed partial class MediaPage
     // HeaderOverflow lists it and its shortcut keeps working).
     private void ApplyToolbarLevel()
     {
+        if (CollectionsMovedUnderMore) _collections.IsVisible = false;
         foreach (Control tool in new Control[] { _focus, _refresh, _shuffle, _layoutButton })
             if (MediaToolbarLayout.IsMovedUnderMore(_toolbarLevel, Desktop.WorkViews.WorkViewElement.GetId(tool))) tool.IsVisible = false;
     }

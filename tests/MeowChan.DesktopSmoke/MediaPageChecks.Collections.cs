@@ -1,0 +1,113 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using MeowChan.Desktop;
+using MeowChan.Favorites;
+using MeowChan.Gallery;
+using MeowChan.Interfaces;
+using MeowChan.Testing;
+
+namespace MeowChan.DesktopSmoke;
+
+internal static partial class MediaPageChecks
+{
+    private static async Task CollectionsJourneyAsync(MainWindow owner)
+    {
+        string profile = TemporaryWorkspacePaths.CreateDirectory("media-collections-");
+        new Config { WorkspaceMode = "Simple", DownloadsPaused = true, CloseToTray = false, MinimizeToTray = false }.SaveConfig(profile);
+        await SeedAsync(profile);
+        const string name = "Blue with three stars";
+        await WithPageAsync(1440, async (shell, page, session) =>
+        {
+            MediaLibraryEntry first = page.ShownEntries.Single(entry => entry.PostId == "100");
+            MediaLibraryEntry second = page.ShownEntries.Single(entry => entry.PostId == "200");
+            FavoriteAssetKey a = MediaLibraryFilterEngine.AssetKey(first)!, b = MediaLibraryFilterEngine.AssetKey(second)!;
+            await session.SetMediaRatingAsync(a, 4).WaitAsync(Deadline);
+            await session.SetMediaLabelAsync(a, "blue").WaitAsync(Deadline);
+            await session.SetMediaRatingAsync(b, 2).WaitAsync(Deadline);
+            await session.SetMediaLabelAsync(b, "blue").WaitAsync(Deadline);
+            page.RefreshUserData();
+            Require(page.AddFilterTerm(MediaFilterTerm.Label("blue")) == null && page.AddFilterTerm(MediaFilterTerm.Rating(3)) == null,
+                "The fixture needs the normal media color and rating filters.");
+            Require(page.ShownEntries.Single().PostId == "100", "Both filters must narrow the initial results.");
+            MediaCollectionsDialog dialog = await OpenAsync(shell, page, compact: false);
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsSaveCurrent"));
+            TextBox input = C<TextBox>(dialog, "MediaCollectionsName");
+            await UntilAsync(() => input.IsKeyboardFocusWithin);
+            input.Text = name;
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsConfirm"));
+            await UntilAsync(() => C<ListBox>(dialog, "MediaCollectionsList").SelectedItem is SavedMediaCollection { Name: name });
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsClose"));
+            await UntilAsync(() => !dialog.IsVisible);
+        });
+
+        await WithPageAsync(760, async (shell, page, session) =>
+        {
+            const string renamed = "Blue at least three stars";
+            MediaLibraryEntry first = page.ShownEntries.Single(entry => entry.PostId == "100");
+            MediaLibraryEntry second = page.ShownEntries.Single(entry => entry.PostId == "200");
+            await session.SetMediaLabelAsync(MediaLibraryFilterEngine.AssetKey(first)!, "red").WaitAsync(Deadline);
+            await session.SetMediaRatingAsync(MediaLibraryFilterEngine.AssetKey(second)!, 5).WaitAsync(Deadline);
+            page.RefreshUserData();
+            MediaCollectionsDialog dialog = await OpenAsync(shell, page, compact: true);
+            ListBox list = C<ListBox>(dialog, "MediaCollectionsList");
+            Require(list.SelectedItem is SavedMediaCollection { Name: name }, "The collection did not survive a fresh session.");
+            await NativeFeatureCheckpoint.HoldAsync("media-collections", dialog, list, list, C<Button>(dialog, "MediaCollectionsOpen"),
+                C<Button>(dialog, "MediaCollectionsSaveCurrent"));
+            list.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            await UntilAsync(() => !dialog.IsVisible && page.ShownEntries.Count == 1 && page.ShownEntries[0].PostId == "200");
+            Require(page.CurrentFilter() is { Label: "blue", MinimumRating: 3 }, "The restarted page did not apply both saved filters.");
+
+            dialog = await OpenAsync(shell, page, compact: true);
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsRename"));
+            C<TextBox>(dialog, "MediaCollectionsName").Text = renamed;
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsConfirm"));
+            await UntilAsync(() => C<ListBox>(dialog, "MediaCollectionsList").SelectedItem is SavedMediaCollection { Name: renamed });
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsDelete"));
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsConfirm"));
+            await UntilAsync(() => C<ListBox>(dialog, "MediaCollectionsList").ItemCount == 0);
+            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsClose"));
+            await UntilAsync(() => !dialog.IsVisible);
+            Require(page.ShownEntries.Single().PostId == "200", "Deleting a saved definition must leave the live filter applied.");
+            page.ResetFilters();
+            Require(page.ShownEntries.Count == 3, "Deleting a collection must leave all original media available.");
+        });
+        Console.WriteLine("SMOKE media collections: direct save, compact overflow, persisted color and rating, new live match, keyboard open, rename and delete.");
+
+        async Task WithPageAsync(double width, Func<MainWindow, MediaPage, DesktopSessionHost, Task> journey)
+        {
+            await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
+            await using MainWindow shell = new(session) { Width = width, Height = 820 };
+            try
+            {
+                shell.Show(owner);
+                await UntilAsync(() => session.State == DesktopSessionState.Ready && shell.FindControl<Button>("AddUrlButton")!.IsEnabled);
+                Button navigation = shell.FindControl<Button>("MediaNavigationButton")!;
+                await UntilAsync(() => navigation.IsEffectivelyVisible && navigation.IsEffectivelyEnabled);
+                SmokeActionClick.Execute(navigation);
+                await UntilAsync(() => shell.MediaPageForTests is { IsEffectivelyVisible: true, Snapshot.Complete: true });
+                await journey(shell, shell.MediaPageForTests!, session);
+            }
+            finally { if (shell.IsVisible) shell.Close(); }
+        }
+
+        static async Task<MediaCollectionsDialog> OpenAsync(MainWindow shell, MediaPage page, bool compact)
+        {
+            Button direct = C<Button>(page, "MediaCollections");
+            await UntilAsync(() => direct.IsEffectivelyVisible != compact);
+            if (compact)
+            {
+                Button more = C<Button>(page, "MediaMore");
+                MenuFlyout menu = (MenuFlyout)more.Flyout!;
+                menu.ShowAt(more);
+                MenuItem overflow = menu.Items.OfType<MenuItem>().Single(item => item.Name == "MediaCollectionsOverflow");
+                SmokeActionClick.Execute(overflow);
+            }
+            else SmokeActionClick.Execute(direct);
+            await UntilAsync(() => shell.OwnedWindows.OfType<MediaCollectionsDialog>().Any(item => item.IsVisible));
+            MediaCollectionsDialog dialog = shell.OwnedWindows.OfType<MediaCollectionsDialog>().Single(item => item.IsVisible);
+            await UntilAsync(() => C<Button>(dialog, "MediaCollectionsSaveCurrent").IsEnabled);
+            return dialog;
+        }
+    }
+}

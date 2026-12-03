@@ -43,6 +43,9 @@ internal static class MediaToolbarLayout
     /// <summary>The narrowest row the page gives the toolbar: the 640 dip window minimum less both horizontal margins. The Compact stage must fit it.</summary>
     internal const double NarrowestRowWidth = 640 - 2 * HorizontalMargin;
 
+    /// <summary>The named Collections button uses room from the wide toolbar's spacer.</summary>
+    internal static bool ShowsCollections(double width) => !double.IsFinite(width) || width <= 0 || width >= 1080;
+
     internal enum Level { Wide, Reduced, Compact }
 
     /// <summary>The level for the width of the toolbar row. An unknown width (not measured yet) is Wide.</summary>

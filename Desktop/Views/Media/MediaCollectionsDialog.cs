@@ -1,0 +1,273 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Media;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
+
+namespace MeowChan;
+
+internal sealed class MediaCollectionsDialog : Window
+{
+    private enum Edit { None, Save, Rename, Delete }
+
+    private readonly MediaCollectionStore _store;
+    private readonly MediaCollectionDefinition? _currentFilters;
+    private readonly CancellationToken _lifetime;
+    private readonly ListBox _list = new()
+    {
+        ItemTemplate = new FuncDataTemplate<SavedMediaCollection>((item, _) => new TextBlock { Text = item?.Name, TextWrapping = TextWrapping.Wrap })
+    };
+    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _prompt = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _name = new() { MaxLength = 240 };
+    private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
+    private readonly Button _save = Action("SaveCurrent", "media.collections.saveCurrent");
+    private readonly Button _open = Action("Open", "media.collections.open");
+    private readonly Button _rename = Action("Rename", "media.collections.rename");
+    private readonly Button _delete = Action("Delete", "media.collections.delete");
+    private readonly Button _close = Action("Close", "savedSearch.close");
+    private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
+    private readonly Button _confirm = Action("Confirm", "settings.save");
+    private MediaCollectionSnapshot? _snapshot;
+    private Edit _edit;
+    private Guid? _editId;
+    private bool _busy;
+    private bool _closed;
+
+    internal MediaCollectionsDialog(MediaCollectionStore store, MediaCollectionDefinition? currentFilters, string? saveDisabledReason,
+        CancellationToken lifetime)
+    {
+        (_store, _currentFilters, _lifetime) = (store, currentFilters, lifetime);
+        Title = Texts.T("media.collections.title");
+        Identify(this, "Dialog", Title);
+        DialogWindow.Configure(this, DialogSize.M, modal: true);
+        Identify(_list, "List", Title);
+        Identify(_editor, "Editor", Title);
+        Identify(_status, "Status", Title);
+        Identify(_prompt, "Prompt", Title);
+        Identify(_name, "Name", Texts.T("media.collections.name"));
+        _name.Watermark = Texts.T("media.collections.name");
+        _open.Classes.Add("primary");
+        _confirm.Classes.Add("primary");
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        if (saveDisabledReason is not null)
+        {
+            ToolTip.SetTip(_save, saveDisabledReason);
+            ToolTip.SetShowOnDisabled(_save, true);
+            AutomationProperties.SetHelpText(_save, saveDisabledReason);
+        }
+        _editor.Children.Add(_prompt);
+        _editor.Children.Add(_name);
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 0) };
+        body.Children.Add(_status);
+        Grid.SetRow(_list, 1);
+        body.Children.Add(_list);
+        Grid.SetRow(_editor, 2);
+        body.Children.Add(_editor);
+        DialogWindow.Frame(this, DialogFrame.Build(null, body,
+            DialogFooter.Build(_confirm, [_save, _rename, _delete, _close, _cancel, _open]), fillBody: true), modal: true);
+        DialogEscape.Attach(this, () =>
+        {
+            if (_edit == Edit.None || _busy) return false;
+            EndEdit();
+            return true;
+        }, isBusy: () => _busy);
+        _save.Click += (_, _) => BeginEdit(Edit.Save);
+        _rename.Click += (_, _) => BeginEdit(Edit.Rename);
+        _delete.Click += (_, _) => BeginEdit(Edit.Delete);
+        _cancel.Click += (_, _) => EndEdit();
+        _close.Click += (_, _) => Close();
+        _open.Click += (_, _) => OpenSelected();
+        _confirm.Click += async (_, _) => await CommitAsync();
+        _list.SelectionChanged += (_, _) => RefreshActions();
+        _name.TextChanged += (_, _) => RefreshActions();
+        _list.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
+            e.Handled = true;
+            OpenSelected();
+        };
+        Opened += async (_, _) => await ReadAsync();
+        Closed += (_, _) => _closed = true;
+        SetStatus(Texts.T("savedSearch.working"));
+        RefreshActions();
+    }
+
+    private static Button Action(string suffix, string key)
+    {
+        string label = Texts.T(key);
+        Button button = new() { Content = label };
+        Identify(button, suffix, label);
+        return button;
+    }
+
+    private static void Identify(Control control, string suffix, string label)
+    {
+        control.Name = "MediaCollections" + suffix;
+        AutomationProperties.SetAutomationId(control, control.Name);
+        AutomationProperties.SetName(control, label);
+    }
+
+    private SavedMediaCollection? Selected => _list.SelectedItem as SavedMediaCollection;
+
+    private void OpenSelected()
+    {
+        if (!_lifetime.IsCancellationRequested && _open.IsEnabled && Selected is { } selected) Close(selected.Definition);
+    }
+
+    private void BeginEdit(Edit edit)
+    {
+        if (_snapshot is null || _busy || _edit != Edit.None || _lifetime.IsCancellationRequested) return;
+        SavedMediaCollection? selected = Selected;
+        if (edit == Edit.Save ? _currentFilters is null : selected is null) return;
+        _edit = edit;
+        _editId = edit == Edit.Save ? null : selected?.Id;
+        _prompt.Text = edit switch
+        {
+            Edit.Rename => Texts.T("savedSearch.prompt.Rename", selected!.Name),
+            Edit.Delete => Texts.T("media.collections.deletePrompt", selected!.Name),
+            _ => Texts.T("media.collections.savePrompt")
+        };
+        _name.Text = edit == Edit.Rename ? selected!.Name : string.Empty;
+        string confirm = Texts.T(edit == Edit.Delete ? "media.collections.deleteConfirm" : "settings.save");
+        _confirm.Content = confirm;
+        AutomationProperties.SetName(_confirm, confirm);
+        _confirm.Classes.Set("danger", edit == Edit.Delete);
+        _confirm.Classes.Set("primary", edit != Edit.Delete);
+        SetStatus(null);
+        RefreshActions();
+        if (edit == Edit.Delete) _cancel.Focus();
+        else { _name.Focus(); _name.SelectAll(); }
+    }
+
+    private void EndEdit()
+    {
+        _edit = Edit.None;
+        _editId = null;
+        SetStatus(_list.ItemCount == 0 ? Texts.T("media.collections.empty") : null);
+        RefreshActions();
+        FocusList();
+    }
+
+    private void ShowSnapshot(MediaCollectionSnapshot snapshot, Guid? selection)
+    {
+        _snapshot = snapshot;
+        SavedMediaCollection[] searches = snapshot.Searches.OrderBy(search => search.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        _list.ItemsSource = searches;
+        _list.SelectedItem = searches.FirstOrDefault(search => search.Id == selection) ?? searches.FirstOrDefault();
+    }
+
+    private async Task ReadAsync()
+    {
+        _busy = true;
+        RefreshActions();
+        try
+        {
+            MediaCollectionSnapshot snapshot = await _store.ReadAsync(_lifetime);
+            if (_closed) return;
+            ShowSnapshot(snapshot, selection: null);
+            EndEdit();
+        }
+        catch (Exception error) when (IsReadError(error)) { if (!_closed) SetStatus(Texts.T("media.collections.failed")); }
+        finally { _busy = false; if (!_closed) { RefreshActions(); FocusList(); } }
+    }
+
+    private async Task CommitAsync()
+    {
+        if (_snapshot is not { } expected || !_confirm.IsEnabled || _closed || _lifetime.IsCancellationRequested) return;
+        string name = _name.Text ?? string.Empty;
+        Guid? edited = _editId;
+        _busy = true;
+        SetStatus(Texts.T("savedSearch.working"));
+        RefreshActions();
+        try
+        {
+            MediaCollectionSnapshot snapshot = _edit switch
+            {
+                Edit.Save => await _store.CreateAsync(expected, name, _currentFilters!, _lifetime),
+                Edit.Rename => await _store.RenameAsync(expected, edited!.Value, name, _lifetime),
+                Edit.Delete => await _store.DeleteAsync(expected, edited!.Value, _lifetime),
+                _ => throw new InvalidOperationException("No collection edit is active.")
+            };
+            if (_closed) return;
+            if (_edit == Edit.Save) edited = snapshot.Searches.Last().Id;
+            string message = Texts.T(_edit == Edit.Delete ? "media.collections.deleted" : "savedSearch.saved");
+            ShowSnapshot(snapshot, edited);
+            EndEdit();
+            SetStatus(message);
+        }
+        catch (MediaCollectionRevisionException changed)
+        {
+            if (_closed) return;
+            ShowSnapshot(changed.Snapshot, edited);
+            SetStatus(Texts.T(edited.HasValue && !changed.Snapshot.Searches.Any(search => search.Id == edited.Value)
+                ? "media.collections.conflictDeleted" : "savedSearch.conflict"));
+        }
+        catch (InvalidDataException error) when (PrivateStoreLimit.TryDescribe(error, out _, out long limit))
+        {
+            if (!_closed) SetStatus(Texts.T("media.collections.limit", limit));
+        }
+        catch (Exception error) when (IsReadError(error)) { if (!_closed) SetStatus(Texts.T("media.collections.failed")); }
+        finally
+        {
+            _busy = false;
+            if (!_closed)
+            {
+                RefreshActions();
+                if (_edit == Edit.None) FocusList();
+                else if (_edit != Edit.Delete) _name.Focus();
+            }
+        }
+    }
+
+    private static bool IsReadError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException
+        or JsonException or ArgumentException or InvalidOperationException or OperationCanceledException or OverflowException;
+
+    private void RefreshActions()
+    {
+        bool list = _edit == Edit.None;
+        bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
+        _editor.IsVisible = !list;
+        _list.IsEnabled = list && ready;
+        _save.IsVisible = _open.IsVisible = _rename.IsVisible = _delete.IsVisible = _close.IsVisible = list;
+        _cancel.IsVisible = _confirm.IsVisible = !list;
+        _name.IsVisible = _edit is Edit.Save or Edit.Rename;
+        _name.IsEnabled = ready;
+        _save.IsEnabled = list && ready && _currentFilters is not null;
+        _open.IsEnabled = _rename.IsEnabled = _delete.IsEnabled = list && ready && Selected is not null;
+        _cancel.IsEnabled = !_busy;
+        _confirm.IsEnabled = ready && !list && (_edit != Edit.Delete ? ValidName() : true)
+            && (_editId is not { } id || _snapshot!.Searches.Any(search => search.Id == id));
+        _confirm.IsDefault = _name.IsVisible;
+    }
+
+    private bool ValidName()
+    {
+        try { _ = SavedArchiveSearchStore.ValidateName(_name.Text ?? string.Empty); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
+    private void FocusList()
+    {
+        if (_list.ItemCount > 0) _list.Focus();
+        else if (_save.IsEnabled) _save.Focus();
+        else _close.Focus();
+    }
+
+    private void SetStatus(string? text)
+    {
+        _status.Text = text;
+        _status.IsVisible = !string.IsNullOrEmpty(text);
+    }
+}
