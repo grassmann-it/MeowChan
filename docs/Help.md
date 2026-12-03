@@ -3452,12 +3452,13 @@ select the file and choose **Restore**. If its original path is occupied, the
 file stays in the recycle bin and nothing is overwritten.
 
 On Linux and macOS, if a file is replaced during the move and the replacement
-cannot be returned safely, MeowChan preserves both files and shows the original
-and parking paths in the conflict details. Use **Check again** if offered.
-If **Choose return name…** appears, enter an unused name in the original folder,
-choose **Review destination** and confirm **Return verified file**. This returns
-the replacement detected during the move; it is not a way to restore a parked
-file to a different name. Once the original is back in place, **Check and
+cannot be returned safely, MeowChan preserves both files. Select the conflict
+to see the recorded paths. **Occupied return path** means MeowChan verified
+that the path is in use. **File held for return** identifies the replacement.
+Use **Check again** if offered. If **Choose a new name…** appears, enter an
+unused name in the original folder and choose **Review destination**. Check
+the verified source and full destination, then confirm **Return verified file**.
+Once the original is back in place, **Check and
 release original path…**, when offered, verifies the file and the empty parking
 folder before releasing the reservation.
 
@@ -3504,14 +3505,15 @@ Eine Datei mit weiteren erfassten Fundstellen bleibt am bisherigen Ort.
 Importe**, wähle die Datei und dann **Wiederherstellen**. Ist ihr ursprünglicher
 Pfad belegt, bleibt die Datei im Papierkorb und nichts wird überschrieben.
 
-Wird die Datei unter Linux oder macOS während des Verschiebens ausgetauscht und
-lässt sich die Ersatzdatei nicht sicher zurückgeben, bleiben beide Dateien
-erhalten. Die Konfliktdetails zeigen Original- und Ablagepfad. Nutze **Erneut
-prüfen**, sofern angeboten. Wenn **Rückgabenamen wählen…** erscheint, gib einen
-freien Namen im ursprünglichen Ordner ein, wähle **Ziel prüfen** und bestätige
-**Geprüfte Datei zurückgeben**. Das gibt die beim Verschieben erkannte
-Ersatzdatei zurück; eine geparkte Datei lässt sich damit nicht unter anderem
-Namen wiederherstellen. Sobald das Original wieder am alten Pfad liegt, kann
+Wird die Datei unter Linux oder macOS beim Verschieben ausgetauscht und lässt
+sich die Ersatzdatei nicht sicher zurückgeben, bleiben beide Dateien erhalten.
+Wähle den Konflikt aus, um die erfassten Pfade zu sehen. **Belegter Rückgabepfad**
+bedeutet, dass MeowChan die Belegung geprüft hat. **Datei für die Rückgabe**
+bezeichnet die Ersatzdatei. Nutze **Erneut prüfen**, sofern angeboten. Wenn
+**Neuen Namen wählen…** erscheint, gib einen freien Namen im ursprünglichen
+Ordner ein und wähle **Ziel prüfen**. Vergleiche den geprüften Quellpfad und den
+vollständigen Zielpfad und bestätige **Geprüfte Datei zurückgeben**.
+Sobald das Original wieder am alten Pfad liegt, kann
 **Ursprünglichen Pfad prüfen und freigeben…** angeboten werden. Die Aktion prüft
 die Originaldatei und den leeren Ablageordner vor der Freigabe.
 
