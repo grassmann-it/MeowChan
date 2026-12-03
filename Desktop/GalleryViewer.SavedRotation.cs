@@ -51,8 +51,10 @@ internal sealed partial class GalleryViewer
     }
 
     private bool IsSavedRotationCurrent(int request, GalleryEntry entry, CancellationToken token) =>
-        !_viewerInteractionStopped && request == _request && ReferenceEquals(entry, _entry)
-        && !token.IsCancellationRequested && AllowsMedia?.Invoke(entry) != false;
+        !_viewerInteractionStopped && request == _request && !token.IsCancellationRequested
+        && _entry is { } current && current.Key == entry.Key && current.Asset.Length == entry.Asset.Length
+        && string.Equals(current.Asset.Sha256, entry.Asset.Sha256, StringComparison.OrdinalIgnoreCase)
+        && AllowsMedia?.Invoke(current) != false;
 
     private async Task LoadSavedRotationAsync(GalleryEntry entry, int request, bool keepCurrentView, CancellationToken token)
     {
