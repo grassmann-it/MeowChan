@@ -83,6 +83,8 @@ public sealed partial class MediaPage
 
     private bool SelectionTableAllowed(IReadOnlyList<MediaLibraryTileRow> rows)
     {
+        HashSet<MediaLibraryEntry> visible = _shown.ToHashSet();
+        if (rows.Any(row => !visible.Contains(row.Entry))) return false;
         if (!rows.Any(row => row.Entry.BooruPostId != null)) return true;
         if (MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()) is not { } filter) return true;
         MediaContentBoundary current = new(filter, ReadBooruCatalog);
