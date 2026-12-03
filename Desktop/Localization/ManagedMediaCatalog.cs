@@ -22,7 +22,7 @@ internal static class ManagedMediaCatalog
         ("media.managed.purge", "Delete permanently…", "Endgültig löschen…"),
         ("media.managed.purgeAll", "Empty trash…", "Papierkorb leeren…"),
         ("media.managed.purgeAsk", "Permanently delete ‘{0}’ from this profile?", "„{0}“ endgültig aus diesem Profil löschen?"),
-        ("media.managed.purgeAllAsk", "Permanently delete all {0} images currently in the trash?", "Alle {0} Bilder, die jetzt im Papierkorb liegen, endgültig löschen?"),
+        ("media.managed.purgeAllAsk", "Permanently delete all images currently in the trash ({0})?", "Alle Bilder im Papierkorb endgültig löschen (Anzahl: {0})?"),
         ("media.managed.compress", "Compress losslessly…", "Verlustfrei komprimieren…"),
         ("media.managed.compressApply", "Compress", "Komprimieren"),
         ("media.managed.compressChecking", "Checking compression for ‘{0}’…", "Kompression für „{0}“ wird geprüft…"),
