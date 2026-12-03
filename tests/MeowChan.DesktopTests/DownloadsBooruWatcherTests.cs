@@ -110,7 +110,7 @@ public sealed class DownloadsBooruWatcherTests
         var foreign = first with { SourceId = "aibooru" };
         var otherInstance = first with { InstanceId = "other" };
         BooruPostRecord linked = Post(first, "7", BooruOriginalIntent.Linked, "asset-a", "w1", "w2") with { LocalPath = original };
-        BooruPostRecord pending = Post(first, "8", BooruOriginalIntent.Requested, null, "w1");
+        BooruPostRecord pending = Post(first, "8", BooruOriginalIntent.Requested, null, "w1") with { OriginalAwaitingAdmission = true };
         pending = pending with { Findings = [pending.Findings[0] with { FoundAtUtc = Now.AddMinutes(2) },
             new("other-watch", BooruFindingKind.Watcher, "w2", "same query", Now.AddMinutes(8))] };
         BooruPostRecord searchOnly = Post(first, "12", BooruOriginalIntent.None, null, "w1");
@@ -135,6 +135,47 @@ public sealed class DownloadsBooruWatcherTests
         File.Delete(original);
         Assert.Equal(0, DownloadsWatcherProjection.Findings(catalog, first)!.Local);
         Assert.Null(DownloadsWatcherProjection.Findings(null, first));
+    }
+
+    [Fact]
+    public void LatestLocalCopySkipsMissingAndHiddenOriginalsAndUsesExactWatcherScope()
+    {
+        using TempDirectory directory = new();
+        var watcher = new DownloadsWatcherKey("danbooru", BooruPostKey.DefaultInstance, "w1");
+        BooruPostRecord Original(DownloadsWatcherKey scope, string postId, int minute, bool exists = true)
+        {
+            string path = Path.Combine(directory.Path, postId + ".png");
+            if (exists) File.WriteAllBytes(path, [1]);
+            BooruPostRecord post = Post(scope, postId, BooruOriginalIntent.Linked, "asset-" + postId, scope.WatcherId);
+            return post with
+            {
+                LocalPath = path,
+                Post = post.Post with { Fields = BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.General },
+                Findings = [post.Findings[0] with { FoundAtUtc = Now.AddMinutes(minute) }]
+            };
+        }
+
+        BooruPostRecord older = Original(watcher, "10", 1);
+        BooruPostRecord latest = Original(watcher, "11", 2);
+        BooruPostRecord hidden = Original(watcher, "12", 3);
+        hidden = hidden with { Post = hidden.Post with
+            { Fields = BooruPostClaimPresence.Rating, Rating = BooruPostClaimRating.Explicit } };
+        BooruPostRecord missing = Original(watcher, "13", 4, exists: false);
+        BooruPostRecord unrelated = Original(watcher with { WatcherId = "w2" }, "14", 5);
+        BooruPostRecord reserved = Original(watcher, "15", 6);
+        var reservations = new MeowChan.Storage.LegacyTrashReservations();
+        reservations.Add(directory.Path, "15.png", "");
+        var catalog = new BooruCatalogSnapshot(1, [older, latest, hidden, missing, unrelated, reserved], []);
+        var filter = new BooruContentFilter(1, new(BooruPostClaimRating.General, string.Empty, []));
+
+        DownloadsWatcherFinding? LatestLocal() =>
+            DownloadsWatcherProjection.Findings(catalog, watcher, filter, reserved: reservations)!.LatestLocal;
+
+        Assert.Equal(latest.Identity, LatestLocal()?.Post);
+        File.Delete(latest.LocalPath!);
+        Assert.Equal(older.Identity, LatestLocal()?.Post);
+        File.Delete(older.LocalPath!);
+        Assert.Null(LatestLocal());
     }
 
     [Fact]
@@ -675,6 +716,53 @@ public sealed class DownloadsBooruWatcherTests
         BooruPortException fault = await Assert.ThrowsAsync<BooruPortException>(
             () => composition.Services.Watchers.ListAsync(CancellationToken.None));
         Assert.Equal(BooruCodes.CatalogUnreadable, fault.Code);
+    }
+
+    [Theory]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Completed), "downloads.watcher.check.noNewFindings")]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Deferred), "downloads.watcher.check.deferred")]
+    [InlineData(nameof(DanbooruWatcherCheckKind.PartialBudgetLimited), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.BaselineEstablished), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Cancelled), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.SourceUnavailable), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Failed), null)]
+    public void EmptyCheckReportsKeepTheirOutcomeAfterRestart(string kindName, string? expected)
+    {
+        DanbooruWatcherCheckKind kind = Enum.Parse<DanbooruWatcherCheckKind>(kindName);
+        BooruWatcherView watcher = new("w", "sky", BooruWatcherStatus.Active, Now);
+        BooruWatcherCheckReportView report = new(Now, kind, []);
+        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher, report, Now));
+        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, null, Now));
+
+        DanbooruWatcherCheckSummary current = new(kind, Now, Now, 1, 0, 0, 0, 0, 0, 0);
+        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = current }, null, Now));
+    }
+
+    [Fact]
+    public void CurrentCheckSupersedesAnOlderEmptyReportAndVisibleFindingsPreventEmptyNotice()
+    {
+        BooruWatcherView watcher = new("w", "sky", BooruWatcherStatus.Active, Now);
+        BooruWatcherCheckReportView empty = new(Now, DanbooruWatcherCheckKind.Completed, []);
+        DanbooruWatcherCheckSummary deferred = new(DanbooruWatcherCheckKind.Deferred, Now, Now.AddMinutes(1),
+            1, 0, 0, 0, 0, 0, 0);
+        Assert.Equal("downloads.watcher.check.deferred",
+            DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = deferred }, empty, Now));
+
+        BooruWatcherView restarted = watcher with
+        {
+            Status = BooruWatcherStatus.Cooldown,
+            LastCheckedAt = Now.AddMinutes(1),
+            CooldownUntil = Now.AddMinutes(6),
+            ErrorCode = "provider-throttled"
+        };
+        Assert.Equal("downloads.watcher.check.deferred", DownloadsWatcherProjection.CheckNotice(restarted, empty, Now.AddMinutes(2)));
+        Assert.Equal("downloads.watcher.check.noNewFindings", DownloadsWatcherProjection.CheckNotice(restarted, empty, Now.AddMinutes(7)));
+
+        BooruWatcherCheckReportView pending = empty with
+        {
+            Rows = [new("123", BooruWatcherCheckRowState.Queued)]
+        };
+        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, pending, Now));
     }
 
     [Fact]

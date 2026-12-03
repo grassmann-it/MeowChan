@@ -74,7 +74,7 @@ internal sealed class BooruWatcherCheckReportExpander : Expander
         {
             details.Children.Add(ReportLine(Texts.T(TextPrefix + "finished", BooruText.Time(report.FinishedAtUtc),
                 Texts.T(TextPrefix + "kind" + report.Kind))));
-            if (report.Rows.Count == 0)
+            if (report.Kind == DanbooruWatcherCheckKind.Completed && report.Rows.Count == 0)
                 details.Children.Add(ReportLine(Texts.T(TextPrefix + "empty")));
             foreach (BooruWatcherCheckRowView row in report.Rows)
                 details.Children.Add(ReportLine(Texts.T(TextPrefix + "row", row.PostId,

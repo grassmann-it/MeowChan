@@ -24,6 +24,7 @@ internal sealed record DownloadsWatcherFinding(BooruPostKey Post, DateTimeOffset
 internal sealed record DownloadsWatcherFindings(DownloadsWatcherFinding[] Rows, int Pending, int Cancelled, int Local)
 {
     internal int Hits => Rows.Length;
+    internal DownloadsWatcherFinding? LatestLocal => Array.Find(Rows, row => row.State == DownloadsWatcherFindingState.Local);
 }
 
 internal static class DownloadsWatcherProjection
@@ -40,6 +41,25 @@ internal static class DownloadsWatcherProjection
 
     internal static int VisibleNewPosts(DanbooruWatcherCheckSummary check) =>
         Math.Max(0, check.NewPosts - check.HiddenCount);
+
+    internal static string? CheckNotice(BooruWatcherView watcher, BooruWatcherCheckReportView? report, DateTimeOffset now)
+    {
+        DanbooruWatcherCheckSummary? check = watcher.LastCheck;
+        if (check is null && watcher.CooldownUntil > now && watcher.ErrorCode is not null
+            && watcher.LastCheckedAt is { } last && (report is null || last > report.FinishedAtUtc))
+            return "downloads.watcher.check.deferred";
+        if (report is not null && (check is null || report.FinishedAtUtc == check.FinishedAtUtc && report.Kind == check.Kind))
+            return Notice(report.Kind, report.Rows.Count);
+        if (check is not null) return Notice(check.Kind, VisibleNewPosts(check));
+        return null;
+
+        static string? Notice(DanbooruWatcherCheckKind kind, int visibleNew) => kind switch
+        {
+            DanbooruWatcherCheckKind.Completed when visibleNew == 0 => "downloads.watcher.check.noNewFindings",
+            DanbooruWatcherCheckKind.Deferred => "downloads.watcher.check.deferred",
+            _ => null
+        };
+    }
 
     internal static DateTimeOffset? RetryAt(BooruWatcherView watcher, DateTimeOffset now)
     {

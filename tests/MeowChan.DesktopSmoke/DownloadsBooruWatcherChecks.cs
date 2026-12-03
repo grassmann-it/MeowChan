@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -58,7 +59,12 @@ internal static class DownloadsBooruWatcherChecks
             },
             BooruUiFixtures.Watcher("w-wait", "flowers", BooruWatcherStatus.Cooldown, fixture.Clock,
                 cooldownUntil: fixture.Clock.GetUtcNow().AddMinutes(6), errorCode: "provider-throttled") with
-            { FindingsRevision = currentFindingsRevision },
+            {
+                FindingsRevision = currentFindingsRevision,
+                FindingsFilter = content.Snapshot.Filter,
+                LastCheckedAt = fixture.Clock.GetUtcNow(),
+                LastCheckReport = new(fixture.Clock.GetUtcNow().AddHours(-1), DanbooruWatcherCheckKind.Completed, [])
+            },
             BooruUiFixtures.Watcher("w-error", "sky", BooruWatcherStatus.Error, fixture.Clock, errorCode: "http-network") with
             {
                 LatestPostId = staleLatest,
@@ -123,6 +129,10 @@ internal static class DownloadsBooruWatcherChecks
             watchers.SelectedIndex = 0;
             Require(Find<TextBlock>("DownloadsWatcherTiming").Text!.Contains(Texts.T("downloads.watcher.retryAt", BooruText.Time(fixture.Clock.GetUtcNow().AddMinutes(6)))),
                 "The earliest retry was missing or computed from another watch.");
+            string? waitReason = Find<TextBlock>("DownloadsWatcherReason").Text;
+            Require(waitReason?.Contains(Texts.T("downloads.watcher.check.deferred"), StringComparison.Ordinal) == true
+                && !waitReason.Contains(Texts.T("downloads.watcher.check.noNewFindings"), StringComparison.Ordinal),
+                "The saved cooldown looked like the older completed check with no findings.");
             Require(!Find<Button>("DownloadsWatcherCheck").IsEnabled, "A watcher in cooldown offered to check.");
             if (native is not null)
             {
@@ -263,6 +273,22 @@ internal static class DownloadsBooruWatcherChecks
                 && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post));
             Require(search.Requests == 2, "Opening the saved original contacted the provider.");
 
+            SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
+            await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
+            await Program.WaitUntilAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 8);
+            findings.SelectedIndex = 1;
+            Require(findings.SelectedItem is DownloadsWatcherFinding
+                { State: DownloadsWatcherFindingState.Pending }, "The pending finding was not selected for the watcher-wide action.");
+            int priorProviderRequests = fixture.ProviderRequests;
+            await ClickAsync(Find<Button>("DownloadsWatcherOpenLatestLocal"));
+            ContentControl galleryHost = Find<ContentControl>("GalleryHost");
+            await Program.WaitUntilAsync(() => galleryHost.IsEffectivelyVisible && galleryHost.Content is GalleryViewer gallery
+                && gallery.CurrentEntry?.Asset.OriginalFileName == latest + ".png");
+            Require(search.Requests == 2 && fixture.ProviderRequests == priorProviderRequests,
+                "The watcher-wide local shortcut contacted the provider.");
+            await GalleryViewerChecksAccess.WaitForLayoutAsync(window);
+            GalleryViewerChecksAccess.Click((GalleryViewer)galleryHost.Content!, "GalleryClose");
+            await Program.WaitUntilAsync(() => !galleryHost.IsVisible);
             SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
             await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
             SelectFilter("All");

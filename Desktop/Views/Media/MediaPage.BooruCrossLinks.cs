@@ -20,7 +20,7 @@ public sealed partial class MediaPage
     internal static bool IsSavedBooruEntry(MediaLibraryEntry entry, string postId) =>
         IsSavedBooruEntry(entry, BooruPostKey.FromLegacy(BooruMediaIdentity.Source, postId));
 
-    private static bool IsSavedBooruEntry(MediaLibraryEntry entry, BooruPostKey identity) =>
+    internal static bool IsSavedBooruEntry(MediaLibraryEntry entry, BooruPostKey identity) =>
         entry.Presence == MediaLibraryPresence.Present
         && entry.BooruIdentity == identity
         && entry.AssetId is { Length: > 0 }
