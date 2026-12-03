@@ -166,6 +166,7 @@ public partial class MainWindow
             import.Session.Cancel();
         }
         _archivePage?.CancelLongOperations();
+        _localFileCheckDialog?.Dispose();
     }
 
     private async Task CloseApplicationAsync()
