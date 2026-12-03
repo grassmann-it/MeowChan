@@ -116,6 +116,7 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             }
             return changed;
         }, readUtf8Bom: !legacyCapture);
+        relocation.RewriteGalleryFileMetadata(staged, operation.Token);
         relocation.RewriteArchive(Path.Combine(staged, "archive.db"));
         foreach (string name in WorkDatabases) relocation.RewriteWork(Path.Combine(staged, name));
 
@@ -439,6 +440,37 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
             || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             return null;
         return relative == "." ? "" : relative;
+    }
+
+    private void RewriteGalleryFileMetadata(string staged, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string path = Path.Combine(staged, ProfileSnapshot.GalleryFileMetadataName);
+        JsonNode? metadata;
+        try
+        {
+            string? text = RegularProfileFile.ReadBoundedText(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
+            metadata = text is null ? null : JsonNode.Parse(text);
+        }
+        catch (JsonException) { return; } // The gallery store reports invalid metadata when opened.
+        catch (Exception error) when (error is InvalidDataException or ProfileDocumentTooLargeException) { return; }
+
+        if (metadata is not JsonObject document
+            || document["schemaVersion"] is not JsonValue version || !version.TryGetValue(out int number)
+            || number != 1 || document["entries"] is not JsonArray entries)
+            return;
+
+        bool changed = false;
+        foreach (JsonObject entry in entries.OfType<JsonObject>())
+        {
+            token.ThrowIfCancellationRequested();
+            if (entry["file"] is not JsonObject file || ReadString(file["directory"]) is not { } directory
+                || !Path.IsPathFullyQualified(directory) || NormalizeRoot(directory) is not { } fullPath
+                || MapDirectory(fullPath, out _) is not { } mapped)
+                continue;
+            changed |= SetPath(file, "directory", mapped);
+        }
+        if (changed) ProfileSnapshot.PublishJson(path, document, JsonSerializerOptions.Default);
     }
 
     private void RewriteArchive(string path)

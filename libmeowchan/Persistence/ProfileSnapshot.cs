@@ -122,6 +122,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
     private readonly record struct InventoryFile(string Name, long Length, DateTime LastWriteUtc);
     internal const string FileName = "snapshot.json";
     internal const string DataName = "data";
+    internal const string GalleryFileMetadataName = "gallery-file-metadata.json";
+    internal const int GalleryFileMetadataMaximumBytes = 8 * 1024 * 1024;
     internal const int UpgradeVersion = 2;
     internal const int ManualVersion = 1;
     private const string MediaName = "media";
@@ -498,7 +500,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("." + Gallery.MediaAlbumStore.FileName + ".tmp", StringComparison.OrdinalIgnoreCase);
+        || name.Equals("." + Gallery.MediaAlbumStore.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("." + GalleryFileMetadataName + ".tmp", StringComparison.OrdinalIgnoreCase);
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
         bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false,
