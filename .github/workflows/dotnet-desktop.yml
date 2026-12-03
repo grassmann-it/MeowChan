@@ -96,7 +96,7 @@ env:
   MEOWCHAN_DISABLE_UPDATE_CHECK: '1'
 
 concurrency:
-  group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || 'validate' }}-${{ inputs.mode == 'validate' && inputs.platform || 'all' }}-${{ inputs.mode == 'validate' && inputs.scenario || 'all' }}-${{ inputs.mode == 'offline-retest' && inputs.offline_lane || 'none' }}-${{ inputs.mode == 'smoke-retest' && inputs.smoke || 'none' }}
+  group: desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || 'validate' }}-${{ inputs.mode == 'validate' && inputs.platform || 'all' }}-${{ inputs.mode == 'validate' && inputs.scenario || 'all' }}-${{ inputs.mode == 'offline-retest' && inputs.offline_lane || 'none' }}-${{ inputs.mode == 'smoke-retest' && inputs.smoke || 'none' }}${{ inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input' && '-intel-poster' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -2030,7 +2030,7 @@ jobs:
 
   # Diagnostic evidence only: this mode does not run or satisfy release validation.
   macos-diagnose:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && !(inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input')
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -2060,6 +2060,93 @@ jobs:
           name: macos-test-diagnosis-${{ github.run_id }}
           path: artifacts/macos-test-diagnosis/**
           if-no-files-found: warn
+          retention-days: 14
+
+  # Independent diagnosis, not a matrix worker or release gate.
+  macos-intel-poster-diagnose:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input'
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      POSTER_PROJECT: tests/MeowChan.DesktopTests/MeowChan.DesktopTests.csproj
+      DOTNET_CLI_UI_LANGUAGE: en-US
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prove exact source and native Intel runner
+        run: |
+          mkdir -p "$RUNNER_TEMP/intel-poster-diagnosis"
+          cpu="$(sysctl -n machdep.cpu.vendor)"
+          machine="$(uname -m)"
+          commit="$(git rev-parse HEAD)"
+          printf 'dispatch=%s\nworkflow=%s\ncheckout=%s\nrunner=%s/%s\nmachine=%s\ncpu=%s\n' \
+            "$GITHUB_SHA" "$GITHUB_WORKFLOW_SHA" "$commit" "$RUNNER_OS" "$RUNNER_ARCH" "$machine" "$cpu" \
+            | tee "$RUNNER_TEMP/intel-poster-diagnosis/source-and-host.txt"
+          test "$commit" = "$GITHUB_SHA"
+          test "$GITHUB_WORKFLOW_SHA" = "$commit"
+          status="$(git status --porcelain --untracked-files=no)"
+          test -z "$status"
+          test "$RUNNER_OS/$RUNNER_ARCH/$machine/$cpu" = macOS/X64/x86_64/GenuineIntel
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages*.lock.json'
+      - name: Prove the pinned SDK runs as osx-x64
+        run: |
+          dotnet --info | tee "$RUNNER_TEMP/intel-poster-diagnosis/sdk.txt"
+          grep -Eq '^[[:space:]]*RID:[[:space:]]+osx-x64[[:space:]]*$' "$RUNNER_TEMP/intel-poster-diagnosis/sdk.txt"
+          test "$(dotnet --version)" = "$(python3 -c 'import json; print(json.load(open("global.json"))["sdk"]["version"])')"
+      - name: Restore DesktopTests Release with the existing locks and audit
+        timeout-minutes: 4
+        run: |
+          dotnet restore "$POSTER_PROJECT" -p:Configuration=Release --locked-mode -warnaserror:NU1900 \
+            2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/restore.log"
+      - name: Build only the Release DesktopTests project graph
+        # The previous Intel solution build took about ten minutes. Keep time
+        # for both independent native processes within the existing job budget.
+        timeout-minutes: 11
+        run: |
+          dotnet build "$POSTER_PROJECT" --configuration Release --no-restore \
+            2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/build.log"
+      - name: Record the native-03 runtime and checked-in inputs from the DesktopTests build
+        run: |
+          # No RID override: the Release project reference copies the same pinned
+          # VideoLAN.LibVLC.Mac tree that NativeVideoRuntime selects on Intel.
+          vlc="${POSTER_PROJECT%/*}/bin/Release/net10.0/libvlc/osx-x64/lib"
+          {
+            for library in "$vlc"/{libvlc,libvlccore}.dylib \
+                "$vlc"/vlc/plugins/lib{avcodec,mp4,mkv,vmem,vpx}_plugin.dylib; do
+              lipo -verify_arch x86_64 "$library"
+              file "$library"
+              shasum -a 256 "$library"
+            done
+            shasum -a 256 tests/Fixtures/{reader-portrait-poster.mp4,reader-portrait-poster.png,gallery-playback-vp8.webm,gallery-playback-vp9.webm}
+          } > "$RUNNER_TEMP/intel-poster-diagnosis/runtime-and-fixtures.txt"
+          cat "$RUNNER_TEMP/intel-poster-diagnosis/runtime-and-fixtures.txt"
+      - name: Diagnose only the reader MP4 and VP8/VP9 control
+        id: poster_cases
+        timeout-minutes: 8
+        run: python3 scripts/run-intel-poster-diagnosis.py
+      - name: Report infrastructure failures before either case could start
+        if: ${{ failure() && steps.poster_cases.outcome == 'skipped' }}
+        run: |
+          evidence="$RUNNER_TEMP/intel-poster-diagnosis"
+          mkdir -p "$evidence"
+          printf '%s\n' 'Infrastructure failure before the poster tests; neither case ran. See the failed setup step.' \
+            | tee "$evidence/setup-failure.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload original case results and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-intel-poster-diagnosis-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/intel-poster-diagnosis/
+          if-no-files-found: error
           retention-days: 14
 
   # Native source-build/structure evidence; GUI, playback and audio are separate gates.

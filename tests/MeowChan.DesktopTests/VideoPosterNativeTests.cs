@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Desktop;
+using MeowChan.Diagnostics;
 using MeowChan.Storage;
 using SkiaSharp;
 
@@ -19,7 +21,14 @@ public sealed class NativeVideoPosterFactAttribute : FactAttribute
 public sealed class VideoPosterNativeTests
 {
     [NativeVideoPosterFact]
-    public async Task ShippedVp8AndVp9FixturesProduceRealFramesAndPersistentOfflinePostersWithoutAnyDisplay()
+    public Task ShippedVp8AndVp9FixturesProduceRealFramesAndPersistentOfflinePostersWithoutAnyDisplay() =>
+        WithNativePhasesAsync("vp8-vp9-control", VerifyVp8AndVp9Async);
+
+    [NativeVideoPosterFact(requiredOnMacOS: true)]
+    public Task ReaderPortraitMp4ProducesARealFirstFrameWithoutAnyDisplay() =>
+        WithNativePhasesAsync("reader-mp4", VerifyReaderPortraitAsync);
+
+    private static async Task VerifyVp8AndVp9Async()
     {
         // Poster and gallery construction can race. Resolver installation must be
         // process-wide and idempotent before either starts its first native call.
@@ -33,8 +42,7 @@ public sealed class VideoPosterNativeTests
             });
     }
 
-    [NativeVideoPosterFact(requiredOnMacOS: true)]
-    public Task ReaderPortraitMp4ProducesARealFirstFrameWithoutAnyDisplay()
+    private static Task VerifyReaderPortraitAsync()
     {
         // The macOS DesktopTests output carries the pinned runtime. A missing library must fail this test.
         if (OperatingSystem.IsMacOS()) Assert.NotEqual(IntPtr.Zero, NativeVideoRuntime.GetCallbackLibraryHandle());
@@ -50,6 +58,36 @@ public sealed class VideoPosterNativeTests
             Assert.InRange(Math.Abs(actual.Green - expected.Green), 0, 16);
             Assert.InRange(Math.Abs(actual.Blue - expected.Blue), 0, 16);
         });
+    }
+
+    private static Task WithNativePhasesAsync(string fixture, Func<Task> test)
+    {
+        string? path = Environment.GetEnvironmentVariable("MEOWCHAN_VIDEO_POSTER_PHASES");
+        return string.IsNullOrEmpty(path) ? test() : CaptureAsync(path, fixture, test);
+
+        static async Task CaptureAsync(string path, string fixture, Func<Task> test)
+        {
+            using var trace = PerformanceDiagnostics.BeginRun(fixture,
+                Environment.GetEnvironmentVariable("GITHUB_SHA") ?? "", fixtureHash: "");
+            try { await test(); }
+            finally
+            {
+                try
+                {
+                    File.WriteAllText(path, JsonSerializer.Serialize(new
+                    {
+                        processArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
+                        usesFileInput = VideoNativeInput.UsesFileInput,
+                        phases = trace.Snapshot(),
+                    }));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Report evidence loss without replacing the original test exception.
+                    Console.Error.WriteLine(error);
+                }
+            }
+        }
     }
 
     private static async Task VerifyNativePosterAsync(string fixtureName, Action<SKBitmap> verifyFrame)
