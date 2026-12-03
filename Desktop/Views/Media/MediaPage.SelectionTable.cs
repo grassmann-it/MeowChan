@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using MeowChan.Desktop;
@@ -36,6 +37,9 @@ public sealed partial class MediaPage
         Button copy = new() { Content = Texts.T("media.selection.copyTable.confirm"), Classes = { "primary" } };
         TextBlock failure = new() { IsVisible = false, Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap };
         Window dialog = DialogWindow.Create(Texts.T("media.selection.copyTable"), DialogSize.S, modal: true, heightToContent: true);
+        AutomationProperties.SetAutomationId(dialog, "MediaSelectionTablePreview");
+        AutomationProperties.SetAutomationId(copy, "MediaSelectionTableCopy");
+        AutomationProperties.SetLiveSetting(failure, AutomationLiveSetting.Polite);
         StackPanel preview = new()
         {
             Margin = new Thickness(16, 0, 16, 16), Spacing = 8,
@@ -50,7 +54,8 @@ public sealed partial class MediaPage
         dialog.Opened += (_, _) => cancel.Focus();
         DialogEscape.Attach(dialog);
         cancel.Click += (_, _) => dialog.Close();
-        copy.Click += async (_, _) =>
+        copy.Click += (_, _) => OpenActions.Start(CopyAsync, "media.selection.copyTable.confirm");
+        async Task CopyAsync()
         {
             if (_lifetime.IsCancellationRequested || !dialog.IsVisible || !copy.IsEnabled) return;
             if (query != _queryVersion || boundary != _stampBoundaryVersion || !MatchProjectionReady
@@ -66,7 +71,7 @@ public sealed partial class MediaPage
                 if (dialog.IsVisible) dialog.Close();
             }
             else copy.IsEnabled = true;
-        };
+        }
         _selectionTableDialog = dialog;
         try { await dialog.ShowDialog(owner); }
         finally
