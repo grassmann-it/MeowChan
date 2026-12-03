@@ -48,6 +48,28 @@ public sealed class MediaFilterQueryTests : IDisposable
     // ---- parsing ----------------------------------------------------------------------------------------------------
 
     [Fact]
+    public void PerformerQueryReportsCollisionsAndSavesAnIdThatNeedsNoNameLookup()
+    {
+        MediaFilterQueryVocabulary people = new()
+        {
+            FindPeople = name => name switch { "shared alias" => [Cats, Two, Cats], "unique alias" => [Two], _ => [] }
+        };
+        MediaFilterQueryResult ambiguous = MediaFilterQuery.Parse("person:\"shared alias\"", people);
+        MediaFilterQueryToken problem = Assert.Single(ambiguous.Problems);
+        Assert.Equal(MediaFilterQueryProblem.PersonAmbiguous, problem.Problem);
+        Assert.Equal([Cats, Two], problem.PersonCandidates);
+        Assert.Empty(ambiguous.Terms);
+        Assert.Equal("person:\"shared alias\"", ambiguous.FreeText);
+
+        MediaFilterTerm picked = MediaFilterTerm.Person(Two);
+        Assert.Equal(picked, Assert.Single(MediaFilterQuery.Parse("person:\"unique alias\"", people).Terms));
+        string saved = MediaFilterQuery.Serialize([picked]);
+        Assert.Equal("person:" + Two.ToString("D"), saved);
+        Assert.Equal(picked, Assert.Single(MediaFilterQuery.Parse(saved).Terms));
+        Assert.Equal(picked, Assert.Single(MediaFilterTerms.FromFilter(MediaFilterTerms.ToFilter([picked]))));
+    }
+
+    [Fact]
     public void TheExampleOfTheBriefBecomesFourTermsAndAnExclusion()
     {
         MediaFilterQueryResult result = Parse("type:video -tag:wip source:4chan board:g");

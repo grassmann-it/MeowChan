@@ -172,6 +172,20 @@ public sealed class TagFilterPickerTests : IDisposable
     }
 
     [Fact]
+    public void PerformerAliasShowsEachIdentityWithItsDisplayLabel()
+    {
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        FilterTermChoice[] choices =
+        [
+            new(MediaFilterField.Person, "Alex (A)", MediaFilterTerm.Person(first), SearchNames: ["Shared Alias", "Alex"]),
+            new(MediaFilterField.Person, "Alex (B)", MediaFilterTerm.Person(second), SearchNames: ["Shared Alias", "Alex"])
+        ];
+
+        Assert.Equal(choices, FilterTermPicker.Match(choices, "shared alias"));
+        Assert.Equal("Alex (B)", Assert.Single(FilterTermPicker.Match(choices, "Alex (B)")).Label);
+    }
+
+    [Fact]
     public void TheListShowsAHeadingPerGroupInTheFixedGroupOrder()
     {
         PrivateTagDefinition red = Tag("red");

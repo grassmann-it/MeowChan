@@ -49,6 +49,24 @@ public sealed class MediaCollectionTests
     }
 
     [Fact]
+    public async Task SavedPerformerFilterReopensWithItsProfilePersonId()
+    {
+        Guid id = Guid.NewGuid();
+        using TempDirectory profile = new();
+        MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([MediaFilterTerm.Person(id)], ArchiveTagMatch.All);
+        using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+        {
+            MediaCollectionStore store = new(lease);
+            await store.CreateAsync(await store.ReadAsync(), "Performer", definition, CancellationToken.None);
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(profile.Path);
+        SavedMediaCollection saved = Assert.Single((await new MediaCollectionStore(reopened).ReadAsync()).Searches);
+        Assert.Equal(MediaFilterTerm.Person(id), Assert.Single(saved.Definition.FilterTerms()));
+        Assert.Equal(id, Assert.Single(MediaFilterTerms.ToFilter(saved.Definition.FilterTerms()).PersonIds));
+    }
+
+    [Fact]
     public async Task ChangesRequireTheReviewedRevisionAndNeverMaterializeMatches()
     {
         using TempDirectory profile = new();

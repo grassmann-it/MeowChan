@@ -106,6 +106,7 @@ public partial class MainWindow
             DragOriginalAsync = StartMediaOriginalDragAsync,
             PendingFavorite = PendingMediaFavorite,
             ReadUserData = ReadMediaLibraryUserData,
+            PersonFilterEnabled = true,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadContentProfile = _session.ReadLocalMediaContentProfile,
             TryReadThumbnailBoundary = _session.TryReadLocalThumbnailBoundary,
@@ -200,7 +201,9 @@ public partial class MainWindow
     private void OnMediaSessionChanged() => Dispatcher.UIThread.Post(() =>
     {
         if (_isClosing) return;
-        _mediaPage?.RefreshTagQueue();
+        if (_mediaPage is not { } page) return;
+        page.RefreshPeopleIfChanged(_session.GetPublishedMediaPersonSnapshot());
+        page.RefreshTagQueue();
     });
 
     private void OnLocalMediaContentChanged() => PostLocalMediaBoundaryRefresh(localRatingsChanged: false);
@@ -264,7 +267,8 @@ public partial class MainWindow
         IReadOnlyList<Ratings.MediaLabelEntry>? labels;
         try { labels = _session.GetMediaLabels(); }
         catch (InvalidDataException) { labels = null; }
-        return new MediaLibraryUserData(tags.State == PrivateTagLoadState.Ready ? tags.Snapshot : null, favorites, ratings, labels);
+        return new MediaLibraryUserData(tags.State == PrivateTagLoadState.Ready ? tags.Snapshot : null, favorites, ratings, labels,
+            _session.GetPublishedMediaPersonSnapshot());
     }
 
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,

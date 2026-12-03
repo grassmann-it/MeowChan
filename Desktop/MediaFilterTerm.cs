@@ -9,7 +9,7 @@ using MeowChan.Ratings;
 namespace MeowChan.Desktop;
 
 /// <summary>The fields a media filter term can be about (M2): every filter of the media page is one of these.</summary>
-internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation }
+internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label, Orientation, Person }
 
 /// <summary>
 /// One filter of the media page as data: a field, its value and whether it excludes (M2 groundwork). A set of terms is what the chips of
@@ -59,6 +59,7 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
     internal static string KeyOf(MediaFilterField field) => field switch
     {
         MediaFilterField.Tag => "tag",
+        MediaFilterField.Person => "person",
         MediaFilterField.Type => "type",
         MediaFilterField.Sound => "sound",
         MediaFilterField.Orientation => "orientation",
@@ -134,6 +135,7 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         _ => null
     };
 
+    internal static MediaFilterTerm Person(Guid id) => new(MediaFilterField.Person, id.ToString("D"));
     internal static MediaFilterTerm Tag(Guid id, bool exclude = false) => new(MediaFilterField.Tag, id.ToString("D"), exclude);
     internal static MediaFilterTerm Type(MediaLibraryKindFilter kind, bool exclude = false) => new(MediaFilterField.Type, TypeValue(kind), exclude);
     internal static IReadOnlyList<string> Orientations { get; } = ["portrait", "landscape", "square", "unknown"];
@@ -181,7 +183,7 @@ internal static class MediaFilterTerms
     internal static MediaLibraryFilter ToFilter(IEnumerable<MediaFilterTerm> terms, ArchiveTagMatch tagMatch = ArchiveTagMatch.All)
     {
         ArgumentNullException.ThrowIfNull(terms);
-        List<Guid> includeTags = [], excludeTags = [];
+        List<Guid> includeTags = [], excludeTags = [], people = [];
         HashSet<MediaLibraryKindFilter> includeTypes = [], excludeTypes = [];
         HashSet<string> excludeSources = new(StringComparer.Ordinal);
         HashSet<MediaLibraryBoardKey> excludeBoards = [];
@@ -204,6 +206,11 @@ internal static class MediaFilterTerms
                 case MediaFilterField.Tag:
                     if (!Guid.TryParseExact(term.Value, "D", out Guid id) || id == Guid.Empty) throw new ArgumentException("A tag term needs a tag id.", nameof(terms));
                     (term.Exclude ? excludeTags : includeTags).Add(id);
+                    break;
+                case MediaFilterField.Person:
+                    if (!Guid.TryParseExact(term.Value, "D", out Guid person) || person == Guid.Empty)
+                        throw new ArgumentException("A person term needs a person ID.", nameof(terms));
+                    people.Add(person);
                     break;
                 case MediaFilterField.Type:
                     MediaLibraryKindFilter kind = MediaFilterTerm.TypeOf(term.Value) ?? throw new ArgumentException("Unknown type '" + term.Value + "'.", nameof(terms));
@@ -304,7 +311,7 @@ internal static class MediaFilterTerms
         }
         else if (excludeTypes.Count > 0) kinds = MediaLibraryFilter.AllKindsExcept([.. excludeTypes]);
         return new MediaLibraryFilter(ArchiveTagFilter.OrNull(includeTags, excludeTags, tagMatch, ArchiveTagFilter.MaximumConfigurableTagsPerList), MediaLibraryKindFilter.Any, favorites, rating,
-            source, board, name, thread, sound, untagged, kinds, excludeSources, excludeBoards, textFields ?? MediaTextFields.All, threadSet?.Members, label, exactRating, unratedOnly);
+            source, board, name, thread, sound, untagged, kinds, excludeSources, excludeBoards, textFields ?? MediaTextFields.All, threadSet?.Members, label, exactRating, unratedOnly, people);
     }
 
     /// <summary>Whether the terms ask to show missing files (a flag of the presentation, not of the filter).</summary>
@@ -353,6 +360,7 @@ internal static class MediaFilterTerms
         // The scope belongs to the text: it is a term only where it narrows (the filter forgets it without a word).
         if (filter.TextFields != MediaTextFields.All) terms.Add(MediaFilterTerm.In(filter.TextFields));
         if (filter.NameContains != null) terms.Add(MediaFilterTerm.Name(filter.NameContains));
+        terms.AddRange(filter.PersonIds.Order().Select(MediaFilterTerm.Person));
         return terms;
     }
 }

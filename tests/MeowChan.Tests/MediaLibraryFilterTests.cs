@@ -46,6 +46,61 @@ public sealed class MediaLibraryFilterTests
         entries.Select(entry => entry.Thread.Thread + ":" + (entry.PostId ?? "-")).ToArray();
 
     [Fact]
+    public void PerformerFilterCombinesKindAndFreeTagsBeforeGroupingExactOccurrences()
+    {
+        Guid alex = Guid.NewGuid(), otherAlex = Guid.NewGuid();
+        MediaLibraryEntry tagged = Entry("a", "1", 'a');
+        MediaLibraryEntry twin = Entry("b", "1", 'a');
+        MediaLibraryEntry withoutFreeTag = Entry("a", "2", 'b');
+        MediaLibraryEntry video = Entry("a", "3", 'c', "clip.webm", SavedMediaKind.Video);
+        MediaLibraryEntry loose = Entry("c", "4", 'd', unassigned: true) with { AssetId = Hash('e'), LocalSlot = "f.png" };
+        MediaLibraryEntry replacedLoose = loose with { AssetId = Hash('f'), Sha256 = Hash('a') };
+        MediaTagSubject.Local local = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(loose));
+        LocalMediaTagTarget localTarget = new(new(Guid.NewGuid()), new(Guid.NewGuid()));
+        LocalMediaRegistry registry = new([new(localTarget.Occurrence, local.Observation.Locator,
+            [new(localTarget.Revision, local.Observation.AssetId, local.Observation.Length, local.Observation.Sha256)])]);
+        MediaPersonSnapshot people = new(1, [new(alex, "Alex", "A", ["Shared"]), new(otherAlex, "Alex", "B", ["Shared"])],
+            [new(alex, MediaLibraryFilterEngine.TagTarget(tagged)!, null), new(otherAlex, MediaLibraryFilterEngine.TagTarget(twin)!, null),
+            new(alex, MediaLibraryFilterEngine.TagTarget(withoutFreeTag)!, null), new(alex, MediaLibraryFilterEngine.TagTarget(video)!, null),
+            new(alex, null, localTarget)], registry);
+        MediaLibraryUserData data = new(Data(media: [MediaTag(Cute, tagged), MediaTag(Cute, twin), MediaTag(Cute, video)]).TagSnapshot,
+            [], [], people: people);
+        MediaLibraryEntry[] entries = [twin, tagged, withoutFreeTag, video, loose, replacedLoose];
+
+        IReadOnlyList<MediaLibraryEntry> matching = MediaLibraryFilterEngine.Apply(entries,
+            new(personIds: [alex], kind: MediaLibraryKindFilter.Image, tags: new ArchiveTagFilter([Cute], null)), data);
+        Assert.Same(tagged, Assert.Single(matching));
+        Assert.Same(tagged, Assert.Single(MediaLibraryGrouping.Build(entries, matching, MediaLibrarySort.ByThread, includeMissing: false)).Entry);
+        Assert.Equal([tagged, withoutFreeTag, video, loose],
+            MediaLibraryFilterEngine.Apply(entries, new(personIds: [alex]), data));
+        Assert.Empty(MediaLibraryFilterEngine.Apply(entries, new(personIds: [alex, otherAlex]), data));
+    }
+
+    [Fact]
+    public void PerformerFilterFailsClosedAndFollowsTheSameIdAcrossPublishedSnapshots()
+    {
+        Guid id = Guid.NewGuid();
+        MediaLibraryEntry entry = Entry("a", "1", 'a');
+        MediaPerson person = new(id, "Alex", null, []);
+        MediaPersonAssignment assignment = new(id, MediaLibraryFilterEngine.TagTarget(entry)!, null);
+        MediaLibraryFilter filter = new(personIds: [id]);
+        MediaLibraryUserData before = new(null, null, null, people: new(1, [person], [assignment], LocalMediaRegistry.Empty));
+        MediaLibraryUserData renamed = new(null, null, null,
+            people: new(2, [person with { DisplayName = "Jess" }], [assignment], LocalMediaRegistry.Empty));
+        MediaLibraryUserData removed = new(null, null, null, people: new(3, [person], [], LocalMediaRegistry.Empty));
+
+        Assert.False(filter.IsEmpty);
+        Assert.Same(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], filter, before)));
+        Assert.False(renamed.SameSourcesAs(before));
+        Assert.Same(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], filter, renamed)));
+        Assert.Empty(MediaLibraryFilterEngine.Apply([entry], filter, removed));
+        Assert.Equal(MediaLibraryFilterError.PeopleUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Apply([entry], filter, MediaLibraryUserData.Unavailable)).Error);
+        Assert.Equal(MediaLibraryFilterError.UnknownPerson, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Apply([entry], new(personIds: [Guid.NewGuid()]), before)).Error);
+    }
+
+    [Fact]
     public void ThreadTagsReachEveryFileOfTheThreadAndMediaTagsOnlyTheirFile()
     {
         MediaLibraryEntry a1 = Entry("a", "1", 'a'), a2 = Entry("a", "2", 'b'), b1 = Entry("b", "1", 'c');
