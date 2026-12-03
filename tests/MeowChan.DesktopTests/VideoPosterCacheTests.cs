@@ -180,8 +180,10 @@ public sealed class VideoPosterCacheTests
         string cache = Path.Combine(temp.Path, "cache"); Directory.CreateDirectory(cache);
         Stream? observed = null;
         TaskCompletionSource<Task> waitStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        VideoPosterAttemptDiagnostics diagnostics = new();
         VideoPosterCacheTestSeam seam = new()
         {
+            Diagnostics = diagnostics,
             NativeGateWaitStarted = wait => waitStarted.TrySetResult(wait),
             Decoder = (verified, _) =>
             {
@@ -200,6 +202,9 @@ public sealed class VideoPosterCacheTests
             await waitStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
             gate.Release(); released = true;
             Assert.Null(await request.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.Equal("decode", diagnostics.CachePhase);
+            Assert.Equal("InvalidOperationException: synchronous decoder failure", diagnostics.Failure);
+            Assert.Equal("not started", diagnostics.DecoderPhase);
             Assert.NotNull(observed);
             Assert.Throws<ObjectDisposedException>(() => observed!.ReadByte());
 

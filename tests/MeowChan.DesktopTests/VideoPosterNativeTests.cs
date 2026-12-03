@@ -68,14 +68,18 @@ public sealed class VideoPosterNativeTests
         MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(temp.Path);
         MediaAssetReference asset = manifest.GetPage().Single();
         string cache = Path.Combine(temp.Path, "posters");
+        VideoPosterAttemptDiagnostics diagnostics = new();
         Stopwatch elapsed = Stopwatch.StartNew();
-        Task<byte[]?> generating = VideoPosterCache.GetPngAsync(manifest, asset, cache, CancellationToken.None);
+        Task<byte[]?> generating = VideoPosterCache.GetPngAsync(manifest, asset, cache, CancellationToken.None,
+            testSeam: new VideoPosterCacheTestSeam { Diagnostics = diagnostics });
         for (int cycle = 0; cycle < 5 && !generating.IsCompleted; cycle++)
         {
             GC.Collect(); GC.WaitForPendingFinalizers(); await Task.Delay(35);
         }
         byte[]? png = await generating;
-        Assert.True(png != null, $"No native poster for {fixtureName} after {elapsed.Elapsed.TotalSeconds:0.00} seconds.");
+        Assert.True(png != null, png == null
+            ? $"No native poster for {fixtureName} after {elapsed.Elapsed.TotalSeconds:0.00} seconds. {diagnostics}."
+            : null);
         Assert.True(VideoPosterCache.Valid(png!));
         using SKBitmap? decoded = SKBitmap.Decode(png!);
         Assert.NotNull(decoded);

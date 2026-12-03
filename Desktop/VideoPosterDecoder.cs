@@ -22,11 +22,13 @@ internal static class VideoPosterDecoder
 
     /// <summary>The first-frame poster (unchanged contract): decoded from the start, at most 960×640.</summary>
     internal static Task<byte[]> DecodeAsync(Stream verifiedVideo, CancellationToken token) =>
-        DecodeAsync(verifiedVideo, sourceName: null, token);
+        DecodeAsync(verifiedVideo, sourceName: null, diagnostics: null, token);
 
     /// <summary>Decode a poster while retaining the verified media suffix for LibVLC's file demuxer.</summary>
-    internal static Task<byte[]> DecodeAsync(Stream verifiedVideo, string? sourceName, CancellationToken token) =>
-        DecodeCoreAsync(verifiedVideo, sourceName, TimeSpan.Zero, PosterMaximumWidth, PosterMaximumHeight, "video.poster.decode", token);
+    internal static Task<byte[]> DecodeAsync(Stream verifiedVideo, string? sourceName,
+        VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token) =>
+        DecodeCoreAsync(verifiedVideo, sourceName, TimeSpan.Zero, PosterMaximumWidth, PosterMaximumHeight,
+            "video.poster.decode", diagnostics, token);
 
     /// <summary>
     /// One scrub-preview frame near <paramref name="start"/> (LibVLC <c>:start-time</c>), scaled to fit the given bounds. Like
@@ -45,16 +47,17 @@ internal static class VideoPosterDecoder
         { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(maximumWidth), "The frame bounds exceed the poster limits."); }
         if (maximumHeight is < 1 or > PosterMaximumHeight)
         { verifiedVideo.Dispose(); throw new ArgumentOutOfRangeException(nameof(maximumHeight), "The frame bounds exceed the poster limits."); }
-        return DecodeCoreAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, "video.scrub.decode", token);
+        return DecodeCoreAsync(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, "video.scrub.decode", diagnostics: null, token);
     }
 
     private static async Task<byte[]> DecodeCoreAsync(Stream verifiedVideo, string? sourceName, TimeSpan start,
-        int maximumWidth, int maximumHeight, string phase, CancellationToken token)
+        int maximumWidth, int maximumHeight, string phase, VideoPosterAttemptDiagnostics? diagnostics, CancellationToken token)
     {
-        await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight);
+        await using var decoder = new DecodeSession(verifiedVideo, sourceName, start, maximumWidth, maximumHeight, diagnostics);
         using var measurement = PerformanceDiagnostics.Measure(phase, decoder.Id);
         await decoder.InitializeAsync(token).ConfigureAwait(false);
         Frame frame = await decoder.ReadAsync(token).ConfigureAwait(false);
+        diagnostics?.DecoderPhase = "encode PNG";
         token.ThrowIfCancellationRequested();
         using SKBitmap bitmap = new(new SKImageInfo(frame.Width, frame.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         for (int row = 0; row < frame.Height; row++)
@@ -77,6 +80,7 @@ internal static class VideoPosterDecoder
         private readonly object _disposeLock = new();
         private Task? _dispose;
         private readonly VideoCleanupWatch _cleanupWatch = new("video.poster.cleanup");
+        private readonly VideoPosterAttemptDiagnostics? _diagnostics;
         private LibVLC? _engine;
         private StreamMediaInput? _input;
         private VerifiedVideoFile? _nativeFile;
@@ -94,10 +98,13 @@ internal static class VideoPosterDecoder
         private int _width, _height, _codedWidth, _codedHeight, _pitch, _count;
         private Frame? _last;
 
-        internal DecodeSession(Stream stream, string? sourceName, TimeSpan start, int maximumWidth, int maximumHeight)
+        internal DecodeSession(Stream stream, string? sourceName, TimeSpan start, int maximumWidth, int maximumHeight,
+            VideoPosterAttemptDiagnostics? diagnostics)
         {
             _verifiedVideo = stream; _sourceName = sourceName;
             _start = start; _maximumWidth = maximumWidth; _maximumHeight = maximumHeight;
+            _diagnostics = diagnostics;
+            if (_diagnostics != null) _diagnostics.ReadCleanup = () => _cleanupWatch.Evidence;
             _format = Format;
             _cleanup = (ref IntPtr opaque) => { };
             _lock = Lock;
@@ -106,17 +113,22 @@ internal static class VideoPosterDecoder
         }
         internal async Task InitializeAsync(CancellationToken token)
         {
+            _diagnostics?.DecoderPhase = "initialize native runtime";
             if (Volatile.Read(ref _nativeReleaseFailed) != 0)
                 throw new InvalidOperationException("Video poster decoding is unavailable after a native cleanup failure.");
             NativeVideoRuntime.EnsureInitialized();
+            _diagnostics?.DecoderPhase = "create LibVLC engine";
             _engine = new LibVLC("--no-audio", "--no-spu", "--no-osd", "--no-video-title-show", "--no-media-library", "--avcodec-hw=none");
             if (VideoNativeInput.UsesFileInput)
             {
+                _diagnostics?.DecoderPhase = "materialize verified file";
                 _nativeFile = await VideoNativeInput.MaterializeAsync(_verifiedVideo, _sourceName, token).ConfigureAwait(false);
+                _diagnostics?.DecoderPhase = "open native file media";
                 _media = new Media(_engine, _nativeFile.Path, FromType.FromPath);
             }
             else
             {
+                _diagnostics?.DecoderPhase = "open native stream media";
                 _input = new StreamMediaInput(_verifiedVideo);
                 _media = new Media(_engine, _input);
             }
@@ -124,6 +136,7 @@ internal static class VideoPosterDecoder
             // The first-frame poster passes zero and keeps its exact former option set.
             if (_start > TimeSpan.Zero)
                 _media.AddOption(":start-time=" + _start.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture));
+            _diagnostics?.DecoderPhase = "configure player callbacks";
             _player = new MediaPlayer(_engine);
             // A root independent of this async call remains until native release joins callbacks.
             _root = GCHandle.Alloc(this);
@@ -134,11 +147,14 @@ internal static class VideoPosterDecoder
         }
         internal async Task<Frame> ReadAsync(CancellationToken token)
         {
+            _diagnostics?.DecoderPhase = "start player";
             token.ThrowIfCancellationRequested();
             if (!_player!.Play(_media!)) throw new InvalidDataException("The local video decoder could not start.");
+            _diagnostics?.DecoderPhase = "wait for frame";
             Frame frame = await _frame.Task.WaitAsync(token).ConfigureAwait(false);
             // vmem receives coded dimensions (for example VP8 160×96 for visible 160×90).
             // Crop padding using the played media's visible track dimensions; retain the native pitch.
+            _diagnostics?.DecoderPhase = "read video track";
             MediaTrack track = _media!.Tracks.FirstOrDefault(item => item.TrackType == TrackType.Video);
             uint visibleWidth = track.Data.Video.Width, visibleHeight = track.Data.Video.Height;
             if (visibleWidth > 0 && visibleHeight > 0 && _codedWidth > 0 && _codedHeight > 0)
@@ -164,13 +180,18 @@ internal static class VideoPosterDecoder
                 _allocations.Add(allocation);
                 _pixels = new IntPtr((allocation.ToInt64() + 31) & ~31L);
                 Marshal.Copy(new byte[] { (byte)'R', (byte)'V', (byte)'3', (byte)'2' }, 0, chroma, 4);
+                _diagnostics?.FormatReady = true;
                 return 1;
             }
             catch { _frame.TrySetException(new InvalidDataException("The video frame format is not supported.")); return 0; }
         }
         private IntPtr Lock(IntPtr opaque, IntPtr planes)
         {
-            try { Marshal.WriteIntPtr(planes, _pixels); }
+            try
+            {
+                Marshal.WriteIntPtr(planes, _pixels);
+                _diagnostics?.LockReturned = true;
+            }
             catch { _frame.TrySetException(new InvalidDataException("The video buffer could not be locked.")); }
             return IntPtr.Zero;
         }
@@ -183,13 +204,20 @@ internal static class VideoPosterDecoder
                 Marshal.Copy(_pixels, bytes, 0, bytes.Length);
                 Frame frame = new(bytes, _width, _height, _pitch);
                 Volatile.Write(ref _last, frame);
-                if (++_count >= 3) _frame.TrySetResult(frame);
+                int captured = ++_count;
+                _diagnostics?.CapturedFrames = captured;
+                if (captured >= 3) _frame.TrySetResult(frame);
             }
             catch { _frame.TrySetException(new InvalidDataException("The decoded video frame could not be read.")); }
         }
-        private void OnError(object? sender, EventArgs args) => _frame.TrySetException(new InvalidDataException("The local video could not be decoded."));
+        private void OnError(object? sender, EventArgs args)
+        {
+            _diagnostics?.PlayerEvent = "EncounteredError";
+            _frame.TrySetException(new InvalidDataException("The local video could not be decoded."));
+        }
         private void OnEnd(object? sender, EventArgs args)
         {
+            _diagnostics?.PlayerEvent = "EndReached";
             Frame? frame = Volatile.Read(ref _last);
             if (frame != null) _frame.TrySetResult(frame);
             else _frame.TrySetException(new InvalidDataException("The local video has no decodable video frame."));
