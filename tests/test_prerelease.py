@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -1004,6 +1005,8 @@ class CandidateWorkflowFixtures(unittest.TestCase):
     def test_required_media_input_runs_both_probes_and_preserves_a_failure(self):
         body = re.search(r'^        id: media_input\n(.*?)(?=^      - name:)', self.jobs['validate'], re.M | re.S)[1]
         command = textwrap.dedent(body.split('        run: |\n', 1)[1])
+        derive_scenario = runpy.run_path(str(ROOT / 'scripts/run-desktop-smoke.py'))['derived_scenario']
+        self.assertIn('--expect-scenario ' + derive_scenario('normal', {'MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY': '1'}), command)
         stub = '''
             set -eu
             python() {
@@ -1011,7 +1014,7 @@ class CandidateWorkflowFixtures(unittest.TestCase):
                     *scripts/gui-ci-safety.py*) return 0 ;;
                     *scripts/test-media-interaction-smoke.py*) echo input; [[ "$FAIL" != input ]] ;;
                     *scripts/run-desktop-smoke.py*)
-                        [[ "$MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY" == 1 && " $* " == *" --expect-scenario media-original-drop "* ]] || return 2
+                        [[ "$MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY" == 1 ]] || return 2
                         if [[ "$RUNNER_OS" == Linux ]]; then
                             [[ " $* " != *" --allow-native-desktop "* && " $* " == *" --output artifacts/media-original-drop-xvfb "* ]] || return 2
                         else

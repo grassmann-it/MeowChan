@@ -783,7 +783,7 @@ jobs:
           fi
           MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY=1 python scripts/run-desktop-smoke.py \
             --assembly tests/MeowChan.DesktopSmoke/bin/Release/net10.0/MeowChan.DesktopSmoke.dll \
-            --mode normal --expect-scenario media-original-drop --timeout 100 "${drop_options[@]}" || media_status=$?
+            --mode normal --expect-scenario normal+MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY --timeout 100 "${drop_options[@]}" || media_status=$?
           exit "$media_status"
       - name: Exercise tray lifecycle separately on the disposable runner
         id: tray_lifecycle
