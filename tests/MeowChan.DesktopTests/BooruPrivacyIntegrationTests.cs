@@ -1,0 +1,284 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
+using MeowChan.Persistence;
+using MeowChan.PluginSdk;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class BooruPrivacyIntegrationTests
+{
+    private const string HistoryAction = "BooruSearchHistory";
+    private const string PinsAction = "BooruPinnedSearchTags";
+    private const string PrivacyAction = "BooruPreviewPrivacy";
+    private const string PublicQuery = "fixture_public";
+    private const string FixturePin = "fixture_pin";
+    private const string GeneralPost = "101";
+    private const string SensitivePost = "102";
+    private const string BlacklistedPost = "103";
+    private static readonly Guid NarrowProfile = Guid.Parse("64893b3f-4fb9-458a-8732-4cffdf17c0a3");
+
+    [Fact]
+    public void PrivacySuppressesHistoryAndClosesPinListInTheRealShell() =>
+        WithWorkbench(async (window, page, session, content, ports) =>
+        {
+            var store = session.GetBooruSearchMemoryStore();
+            BooruSearchScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
+            await store.PinAsync(scope, FixturePin);
+            await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
+            Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
+            Assert.True(ById<Button>(page, HistoryAction).IsEffectivelyVisible);
+
+            var pins = ById<Button>(page, PinsAction);
+            Assert.True(pins.IsEffectivelyVisible);
+            Click(pins);
+            await BooruTestSupport.WaitAsync(() => PinDialog(window) is { IsVisible: true } dialog
+                && ById<ListBox>(dialog, PinsAction + "List").Items.Contains(FixturePin), "the seeded pin list");
+
+            // Modal windows temporarily disable the owner. Change the same session state that
+            // the normal toggle uses while the dialog is still open.
+            content.SetPreviewPrivacy(true);
+            ContextGestures.Settle(window);
+            Assert.Null(PinDialog(window));
+            Assert.False(ById<Button>(page, PinsAction).IsEffectivelyVisible);
+            Assert.False(ById<Button>(page, HistoryAction).IsEffectivelyVisible);
+
+            AssertNoOverflowMemory(window, page);
+            await BooruTestSupport.SearchAsync(page.Model.Search, "fixture_private");
+            Assert.Equal("fixture_private", ports.Search.Searches.Last().Query);
+            Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
+
+            BooruReviewTestPlatform.Resize(window, 1920);
+            SetPrivacy(window, page, enabled: false);
+            Click(ById<Button>(page, PinsAction));
+            await BooruTestSupport.WaitAsync(() => PinDialog(window) is { IsVisible: true } dialog
+                && ById<ListBox>(dialog, PinsAction + "List").Items.Contains(FixturePin), "the original pin after returning");
+            PinDialog(window)!.Close();
+            Assert.Equal(new[] { FixturePin }, await store.ReadAsync(scope, pins: true));
+            await BooruTestSupport.SearchAsync(page.Model.Search, "fixture_public_again");
+            Assert.Equal(new[] { "fixture_public_again", PublicQuery }, await store.ReadAsync(scope, pins: false));
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PrivacySuppressesHistoryAcrossEitherSearchBoundary(bool privateAtSubmit) =>
+        WithWorkbench(async (window, page, session, _, ports) =>
+        {
+            var store = session.GetBooruSearchMemoryStore();
+            BooruSearchScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
+            await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
+            SetPrivacy(window, page, privateAtSubmit);
+            string query = privateAtSubmit ? "fixture_private_start" : "fixture_private_finish";
+            TaskCompletionSource<BooruCallResult<BooruResultPage>> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ports.Search.OnSearch = (_, _, _) => release.Task;
+            Task pending = BooruTestSupport.SearchAsync(page.Model.Search, query);
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => ports.Search.Searches.Any(entry => entry.Query == query),
+                    "the search waiting on the in-process fixture");
+                SetPrivacy(window, page, !privateAtSubmit);
+            }
+            finally
+            {
+                release.TrySetResult(Answer(query, 1, GeneralPost));
+                await pending;
+            }
+            Assert.Equal(query, page.Model.Search.View.ExecutedQuery);
+            Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
+        });
+
+    [Fact]
+    public void NamedRuleSwitchRetiresRestrictedPreviewAndLateResultsAndPrivacyCannotGrantAccess() =>
+        WithWorkbench(async (window, page, _, content, ports) =>
+        {
+            BooruPostView sensitive = BooruUiFixtures.Post(SensitivePost, rating: BooruRating.Sensitive);
+            BooruPostView blacklisted = BooruUiFixtures.Post(BlacklistedPost, tags: ["fixture_blocked"]);
+            BooruPostView allowed = BooruUiFixtures.Post(GeneralPost);
+            ports.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, number, true, sensitive, blacklisted, allowed)));
+            await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
+            Assert.Equal(3, page.Model.Search.View.Rows.Length);
+            Image openImage = await ReadDecodedPreviewAsync(page, SensitivePost);
+
+            await SwitchProfile(window, page, content, NarrowProfile);
+            Assert.True(content.Allows(allowed));
+            Assert.False(content.Allows(sensitive));
+            Assert.False(content.Allows(blacklisted));
+            Assert.True(openImage.Source is null || !openImage.IsEffectivelyVisible || !openImage.IsAttachedToVisualTree());
+
+            BooruContentProfileSnapshot restricted = content.Snapshot;
+            SetPrivacy(window, page, enabled: true);
+            Assert.Same(restricted, content.Snapshot);
+            Assert.Equal(GeneralPost, Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+            await page.Model.Search.LoadOriginalAsync(GeneralPost);
+            Assert.Equal(GeneralPost, Assert.Single(ports.Queue.Loads).PostId);
+            SetPrivacy(window, page, enabled: false);
+            Assert.Same(restricted, content.Snapshot);
+            Assert.Equal(GeneralPost, Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+
+            await SwitchProfile(window, page, content, BooruContentProfileStore.DefaultProfileId);
+            TaskCompletionSource<BooruCallResult<BooruResultPage>> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ports.Search.OnSearch = (_, _, _) => release.Task;
+            const string pendingQuery = "fixture_pending_rules";
+            Task pending = BooruTestSupport.SearchAsync(page.Model.Search, pendingQuery);
+            int previewsBeforeRelease = 0;
+            try
+            {
+                await BooruTestSupport.WaitAsync(() => ports.Search.Searches.Any(entry => entry.Query == pendingQuery),
+                    "the pending metadata fixture");
+                await SwitchProfile(window, page, content, NarrowProfile);
+                previewsBeforeRelease = ports.Previews.Requests;
+            }
+            finally
+            {
+                release.TrySetResult(BooruCallResult<BooruResultPage>.Ok(
+                    BooruUiFixtures.Page(pendingQuery, 1, true, sensitive, blacklisted)));
+                await pending;
+            }
+
+            Assert.DoesNotContain(page.Model.Search.View.Rows, row => row.Post.PostId == SensitivePost || row.Post.PostId == BlacklistedPost);
+            Assert.Equal(previewsBeforeRelease, ports.Previews.Requests);
+            await page.Model.Search.LoadOriginalAsync(SensitivePost);
+            await page.Model.Search.LoadOriginalAsync(BlacklistedPost);
+            Assert.Empty(ports.Previews.SampleRequests);
+            Assert.Equal(GeneralPost, Assert.Single(ports.Queue.Loads).PostId);
+        });
+
+    [Fact]
+    public void ReturningToAnInactiveTabCannotRestoreRestrictedCachedPictures() =>
+        WithWorkbench(async (window, page, _, content, ports) =>
+        {
+            BooruPostView sensitive = BooruUiFixtures.Post(SensitivePost, rating: BooruRating.Sensitive);
+            BooruPostView blacklisted = BooruUiFixtures.Post(BlacklistedPost, tags: ["fixture_blocked"]);
+            BooruPostView allowed = BooruUiFixtures.Post(GeneralPost);
+            ports.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, number, true, sensitive, blacklisted, allowed)));
+            const string inactive = "fixture_inactive_tab";
+            Assert.True(page.View.TryShowQueryInNewTab(inactive));
+            int inactiveId = Assert.IsType<int>(page.View.SearchTabs.ActiveId);
+            await BooruTestSupport.SearchAsync(page.Model.Search, inactive);
+            Image cached = await ReadDecodedPreviewAsync(page, SensitivePost);
+            Assert.True(page.View.SearchTabs.Select(BooruSearchTabs.PrimaryId));
+            await SwitchProfile(window, page, content, NarrowProfile);
+            Assert.True(page.View.SearchTabs.Select(inactiveId));
+            await BooruTestSupport.WaitAsync(() => page.Model.Search.View.ExecutedQuery == inactive,
+                "the earlier result returns on the inactive tab");
+            Assert.Equal(GeneralPost, Assert.Single(page.Model.Search.View.Rows).Post.PostId);
+            Assert.True(cached.Source is null || !cached.IsEffectivelyVisible || !cached.IsAttachedToVisualTree());
+            await page.Model.Search.LoadOriginalAsync(SensitivePost);
+            await page.Model.Search.LoadOriginalAsync(BlacklistedPost);
+            Assert.Empty(ports.Queue.Loads);
+        });
+
+    private static void WithWorkbench(Func<MainWindow, BooruPage, DesktopSessionHost, BooruWorkspaceContent, BooruUiHarness, Task> test) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            new Config
+            {
+                DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, Language = "en",
+                WorkspaceMode = "Advanced", ShowBooruTools = true, AutomaticUpdateChecks = false,
+                BooruSearchTabs = 3, RestoreBooruSearchTabs = false, BooruPageView = "grid"
+            }.SaveConfig(profile.Path);
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            using (ProfileAdmissionToken writer = lease.Admission.EnterStoreWriter())
+            {
+                BooruContentProfileStore rules = new(lease);
+                BooruContentSettings wide = new(BooruPostClaimRating.Sensitive, string.Empty, []);
+                BooruContentProfileSnapshot initial = rules.SaveAdmitted(wide, 0, writer);
+                BooruNamedContentProfile narrow = new(NarrowProfile, "QA narrow",
+                    new(BooruPostClaimRating.General, string.Empty, [new("danbooru", "default", "fixture_blocked")]));
+                rules.SaveProfilesAdmitted(new(initial, initial.ActiveProfileId, [.. initial.Profiles, narrow]), writer);
+            }
+
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            BooruWorkspaceContent content = BooruWorkspaceContent.ForProfile(session.ProfileLeaseForTests);
+            BooruUiHarness ports = new();
+            ports.Serve(pages: 1, perPage: 1);
+            session.BooruServices = new(ports.Search, ports.Queue, ports.Watchers, ports.Previews, ports.Clock)
+            {
+                Content = content
+            };
+            await using MainWindow window = new(session) { Width = 1920, Height = 880, Classes = { MotionPolicy.OffClass } };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            await window.StartupTimingRestoreTask;
+
+            var navigation = Assert.Single(window.GetLogicalDescendants().OfType<Button>(),
+                control => control.Name == "BooruNavigationButton");
+            await BooruTestSupport.WaitAsync(() => navigation.IsEffectivelyEnabled, "Booru navigation");
+            Click(navigation);
+            await BooruTestSupport.WaitAsync(() => window.SelectedPage == MainWindow.WorkspacePage.Booru, "the Booru page");
+            var page = Assert.IsType<BooruPage>(window.BooruPageForTests);
+            await page.SearchTabsReady;
+            ContextGestures.Settle(window);
+            await test(window, page, session, content, ports);
+        });
+
+    private static void AssertNoOverflowMemory(Window window, BooruPage page)
+    {
+        BooruReviewTestPlatform.Resize(window, 760);
+        var overflow = ById<Button>(page, BooruWorkbenchView.SearchOverflowName);
+        var menu = Assert.IsType<MenuFlyout>(overflow.Flyout);
+        if (!overflow.IsEffectivelyVisible) return;
+        ContextGestures.Click(overflow);
+        Assert.True(menu.IsOpen);
+        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item =>
+            item.IsEffectivelyVisible && (AutomationProperties.GetAutomationId(item) == PinsAction + "Overflow"
+                || AutomationProperties.GetAutomationId(item) == HistoryAction + "Overflow"));
+        menu.Hide();
+        ContextGestures.Settle(window);
+    }
+
+    private static void SetPrivacy(Window window, BooruPage page, bool enabled)
+    {
+        var toggle = ById<ToggleButton>(page.View.Header, PrivacyAction);
+        Assert.True(toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
+        Assert.NotEqual(enabled, toggle.IsChecked == true);
+        Click(toggle);
+        ContextGestures.Settle(window);
+        Assert.Equal(enabled, toggle.IsChecked == true);
+    }
+
+    private static async Task SwitchProfile(Window window, BooruPage page, BooruWorkspaceContent content, Guid id)
+    {
+        var picker = ById<ComboBox>(page.View.Header, "BooruContentProfileQuickSelect");
+        Assert.True(picker.IsEffectivelyVisible && picker.IsEffectivelyEnabled);
+        picker.SelectedItem = Assert.Single(picker.Items.OfType<BooruNamedContentProfileDialog.Choice>(), item => item.Id == id);
+        await BooruTestSupport.WaitAsync(() => content.Snapshot.ActiveProfileId == id && picker.IsEffectivelyEnabled,
+            "the named profile switch");
+        ContextGestures.Settle(window);
+    }
+
+    private static BooruCallResult<BooruResultPage> Answer(string query, int number, string id) =>
+        BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, number, true, BooruUiFixtures.Post(id)));
+
+    private static async Task<Image> ReadDecodedPreviewAsync(BooruPage page, string id)
+    {
+        string name = "BooruPreview:" + id;
+        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<Image>().Any(image =>
+            AutomationProperties.GetAutomationId(image) == name && image.Source is not null), "the decoded preview");
+        return ById<Image>(page, name);
+    }
+
+    private static Window? PinDialog(Window owner) => owner.OwnedWindows.SingleOrDefault(window =>
+        AutomationProperties.GetAutomationId(window) == PinsAction + "Dialog");
+
+    private static T ById<T>(Control root, string id) where T : Control => Assert.Single(
+        root.GetVisualDescendants().OfType<T>(), control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
+
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+}
