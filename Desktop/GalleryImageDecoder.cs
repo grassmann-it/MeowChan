@@ -71,8 +71,10 @@ internal static class GalleryImageDecoder
     private static readonly SemaphoreSlim Gate = new(1, 1);
     internal static Action<GalleryDecodeRequest>? DecodeStarted { get; set; }
 
-    internal static GalleryImageInfo Inspect(Stream stream, long maximumPixels = ImageOrientation.MaximumPixels, bool preview = false)
+    internal static GalleryImageInfo Inspect(Stream stream, long maximumPixels = ImageOrientation.MaximumPixels, bool preview = false,
+        bool inspectApng = false, CancellationToken token = default)
     {
+        bool apng = inspectApng && ApngAnimation.HasAnimationControl(stream, token);
         using SKManagedStream managed = new(stream, disposeManagedStream: false);
         using SKCodec? codec = SKCodec.Create(managed);
         if (codec == null) throw new InvalidDataException(Localization.Texts.T("gallery.image.error.unsupported"));
@@ -84,6 +86,7 @@ internal static class GalleryImageDecoder
             if (preview) throw new GalleryPreviewTooLargeException();
             throw new InvalidDataException(Localization.Texts.T("gallery.image.error.pixelLimit"));
         }
+        if (apng && codec.EncodedFormat == SKEncodedImageFormat.Png) return new(shown.Width, shown.Height, "APNG", StillFrame: true);
         return new(shown.Width, shown.Height, codec.EncodedFormat.ToString(),
             codec.EncodedFormat == SKEncodedImageFormat.Gif || codec.FrameCount > 1);
     }
@@ -136,7 +139,8 @@ internal static class GalleryImageDecoder
             if (entry.Asset.Length > MaximumBytes) throw new GalleryPreviewTooLargeException();
             GalleryImageInfo info;
             using (PerformanceDiagnostics.Measure("gallery.decoder.inspect", asset: entry.Asset.AssetId))
-                info = Inspect(stream, previewMaximumPixels ?? ImageOrientation.MaximumPixels, preview: previewMaximumPixels.HasValue);
+                info = Inspect(stream, previewMaximumPixels ?? ImageOrientation.MaximumPixels, preview: previewMaximumPixels.HasValue,
+                    inspectApng: !previewMaximumPixels.HasValue, token: cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             stream.Position = 0;
             PixelSize target = request is GalleryDecodeRequest.Fit fit

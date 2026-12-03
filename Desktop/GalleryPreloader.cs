@@ -160,7 +160,7 @@ internal sealed class GalleryPreloader<T> where T : class, IDisposable
                     throw;
                 }
                 // A replacement during decode is not a cacheable proof. The decoder's result is not shown by the preloader.
-                if (!validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
+                if (decoded.info.Format == "APNG" || !validity.IsCurrent()) { decoded.bitmap.Dispose(); continue; }
                 GalleryImageCache.RememberVerified(_cache, validity);
                 // Keep it (the lease of Add is not needed: nobody shows it yet) and let go of it.
                 T stored = _cache.Add(key, decoded.bitmap, decoded.info, validity);

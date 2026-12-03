@@ -57,12 +57,13 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     private SKCodec? _codec;
     private SKBitmap? _canvas;
     private SKBitmap? _preview;
-    private readonly SKCodecFrameInfo[] _frames;
+    private readonly SKCodecFrameInfo[]? _frames;
+    private ApngAnimation? _apng;
     private readonly SKImageInfo _output;
     private int _lastFrame = -1;
 
     internal GalleryImageInfo Info { get; }
-    internal int FrameCount => _frames.Length;
+    internal int FrameCount => DurationsMs.Count;
     internal int RepetitionCount { get; }
     internal IReadOnlyList<int> DurationsMs { get; }
     internal int DurationMs(int index)
@@ -85,6 +86,18 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         bool gif = codec.EncodedFormat == SKEncodedImageFormat.Gif;
         for (int index = 0; index < frames.Length; index++)
             durations[index] = gif ? NormalizeDuration(frames[index].Duration) : frames[index].Duration;
+        DurationsMs = Array.AsReadOnly(durations);
+    }
+
+    private GifFrameDecoder(ApngAnimation apng, SKBitmap canvas)
+    {
+        _apng = apng;
+        _canvas = canvas;
+        _output = canvas.Info;
+        Info = new(apng.Width, apng.Height, "APNG", StillFrame: false);
+        RepetitionCount = apng.Repetitions;
+        int[] durations = new int[apng.Count];
+        for (int index = 0; index < durations.Length; index++) durations[index] = apng.Duration(index);
         DurationsMs = Array.AsReadOnly(durations);
     }
 
@@ -154,6 +167,11 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 viewport: null, cancellationToken, SKEncodedImageFormat.Gif, allowStillFallback),
             _ => Task.FromResult<GifFrameDecoder?>(null)
         };
+
+    // The verified still-image inspection has already found a multi-frame animation control.
+    internal static Task<GifFrameDecoder?> OpenApngAsync(GalleryEntry entry, CancellationToken token) =>
+        OpenAsync(cancellation => ReadVerifiedAsync(entry, cancellation), MaximumPixels, viewport: null,
+            token, SKEncodedImageFormat.Png, allowStillFallback: true);
 
     private static async Task<GifFrameDecoder?> OpenWebpAnimationAsync(GalleryEntry entry, CancellationToken token, bool allowStillFallback)
     {
@@ -245,6 +263,27 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
     {
         cancellationToken.ThrowIfCancellationRequested();
         ValidateSourceLength(bytes.LongLength);
+        if (expectedAnimation == SKEncodedImageFormat.Png)
+        {
+            ApngAnimation? apng;
+            try { apng = ApngAnimation.Parse(bytes, cancellationToken); }
+            catch (ApngFrameDataException) when (allowStillFallback) { return null; }
+            if (apng == null) return null;
+            SKBitmap? apngCanvas = null;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                apngCanvas = new(new SKImageInfo(apng.Width, apng.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+                if (apngCanvas.GetPixels() == IntPtr.Zero) throw new InvalidDataException("Animation canvas allocation failed.");
+                return new(apng, apngCanvas);
+            }
+            catch
+            {
+                apngCanvas?.Dispose();
+                apng.Dispose();
+                throw;
+            }
+        }
         bool webp = HasWebpHeader(bytes);
         if (!webp && !HasGifHeader(bytes)) return null;
         SKEncodedImageFormat format = webp ? SKEncodedImageFormat.Webp : SKEncodedImageFormat.Gif;
@@ -382,18 +421,27 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         byte[]? pixels = null;
         try
         {
-            int required = _frames[index].RequiredFrame;
-            // Skia XML: any non-RestorePrevious frame in [RequiredFrame, index) is usable.
-            // Otherwise PriorFrame=-1 asks the codec to composite all required dependencies.
-            int prior = required >= 0 && _lastFrame >= required && _lastFrame < index
-                && _frames[_lastFrame].DisposalMethod != SKCodecAnimationDisposalMethod.RestorePrevious ? _lastFrame : -1;
-            if (prior == -1 || index == 0 || required == -1) canvas.Erase(SKColors.Transparent);
-            var options = new SKCodecOptions(index, prior) { ZeroInitialized = SKZeroInitialized.Yes };
-            BeforeNativeDecode?.Invoke();
-            SKCodecResult decoded = _codec!.GetPixels(_output, canvas.GetPixels(), canvas.RowBytes, options);
-            if (decoded != SKCodecResult.Success)
-                throw new InvalidDataException("Animation frame decode failed: " + decoded + ".");
-            _lastFrame = index;
+            if (_apng is { } apng)
+            {
+                BeforeNativeDecode?.Invoke();
+                apng.Render(index, canvas, token);
+            }
+            else
+            {
+                SKCodecFrameInfo[] frames = _frames!;
+                int required = frames[index].RequiredFrame;
+                // Skia XML: any non-RestorePrevious frame in [RequiredFrame, index) is usable.
+                // Otherwise PriorFrame=-1 asks the codec to composite all required dependencies.
+                int prior = required >= 0 && _lastFrame >= required && _lastFrame < index
+                    && frames[_lastFrame].DisposalMethod != SKCodecAnimationDisposalMethod.RestorePrevious ? _lastFrame : -1;
+                if (prior == -1 || index == 0 || required == -1) canvas.Erase(SKColors.Transparent);
+                var options = new SKCodecOptions(index, prior) { ZeroInitialized = SKZeroInitialized.Yes };
+                BeforeNativeDecode?.Invoke();
+                SKCodecResult decoded = _codec!.GetPixels(_output, canvas.GetPixels(), canvas.RowBytes, options);
+                if (decoded != SKCodecResult.Success)
+                    throw new InvalidDataException("Animation frame decode failed: " + decoded + ".");
+                _lastFrame = index;
+            }
             token.ThrowIfCancellationRequested();
             SKBitmap output = canvas;
             if (_preview is { } preview)
@@ -413,6 +461,7 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
         catch
         {
             _lastFrame = -1; // Never reuse a failed/canceled/partially overwritten canvas.
+            _apng?.Reset();
             throw;
         }
         finally { if (pixels != null) ArrayPool<byte>.Shared.Return(pixels, clearArray: true); }
@@ -444,6 +493,7 @@ internal sealed class GifFrameDecoder : IGifFrameDecoder
                 await GlobalGifGate.WaitAsync().ConfigureAwait(false);
                 try
                 {
+                    _apng?.Dispose(); _apng = null;
                     _preview?.Dispose(); _preview = null;
                     _canvas?.Dispose(); _canvas = null;
                     _codec?.Dispose(); _codec = null;

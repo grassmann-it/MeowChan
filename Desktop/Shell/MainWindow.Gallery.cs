@@ -516,7 +516,7 @@ public partial class MainWindow
     }
 
     private static bool KnownImageSuffix(string path) => Path.GetExtension(path).ToLowerInvariant() is
-        ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".bmp";
+        ".jpg" or ".jpeg" or ".png" or ".apng" or ".gif" or ".webp" or ".bmp";
 
     private async Task MoveGalleryAsync(int delta)
     {

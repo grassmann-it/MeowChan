@@ -1481,6 +1481,21 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
                 GalleryImageInfo info;
                 using (PerformanceDiagnostics.Measure("gallery.image.load", decodeId, asset: entry.Asset.AssetId, epoch: _diagnosticEpoch, revision: mappingRevision))
                     (bitmap, info) = await DecodeImageAsync(entry, decode, linked.Token);
+                if (session == _request && generation == _decodeGeneration && !linked.IsCancellationRequested &&
+                    AllowsMedia?.Invoke(entry) != false && info is { Format: "APNG", StillFrame: true } &&
+                    _info is not { Format: "APNG", StillFrame: true })
+                {
+                    bool keepFallback = false;
+                    try
+                    {
+                        if (await TryAdoptGifAsync(entry, session, generation, linked.Token, apng: true)) return;
+                        keepFallback = true;
+                    }
+                    finally
+                    {
+                        if (!keepFallback) DisposeBitmap(bitmap, entry.Key, decodeId, mappingRevision);
+                    }
+                }
                 if (session != _request || generation != _decodeGeneration || linked.IsCancellationRequested
                     || AllowsMedia?.Invoke(entry) == false)
                 {

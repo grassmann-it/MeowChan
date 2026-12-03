@@ -78,17 +78,27 @@ internal sealed partial class GalleryViewer
     private static bool IsGifCandidate(GalleryEntry entry) => GifFrameDecoder.AnimationFormat(entry).HasValue;
 
     // Called only inside the existing one-active/one-desired image decode queue.
-    private Task<bool> TryAdoptGifAsync(GalleryEntry entry, int request, int decodeGeneration, CancellationToken token)
+    private Task<bool> TryAdoptGifAsync(GalleryEntry entry, int request, int decodeGeneration, CancellationToken token, bool apng = false)
     {
-        Task<bool> opening = LoadGifCoreAsync(entry, request, decodeGeneration, token);
+        Task<bool> opening = LoadGifCoreAsync(entry, request, decodeGeneration, token, apng);
         _gifOpening = opening;
         return opening;
     }
-    private async Task<bool> LoadGifCoreAsync(GalleryEntry entry, int request, int decodeGeneration, CancellationToken token)
+    private async Task<bool> LoadGifCoreAsync(GalleryEntry entry, int request, int decodeGeneration, CancellationToken token, bool apng)
     {
-        GalleryGifPlayback? player = await GalleryGifPlayback.OpenAsync(entry, _image, token,
-            OpenGifDecoderForTests ?? (async (media, cancellation) =>
-                await GifFrameDecoder.OpenAnimationAsync(media, cancellation, allowStillFallback: true)));
+        GalleryGifPlayback? player;
+        try
+        {
+            player = await GalleryGifPlayback.OpenAsync(entry, _image, token,
+                OpenGifDecoderForTests ?? (async (media, cancellation) => apng
+                    ? await GifFrameDecoder.OpenApngAsync(media, cancellation)
+                    : await GifFrameDecoder.OpenAnimationAsync(media, cancellation, allowStillFallback: true)));
+        }
+        catch (ApngFrameDataException) when (apng && !token.IsCancellationRequested)
+        {
+            // The caller already holds a decoded, verified PNG fallback.
+            return false;
+        }
         // The image decoder marks a multi-frame fallback as StillFrame for the quality label.
         if (player == null) return false;
         try
@@ -102,7 +112,7 @@ internal sealed partial class GalleryViewer
             player.Failed += error =>
             {
                 if (ReferenceEquals(_gif, player) && request == _request && !_viewerInteractionStopped)
-                    _ = HandleGifFailureAsync(error, request);
+                    _ = HandleGifFailureAsync(error, request, player);
             };
             _info = player.Info;
             _mediaFailed = false;
@@ -128,9 +138,19 @@ internal sealed partial class GalleryViewer
             throw;
         }
     }
-    private async Task HandleGifFailureAsync(Exception error, int request)
+    private async Task HandleGifFailureAsync(Exception error, int request, GalleryGifPlayback player)
     {
-        try { await SetMediaUnavailable(error.Message, request); }
+        try
+        {
+            if (error is ApngFrameDataException)
+            {
+                _info = player.Info with { StillFrame = true };
+                await RetireGifAsync();
+                if (request == _request && !_viewerInteractionStopped)
+                    await RequestDecodeAsync(CurrentFitRequest(), debounce: false, retry: true);
+            }
+            else await SetMediaUnavailable(error.Message, request);
+        }
         catch (Exception cleanup)
         {
             // Keep retirement failure reachable by StopAsync; acknowledgement never proves release.
