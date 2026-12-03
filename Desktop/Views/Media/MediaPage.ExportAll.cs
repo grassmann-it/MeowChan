@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -74,8 +76,10 @@ public sealed partial class MediaPage
 
     private void DismissExportAllAsk()
     {
+        bool focused = _exportAllAsk.IsKeyboardFocusWithin;
         _exportAllPending = null;
         _exportAllAsk.IsVisible = false;
+        if (focused) FocusBulkActionOrigin();
     }
 
     /// <summary>Exports the originals of every shown tile, one per tile. Asks first above <see cref="ExportAllConfirmAbove"/>.</summary>
@@ -90,7 +94,10 @@ public sealed partial class MediaPage
             _exportAllPending = tiles;
             _exportAllText.Text = AskText(size);
             _exportAllAsk.IsVisible = true;
-            _exportAllYes.Focus();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_exportAllPending, tiles)) _exportAllNo.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Background);
             return;
         }
         await ExportTilesAsync(tiles, Texts.T("media.exportAll.scope"), preparing: tiles.Count);

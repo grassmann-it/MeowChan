@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -27,6 +29,7 @@ public sealed partial class MediaPage
     private readonly Button _queueAskNo = new() { Name = "MediaQueueConfirmNo" };
     private readonly WrapPanel _queueAsk = new() { Name = "MediaQueueConfirm", ItemSpacing = 8, LineSpacing = 8, IsVisible = false };
     private IReadOnlyList<MediaLibraryEntry>? _queuePending;
+    private bool _queueAskFromSelection;
 
     /// <summary>Adds the media index entries to the tagging queue and returns the sentence for the status line; null disables every queue action.</summary>
     internal Func<IReadOnlyList<MediaLibraryEntry>, Task<string>>? AddToTagQueue { get; set; }
@@ -186,15 +189,17 @@ public sealed partial class MediaPage
 
     private void DismissQueueAsk()
     {
+        bool focused = _queueAsk.IsKeyboardFocusWithin;
         _queuePending = null;
         _queueAsk.IsVisible = false;
+        if (focused) FocusBulkActionOrigin(_queueAskFromSelection);
     }
 
     /// <summary>Adds the selected tiles (the tile each one shows) to the tagging queue, in page order.</summary>
     internal Task AddSelectionToQueueAsync()
     {
         if (!_selQueue.IsEnabled) return Task.CompletedTask;
-        return AddTilesToQueueAsync(SelectedTiles);
+        return AddTilesToQueueAsync(SelectedTiles, fromSelection: true);
     }
 
     /// <summary>Adds every tile the active filter shows right now. Asks first above <see cref="TagQueueConfirmAbove"/>.</summary>
@@ -205,7 +210,7 @@ public sealed partial class MediaPage
         return AddTilesToQueueAsync(_tiles); // Replaced, never changed in place: a frozen view of what is shown now.
     }
 
-    private async Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles)
+    private async Task AddTilesToQueueAsync(IReadOnlyList<MediaLibraryTile> tiles, bool fromSelection = false)
     {
         if (AddToTagQueue == null || _selectionBusy || _lifetime.IsCancellationRequested || tiles.Count == 0) return;
         DismissStampAsk();
@@ -213,9 +218,14 @@ public sealed partial class MediaPage
         if (entries.Count > TagQueueConfirmAbove)
         {
             _queuePending = entries;
+            _queueAskFromSelection = fromSelection;
             _queueAskText.Text = Texts.Count("queue.ask", entries.Count, entries.Count.ToString("N0", Texts.Culture));
             _queueAsk.IsVisible = true;
-            _queueAskYes.Focus();
+            // Let the overflow close and restore its anchor before focusing Cancel.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_queuePending, entries)) _queueAskNo.Focus(NavigationMethod.Tab);
+            }, DispatcherPriority.Background);
             return;
         }
         await RunQueueAddAsync(entries);
