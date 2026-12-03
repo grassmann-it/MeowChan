@@ -427,7 +427,7 @@ public sealed class BooruFamilyBudgetTests
     private static HostHttpRequest Get(SourceDescription source) => new(source.SourceId, HostHttpMethod.Get,
         new Uri(source.BaseUri, "posts.json?tags=wolf&page=1&limit=12"));
 
-    private static SourceDescription Source(string id, string hostname, int spacing = 1000, int tags = 3) =>
+    internal static SourceDescription Source(string id, string hostname, int spacing = 1000, int tags = 3) =>
         new(id, id, new($"https://{hostname}/"), SourceCapabilities.PostSearch, [],
             [new(hostname, HttpHostPurpose.Metadata)], new("1", []), PostOrderKind.DecimalPostId)
         {

@@ -1265,6 +1265,26 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             }
         }
         DateTimeOffset? cooldown = _backoffUntil is { } boundedBackoff && boundedBackoff > now ? boundedBackoff : null;
+        // The e621 and e926 transports share a live fence. Each watcher scheduler restores its own
+        // records, so consult the sibling's durable provider replies before starting a check.
+        string? siblingSource = _sourceId switch { "e621" => "e926", "e926" => "e621", _ => null };
+        if (_loaded && siblingSource is not null)
+        {
+            try
+            {
+                foreach (BooruWatcherRecord record in _catalog.Read().Watchers)
+                    if (record.SourceId == siblingSource && record.State == nameof(DanbooruWatcherState.Cooldown)
+                        && record.ErrorCode is "booru-cooldown" or "provider-throttled"
+                        && record.CooldownUntilUtc is { } siblingUntil && siblingUntil > now)
+                        cooldown = Max(cooldown, Min(siblingUntil, cap));
+            }
+            catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException
+                or InvalidOperationException or ObjectDisposedException)
+            {
+                MarkProviderCooldownUnavailable(exception, "family_cooldown_read");
+                return cap > now ? cap : null;
+            }
+        }
         try
         {
             if (_search.GetProviderCooldownUntilUtc() is { } transport && transport > now)
