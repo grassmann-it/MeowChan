@@ -166,7 +166,7 @@ internal enum BooruWatcherStatus { Active, Paused, Checking, Cooldown, Error, Re
 
 /// <summary>
 /// UI projection of one stored watcher. Mapped from the domain aggregate (or storage record) by the
-/// adapter that owns the scheduler; the UI only shows it and issues the five row commands plus the host cooldown reset.
+/// adapter that owns the scheduler. The UI displays it and sends watcher commands through the port.
 /// <paramref name="LatestPostId"/> is the newest finding allowed by the current profile content rules, if any.
 /// </summary>
 internal sealed record BooruWatcherView(
@@ -184,6 +184,7 @@ internal sealed record BooruWatcherView(
     bool BudgetLimited = false,
     string? LatestPostId = null)
 {
+    internal DateTimeOffset? PauseUntilUtc { get; init; }
     internal int HiddenCount { get; init; }
     internal DanbooruWatcherCheckSummary? LastCheck { get; init; }
     internal BooruWatcherCheckReportView? LastCheckReport { get; init; }

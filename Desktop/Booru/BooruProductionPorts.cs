@@ -518,6 +518,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             stored?.HitCount ?? 0, stored?.QueuedCount ?? 0, status.BaselineEstablished, status.BudgetLimited,
             stored?.LatestPostId)
         {
+            PauseUntilUtc = status.PauseUntilUtc,
             HiddenCount = status.LastCheck?.HiddenCount ?? 0, LastCheck = status.LastCheck,
             LatestPostSaved = stored?.LatestPostSaved, FindingsFilter = stored?.FindingsFilter,
             LastCheckReport = stored?.LastCheckReport
@@ -563,6 +564,12 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
 
     public Task<BooruWatcherCommandResult> PauseAsync(string watcherId, CancellationToken cancellationToken) =>
         Mutate(scheduler => scheduler.Pause(watcherId), cancellationToken);
+
+    public Task<BooruWatcherCommandResult> PauseForOneHourAsync(string watcherId, CancellationToken cancellationToken) =>
+        Mutate(scheduler => scheduler.PauseForOneHour(watcherId), cancellationToken);
+
+    public Task<BooruWatcherCommandResult> PauseUntilTomorrowAsync(string watcherId, CancellationToken cancellationToken) =>
+        Mutate(scheduler => scheduler.PauseUntilTomorrow(watcherId), cancellationToken);
 
     public Task<BooruWatcherCommandResult> ResumeAsync(string watcherId, CancellationToken cancellationToken) =>
         Mutate(scheduler => scheduler.Resume(watcherId), cancellationToken);

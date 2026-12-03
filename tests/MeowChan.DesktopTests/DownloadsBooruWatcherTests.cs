@@ -893,6 +893,81 @@ public sealed class DownloadsBooruWatcherTests
     });
 
     [Fact]
+    public void WatcherRowMenuPausesOnlyItsTargetUntilTheChosenDeadline() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w-first", "cat", clock: harness.Clock),
+            BooruUiFixtures.Watcher("w-target", "dog", clock: harness.Clock));
+        session.BooruServices = harness.Services;
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        window.FindControl<TabControl>("DownloadsTabs")!.SelectedItem = window.FindControl<TabItem>("BooruWatchersTab")!;
+        ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "watcher rows");
+        list.SelectedIndex = 0;
+        const string hour = "downloads.watcher.pauseForOneHour";
+        const string tomorrow = "downloads.watcher.pauseUntilTomorrow";
+        const string resume = "downloads.watcher.resumeNow";
+        DateTimeOffset now = harness.Clock.GetUtcNow();
+
+        await PauseAndResumeAsync(hour, now.AddHours(1));
+        await PauseAndResumeAsync(tomorrow, DanbooruWatcherSchedule.StartOfTomorrowUtc(now, harness.Clock.LocalTimeZone));
+        Assert.Equal(["pause-hour:w-target", "resume:w-target", "pause-tomorrow:w-target", "resume:w-target"],
+            harness.Watchers.Calls.Where(call => call != "list"));
+        Assert.Equal(0, harness.ProviderRequests);
+
+        async Task PauseAndResumeAsync(string key, DateTimeOffset deadline)
+        {
+            ContextMenu menu = RightClickTarget();
+            Assert.True(Item(menu, "booru.ui.watcher.pause").IsEnabled);
+            Assert.True(Item(menu, hour).IsEnabled);
+            Assert.True(Item(menu, tomorrow).IsEnabled);
+            Item(menu, key).Command!.Execute(null);
+            await BooruTestSupport.WaitAsync(() => !menu.IsOpen, "watcher row updated after pause");
+            Assert.Equal(0, list.SelectedIndex);
+            Assert.Null(harness.Watchers.Snapshot.Single(watcher => watcher.WatcherId == "w-first").PauseUntilUtc);
+            Assert.Equal(deadline, harness.Watchers.Snapshot.Single(watcher => watcher.WatcherId == "w-target").PauseUntilUtc);
+            string pauseLabel = Texts.T("downloads.watcher.pausedUntil", BooruText.Time(deadline));
+            await BooruTestSupport.WaitAsync(() => list.ContainerFromIndex(1) is ListBoxItem row
+                && row.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == pauseLabel), "pause deadline visible");
+
+            menu = RightClickTarget();
+            MenuItem resumeItem = Item(menu, resume);
+            Assert.True(resumeItem.IsEnabled);
+            resumeItem.Command!.Execute(null);
+            await BooruTestSupport.WaitAsync(() => !menu.IsOpen, "watcher row updated after resume");
+            Assert.Null(harness.Watchers.Snapshot.Single(watcher => watcher.WatcherId == "w-target").PauseUntilUtc);
+        }
+
+        ContextMenu RightClickTarget()
+        {
+            ContextGestures.Settle(window);
+            ListBoxItem row = Assert.IsType<ListBoxItem>(list.ContainerFromIndex(1));
+            ContextGestures.RightClick(row);
+            ContextMenu menu = Assert.IsType<ContextMenu>(row.ContextMenu);
+            Assert.True(menu.IsOpen);
+            return menu;
+        }
+
+        static MenuItem Item(ContextMenu menu, string id) =>
+            Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
+    });
+
+    [Fact]
     public void EnterOnAFocusedWatcherRowReopensDetailsInNarrowWindowAndActivatesUnselectedFocusedRow() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

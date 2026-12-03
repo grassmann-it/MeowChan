@@ -185,7 +185,8 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             {
                 // A check interrupted by a crash returns to its resume target with its cursor intact,
                 // before any selection could see a stale Checking watcher (preflight G14).
-                DanbooruWatcher recovered = DanbooruWatcher.RecoverAfterRestart(watcher);
+                DanbooruWatcher recovered = DanbooruWatcher.ResumeExpiredPause(
+                    DanbooruWatcher.RecoverAfterRestart(watcher), now);
                 if (recovered.State == DanbooruWatcherState.Cooldown && recovered.CooldownUntilUtc is { } persistedUntil
                     && persistedUntil > providerCap)
                     recovered = recovered with { CooldownUntilUtc = providerCap };
@@ -312,6 +313,14 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
 
     internal DanbooruWatcherCommandResult Pause(string watcherId) =>
         Mutate(watcherId, watcher => DanbooruWatcher.Pause(watcher), cancelRunning: true);
+
+    internal DanbooruWatcherCommandResult PauseForOneHour(string watcherId) =>
+        Mutate(watcherId, watcher => DanbooruWatcher.Pause(watcher, AddSaturating(_time.GetUtcNow(), TimeSpan.FromHours(1))),
+            cancelRunning: true);
+
+    internal DanbooruWatcherCommandResult PauseUntilTomorrow(string watcherId) =>
+        Mutate(watcherId, watcher => DanbooruWatcher.Pause(watcher,
+            DanbooruWatcherSchedule.StartOfTomorrowUtc(_time.GetUtcNow(), _time.LocalTimeZone)), cancelRunning: true);
 
     internal DanbooruWatcherCommandResult Resume(string watcherId) =>
         Mutate(watcherId, watcher => DanbooruWatcher.Resume(watcher, _time.GetUtcNow()), cancelRunning: false);
@@ -470,13 +479,15 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
     {
         (string WatcherId, bool Manual, ManualRequest? Request)? work;
         CancellationTokenSource? lifetime;
+        bool pausesExpired;
         lock (_sync)
         {
             if (_stopping || !_loaded || _running != null || _claimed != null) return null;
-            work = PickWorkLocked(_time.GetUtcNow(), out _);
+            work = PickWorkLocked(_time.GetUtcNow(), out _, out pausesExpired);
             if (work is { } picked) _claimed = picked.WatcherId;
             lifetime = _lifetime;
         }
+        if (pausesExpired) RaiseChanged();
         if (work is not { } item) return null;
         DanbooruWatcherCheckSummary? summary = null;
         try
@@ -535,6 +546,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             Task wake;
             DateTimeOffset? wakeAt;
             (string WatcherId, bool Manual, ManualRequest? Request)? work;
+            bool pausesExpired = false;
             lock (_sync)
             {
                 if (_stopping) return;
@@ -549,12 +561,13 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 }
                 else
                 {
-                    work = PickWorkLocked(_time.GetUtcNow(), out wakeAt);
+                    work = PickWorkLocked(_time.GetUtcNow(), out wakeAt, out pausesExpired);
                     if (work is { } picked) _claimed = picked.WatcherId;
                 }
             }
             try
             {
+                if (pausesExpired) RaiseChanged();
                 if (work is { } item)
                 {
                     DanbooruWatcherCheckSummary? summary = null;
@@ -597,9 +610,11 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         stop.ThrowIfCancellationRequested();
     }
 
-    private (string WatcherId, bool Manual, ManualRequest? Request)? PickWorkLocked(DateTimeOffset now, out DateTimeOffset? wakeAt)
+    private (string WatcherId, bool Manual, ManualRequest? Request)? PickWorkLocked(DateTimeOffset now,
+        out DateTimeOffset? wakeAt, out bool pausesExpired)
     {
         wakeAt = null;
+        pausesExpired = false;
         if (Unavailable() is { } unavailable)
         {
             // A fault can be raised by an in-flight check or a snapshot read after the loop started.
@@ -617,6 +632,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             _manual.Clear();
             return null;
         }
+        // Expiration changes the watcher's pause state even while automatic requests are held.
+        // The persisted cooldown and all other request gates still apply after it is resumed.
+        pausesExpired = ExpireTimedPausesLocked(now, out wakeAt);
         DateTimeOffset? cooldown = ProviderCooldownLocked(now);
 
         // Manual requests first, FIFO. A cooldown that started after the request was accepted rejects it
@@ -644,17 +662,18 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
 
         if (cooldown is { } until && until > now)
         {
-            wakeAt = _persistBackoffUntil is { } local && local > until ? local : until;
+            DateTimeOffset retry = _persistBackoffUntil is { } local ? Max(local, until) : until;
+            wakeAt = EarlierWake(wakeAt, retry);
             return null;
         }
         if (_persistBackoffUntil is { } quiet && quiet > now)
         {
-            wakeAt = quiet;
+            wakeAt = EarlierWake(wakeAt, quiet);
             return null;
         }
         if (_lastAutomaticStart is { } last && last + _options.CheckStartSpacing > now)
         {
-            wakeAt = last + _options.CheckStartSpacing;
+            wakeAt = EarlierWake(wakeAt, last + _options.CheckStartSpacing);
             return null;
         }
 
@@ -665,10 +684,45 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         foreach (DanbooruWatcher watcher in _watchers.Values)
         {
             DateTimeOffset? due = DanbooruWatcherSchedule.NextCheckAtUtc(watcher, _options.Interval, now);
-            if (due is { } at && (wakeAt is null || at < wakeAt)) wakeAt = at;
+            if (due is { } at) wakeAt = EarlierWake(wakeAt, at);
         }
         return null;
     }
+
+    private bool ExpireTimedPausesLocked(DateTimeOffset now, out DateTimeOffset? wakeAt)
+    {
+        wakeAt = null;
+        bool changed = false;
+        foreach (DanbooruWatcher watcher in _watchers.Values.Where(item => item.PauseUntilUtc.HasValue).ToArray())
+        {
+            DateTimeOffset deadline = watcher.PauseUntilUtc!.Value;
+            if (deadline > now)
+            {
+                wakeAt = EarlierWake(wakeAt, deadline);
+                continue;
+            }
+            if (_persistBackoffUntil is { } quiet && quiet > now)
+            {
+                wakeAt = EarlierWake(wakeAt, quiet);
+                continue;
+            }
+
+            DanbooruWatcher resumed = DanbooruWatcher.ResumeExpiredPause(watcher, now);
+            if (ReferenceEquals(resumed, watcher)) continue;
+            if (TryPersistScheduledMutationLocked(resumed, out bool profileUnavailable))
+                changed = true;
+            else if (!profileUnavailable)
+            {
+                DateTimeOffset retry = AddSaturating(now, _options.UnavailableRetry);
+                _persistBackoffUntil = retry;
+                wakeAt = EarlierWake(wakeAt, retry);
+            }
+        }
+        return changed;
+    }
+
+    private static DateTimeOffset EarlierWake(DateTimeOffset? current, DateTimeOffset candidate) =>
+        current is { } planned ? Min(planned, candidate) : candidate;
 
     // ---- One check -----------------------------------------------------------------------------------
 
@@ -1196,7 +1250,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             // old date, reloading an untouched years-long record would extend the wait again on every
             // restart. The cap change is therefore a durable, admission-bound mutation.
             DanbooruWatcher bounded = watcher with { CooldownUntilUtc = cap };
-            if (!TryPersistProviderCooldownLocked(bounded, out bool profileUnavailable))
+            if (!TryPersistScheduledMutationLocked(bounded, out bool profileUnavailable))
             {
                 // A profile transition is a temporary admission fence: remain blocked and retry
                 // the durable cap after the next generation opens. A real storage/admission fault
@@ -1220,8 +1274,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         return cooldown;
     }
 
-    /// <summary>Persists a live cap reduction with the current producer generation, or fails closed.</summary>
-    private bool TryPersistProviderCooldownLocked(DanbooruWatcher watcher, out bool profileUnavailable)
+    private bool TryPersistScheduledMutationLocked(DanbooruWatcher watcher, out bool profileUnavailable)
     {
         profileUnavailable = false;
         using BooruProducerUse? use = _lifecycle?.TryEnter();
@@ -1286,6 +1339,8 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             activity = DanbooruWatcherActivity.Checking;
         else if (_manual.Any(item => item.WatcherId == watcher.WatcherId))
             activity = DanbooruWatcherActivity.QueuedForCheck;
+        else if (watcher.PauseUntilUtc is not null)
+            activity = DanbooruWatcherActivity.Paused;
         else
             activity = watcher.State switch
             {
@@ -1315,7 +1370,10 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
             watcher.CursorPostId is not null,
             watcher.Progress.BudgetLimited,
             watcher.Progress.NextPage,
-            last);
+            last)
+        {
+            PauseUntilUtc = watcher.PauseUntilUtc
+        };
     }
 
     private DanbooruWatcherCheckSummary RecordRun(string watcherId, RunningCheck running,

@@ -240,6 +240,9 @@ internal sealed record BooruWatcherRecord(
     // Desktop-only projection from the independently committed watcher report store.
     [JsonIgnore]
     internal BooruWatcherCheckReport? LastCheckReport { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? PauseUntilUtc { get; init; }
 }
 
 internal readonly record struct BooruWatcherFindings(int Hits, int Loaded, string? LatestPostId, bool LatestPostSaved);
@@ -811,6 +814,7 @@ internal sealed class BooruCatalogStore
                 {
                     State = "Removed",
                     CooldownUntilUtc = null,
+                    PauseUntilUtc = null,
                     ErrorCode = null,
                     // Mirrors DanbooruWatcher.Remove: observation stops and traversal progress is dropped;
                     // known ids, high-water mark and the watcher's configured limits remain.
@@ -1460,6 +1464,9 @@ internal sealed class BooruCatalogStore
                 throw Invalid("resume state", name);
             resume = parsed;
         }
+        if (watcher.PauseUntilUtc is not null &&
+            (resume != DanbooruWatcherState.Paused || state is DanbooruWatcherState.Active or DanbooruWatcherState.Removed))
+            throw Invalid("pause deadline", name);
         if (watcher.PageSize is < 1 or > DanbooruWatcher.MaximumPageSize)
             throw Invalid("page size", name);
         if (watcher.PageBudget is < 1 or > DanbooruWatcher.MaximumPageBudget)

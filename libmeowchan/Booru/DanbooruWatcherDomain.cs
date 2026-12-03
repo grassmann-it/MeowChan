@@ -104,6 +104,7 @@ internal sealed record DanbooruWatcher
     internal DateTimeOffset CreatedAtUtc { get; init; }
     internal DateTimeOffset? LastCheckedAtUtc { get; init; }
     internal DateTimeOffset? CooldownUntilUtc { get; init; }
+    internal DateTimeOffset? PauseUntilUtc { get; init; }
     internal string? ErrorCode { get; init; }
     internal string? HighWaterMark { get; init; }
     internal IReadOnlyList<string> KnownPostIds { get; init; }
@@ -395,7 +396,7 @@ internal sealed record DanbooruWatcher
         }, true);
     }
 
-    internal static DanbooruWatcherTransition Pause(DanbooruWatcher watcher)
+    internal static DanbooruWatcherTransition Pause(DanbooruWatcher watcher, DateTimeOffset? pauseUntilUtc = null)
     {
         if (watcher.State == DanbooruWatcherState.Removed)
             return Reject(watcher, "watcher_removed");
@@ -411,6 +412,7 @@ internal sealed record DanbooruWatcher
             return new DanbooruWatcherTransition(watcher with
             {
                 ResumeState = DanbooruWatcherState.Paused,
+                PauseUntilUtc = pauseUntilUtc?.ToUniversalTime(),
                 Progress = watcher.Progress with { PagesCheckedInRun = 0, BudgetLimited = false }
             }, true);
 
@@ -418,6 +420,7 @@ internal sealed record DanbooruWatcher
         {
             State = DanbooruWatcherState.Paused,
             ResumeState = DanbooruWatcherState.Paused,
+            PauseUntilUtc = pauseUntilUtc?.ToUniversalTime(),
             ErrorCode = null,
             CooldownUntilUtc = null,
             Progress = watcher.Progress with { PagesCheckedInRun = 0, BudgetLimited = false }
@@ -436,11 +439,16 @@ internal sealed record DanbooruWatcher
         if (watcher.State == DanbooruWatcherState.Cooldown && watcher.ResumeState == DanbooruWatcherState.Paused)
         {
             if (watcher.CooldownUntilUtc is { } retryAt && nowUtc.ToUniversalTime() < retryAt)
-                return new DanbooruWatcherTransition(watcher with { ResumeState = DanbooruWatcherState.Active }, true);
+                return new DanbooruWatcherTransition(watcher with
+                {
+                    ResumeState = DanbooruWatcherState.Active,
+                    PauseUntilUtc = null
+                }, true);
             return new DanbooruWatcherTransition(watcher with
             {
                 State = DanbooruWatcherState.Active,
                 ResumeState = DanbooruWatcherState.Active,
+                PauseUntilUtc = null,
                 CooldownUntilUtc = null,
                 ErrorCode = null
             }, true);
@@ -455,6 +463,7 @@ internal sealed record DanbooruWatcher
         {
             State = DanbooruWatcherState.Active,
             ResumeState = DanbooruWatcherState.Active,
+            PauseUntilUtc = null,
             CooldownUntilUtc = null,
             ErrorCode = null
         }, true);
@@ -467,6 +476,7 @@ internal sealed record DanbooruWatcher
             {
                 State = DanbooruWatcherState.Removed,
                 CooldownUntilUtc = null,
+                PauseUntilUtc = null,
                 ErrorCode = null,
                 Progress = DanbooruWatcherProgress.Initial,
                 CheckStartHighWaterMark = null
@@ -481,6 +491,9 @@ internal sealed record DanbooruWatcher
             Progress = watcher.Progress with { PagesCheckedInRun = 0, BudgetLimited = false }
         };
     }
+
+    internal static DanbooruWatcher ResumeExpiredPause(DanbooruWatcher watcher, DateTimeOffset nowUtc) =>
+        watcher.PauseUntilUtc is { } until && until <= nowUtc ? Resume(watcher, nowUtc).Watcher : watcher;
 
     private static IReadOnlyList<string> SortIds(IEnumerable<string> ids) =>
         Array.AsReadOnly(ids.OrderBy(id => id, Comparer<string>.Create(DanbooruPostReference.ComparePostIds)).ToArray());

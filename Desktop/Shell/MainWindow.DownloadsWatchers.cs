@@ -31,7 +31,10 @@ public partial class MainWindow
         internal BooruWatcherListModel Model { get; } = model;
     }
     private sealed record WatcherRow(WatcherSource Owner, DownloadsWatcherKey Key, string Source, string Query, string Status, string Next);
-    private enum WatcherAction { Check, Pause, Resume, OpenBooru, Account, OpenPost, OpenOriginal }
+    private enum WatcherAction
+    {
+        Check, Pause, PauseForOneHour, PauseUntilTomorrow, Resume, ResumeNow, OpenBooru, Account, OpenPost, OpenOriginal
+    }
     private sealed record WatcherFilterChoice(DownloadsWatcherFilter Filter, string Label)
     {
         public override string ToString() => Label;
@@ -435,6 +438,8 @@ public partial class MainWindow
 
     private static string DownloadsWatcherNextCheck(BooruWatcherView watcher, DateTimeOffset? retry, bool blocked)
     {
+        if (watcher.PauseUntilUtc is { } pauseUntil)
+            return Texts.T("downloads.watcher.pausedUntil", BooruText.Time(pauseUntil));
         string next = BooruText.Time(!blocked && watcher.Status is (BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown)
             ? watcher.NextCheckAt : null, "booru.ui.watcher.notScheduled");
         return retry is { } at ? Texts.T("downloads.watcher.retryAt", BooruText.Time(at)) : Texts.T("booru.ui.watcher.nextCheck", next);
@@ -572,6 +577,8 @@ public partial class MainWindow
         string? contentProblem = DownloadsWatcherContentProblem();
         string? account = DownloadsWatcherAccountProblem(source, watcher);
         DateTimeOffset? retry = DownloadsWatcherProjection.RetryAt(watcher, source.Services.Clock.GetUtcNow());
+        if (watcher.PauseUntilUtc is not null && retry is { } retryAt)
+            DownloadsWatcherTiming.Text += Environment.NewLine + Texts.T("downloads.watcher.retryAt", BooruText.Time(retryAt));
         List<string> reasons = new();
         if (contentProblem is not null) reasons.Add(contentProblem);
         if (account is not null) reasons.Add(Texts.T(account));
@@ -593,8 +600,14 @@ public partial class MainWindow
 
         string? unavailable = DownloadsWatcherUnavailable(selected, source.Model.View);
         _downloadsWatcherPauseAction = DownloadsWatcherPauseAction(row);
+        string pauseActionName = _downloadsWatcherPauseAction switch
+        {
+            WatcherAction.Resume => "booru.ui.watcher.resumeFor",
+            WatcherAction.ResumeNow => "downloads.watcher.resumeNowFor",
+            _ => "booru.ui.watcher.pauseFor"
+        };
         SetDownloadsWatcherButton(DownloadsWatcherPause, _downloadsWatcherPauseAction,
-            Texts.T(_downloadsWatcherPauseAction == WatcherAction.Resume ? "booru.ui.watcher.resumeFor" : "booru.ui.watcher.pauseFor", watcher.Query),
+            Texts.T(pauseActionName, watcher.Query),
             unavailable ?? DownloadsWatcherActionProblem(source, row, _downloadsWatcherPauseAction));
         SetDownloadsWatcherButton(DownloadsWatcherCheck, WatcherAction.Check, Texts.T("booru.ui.watcher.checkNowFor", watcher.Query),
             unavailable ?? DownloadsWatcherActionProblem(source, row, WatcherAction.Check));
@@ -705,13 +718,17 @@ public partial class MainWindow
     }
 
     private static WatcherAction DownloadsWatcherPauseAction(BooruWatcherRowView row) =>
-        row.Watcher.Status == BooruWatcherStatus.Paused ? WatcherAction.Resume : WatcherAction.Pause;
+        row.Watcher.Status != BooruWatcherStatus.Paused ? WatcherAction.Pause
+        : row.Watcher.PauseUntilUtc is null ? WatcherAction.Resume : WatcherAction.ResumeNow;
 
     private static string DownloadsWatcherActionLabelKey(WatcherAction action) => action switch
     {
         WatcherAction.Check => "downloads.watcher.check",
         WatcherAction.Pause => "booru.ui.watcher.pause",
+        WatcherAction.PauseForOneHour => "downloads.watcher.pauseForOneHour",
+        WatcherAction.PauseUntilTomorrow => "downloads.watcher.pauseUntilTomorrow",
         WatcherAction.Resume => "booru.ui.watcher.resume",
+        WatcherAction.ResumeNow => "downloads.watcher.resumeNow",
         WatcherAction.OpenBooru => "downloads.watcher.openBooru",
         WatcherAction.Account => "booru.accounts.title",
         WatcherAction.OpenPost => "downloads.watcher.openPost",
@@ -738,7 +755,8 @@ public partial class MainWindow
     {
         if (action is WatcherAction.OpenBooru or WatcherAction.OpenPost)
             return CanOpenBooru ? null : Texts.T("booru.ui.status.unavailable");
-        if (action is not (WatcherAction.Check or WatcherAction.Pause or WatcherAction.Resume)) return null;
+        if (action is not (WatcherAction.Check or WatcherAction.Pause or WatcherAction.PauseForOneHour
+            or WatcherAction.PauseUntilTomorrow or WatcherAction.Resume or WatcherAction.ResumeNow)) return null;
         if (DownloadsWatcherContentProblem() is { } content) return content;
         if (action == WatcherAction.Check)
         {
@@ -750,7 +768,7 @@ public partial class MainWindow
         BooruWatcherBlock block = action switch
         {
             WatcherAction.Check => source.Model.CheckBlock(row),
-            WatcherAction.Resume => source.Model.ResumeBlock(row),
+            WatcherAction.Resume or WatcherAction.ResumeNow => source.Model.ResumeBlock(row),
             _ => source.Model.PauseBlock(row)
         };
         return block == BooruWatcherBlock.None ? null : BooruText.WatcherBlock(block, row.Watcher.CooldownUntil);
@@ -776,7 +794,13 @@ public partial class MainWindow
             builder.Item(labelKey, Texts.T(labelKey), () => RunDownloadsWatcherAction(target, action, finding), problem is null, problem);
         }
 
-        Add(DownloadsWatcherPauseAction(row));
+        WatcherAction pauseAction = DownloadsWatcherPauseAction(row);
+        Add(pauseAction);
+        if (pauseAction == WatcherAction.Pause)
+        {
+            Add(WatcherAction.PauseForOneHour);
+            Add(WatcherAction.PauseUntilTomorrow);
+        }
         builder.Section();
         Add(WatcherAction.OpenBooru);
         if (GetDownloadsWatcherAccount(target.Owner.Services) is not null) Add(WatcherAction.Account);
@@ -801,7 +825,14 @@ public partial class MainWindow
             case WatcherAction.Pause:
                 OpenActions.Start(() => source.Model.PauseAsync(id), "downloads.watcher.pause");
                 break;
+            case WatcherAction.PauseForOneHour:
+                OpenActions.Start(() => source.Model.PauseForOneHourAsync(id), "downloads.watcher.pauseForOneHour");
+                break;
+            case WatcherAction.PauseUntilTomorrow:
+                OpenActions.Start(() => source.Model.PauseUntilTomorrowAsync(id), "downloads.watcher.pauseUntilTomorrow");
+                break;
             case WatcherAction.Resume:
+            case WatcherAction.ResumeNow:
                 OpenActions.Start(() => source.Model.ResumeAsync(id), "downloads.watcher.resume");
                 break;
             case WatcherAction.OpenBooru:

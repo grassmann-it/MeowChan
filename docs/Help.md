@@ -1065,6 +1065,13 @@ Booru** act on the watcher for that source and instance. **Open in Booru** takes
 you to its card. If available, **Sources / Accounts** opens the account for
 that source, including Gelbooru's separate watcher approval.
 
+**Pause for 1 hour** and **Pause until tomorrow** in the row menu set a
+deadline, which the list shows in your local time. Tomorrow starts at local
+midnight. After the deadline, automatic checks return to their schedule, even
+if you close and reopen MeowChan. **Resume now** ends the pause early. Any
+provider cooldown still applies. The regular **Pause** lasts until you choose
+**Resume**.
+
 **Local findings** lists posts recorded for this watcher that pass your content
 rules. The newest findings appear first, eight per page. Use **Previous page**
 and **Next page** to move through the list. **Found** counts all listed posts.
@@ -1108,6 +1115,13 @@ Die Menüaktionen gelten für diese Zeile. **Einmal prüfen**, **Pausieren** ode
 Suchbeobachtung. **In Booru öffnen** führt zu ihrer Karte. Falls vorhanden,
 öffnet **Quellen / Konten** das Konto dieser Quelle, bei Gelbooru auch die
 separate Watcher-Freigabe.
+
+**1 Stunde pausieren** und **Bis morgen pausieren** im Zeilenmenü setzen eine
+Frist. Die Liste zeigt sie in deiner Ortszeit. Morgen beginnt um Mitternacht
+Ortszeit. Danach laufen automatische Prüfungen wieder nach Plan, auch wenn
+du MeowChan zwischenzeitlich schließt. **Jetzt fortsetzen** beendet die Pause
+vorzeitig. Eine Wartezeit des Anbieters gilt weiter. **Pausieren** ohne Frist
+gilt bis **Fortsetzen**.
 
 **Lokale Funde** zeigt die für diese Suchbeobachtung erfassten Posts, die deinen
 Inhaltsregeln entsprechen. Die neuesten Funde stehen oben, acht pro Seite.

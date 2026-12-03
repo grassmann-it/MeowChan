@@ -201,7 +201,10 @@ internal sealed record DanbooruWatcherStatus(
     bool HasPartialProgress,
     bool BudgetLimited,
     int NextPage,
-    DanbooruWatcherCheckSummary? LastCheck);
+    DanbooruWatcherCheckSummary? LastCheck)
+{
+    internal DateTimeOffset? PauseUntilUtc { get; init; }
+}
 
 /// <summary>Bindable read model for the whole scheduler (B6).</summary>
 internal sealed record DanbooruWatcherSchedulerSnapshot(

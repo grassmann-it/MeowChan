@@ -217,6 +217,10 @@ internal interface IBooruWatcherPort
     Task<BooruWatcherCommandResult> CreateAsync(string canonicalQuery, CancellationToken cancellationToken);
     Task<BooruWatcherCommandResult> CheckNowAsync(string watcherId, CancellationToken cancellationToken);
     Task<BooruWatcherCommandResult> PauseAsync(string watcherId, CancellationToken cancellationToken);
+    Task<BooruWatcherCommandResult> PauseForOneHourAsync(string watcherId, CancellationToken cancellationToken) =>
+        Task.FromResult(new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "rejected"));
+    Task<BooruWatcherCommandResult> PauseUntilTomorrowAsync(string watcherId, CancellationToken cancellationToken) =>
+        Task.FromResult(new BooruWatcherCommandResult(BooruWatcherCommandStatus.Rejected, "rejected"));
     Task<BooruWatcherCommandResult> ResumeAsync(string watcherId, CancellationToken cancellationToken);
     Task<BooruWatcherCommandResult> RemoveAsync(string watcherId, CancellationToken cancellationToken);
 

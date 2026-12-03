@@ -264,6 +264,12 @@ internal sealed class BooruWatcherListModel : IDisposable
     internal Task<BooruWatcherCommandResult?> PauseAsync(string watcherId) => CommandAsync(watcherId, PauseBlock,
         (id, token) => _port.PauseAsync(id, token), _ => new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.msg.paused"), refreshAfter: true);
 
+    internal Task<BooruWatcherCommandResult?> PauseForOneHourAsync(string watcherId) => CommandAsync(watcherId, PauseBlock,
+        _port.PauseForOneHourAsync, _ => null, refreshAfter: true);
+
+    internal Task<BooruWatcherCommandResult?> PauseUntilTomorrowAsync(string watcherId) => CommandAsync(watcherId, PauseBlock,
+        _port.PauseUntilTomorrowAsync, _ => null, refreshAfter: true);
+
     internal Task<BooruWatcherCommandResult?> ResumeAsync(string watcherId) => CommandAsync(watcherId, ResumeBlock,
         (id, token) => _port.ResumeAsync(id, token), _ => new BooruNotice(BooruNoticeKind.Info, "booru.ui.watcher.msg.resumed"), refreshAfter: true);
 

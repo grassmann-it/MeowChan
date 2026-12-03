@@ -187,7 +187,9 @@ internal static class BooruCatalogReadMapper
                     record.LastCheckedAtUtc, null, record.CooldownUntilUtc, record.ErrorCode, hits.Hits, hits.Loaded,
                     record.BaselineEstablished, LatestPostId: hits.LatestPostId)
                 {
-                    LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter,
+                    LatestPostSaved = hits.LatestPostSaved,
+                    FindingsFilter = filter,
+                    PauseUntilUtc = record.PauseUntilUtc,
                     LastCheckReport = BooruWatcherCheckReportProjection.Read(snapshot, record, filter)
                 };
             })
@@ -210,9 +212,13 @@ internal static class BooruCatalogReadMapper
 
     /// <summary>Projection of the domain aggregate for the scheduler adapter (next check and counts come from it).</summary>
     internal static BooruWatcherView View(DanbooruWatcher watcher, DateTimeOffset? nextCheckAt, int hitCount, int queuedCount) =>
-        new(watcher.WatcherId, watcher.CanonicalQuery, FromDomain(watcher.State), watcher.CreatedAtUtc,
+        new(watcher.WatcherId, watcher.CanonicalQuery,
+            watcher.PauseUntilUtc is not null ? BooruWatcherStatus.Paused : FromDomain(watcher.State), watcher.CreatedAtUtc,
             watcher.LastCheckedAtUtc, nextCheckAt, watcher.CooldownUntilUtc, watcher.ErrorCode, hitCount, queuedCount,
-            watcher.BaselineEstablished, watcher.Progress.BudgetLimited);
+            watcher.BaselineEstablished, watcher.Progress.BudgetLimited)
+        {
+            PauseUntilUtc = watcher.PauseUntilUtc
+        };
 }
 
 /// <summary>Local-state lookups over a catalog read; the read itself is the store's blocking call.</summary>

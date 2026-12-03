@@ -299,10 +299,22 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
         return Task.FromResult(BooruWatcherCommandResult.Success(2, 2));
     }
 
-    public Task<BooruWatcherCommandResult> PauseAsync(string watcherId, CancellationToken cancellationToken)
+    public Task<BooruWatcherCommandResult> PauseAsync(string watcherId, CancellationToken cancellationToken) =>
+        Pause(watcherId, "pause");
+
+    public Task<BooruWatcherCommandResult> PauseForOneHourAsync(string watcherId, CancellationToken cancellationToken) =>
+        Pause(watcherId, "pause-hour", _clock.GetUtcNow().AddHours(1));
+
+    public Task<BooruWatcherCommandResult> PauseUntilTomorrowAsync(string watcherId, CancellationToken cancellationToken) =>
+        Pause(watcherId, "pause-tomorrow", DanbooruWatcherSchedule.StartOfTomorrowUtc(_clock.GetUtcNow(), _clock.LocalTimeZone));
+
+    private Task<BooruWatcherCommandResult> Pause(string watcherId, string command, DateTimeOffset? deadline = null)
     {
-        Record("pause:" + watcherId);
-        lock (_gate) Update(watcherId, watcher => watcher with { Status = BooruWatcherStatus.Paused, NextCheckAt = null });
+        Record(command + ":" + watcherId);
+        lock (_gate) Update(watcherId, watcher => watcher with
+        {
+            Status = BooruWatcherStatus.Paused, NextCheckAt = null, PauseUntilUtc = deadline
+        });
         return Task.FromResult(BooruWatcherCommandResult.Success());
     }
 
@@ -311,7 +323,7 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
         Record("resume:" + watcherId);
         lock (_gate) Update(watcherId, watcher => watcher with
         {
-            Status = BooruWatcherStatus.Active, NextCheckAt = _clock.GetUtcNow() + TimeSpan.FromMinutes(30)
+            Status = BooruWatcherStatus.Active, NextCheckAt = _clock.GetUtcNow() + TimeSpan.FromMinutes(30), PauseUntilUtc = null
         });
         return Task.FromResult(BooruWatcherCommandResult.Success());
     }

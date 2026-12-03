@@ -1484,10 +1484,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
 
         string next = watcher.Status == BooruWatcherStatus.Paused ? Texts.T("booru.ui.watcher.pausedNext")
             : BooruText.Time(watcher.NextCheckAt, "booru.ui.watcher.notScheduled");
+        string schedule = watcher.PauseUntilUtc is { } pauseUntil
+            ? Texts.T("downloads.watcher.pausedUntil", BooruText.Time(pauseUntil))
+            : Texts.T("booru.ui.watcher.nextCheck", next);
         panel.Children.Add(new TextBlock
         {
             Text = Texts.T("booru.ui.watcher.lastCheck", BooruText.Time(watcher.LastCheckedAt, "booru.ui.watcher.never"))
-                + " · " + Texts.T("booru.ui.watcher.nextCheck", next),
+                + " · " + schedule,
             Classes = { "workspace-meta" }
         });
         BooruWatcherCheckReportExpander checkReport = new()
@@ -1580,7 +1583,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         actions.Children.Add(check);
         if (watcher.Status == BooruWatcherStatus.Paused)
         {
-            Button resume = WatcherButton(ResumePrefix + watcher.WatcherId, "booru.ui.watcher.resume", "booru.ui.watcher.resumeFor",
+            bool timed = watcher.PauseUntilUtc is not null;
+            Button resume = WatcherButton(ResumePrefix + watcher.WatcherId,
+                timed ? "downloads.watcher.resumeNow" : "booru.ui.watcher.resume",
+                timed ? "downloads.watcher.resumeNowFor" : "booru.ui.watcher.resumeFor",
                 watcher.Query, model.ResumeBlock(row), cooling, async () => await model.ResumeAsync(watcher.WatcherId), CardMenuIcons.Resume, ghost: true);
             RegisterWorkViewAction(resume, "booru.watcher.pause", _watcherWorkViewActions);
             actions.Children.Add(resume);

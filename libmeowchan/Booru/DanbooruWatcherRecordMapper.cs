@@ -40,7 +40,10 @@ internal static class DanbooruWatcherRecordMapper
             PageSize: compact.PageSize,
             PageBudget: compact.PageBudget,
             PagesCheckedInRun: compact.Progress.PagesCheckedInRun,
-            BudgetLimited: compact.Progress.BudgetLimited);
+            BudgetLimited: compact.Progress.BudgetLimited)
+        {
+            PauseUntilUtc = compact.PauseUntilUtc
+        };
     }
 
     internal static DanbooruWatcher FromRecord(BooruWatcherRecord record, string sourceId = DanbooruWatcher.ProviderId)
@@ -67,6 +70,7 @@ internal static class DanbooruWatcherRecordMapper
             ResumeState = resume,
             LastCheckedAtUtc = record.LastCheckedAtUtc,
             CooldownUntilUtc = record.CooldownUntilUtc,
+            PauseUntilUtc = record.PauseUntilUtc?.ToUniversalTime(),
             ErrorCode = record.ErrorCode,
             HighWaterMark = record.HighWaterMark,
             BaselineEstablished = record.BaselineEstablished,
@@ -130,6 +134,9 @@ internal static class DanbooruWatcherRecordMapper
         if (state == DanbooruWatcherState.Active && resume != DanbooruWatcherState.Active
             || state == DanbooruWatcherState.Paused && resume != DanbooruWatcherState.Paused)
             throw Invalid("state and resume state");
+        if (record.PauseUntilUtc is not null &&
+            (record.ResumeState != nameof(DanbooruWatcherState.Paused) || state is DanbooruWatcherState.Active or DanbooruWatcherState.Removed))
+            throw Invalid("pause deadline");
         if (state == DanbooruWatcherState.Cooldown && record.CooldownUntilUtc is null
             || state != DanbooruWatcherState.Cooldown && record.CooldownUntilUtc is not null)
             throw Invalid("cooldown state");

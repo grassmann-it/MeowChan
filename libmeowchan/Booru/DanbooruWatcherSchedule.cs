@@ -15,6 +15,18 @@ internal static class DanbooruWatcherSchedule
     /// <summary>Floor for the scheduler interval; the default is a product decision outside this type.</summary>
     internal static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(1);
 
+    internal static DateTimeOffset StartOfTomorrowUtc(DateTimeOffset nowUtc, TimeZoneInfo zone)
+    {
+        DateTime tomorrow = TimeZoneInfo.ConvertTime(nowUtc, zone).Date.AddDays(1);
+        // A zone can skip local midnight or repeat it. Use the first valid minute and, for
+        // a repeated time, the earlier instant so that the pause ends as the new date begins.
+        while (zone.IsInvalidTime(tomorrow)) tomorrow = tomorrow.AddMinutes(1);
+        TimeSpan offset = zone.IsAmbiguousTime(tomorrow)
+            ? zone.GetAmbiguousTimeOffsets(tomorrow).Max()
+            : zone.GetUtcOffset(tomorrow);
+        return new DateTimeOffset(tomorrow, offset).ToUniversalTime();
+    }
+
     /// <summary>
     /// The earliest time an automatic check may start, or <c>null</c> when the watcher is never
     /// started automatically (Paused, Error, Removed or already Checking). Error and Paused need an
