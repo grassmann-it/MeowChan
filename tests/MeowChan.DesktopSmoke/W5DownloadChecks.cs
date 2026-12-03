@@ -75,6 +75,18 @@ internal static class W5DownloadChecks
                 Require(app.Transport.CatalogRequests == 1 && app.Transport.ArchiveThreadRequests == 1,
                     "The board evidence triggered a repeat observation of the one-time request.");
                 Program.CaptureWindow(initial, "w5-s-endgame-and-ag.png");
+
+                const string eightKun = "https://8kun.top/g/res/126.html";
+                UrlInput(initial).Text = eightKun;
+                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await Program.WaitUntilAsync(() => Button(initial, "AddUrlButton").IsEnabled
+                    && initial.UrlList.Any(row => row.Url == eightKun && row.Title == "W5 8kun watcher"));
+                UrlInput(initial).Text = "https://8kun.top/g/";
+                await pointer.ClickButtonAsync(Button(initial, "AddUrlButton"));
+                await Program.WaitUntilAsync(() => initial.UrlList.Any(row => row.Url == eightKun && row.Snapshot.Endgame?.LastPage == 1));
+                Require(app.Transport.EightKunThreadRequests == 1 && app.Transport.EightKunCatalogRequests == 1,
+                    "The 8kun single-page catalog initiated another request.");
+                Program.CaptureWindow(initial, "w5-s-8kun-one-page.png");
             }
 
             await DownloadSessionChecks.CloseNormallyAsync(initial);
@@ -215,8 +227,9 @@ internal static class W5DownloadChecks
         await pointer.ClickAsync(item);
     }
 
-    private static (int Archive, int Other, int Catalog, int Media) CountRequests(DownloadSessionTransport transport) =>
-        (transport.ArchiveThreadRequests, transport.OtherThreadRequests, transport.CatalogRequests, transport.MediaRequests);
+    private static (int Archive, int Other, int Catalog, int Media, int EightKunThread, int EightKunCatalog)
+        CountRequests(DownloadSessionTransport transport) => (transport.ArchiveThreadRequests, transport.OtherThreadRequests,
+            transport.CatalogRequests, transport.MediaRequests, transport.EightKunThreadRequests, transport.EightKunCatalogRequests);
 
     private static TextBox UrlInput(MainWindow window) => window.FindControl<TextBox>("UrlInput")!;
     private static Button Button(MainWindow window, string name) => window.FindControl<Button>(name)!;

@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Boards.EightKun;
 using MeowChan.Boards.FourChan;
 using MeowChan.Archive;
 using MeowChan.Desktop.Localization;
@@ -30,7 +31,12 @@ internal sealed class DownloadSessionSmokeApp : App, IDisposable
     public DownloadSessionSmokeApp() => _client = new HttpClient(Transport);
 
     protected override MainWindow CreateMainWindow() => MainWindow.CreateWithSessionFactory(() =>
-        new DesktopSessionHost(Config.GetConfigDirectory(), new IImageBoard[] { new FourChanImageBoard(_client) }));
+    {
+        IImageBoard[] sources = Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1"
+            ? [new FourChanImageBoard(_client), new EightKunImageBoard(_client)]
+            : [new FourChanImageBoard(_client)];
+        return new DesktopSessionHost(Config.GetConfigDirectory(), sources);
+    });
 
     internal MainWindow CreateRestoredWindow() => CreateMainWindow();
     internal MainWindow CreateFixtureWindow() => CreateMainWindow();
@@ -346,10 +352,14 @@ internal sealed class DownloadSessionTransport : HttpMessageHandler
     private int _archiveThreadRequests;
     private int _otherThreadRequests;
     private int _catalogRequests;
+    private int _eightKunThreadRequests;
+    private int _eightKunCatalogRequests;
 
     internal int ArchiveThreadRequests => Volatile.Read(ref _archiveThreadRequests);
     internal int OtherThreadRequests => Volatile.Read(ref _otherThreadRequests);
     internal int CatalogRequests => Volatile.Read(ref _catalogRequests);
+    internal int EightKunThreadRequests => Volatile.Read(ref _eightKunThreadRequests);
+    internal int EightKunCatalogRequests => Volatile.Read(ref _eightKunCatalogRequests);
     internal Task MediaRequested => _mediaRequested.Task;
     internal Task MediaCancelled => _mediaCancelled.Task;
     internal int MediaRequests => Volatile.Read(ref _mediaRequests);
@@ -393,6 +403,20 @@ internal sealed class DownloadSessionTransport : HttpMessageHandler
             {
                 Interlocked.Increment(ref _catalogRequests);
                 return Json("""[{"page":1,"threads":[]},{"page":2,"threads":[{"no":123},{"no":124}]}]""");
+            }
+        }
+        if (Environment.GetEnvironmentVariable("MEOWCHAN_W5_DOWNLOADS_ONLY") == "1" && uri.Host == "8kun.top")
+        {
+            if (uri.AbsolutePath == "/boards.json") return Json("[]");
+            if (uri.AbsolutePath == "/g/res/126.json")
+            {
+                Interlocked.Increment(ref _eightKunThreadRequests);
+                return Json("""{"posts":[{"no":126,"sub":"W5 8kun watcher"}]}""");
+            }
+            if (uri.AbsolutePath == "/g/catalog.json")
+            {
+                Interlocked.Increment(ref _eightKunCatalogRequests);
+                return Json("""[{"page":1,"threads":[{"no":126}]}]""");
             }
         }
         throw new InvalidOperationException("Unexpected offline fixture request: " + uri);
