@@ -9,6 +9,8 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Interfaces;
+using MeowChan.PluginHost.Http;
+using MeowChan.PluginSdk;
 using MeowChan.Testing;
 using MeowChan.Tests.Shared;
 
@@ -81,11 +83,32 @@ internal static class TileHoverPreviewNativeChecks
 
     private static async Task CheckBooruAsync(MainWindow owner)
     {
+        BooruPostView first = BooruUiFixtures.Post("101", sample: true);
+        BooruPostView second = BooruUiFixtures.Post("102");
+        SourceDescription source = new(BooruUiFixtures.Source, "Danbooru", new Uri("https://danbooru.donmai.us/"),
+            SourceCapabilities.PostSearch | SourceCapabilities.Previews, [],
+            [new("cdn.donmai.us", HttpHostPurpose.PreviewMedia)], new("1", []));
+        using BooruSidebarMediaTransport handler = new(new Dictionary<Uri, byte[]>
+        {
+            [first.PreviewUrl!] = BooruUiFixtures.Png(101),
+            [second.PreviewUrl!] = BooruUiFixtures.Png(102),
+            [first.SampleUrl!] = BooruUiFixtures.Png(103)
+        });
+        using HttpClient transport = new(handler, disposeHandler: false);
+        using BooruPreviewHttp media = new(transport, source);
+        int mediaRequests = 0;
+        // Count preview and sample calls before the host's HTTP cache can serve them.
+        BooruHostPreviewPort previews = new(media, source.SourceId, currentHttp: () =>
+        {
+            Interlocked.Increment(ref mediaRequests);
+            return media;
+        });
         BooruUiHarness harness = new();
-        harness.Serve(pages: 1, perPage: 2);
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, first, second)));
         BooruContentSettings rules = new(BooruPostClaimRating.Sensitive, string.Empty, []);
         BooruWorkspaceContent privacy = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
-        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock)
+        BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers, previews, harness.Clock)
         { Content = privacy };
         using BooruPage page = new(services);
         page.View.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
@@ -99,10 +122,9 @@ internal static class TileHoverPreviewNativeChecks
             TextBox query = page.GetVisualDescendants().OfType<TextBox>().Single(text => text.Name == BooruWorkbenchView.InputName);
             query.Text = "cat";
             await page.View.SubmitSearchAsync();
-            await Program.WaitUntilAsync(() => NamedFrame() is not null && harness.Previews.Requests == 2);
-            Border picture = NamedFrame()!;
+            await Program.WaitUntilAsync(() => NamedFrame(first.PostId) is not null && NamedFrame(second.PostId) is not null);
+            Border picture = NamedFrame(first.PostId)!;
             using MediaNativeInput native = new(window);
-            int previewCount = harness.Previews.Requests;
             await native.MoveAsync(picture);
             await Program.WaitUntilAsync(() => Overlay(picture) is { IsArrangeValid: true, IsEffectivelyVisible: true });
             Image borrowed = CheckBorrowedPicture(picture);
@@ -112,14 +134,14 @@ internal static class TileHoverPreviewNativeChecks
             await native.MoveAsync(picture, new Point(picture.Bounds.Width * .55, picture.Bounds.Height * .5));
             await Task.Delay(TileHoverPreview.DelayMilliseconds + 100);
             Require(Overlay(picture) == null, "A privacy-protected thumbnail opened an unprotected hover.");
-            Require(previewCount == harness.Previews.Requests && harness.Previews.SampleRequests.Count == 0 && harness.Queue.Loads.Count == 0,
+            Require(Volatile.Read(ref mediaRequests) == 2 && media.RequestCount == 2 && harness.Queue.Loads.Count == 0,
                 "Hover issued an additional preview, sample or original request.");
             Program.CaptureWindow(window, "smoke-booru-hover-privacy.png");
         }
         finally { window.Close(); }
 
-        Border? NamedFrame() => page.GetVisualDescendants().OfType<Border>().FirstOrDefault(frame =>
-            frame.Name == "BooruPreviewFrame:101" && frame.IsEffectivelyVisible && frame.IsArrangeValid
+        Border? NamedFrame(string postId) => page.GetVisualDescendants().OfType<Border>().FirstOrDefault(frame =>
+            frame.Name == "BooruPreviewFrame:" + postId && frame.IsEffectivelyVisible && frame.IsArrangeValid
             && frame.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap));
     }
 

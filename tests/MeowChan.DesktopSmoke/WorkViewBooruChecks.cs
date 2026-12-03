@@ -48,7 +48,7 @@ internal sealed class WorkViewBooruChecks : IAsyncDisposable
         if (empty) return; // Review fixture zero-state: retain the same offline ports, with no rows/watchers.
         _h.Serve(pages: 1, perPage: PostIds.Length);
         _h.Watchers.Seed(
-            BooruUiFixtures.Watcher(WatcherIds[0], Query, clock: _h.Clock, hits: 6, queued: 5),
+            BooruUiFixtures.Watcher(WatcherIds[0], Query, clock: _h.Clock, hits: 6, localLinks: 5),
             BooruUiFixtures.Watcher(WatcherIds[1], "landscape", BooruWatcherStatus.Paused, _h.Clock),
             BooruUiFixtures.Watcher(WatcherIds[2], "scenery", BooruWatcherStatus.Error, _h.Clock,
                 errorCode: BooruCodes.ContinuationBlocked)); // actually creates the conditional Restart action
