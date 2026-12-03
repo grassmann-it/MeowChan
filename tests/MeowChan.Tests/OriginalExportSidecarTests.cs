@@ -4,8 +4,10 @@ using MeowChan.Archive;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
 using MeowChan.Interop.Sidecars;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Tests.GoalFixtures;
 
 namespace MeowChan.Tests;
 
@@ -39,6 +41,48 @@ public sealed class OriginalExportSidecarTests
         if (!own && !source) Assert.Equal("{\"metadata\":{\"tags\":[]}}", await File.ReadAllTextAsync(path + ".json"));
         Assert.Equal(1, (await FavoriteOriginalExporter.ExportAsync([original], destination, null, options, default)).AlreadyExists);
         Assert.Equal(2, Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OriginalSidecarsExportSelectedTagsWithoutPersonDetails(bool xmp)
+    {
+        using TempDirectory fixture = new();
+        using ProfileLease lease = ProfileLease.Acquire(fixture.Path);
+        FavoriteExportAsset original = CreateOriginal(fixture.Path, BooruMediaIdentity.Thread("42"), BooruMediaIdentity.MediaIdentifier("42"));
+        MediaAssetReference asset = original.Manifest.FindById(original.AssetId)!;
+        Assert.True(LocalMediaObservation.TryCreate(original.Key.Thread, original.Manifest.Directory, asset.RequestedFileName,
+            asset.AssetId, asset.Length, asset.Sha256, out var observation));
+        MediaPersonTransferFixture.Assign(fixture.Path, lease, new MediaTagSubject.Local(observation!, null));
+
+        var options = new OriginalExportSidecarOptions(privateTags: PrivateTags(original, asset), xmp: xmp,
+            sourceTags: SourceTags(original, asset, [new("artist-fixture", BooruPostClaimTagCategory.Artist),
+                new("character-fixture", BooruPostClaimTagCategory.Character)]));
+        string destination = Path.Combine(fixture.Path, "export");
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportAsync([original], destination, null, options, default);
+        Assert.Equal(1, result.Copied);
+        string path = Assert.Single(result.Items).Path!;
+        Assert.Equal(await File.ReadAllBytesAsync(asset.Path), await File.ReadAllBytesAsync(path));
+        string sidecar = path + (xmp ? ".xmp" : ".json");
+        byte[] wire = await File.ReadAllBytesAsync(sidecar);
+        string[] expected = ["私のタグ", "loose_tag", "artist:artist-fixture", "character:character-fixture"];
+        if (xmp)
+        {
+            DigiKamXmpParseResult parsed = DigiKamXmpCodec.Parse(wire);
+            Assert.True(parsed.Success);
+            Assert.Equal(expected, parsed.Tags);
+        }
+        else
+        {
+            SidecarParseResult parsed = PassiveSidecarCodec.Parse(wire, SidecarProfile.HydrusJsonTagsV1);
+            Assert.True(parsed.Success);
+            Assert.Equal(expected, parsed.Tags);
+        }
+        Assert.Equal(new[] { path, sidecar }.Order(StringComparer.Ordinal),
+            Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+        MediaPersonTransferFixture.AssertNoPersonDetails(Encoding.UTF8.GetString(wire));
+        MediaPersonTransferFixture.AssertNoPersonDetails(Path.GetRelativePath(destination, path));
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using MeowChan.Archive;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
@@ -6,6 +7,7 @@ using MeowChan.Persistence;
 using MeowChan.Rules;
 using MeowChan.Storage;
 using MeowChan.Tests.Tags;
+using MeowChan.Tests.GoalFixtures;
 
 namespace MeowChan.Tests;
 
@@ -52,6 +54,33 @@ public sealed class ArchiveHtmlExportTests
         Assert.Equal(Bytes, await File.ReadAllBytesAsync(Assert.Single(Directory.GetFiles(Path.Combine(moved, "media")))));
         Assert.True(File.Exists(Path.Combine(moved, "style.css")));
         Assert.Empty(Directory.GetDirectories(directory.Path, ".meowchan-export-*"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HtmlExportOmitsPersonDetailsForAnExportedOriginal(bool collection)
+    {
+        await using NativeTransferArchiveFixture fixture = await NativeTransferArchiveFixture.CreateAsync();
+        using TempDirectory output = new();
+        string destination = Path.Combine(output.Path, "export");
+        MediaPersonTransferFixture.Assign(fixture);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(fixture.ProfilePath);
+        if (collection)
+            await ArchiveCollectionHtmlExporter.ExportAsync(reader, [fixture.ThreadId], destination);
+        else
+            await ArchiveHtmlExporter.ExportAsync(reader, fixture.ThreadId, destination);
+
+        bool copiedAssignedOriginal = false;
+        foreach (string file in Directory.GetFiles(destination, "*", SearchOption.AllDirectories))
+        {
+            byte[] content = await File.ReadAllBytesAsync(file);
+            copiedAssignedOriginal |= content.AsSpan().SequenceEqual(fixture.StrictBytes.Span);
+            MediaPersonTransferFixture.AssertNoPersonDetails(Path.GetRelativePath(destination, file));
+            MediaPersonTransferFixture.AssertNoPersonDetails(Encoding.UTF8.GetString(content));
+        }
+        Assert.True(copiedAssignedOriginal);
     }
 
     [Fact]
