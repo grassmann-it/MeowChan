@@ -34,6 +34,26 @@ public sealed class InspectorPostProjectionTests
             ReaderSpoilerMode.Hide, CancellationToken.None).Opening);
     }
 
+    [Theory]
+    [InlineData("Hide", false)]
+    [InlineData("Hover", false)]
+    [InlineData("Always", true)]
+    public void ExpandedRecentTextKeepsLongBodyAndHonorsSpoilerSetting(string spoilerSetting, bool showsSpoilers)
+    {
+        ArchivedThreadView thread = Thread("100", Post("100", "Opening"),
+            Post("101", null),
+            Post("102", "First line<br><span class='spoiler'>private text</span><br>Last line"));
+        InspectorPostProjection projection = InspectorPostProjection.Build(thread, null, 5,
+            ReaderDateStyle.System, Enum.Parse<ReaderSpoilerMode>(spoilerSetting), CancellationToken.None);
+
+        InspectorRecentPost recent = projection.Recent[0];
+        Assert.DoesNotContain("Last line", recent.Excerpt);
+        Assert.Contains("Last line", recent.ExpandedText);
+        Assert.Equal(showsSpoilers, recent.ExpandedText.Contains("private text", StringComparison.Ordinal));
+        Assert.Empty(projection.Recent[1].ExpandedText);
+        Assert.Empty(projection.Recent[1].Excerpt);
+    }
+
     [Fact]
     public void PartialCaptureDoesNotPromoteAReplyToOpeningPost()
     {
@@ -149,5 +169,5 @@ public sealed class InspectorPostProjectionTests
         new(new ArchiveThreadSummary(new("4chan", "wg", id), "https://boards.4chan.org/wg/thread/" + id, string.Empty,
             string.Empty, ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, posts.Length, 1), posts);
 
-    private static CapturedPost Post(string id, string html) => new(id, 0, PostFieldPresence.All, Html: html);
+    private static CapturedPost Post(string id, string? html) => new(id, 0, PostFieldPresence.All, Html: html);
 }

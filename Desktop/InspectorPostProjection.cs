@@ -10,13 +10,15 @@ namespace MeowChan.Desktop;
 
 internal sealed record InspectorOpeningPost(CapturedPost Post, ReaderBodyDocument Body, string Metadata, string PostedFull);
 
-internal sealed record InspectorRecentPost(string Id, string Metadata, string PostedFull, string Excerpt, string MediaCount)
+internal sealed record InspectorRecentPost(string Id, string Metadata, string PostedFull, string Excerpt, string ExpandedText, string MediaCount)
 {
     public string AccessibleName => string.Join(" · ", new[] { Metadata, MediaCount, Excerpt }.Where(part => part.Length != 0));
 }
 
 internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IReadOnlyList<InspectorRecentPost> Recent)
 {
+    private const int PostTextLimit = 65536;
+
     internal static ReaderPostVerdict[]? Classify(ArchivedThreadView thread, CompiledPostFilters filters, CancellationToken token, bool mediaOnly = false)
     {
         bool applyFilters = filters.AppliesTo(thread.Summary.Id);
@@ -47,7 +49,7 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         {
             CapturedPost post = thread.Posts[openingIndex];
             (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(post.Html);
-            if (text.Length > 65536) text = text[..65536] + "\n\n" + Texts.T("archive.displayLimit");
+            text = LimitText(text);
             ResourceId id = thread.Summary.Id;
             ArchiveQuoteRow[] quotes = ArchiveQuoteParser.Parse(id, thread.Summary.Url, post)
                 .Select(quote => new ArchiveQuoteRow(quote)
@@ -72,8 +74,10 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             string number = Texts.T("reader.postNumber", post.PostId);
             string date = Posted(post);
             int mediaCount = post.Attachments?.Count(ThreadMediaPositions.Includes) ?? 0;
+            string text = LimitText(VisibleText(post.Html, spoilers)).Trim();
             recent.Add(new InspectorRecentPost(post.PostId, date.Length == 0 ? number : number + " · " + date,
-                ReaderDateText.PostedFull(post.PostedAt), Excerpt(post.Html, spoilers), Texts.T("detail.mediaCount", mediaCount)));
+                ReaderDateText.PostedFull(post.PostedAt), ArchivePage.ShortenText(text, 2, 160), text,
+                Texts.T("detail.mediaCount", mediaCount)));
         }
 
         return new InspectorPostProjection(opening, recent);
@@ -81,7 +85,14 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
         string Posted(CapturedPost post) => ReaderDateText.Posted(post.PostedAt, dateStyle, openingAt, now);
     }
 
-    private static string Excerpt(string? html, ReaderSpoilerMode spoilers)
+    private static string LimitText(string text)
+    {
+        if (text.Length <= PostTextLimit) return text;
+        int end = char.IsHighSurrogate(text[PostTextLimit - 1]) ? PostTextLimit - 1 : PostTextLimit;
+        return text[..end] + "\n\n" + Texts.T("archive.displayLimit");
+    }
+
+    private static string VisibleText(string? html, ReaderSpoilerMode spoilers)
     {
         (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(html);
         if (spoilers != ReaderSpoilerMode.Always && marks.Any(mark => mark.Kind == ArchiveTextMarkKind.Spoiler))
@@ -97,6 +108,6 @@ internal sealed record InspectorPostProjection(InspectorOpeningPost? Opening, IR
             }
             text = visible.Append(text, offset, text.Length - offset).ToString();
         }
-        return ArchivePage.ShortenText(text, 2, 160);
+        return text;
     }
 }

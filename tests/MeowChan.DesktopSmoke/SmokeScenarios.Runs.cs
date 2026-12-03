@@ -389,7 +389,7 @@ internal static partial class SmokeScenarios
         })
         {
             App = AppBuilder.Configure<ShowcaseSmokeApp>,
-            Seed = ShowcaseData.SeedAsync
+            Seed = ShowcaseData.SeedDownloadsInspectorAsync
         },
         ["downloads-intake"] = new(SmokeStage.AfterCommandRefresh, async mainWindow =>
         {

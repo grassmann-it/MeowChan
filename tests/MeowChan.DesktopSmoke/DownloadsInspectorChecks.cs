@@ -33,7 +33,7 @@ internal static class DownloadsInspectorChecks
             var openingMedia = window.FindControl<InspectorMediaGrid>("InspectorOpeningMedia")!;
             var recent = window.FindControl<ListBox>("InspectorRecentList")!;
             Require(previews.SelectedIndex == 0, "The Post tab was not the default.");
-            await Program.WaitUntilAsync(() => recent.ItemCount == 7 && Loaded(openingMedia), Details);
+            await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
             var openingPanel = (MediaTilePanel)openingMedia.ItemsPanelRoot!;
             Require(!openingPanel.FitSquareCells && openingPanel.Columns == 1
                 && openingPanel.ItemHeight == openingPanel.ColumnWidth, "The opening post stopped using its fixed preview size.");
@@ -45,7 +45,7 @@ internal static class DownloadsInspectorChecks
             Require(window.FindControl<TextBlock>("InspectorPostSubject")!.Text == "Alpine light",
                 "The opening post subject was not shown.");
             Require(tiles.ItemCount == 0, "The media tab was populated before being selected.");
-            Require(((InspectorRecentPost)recent.Items[0]!).Id == "900000008", "The most recent reply was not first.");
+            Require(((InspectorRecentPost)recent.Items[0]!).Id == ShowcaseData.InspectorLongReply, "The most recent reply was not first.");
 
             window.Hide();
             Require(!Loaded(openingMedia), "Hiding the window retained the opening post bitmap.");
@@ -61,8 +61,9 @@ internal static class DownloadsInspectorChecks
             Require(body.Expanded && ReferenceEquals(document, body.Document) && ReferenceEquals(posts, recent.ItemsSource),
                 "A media completion replaced or folded the post projection.");
             window.ArchivePage.ReaderView.HideMedia = true;
-            Require(!openingMedia.IsVisible && openingMedia.ItemCount == 0 && body.Expanded && ReferenceEquals(document, body.Document),
-                "Hiding reader media did not retire only the opening thumbnail.");
+            Require(!openingMedia.IsVisible && openingMedia.ItemCount == 0 && !HasBitmap(recent)
+                && body.Expanded && ReferenceEquals(document, body.Document),
+                "Hiding reader media did not retire the post thumbnails or disturbed the captured text.");
             window.ArchivePage.ReaderView.HideMedia = false;
             await Program.WaitUntilAsync(() => Loaded(openingMedia), Details);
             body.Expanded = false;
@@ -79,16 +80,85 @@ internal static class DownloadsInspectorChecks
             await Program.WaitUntilAsync(() => !gallery.IsVisible && openingTile.IsFocused && Loaded(openingMedia), Details);
 
             ContentControl reader = window.FindControl<ContentControl>("ReaderHost")!;
-            await Program.WaitUntilAsync(() => recent.ContainerFromIndex(1) != null, Details);
-            recent.SelectedIndex = 1;
-            Control reply = recent.ContainerFromIndex(1)!;
+            ListBox readerPosts = window.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
+            Control longReply = await RealizeRecentAsync(0);
+            InspectorRecentPost longPost = (InspectorRecentPost)recent.Items[0]!;
+            Require(!longPost.Excerpt.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal) && !HasBitmap(longReply),
+                "The collapsed text-only reply showed the full text or an unrelated picture.");
+            longReply.Focus();
+            Press(longReply, Key.Space);
+            Control longDetails = Part<StackPanel>(longReply, "RecentPostDetails");
+            Require(!reader.IsVisible && longReply.IsFocused && longDetails.IsVisible
+                && longDetails.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text!.Contains(ShowcaseData.InspectorReplyTail)
+                && !Part<Grid>(longReply, "RecentPostSummary").GetVisualDescendants().OfType<TextBlock>()
+                    .Any(text => text.IsVisible && text.Text == longPost.Excerpt),
+                "Space did not expand the original longer text in place and keep focus on its row.");
+            Button readLong = Part<Button>(longReply, "RecentPostRead");
+            Press(longReply, Key.Tab);
+            Require(readLong.IsFocused, "Tab from the expanded reply did not reach Open in reader.");
+            Press(readLong, Key.Tab, KeyModifiers.Shift);
+            Require(longReply.IsFocused, "Shift+Tab did not return to the expanded reply.");
+            Tap(Part<Grid>(longReply, "RecentPostSummary"));
+            Require(!longDetails.IsVisible && !reader.IsVisible, "A single click did not collapse in place.");
+
+            Control emptyReply = await RealizeRecentAsync(1);
+            Tap(Part<Grid>(emptyReply, "RecentPostSummary"));
+            Require(Part<StackPanel>(emptyReply, "RecentPostDetails").IsVisible && !reader.IsVisible && !HasBitmap(emptyReply),
+                "A reply with no text or media could not be expanded.");
+
+            Control imageReply = await RealizeRecentAsync(2);
+            await Program.WaitUntilAsync(() => HasBitmap(imageReply), Details);
+            Require(((InspectorRecentPost)recent.Items[2]!).Excerpt.Length == 0, "The image-only reply unexpectedly contained text.");
+            Grid imageSummary = Part<Grid>(imageReply, "RecentPostSummary");
+            Image recentImage = imageSummary.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
+            double collapsedWidth = recentImage.Width;
+            Tap(imageSummary);
+            Require(!reader.IsVisible && Part<StackPanel>(imageReply, "RecentPostDetails").IsVisible
+                && recentImage.Width > collapsedWidth, "The image-only reply did not expand its local preview.");
+            SmokeActionClick.Execute(Part<Button>(imageReply, "RecentPostRead"));
+            await CheckImageReaderAndReturnAsync();
+            Tap(imageSummary, twice: true);
+            await CheckImageReaderAndReturnAsync();
+
+            Control reply = await RealizeRecentAsync(3);
+            recent.SelectedIndex = 3;
             reply.Focus();
             Press(reply, Key.Enter);
-            ListBox readerPosts = window.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
             await Program.WaitUntilAsync(() => reader.IsVisible
                 && readerPosts.SelectedItem is ArchivePostRow { Id: "900000007" }, Details);
             Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
             await Program.WaitUntilAsync(() => !reader.IsVisible && reply.IsFocused, Details);
+
+            longReply = await RealizeRecentAsync(0);
+            longReply.Focus();
+            Press(longReply, Key.Space);
+            Press(longReply, Key.Enter);
+            await Program.WaitUntilAsync(() => reader.IsVisible
+                && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorLongReply }, Details);
+            await HideReaderPostAsync(ShowcaseData.Hero.Thread!);
+            await HideReaderPostAsync(ShowcaseData.InspectorLongReply);
+            Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
+            await Program.WaitUntilAsync(() => !reader.IsVisible && recent.ItemCount == 8
+                && window.FindControl<TextBlock>("InspectorPostNotice")!.Text == Texts.T("detail.openingPostUnavailable"), Details);
+            Require(!window.FindControl<Border>("InspectorOpeningPost")!.IsVisible && body.Document == null
+                && !openingMedia.IsVisible && openingMedia.ItemCount == 0
+                && recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorLongReply),
+                "Hiding captured posts in the Reader left their original inspector text or thumbnail accessible.");
+            Require(await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.Hero.Thread!)
+                && await window.ArchivePage.UnhidePostAsync(ShowcaseData.Hero, ShowcaseData.InspectorLongReply),
+                "The fixture filters could not be restored.");
+            await Program.WaitUntilAsync(() => recent.ItemCount == 9 && Loaded(openingMedia), Details);
+
+            window.ArchivePage.ReaderView.HideMedia = true;
+            window.ArchivePage.ReaderView.HideMedia = false;
+            threads.SelectedItem = synthetic.Threads[1];
+            await Program.WaitUntilAsync(() => recent.ItemCount == 3 && recent.ContainerFromIndex(0) is Control secondReply
+                && HasBitmap(secondReply), Details);
+            Require(recent.Items.Cast<InspectorRecentPost>().All(post => post.Id != ShowcaseData.InspectorImageReply)
+                && !Part<StackPanel>(recent.ContainerFromIndex(0)!, "RecentPostDetails").IsVisible,
+                "The new thread inherited the previous reply or its expansion.");
+            threads.SelectedItem = synthetic.Threads[0];
+            await Program.WaitUntilAsync(() => recent.ItemCount == 9, Details);
 
             TabItem postTab = window.FindControl<TabItem>("InspectorPostTab")!;
             postTab.Focus();
@@ -188,13 +258,41 @@ internal static class DownloadsInspectorChecks
             SmokeActionClick.Execute(window.FindControl<Button>("InspectorCloseButton")!);
             await Program.WaitUntilAsync(() => !inspector.IsVisible && tiles.ItemCount == 0);
 
+            async Task<Control> RealizeRecentAsync(int index)
+            {
+                recent.ScrollIntoView(index);
+                await Program.WaitUntilAsync(() => recent.ContainerFromIndex(index) is Control row
+                    && row.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "RecentPostSummary"), Details);
+                return recent.ContainerFromIndex(index)!;
+            }
+
+            async Task HideReaderPostAsync(string id)
+            {
+                await Program.WaitUntilAsync(() => readerPosts.Items.OfType<ArchivePostRow>().Any(post => post.Id == id && !post.IsStub), Details);
+                ArchivePostRow post = readerPosts.Items.OfType<ArchivePostRow>().Single(row => row.Id == id);
+                ContextMenu menu = window.ArchivePage.BuildPostMenu(post, readerPosts);
+                SmokeActionClick.Execute(menu.Items.OfType<MenuItem>().Single(item => Equals(item.Tag, "post.hide")));
+                await window.ArchivePage.PostFilterTask;
+                Require(window.ArchivePage.PostFilters?.IsHidden(ShowcaseData.Hero, id) == true,
+                    "The Reader's Hide post action did not save its filter.");
+            }
+
+            async Task CheckImageReaderAndReturnAsync()
+            {
+                await Program.WaitUntilAsync(() => reader.IsVisible
+                    && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorImageReply }, Details);
+                Require(!HasBitmap(recent), "The covered mini-reader retained a thumbnail lease.");
+                Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
+                await Program.WaitUntilAsync(() => !reader.IsVisible && imageReply.IsFocused && HasBitmap(imageReply), Details);
+            }
+
             string Details() => $"items={tiles.ItemCount}; visible={tiles.IsEffectivelyVisible}; inspector={inspector.Bounds}; "
                 + $"grid={tiles.Bounds}; notice={window.FindControl<TextBlock>("InspectorMediaNotice")!.Text}; "
                 + $"posts={recent.ItemCount}; postNotice={window.FindControl<TextBlock>("InspectorPostNotice")!.Text}";
         }
 
         await MediaRetryChecks.RunAsync(window);
-        Console.WriteLine("SMOKE downloads inspector: opening post, recent replies, keyboard tabs, exact reader and gallery targets, board state, cached previews and compact layout.");
+        Console.WriteLine("SMOKE downloads inspector: expanded text-only, image-only and empty replies, exact reader and gallery targets, focus return, board state, cached previews and compact layout.");
     }
 
     private static async Task CaptureThemesAsync(MainWindow window, string tab)
@@ -211,14 +309,24 @@ internal static class DownloadsInspectorChecks
         await WorkViewCaptures.SetThemeAsync(window, originalTheme);
     }
 
-    private static void Press(Control control, Key key) =>
-        control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, Source = control });
+    private static void Press(Control control, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
+        control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = control });
+
+    private static void Tap(Control target, bool twice = false) =>
+        target.RaiseEvent(new TappedEventArgs(twice ? InputElement.DoubleTappedEvent : InputElement.TappedEvent,
+            new PointerEventArgs(InputElement.PointerReleasedEvent, target, new Pointer(0, PointerType.Mouse, true),
+                null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
+
+    private static T Part<T>(Control row, string name) where T : Control =>
+        row.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
 
     private static void CloseGallery(GalleryViewer gallery) =>
         SmokeActionClick.Execute(gallery.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose"));
 
-    private static bool Loaded(InspectorMediaGrid grid) =>
-        grid.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
+    private static bool Loaded(InspectorMediaGrid grid) => HasBitmap(grid);
+
+    private static bool HasBitmap(Control control) =>
+        control.GetVisualDescendants().OfType<Image>().Any(image => image.Source is Bitmap);
 
     private static void Require(bool condition, string failure)
     {

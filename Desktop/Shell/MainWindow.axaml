@@ -612,29 +612,9 @@
                             </Border>
                             <Grid x:Name="InspectorRecentPosts" Grid.Row="2" RowDefinitions="Auto,*" IsVisible="False">
                                 <TextBlock x:Name="InspectorRecentHeading" Classes="section-title" Margin="0,4" AutomationProperties.LiveSetting="Polite" />
-                                <ListBox x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts"
+                                <controls:InspectorRecentPostList x:Name="InspectorRecentList" Grid.Row="1" Classes="inspector-recent-posts"
                                          KeyboardNavigation.TabNavigation="Once" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
-                                    <ListBox.ItemsPanel>
-                                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
-                                    </ListBox.ItemsPanel>
-                                    <ListBox.Styles>
-                                        <Style Selector="ListBoxItem" x:DataType="desktop:InspectorRecentPost">
-                                            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
-                                            <Setter Property="ToolTip.Tip" Value="{Binding PostedFull}" />
-                                        </Style>
-                                    </ListBox.Styles>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate x:DataType="desktop:InspectorRecentPost">
-                                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="{StaticResource Workspace.Space.4}">
-                                                <TextBlock Classes="workspace-meta" Text="{Binding Metadata}" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Grid.Column="1" Classes="workspace-meta" Text="{Binding MediaCount}" />
-                                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding Excerpt}" TextWrapping="Wrap"
-                                                           MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
                             </Grid>
                         </Grid>
                         <Grid x:Name="InspectorMediaBody" Grid.Row="3" RowDefinitions="Auto,*" Margin="12,0,4,8" IsVisible="False">

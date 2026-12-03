@@ -375,10 +375,11 @@ echten Bildern braucht es ein separat freigegebenes Modell und einen CPU-Inferen
    to open the Reader, or right-click for **Read posts**, **Open in gallery** and
    **Export as HTML**. Downloads thread rows also open the reader on double-click;
    use Shift+Enter or the context menu for the gallery. Board rows open their
-   details instead. To jump straight to a captured post, click it under
-   **Recent posts** in the Downloads thread details, or select it there and press
-   Enter or Space. Opening local content never initiates a download. Saved media
-   remain usable offline; post reading requires captured posts.
+   details instead. Under **Recent posts** in the Downloads thread details, click a
+   reply or press Space on its row to expand it in place. Double-click the row,
+   press Enter, or choose **Open in reader** to jump to that reply. Opening local
+   content never initiates a download. Saved media remain usable offline. Reading
+   requires captured posts.
 
 The header uses words beside the rates: **Down / Up** for network traffic and
 **Read / Write** for disk traffic (German: **Download / Upload**, **Lesen / Schreiben**),

@@ -15,12 +15,19 @@ internal static class ShowcaseData
     internal static readonly ResourceId Hero = new("4chan", "wg", "900000001");
     internal const int ThreadCount = 56;
     internal const string Search = "landscape";
+    internal const string InspectorLongReply = "900000010";
+    internal const string InspectorImageReply = "900000008";
+    internal const string InspectorEmptyReply = "900000009";
+    internal const string InspectorReplyTail = "The final line belongs to the text-only reply.";
     private static readonly DateTimeOffset Epoch = new(2026, 10, 18, 16, 0, 0, TimeSpan.Zero);
     private static readonly string[] Subjects =
     ["Alpine light", "Quiet coast", "Forest layers", "Desert evening", "Blue hour", "Island reflections", "Autumn valley", "Northern sky"];
 
     // Must run before App/DesktopSessionHost acquires its own lease. The caller owns profile cleanup.
-    internal static async Task SeedAsync(string profile)
+    internal static Task SeedAsync(string profile) => SeedAsync(profile, inspectorPosts: false);
+    internal static Task SeedDownloadsInspectorAsync(string profile) => SeedAsync(profile, inspectorPosts: true);
+
+    private static async Task SeedAsync(string profile, bool inspectorPosts)
     {
         Directory.CreateDirectory(profile);
         using ProfileLease lease = ProfileLease.Acquire(profile);
@@ -61,6 +68,13 @@ internal static class ShowcaseData
                     Subjects[art], "Demo artist", body, Attachments:
                     [new CapturedAttachment(0, mediaId, Url: mediaUrl.AbsoluteUri, OriginalFileName: name,
                         PlannedPath: path, ExpectedSize: artwork[art].Length, ExpectedMd5: md5)]));
+            }
+            if (inspectorPosts && index == 0)
+            {
+                posts[^1] = posts[^1] with { Html = null, Subject = null };
+                posts.Add(new(InspectorEmptyReply, count, PostFieldPresence.All));
+                posts.Add(new(InspectorLongReply, count + 1, PostFieldPresence.All,
+                    Html: string.Concat(Enumerable.Repeat("A line in the synthetic drawing journal.<br>", 12)) + InspectorReplyTail));
             }
             string title = index == 0 ? "Landscape sketchbook — mountains & reflections"
                 : $"Landscape studies {index + 1:00} — {Subjects[index % Subjects.Length]}";

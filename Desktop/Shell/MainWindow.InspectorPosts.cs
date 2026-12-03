@@ -7,13 +7,10 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
-using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
-using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -29,9 +26,11 @@ public partial class MainWindow
     private sealed record InspectorPostRead(InspectorPostStamp Stamp, ArchivedThreadView Thread, InspectorPostProjection Projection,
         ReaderPostVerdict[]? Verdicts);
 
-    private InspectorThreadStamp? _inspectorOpeningMediaStamp;
-    private InspectorThreadStamp? _inspectorRequestedOpeningMedia;
-    private CancellationTokenSource? _inspectorOpeningMediaRead;
+    private sealed record InspectorPostThumbnails(GalleryEntry? Opening, IReadOnlyDictionary<string, GalleryEntry> Recent);
+
+    private InspectorThreadStamp? _inspectorPostMediaStamp;
+    private InspectorThreadStamp? _inspectorRequestedPostMedia;
+    private CancellationTokenSource? _inspectorPostMediaRead;
     private GalleryEntryKey? _inspectorOpeningMediaEntry;
 
     private InspectorPostStamp? _inspectorPostStamp;
@@ -51,8 +50,9 @@ public partial class MainWindow
         ReaderBodyTextBlock.SetFoldThresholdLines(InspectorPostText, ReaderDisplayLimits.FoldLinesMinimum);
         InspectorPostText.QuoteInvoked += OnInspectorQuoteInvoked;
         InspectorPostText.LinkInvoked += OnInspectorLinkInvoked;
-        InspectorRecentList.AddHandler(KeyDownEvent, OnInspectorRecentKey, RoutingStrategies.Tunnel);
-        InspectorRecentList.Tapped += OnInspectorRecentTapped;
+        InspectorRecentList.UseDecodeGate(gate);
+        InspectorRecentList.OpenRequested += (post, origin) =>
+            OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
     }
 
     private void LocalizeInspectorPosts()
@@ -68,25 +68,27 @@ public partial class MainWindow
 
     private void RefreshInspectorPosts(InspectorThreadStamp media, CompiledPostFilters filters)
     {
-        _inspectorRequestedOpeningMedia = media;
+        _inspectorRequestedPostMedia = media;
         InspectorPostStamp stamp = new(media.Content, filters, _config.InspectorPostLimit,
             ReaderSettingsPreferences.DateStyle(_config), ReaderSettingsPreferences.Spoilers(_config), Texts.Language,
             InspectorMediaOnly);
         if (_inspectorPostStamp == stamp)
         {
-            RefreshInspectorOpeningMedia();
+            RefreshInspectorPostMedia();
             return;
         }
 
         CancelInspectorPostRead();
-        ClearInspectorOpeningMedia();
+        ClearInspectorPostMedia();
         if (_inspectorPostResult is not { } previous)
             SetInspectorPostNotice("detail.postsLoading");
         else if (previous.Stamp.Filters != stamp.Filters || previous.Stamp.MediaOnly != stamp.MediaOnly
             || previous.Stamp.Spoilers != stamp.Spoilers)
         {
             InspectorOpeningPost.IsVisible = false;
+            ResetInspectorPostText();
             InspectorRecentPosts.IsVisible = false;
+            InspectorRecentList.SetPosts(null);
             SetInspectorPostNotice("detail.postsLoading");
         }
 
@@ -119,7 +121,7 @@ public partial class MainWindow
             _inspectorPostRead = null;
             ApplyInspectorPosts(result, stamp.Spoilers);
             _inspectorPostResult = result;
-            RefreshInspectorOpeningMedia();
+            RefreshInspectorPostMedia();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)
@@ -132,79 +134,95 @@ public partial class MainWindow
         }
     }
 
-    private void RefreshInspectorOpeningMedia()
+    private void RefreshInspectorPostMedia()
     {
-        if (InspectorHidesMedia || _inspectorPostResult is not { Projection.Opening: { Post.Attachments.Count: > 0 } opening } result
-            || result.Stamp != _inspectorPostStamp || _inspectorRequestedOpeningMedia is not { } media)
+        if (InspectorHidesMedia || _inspectorPostResult is not { } result
+            || result.Stamp != _inspectorPostStamp || _inspectorRequestedPostMedia is not { } media)
         {
-            ClearInspectorOpeningMedia();
+            ClearInspectorPostMedia();
             return;
         }
 
         InspectorOpeningMedia.SetDecodePaused(false);
-        if (_inspectorOpeningMediaStamp == media || _inspectorOpeningMediaRead != null) return;
-        _inspectorOpeningMediaStamp = media;
-        _inspectorOpeningMediaRead = new CancellationTokenSource();
-        CancellationToken token = _inspectorOpeningMediaRead.Token;
-        OpenActions.Start(() => LoadInspectorOpeningMediaAsync(result, media, opening.Post, token), "inspector.opening-thumbnail");
+        InspectorRecentList.SetDecodePaused(false);
+        if (_inspectorPostMediaStamp == media || _inspectorPostMediaRead != null) return;
+        _inspectorPostMediaStamp = media;
+        if (result.Projection.Opening?.Post.Attachments is not { Count: > 0 }
+            && !result.Projection.Recent.Any(reply => result.Thread.Posts[result.Thread.FindPostIndex(reply.Id)].Attachments is { Count: > 0 })) return;
+        _inspectorPostMediaRead = new CancellationTokenSource();
+        CancellationToken token = _inspectorPostMediaRead.Token;
+        OpenActions.Start(() => LoadInspectorPostMediaAsync(result, media, token), "inspector.post-thumbnails");
     }
 
-    private async Task LoadInspectorOpeningMediaAsync(InspectorPostRead result, InspectorThreadStamp media,
-        CapturedPost opening, CancellationToken token)
+    private async Task LoadInspectorPostMediaAsync(InspectorPostRead result, InspectorThreadStamp media, CancellationToken token)
     {
         try
         {
-            GalleryEntry? thumbnail = await Task.Run(() => ReadInspectorOpeningThumbnailAsync(result.Thread, opening, token), token);
+            InspectorPostThumbnails thumbnails = await Task.Run(() => ReadInspectorPostThumbnailsAsync(result, token), token);
             if (token.IsCancellationRequested || !CanShowInspectorPreviews() || !InspectorPostBody.IsVisible
-                || InspectorHidesMedia || !ReferenceEquals(_inspectorPostResult, result)) return;
-            if (_inspectorOpeningMediaEntry != thumbnail?.EntryKey)
+                || InspectorHidesMedia || !ReferenceEquals(_inspectorPostResult, result)
+                || _inspectorRequestedPostMedia?.Directory != media.Directory) return;
+            GalleryEntry? opening = thumbnails.Opening;
+            if (_inspectorOpeningMediaEntry != opening?.EntryKey)
             {
-                _inspectorOpeningMediaEntry = thumbnail?.EntryKey;
-                if (thumbnail is null) InspectorOpeningMedia.ClearEntries();
-                else InspectorOpeningMedia.SetEntries([thumbnail], 1);
-                InspectorOpeningMedia.IsVisible = thumbnail is not null;
+                _inspectorOpeningMediaEntry = opening?.EntryKey;
+                if (opening is null) InspectorOpeningMedia.ClearEntries();
+                else InspectorOpeningMedia.SetEntries([opening], 1);
+                InspectorOpeningMedia.IsVisible = opening is not null;
             }
+            InspectorRecentList.SetThumbnails(thumbnails.Recent);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (!token.IsCancellationRequested)
+                Serilog.Log.Debug("Could not read the Downloads post thumbnails ({FailureType}).", error.GetType().Name);
+        }
         finally
         {
             if (!token.IsCancellationRequested)
             {
-                _inspectorOpeningMediaRead?.Dispose();
-                _inspectorOpeningMediaRead = null;
-                if (_inspectorRequestedOpeningMedia != media && CanShowInspectorPreviews() && InspectorPostBody.IsVisible)
-                    RefreshInspectorOpeningMedia();
+                _inspectorPostMediaRead?.Dispose();
+                _inspectorPostMediaRead = null;
+                if (_inspectorRequestedPostMedia != media && CanShowInspectorPreviews() && InspectorPostBody.IsVisible)
+                    RefreshInspectorPostMedia();
             }
         }
     }
 
-    private static async Task<GalleryEntry?> ReadInspectorOpeningThumbnailAsync(ArchivedThreadView thread,
-        CapturedPost opening, CancellationToken token)
+    private static async Task<InspectorPostThumbnails> ReadInspectorPostThumbnailsAsync(InspectorPostRead result, CancellationToken token)
     {
-        try
+        ArchivedThreadView thread = result.Thread;
+        List<MediaAssetSnapshot> manifests = new();
+        foreach (string directory in thread.MediaDirectories)
+            manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false));
+        // Resolve only the posts the current reader verdicts admitted to the inspector.
+        GalleryEntry? opening = result.Projection.Opening is { } first ? ResolveImage(first.Post) : null;
+        Dictionary<string, GalleryEntry> recent = new(StringComparer.Ordinal);
+        foreach (InspectorRecentPost reply in result.Projection.Recent)
         {
-            List<MediaAssetSnapshot> manifests = new();
-            foreach (string directory in thread.MediaDirectories)
-                manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false));
-            foreach (CapturedAttachment attachment in opening.Attachments!.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
+            token.ThrowIfCancellationRequested();
+            if (ResolveImage(thread.Posts[thread.FindPostIndex(reply.Id)]) is { } entry) recent.Add(reply.Id, entry);
+        }
+        return new(opening, recent);
+
+        GalleryEntry? ResolveImage(CapturedPost post)
+        {
+            if (post.Attachments is not { Count: > 0 } attachments) return null;
+            foreach (CapturedAttachment attachment in attachments.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
             {
                 token.ThrowIfCancellationRequested();
-                if (MediaAttachmentResolver.Resolve(manifests, thread.Summary.Id, opening.PostId, attachment) is not { } match) continue;
+                if (MediaAttachmentResolver.Resolve(manifests, thread.Summary.Id, post.PostId, attachment) is not { } match) continue;
                 GalleryAssetKey key = new(thread.Summary.Id, match.Snapshot.Directory, match.Asset.AssetId);
-                GalleryEntry entry = new(key, match.Snapshot, match.Asset, opening, attachment, !match.Asset.IsCurrent, false)
+                GalleryEntry entry = new(key, match.Snapshot, match.Asset, post, attachment, !match.Asset.IsCurrent, false)
                 {
                     ThreadUrl = thread.Summary.Url,
                     AttachmentResolution = match
                 };
                 if (entry.Kind == SavedMediaKind.Image) return entry;
             }
+            return null;
         }
-        catch (Exception error) when (error is not OperationCanceledException)
-        {
-            if (!token.IsCancellationRequested)
-                Serilog.Log.Debug("Could not read the opening post thumbnail ({FailureType}).", error.GetType().Name);
-        }
-        return null;
     }
 
     private void ApplyInspectorPosts(InspectorPostRead? result, ReaderSpoilerMode spoilers)
@@ -227,7 +245,7 @@ public partial class MainWindow
             ReaderBodyTextBlock.SetSpoilerMode(InspectorPostText, spoilers);
             InspectorPostText.Document = opening.Body;
         }
-        InspectorRecentList.ItemsSource = result?.Projection.Recent;
+        InspectorRecentList.SetPosts(result?.Projection.Recent);
         if (result is not null && _inspectorPostResult is not null)
             Dispatcher.UIThread.Post(() =>
             {
@@ -262,25 +280,27 @@ public partial class MainWindow
     private void PauseInspectorPosts()
     {
         InspectorOpeningMedia.SetDecodePaused(true);
+        InspectorRecentList.SetDecodePaused(true);
         CancelInspectorOpeningGallery();
-        if (_inspectorOpeningMediaRead != null) CancelInspectorOpeningMediaRead();
+        if (_inspectorPostMediaRead != null) CancelInspectorPostMediaRead();
         if (_inspectorPostRead == null) return;
         CancelInspectorPostRead();
         _inspectorPostStamp = null;
     }
 
-    private void CancelInspectorOpeningMediaRead()
+    private void CancelInspectorPostMediaRead()
     {
-        _inspectorOpeningMediaRead?.Cancel();
-        _inspectorOpeningMediaRead?.Dispose();
-        _inspectorOpeningMediaRead = null;
-        _inspectorOpeningMediaStamp = null;
+        _inspectorPostMediaRead?.Cancel();
+        _inspectorPostMediaRead?.Dispose();
+        _inspectorPostMediaRead = null;
+        _inspectorPostMediaStamp = null;
     }
 
-    private void ClearInspectorOpeningMedia()
+    private void ClearInspectorPostMedia()
     {
         CancelInspectorOpeningGallery();
-        CancelInspectorOpeningMediaRead();
+        CancelInspectorPostMediaRead();
+        InspectorRecentList.SetThumbnails(null);
         InspectorOpeningMedia.IsVisible = false;
         if (_inspectorOpeningMediaEntry is null) return;
         InspectorOpeningMedia.ClearEntries();
@@ -299,16 +319,16 @@ public partial class MainWindow
     private void ClearInspectorPosts()
     {
         PauseInspectorPosts();
-        ClearInspectorOpeningMedia();
+        ClearInspectorPostMedia();
         if (_inspectorPostStamp == null && _inspectorPostResult == null && _inspectorPostNoticeKey == null) return;
         _inspectorPostStamp = null;
         _inspectorPostResult = null;
-        _inspectorRequestedOpeningMedia = null;
+        _inspectorRequestedPostMedia = null;
         InspectorOpeningPost.IsVisible = false;
         ResetInspectorPostText();
         InspectorRecentPosts.IsVisible = false;
         InspectorRecentHeading.Text = string.Empty;
-        InspectorRecentList.ItemsSource = null;
+        InspectorRecentList.SetPosts(null);
         (InspectorRecentList.Scroll as ScrollViewer)?.ScrollToHome();
         SetInspectorPostNotice(null);
     }
@@ -321,26 +341,9 @@ public partial class MainWindow
         if (!InspectorPostText.Expanded) InspectorPostScroll.Offset = default;
     }
 
-    private void OnInspectorRecentKey(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Enter or Key.Space)
-            || InspectorRecentList.SelectedItem is not InspectorRecentPost post) return;
-        e.Handled = true;
-        Control origin = InspectorRecentList.ContainerFromIndex(InspectorRecentList.SelectedIndex) ?? InspectorRecentList;
-        OpenActions.Start(() => OpenInspectorPostAsync(post.Id, origin), "inspector.read-post");
-    }
-
-    private void OnInspectorRecentTapped(object? sender, TappedEventArgs e)
-    {
-        if (e.Source is not Visual visual || visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not
-            { DataContext: InspectorRecentPost post } item) return;
-        e.Handled = true;
-        OpenActions.Start(() => OpenInspectorPostAsync(post.Id, item), "inspector.read-post");
-    }
-
     private bool CanActivateInspectorPost(InspectorPostStamp stamp) => InspectorPostBody.IsVisible
         && _inspectorPostStamp == stamp && _inspectorPostResult?.Stamp == stamp && InspectorPostSettingsCurrent(stamp)
-        && _inspectorRequestedOpeningMedia is { } media && CanActivateInspectorThread(media);
+        && _inspectorRequestedPostMedia is { } media && CanActivateInspectorThread(media);
 
     private bool InspectorPostSettingsCurrent(InspectorPostStamp stamp) =>
         ReferenceEquals(stamp.Filters, InspectorPostFilters) && stamp.MediaOnly == InspectorMediaOnly;
