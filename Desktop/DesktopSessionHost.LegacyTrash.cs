@@ -85,6 +85,28 @@ internal sealed partial class DesktopSessionHost
                 AuthorizeLegacyTrashLocation(current, token, approved.TargetPath);
             }, admission, token), token));
 
+    internal Task<LegacyTrashReleasePreview> PrepareLegacyTrashReleaseOriginalAsync(LegacyTrashEntry approved,
+        CancellationToken token = default) => Task.Run(() =>
+    {
+        EnsureReady();
+        var current = LegacyTrash.Read().SingleOrDefault(e => e.Id == approved.Id);
+        if (current == null || !current.CanReleaseOriginal || !MatchesLegacyTrashRow(approved, current))
+            throw LegacyTrashSelection.Unavailable();
+        AuthorizeLegacyTrashLocation(current, token);
+        return LegacyTrash.PrepareReleaseOriginal(current.Id, current.RecoveryRevision, token);
+    }, token);
+
+    internal Task ReleaseLegacyTrashOriginalAsync(LegacyTrashReleasePreview approved, CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(ReleaseLegacyTrashOriginalAsync), "existing-media", admission => Task.Run(() =>
+            LegacyTrash.ReleaseOriginal(approved, current =>
+            {
+                EnsureReady();
+                if (!current.CanReleaseOriginal || current.Id != approved.Id || current.RecoveryRevision != approved.RecoveryRevision
+                    || current.Snapshot != approved.Snapshot || current.StageIdentity != approved.StageIdentity)
+                    throw LegacyTrashSelection.Unavailable();
+                AuthorizeLegacyTrashLocation(current, token);
+            }, admission, token), token));
+
     private void AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
     {
         EnsureReady();
