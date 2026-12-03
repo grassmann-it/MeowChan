@@ -3559,6 +3559,20 @@ nur ein bestätigter nutzbarer Ordner.
 
 ## Missing media and finished threads
 
+For a thread download, MeowChan can copy an original already verified for
+another thread in the same profile when the requested file has a confirmed
+SHA-256. This can restore a missing 4chan or 8kun original whose exact
+revision was saved before. The destination gets its own file. If the identity
+or local copy cannot be verified, the normal download runs. No setup is needed.
+
+MeowChan kann für einen Thread ein bereits geprüftes Original aus einem
+anderen Thread desselben Profils kopieren, wenn die angeforderte Datei durch
+SHA-256 belegt ist. So kann etwa ein fehlendes Original eines 4chan- oder
+8kun-Threads wiederbeschafft werden, dessen genaue Revision früher gespeichert
+wurde. Am Ziel entsteht eine eigene Datei. Lässt sich die Identität oder die
+lokale Kopie nicht bestätigen, läuft der gewöhnliche Download. Die
+Wiederverwendung erfolgt automatisch.
+
 To check a thread’s originals, select one thread in **Archive** and choose
 **Check local files…** from its context menu, or open **Thread** in the reader.
 In **Downloads**, the context menu of one thread or board offers the same check.
