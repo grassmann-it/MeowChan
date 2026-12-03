@@ -87,12 +87,16 @@ public sealed class LegacyTrashPosixTests
 
         File.Move(files.OriginalPath, files.SavedOccupantPath);
         File.Move(files.SavedOriginalPath, files.OriginalPath);
-        string hidden = Path.Combine(returned.Payload.AbsoluteDirectory, ".other-file");
+        string stage = returned.Payload.AbsoluteDirectory;
+        string stageToken = returned.Payload.DirectoryIdentity;
+        string hidden = Path.Combine(stage, ".other-file");
         File.WriteAllBytes(hidden, MediaFiles.NewOccupant);
+        Assert.False(LegacyMediaPosixFile.IsStageEmpty(stage, stageToken));
         Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.PrepareReleaseOriginal(returned.Id, returned.RecoveryRevision, default));
         Assert.Equal(MediaFiles.NewOccupant, File.ReadAllBytes(hidden));
         Assert.True(service.ContainsOriginalPath(files.OriginalPath));
         File.Delete(hidden);
+        Assert.True(LegacyMediaPosixFile.IsStageEmpty(stage, stageToken));
 
         LegacyTrashReleasePreview release = service.PrepareReleaseOriginal(returned.Id, returned.RecoveryRevision, default);
         service.ReleaseOriginal(release, entry => Assert.Equal(returned.OwnerRevision, entry.OwnerRevision), admission, default);
@@ -100,7 +104,7 @@ public sealed class LegacyTrashPosixTests
         Assert.False(service.ContainsOriginalPath(files.OriginalPath));
         Assert.Equal(approved.Evidence, EvidenceAt(approved.Original));
         Assert.Equal(rival, EvidenceAt(files.At(files.SavedOccupantPath)));
-        Assert.True(Directory.Exists(returned.Payload.AbsoluteDirectory));
+        Assert.True(Directory.Exists(stage));
     }
 
     [LegacyTrashPosixFact]
