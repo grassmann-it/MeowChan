@@ -16,7 +16,8 @@ namespace MeowChan.Gallery;
 /// </summary>
 internal static class FolderSourceProjection
 {
-    internal static IReadOnlyList<MediaLibraryEntry> EntriesOf(FolderSourceCatalogSnapshot catalog, CancellationToken cancellationToken = default)
+    internal static IReadOnlyList<MediaLibraryEntry> EntriesOf(FolderSourceCatalogSnapshot catalog, CancellationToken cancellationToken = default,
+        LegacyTrashReservations? reservations = null)
     {
         ArgumentNullException.ThrowIfNull(catalog);
         List<MediaLibraryEntry> entries = new(catalog.Items.Count);
@@ -24,6 +25,8 @@ internal static class FolderSourceProjection
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (catalog.Root(item.RootId) is not { } root) continue;
+            if (reservations?.ContainsName(item.Name) == true
+                && reservations.Contains(FolderSourceIdentity.AbsolutePath(root.Path, item.RelativePath))) continue;
             entries.Add(EntryOf(catalog.VirtualRoot, root, item));
         }
         return entries.AsReadOnly();

@@ -336,11 +336,15 @@ internal static class MediaLibraryIndexBuilder
                 or Microsoft.Data.Sqlite.SqliteException) { }
             if (folders == null)
             {
-                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.FolderItemId != null));
+                // Only the matching real leaf could refer to a parked file. The shadow catalog
+                // is required to prove which physical directory owns a virtual folder item.
+                var reservations = manifests.Reservations;
+                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.FolderItemId != null
+                    && (reservations == null || reservations.IsEmpty || entry.Name is { } name && !reservations.ContainsName(name))));
                 complete = false;
                 warnings.Add("Folders: the folder source catalog could not be read.");
             }
-            else entries.AddRange(FolderSourceProjection.EntriesOf(folders, cancellationToken));
+            else entries.AddRange(FolderSourceProjection.EntriesOf(folders, cancellationToken, manifests.Reservations));
         }
         if (noArchive != null && entries.Count == 0) throw noArchive;
         return new MediaLibrarySnapshot(entries, states, warnings, complete, providerManifests);

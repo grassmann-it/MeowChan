@@ -16,6 +16,7 @@ internal sealed class LegacyTrashReservations
     private readonly Dictionary<string, HashSet<string>> _tokens = new(StringComparer.Ordinal);
     private readonly HashSet<string> _names = new(Paths);
     internal bool IsEmpty => _names.Count == 0;
+    internal bool ContainsName(string name) => _names.Contains(name);
 
     internal void Add(string directory, string name, string token)
     {

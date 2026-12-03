@@ -487,6 +487,45 @@ public sealed class FolderSourceTests
         Assert.Equal(before, Fingerprint(fixture.Media));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFolderSourceCannotPresentOrHashAReplacementAtAParkedOriginal(bool previouslyHashed)
+    {
+        using Fixture fixture = new();
+        string original = fixture.Write("held/image.png", Png);
+        fixture.Write("independent/image.png", Png);
+        var root = fixture.AddRoot();
+        fixture.Scan(root);
+        var items = fixture.Catalog.Read().Items;
+        var item = items.Single(row => row.RelativePath == "held/image.png");
+        var other = items.Single(row => row.RelativePath == "independent/image.png");
+        await using FolderSourceHasher hasher = new(fixture.Catalog);
+        using var registered = new FolderSourceManifests(fixture.Catalog, hasher).Register();
+        string virtualDirectory = FolderSourceIdentity.VirtualDirectory(fixture.Profile, root.Id, item.Id);
+        MediaAssetSnapshot? earlier = previouslyHashed ? await MediaAssetReader.OpenAsync(virtualDirectory) : null;
+
+        var parked = LegacyTrashMediaAccessTests.Reserve(fixture.Lease, original, Png, LegacyTrashPhase.Parked);
+        string payload = Path.Combine(fixture.Temp.Path, "held-original");
+        File.Move(original, payload);
+        fixture.Write("held/image.png", Png);
+
+        Assert.Equal(FolderSourceHashOutcome.Missing, (await hasher.HashAsync(item.Id, FolderSourceHashPriority.UserAction)).Outcome);
+        Assert.Equal(previouslyHashed, fixture.Catalog.Find(item.Id)!.Value.Item.Sha256 != null);
+        Assert.Equal(MediaManifestStatus.Missing, (await MediaAssetReader.OpenAsync(virtualDirectory)).Status);
+        if (earlier != null)
+            await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => earlier.OpenVerifiedReadAsync(item.AssetId));
+        var index = await MediaLibraryIndexBuilder.BuildAsync(_ => throw new FileNotFoundException(),
+            new MediaManifestCache(profileDirectory: fixture.Profile), readFolderSources: fixture.Catalog.Read);
+        Assert.Equal(other.AssetId, Assert.Single(index.Entries).AssetId);
+        Assert.Equal(FolderSourceHashOutcome.Hashed, (await hasher.HashAsync(other.Id, FolderSourceHashPriority.View)).Outcome);
+
+        File.Delete(original);
+        File.Move(payload, original);
+        new LegacyTrashStore(fixture.Lease).Remove(parked);
+        Assert.Equal(MediaManifestStatus.Available, (await MediaAssetReader.OpenAsync(virtualDirectory)).Status);
+    }
+
     [Fact]
     public async Task TheIndexShowsUnhashedFilesAsPresentLooseEntriesAndNeverSavesThemInTheCache()
     {

@@ -241,19 +241,23 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         if (uncommitted) await CommitPendingAsync().ConfigureAwait(false);
         (FolderSourceItem Item, FolderSourceRoot Root)? found = _catalog.Find(itemId);
         if (found is not { } pair || pair.Item.State == FolderSourceItemState.Missing) return new(FolderSourceHashOutcome.Missing, found?.Item);
-        if (pair.Item.State == FolderSourceItemState.Hashed) return new(FolderSourceHashOutcome.AlreadyHashed, pair.Item);
+        string path = FolderSourceIdentity.AbsolutePath(pair.Root.Path, pair.Item.RelativePath);
+        if (pair.Item.State == FolderSourceItemState.Hashed)
+            return Storage.LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, path)
+                ? new(FolderSourceHashOutcome.Missing, null) : new(FolderSourceHashOutcome.AlreadyHashed, pair.Item);
         if (PriorityOf(job) != FolderSourceHashPriority.UserAction && pair.Item.Length > MaxFileBytes) return new(FolderSourceHashOutcome.TooLarge, pair.Item);
         await AcquireAsync(job, token).ConfigureAwait(false);
         (FolderSourceHashOutcome outcome, string? sha) result;
         try
         {
             token.ThrowIfCancellationRequested(); // Granted while the last request was leaving: nothing is read.
-            string path = FolderSourceIdentity.AbsolutePath(pair.Root.Path, pair.Item.RelativePath);
+            if (Storage.LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, path)) return new(FolderSourceHashOutcome.Missing, null);
             result = HashFileForTests is { } fake ? await fake(path, pair.Item, token).ConfigureAwait(false)
                 : await HashFileAsync(pair.Root.Path, pair.Item, PriorityOf(job) != FolderSourceHashPriority.Background, token).ConfigureAwait(false);
         }
         finally { Release(job); }
         if (result.outcome != FolderSourceHashOutcome.Hashed || result.sha == null) return new(result.outcome, pair.Item);
+        if (Storage.LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, path)) return new(FolderSourceHashOutcome.Missing, null);
         FolderSourceItem hashed = pair.Item with { Sha256 = result.sha, State = FolderSourceItemState.Hashed };
         // Only a view or a user action waits for its digest to be committed; the background pass goes on reading.
         if (!await RecordAsync(new(itemId, pair.Item.Length, pair.Item.ModifiedTicks, result.sha), PriorityOf(job) != FolderSourceHashPriority.Background)

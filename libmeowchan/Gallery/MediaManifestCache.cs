@@ -34,6 +34,8 @@ internal sealed class MediaManifestCache
     private readonly string? _profileDirectory;
     private Lazy<LegacyTrashReservations>? _reservations;
 
+    internal LegacyTrashReservations? Reservations => _reservations?.Value;
+
     internal bool MayReuseDirectory(string? directory) => string.IsNullOrEmpty(directory)
         || _reservations?.Value.ContainsDirectory(directory) != true;
 
