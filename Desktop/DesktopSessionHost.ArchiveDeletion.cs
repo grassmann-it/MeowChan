@@ -236,6 +236,9 @@ internal sealed partial class DesktopSessionHost
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     { errors.Add($"The archive was deleted, but favorites could not be updated: {exception.Message}"); }
+                    try { GalleryFileMetadata.RemoveDeletedThreadsAdmitted(deleted, admission); }
+                    catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+                    { errors.Add($"The archive was deleted, but gallery rotation and time marks could not be updated: {exception.Message}"); }
                     // Own tags of a permanently deleted thread go with it, like favorites and ratings.
                     try { CleanupPrivateTags(deleted, admission); }
                     catch (Exception exception) when (exception is not OperationCanceledException)

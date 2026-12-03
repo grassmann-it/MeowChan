@@ -131,6 +131,20 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         })).ConfigureAwait(false);
     }
 
+    // The catalog already committed these deletions. A canceled caller must not skip cleanup.
+    internal void RemoveDeletedThreadsAdmitted(IReadOnlyCollection<ResourceId> deletedThreads, ProfileAdmissionToken admission)
+    {
+        if (deletedThreads.Count == 0) return;
+        HashSet<ResourceId> deleted = deletedThreads.ToHashSet();
+        lease.RunStoreWrite(admission, () =>
+        {
+            List<FileMetadata> entries = Read();
+            if (entries.RemoveAll(entry => deleted.Contains(entry.File.Thread)) > 0)
+                Write(entries, CancellationToken.None);
+            return true;
+        });
+    }
+
     // Called under the profile write lease after the relocation service has verified the staged files.
     internal void SwitchStorageDirectory(string source, string destination, IReadOnlySet<ResourceId> threads,
         IReadOnlyList<RelocationFile> verifiedFiles)
