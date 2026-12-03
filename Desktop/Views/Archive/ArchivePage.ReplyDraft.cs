@@ -95,7 +95,7 @@ public partial class ArchivePage
     {
         if (ReaderReplyDraftStatus is not { } status || ReaderReplyDraftCopy is not { } copy || sender is not TextBox editor) return;
         status.IsVisible = false;
-        copy.IsEnabled = !_replyDraftCopying && !string.IsNullOrWhiteSpace(editor.Text);
+        copy.IsEnabled = !string.IsNullOrWhiteSpace(editor.Text);
     }
 
     private async void OnCopyReplyDraft(object? sender, RoutedEventArgs e)
@@ -104,8 +104,8 @@ public partial class ArchivePage
             || ReaderReplyDraftText.Text is not { } text || string.IsNullOrWhiteSpace(text)) return;
         e.Handled = true;
         int revision = _replyDraftRevision;
+        // The guard serializes writes without making the focused button lose keyboard focus.
         _replyDraftCopying = true;
-        ReaderReplyDraftCopy.IsEnabled = false;
         ReaderReplyDraftStatus.IsVisible = false;
         try
         {
@@ -120,7 +120,6 @@ public partial class ArchivePage
         finally
         {
             _replyDraftCopying = false;
-            if (!_ended) ReaderReplyDraftCopy.IsEnabled = !string.IsNullOrWhiteSpace(ReaderReplyDraftText.Text);
         }
     }
 

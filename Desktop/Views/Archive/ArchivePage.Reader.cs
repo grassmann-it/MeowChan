@@ -848,6 +848,7 @@ public partial class ArchivePage
         ReaderThreadGroup.Spacing = ReaderPostGroup.Spacing = compact ? 2 : 0;
         Control? footer = tabs.SelectedIndex switch
         {
+            0 => ReaderReplyDraftPanel,
             1 => ArchiveMediaFooter,
             2 => ArchiveReferencesNavigation,
             _ => null

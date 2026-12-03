@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -83,6 +84,38 @@ public sealed class ReaderReplyDraftTests : IDisposable
             Assert.False(status.IsVisible);
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(2, attempts.Count);
+        });
+    }
+
+    [Fact]
+    public async Task PendingClipboardWriteKeepsTheCopyButtonEnabledAndIgnoresRepeatedActivation()
+    {
+        using ReaderArchiveTestFixture fixture = new();
+        ArchivedThreadView view = await CaptureAsync(fixture, "a");
+        fixture.Run(page =>
+        {
+            ReaderArchiveTestFixture.Load(page, view);
+            Invoke(PostMenu(page, "101"), Quote);
+            Button copy = CopyButton(page);
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            TaskCompletionSource pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            int writes = 0;
+            page.CopyTextForTests = _ => { writes++; return pending.Task; };
+            try
+            {
+                copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, writes);
+                Assert.True(copy.IsEnabled);
+                copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(1, writes);
+            }
+            finally
+            {
+                pending.SetResult();
+            }
+            TextBlock status = Control<TextBlock>(page, "ReaderReplyDraftStatus");
+            BooruComponentDispatcher.WaitUntil(() => status.IsVisible, "reply draft clipboard feedback");
+            Assert.True(copy.IsEnabled);
         });
     }
 
