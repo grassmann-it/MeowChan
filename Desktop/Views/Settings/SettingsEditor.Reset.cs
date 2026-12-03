@@ -193,6 +193,11 @@ public partial class SettingsEditor
         // editor's existing validation cleanup and let R6 perform one coalesced
         // dirty/error sweep after the burst of property changes.
         ClearFieldErrors();
+        ShowDraftResetStatus();
+    }
+
+    private void ShowDraftResetStatus()
+    {
         SetStatusMessage("settings.reset.done");
         _resetStatusVisible = true;
         SettingsResetStatus.Text = Texts.T("settings.reset.done");
