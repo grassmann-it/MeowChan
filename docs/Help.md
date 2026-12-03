@@ -795,8 +795,10 @@ fort, sendet keine Suche und umgeht diese Regeln nicht.
 **English:** MeowChan reads from Booru providers; it does not post, edit or vote
 there. Whether you can read anonymously depends on the source.
 Open **Settings → Sources / Accounts**, or select the source under
-**Plugins → Sources** and choose **Manage account** when available. **Save
-account** stores the credentials in the system keyring. **Test** shows the fields
+**Plugins → Sources** and choose **Manage account** when available. If a Booru
+search or single-post lookup reports that an account is required, **Manage
+account** in that message opens the account for the source and instance that
+handled the request. **Save account** stores the credentials in the system keyring. **Test** shows the fields
 and destination host before a one-time request. Use **Allow for search and
 single posts** and, where offered, **Allow for watchers** for ongoing use.
 **Remove access** revokes local use immediately. If the keyring is locked,
@@ -828,6 +830,9 @@ Gelbooru account fields.
 
 **Deutsch:** Öffne **Einstellungen → Quellen / Konten** oder wähle die Quelle
 unter **Plugins → Quellen** und, sofern angeboten, **Konto verwalten**.
+Meldet die Booru-Suche oder der Abruf eines Einzelposts, dass ein Konto erforderlich
+ist, öffnet **Konto verwalten** direkt in der Meldung das Konto der Quelle und
+Instanz, an die die Anfrage ging.
 **Konto speichern** legt die Zugangsdaten im Systemschlüsselbund ab. **Testen**
 zeigt vor einer einmaligen Anfrage die Felder und den Zielhost. Für die laufende
 Nutzung wählst du **Für Suche und Einzelposts freigeben** und, sofern angeboten,
@@ -1430,6 +1435,14 @@ without its required acknowledgement.
 | **Undo / Rückgängig** | Reverses the change named by the action, such as the latest tagging decision in the current pass. / Nimmt die bezeichnete Änderung zurück, etwa die letzte Tagging-Entscheidung im aktuellen Durchgang. |
 
 ### Back and Close
+
+In a wide Archive window with the thread list hidden, choose **Continue in the
+large reader** to read the current thread. Press **Esc** in the reader to return
+to the same post in the Archive preview.
+
+**Deutsch:** Ist die Threadliste im breiten Archivfenster ausgeblendet, öffnet
+**Im großen Reader weiterlesen** den aktuellen Thread. Mit **Esc** kehrst du
+zum selben Beitrag in der Archivvorschau zurück.
 
 Back and **Back to …** for pages and overlays stand at the far left of their
 header row, before the title, separated by a gap and thin divider, and come first
@@ -2420,6 +2433,20 @@ Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
 für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
 **Exportieren** steht unter **Mehr** in der Auswahlzeile, ebenso die Aktionen,
 die bei wenig Platz nicht direkt hineinpassen.
+
+In **Media → More → Formats and sizes**, the overview groups all results of the
+current filter by their indexed filename extensions. Select a group to see up
+to ten of its largest matching originals. Known originals with the same SHA-256
+count once toward the byte total. If several extensions refer to that content,
+look under **Multiple extensions**. Files with a known size but no confirmed
+hash can appear in the detail list.
+
+**Deutsch:** Unter **Medien → Mehr → Formate und Größen** sind alle Treffer des
+aktuellen Filters nach den im Index erfassten Dateiendungen gruppiert. Wähle eine
+Gruppe, um bis zu zehn ihrer größten passenden Originale zu sehen. Originale mit
+demselben SHA-256 zählen nur einmal zur Bytessumme. Gehört derselbe Inhalt zu
+verschiedenen Endungen, findest du ihn unter **Mehrere Endungen**. Dateien mit
+bekannter Größe und unbestätigtem Hash können in der Detailliste erscheinen.
 
 **Manage saved ratings…** (**Gespeicherte Bewertungen verwalten…**) also stays
 under toolbar **More** (**Mehr**).
