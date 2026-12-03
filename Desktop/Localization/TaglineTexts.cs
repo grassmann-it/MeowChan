@@ -109,6 +109,8 @@ internal static class TaglineTexts
         ("shell.tagline.quip.archivitah", "respect my archivitah!", "respect my archivitah!"),
         ("shell.tagline.quip.buttersthumbnail", "oh hamburgers, i saved the thumbnail.", "oh hamburgers, i saved the thumbnail."),
         ("shell.tagline.quip.gyozalater", "archive first, gyoza later", "erst archivieren, dann Gyoza"),
+        ("shell.tagline.quip.morebooru", "now with 600% more Booru", "jetzt mit 600 % mehr Booru"),
+        ("shell.tagline.quip.darkerdarkmode", "Dark Mode is now 20% darker", "Dark Mode ist jetzt 20 % dunkler"),
         ("settings.headerTagline.category.general", "General", "Allgemein"),
         ("settings.headerTagline.category.release", "By release", "Nach Version"),
         ("settings.headerTagline.category.seasonal", "Seasonal", "Saisonal"),

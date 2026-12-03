@@ -152,6 +152,8 @@ internal sealed class BuiltInTaglineProvider : ITaglineProvider
         new("archivitah", TaglinePackVersion113, TaglineTone.Playful),
         new("buttersthumbnail", TaglinePackVersion113, TaglineTone.Playful),
         new("gyozalater", TaglinePackVersion113, TaglineTone.Playful),
+        new("morebooru", new Version(1, 2, 0), TaglineTone.Playful),
+        new("darkerdarkmode", new Version(1, 2, 0), TaglineTone.Playful),
     ];
 
     private readonly Func<string, string?> _lookup;

@@ -417,9 +417,8 @@ public sealed class TaglineTests : IDisposable
     {
         Texts.SetLanguage("en");
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
-        // TAGEDIT keeps 95 quips across the three categories.
-        Assert.Equal(95, pool.Count);
-        Assert.Equal(51, pool.Count(entry => entry.Category == TaglineCategory.General));
+        Assert.Equal(97, pool.Count);
+        Assert.Equal(53, pool.Count(entry => entry.Category == TaglineCategory.General));
         Assert.Equal(30, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
         Assert.Equal(14, pool.Count(entry => entry.Category == TaglineCategory.Release));
         Version roundFour = new(1, 1, 3);
@@ -428,6 +427,8 @@ public sealed class TaglineTests : IDisposable
         Assert.Equal("now with 100% more cats", pool.Single(entry => entry.Id == "cats").Text);
         Assert.Equal("now with booru support", pool.Single(entry => entry.Id == "booru").Text);
         Assert.Equal("light mode now less flashbang", pool.Single(entry => entry.Id == "flashbang").Text);
+        Assert.Equal("now with 600% more Booru", pool.Single(entry => entry.Id == "morebooru").Text);
+        Assert.Equal("Dark Mode is now 20% darker", pool.Single(entry => entry.Id == "darkerdarkmode").Text);
         Assert.Contains(pool, entry => entry.Tone == TaglineTone.Plain);
         Assert.NotEmpty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 1, 0), null));
     }
