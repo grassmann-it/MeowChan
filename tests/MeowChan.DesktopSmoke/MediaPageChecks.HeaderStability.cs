@@ -249,9 +249,11 @@ internal static partial class MediaPageChecks
             // Same client, different center widths. Exercise the result caption with both sidebars open in EN and DE.
             MediaPageLayout originalLayout = page.PageLayout;
             TimeSpan originalDebounce = page.NameFilter.Debounce;
-            await SetWindowWidthAsync(1920);
+            using MediaNativeInput? native = OperatingSystem.IsLinux()
+                && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1" ? new(window) : null;
             foreach (string code in new[] { "en", "de" })
             {
+                await SetWindowWidthAsync(1920);
                 Texts.SetLanguage(code);
                 MediaPageLayout split = originalLayout with { TagList = true, Panel = true };
                 page.ApplyLayout(split, save: false);
@@ -322,15 +324,45 @@ internal static partial class MediaPageChecks
                 Button headerMore = (Button)more;
                 Require(headerMore.Focus(NavigationMethod.Tab) && headerMore.Flyout is MenuFlyout, code + ": toolbar More must be keyboard reachable.");
                 MenuFlyout menu = (MenuFlyout)headerMore.Flyout!;
-                menu.ShowAt(headerMore);
+                if (native != null) await native.KeyAsync(MediaNativeInput.Enter);
+                else menu.ShowAt(headerMore);
+                await UntilAsync(() => menu.IsOpen);
                 MenuItem tagAll = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == "MediaStampTagAll");
                 Require(tagAll.IsEnabled && AutomationProperties.GetHelpText(tagAll)?.Contains(filteredScope, StringComparison.Ordinal) == true,
                     code + ": the full match scope must still be available through the all-match action.");
-                menu.Hide();
-                Require(page.Grid.Focus(NavigationMethod.Tab), code + ": the grid must be keyboard reachable.");
-                page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                if (native != null)
+                {
+                    await native.KeyAsync(MediaNativeInput.Escape);
+                    await UntilAsync(() => !menu.IsOpen && ReferenceEquals(window.FocusManager?.GetFocusedElement(), headerMore));
+                }
+                else menu.Hide();
+                Require(page.Grid.Selection.Count == 12, code + ": closing More must preserve the selection.");
+
+                await SetWindowWidthAsync(760);
+                Require(page.ToolbarLevel == MediaToolbarLayout.Level.Compact && page.Grid.Selection.Count == 12,
+                    code + ": the selection must survive narrowing to the supported minimum.");
+                ListBoxItem? FocusedTile() => page.Grid.IsKeyboardFocusWithin ? window.FocusManager?.GetFocusedElement() as ListBoxItem : null;
+                if (native != null)
+                {
+                    Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), headerMore), code + ": More must keep its focus while narrowing.");
+                    for (int step = 0; step < 24 && FocusedTile() == null; step++)
+                        await native.KeyAsync(MediaNativeInput.Tab);
+                }
+                else
+                {
+                    // The list itself is not focusable. The product's focus helper resolves its current tile.
+                    page.FocusGrid();
+                    await UntilAsync(() => FocusedTile() != null);
+                }
+                ListBoxItem? focused = FocusedTile();
+                Require(focused != null && page.Grid.Selection.Count == 12,
+                    code + ": keyboard focus must reach a real tile without changing the selection.");
+                if (native != null) await native.KeyAsync(MediaNativeInput.Escape);
+                else focused!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 await SettleAsync();
-                Require(page.Grid.Selection.Count == 0 && page.Grid.IsKeyboardFocusWithin, code + ": Escape must clear selection and leave focus in the grid.");
+                Require(page.Grid.Selection.Count == 0 && ReferenceEquals(FocusedTile(), focused),
+                    code + ": Escape must clear the selection and leave focus on its tile.");
+                Console.WriteLine($"SMOKE media matches keyboard {code}: 760 DIP, {native?.Backend ?? "managed input"}, selection cleared with tile focus preserved.");
 
                 page.NameFilter.Text = string.Empty;
                 page.NameFilter.FlushQuery();
