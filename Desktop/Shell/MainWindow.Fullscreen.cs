@@ -871,6 +871,9 @@ public partial class MainWindow
             { _pluginsPage.CancelDiscardConfirmation(); e.Handled = true; return; }
             if (_selectedPage == WorkspacePage.Sources && _gallery == null && !_largeReaderOpen && _sourcesPage?.TryDismissMergedLayer() == true)
             { e.Handled = true; return; }
+            if (CanFocusDownloadSearch && WorkspaceInspector.IsVisible
+                && (InspectorMediaGrid.TryDismissKeyboardPreview(e.Source) || InspectorOpeningMedia.TryDismissKeyboardPreview(e.Source)))
+            { e.Handled = true; return; }
             if (DownloadsWatcherTabShowing && WorkspaceInspector.IsVisible)
             { e.Handled = true; ToggleWorkspaceDetails(); return; }
             if (CanFocusDownloadSearch && (WorkspaceInspector.IsVisible || _downloadSearchOpen))

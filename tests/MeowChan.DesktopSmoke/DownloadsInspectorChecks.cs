@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -71,7 +72,13 @@ internal static class DownloadsInspectorChecks
             ContentControl gallery = window.FindControl<ContentControl>("GalleryHost")!;
             openingMedia.SelectedIndex = 0;
             ListBoxItem openingTile = (ListBoxItem)openingMedia.ContainerFromIndex(0)!;
+            window.Activate();
+            await Program.WaitUntilAsync(() => window.IsActive, Details);
             openingTile.Focus();
+            ShowBorrowedPreview(openingTile);
+            Press(openingTile, Key.Escape);
+            Require(Overlay(openingTile) == null && window.FindControl<Border>("WorkspaceInspector")!.IsVisible
+                && openingTile.IsFocused, "Escape closed the inspector or moved focus instead of dismissing the preview.");
             Press(openingTile, Key.Enter);
             await Program.WaitUntilAsync(() => gallery.IsVisible
                 && gallery.Content is GalleryViewer { CurrentEntry.Post.PostId: "900000001" }, Details);
@@ -252,13 +259,26 @@ internal static class DownloadsInspectorChecks
                 "The tile lacked a file-specific accessible name.");
             Require(Math.Abs(tile.Bounds.Width - tile.Bounds.Height) < 1, "The preview cells were not square.");
             tile.Focus();
+            await Program.WaitUntilAsync(() => HasBitmap(tile), Details);
+            ShowBorrowedPreview(tile);
+            window.ArchivePage.ReaderView.HideMedia = true;
+            Require(Overlay(tile) == null, "Hiding Reader media left a full inspector preview open.");
+            Press(tile, Key.P);
+            Require(Overlay(tile) == null, "Keyboard preview bypassed Hide Media.");
+            window.ArchivePage.ReaderView.HideMedia = false;
+            ShowBorrowedPreview(tile);
+            Press(tile, Key.Left);
+            Require(Overlay(tile) == null && tiles.SelectedIndex == 0, "Arrow navigation left a stale image preview.");
+            Press((ListBoxItem)tiles.ContainerFromIndex(0)!, Key.Right);
+            Require(tile.IsFocused, "Keyboard navigation did not restore the second tile as the current target.");
+            ShowBorrowedPreview(tile);
             Press(tile, Key.Enter);
             await Program.WaitUntilAsync(() => gallery.IsVisible && gallery.Content is GalleryViewer
                 && gallery.GetVisualDescendants().OfType<Image>().Any(image => image.Name == "GalleryImage" && image.Source is Bitmap));
             var viewer = (GalleryViewer)gallery.Content!;
             Require(viewer.CurrentEntry?.EntryKey == entry.EntryKey, "Enter opened the gallery at the wrong occurrence.");
             Require(viewer.Filmstrip.Count == 8, "The preview tile limit truncated the gallery sequence.");
-            Require(!Loaded(tiles), "Covered inspector tiles continued holding bitmaps.");
+            Require(!Loaded(tiles) && Overlay(tiles) == null, "Covered inspector retained a bitmap or large preview.");
             CloseGallery(viewer);
             await Program.WaitUntilAsync(() => !gallery.IsVisible && tile.IsFocused && Loaded(tiles), Details);
 
@@ -368,6 +388,19 @@ internal static class DownloadsInspectorChecks
 
     private static void CloseGallery(GalleryViewer gallery) =>
         SmokeActionClick.Execute(gallery.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose"));
+
+    private static Canvas? Overlay(Control anchor) => OverlayLayer.GetOverlayLayer(anchor)?.Children.OfType<Canvas>()
+        .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+
+    private static void ShowBorrowedPreview(ListBoxItem tile)
+    {
+        Image source = tile.GetVisualDescendants().OfType<Image>().Single(image => image.Source is Bitmap);
+        Press(tile, Key.P);
+        Canvas? overlay = Overlay(tile);
+        Require(overlay is { IsHitTestVisible: false } && tile.IsFocused
+            && ReferenceEquals(source.Source, overlay.GetVisualDescendants().OfType<Image>().Single().Source),
+            "P did not show a passive enlarged preview borrowing the focused tile's existing bitmap.");
+    }
 
     private static bool Loaded(InspectorMediaGrid grid) => HasBitmap(grid);
 

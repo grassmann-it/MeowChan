@@ -33,6 +33,12 @@ public partial class MainWindow
     {
         if (_isClosing) return;
         LocalBooruPreviewPolicy policy = _session.CreateLocalBooruPreviewPolicy();
+        _inspectorBooruPreviewPolicy = policy;
+        if (_inspectorSelectionThread is { } thread && BooruMediaIdentity.IsBooruThread(thread))
+        {
+            InspectorMediaGrid.DismissLargePreview();
+            InspectorOpeningMedia.DismissLargePreview();
+        }
         _mediaPage?.SetBooruPreviewPolicy(policy);
         SetBooruFilmstripPreviewPolicy(policy);
     }

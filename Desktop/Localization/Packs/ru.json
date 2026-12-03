@@ -1308,6 +1308,7 @@
     "detail.previewLoading": "Загрузка миниатюр…",
     "detail.previewEmpty": "Нет сохранённых медиафайлов для просмотра.",
     "detail.previewError": "Не удалось загрузить миниатюры.",
+    "detail.imagePreviewKeys": "P — открыть предпросмотр, Esc — закрыть",
     "detail.imageTile": "Изображение {0} из {1}, {2}",
     "detail.videoTile": "Видео {0} из {1}, {2}",
     "detail.tileCount": "Максимальное число миниатюр",

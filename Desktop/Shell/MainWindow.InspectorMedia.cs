@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -41,6 +42,7 @@ public partial class MainWindow
     private bool _inspectorMediaNeedsRead;
     private int _inspectorMediaVisit;
     private string? _inspectorMediaNoticeKey;
+    private LocalBooruPreviewPolicy? _inspectorBooruPreviewPolicy;
 
     private Control? _inspectorMediaDown, _inspectorMediaRight;
 
@@ -52,6 +54,14 @@ public partial class MainWindow
         InspectorMediaGrid.FitSquareCellsToViewport();
         InspectorMediaGrid.UseDecodeGate(gate);
         InspectorMediaGrid.OpenRequested += OpenInspectorMediaTile;
+        InspectorMediaGrid.EnableLargePreview(
+            () => !InspectorHidesMedia && InspectorMediaBody.IsVisible
+                && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && AllowsInspectorLargePreview(stamp.Thread),
+            () => _config.TileHoverPreview);
+        InspectorOpeningMedia.EnableLargePreview(
+            () => !InspectorHidesMedia && _inspectorPostStamp is { } stamp
+                && CanActivateInspectorPost(stamp) && AllowsInspectorLargePreview(stamp.Capture.Thread),
+            () => _config.TileHoverPreview);
         InspectorPreviewTabs.AddHandler(KeyDownEvent, OnInspectorPreviewTabKey, RoutingStrategies.Tunnel);
         InspectorPreviewTabs.AddHandler(TappedEvent, OnInspectorPreviewTabTapped, RoutingStrategies.Bubble, handledEventsToo: true);
         InitializeInspectorPosts(gate);
@@ -64,6 +74,10 @@ public partial class MainWindow
         InspectorMediaSkeleton.ItemTemplate = new FuncDataTemplate<int>((size, _) =>
             new Border { Classes = { "inspector-preview-tile" }, Width = size, Height = size, Margin = new Avalonia.Thickness(0, 0, 4, 4) });
     }
+
+    private bool AllowsInspectorLargePreview(ResourceId thread) => !BooruMediaIdentity.IsBooruThread(thread)
+        || (BooruMediaIdentity.TryGetPostKey(thread, out BooruPostKey post)
+            && _inspectorBooruPreviewPolicy?.For(post) == BooruPreviewTreatment.Show);
 
     private void LocalizeInspectorMedia()
     {
@@ -274,6 +288,7 @@ public partial class MainWindow
         if (InspectorPostBody.IsVisible) RefreshInspectorPosts(stamp, filters);
         else PauseInspectorPosts();
 
+        if (InspectorHidesMedia) InspectorMediaGrid.DismissLargePreview();
         bool showMedia = InspectorMediaBody.IsVisible;
         InspectorMediaGrid.SetDecodePaused(!showMedia);
         if (showMedia) RefreshInspectorMedia(stamp, filters);

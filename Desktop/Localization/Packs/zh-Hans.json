@@ -1276,6 +1276,7 @@
     "detail.previewLoading": "正在加载媒体预览…",
     "detail.previewEmpty": "没有可预览的已保存媒体。",
     "detail.previewError": "无法加载媒体预览。",
+    "detail.imagePreviewKeys": "按 P 预览，按 Esc 关闭",
     "detail.imageTile": "图片 {0}/{1}，{2}",
     "detail.videoTile": "视频 {0}/{1}，{2}",
     "detail.tileCount": "缩略图数量上限",

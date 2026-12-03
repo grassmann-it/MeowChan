@@ -1081,6 +1081,7 @@
     "detail.previewLoading": "Caricamento delle anteprime…",
     "detail.previewEmpty": "Nessun contenuto salvato da mostrare.",
     "detail.previewError": "Impossibile caricare le anteprime.",
+    "detail.imagePreviewKeys": "P per aprire l’anteprima, Esc per chiuderla",
     "detail.imageTile": "Immagine {0} di {1}, {2}",
     "detail.videoTile": "Video {0} di {1}, {2}",
     "detail.tileCount": "Numero massimo di miniature",

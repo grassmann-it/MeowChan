@@ -267,6 +267,7 @@ internal static class BuiltInCatalog
         ("detail.previewLoading", "Loading media previews…", "Medienvorschau wird geladen…"),
         ("detail.previewEmpty", "No saved media to preview.", "Keine gespeicherten Medien für die Vorschau."),
         ("detail.previewError", "Could not load media previews.", "Die Medienvorschau konnte nicht geladen werden."),
+        ("detail.imagePreviewKeys", "P to preview, Esc to close", "P für Vorschau, Esc zum Schließen"),
         ("detail.imageTile", "Image {0} of {1}, {2}", "Bild {0} von {1}, {2}"),
         ("detail.videoTile", "Video {0} of {1}, {2}", "Video {0} von {1}, {2}"),
         ("detail.tileCount", "Maximum tiles", "Maximale Kachelzahl"),

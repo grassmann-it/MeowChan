@@ -1295,6 +1295,7 @@
     "detail.previewLoading": "Chargement des aperçus…",
     "detail.previewEmpty": "Aucun média enregistré à prévisualiser.",
     "detail.previewError": "Impossible de charger les aperçus.",
+    "detail.imagePreviewKeys": "P pour afficher l’aperçu, Échap pour le fermer",
     "detail.imageTile": "Image {0} sur {1}, {2}",
     "detail.videoTile": "Vidéo {0} sur {1}, {2}",
     "detail.tileCount": "Nombre maximal de vignettes",

@@ -1295,6 +1295,7 @@
     "detail.previewLoading": "Cargando vistas previas…",
     "detail.previewEmpty": "No hay archivos guardados para previsualizar.",
     "detail.previewError": "No se pudieron cargar las vistas previas.",
+    "detail.imagePreviewKeys": "P para ver la vista previa, Esc para cerrarla",
     "detail.imageTile": "Imagen {0} de {1}, {2}",
     "detail.videoTile": "Vídeo {0} de {1}, {2}",
     "detail.tileCount": "Número máximo de miniaturas",

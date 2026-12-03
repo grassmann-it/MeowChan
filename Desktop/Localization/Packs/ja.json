@@ -1276,6 +1276,7 @@
     "detail.previewLoading": "プレビューを読み込み中…",
     "detail.previewEmpty": "プレビューできる保存済みメディアはありません。",
     "detail.previewError": "プレビューを読み込めませんでした。",
+    "detail.imagePreviewKeys": "P でプレビュー、Esc で閉じる",
     "detail.imageTile": "画像 {0}/{1}、{2}",
     "detail.videoTile": "動画 {0}/{1}、{2}",
     "detail.tileCount": "サムネイルの最大数",

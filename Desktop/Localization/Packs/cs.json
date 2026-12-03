@@ -1097,6 +1097,7 @@
     "detail.previewLoading": "Načítání náhledů médií…",
     "detail.previewEmpty": "Nejsou uložena žádná média k náhledu.",
     "detail.previewError": "Náhledy médií se nepodařilo načíst.",
+    "detail.imagePreviewKeys": "P zobrazí náhled, Esc jej zavře",
     "detail.imageTile": "Obrázek {0} z {1}, {2}",
     "detail.videoTile": "Video {0} z {1}, {2}",
     "detail.tileCount": "Maximální počet dlaždic",

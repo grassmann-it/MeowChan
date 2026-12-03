@@ -1096,6 +1096,7 @@
     "detail.previewLoading": "Wczytywanie podglądu…",
     "detail.previewEmpty": "Brak zapisanych multimediów do wyświetlenia.",
     "detail.previewError": "Nie można wczytać podglądu multimediów.",
+    "detail.imagePreviewKeys": "P otwiera podgląd, Esc go zamyka",
     "detail.imageTile": "Obraz {0} z {1}, {2}",
     "detail.videoTile": "Film {0} z {1}, {2}",
     "detail.tileCount": "Maksymalna liczba miniatur",

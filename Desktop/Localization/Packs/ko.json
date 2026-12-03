@@ -1276,6 +1276,7 @@
     "detail.previewLoading": "미리보기 불러오는 중…",
     "detail.previewEmpty": "미리 볼 저장된 미디어가 없습니다.",
     "detail.previewError": "미디어 미리보기를 불러올 수 없습니다.",
+    "detail.imagePreviewKeys": "P로 미리 보기, Esc로 닫기",
     "detail.imageTile": "이미지 {0}/{1}, {2}",
     "detail.videoTile": "동영상 {0}/{1}, {2}",
     "detail.tileCount": "최대 썸네일 수",
