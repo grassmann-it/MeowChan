@@ -245,7 +245,9 @@ public sealed partial class MediaPage
     {
         string id = WorkViewElement.GetId(control)!;
         return ReferenceEquals(control, _collections) && CollectionsMovedUnderMore
-            || MediaToolbarLayout.IsUnderMore(HeaderLevelFor(id), id, WorkViewPolicy.Resolve(id, _workView));
+            || _headerActionsMovedByWidth.Contains(control)
+            || MediaToolbarLayout.IsUnderMore(ReferenceEquals(control, _shuffle) ? _toolbarLevel : MediaToolbarLayout.Level.Wide,
+                id, WorkViewPolicy.Resolve(id, _workView));
     }
 
     // The selection line's More contains exactly the actions that did not fit, in policy order.
