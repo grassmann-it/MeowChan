@@ -26,6 +26,10 @@ public class EightKunImageBoard : BaseImageBoard, IProviderDescriptorSource
     public override string NiceName => "8kun";
     public override Uri BaseUri => CanonicalBaseUri;
 
+    internal override bool AllowsLocalOriginal(Uri uri) => IsOriginalMediaUri(uri)
+        && string.Equals(uri.IdnHost, "nerv.8kun.top", StringComparison.OrdinalIgnoreCase);
+
+
     public ProviderCapabilities Capabilities => ProviderCapabilities.ThreadWatch | ProviderCapabilities.BoardCatalog
         | ProviderCapabilities.PostCapture | ProviderCapabilities.OriginalMedia;
     public IReadOnlyList<string> SupportedHosts { get; } = Array.AsReadOnly(new[] { "8kun.top" });

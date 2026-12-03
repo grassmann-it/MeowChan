@@ -46,6 +46,11 @@ public sealed partial class PluginSourceImageBoard : BaseImageBoard, IProviderDe
     public override string NiceName => Description.Name;
     public override Uri BaseUri => Description.BaseUri;
     internal override bool UsesOpaqueStorageIdentifiers => true;
+    internal override bool AllowsLocalOriginal(Uri uri) => Enabled && IsOriginalMediaUri(uri)
+        && Description.Capabilities.HasFlag(SourceCapabilities.OriginalMedia)
+        && Description.HttpHosts.Any(host => host.Purpose.HasFlag(HttpHostPurpose.OriginalMedia)
+            && StringComparer.OrdinalIgnoreCase.Equals(host.Host, uri.IdnHost));
+
     public ProviderCapabilities Capabilities => MapCapabilities(Description.Capabilities);
 
     /// <summary>

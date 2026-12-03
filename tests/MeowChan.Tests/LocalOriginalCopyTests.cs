@@ -140,6 +140,34 @@ public sealed class LocalOriginalCopyTests
     }
 
     [Fact]
+    public async Task CurrentOriginalAuthorizationIsCheckedAgainAtLocalPublication()
+    {
+        await using Fixture fixture = new();
+        var original = fixture.Item(1001, Bytes, strong: false);
+        fixture.Bind(original);
+        await fixture.DownloadAsync(original);
+
+        var target = fixture.Item(1002, Bytes, strong: true);
+        string? volume = DownloadVolumeIdentity.Read(Path.GetDirectoryName(target.DestinationPath)!);
+        Assert.NotNull(volume);
+        target = target.WithTargetVolume(volume).WithWorkAuthority(target.Thread.Url, 1);
+        int fences = 0;
+        DownloadWorker worker = new(target, new BandwidthLimiter(1L << 30), new MediaStore())
+        {
+            LocalOriginalWorkStore = fixture.Work,
+            AcquirePublicationFence = _ =>
+            {
+                if (Interlocked.Increment(ref fences) == 1) fixture.CanUseOriginal = false;
+                return ValueTask.FromResult<IDisposable>(new EmptyFence());
+            }
+        };
+        await worker.ExecuteAsync(CancellationToken.None).WaitAsync(TestWait.Timeout);
+        Assert.NotNull(worker.CompletedResult);
+        Assert.Equal(2, fences);
+        Assert.Equal(2, fixture.Requests);
+    }
+
+    [Fact]
     public async Task ACancelledLocalAttemptCannotStartHttpOrPublish()
     {
         await using Fixture fixture = new();
@@ -226,11 +254,18 @@ public sealed class LocalOriginalCopyTests
         public void Dispose() { }
     }
 
+    private sealed class FourChanLocalPolicy(HttpClient client) : FourChanImageBoard(client)
+    {
+        internal bool AllowLocal { get; set; } = true;
+        internal override bool AllowsLocalOriginal(Uri uri) => AllowLocal && base.AllowsLocalOriginal(uri);
+    }
+
     private sealed class Fixture : IAsyncDisposable
     {
         private readonly TempDirectory _temp = new();
         private readonly HttpClient _client;
-        private readonly FourChanImageBoard _board;
+        private readonly FourChanLocalPolicy _board;
+        internal bool CanUseOriginal { set => _board.AllowLocal = value; }
         internal string Root => _temp.Path;
         internal readonly ProfileLease Lease;
         internal readonly WorkStateStore Work;

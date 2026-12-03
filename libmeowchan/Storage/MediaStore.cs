@@ -399,7 +399,11 @@ public sealed partial class MediaStore
                 bool Publish()
                 {
                     LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, publishedPath);
-                    localSource?.EnsureCurrent(publishing: true);
+                    if (localSource != null)
+                    {
+                        if (!AllowsLocalOriginal(item)) throw new LocalOriginalUnavailableException();
+                        localSource.EnsureCurrent(publishing: true);
+                    }
                     if (!reused)
                     {
                         RequireTargetVolume(directory, item);

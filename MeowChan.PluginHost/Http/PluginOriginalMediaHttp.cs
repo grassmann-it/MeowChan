@@ -1,3 +1,4 @@
+using MeowChan.Boards.Base;
 using MeowChan.Http;
 using MeowChan.PluginSdk;
 using Serilog;
@@ -143,8 +144,7 @@ public static class PluginOriginalMediaHttp
 
         private void Validate(Uri uri)
         {
-            if (!uri.IsAbsoluteUri || uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0
-                || uri.Fragment.Length != 0 || !uri.IsDefaultPort || !_hosts.Contains(uri.IdnHost))
+            if (!BaseImageBoard.IsOriginalMediaUri(uri) || !_hosts.Contains(uri.IdnHost))
                 throw new HttpRequestException("Original-media destination must use a declared original-media host without credentials, fragment or custom port.");
         }
 

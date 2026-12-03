@@ -42,6 +42,14 @@ public abstract class BaseImageBoard : IImageBoard
     public abstract Uri BaseUri { get; }
     // Optional host adapters can carry opaque SDK identities without weakening the public layout contract.
     internal virtual bool UsesOpaqueStorageIdentifiers => false;
+
+    // Providers with a known original transport boundary can opt in to a local
+    // acquisition. Arbitrary transport handlers may impose additional restrictions.
+    internal virtual bool AllowsLocalOriginal(Uri uri) => false;
+
+    internal static bool IsOriginalMediaUri(Uri uri) => uri.IsAbsoluteUri && uri.Scheme is ("http" or "https")
+        && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 && uri.IsDefaultPort;
+
     public abstract bool CanHandle(Uri uri);
     public abstract bool IsThreadUri(Uri uri);
     public abstract bool IsBoardUri(Uri uri);

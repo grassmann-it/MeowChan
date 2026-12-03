@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Boards.Base;
 using MeowChan.Downloader;
 using MeowChan.FolderSources;
 using MeowChan.Http;
@@ -27,7 +28,8 @@ public sealed partial class MediaStore
         if (item.ContentProfileLease is not { } lease || !ReferenceEquals(lease, work.ProfileLease)
             || item.WorkResourceUrl is not { } targetUrl || item.ExpectedTargetVolume == null
             || expected == null || !MediaIntegrityValidation.IsSha256(expected)
-            || item.ExpectedMimeType != null || item.Filter != null || item.AttachmentReferences.Count == 0) return null;
+            || item.ExpectedMimeType != null || item.Filter != null || item.AttachmentReferences.Count == 0
+            || !AllowsLocalOriginal(item)) return null;
         _ = item.RequireProfileWriteAdmission(lease);
         ResourceId target = MediaIntegrityValidation.Resource(item);
 
@@ -163,6 +165,9 @@ public sealed partial class MediaStore
             && !FolderSourceEntries.NeedsRecall(attributes)
             && (!OperatingSystem.IsMacOS() || LegacyMediaPosixFile.IsMaterializedDarwinFile(directory, Path.GetFileName(path)));
     }
+
+    private static bool AllowsLocalOriginal(DownloadItem item) =>
+        item.ImageBoard is BaseImageBoard source && source.AllowsLocalOriginal(item.DownloadUri);
 
     private static bool IsMissingLocalEvidence(Exception error) => error is IOException or InvalidDataException
         or UnauthorizedAccessException or SqliteException or JsonException or ArgumentException or NotSupportedException;
