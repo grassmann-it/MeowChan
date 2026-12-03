@@ -29,13 +29,13 @@ internal static class TileHoverPreviewNativeChecks
         try
         {
             string downloads = Path.Combine(profile, "downloads");
-            Directory.CreateDirectory(downloads);
             new Config
             {
                 WorkspaceMode = "Advanced", Language = "en", DownloadsPaused = true, DownloadPath = downloads,
                 FirstRunSetupPending = false, FirstRunSetupVersion = 1, WorkViewNoticePending = false,
                 CloseToTray = false, MinimizeToTray = false, AutomaticUpdateChecks = false, Animations = "Off"
             }.SaveConfig(profile);
+            Directory.CreateDirectory(downloads);
             await MediaPageChecks.SeedAsync(profile);
             await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
             await using MainWindow shell = new(session) { Width = 1240, Height = 820 };
