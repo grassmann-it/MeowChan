@@ -51,7 +51,7 @@ public partial class RulesPage
         ApplyStateful(RulePluginExpander, "filter|" + scope, viewChanged, PluginFilterActive);
         RefreshTemplatesPresentation(view, viewChanged);
         RefreshPluginFilterHeader();
-        WorkViewMoreSurface.ConfigureToggle(RulesMoreButton, MoreEntries().Count);
+        WorkViewMoreSurface.Configure(RulesMoreButton, MoreEntries().Count);
     }
 
     // R6: a block whose state needs attention opens when that state appears and on entering a view; between those the user's choice stays.
@@ -133,6 +133,7 @@ public partial class RulesPage
 
     private void InitializeWorkViewPresentation()
     {
+        WorkViewMoreSurface.PrepareKeyboardToggle(RulesMoreButton);
         // The narrow layout of the rule rows reaches rows inside a block only once its content exists: re-apply on opening.
         foreach (Expander expander in new[] { RuleSavedScopesExpander, RulePluginExpander })
             expander.PropertyChanged += (_, args) =>
