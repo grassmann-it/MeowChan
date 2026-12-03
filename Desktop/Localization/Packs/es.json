@@ -3185,6 +3185,7 @@
     "reader.live.stateOn": "Mostrando nuevas publicaciones automáticamente",
     "reader.newPostsCount": "{0} publicaciones nuevas guardadas",
     "reader.changes.title": "Revisar cambios…",
+    "reader.changes.unavailable": "No se pueden revisar los cambios en la vista actual del lector.",
     "reader.changes.dialog": "Cambios desde la apertura",
     "reader.changes.empty": "Desde que abriste este hilo no se han guardado publicaciones nuevas ni cambios de texto confirmados.",
     "reader.changes.new": "Publicación recién guardada n.º {0}",

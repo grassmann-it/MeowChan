@@ -2987,6 +2987,7 @@
     "reader.live.stateOn": "新しい投稿を自動で表示中",
     "reader.newPostsCount": "新しく保存された投稿 {0}件",
     "reader.changes.title": "変更を確認…",
+    "reader.changes.unavailable": "現在のリーダー表示では変更を確認できません。",
     "reader.changes.dialog": "開いてからの変更",
     "reader.changes.empty": "このスレッドを開いてから、新しい投稿や確認済みのテキスト変更は保存されていません。",
     "reader.changes.new": "新しく保存された投稿 #{0}",

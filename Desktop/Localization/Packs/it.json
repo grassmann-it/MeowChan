@@ -2664,6 +2664,7 @@
     "reader.live.stateOn": "Nuovi post mostrati automaticamente",
     "reader.newPostsCount": "{0} nuovi post salvati",
     "reader.changes.title": "Esamina le modifiche…",
+    "reader.changes.unavailable": "Non è possibile esaminare le modifiche nella vista attuale del lettore.",
     "reader.changes.dialog": "Modifiche dall’apertura",
     "reader.changes.empty": "Dall’apertura di questa discussione non sono stati salvati nuovi messaggi o modifiche al testo confermate.",
     "reader.changes.new": "Nuovo messaggio salvato n. {0}",

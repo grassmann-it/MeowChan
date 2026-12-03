@@ -2664,6 +2664,7 @@
     "reader.live.stateOn": "Mostrando novas postagens automaticamente",
     "reader.newPostsCount": "{0} novas postagens salvas",
     "reader.changes.title": "Revisar alterações…",
+    "reader.changes.unavailable": "Não é possível revisar as alterações na visualização atual do leitor.",
     "reader.changes.dialog": "Alterações desde a abertura",
     "reader.changes.empty": "Nenhuma publicação nova nem alteração de texto confirmada foi salva desde que você abriu este tópico.",
     "reader.changes.new": "Publicação recém-salva nº {0}",
