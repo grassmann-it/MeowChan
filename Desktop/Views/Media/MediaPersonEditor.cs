@@ -316,10 +316,8 @@ internal sealed class MediaPersonEditor : Window
             if (!_closed)
             {
                 RefreshResults(selectedId);
-                if (!_form.IsVisible && !_results.IsKeyboardFocusWithin)
-                {
-                    if (!_results.Focus()) _close.Focus();
-                }
+                Control focus = _form.IsVisible ? _name : _results;
+                if (!focus.IsKeyboardFocusWithin && !focus.Focus()) _close.Focus();
             }
         }
     }
