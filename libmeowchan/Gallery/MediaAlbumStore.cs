@@ -122,6 +122,7 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
         CancellationToken token)
     {
         ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter(token);
+        // The worker must release the admission even if the request is cancelled before it starts.
         return Task.Run(() =>
         {
             using (admission)
@@ -143,7 +144,7 @@ internal sealed class MediaAlbumStore(ProfileLease lease)
                     return committed;
                 });
             }
-        });
+        }, CancellationToken.None);
     }
 
     private MediaAlbumSnapshot Read()
