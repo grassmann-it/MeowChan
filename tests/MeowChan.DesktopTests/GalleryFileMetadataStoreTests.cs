@@ -1,5 +1,6 @@
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -65,7 +66,7 @@ public sealed class GalleryFileMetadataStoreTests
         using TempDirectory root = new();
         string profile = Path.Combine(root.Path, "profile");
         string target = Path.Combine(root.Path, "restored");
-        string backup = Path.Combine(root.Path, "backup");
+        string backup = Path.Combine(Directory.CreateDirectory(Path.Combine(root.Path, "backups")).FullName, "backup");
         string media = Path.Combine(profile, "registered");
         Directory.CreateDirectory(media);
         using (ProfileLease lease = ProfileLease.Acquire(profile))
@@ -75,22 +76,47 @@ public sealed class GalleryFileMetadataStoreTests
             string stagingName = "." + ProfileSnapshot.GalleryFileMetadataName + ".tmp";
             File.WriteAllText(Path.Combine(profile, stagingName), "interrupted");
             ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
-            ProfileSnapshot snapshot = ProfileSnapshot.CaptureManual(lease, backup, manifest,
+            ProfileSnapshot snapshot = ProfileSnapshot.CaptureUpgrade(lease, backup, manifest,
                 Path.Combine(root.Path, "downloads"), _ => long.MaxValue, default);
             Assert.DoesNotContain(snapshot.Files, file => file.Name == stagingName);
-            snapshot.RestoreData(backup, target, default, rebindPaths: true);
+            snapshot.Restore(backup, target, availableBytes: _ => long.MaxValue);
         }
         using ProfileLease restored = ProfileLease.Acquire(target);
         var movedEntry = Entry(target, Path.Combine(target, "registered"), "image", "photo.jpg");
         Assert.Equal(90, await new GalleryFileMetadataStore(restored).ReadRotationAsync(movedEntry, CancellationToken.None));
     }
 
-    private static GalleryEntry Entry(string profile, string directory, string id, string name, char digestDigit = 'A')
+    [Fact]
+    public async Task FolderItemKeepsItsMarksWhenManualRestoreChangesTheVirtualDirectory()
+    {
+        using TempDirectory root = new();
+        string profile = Path.Combine(root.Path, "profile");
+        string target = Path.Combine(root.Path, "target");
+        string backup = Path.Combine(Directory.CreateDirectory(Path.Combine(root.Path, "backups")).FullName, "manual");
+        Guid folderId = Guid.NewGuid(), itemId = Guid.NewGuid();
+        GalleryEntry FolderVideo(string owner) => Entry(owner, FolderSourceIdentity.VirtualDirectory(owner, folderId, itemId),
+            FolderSourceIdentity.AssetId(itemId), "sample.webm", thread: FolderSourceIdentity.Thread(folderId));
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        {
+            await new GalleryFileMetadataStore(lease).AddVideoMarkAsync(
+                FolderVideo(profile), 123, "Opening", CancellationToken.None);
+            ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
+            ProfileSnapshot.CaptureManual(lease, backup, manifest, Path.Combine(root.Path, "downloads"), _ => long.MaxValue, default)
+                .Restore(backup, target, availableBytes: _ => long.MaxValue);
+        }
+
+        using ProfileLease restored = ProfileLease.Acquire(target);
+        var marks = await new GalleryFileMetadataStore(restored).ReadVideoMarksAsync(FolderVideo(target), CancellationToken.None);
+        Assert.Equal(123L, Assert.Single(marks).PositionMs);
+    }
+
+    private static GalleryEntry Entry(string profile, string directory, string id, string name, char digestDigit = 'A',
+        ResourceId? thread = null)
     {
         var asset = new MediaAssetReference(id, id, "original", name, Path.Combine(directory, name),
             42, new string(digestDigit, 64), string.Empty, name, true);
         var manifest = new MediaAssetSnapshot(directory, MediaManifestStatus.Available, 1, "fixture", [asset]).ForProfile(profile);
-        return new(new GalleryAssetKey(new ResourceId("fixture", "g", "42"), directory, id),
+        return new(new GalleryAssetKey(thread ?? new ResourceId("fixture", "g", "42"), directory, id),
             manifest, asset, null, null, false, true);
     }
 }

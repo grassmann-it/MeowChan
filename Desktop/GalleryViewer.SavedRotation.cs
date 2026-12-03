@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
@@ -102,6 +103,8 @@ internal sealed partial class GalleryViewer
     {
         if (FileMetadata is not { } store || _entry is not { } entry
             || !(degrees == 0 ? _forgetRotation.IsEnabled : _rememberRotation.IsEnabled)) return;
+        if (_rememberRotation.IsKeyboardFocusWithin || _forgetRotation.IsKeyboardFocusWithin)
+            _rotate.Focus(NavigationMethod.Tab);
         _rotationWriteAsset = entry.Key;
         _rotationWrite = WriteSavedRotationAsync(store, entry, _request, degrees, _rotation, _sessionCancellation);
         RefreshSavedRotationMenu();

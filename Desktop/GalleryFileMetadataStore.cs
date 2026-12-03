@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -19,6 +20,7 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
 {
     internal const int MaximumMarkNameLength = 100;
     private const int Version = 1;
+    private const string FolderItemDirectory = "folder-source-item";
     private const int MaximumMarksPerFile = 200;
     private readonly string _path = Path.Combine(lease.ProfileDirectory, ProfileSnapshot.GalleryFileMetadataName);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -84,8 +86,14 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             || entry.Key.AssetId != entry.Asset.AssetId || entry.Manifest.FindById(entry.Key.AssetId) != entry.Asset
             || entry.Asset.Variant != "original" || entry.Asset.Length <= 0 || !IsSha256(entry.Asset.Sha256))
             return null;
-        return new(entry.Key.Thread, ProfileLease.NormalizeDirectory(entry.Manifest.Directory), entry.Asset.AssetId,
-            entry.Asset.Length, entry.Asset.Sha256.ToLowerInvariant());
+        // The folder catalog already gives each file a stable occurrence ID. Its virtual manifest directory changes with the profile root.
+        string directory = FolderSourceIdentity.TryParseVirtualDirectory(FolderSourceIdentity.VirtualRoot(lease.ProfileDirectory),
+                entry.Manifest.Directory, out Guid folderRoot, out Guid folderItem)
+            && FolderSourceIdentity.TryGetRootId(entry.Key.Thread, out Guid root) && root == folderRoot
+            && entry.Asset.AssetId == FolderSourceIdentity.AssetId(folderItem)
+            ? FolderItemDirectory
+            : ProfileLease.NormalizeDirectory(entry.Manifest.Directory);
+        return new(entry.Key.Thread, directory, entry.Asset.AssetId, entry.Asset.Length, entry.Asset.Sha256.ToLowerInvariant());
     }
 
     private FileKey RequireKey(GalleryEntry entry, SavedMediaKind kind) =>
@@ -141,8 +149,7 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             if (entry is not { File: { Thread: { Source.Length: > 0, Board.Length: > 0 },
                     Directory.Length: > 0, AssetId.Length: > 0, Length: > 0 } key,
                     Marks: { Length: <= MaximumMarksPerFile } }
-                || !Path.IsPathFullyQualified(key.Directory) || !IsSha256(key.Sha256)
-                || !keys.Add(key.ComparisonKey) || !IsRotation(entry.Rotation))
+                || !ValidDirectory(key) || !IsSha256(key.Sha256) || !keys.Add(key.ComparisonKey) || !IsRotation(entry.Rotation))
                 throw new InvalidDataException("Invalid gallery metadata.");
 
             HashSet<Guid> ids = [];
@@ -157,6 +164,9 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         }
         return data.Entries.ToList();
     }
+
+    private static bool ValidDirectory(FileKey key) => Path.IsPathFullyQualified(key.Directory)
+        || key.Directory == FolderItemDirectory && FolderSourceIdentity.IsFolderThread(key.Thread);
 
     private static bool IsRotation(int degrees) => degrees is 0 or 90 or 180 or 270;
     private static bool IsSha256(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
