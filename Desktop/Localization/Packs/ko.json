@@ -318,7 +318,7 @@
     "archive.localCheck.issue": "스레드 {0} · {1} · {2}",
     "archive.localCheck.location": "등록된 미디어 위치",
     "archive.localCheck.missing": "누락",
-    "archive.localCheck.more": "추가 결과 {0:N0}건은 합계에 포함됩니다.",
+    "archive.localCheck.page": "결과 {0:N0}–{1:N0} / 총 {2:N0}개",
     "archive.localCheck.running": "등록된 원본 확인 중… 확인한 스레드: {0:N0}",
     "archive.localCheck.summary": "정상: {0:N0} · 누락: {1:N0} · 손상: {2:N0} · 확인 불가: {3:N0} · 휴지통에서 예약됨: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · 스레드 {2}",

@@ -318,7 +318,7 @@
     "archive.localCheck.issue": "主题 {0} · {1} · {2}",
     "archive.localCheck.location": "已登记的媒体位置",
     "archive.localCheck.missing": "缺失",
-    "archive.localCheck.more": "另有 {0:N0} 条结果已计入总数。",
+    "archive.localCheck.page": "第 {0:N0}–{1:N0} 条结果，共 {2:N0} 条",
     "archive.localCheck.running": "正在检查已登记的原件… 已检查主题：{0:N0}",
     "archive.localCheck.summary": "正常：{0:N0} · 缺失：{1:N0} · 损坏：{2:N0} · 无法验证：{3:N0} · 回收站保留：{4:N0}",
     "archive.localCheck.thread": "{0} / {1} · 主题 {2}",

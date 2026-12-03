@@ -29,7 +29,7 @@ internal static class ArchiveCatalog
         ("archive.localCheck.inTrash", "Reserved by recycle bin", "Durch Papierkorb reserviert"),
         ("archive.localCheck.location", "Registered media location", "Registrierter Medienort"),
         ("archive.localCheck.issue", "Thread {0} · {1} · {2}", "Thread {0} · {1} · {2}"),
-        ("archive.localCheck.more", "{0:N0} additional findings are included in the totals.", "{0:N0} weitere Befunde sind in den Summen enthalten."),
+        ("archive.localCheck.page", "Findings {0:N0}–{1:N0} of {2:N0}", "Befunde {0:N0}–{1:N0} von {2:N0}"),
         ("archive.boardSourceScope", "Board source (or all sources)", "Boardquelle (oder alle Quellen)"),
         ("archive.jumpForward", "Jump forward several result pages", "Mehrere Ergebnisseiten vorspringen"),
         ("archive.jumpBackward", "Jump back several result pages", "Mehrere Ergebnisseiten zurückspringen"),

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -16,16 +17,25 @@ namespace MeowChan;
 
 internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
 {
+    private const int IssuesPerPage = 50;
     private readonly ResourceId _scope;
     private readonly Func<IProgress<int>, CancellationToken, Task<ArchiveLocalFileCheckResult>> _check;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly TextBlock _scopeLabel = Label("ArchiveLocalFilesScope");
     private readonly TextBlock _status = Label("ArchiveLocalFilesStatus");
     private readonly ProgressBar _progress = new() { Name = "ArchiveLocalFilesProgress", IsIndeterminate = true };
-    private readonly StackPanel _issues = new() { Name = "ArchiveLocalFilesIssues", Spacing = 6 };
+    private readonly StackPanel _issues = new() { Name = "ArchiveLocalFilesIssues", Spacing = 6, Margin = new Thickness(16, 0, 16, 12) };
+    private readonly TextBlock _range = Label("ArchiveLocalFilesRange");
+    private readonly ScrollViewer _issueScroll = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+    };
+    private readonly Button _previous = new() { Name = "ArchiveLocalFilesPrevious" };
+    private readonly Button _next = new() { Name = "ArchiveLocalFilesNext" };
     private readonly Button _finish = new() { Name = "ArchiveLocalFilesFinish" };
     private ArchiveLocalFileCheckResult? _result;
     private int _threadsChecked;
+    private int _issueOffset;
     private string? _terminalStatus;
     private bool _closed;
     internal Task Drain { get; private set; } = Task.CompletedTask;
@@ -40,9 +50,14 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Background");
         this[!ForegroundProperty] = new DynamicResourceExtension("Workspace.Text");
         AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        StackPanel header = new() { Spacing = 8, Children = { _scopeLabel, _progress, _status } };
-        DialogWindow.Frame(this, DialogFrame.Build(header, _issues, DialogFooter.Build(_finish)), modal: true);
+        AutomationProperties.SetLiveSetting(_range, AutomationLiveSetting.Polite);
+        StackPanel header = new() { Spacing = 8, Children = { _scopeLabel, _progress, _status, _range } };
+        _issueScroll.Content = _issues;
+        Border footer = DialogFooter.Build(_finish, new Control[] { _previous, _next });
+        DialogWindow.Frame(this, DialogFrame.Build(header, _issueScroll, footer, fillBody: true), modal: true);
         DialogEscape.Attach(this);
+        _previous.Click += (_, _) => MovePage(forward: false);
+        _next.Click += (_, _) => MovePage(forward: true);
         _finish.Click += (_, _) =>
         {
             if (_result != null || _terminalStatus != null) Close();
@@ -69,6 +84,8 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
     {
         if (_closed) return;
         _closed = true;
+        _result = null;
+        _issues.Children.Clear();
         Texts.Changed -= OnLanguageChanged;
         if (Drain.IsCompleted) _cancellation.Dispose();
         else _cancellation.Cancel();
@@ -91,12 +108,10 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
                 _threadsChecked = count;
                 _status.Text = Texts.T("archive.localCheck.running", count);
             });
-            _result = await _check(progress, _cancellation.Token);
-            if (_cancellation.IsCancellationRequested)
-            {
-                _result = null;
-                _terminalStatus = "archive.localCheck.canceled";
-            }
+            ArchiveLocalFileCheckResult result = await _check(progress, _cancellation.Token);
+            if (_closed) return;
+            if (_cancellation.IsCancellationRequested) _terminalStatus = "archive.localCheck.canceled";
+            else _result = result;
         }
         catch (OperationCanceledException) { _terminalStatus = "archive.localCheck.canceled"; }
         catch (Exception error) when (ArchiveLocalFileCheck.IsReadFailure(error) || error is InvalidOperationException)
@@ -121,6 +136,7 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         _finish.IsEnabled = done || !_cancellation.IsCancellationRequested;
         if (_result is not { } result)
         {
+            _range.IsVisible = _previous.IsVisible = _next.IsVisible = false;
             _status.Text = _terminalStatus is { } terminal ? Texts.T(terminal)
                 : _cancellation.IsCancellationRequested ? Texts.T("archive.localCheck.canceling")
                 : Texts.T("archive.localCheck.running", _threadsChecked);
@@ -130,9 +146,44 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
         long problemCount = result.Missing + result.Damaged + result.Unverifiable + result.InTrash;
         _status.Text = problemCount + result.Verified == 0 ? Texts.T("archive.localCheck.empty")
             : Texts.T("archive.localCheck.summary", result.Verified, result.Missing, result.Damaged, result.Unverifiable, result.InTrash);
-        _issues.Children.Clear();
-        foreach (var issue in result.Issues)
+        _previous.Content = Texts.T("command.pagination.previous");
+        _next.Content = Texts.T("command.pagination.next");
+        ShowIssuePage(result);
+    }
+
+    private void MovePage(bool forward)
+    {
+        if (_closed || _result is not { } result) return;
+        if (forward)
         {
+            if (_issueOffset >= result.Issues.Count - IssuesPerPage) return;
+            _issueOffset += IssuesPerPage;
+        }
+        else
+        {
+            if (_issueOffset == 0) return;
+            _issueOffset -= IssuesPerPage;
+        }
+
+        ShowIssuePage(result);
+        _issueScroll.Offset = default;
+        if (forward && !_next.IsEnabled) _previous.Focus();
+        if (!forward && !_previous.IsEnabled) _next.Focus();
+    }
+
+    private void ShowIssuePage(ArchiveLocalFileCheckResult result)
+    {
+        int count = result.Issues.Count;
+        int end = _issueOffset + Math.Min(IssuesPerPage, count - _issueOffset);
+        _range.IsVisible = count > IssuesPerPage;
+        _range.Text = _range.IsVisible ? Texts.T("archive.localCheck.page", _issueOffset + 1, end, count) : null;
+        _previous.IsVisible = _next.IsVisible = _range.IsVisible;
+        _previous.IsEnabled = _issueOffset > 0;
+        _next.IsEnabled = end < count;
+        _issues.Children.Clear();
+        for (int i = _issueOffset; i < end; i++)
+        {
+            ArchiveLocalFileIssue issue = result.Issues[i];
             string label = Texts.T(issue.State switch
             {
                 ArchiveLocalFileState.Missing => "archive.localCheck.missing",
@@ -147,12 +198,6 @@ internal sealed class ArchiveLocalFileCheckDialog : Window, IDisposable
                 TextWrapping = TextWrapping.Wrap
             });
         }
-        if (problemCount > result.Issues.Count)
-            _issues.Children.Add(new TextBlock
-            {
-                Text = Texts.T("archive.localCheck.more", problemCount - result.Issues.Count),
-                TextWrapping = TextWrapping.Wrap
-            });
     }
 
     // Only the archive identity and a manifest leaf enter this UI, never an absolute path or URL.

@@ -328,7 +328,7 @@
     "archive.localCheck.issue": "Fil {0} · {1} · {2}",
     "archive.localCheck.location": "Emplacement multimédia enregistré",
     "archive.localCheck.missing": "Manquant",
-    "archive.localCheck.more": "Les totaux incluent {0:N0} autres résultats.",
+    "archive.localCheck.page": "Résultats {0:N0}–{1:N0} sur {2:N0}",
     "archive.localCheck.running": "Vérification des originaux enregistrés… Fils vérifiés : {0:N0}",
     "archive.localCheck.summary": "Corrects : {0:N0} · Manquants : {1:N0} · Endommagés : {2:N0} · Invérifiables : {3:N0} · Réservés par la corbeille : {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · Fil {2}",

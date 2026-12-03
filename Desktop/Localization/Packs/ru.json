@@ -335,7 +335,7 @@
     "archive.localCheck.issue": "Тема {0} · {1} · {2}",
     "archive.localCheck.location": "Зарегистрированное расположение файлов",
     "archive.localCheck.missing": "Отсутствует",
-    "archive.localCheck.more": "В итогах учтено ещё {0:N0} результатов.",
+    "archive.localCheck.page": "Результаты {0:N0}–{1:N0} из {2:N0}",
     "archive.localCheck.running": "Проверка зарегистрированных оригиналов… Проверено тем: {0:N0}",
     "archive.localCheck.summary": "В порядке: {0:N0} · Отсутствуют: {1:N0} · Повреждены: {2:N0} · Не удалось проверить: {3:N0} · Зарезервированы корзиной: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · Тема {2}",

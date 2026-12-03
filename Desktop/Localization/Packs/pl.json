@@ -333,7 +333,7 @@
     "archive.localCheck.issue": "Wątek {0} · {1} · {2}",
     "archive.localCheck.location": "Zarejestrowana lokalizacja multimediów",
     "archive.localCheck.missing": "Brakujący",
-    "archive.localCheck.more": "Sumy obejmują jeszcze {0:N0} wyników.",
+    "archive.localCheck.page": "Wyniki {0:N0}–{1:N0} z {2:N0}",
     "archive.localCheck.running": "Sprawdzanie zapisanych oryginałów… Sprawdzone wątki: {0:N0}",
     "archive.localCheck.summary": "Poprawne: {0:N0} · Brakujące: {1:N0} · Uszkodzone: {2:N0} · Niesprawdzalne: {3:N0} · Zarezerwowane przez kosz: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · Wątek {2}",

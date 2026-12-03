@@ -327,7 +327,7 @@
     "archive.localCheck.issue": "Tópico {0} · {1} · {2}",
     "archive.localCheck.location": "Local de mídia registrado",
     "archive.localCheck.missing": "Ausente",
-    "archive.localCheck.more": "Os totais incluem outros {0:N0} resultados.",
+    "archive.localCheck.page": "Resultados {0:N0}–{1:N0} de {2:N0}",
     "archive.localCheck.running": "Verificando originais registrados… Tópicos verificados: {0:N0}",
     "archive.localCheck.summary": "Íntegros: {0:N0} · Ausentes: {1:N0} · Danificados: {2:N0} · Não verificáveis: {3:N0} · Reservados pela lixeira: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · Tópico {2}",

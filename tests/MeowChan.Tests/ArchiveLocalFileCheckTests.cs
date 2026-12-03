@@ -217,6 +217,33 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.Null(Assert.Single(report.Issues).Name);
     }
 
+    [Fact]
+    public async Task ABoardReportKeepsEveryMissingOrDamagedNameAcrossDirectories()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        string first = Path.Combine(temp.Path, "first"), second = Path.Combine(temp.Path, "second");
+        string[] names = Enumerable.Range(1, 51).Select(i => "missing-" + i).ToArray();
+        var missing = await SaveAsync(catalog, provider, Selected, first, names);
+        foreach (string name in names) File.Delete(Path.Combine(first, name + ".png"));
+        var damaged = await SaveAsync(catalog, provider, Selected with { Thread = "456" }, second, "damaged");
+        await File.WriteAllBytesAsync(Path.Combine(second, "damaged.png"), [99]);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        var report = await ArchiveLocalFileCheck.RunAsync(reader, Selected with { Thread = null }, [missing, damaged],
+            null, default, readVolume: _ => Volume);
+
+        Assert.Equal(51L, report.Missing);
+        Assert.Equal(1L, report.Damaged);
+        Assert.Equal(52, report.Issues.Count);
+        Assert.Equal(names.Select(name => name + ".png").Order(StringComparer.Ordinal),
+            report.Issues.Where(issue => issue.State == ArchiveLocalFileState.Missing).Select(issue => issue.Name)
+                .Order(StringComparer.Ordinal));
+        Assert.Equal("damaged.png", report.Issues[^1].Name);
+    }
+
     private sealed class ScopedBoard(StubImageBoard provider, string code) : ProbeBoard(provider)
     {
         public override string BoardCode => code;

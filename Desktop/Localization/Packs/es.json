@@ -328,7 +328,7 @@
     "archive.localCheck.issue": "Hilo {0} · {1} · {2}",
     "archive.localCheck.location": "Ubicación de medios registrada",
     "archive.localCheck.missing": "Ausente",
-    "archive.localCheck.more": "Los totales incluyen otros {0:N0} resultados.",
+    "archive.localCheck.page": "Resultados {0:N0}–{1:N0} de {2:N0}",
     "archive.localCheck.running": "Comprobando originales registrados… Hilos comprobados: {0:N0}",
     "archive.localCheck.summary": "Correctos: {0:N0} · Ausentes: {1:N0} · Dañados: {2:N0} · No verificables: {3:N0} · Reservados por la papelera: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · Hilo {2}",

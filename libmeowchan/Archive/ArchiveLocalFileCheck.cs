@@ -27,7 +27,6 @@ internal sealed record ArchiveLocalFileCheckResult(int Threads, long Verified, l
 
 internal static class ArchiveLocalFileCheck
 {
-    internal const int MaximumIssueDetails = 50;
     private static readonly StringComparer Paths = LegacyTrashReservations.Paths;
 
     internal static async Task<ArchiveLocalFileCheckResult> RunAsync(ArchiveReader reader, ResourceId scope,
@@ -250,7 +249,7 @@ internal static class ArchiveLocalFileCheck
                 case ArchiveLocalFileState.Unverifiable: _unverifiable++; break;
                 case ArchiveLocalFileState.InTrash: _inTrash++; break;
             }
-            if (_issues.Count < MaximumIssueDetails) _issues.Add(new(thread, name, state));
+            _issues.Add(new(thread, name, state));
         }
 
         internal void Append(Findings other)
@@ -260,7 +259,7 @@ internal static class ArchiveLocalFileCheck
             _damaged += other._damaged;
             _unverifiable += other._unverifiable;
             _inTrash += other._inTrash;
-            _issues.AddRange(other._issues.Take(MaximumIssueDetails - _issues.Count));
+            _issues.AddRange(other._issues);
         }
 
         internal ArchiveLocalFileCheckResult Result() =>

@@ -318,7 +318,7 @@
     "archive.localCheck.issue": "スレッド {0} · {1} · {2}",
     "archive.localCheck.location": "登録済みのメディアの場所",
     "archive.localCheck.missing": "不足",
-    "archive.localCheck.more": "合計にはほかに {0:N0} 件の結果が含まれます。",
+    "archive.localCheck.page": "結果 {0:N0}–{1:N0} / {2:N0} 件",
     "archive.localCheck.running": "登録済みの元ファイルを確認中… 確認済みスレッド: {0:N0}",
     "archive.localCheck.summary": "正常: {0:N0} · 不足: {1:N0} · 破損: {2:N0} · 確認不可: {3:N0} · ごみ箱で予約済み: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · スレッド {2}",

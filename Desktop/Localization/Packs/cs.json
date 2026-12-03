@@ -334,7 +334,7 @@
     "archive.localCheck.issue": "Vlákno {0} · {1} · {2}",
     "archive.localCheck.location": "Evidované umístění médií",
     "archive.localCheck.missing": "Chybí",
-    "archive.localCheck.more": "V součtech je zahrnuto dalších {0:N0} zjištění.",
+    "archive.localCheck.page": "Zjištění {0:N0}–{1:N0} z {2:N0}",
     "archive.localCheck.running": "Kontrolují se uložené originály… Zkontrolovaná vlákna: {0:N0}",
     "archive.localCheck.summary": "V pořádku: {0:N0} · Chybí: {1:N0} · Poškozené: {2:N0} · Nelze ověřit: {3:N0} · Rezervováno košem: {4:N0}",
     "archive.localCheck.thread": "{0} / {1} · Vlákno {2}",
