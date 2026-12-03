@@ -1,11 +1,11 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
@@ -150,7 +150,11 @@ internal static class DownloadsInspectorChecks
             Image recentImage = imageSummary.GetVisualDescendants().OfType<Image>().Single();
             StackPanel imageDetails = Part<StackPanel>(imageReply, "RecentPostDetails");
             Require(!imageDetails.IsVisible, "The image reply was already expanded before its tap.");
-            await Program.WaitUntilAsync(() => ReadyImageRow() && recentImage.Source is Bitmap && recentImage.Bounds.Width > 0, Details);
+            await Program.WaitUntilAsync(() => ReadyImageRow() && ProbeRecentHeader(imageReply).Hit
+                && recentImage.Source is Bitmap && recentImage.Bounds.Width > 0,
+                () => $"image reply={(imageReply.DataContext as InspectorRecentPost)?.Id}, focused={imageReply.IsFocused}, "
+                    + $"visible={imageReply.IsEffectivelyVisible}, header hit={ProbeRecentHeader(imageReply).Hit}, "
+                    + $"bitmap={recentImage.Source is Bitmap}, arranged={recentImage.Bounds.Width}; {Details()}");
             double collapsedWidth = recentImage.Bounds.Width;
             Tap(imageSummary);
             Require(!reader.IsVisible && recent.SelectedItem is InspectorRecentPost { Id: ShowcaseData.InspectorImageReply },
@@ -167,7 +171,7 @@ internal static class DownloadsInspectorChecks
             Require(readImage.IsFocused, "The image-only reply added a text scroll stop before Open in reader.");
             SmokeActionClick.Execute(readImage);
             await CheckImageReaderAndReturnAsync();
-            Tap(imageSummary, twice: true);
+            Tap(Part<Grid>(await RealizeRecentAsync(2), "RecentPostSummary"), twice: true);
             await CheckImageReaderAndReturnAsync();
 
             Control reply = await RealizeRecentAsync(3);
@@ -346,12 +350,51 @@ internal static class DownloadsInspectorChecks
             async Task<ListBoxItem> RealizeRecentAsync(int index)
             {
                 var expected = (InspectorRecentPost)recent.Items[index]!;
-                recent.ScrollIntoView(index);
-                await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
-                await Program.WaitUntilAsync(() => recent.ContainerFromIndex(index) is ListBoxItem { IsEffectivelyVisible: true } row
-                    && ReferenceEquals(row.DataContext, expected) && recent.IsVisualAncestorOf(row)
-                    && row.GetVisualDescendants().OfType<Grid>().Any(grid => grid.Name == "RecentPostSummary" && grid.Bounds.Height > 0), Details);
-                return (ListBoxItem)recent.ContainerFromIndex(index)!;
+                ListBoxItem? row = null;
+                int currentIndex = index;
+                await Program.WaitUntilAsync(() =>
+                {
+                    window.UpdateLayout();
+                    currentIndex = recent.Items.OfType<InspectorRecentPost>().ToList().FindIndex(post => post.Id == expected.Id);
+                    row = currentIndex < 0 ? null : recent.ContainerFromIndex(currentIndex) as ListBoxItem;
+                    if (currentIndex < 0) return false;
+                    if (row is { IsEffectivelyVisible: true, DataContext: InspectorRecentPost bound }
+                        && bound.Id == expected.Id && recent.IsVisualAncestorOf(row))
+                    {
+                        var probe = ProbeRecentHeader(row);
+                        if (probe.Hit) return true;
+                        // The item can be taller than the viewport. Bring its header into view after the prior row's expansion settled.
+                        if (probe.Header != null) probe.Header.BringIntoView();
+                        else recent.ScrollIntoView(currentIndex);
+                    }
+                    else recent.ScrollIntoView(currentIndex);
+                    return false;
+                }, () =>
+                {
+                    var probe = ProbeRecentHeader(row);
+                    string? actual = (row?.DataContext as InspectorRecentPost)?.Id;
+                    return $"expected post={expected.Id}, bound post={actual ?? "<none>"}, index={currentIndex}, "
+                        + $"same model={ReferenceEquals(row?.DataContext, expected)}, row visible={row?.IsEffectivelyVisible}, "
+                        + $"header visible={probe.Header?.IsEffectivelyVisible}, header={probe.HeaderBounds}, viewport={probe.Viewport}, "
+                        + $"unclipped header={probe.VisibleBounds}, viewport hit={probe.Hit}; {Details()}";
+                });
+                return row!;
+            }
+
+            (Grid? Header, Rect HeaderBounds, Rect Viewport, Rect VisibleBounds, bool Hit) ProbeRecentHeader(ListBoxItem? row)
+            {
+                Grid? header = row?.GetVisualDescendants().OfType<Grid>().FirstOrDefault(grid => grid.Name == "RecentPostSummary");
+                ScrollContentPresenter? viewport = row?.FindAncestorOfType<ScrollContentPresenter>();
+                if (header?.TranslatePoint(default, window) is not { } headerOrigin
+                    || viewport?.TranslatePoint(default, window) is not { } viewportOrigin)
+                    return (header, default, default, default, false);
+                Rect headerBounds = new(headerOrigin, header.Bounds.Size);
+                Rect viewportBounds = new(viewportOrigin, viewport.Bounds.Size);
+                Rect visible = headerBounds.Intersect(viewportBounds).Intersect(new Rect(window.ClientSize));
+                bool hit = visible.Width > 0 && visible.Height > 0 && header.IsEffectivelyVisible
+                    && window.InputHitTest(visible.Center) is Visual target
+                    && (ReferenceEquals(header, target) || header.IsVisualAncestorOf(target));
+                return (header, headerBounds, viewportBounds, visible, hit);
             }
 
             async Task HideReaderPostAsync(string id)
@@ -371,7 +414,9 @@ internal static class DownloadsInspectorChecks
                     && readerPosts.SelectedItem is ArchivePostRow { Id: ShowcaseData.InspectorImageReply }, Details);
                 Require(!HasBitmap(recent), "The covered mini-reader retained a thumbnail lease.");
                 Press(window.FocusManager?.GetFocusedElement() as Control ?? readerPosts, Key.Escape);
-                await Program.WaitUntilAsync(() => !reader.IsVisible && imageReply.IsFocused && HasBitmap(imageReply), Details);
+                await Program.WaitUntilAsync(() => !reader.IsVisible
+                    && window.FocusManager?.GetFocusedElement() is ListBoxItem { DataContext: InspectorRecentPost { Id: ShowcaseData.InspectorImageReply } } row
+                    && recent.IsVisualAncestorOf(row) && HasBitmap(row), Details);
             }
 
             string Details() => $"items={tiles.ItemCount}; visible={tiles.IsEffectivelyVisible}; inspector={inspector.Bounds}; "
