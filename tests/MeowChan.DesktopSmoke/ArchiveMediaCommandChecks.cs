@@ -144,10 +144,12 @@ internal static class ArchiveMediaCommandChecks
             ContextMenu postMenu = page.BuildPostMenu(post, posts);
             MenuItem[] postItems = postMenu.Items.OfType<MenuItem>().ToArray();
             string link = PostMenuText.Link(page.CurrentThread!.Summary.Id, page.CurrentThread.Summary.Url, post.Id) ?? "";
-            string[] expectedHeaders = new[] { "post.copy-text", "post.copy-number" }.Concat(link.Length > 0 ? new[] { "post.copy-link" } : Array.Empty<string>())
-                .Append("post-bookmarks.edit-post").Append("post.hide").Select(CommandCatalog.Label)
-                .Append(Texts.T("postFilter.hideWithReplies")).ToArray();
-            int copyCount = expectedHeaders.Length - 3; // text, number and link come first; bookmark and the two hide entries follow
+            string[] copyHeaders = new[] { "post.copy-text", "post.copy-number" }
+                .Concat(link.Length > 0 ? new[] { "post.copy-link" } : Array.Empty<string>())
+                .Select(CommandCatalog.Label).ToArray();
+            string[] expectedHeaders = [.. copyHeaders, Texts.T("reader.replyDraft.quote"), Texts.T("reader.replyDraft.open"),
+                CommandCatalog.Label("post-bookmarks.edit-post"), CommandCatalog.Label("post.hide"), Texts.T("postFilter.hideWithReplies")];
+            int copyCount = copyHeaders.Length;
             Require(postItems.Select(item => item.Header?.ToString()).SequenceEqual(expectedHeaders),
                 "The post menu items are wrong: " + string.Join(" | ", postItems.Select(item => item.Header)));
             foreach (MenuItem item in postItems.Take(copyCount))

@@ -100,6 +100,14 @@ public partial class ArchivePage
         return null;
     }
 
+    private bool CanUsePostBody(ResourceId thread, ArchivePostRow row) =>
+        !_ended && !_busy && !IsReaderDialogOpen && !row.IsStub
+        && _thread is { } current && current.Summary.Id == thread
+        && ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(row) >= 0
+        // A rules change can invalidate the filter verdict before the new rows are published.
+        && (!_postFilter.IsActive(thread) || _revealedPosts.Contains(row.Id)
+            || _postFilter.VerdictOf(current, row.Id) is { Visibility: ReaderPostVisibility.Shown });
+
     /// <summary>
     /// The post menu offers copying, drafting a reply and bookmarking. When <paramref name="selectedText"/> is available,
     /// its own Copy entry comes first and the draft quote uses that selection. The menu captures the thread and post it opened on.
@@ -111,12 +119,16 @@ public partial class ArchivePage
         string? link = PostMenuText.Link(thread, _thread.Summary.Url, row.Id);
         ContextMenuBuilder builder = new ContextMenuBuilder();
         Func<bool> CanCopy = () => !_ended;
-        // With text selected in the post, "Copy" (that selection) leads and the post menu follows after a separator.
-        if (!string.IsNullOrEmpty(selectedText))
-            builder.Item("post.copy-selection", Texts.T("post.copy.selection"), () => _ = CopyPostTextAsync(selectedText, "post.copy.selectionDone"),
-                available: CanCopy(), availableWhen: CanCopy, icon: "copy").Section();
-        builder.Command("post.copy-text", () => _ = CopyPostTextAsync(PostMenuText.Text(row), "post.copy.textDone"),
-            available: CanCopy(), availableWhen: CanCopy);
+        if (!row.IsStub)
+        {
+            bool CanCopyBody() => CanUsePostBody(thread, row);
+            // With text selected in the post, "Copy" leads and the post menu follows after a separator.
+            if (!string.IsNullOrEmpty(selectedText))
+                builder.Item("post.copy-selection", Texts.T("post.copy.selection"), () => _ = CopyPostTextAsync(selectedText, "post.copy.selectionDone"),
+                    available: CanCopyBody(), availableWhen: CanCopyBody, icon: "copy").Section();
+            builder.Command("post.copy-text", () => _ = CopyPostTextAsync(PostMenuText.Text(row), "post.copy.textDone"),
+                available: CanCopyBody(), availableWhen: CanCopyBody);
+        }
         builder.Command("post.copy-number", () => _ = CopyPostTextAsync(PostMenuText.Number(row.Id), "post.copy.numberDone"),
             available: CanCopy(), availableWhen: CanCopy);
         if (link != null)

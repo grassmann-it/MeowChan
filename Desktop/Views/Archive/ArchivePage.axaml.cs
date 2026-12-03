@@ -658,10 +658,11 @@ public partial class ArchivePage : UserControl
         CapturedPost post = entry.Post;
         ArchivedThreadView thread = context.Thread;
         ResourceId threadId = thread.Summary.Id;
-        (string text, IReadOnlyList<ArchiveTextMark> marks) = ArchiveText.PlainTextWithMarks(post.Html);
-        if (text.Length > 65536) text = text[..65536] + "\n\n" + Texts.T("archive.displayLimit");
         ReaderPostVerdict verdict = entry.Verdict;
         bool stub = verdict.Visibility == ReaderPostVisibility.Stub;
+        (string text, IReadOnlyList<ArchiveTextMark> marks) = stub ? (string.Empty, Array.Empty<ArchiveTextMark>())
+            : ArchiveText.PlainTextWithMarks(post.Html);
+        if (text.Length > 65536) text = text[..65536] + "\n\n" + Texts.T("archive.displayLimit");
         // A post without text of its own (after trimming) shows its images larger (R6); hidden media and stubs keep the ordinary width.
         int textlessWidth = !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
             ? ReaderDisplayPreferences.EffectiveTextlessWidth(ReaderThumbnailWidth, _readerDisplayPreferences.Media, _largeReader)
@@ -674,7 +675,7 @@ public partial class ArchivePage : UserControl
         int tileWidth = grid ? ReaderMediaMultiRules.TileWidth(columnWidth) : textlessWidth;
         IReadOnlyList<ArchiveAttachmentRow> attachments = stub ? Array.Empty<ArchiveAttachmentRow>()
             : Array.AsReadOnly((post.Attachments ?? Array.Empty<CapturedAttachment>()).Select(attachment => CreateAttachmentRow(threadId, attachment, post.PostId, context.Media, tileWidth)).ToArray());
-        ArchivePostRow row = new(post.PostId, post.Subject ?? string.Empty, text, attachments)
+        ArchivePostRow row = new(post.PostId, stub ? string.Empty : post.Subject ?? string.Empty, text, attachments)
         {
             Author = post.Author ?? string.Empty,
             Posted = ReaderDateText.Posted(post.PostedAt, this.ReaderDateStyle, context.OpeningPostAt, context.RenderedAt),
@@ -685,7 +686,7 @@ public partial class ArchivePage : UserControl
             Marks = marks,
             StartExpanded = _expandedPosts.Contains((threadId, post.PostId)),
             ExpandedChanged = open => SetPostExpanded(threadId, post.PostId, open),
-            Quotes = Array.AsReadOnly(ArchiveQuoteParser.Parse(threadId, thread.Summary.Url, post)
+            Quotes = stub ? Array.Empty<ArchiveQuoteRow>() : Array.AsReadOnly(ArchiveQuoteParser.Parse(threadId, thread.Summary.Url, post)
                 .Select(quote => new ArchiveQuoteRow(quote) { IsDead = context.IsDead(quote) }).ToArray()),
             ThreadIndex = entry.ThreadIndex,
             Depth = entry.Depth,

@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
 
@@ -160,6 +161,66 @@ public sealed class ReaderReplyDraftTests : IDisposable
             Invoke(PostMenu(page, "101"), Open);
             Assert.Equal(secondDraft, editor.Text);
         });
+    }
+
+    [Fact]
+    public async Task PlaceholderAndStalePostMenusCannotCopyOrQuoteUntilThePostIsShown()
+    {
+        using ReaderArchiveTestFixture fixture = new();
+        ArchivedThreadView view = await CaptureAsync(fixture, "a");
+        fixture.Run(page =>
+        {
+            AvaloniaSynchronizationContext.InstallIfNeeded();
+            ReaderArchiveTestFixture.Load(page, view);
+            ListBox posts = Control<ListBox>(page, "ArchivePosts");
+            List<string> copied = new();
+            page.CopyTextForTests = text => { copied.Add(text); return Task.CompletedTask; };
+            ContextMenu stale = PostMenu(page, "102", "previous selection");
+
+            PostFilterRule rule = new(Guid.NewGuid(), true, PostFilterField.Text, PostFilterMatch.Contains,
+                "Second body", PostFilterAction.Stub, false, null, null);
+            page.PostFilter.Update(new(1, HiddenPostsAction.Stub, [rule], [], PostFilterStoreState.Ready));
+            page.RequestProjectionRebuild();
+            AssertBlocked(stale); // New filter, old visible row.
+            Assert.Empty(copied);
+            Assert.True(string.IsNullOrEmpty(Editor(page).Text));
+
+            BooruComponentDispatcher.Wait(page.WaitForReaderViewAsync());
+            ArchivePostRow stub = Assert.Single(posts.Items.OfType<ArchivePostRow>(), post => post.Id == "102");
+            Assert.True(stub.IsStub);
+            Assert.Empty(stub.Subject);
+            Assert.Empty(stub.Body);
+            ContextMenu concealed = page.BuildPostMenu(stub, posts, "stale selection");
+            Assert.DoesNotContain(concealed.Items.OfType<MenuItem>(), item =>
+                item.Tag is "post.copy-text" or "post.copy-selection" or Quote);
+            Invoke(concealed, "post.copy-number");
+            Assert.Equal(new[] { ">>102" }, copied);
+            Invoke(concealed, Open);
+            Assert.True(string.IsNullOrEmpty(Editor(page).Text));
+
+            page.SetPostRevealed("102", true);
+            ContextMenu revealed = PostMenu(page, "102", "chosen excerpt");
+            Invoke(revealed, "post.copy-text");
+            Invoke(revealed, "post.copy-selection");
+            Invoke(revealed, Quote);
+            Assert.Equal(new[] { ">>102", "Subject" + Environment.NewLine + "Second body", "chosen excerpt" }, copied);
+            Assert.Equal(">>102\n> chosen excerpt\n\n", Editor(page).Text);
+
+            page.SetPostRevealed("102", false);
+            AssertBlocked(revealed);
+            Assert.Equal(3, copied.Count);
+            Assert.Equal(">>102\n> chosen excerpt\n\n", Editor(page).Text);
+        });
+
+        static void AssertBlocked(ContextMenu menu)
+        {
+            foreach (string tag in new[] { "post.copy-text", "post.copy-selection", Quote })
+            {
+                var command = MenuItem(menu, tag).Command!;
+                Assert.False(command.CanExecute(null));
+                command.Execute(null);
+            }
+        }
     }
 
     [Fact]

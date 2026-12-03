@@ -52,10 +52,11 @@ public partial class ArchivePage
     private void AddReplyDraftMenuItems(ContextMenuBuilder menu, ResourceId thread, ArchivePostRow row, string? selection)
     {
         bool CanOpen() => CanOpenReplyDraft(thread);
-        bool CanQuote() => CanOpen() && _thread!.FindPostIndex(row.Id) >= 0;
+        bool CanQuote() => CanOpen() && CanUsePostBody(thread, row);
 
-        menu.Section()
-            .Item("post.quote-in-draft", Texts.T("reader.replyDraft.quote"), () =>
+        menu.Section();
+        if (!row.IsStub)
+            menu.Item("post.quote-in-draft", Texts.T("reader.replyDraft.quote"), () =>
             {
                 if (!CanQuote()) return;
                 TextBox editor = ReaderReplyDraftText;
@@ -66,19 +67,19 @@ public partial class ArchivePage
                     string.IsNullOrEmpty(selection) ? PostMenuText.Text(row) : selection);
                 editor.CaretIndex = editor.Text?.Length ?? 0;
                 ReaderReplyDraftPanel.IsVisible = true;
-            }, available: CanQuote(), availableWhen: CanQuote, icon: "message-square")
-            .Item("post.open-reply-draft", Texts.T("reader.replyDraft.open"), () =>
+            }, available: CanQuote(), availableWhen: CanQuote, icon: "message-square");
+        menu.Item("post.open-reply-draft", Texts.T("reader.replyDraft.open"), () =>
+        {
+            if (!CanOpen()) return;
+            ReaderReplyDraftPanel.IsVisible = true;
+            int revision = _replyDraftRevision;
+            // The menu restores its origin on close. Focus the editor after that handoff.
+            Dispatcher.UIThread.Post(() =>
             {
-                if (!CanOpen()) return;
-                ReaderReplyDraftPanel.IsVisible = true;
-                int revision = _replyDraftRevision;
-                // The menu restores its origin on close. Focus the editor after that handoff.
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (revision == _replyDraftRevision && CanOpen() && ReaderReplyDraftPanel.IsEffectivelyVisible)
-                        ReaderReplyDraftText.Focus();
-                }, DispatcherPriority.Loaded);
-            }, available: CanOpen(), availableWhen: CanOpen, icon: "edit-2");
+                if (revision == _replyDraftRevision && CanOpen() && ReaderReplyDraftPanel.IsEffectivelyVisible)
+                    ReaderReplyDraftText.Focus();
+            }, DispatcherPriority.Loaded);
+        }, available: CanOpen(), availableWhen: CanOpen, icon: "edit-2");
     }
 
     private static string ReplyQuoteSuffix(string draft, string reference, string text)
