@@ -32,7 +32,10 @@ internal sealed partial class DesktopSessionHost
 
     internal Task ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default)
     {
-        if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared) throw LegacyTrashSelection.Unavailable();
+        if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared
+            || approved.Snapshot.Evidence.Length != approved.Occurrence.Length
+            || !string.Equals(approved.Snapshot.Evidence.Sha256, approved.Occurrence.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw LegacyTrashSelection.Unavailable();
         return RunInteractiveWithAdmissionAsync(nameof(ParkLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
         {
             EnsureReady();
@@ -68,7 +71,9 @@ internal sealed partial class DesktopSessionHost
         var current = LegacyTrash.Read().SingleOrDefault(e => e.Id == approved.Id);
         if (current == null || !current.CanReturn || !MatchesLegacyTrashRow(approved, current))
             throw LegacyTrashSelection.Unavailable();
-        return LegacyTrash.PrepareReturn(current.Id, current.RecoveryRevision, newName, token);
+        var preview = LegacyTrash.PrepareReturn(current.Id, current.RecoveryRevision, newName, token);
+        AuthorizeLegacyTrashLocation(current, token, preview.TargetPath);
+        return preview;
     }, token);
 
     internal Task ReturnLegacyTrashConflictAsync(LegacyTrashReturnPreview approved, CancellationToken token = default)
@@ -77,7 +82,7 @@ internal sealed partial class DesktopSessionHost
             {
                 if (!current.CanReturn || approved.Id != current.Id || current.RecoveryRevision != approved.RecoveryRevision)
                     throw LegacyTrashSelection.Unavailable();
-                AuthorizeLegacyTrashLocation(current, token);
+                AuthorizeLegacyTrashLocation(current, token, approved.TargetPath);
             }, admission, token), token));
 
     private void AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
@@ -88,10 +93,11 @@ internal sealed partial class DesktopSessionHost
         AuthorizeLegacyTrashLocation(current, token);
     }
 
-    private void AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token)
+    private void AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token, string? returnPath = null)
     {
+        if (returnPath != null && LegacyTrash.ContainsOriginalPath(returnPath)) throw LegacyTrashSelection.Unavailable();
         LegacyTrashOwner owner = JsonSerializer.Deserialize<LegacyTrashOwner>(current.OwnerRevision) ?? throw LegacyTrashSelection.Unavailable();
-        LegacyTrashSelection now = ReadLegacyTrashSelection(owner.Occurrence, token, refreshRevision: true);
+        LegacyTrashSelection now = ReadLegacyTrashSelection(owner.Occurrence, token, refreshRevision: true, returnPath: returnPath);
         if (now.IsShared || now.Path != current.OriginalPath || now.Root != current.Snapshot.Root
             || owner.Entry.Length != current.Snapshot.Evidence.Length
             || !string.Equals(owner.Entry.Sha256, current.Snapshot.Evidence.Sha256, StringComparison.OrdinalIgnoreCase)
@@ -102,11 +108,13 @@ internal sealed partial class DesktopSessionHost
         approved.Id == current.Id && approved.Snapshot == current.Snapshot && approved.StageIdentity == current.StageIdentity
         && approved.RecoveryRevision == current.RecoveryRevision && approved.Phase == current.Phase && approved.RecoveryReason == current.RecoveryReason && approved.Displaced == current.Displaced
         && approved.OwnerRevision == current.OwnerRevision && approved.DeletedAt == current.DeletedAt
+        && approved.DisplacedLocation == current.DisplacedLocation && approved.ReturnIntent == current.ReturnIntent
+        && (approved.PreviousDisplacements ?? []).SequenceEqual(current.PreviousDisplacements ?? [])
         && approved.References.SequenceEqual(current.References);
 
     // The native service invokes authorization on the profile lease's writer thread. Read lease-protected
     // stores on that same thread. All asynchronous work afterwards sees frozen catalogs and read-only files.
-    private LegacyTrashSelection ReadLegacyTrashSelection(MediaLibraryEntry occurrence, CancellationToken token, bool refreshRevision = false)
+    private LegacyTrashSelection ReadLegacyTrashSelection(MediaLibraryEntry occurrence, CancellationToken token, bool refreshRevision = false, string? returnPath = null)
     {
         token.ThrowIfCancellationRequested();
         if (_registry.StorageRelocationWorkStore is not { } work || _registry.BooruCatalog is not { } booru
@@ -130,7 +138,7 @@ internal sealed partial class DesktopSessionHost
                 occurrence = occurrence with { ThreadRevision = thread.Summary.Revision };
             }
             return await LegacyTrashSelection.ResolveAsync(occurrence, registry, imports, ProfileDirectory,
-                Thread, MediaAssetReader.OpenAsync, token).ConfigureAwait(false);
+                Thread, MediaAssetReader.OpenAsync, token, returnPath).ConfigureAwait(false);
         }, token).GetAwaiter().GetResult();
     }
 }

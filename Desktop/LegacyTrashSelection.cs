@@ -36,7 +36,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
 
     internal static async Task<LegacyTrashSelection> ResolveAsync(MediaLibraryEntry entry, RelocationReferences registry,
         ManualImportCatalogSnapshot imports, string profile, Func<ResourceId, CancellationToken, Task<ArchivedThreadView?>> readThread,
-        Func<string, CancellationToken, Task<MediaAssetSnapshot>> readManifest, CancellationToken token)
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> readManifest, CancellationToken token, string? returnPath = null)
     {
         if (!CanOffer(entry)) throw Unavailable();
         string directory = StorageRelocationPaths.Normalize(entry.Directory!);
@@ -70,6 +70,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
         BooruCatalogSnapshot booru = new(BooruCatalogSnapshot.ScopedIdentitySchemaVersion, registry.Booru, []);
         GalleryEntry? resolved;
         GalleryEntry[] archiveEntries = [];
+        ArchivedThreadView? selectedThread = null;
         long importRevision = 0;
         if (entry.ImportItemId != null)
         {
@@ -86,6 +87,7 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
             ArchivedThreadView? thread = await readThread(entry.Thread, token).ConfigureAwait(false);
             if (thread == null || thread.Summary.Revision != entry.ThreadRevision
                 || !registry.Archives.Any(owner => owner.Id == entry.Thread && Same(owner.Directory, directory))) throw Unavailable();
+            selectedThread = thread;
             List<MediaAssetSnapshot> manifests = new();
             foreach (string path in thread.MediaDirectories.Distinct(StorageRelocationPaths.Comparer))
             {
@@ -104,15 +106,34 @@ internal sealed record LegacyTrashSelection(string Root, string Path, string Own
             || !Same(directory, resolved.Manifest.Directory) || !Same(directory, System.IO.Path.GetDirectoryName(resolved.Asset.Path)))
             throw Unavailable();
         string pathOnDisk = StorageRelocationPaths.Normalize(resolved.Asset.Path);
-        bool SameFileLocation(string? path) => path != null && System.IO.Path.GetDirectoryName(path) is { } parent
-            && StorageRelocationPaths.Equal(System.IO.Path.GetFileName(path), System.IO.Path.GetFileName(pathOnDisk))
-            && SameDirectory(parent);
+        bool AtName(string? path, string name) => path != null && System.IO.Path.GetDirectoryName(path) is { } parent
+            && string.Equals(System.IO.Path.GetFileName(path), name, StringComparison.OrdinalIgnoreCase) && SameDirectory(parent);
+        bool SameFileLocation(string? path) => AtName(path, System.IO.Path.GetFileName(pathOnDisk));
         // Only this one parent is proposed as the staging root, explicitly shown in the confirmation. It is
         // attested by the native backend together with the original directory and the actual file on that volume.
         string? root = System.IO.Path.GetDirectoryName(directory);
         if (root == null || System.IO.Path.GetDirectoryName(root) == null
             || registry.ExternalRoots.Concat(registry.ProfileRoots).Append(profile)
                 .Any(other => StorageRelocationPaths.Inside(other, root))) throw Unavailable();
+
+        if (Locate(root) is not { } parking || parking.Identity.Key.Device != actualDirectory.Identity.Key.Device)
+            throw Unavailable();
+        if (returnPath != null)
+        {
+            if (!Same(directory, System.IO.Path.GetDirectoryName(returnPath))) throw Unavailable();
+            string name = System.IO.Path.GetFileName(returnPath);
+            bool ClaimsName(string? path) => AtName(path, name);
+            if (registry.Booru.Any(p => ClaimsName(p.LocalPath))
+                || registry.Work.Any(w => w.Media.Any(m => ClaimsName(m.DestinationPath) || ClaimsName(m.LegacyPath)))
+                || registry.Imports.Any(b => SameDirectory(b.Directory)
+                    && b.Items.Any(i => string.Equals(i.RequestedFileName, name, StringComparison.OrdinalIgnoreCase)))) throw Unavailable();
+            for (int i = 0; i < resolved.Manifest.Count; i += 500)
+                if (resolved.Manifest.GetPage(i, 500).Any(a => ClaimsName(a.Path) || string.Equals(a.RequestedFileName, name, StringComparison.OrdinalIgnoreCase)))
+                    throw Unavailable();
+            for (int i = 0; selectedThread != null && i < selectedThread.PostCount; i += 500)
+                if (selectedThread.GetPosts(i, 500).Any(p => p.Attachments?.Any(a => ClaimsName(a.PlannedPath)) == true))
+                    throw Unavailable();
+        }
 
         string? actualVolume = null;
         void RequireRecordedVolume(string? recorded)

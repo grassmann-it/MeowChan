@@ -34,9 +34,9 @@ public sealed class LegacyTrashSelectionTests
         ArchivedThreadView current = new(summary with { Revision = staleRevision ? 8 : 7 },
             [post with { Attachments = [attachment with { PlannedPath = recorded }] }], [directory]);
         RelocationReferences registry = new([new(thread, summary.Url, directory)], [], [], [], [], []);
-        Task<LegacyTrashSelection> Resolve(RelocationReferences source) => LegacyTrashSelection.ResolveAsync(indexed,
+        Task<LegacyTrashSelection> Resolve(RelocationReferences source, string? returnPath = null) => LegacyTrashSelection.ResolveAsync(indexed,
             source, ManualImportCatalogSnapshot.Empty, Path.Combine(temp.Path, "profile"), (_, _) => Task.FromResult<ArchivedThreadView?>(current),
-            (_, _) => Task.FromResult(manifest), default);
+            (_, _) => Task.FromResult(manifest), default, returnPath);
         if (missingPath || wrongPath || staleRevision)
         {
             await Assert.ThrowsAsync<InvalidDataException>(() => Resolve(registry));
@@ -51,6 +51,9 @@ public sealed class LegacyTrashSelectionTests
         var other = new RelocationArchiveOwner(new("provider", "b", "999"), "https://example.invalid/b/999", directory);
         Assert.True((await Resolve(registry with { Archives = [.. registry.Archives, other] })).IsShared);
         await Assert.ThrowsAsync<InvalidDataException>(() => Resolve(registry with { ExternalRoots = [directory] }));
+        Assert.False(File.Exists(original));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Resolve(registry, original));
+        Assert.False((await Resolve(registry, Path.Combine(directory, "user-recovered.png"))).IsShared);
         Assert.False(LegacyTrashSelection.CanOffer(indexed with { ThreadRevision = 0 }));
         Assert.False(LegacyTrashSelection.CanOffer(indexed with { FolderItemId = Guid.NewGuid().ToString("N") }));
     }
