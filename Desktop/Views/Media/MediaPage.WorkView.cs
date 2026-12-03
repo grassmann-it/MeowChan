@@ -64,6 +64,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_exportAll, "media.toolbar.export-all");
         IconButtons.Record(_exportAll, CommandCatalog.Get("media.export-original").Icon);
         WorkViewElement.SetId(_sizeOverviewTool, "media.toolbar.size-overview");
+        IconButtons.Record(_sizeOverviewTool, "hard-drive");
         _sizeOverviewTool.Click += (_, _) => ShowSizeOverview();
         WorkViewElement.SetId(_manageRatings, "media.toolbar.manage-ratings");
         WorkViewElement.SetId(_collections, CollectionsWorkViewId);
