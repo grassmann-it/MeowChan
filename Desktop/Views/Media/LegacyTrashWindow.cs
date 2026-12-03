@@ -33,7 +33,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ListBox _entries = new() { MaxHeight = 208 };
-    private readonly StackPanel _details = new() { Spacing = 6 };
+    private readonly StackPanel _details = new() { Spacing = 8 };
     private readonly TextBlock _empty = Line("LegacyTrashEmpty");
     private readonly TextBlock _purgeUnavailable = Line("LegacyTrashPurgeUnavailable");
     private readonly TextBlock _status = Line("LegacyTrashStatus");

@@ -164,12 +164,15 @@ public sealed class LegacyTrashWindowTests
         {
             Task shown = dialog.ShowDialog(owner);
             Button returnButton = Find<Button>(dialog, "LegacyTrashReturn");
-            await BooruTestSupport.WaitAsync(() => returnButton.IsVisible && returnButton.IsEffectivelyEnabled, "returnable conflict");
+            await BooruTestSupport.WaitAsync(() => returnButton.IsEffectivelyVisible && returnButton.IsEffectivelyEnabled, "returnable conflict");
             Assert.False(Find<Button>(dialog, "LegacyTrashRestore").IsVisible);
             Assert.False(Find<Button>(dialog, "LegacyTrashPurge").IsVisible);
             Assert.True(Find<TextBlock>(dialog, "LegacyTrashPurgeUnavailable").IsVisible);
             Assert.Equal(conflict.OriginalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashOriginalPath").Text);
-            Assert.Equal(preview.SourcePath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
+            SelectableTextBlock candidate = Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath");
+            dialog.UpdateLayout();
+            Assert.True(candidate.IsEffectivelyVisible && candidate.Bounds.Height > 0);
+            Assert.Equal(preview.SourcePath, candidate.Text);
             Assert.Contains(identity.FileId, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidateIdentity").Text);
 
             Window confirmation = await ReviewReturnAsync();
@@ -197,7 +200,10 @@ public sealed class LegacyTrashWindowTests
                 Click(review);
                 Window prompt = await PromptAsync(dialog, "LegacyTrashReturnConfirm");
                 Assert.Equal(preview.SourcePath, Find<SelectableTextBlock>(prompt, "LegacyTrashReturnSource").Text);
-                Assert.Equal(preview.TargetPath, Find<SelectableTextBlock>(prompt, "LegacyTrashReturnTarget").Text);
+                SelectableTextBlock destination = Find<SelectableTextBlock>(prompt, "LegacyTrashReturnTarget");
+                prompt.UpdateLayout();
+                Assert.True(destination.IsEffectivelyVisible && destination.Bounds.Height > 0);
+                Assert.Equal(preview.TargetPath, destination.Text);
                 Assert.Contains(identity.FileId, Find<SelectableTextBlock>(prompt, "LegacyTrashReturnIdentity").Text);
                 return prompt;
             }

@@ -7,8 +7,10 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -28,7 +30,7 @@ public sealed class MediaFocusFullscreenTests : IDisposable
     private static string Source(string relative, [System.Runtime.CompilerServices.CallerFilePath] string sourcePath = "") =>
         File.ReadAllText(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourcePath)!, "../..", relative)));
 
-    private const string Focus = "Desktop/Views/Media/MediaPage.Focus.cs", Chrome = "Desktop/Shell/MainWindow.MediaFocusChrome.cs";
+    private const string Chrome = "Desktop/Shell/MainWindow.MediaFocusChrome.cs";
     private static readonly string[] CaptionButtonNames = ["WindowMinimizeButton", "WindowMaximizeButton", "WindowCloseButton"];
 
     private sealed class Profile : IDisposable
@@ -150,26 +152,60 @@ public sealed class MediaFocusFullscreenTests : IDisposable
 
     // ---- what the page hides ----
 
-    [Fact]
-    public void TheFocusModeAlsoHidesTheTitleAndSubtitleKeepsTheCountsInTheFocusRowAndTellsTheShell()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFocusModeAlsoHidesTheTitleAndSubtitleKeepsTheCountsInTheFocusRowAndTellsTheShell(bool showSubtitle) =>
+        RateAndTagWindowFixture.RunMediaPage((window, page) =>
     {
-        string focus = Source(Focus);
-        Assert.Contains("_title.IsVisible = !on;", focus); // the subtitle follows the layout plan (MP5), which hides it in focus mode
-        Assert.Contains("ApplyLayoutPlan();", focus);
-        Assert.Contains("new Control[] { _topRows!, _bottomRows!, _title, _subtitle }", focus);
-        // The counts line is the focus row's text and, whole, its tooltip.
-        Assert.Contains("ToolTip.SetTip(_focusText, string.IsNullOrWhiteSpace(_status.Text) ? null : _status.Text);", focus);
-        Assert.Contains("MediaFocusMode.Line(_status.Text)", focus);
-        // The shell is told after the state changed, in both directions.
-        Assert.Contains("internal event Action<bool>? FocusModeChanged;", focus);
-        Assert.Contains("FocusModeChanged?.Invoke(on);", focus);
-        Assert.True(focus.IndexOf("_focusMode = on;", StringComparison.Ordinal) < focus.IndexOf("FocusModeChanged?.Invoke(on);", StringComparison.Ordinal));
-        // The grid and the selection bar still stay (the pinned contract of MediaFocusModeTests); the focus row stays too.
-        Assert.DoesNotContain("_grid.IsVisible", focus);
-        Assert.DoesNotContain("_selectionRow", focus);
-        Assert.Contains("_focusRow.IsVisible = on;", focus);
-        Assert.Contains("_focusMode = on;", focus);
-    }
+        page.ApplyLayout(page.PageLayout with { Subtitle = showSubtitle }, save: false);
+        HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
+        TextBlock title = Assert.Single(titleBar.Children.OfType<TextBlock>(), text => text.Text == Texts.T("media.title"));
+        TextBlock subtitle = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
+        Button managed = InMedia<Button>(page, "MediaManagedImages");
+        TextBlock counts = InMedia<TextBlock>(page, "MediaStatus"), focusText = InMedia<TextBlock>(page, "MediaFocusText");
+        Control tools = InMedia<Control>(page, "MediaHeaderTools"), status = InMedia<Control>(page, "MediaHeaderStatus");
+        Control selection = InMedia<Control>(page, "MediaSelectionRow");
+        var selected = Assert.Single(page.SelectedTiles);
+        var changes = new List<bool>();
+        page.FocusModeChanged += on =>
+        {
+            Assert.Equal(on, page.IsFocusMode);
+            changes.Add(on);
+        };
+
+        AssertPage(focused: false);
+        Assert.True(managed.Focus(NavigationMethod.Tab));
+
+        page.SetFocusMode(true);
+        Dispatcher.UIThread.RunJobs();
+        AssertPage(focused: true);
+        Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
+        Assert.Same(tile, window.FocusManager!.GetFocusedElement());
+        Assert.NotEmpty(counts.Text!);
+        Assert.Equal(MediaFocusMode.Line(counts.Text), focusText.Text);
+        Assert.Equal(counts.Text, ToolTip.GetTip(focusText));
+        Assert.False(managed.Focus(NavigationMethod.Tab));
+
+        Assert.True(Press(page.Grid, Key.Escape));
+        AssertPage(focused: false);
+        Assert.True(managed.Focus(NavigationMethod.Tab));
+        Assert.Equal(new[] { true, false }, changes);
+        return Task.CompletedTask;
+
+        void AssertPage(bool focused)
+        {
+            Assert.Equal(!focused, titleBar.IsEffectivelyVisible);
+            Assert.Equal(!focused, title.IsEffectivelyVisible);
+            Assert.Equal(showSubtitle && !focused, subtitle.IsEffectivelyVisible);
+            Assert.Equal(!focused, managed.IsEffectivelyVisible);
+            Assert.Equal(!focused, tools.IsEffectivelyVisible);
+            Assert.Equal(!focused, status.IsEffectivelyVisible);
+            Assert.Equal(focused, page.FocusRow.IsEffectivelyVisible);
+            Assert.True(page.Grid.IsEffectivelyVisible && selection.IsEffectivelyVisible);
+            Assert.Equal(selected, Assert.Single(page.SelectedTiles));
+        }
+    });
 
     // ---- what the shell hides ----
 
@@ -203,13 +239,30 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
             await page.PresentTask;
             Border header = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+            HeaderBar titleBar = InMedia<HeaderBar>(page, "MediaTitleBar");
+            Button managed = InMedia<Button>(page, "MediaManagedImages");
             AssertFooter(window, visible: true);
             Assert.True(header.IsEffectivelyVisible);
 
+            // Window fullscreen alone does not hide the Media page's own title or action.
+            Assert.True(Press(window, Key.F11));
+            Assert.Equal(WindowState.FullScreen, window.WindowState);
+            Assert.True(titleBar.IsEffectivelyVisible && managed.IsEffectivelyVisible);
+            Assert.False(page.IsFocusMode);
+            Assert.True(Press(window, Key.F11));
+            Assert.Equal(WindowState.Normal, window.WindowState);
+            Assert.Empty(page.Grid.Items);
+            Assert.True(managed.Focus(NavigationMethod.Tab));
             page.SetFocusMode(true);
             Assert.True(page.IsFocusMode);
             AssertFooter(window, visible: false);
             Assert.Equal(!hideHeaderInMediaFocus, header.IsEffectivelyVisible);
+            Assert.False(titleBar.IsEffectivelyVisible || managed.IsEffectivelyVisible);
+            Assert.Same(page.FocusExitButton, window.FocusManager!.GetFocusedElement());
+            window.UpdateLayout();
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, "\t");
+            Assert.True(page.FocusFiltersButton.IsEffectivelyVisible);
+            Assert.Same(page.FocusFiltersButton, window.FocusManager.GetFocusedElement());
 
             Assert.True(Press(window, Key.F11));
             Assert.Equal(WindowState.FullScreen, window.WindowState);
@@ -219,10 +272,14 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             Assert.Equal(WindowState.Normal, window.WindowState);
             AssertFooter(window, visible: false);
             Assert.Equal(!hideHeaderInMediaFocus, header.IsEffectivelyVisible);
+            Assert.False(titleBar.IsEffectivelyVisible || managed.IsEffectivelyVisible);
 
-            page.SetFocusMode(false);
+            Assert.True(page.FocusExitButton.Focus(NavigationMethod.Tab));
+            Assert.True(Press(page.FocusExitButton, Key.Escape));
             AssertFooter(window, visible: true);
             Assert.True(header.IsEffectivelyVisible);
+            Assert.True(titleBar.IsEffectivelyVisible && managed.IsEffectivelyVisible);
+            Assert.True(Assert.IsAssignableFrom<Control>(window.FocusManager.GetFocusedElement()).IsEffectivelyVisible);
             return true;
         }
     });
@@ -509,8 +566,10 @@ public sealed class MediaFocusFullscreenTests : IDisposable
         }
     });
 
-    [Fact]
-    public void GalleryFullscreenSharesTheRevealWithoutMovingTheGallery() => BooruComponentDispatcher.Run(() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GalleryFullscreenSharesTheRevealWithoutMovingTheGallery(bool mediaFocus) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using Profile profile = new();
@@ -527,6 +586,15 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             await window.StartupTimingRestoreTask;
             window.FindControl<Button>("MediaNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
+            MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+            if (mediaFocus)
+            {
+                await page.BuildTask;
+                Assert.Null(page.AddFilterTerm(MediaFilterTerm.Type(MediaLibraryKindFilter.Image)));
+                await page.PresentTask;
+                page.SetFocusMode(true);
+                Assert.True(page.IsFocusMode);
+            }
             GalleryEntryKey unavailable = new(new(new ResourceId("offline", "gallery", "1"), profile.Path, "missing"), null, null);
             await window.OpenMediaGalleryAsync(Array.Empty<GalleryEntry>(), unavailable);
             ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
@@ -555,6 +623,16 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             AssertFooter(window, visible: true);
             Assert.True(host.IsVisible && frame.IsVisible);
             Assert.False(strip.IsVisible);
+            Assert.Same(gallery, host.Content);
+            Assert.Equal(mediaFocus, page.IsFocusMode);
+            gallery.GetGalleryVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryClose")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Layout();
+            Assert.False(host.IsVisible);
+            AssertFooter(window, visible: !mediaFocus);
+            Assert.Equal(mediaFocus, page.IsFocusMode);
+            Assert.Equal(mediaFocus ? 1 : 0, page.ActiveFilterCount);
+            Assert.Equal(!mediaFocus, InMedia<Button>(page, "MediaManagedImages").IsEffectivelyVisible);
             return true;
 
             void Layout()
@@ -564,6 +642,9 @@ public sealed class MediaFocusFullscreenTests : IDisposable
             }
         }
     });
+
+    private static T InMedia<T>(MediaPage page, string name) where T : Control =>
+        Assert.Single(page.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 
     private static void AssertFooter(MainWindow window, bool visible)
     {
