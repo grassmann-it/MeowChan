@@ -111,6 +111,42 @@ public sealed class GalleryFileMetadataStoreTests
         Assert.Equal(123L, Assert.Single(marks).PositionMs);
     }
 
+    [Fact]
+    public async Task VerifiedStorageSwitchMovesOnlyExactStagedFilesAndCanReplay()
+    {
+        using TempDirectory profile = new();
+        string source = Path.Combine(profile.Path, "source");
+        string target = Path.Combine(profile.Path, "target");
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        GalleryFileMetadataStore store = new(lease);
+        GalleryEntry image = Entry(profile.Path, source, "image", "photo.jpg");
+        GalleryEntry video = Entry(profile.Path, source, "video", "clip.webm");
+        GalleryEntry unrelated = Entry(profile.Path, source, "equal-copy", "copy.jpg");
+        await store.SetRotationAsync(image, 90, CancellationToken.None);
+        await store.SetRotationAsync(unrelated, 180, CancellationToken.None);
+        await store.AddVideoMarkAsync(video, 333, "Opening", CancellationToken.None);
+        RelocationFile[] files = [
+            new("photo.jpg", 42, image.Asset.Sha256),
+            new("clip.webm", 42, video.Asset.Sha256),
+            new("copy.jpg", 42, new string('B', 64))
+        ];
+
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        lease.RunStoreWrite(admission, () =>
+        {
+            store.SwitchStorageDirectory(source, target, new HashSet<ResourceId> { image.Key.Thread }, files);
+            store.SwitchStorageDirectory(source, target, new HashSet<ResourceId> { image.Key.Thread }, files);
+            return true;
+        });
+
+        Assert.Equal(0, await store.ReadRotationAsync(image, CancellationToken.None));
+        Assert.Equal(90, await store.ReadRotationAsync(Entry(profile.Path, target, "image", "photo.jpg"), CancellationToken.None));
+        Assert.Equal(180, await store.ReadRotationAsync(unrelated, CancellationToken.None));
+        Assert.Equal(0, await store.ReadRotationAsync(Entry(profile.Path, target, "equal-copy", "copy.jpg"), CancellationToken.None));
+        Assert.Equal(333L, Assert.Single(await store.ReadVideoMarksAsync(Entry(profile.Path, target, "video", "clip.webm"),
+            CancellationToken.None)).PositionMs);
+    }
+
     private static GalleryEntry Entry(string profile, string directory, string id, string name, char digestDigit = 'A',
         ResourceId? thread = null)
     {

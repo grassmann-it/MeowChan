@@ -467,12 +467,15 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         {
             token.ThrowIfCancellationRequested();
             if (entry["file"] is not JsonObject file || ReadString(file["directory"]) is not { } directory
-                || !Path.IsPathFullyQualified(directory) || NormalizeRoot(directory) is not { } fullPath
-                || MapDirectory(fullPath, out _) is not { } mapped)
+                || !Path.IsPathFullyQualified(directory) || NormalizeRoot(directory) is not { } fullPath)
                 continue;
+            string mapped = Map(fullPath, allowUncaptured: true, requestedFile: ValidPublishedName(file["publishedName"]));
             changed |= SetPath(file, "directory", mapped);
         }
         if (changed) ProfileSnapshot.PublishJson(path, document, JsonSerializerOptions.Default);
+
+        static string? ValidPublishedName(JsonNode? value) =>
+            ReadString(value) is { Length: > 0 } name && Path.GetFileName(name) == name ? name : null;
     }
 
     private void RewriteArchive(string path)

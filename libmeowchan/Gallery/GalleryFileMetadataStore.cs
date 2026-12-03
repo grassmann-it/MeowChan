@@ -7,11 +7,10 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.FolderSources;
-using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 
-namespace MeowChan.Desktop;
+namespace MeowChan.Gallery;
 
 internal sealed record GalleryVideoMark(Guid Id, long PositionMs, string Name);
 
@@ -30,7 +29,7 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record FileKey(ResourceId Thread, string Directory, string AssetId, long Length, string Sha256)
+    private sealed record FileKey(ResourceId Thread, string Directory, string AssetId, string PublishedName, long Length, string Sha256)
     {
         internal FileKey ComparisonKey => OperatingSystem.IsWindows() ? this with { Directory = Directory.ToUpperInvariant() } : this;
     }
@@ -93,7 +92,8 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             && entry.Asset.AssetId == FolderSourceIdentity.AssetId(folderItem)
             ? FolderItemDirectory
             : ProfileLease.NormalizeDirectory(entry.Manifest.Directory);
-        return new(entry.Key.Thread, directory, entry.Asset.AssetId, entry.Asset.Length, entry.Asset.Sha256.ToLowerInvariant());
+        return new(entry.Key.Thread, directory, entry.Asset.AssetId, Path.GetFileName(entry.Asset.Path),
+            entry.Asset.Length, entry.Asset.Sha256.ToLowerInvariant());
     }
 
     private FileKey RequireKey(GalleryEntry entry, SavedMediaKind kind) =>
@@ -126,12 +126,55 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
             else if (index < 0) entries.Add(next);
             else entries[index] = next;
 
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries.ToArray()), Json);
-            if (bytes.Length > ProfileSnapshot.GalleryFileMetadataMaximumBytes)
-                throw new InvalidDataException("The gallery metadata store is full.");
-            AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
+            Write(entries, token);
             return next;
         })).ConfigureAwait(false);
+    }
+
+    // Called under the profile write lease after the relocation service has verified the staged files.
+    internal void SwitchStorageDirectory(string source, string destination, IReadOnlySet<ResourceId> threads,
+        IReadOnlyList<RelocationFile> verifiedFiles)
+    {
+        if (threads.Count == 0 || !File.Exists(_path)) return;
+        List<FileMetadata> entries;
+        try { entries = Read(); }
+        catch (Exception error) when (error is JsonException or InvalidDataException or ProfileDocumentTooLargeException)
+        {
+            // Keep the user's malformed metadata intact. It does not own the original files.
+            return;
+        }
+
+        Dictionary<string, RelocationFile> files = verifiedFiles.ToDictionary(file => file.Name, ProfileSnapshot.PathComparer);
+        var existing = entries.ToDictionary(entry => entry.File.ComparisonKey);
+        bool changed = false;
+        foreach (FileMetadata entry in entries.ToArray())
+        {
+            FileKey key = entry.File;
+            if (!threads.Contains(key.Thread) || !ProfileSnapshot.PathComparer.Equals(source, key.Directory)
+                || !files.TryGetValue(key.PublishedName, out RelocationFile? file) || file.Length != key.Length
+                || !string.Equals(file.Sha256, key.Sha256, StringComparison.OrdinalIgnoreCase))
+                continue;
+            FileKey relocated = key with { Directory = destination };
+            if (relocated.ComparisonKey == key.ComparisonKey) continue;
+
+            entries.Remove(entry);
+            if (!existing.ContainsKey(relocated.ComparisonKey))
+            {
+                FileMetadata moved = entry with { File = relocated };
+                entries.Add(moved);
+                existing.Add(relocated.ComparisonKey, moved);
+            }
+            changed = true;
+        }
+        if (changed) Write(entries, CancellationToken.None);
+    }
+
+    private void Write(List<FileMetadata> entries, CancellationToken token)
+    {
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new Document(Version, entries.ToArray()), Json);
+        if (bytes.Length > ProfileSnapshot.GalleryFileMetadataMaximumBytes)
+            throw new InvalidDataException("The gallery metadata store is full.");
+        AtomicJsonFile.ReplaceUnderLease(_path, bytes, lease.EnsureDirectoryIdentity, token);
     }
 
     private List<FileMetadata> Read()
@@ -147,9 +190,10 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         foreach (FileMetadata entry in data.Entries)
         {
             if (entry is not { File: { Thread: { Source.Length: > 0, Board.Length: > 0 },
-                    Directory.Length: > 0, AssetId.Length: > 0, Length: > 0 } key,
+                    Directory.Length: > 0, AssetId.Length: > 0, PublishedName.Length: > 0, Length: > 0 } key,
                     Marks: { Length: <= MaximumMarksPerFile } }
-                || !ValidDirectory(key) || !IsSha256(key.Sha256) || !keys.Add(key.ComparisonKey) || !IsRotation(entry.Rotation))
+                || !ValidDirectory(key) || Path.GetFileName(key.PublishedName) != key.PublishedName
+                || !IsSha256(key.Sha256) || !keys.Add(key.ComparisonKey) || !IsRotation(entry.Rotation))
                 throw new InvalidDataException("Invalid gallery metadata.");
 
             HashSet<Guid> ids = [];

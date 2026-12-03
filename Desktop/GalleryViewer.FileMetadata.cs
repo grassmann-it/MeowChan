@@ -1,3 +1,5 @@
+using MeowChan.Gallery;
+
 namespace MeowChan.Desktop;
 
 internal sealed partial class GalleryViewer

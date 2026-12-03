@@ -113,6 +113,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 && StorageRelocationPaths.Equal(batch.Directory, stage.Source))
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
+        new GalleryFileMetadataStore(lease).SwitchStorageDirectory(stage.Source, target, switchedThreads, stage.Files);
         return new(publishTags?.Invoke(), publishQueue?.Invoke());
     }
 
