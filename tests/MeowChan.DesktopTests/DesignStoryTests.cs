@@ -24,7 +24,8 @@ public sealed class DesignStoryTests
             Button save = new() { Content = "Save", Width = 104 };
             TextBlock status = new() { Text = "Three selected entries are ready.", Width = 200, TextWrapping = TextWrapping.Wrap };
             Border footer = DialogFooter.Build(save, [reload, edit, cancel], status);
-            Window window = new() { Width = width, Height = 260, Content = footer, Classes = { MotionPolicy.OffClass } };
+            Grid frame = DialogFrame.Build(null, new TextBlock { Text = "Review the selected entries." }, footer);
+            Window window = new() { Width = width, Height = 260, Content = frame, Classes = { MotionPolicy.OffClass } };
             try
             {
                 window.Show();
