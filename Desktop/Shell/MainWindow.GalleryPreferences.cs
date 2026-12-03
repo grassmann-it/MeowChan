@@ -190,7 +190,11 @@ public partial class MainWindow
             _pendingGalleryLayoutTag ??= layoutTag;
             write = Task.FromException(error);
         }
-        if (!ReferenceEquals(write, _galleryPreferenceWrite))
+        // A quick change back to the saved value can reuse an already completed write.
+        // Confirm that result too, so a desired snapshot cannot mask a later Settings edit.
+        bool confirmUnchangedChoice = write.IsCompletedSuccessfully
+            && (fitMode.HasValue || fitEnlargement.HasValue || playback != null);
+        if (!ReferenceEquals(write, _galleryPreferenceWrite) || confirmUnchangedChoice)
         {
             _galleryPreferenceWrite = write;
             _galleryPreferenceSave = ObserveGalleryPreferenceWriteAsync(write);
