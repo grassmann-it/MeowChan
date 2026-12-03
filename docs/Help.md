@@ -960,6 +960,11 @@ finish. **Cancelled** counts cancelled original downloads. **Saved locally**
 counts originals whose local files are available. When a saved link points to a
 missing file, its row shows **Local link, file unavailable**.
 
+Select **New since last visit** to show just the new findings for this watcher.
+Select it again to see all findings allowed by your content rules. The first
+visit sets the starting point for all those findings, including later pages.
+A finding previously hidden by your rules can count as new when first allowed.
+
 Select a finding and choose **Open post in MeowChan** to open or reuse a post tab
 for its source, instance and post ID. A new search or post tab can make the
 usual request to that source. For a finding marked **Saved locally**,
@@ -991,6 +996,12 @@ Originale, deren Download noch aussteht oder läuft. **Abgebrochen** zählt
 abgebrochene Original-Downloads. **Lokal gespeichert** zählt Originale, deren
 Dateien verfügbar sind. Ist eine verknüpfte Datei nicht erreichbar, steht in der
 Zeile **Lokal verknüpft, Datei nicht verfügbar**.
+
+Wähle **Neu seit dem letzten Besuch**, um nur die neuen Funde dieser
+Suchbeobachtung zu sehen. Erneutes Wählen zeigt alle nach deinen Inhaltsregeln
+zulässigen Funde. Der erste Besuch setzt den Ausgangspunkt für diese Funde
+einschließlich der Folgeseiten. Ein bisher ausgefilterter Fund kann als neu
+zählen, wenn deine Regeln ihn erstmals zulassen.
 
 Wähle einen Fund und dann **Post in MeowChan öffnen**, um einen Posttab für
 Quelle, Instanz und Post-ID zu öffnen oder wiederzuverwenden. Ein neuer Such-
@@ -3161,6 +3172,19 @@ This copies media files; use HTML export below when you want posts and a browser
 reading interface too.
 
 ### Media ratings
+
+On **Media**, select one tile. Beside its stars in the preview sidebar, use
+**Color label** to choose red, yellow, green or blue, or **Remove label** to
+clear it. The label belongs to that saved media revision. Open **Filters →
+Color label** to find matching media. **All color labels** includes unlabeled
+media. You can combine a color with a minimum star rating.
+
+**Deutsch:** Wähle in **Medien** eine Kachel. Neben den Sternen in der
+Vorschau-Seitenleiste kannst du unter **Farblabel** Rot, Gelb, Grün oder Blau
+vergeben oder **Farblabel entfernen** wählen. Das Label gehört zur gewählten
+Medienrevision. Unter **Filter → Farblabel** findest du die passenden Medien.
+**Alle Farblabel** schließt Medien ohne Label ein. Du kannst die Farbe mit
+einer Mindestbewertung kombinieren.
 
 In 1.0, choose **Edit rating…** on a saved reader attachment, selected Archive
 medium or the gallery. Choose a whole value from 1 to 5: clicking saves it;
