@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Run the two fixed Intel poster cases; preserve each original TRX and log."""
+import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -76,7 +79,7 @@ def outcome(target, method, process):
     raise ValueError(f'Unexpected TRX result {raw!r} with dotnet exit {code}')
 
 
-def run_case(output, name, method, control):
+def run_case(output, name, method, control, *, watchdog_seconds=180):
     target = output / name
     target.mkdir()
     phases = target / 'native-phases.json'
@@ -96,7 +99,7 @@ def run_case(output, name, method, control):
             command += ['--filter', f'FullyQualifiedName={method}']
             # Keep the native-03 VSTest hang settings (2 min), and a shorter
             # process-group watchdog than the existing full Desktop suite.
-            process = WATCHDOG['run_one'](name, command, target, 180)
+            process = WATCHDOG['run_one'](name, command, target, watchdog_seconds)
         report['status'], report['detail'] = outcome(target, method, process)
     except Exception as error:
         # A broken invocation must not prevent the independent control.
@@ -106,18 +109,123 @@ def run_case(output, name, method, control):
     return report
 
 
-def main():
+def plugin_inventory(library):
+    observed = {}
+    for path in sorted(library.rglob('*')):
+        if not path.is_file() or path.name == 'plugins.dat':
+            continue
+        stat = path.stat()
+        with path.open('rb') as binary:
+            digest = hashlib.file_digest(binary, 'sha256').hexdigest()
+        observed[str(path.relative_to(library))] = dict(size=stat.st_size, mtime=stat.st_mtime_ns // 10**9, sha256=digest)
+    if not observed:
+        raise ValueError('Missing Intel LibVLC payload')
+    return observed
+
+
+def cache_experiment(output):
+    """Keep A, B and their evidence separate, on the same freshly built payload."""
+    library = (Path(PROJECT).parent / 'bin/Release/net10.0/libvlc/osx-x64/lib').resolve(strict=True)
+    cache = library / 'vlc/plugins/plugins.dat'
+    if cache.exists() or cache.is_symlink():
+        raise ValueError('The experiment requires the fresh uncached Release payload')
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith('DYLD_') and key not in ('VLC_PLUGIN_PATH', 'VLC_DATA_PATH', 'VLC_VERBOSE')}
+    original = plugin_inventory(library)
+    phases = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix='poster-vlc-probe-', dir=output.parent) as temp:
+            exe = Path(temp) / 'poster-vlc-probe'
+            source = Path(__file__).with_name('native-video') / 'probe-vlc-cache.c'
+            subprocess.run(['/usr/bin/clang', '-arch', 'x86_64', str(source), '-L', str(library),
+                            '-Wl,-rpath,' + str(library), '-lvlc', '-o', str(exe)], env=env, check=True, timeout=30)
+
+            def measure(mode, label):
+                log = output / (label + '.log')
+                try:
+                    result = subprocess.run([exe, mode], env=env, capture_output=True, timeout=20)
+                except subprocess.TimeoutExpired as error:
+                    log.write_bytes((error.stdout or b'') + (error.stderr or b''))
+                    return dict(status='Watchdog timeout')
+                log.write_bytes(result.stdout + result.stderr)
+                if result.returncode:
+                    return dict(status='Infrastructure failure', exitCode=result.returncode)
+                lines = result.stdout.splitlines()
+                try:
+                    return dict(status='Completed', **json.loads(lines[-1]))
+                except (IndexError, ValueError):
+                    return dict(status='Infrastructure failure', detail='Missing native timing record')
+
+            generation = measure('generate', 'cache-generation')
+            if generation['status'] != 'Completed':
+                raise ValueError(f'Native cache generation did not complete: {generation}')
+            cached = cache.read_bytes()
+            if not cached or plugin_inventory(library) != original:
+                raise ValueError('A/B cache generation did not preserve the checked Intel libraries')
+            cache.unlink()
+            for label, enable in (('A1', False), ('B1', True), ('B2', True), ('A2', False)):
+                if enable:
+                    cache.write_bytes(cached)
+                else:
+                    cache.unlink(missing_ok=True)
+                phases[label] = measure('measure', label)
+
+        (output / 'vlc-cache-ab.json').write_text(json.dumps(dict(
+            cacheSha256=hashlib.sha256(cached).hexdigest(), cacheBytes=len(cached),
+            payload=original, engine=phases), indent=2) + '\n', encoding='utf-8')
+        baseline = output / 'without-cache'
+        baseline.mkdir()
+        # A is allowed to be red. A hung runner may spend at most 60 seconds
+        # before the process-group cleanup, leaving time for both unchanged B cases.
+        original_result = run_case(baseline, *CASES[0], watchdog_seconds=60)
+        process = baseline / CASES[0][0] / 'result.json'
+        if process.is_file():
+            baseline_process = json.loads(process.read_text(encoding='utf-8'))
+            if not baseline_process['cleanup']['complete']:
+                raise RuntimeError('The uncached test process group has not been released')
+            if baseline_process['timeout']:
+                original_result.update(status='Watchdog timeout', detail='Uncached control exceeded its 60-second allowance')
+                (process.parent / 'case.json').write_text(json.dumps(original_result, indent=2) + '\n', encoding='utf-8')
+
+        cache.write_bytes(cached)
+        candidate = output / 'with-cache'
+        candidate.mkdir()
+        candidate_results = [run_case(candidate, *case) for case in CASES]
+        if plugin_inventory(library) != original:
+            raise ValueError('A/B test runs changed the checked Intel libraries')
+    finally:
+        cache.unlink(missing_ok=True)
+    engine_uses_cache = (all(phase['status'] == 'Completed' for phase in phases.values())
+        and max(phases[label]['loadedPluginImages'] for label in ('B1', 'B2')) < min(
+            phases[label]['loadedPluginImages'] for label in ('A1', 'A2')))
+    print(f'VLC engine A/B: {phases}; fewer dynamic plugin loads with cache: {engine_uses_cache}', flush=True)
+    reports = [('A / uncached portrait', original_result)]
+    reports.extend((f'B / cached {case[0]}', report) for case, report in zip(CASES, candidate_results))
+    return reports, engine_uses_cache and all(case_passed(report) for report in candidate_results)
+
+
+def case_passed(report):
+    return report['status'] == 'Passed' and report['nativePhasesWritten']
+
+
+def main(cache_ab=False):
     output = Path(os.environ['RUNNER_TEMP']).resolve() / 'intel-poster-diagnosis'
-    reports = [run_case(output, *case) for case in CASES]
+    if cache_ab:
+        reports, success = cache_experiment(output)
+    else:
+        reports = [(case[0], run_case(output, *case)) for case in CASES]
+        success = all(case_passed(report) for _, report in reports)
     lines = ['| Poster case | Result | Native phase file |', '| --- | --- | --- |']
-    for (name, _, _), report in zip(CASES, reports):
+    for name, report in reports:
         print(f'{name}: {report["status"]} — {report["detail"]}', flush=True)
         phases = 'written' if report['nativePhasesWritten'] else 'unavailable'
         lines.append(f'| {name} | {report["status"]} | {phases} |')
     with Path(os.environ['GITHUB_STEP_SUMMARY']).open('a', encoding='utf-8') as summary:
         summary.write('\n'.join(lines) + '\n')
-    return int(not all(report['status'] == 'Passed' and report['nativePhasesWritten'] for report in reports))
+    return int(not success)
 
 
 if __name__ == '__main__':
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--cache-ab', action='store_true')
+    raise SystemExit(main(cache_ab=parser.parse_args().cache_ab))

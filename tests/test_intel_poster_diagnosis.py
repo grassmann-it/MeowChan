@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -124,6 +125,47 @@ class IntelPosterDiagnosisTests(unittest.TestCase):
             for report, raw, console in calls:
                 self.assertEqual(raw, report.read_bytes())
                 self.assertEqual(b'native output\r\n', console.read_bytes())
+
+    def test_uncached_timeout_does_not_skip_the_two_cached_native_cases(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            output = root / 'evidence'
+            output.mkdir()
+            library = root / 'bin/Release/net10.0/libvlc/osx-x64/lib'
+            cache = library / 'vlc/plugins/plugins.dat'
+            cache.parent.mkdir(parents=True)
+            (library / 'libvlc.dylib').write_bytes(b'unmodified native library')
+            marker = b'native-generated metadata'
+            seen = []
+
+            def native_probe(command, **_):
+                mode = command[-1]
+                if mode == 'generate':
+                    cache.write_bytes(marker)
+                loaded = b'7' if cache.exists() else b'304'
+                return subprocess.CompletedProcess(command, 0, b'{"loadedPluginImages": ' + loaded + b'}', b'')
+
+            def poster_run(directory, name, method, control, *, watchdog_seconds=180):
+                seen.append((directory.name, name, control, watchdog_seconds, cache.exists()))
+                if not cache.exists():
+                    (directory / name).mkdir()
+                    (directory / name / 'result.json').write_text('{"timeout":true,"cleanup":{"complete":true}}')
+                    return dict(status='Infrastructure failure', detail='deadline', nativePhasesWritten=False)
+                self.assertEqual(marker, cache.read_bytes())
+                return dict(status='Passed', detail=method, nativePhasesWritten=True)
+
+            experiment = RUNNER['cache_experiment']
+            with (patch.dict(experiment.__globals__, PROJECT=str(root / 'fake.csproj'), run_case=poster_run),
+                  patch('subprocess.run', side_effect=native_probe)):
+                reports, success = experiment(output)
+            self.assertTrue(success)
+            self.assertEqual(['Watchdog timeout', 'Passed', 'Passed'], [report['status'] for _, report in reports])
+            self.assertEqual([
+                ('without-cache', READER[0], False, 60, False),
+                ('with-cache', READER[0], False, 180, True),
+                ('with-cache', CONTROL[0], True, 180, True),
+            ], seen)
+            self.assertFalse(cache.exists())
 
 
 if __name__ == '__main__':

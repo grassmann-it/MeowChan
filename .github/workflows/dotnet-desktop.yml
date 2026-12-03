@@ -74,7 +74,7 @@ on:
         required: false
         default: false
       scenario:
-        description: Focused scenarios (legacy-trash requires macos-diagnose and macos-15-intel; candidates require all)
+        description: Focused scenarios (legacy-trash and media-cache-ab require macos-diagnose and macos-15-intel; candidates require all)
         type: choice
         required: false
         default: all
@@ -86,6 +86,7 @@ on:
           - gallery-features
           - gif-playback
           - media-input
+          - media-cache-ab
           - tray-lifecycle
           - legacy-trash
 
@@ -97,21 +98,21 @@ env:
   MEOWCHAN_DISABLE_UPDATE_CHECK: '1'
 
 concurrency:
-  group: ${{ inputs.scenario == 'legacy-trash' && (inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && 'legacy-trash-' || 'invalid-legacy-trash-') || '' }}desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || 'validate' }}-${{ inputs.mode == 'validate' && inputs.platform || 'all' }}-${{ inputs.mode == 'validate' && inputs.scenario || 'all' }}-${{ inputs.mode == 'offline-retest' && inputs.offline_lane || 'none' }}-${{ inputs.mode == 'smoke-retest' && inputs.smoke || 'none' }}${{ inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input' && '-intel-poster' || '' }}
+  group: ${{ inputs.scenario == 'legacy-trash' && (inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && 'legacy-trash-' || 'invalid-legacy-trash-') || '' }}desktop-${{ github.workflow }}-${{ github.ref }}-${{ inputs.mode || 'validate' }}-${{ inputs.mode == 'validate' && inputs.platform || 'all' }}-${{ inputs.mode == 'validate' && inputs.scenario || 'all' }}-${{ inputs.mode == 'offline-retest' && inputs.offline_lane || 'none' }}-${{ inputs.mode == 'smoke-retest' && inputs.smoke || 'none' }}${{ inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input' && '-intel-poster' || '' }}${{ inputs.scenario == 'media-cache-ab' && '-intel-poster-cache' || '' }}
   cancel-in-progress: true
 
 jobs:
-  reject-legacy-trash-dispatch:
-    if: github.event_name == 'workflow_dispatch' && inputs.scenario == 'legacy-trash' && (inputs.mode != 'macos-diagnose' || inputs.platform != 'macos-15-intel')
+  reject-intel-diagnosis-dispatch:
+    if: github.event_name == 'workflow_dispatch' && (inputs.scenario == 'legacy-trash' || inputs.scenario == 'media-cache-ab') && (inputs.mode != 'macos-diagnose' || inputs.platform != 'macos-15-intel')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - run: |
-          echo '::error::Invalid legacy-trash dispatch: requires mode=macos-diagnose and platform=macos-15-intel'
+          echo '::error::Invalid Intel diagnosis dispatch: requires mode=macos-diagnose and platform=macos-15-intel'
           exit 1
 
   validate-plan:
-    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && (inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -146,7 +147,7 @@ jobs:
   validate:
     name: validate (${{ matrix.os }}, ${{ matrix.lane }}, ${{ matrix.full }}${{ matrix.mac_shard && format(', {0}', matrix.mac_shard) || '' }})
     needs: validate-plan
-    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && (inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'validate' || inputs.mode == 'offline-retest' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.validate-plan.outputs.matrix) }}
@@ -1146,7 +1147,7 @@ jobs:
           retention-days: 7
 
   macos-package:
-    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && ((inputs.mode == 'validate' && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all')) || inputs.mode == 'macos-package' || inputs.mode == 'package-media' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name != 'workflow_dispatch' || (inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && ((inputs.mode == 'validate' && inputs.scenario == 'all' && (!inputs.platform || inputs.platform == 'all')) || inputs.mode == 'macos-package' || inputs.mode == 'package-media' || inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
@@ -1295,7 +1296,7 @@ jobs:
           retention-days: 7
 
   package-media:
-    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
@@ -1415,7 +1416,7 @@ jobs:
           retention-days: 7
 
   linux-distribution:
-    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && (inputs.mode == 'package-media' || inputs.mode == 'linux-distribution' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
+    if: github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || inputs.mode == 'linux-distribution' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate'))
     strategy:
       fail-fast: false
       matrix:
@@ -1585,7 +1586,7 @@ jobs:
           retention-days: 7
 
   macos-source-candidate:
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')) }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'package-media' || (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate')) }}
     needs: [macos-package, package-media, linux-distribution]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1749,7 +1750,7 @@ jobs:
   # Explicit opt-in: same-run full validation plus all five native package jobs.
   # Actions artifacts only. The retained v0.9 upload workflow is deliberately separate.
   current-source-inventory:
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
     needs: [validate, library-package, linux-distribution, macos-source-candidate]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1961,7 +1962,7 @@ jobs:
   # all be diagnosed; this job is the only candidate admission signal.
   release-candidate-gate:
     name: Release candidate gate (fail-closed)
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && (inputs.mode == 'prerelease-candidate' || inputs.mode == 'stable-candidate') }}
     needs: [validate, macos-offline-gate, desktop-offline-gate, library-package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -1988,7 +1989,7 @@ jobs:
   # Dispatch through the registered desktop workflow even when the registry
   # workflow does not exist on the repository's default branch yet.
   smoke-retest:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke-retest' && inputs.scenario != 'legacy-trash'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'smoke-retest' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab'
     uses: ./.github/workflows/desktop-smoke-registry.yml
     with:
       only: ${{ inputs.smoke }}
@@ -1999,7 +2000,7 @@ jobs:
   # remain strict and their failure/cancellation can never be hidden here.
   full-sweep-aggregate:
     name: Desktop full-sweep aggregate
-    if: ${{ always() && inputs.scenario != 'legacy-trash' }}
+    if: ${{ always() && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' }}
     needs: [validate, validate-plan, macos-offline-gate, desktop-offline-gate, library-package, package, macos-package, package-media, linux-distribution, macos-source-candidate, current-source-inventory, ap04-upgrade, release-candidate-gate, macos-diagnose, homebrew-macos, smoke-retest]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -2040,7 +2041,7 @@ jobs:
 
   # Diagnostic evidence only: this mode does not run or satisfy release validation.
   macos-diagnose:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.scenario != 'legacy-trash' && !(inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input')
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab' && !(inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input')
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -2074,7 +2075,7 @@ jobs:
 
   # Independent diagnosis, not a matrix worker or release gate.
   macos-intel-poster-diagnose:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && inputs.scenario == 'media-input'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'macos-diagnose' && inputs.platform == 'macos-15-intel' && (inputs.scenario == 'media-input' || inputs.scenario == 'media-cache-ab')
     runs-on: macos-15-intel
     timeout-minutes: 20
     defaults:
@@ -2143,7 +2144,12 @@ jobs:
       - name: Diagnose only the reader MP4 and VP8/VP9 control
         id: poster_cases
         timeout-minutes: 8
-        run: python3 scripts/run-intel-poster-diagnosis.py
+        env:
+          POSTER_DIAGNOSIS_SCENARIO: ${{ inputs.scenario }}
+        run: |
+          options=()
+          if [[ "$POSTER_DIAGNOSIS_SCENARIO" == media-cache-ab ]]; then options+=(--cache-ab); fi
+          python3 scripts/run-intel-poster-diagnosis.py "${options[@]}"
       - name: Report infrastructure failures before either case could start
         if: ${{ failure() && steps.poster_cases.outcome == 'skipped' }}
         run: |
@@ -2249,7 +2255,7 @@ jobs:
 
   # Native source-build/structure evidence; GUI, playback and audio are separate gates.
   homebrew-macos:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'homebrew-macos' && inputs.scenario != 'legacy-trash'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'homebrew-macos' && inputs.scenario != 'legacy-trash' && inputs.scenario != 'media-cache-ab'
     runs-on: macos-15
     timeout-minutes: 45
     env:
