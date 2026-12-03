@@ -197,7 +197,7 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.read", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.media-sidebar", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.thread-list", Presence.Required, Presence.Required, Presence.Required),
-            ("reader.toolbar.find", Presence.Overflow, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.find", Presence.Direct, Presence.Direct, Presence.Direct),
             ("reader.toolbar.tags", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.toolbar.thread-info", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.thread-day", Presence.Overflow, Presence.Overflow, Presence.Overflow),
@@ -276,13 +276,23 @@ public sealed class ReaderWorkViewTests
         ("ArchiveHistoryBack", "reader.toolbar.history-back", 170), ("ArchiveReaderFullscreen", "reader.toolbar.fullscreen", 128)
     ];
 
-    private static string[] MovedAt(double available)
+    private static string[] MovedAt(double available, WorkView view = WorkView.Advanced)
     {
         var bar = AdvancedBar;
         bool[] overflow = ActionOverflowLayout.Resolve(bar.Select(item => item.Width).ToArray(),
-            bar.Select(item => WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve(item.Id, WorkView.Advanced))).ToArray(),
+            bar.Select(item => WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve(item.Id, view))).ToArray(),
             bar.Select(_ => true).ToArray(), available, 40, bar.Select(item => WorkViewPolicy.Get(item.Id).OverflowOrder).ToArray());
         return bar.Where((_, index) => overflow[index]).Select(item => item.Name).ToArray();
+    }
+
+    [Fact]
+    public void FindFitsTheWideBarebonesBarAndOverflowsWhenSpaceRunsOut()
+    {
+        Assert.DoesNotContain("ReaderFindOpen", MovedAt(900, WorkView.Barebones));
+        string[] moved = MovedAt(530, WorkView.Barebones);
+        Assert.Contains("ReaderFindOpen", moved);
+        Assert.DoesNotContain("ArchiveOpenGallery", moved);
+        Assert.DoesNotContain("ArchiveReadPosts", moved);
     }
 
     [Theory]

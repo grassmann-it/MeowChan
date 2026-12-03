@@ -50,7 +50,7 @@ public static partial class WorkViewPolicy
         // ---- Tools, in ReaderToolbarKeepVisibleOrder. ----
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
-        ReaderTool("reader.toolbar.find", Overflow, Direct, Direct, "reader.find"),
+        ReaderTool("reader.toolbar.find", Direct, Direct, Direct, "reader.find"),
         ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, null),
         ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, null),
         ReaderTool("reader.toolbar.tags", Overflow, Direct, Direct, "thread.tags"),
