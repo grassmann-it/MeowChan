@@ -266,11 +266,12 @@ public sealed class ReaderWorkViewTests
     // export stays and history, settings and Thread go first. The pixel check at 1520 and 1280 is in the work-views
     // reader smoke; these widths are the English labels measured roughly (icon 16 + gap 5 + text + padding + 8 margin).
     // The way out (close, "Back to …") left the bar for the header row's end slot (Tom's rule 14.11.), so it no longer races.
-    private static readonly (string Name, string Id, double Width)[] AdvancedBar =
+    private static readonly (string Name, string Id, double Width)[] ReaderBar =
     [
         ("ArchiveCurrentThreadFavorite", "reader.toolbar.thread-favorite", 46),
         ("ArchiveReadPosts", "reader.toolbar.read", 150), ("ArchiveOpenGallery", "reader.toolbar.gallery", 158),
         ("ReaderFindOpen", "reader.toolbar.find", 100),
+        ("ReaderThreadInfoOpen", "reader.toolbar.thread-info", 112), ("ReaderThreadDayOpen", "reader.toolbar.thread-day", 104),
         ("ReaderTagsOpen", "reader.toolbar.tags", 92), ("ExportArchiveButton", "reader.toolbar.export", 172),
         ("ReaderThreadOpen", "reader.toolbar.thread", 104), ("ReaderSettingsOpen", "reader.toolbar.settings", 130),
         ("ArchiveHistoryBack", "reader.toolbar.history-back", 170), ("ArchiveReaderFullscreen", "reader.toolbar.fullscreen", 128)
@@ -278,7 +279,7 @@ public sealed class ReaderWorkViewTests
 
     private static string[] MovedAt(double available, WorkView view = WorkView.Advanced)
     {
-        var bar = AdvancedBar;
+        var bar = ReaderBar;
         bool[] overflow = ActionOverflowLayout.Resolve(bar.Select(item => item.Width).ToArray(),
             bar.Select(item => WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve(item.Id, view))).ToArray(),
             bar.Select(_ => true).ToArray(), available, 40, bar.Select(item => WorkViewPolicy.Get(item.Id).OverflowOrder).ToArray());
@@ -286,13 +287,14 @@ public sealed class ReaderWorkViewTests
     }
 
     [Fact]
-    public void FindFitsTheWideBarebonesBarAndOverflowsWhenSpaceRunsOut()
+    public void FindFitsTheWideBarebonesBarAndRemainsReachableWhenItOverflows()
     {
         Assert.DoesNotContain("ReaderFindOpen", MovedAt(900, WorkView.Barebones));
         string[] moved = MovedAt(530, WorkView.Barebones);
         Assert.Contains("ReaderFindOpen", moved);
         Assert.DoesNotContain("ArchiveOpenGallery", moved);
         Assert.DoesNotContain("ArchiveReadPosts", moved);
+        Assert.Equal("Primary+F", CommandCatalog.Get("reader.find").Shortcut);
     }
 
     [Theory]
@@ -304,16 +306,22 @@ public sealed class ReaderWorkViewTests
         string[] moved = MovedAt(available);
         Assert.DoesNotContain("ExportArchiveButton", moved);
         Assert.NotEmpty(moved); // the room really ends before the tail
-        Assert.All(moved, name => Assert.Contains(name, new[] { "ReaderSettingsOpen", "ReaderThreadOpen", "ArchiveHistoryBack" }));
+        Assert.All(moved, name => Assert.Contains(name, new[] { "ReaderThreadInfoOpen", "ReaderThreadDayOpen", "ReaderSettingsOpen", "ReaderThreadOpen", "ArchiveHistoryBack" }));
         Assert.Contains("ArchiveHistoryBack", moved);
     }
 
-    // With the way out in the header row, the wide Advanced reader (1520) keeps every tool on the bar.
-    [Fact]
-    public void TheWideAdvancedBarKeepsEveryToolOnceTheWayOutLeftIt()
+    // The R4 thread information and date jump are available through More even when the regular tools all fit.
+    [Theory]
+    [InlineData(WorkView.Barebones)]
+    [InlineData(WorkView.Simple)]
+    [InlineData(WorkView.Advanced)]
+    public void TheWideReaderKeepsThreadInfoAndDateJumpUnderMore(WorkView view)
     {
-        Assert.Empty(MovedAt(1520 - 48));
-        Assert.DoesNotContain(AdvancedBar, item => item.Name is "ArchiveCloseReader" or "ArchiveGalleryReturn" or "ArchiveMediaReturn" or "ArchiveBackButton");
+        string[] moved = MovedAt(1520 - 48, view);
+        Assert.Contains("ReaderThreadInfoOpen", moved);
+        Assert.Contains("ReaderThreadDayOpen", moved);
+        if (view == WorkView.Advanced) Assert.Equal(["ReaderThreadInfoOpen", "ReaderThreadDayOpen"], moved);
+        Assert.DoesNotContain(ReaderBar, item => item.Name is "ArchiveCloseReader" or "ArchiveGalleryReturn" or "ArchiveMediaReturn" or "ArchiveBackButton");
     }
 
     [Fact]
@@ -326,7 +334,7 @@ public sealed class ReaderWorkViewTests
         }
         // TOGGLE-2 review: “das Menü vom Reader-Arbeitsziel aus per effektivem Kürzel erreichbar machen, auch bei geschlossenem Overflow.”
         // Barebones also moves the Thread menu itself under More.
-        Assert.Equal(["reader.find", "thread.tags", "export.open-html-dialog", "reader.thread-menu"],
+        Assert.Equal(["thread.tags", "export.open-html-dialog", "reader.thread-menu"],
             ReaderRows().Where(entry => entry.Barebones == Presence.Overflow && entry.CommandId != null
                 && entry.Id.StartsWith("reader.toolbar.", StringComparison.Ordinal) && CommandCatalog.Get(entry.CommandId).DefaultGestures.Count > 0)
                 .OrderBy(entry => entry.OverflowOrder).Select(entry => entry.CommandId!));

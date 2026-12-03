@@ -39,11 +39,11 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         XElement[] items = ToolbarItems();
         string[] all = items.Select(Name).ToArray();
         Assert.Equal(["ArchiveCurrentThreadFavorite", "ReaderSkipUnavailableGroupMember", "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderFindOpen",
-            "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadOpen", "ReaderSettingsOpen", "ReaderUnreadReturn", "ArchiveHistoryBack",
-            "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
+            "ReaderThreadInfoOpen", "ReaderThreadDayOpen", "ReaderTagsOpen", "ExportArchiveButton", "ReaderThreadOpen", "ReaderSettingsOpen",
+            "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward", "ArchiveReaderFullscreen", "ReaderSidebarToggles"], all);
         Dictionary<string, int> groups = items.ToDictionary(Name, Group);
         Assert.All(items.Take(2), item => Assert.Equal(0, Group(item)));
-        Assert.Equal(1, groups["ArchiveReadPosts"]); Assert.Equal(1, groups["ArchiveOpenGallery"]); Assert.Equal(1, groups["ReaderFindOpen"]);
+        Assert.All(items.Skip(2).Take(5), item => Assert.Equal(1, Group(item)));
         Assert.Equal(2, groups["ReaderTagsOpen"]); Assert.Equal(2, groups["ExportArchiveButton"]);
         Assert.Equal(3, groups["ReaderSettingsOpen"]); Assert.Equal(3, groups["ReaderThreadOpen"]);
         Assert.All(items.TakeLast(5), item => Assert.Equal(4, Group(item)));
