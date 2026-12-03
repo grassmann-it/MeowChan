@@ -422,7 +422,7 @@ public sealed class MarketplaceTests
 
         await PublishTaggerInCatalogAsync(fixture.Http, compiler, fixture.Root, "1.0.0");
         Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(session, MarketplaceAvailability.Install));
-        Assert.Equal([TaggerId], await legacy.ReadPluginIdsAsync(fixture.Root));
+        await legacy.CheckBlockedTaggerAsync(fixture.Root, TaggerId);
         PluginProfileSnapshot snapshot = await fixture.Profile.ReadAsync();
         PluginCandidateSnapshot first = Assert.Single(Assert.Single(snapshot.Plugins).Candidates);
         AssertTaggerOnly(first.Description);
@@ -432,7 +432,7 @@ public sealed class MarketplaceTests
 
         await PublishTaggerInCatalogAsync(fixture.Http, compiler, fixture.Root, "1.0.1");
         Assert.Equal(MarketplaceInstallResult.PluginRegistered, await InstallCatalogPluginAsync(session, MarketplaceAvailability.Update));
-        Assert.Equal([TaggerId], await legacy.ReadPluginIdsAsync(fixture.Root));
+        await legacy.CheckBlockedTaggerAsync(fixture.Root, TaggerId);
         PluginActivationSnapshot updated = Assert.Single((await fixture.Profile.ReadAsync()).Plugins);
         AssertTaggerOnly(updated.Active?.Description);
         AssertTaggerOnly(Assert.Single(updated.Candidates, candidate => candidate.Description?.PluginVersion == "1.0.1").Description);
@@ -748,6 +748,7 @@ public sealed class MarketplaceTests
     private static void AssertTaggerOnly(PluginDescription? description)
     {
         Assert.NotNull(description);
+        Assert.Equal(SdkContract.Version, description.SdkVersion);
         Assert.Equal(PluginDeclarationStatus.Available, description.DeclarationStatus);
         Assert.Empty(description.Sources);
         Assert.Empty(description.Filters);

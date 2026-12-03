@@ -32,7 +32,7 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
     }
 
-    internal async Task<string[]> ReadPluginIdsAsync(string profile)
+    internal async Task CheckBlockedTaggerAsync(string profile, string pluginId)
     {
         Assembly host = LoadFromAssemblyName(new AssemblyName("MeowChan.PluginHost"));
         Assert.Same(this, GetLoadContext(host));
@@ -41,7 +41,20 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         Task read = (Task)Call(storeType, New(storeType, profile), "ReadAsync", CancellationToken.None)!;
         await read;
         var plugins = Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(Get(read, "Result")!, "Plugins"));
-        return plugins.Cast<object>().Select(plugin => Assert.IsType<string>(Get(plugin, "PluginId"))).ToArray();
+        object plugin = Assert.Single(plugins.Cast<object>());
+        Assert.Equal(pluginId, Get(plugin, "PluginId"));
+        var slots = Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(plugin, "Candidates")).Cast<object>().ToList();
+        Assert.NotEmpty(slots);
+        if (Get(plugin, "Active") is { } active) slots.Add(active);
+        foreach (object slot in slots)
+        {
+            object? description = Get(slot, "Description");
+            Assert.NotNull(description);
+            Assert.Equal("1.1.0", Get(description, "SdkVersion"));
+            Assert.Equal("Blocked", Get(description, "DeclarationStatus")!.ToString());
+            Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(description, "Sources")));
+            Assert.Empty(Assert.IsAssignableFrom<System.Collections.IEnumerable>(Get(description, "Filters")));
+        }
     }
 
     internal async Task WriteAsync(string profile, string downloads, string originalName, string? previous = null, string? originalDirectory = null)

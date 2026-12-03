@@ -8,6 +8,27 @@ namespace MeowChan.PluginHost.Configuration.Tests;
 
 public sealed partial class PluginProfileStoreTests
 {
+    [Fact]
+    public async Task TaggerOnlyProfileKeepsTheDeclared11SdkAndRejectsAnUnsupportedSdk()
+    {
+        PluginCandidateObservation candidate = Candidate("tagger");
+        PluginDescription description = candidate.Description! with
+        {
+            SdkVersion = "1.1.0", Filters = [],
+            Taggers = [new("tags", "Tagger", "Offline", TaggerContract.Version, TaggerMediaKind.Image, ["image/png"], [], Empty)]
+        };
+        PluginProfileStore store = Store();
+        PluginProfileSnapshot observed = await store.ObserveCandidateAsync(candidate with { Description = description }, 0);
+        PluginProfileSnapshot reopened = await Store().ReadAsync();
+        PluginDescription saved = Assert.IsType<PluginDescription>(Assert.Single(Assert.Single(reopened.Plugins).Candidates).Description);
+        Assert.Equal(SdkJson.Serialize(description), SdkJson.Serialize(saved));
+
+        PluginConfigurationValidationException invalid = await Assert.ThrowsAsync<PluginConfigurationValidationException>(() =>
+            store.ObserveCandidateAsync(candidate with { Description = description with { SdkVersion = "1.0.0" } }, observed.Revision));
+        Assert.Contains(invalid.Issues, issue => issue.Code == "incompatible_sdk");
+        Assert.Equal(observed.Revision, (await Store().ReadAsync()).Revision);
+    }
+
     // These are synthetic delivered manifests and profiles, never the installed profile.
     private async Task<(PluginCandidateObservation Candidate, DeliveredCandidateProvenance Proof)> SdkDelivery(
         string installation, string build, string sdk = "1.0.0", Func<PluginDescription, PluginDescription>? change = null,
