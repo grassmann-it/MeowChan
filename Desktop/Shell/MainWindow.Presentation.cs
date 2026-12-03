@@ -329,7 +329,7 @@ public partial class MainWindow
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(DownloadSearchButton, "input.focus-download-search", iconOnly: true);
-        CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links", Texts.T("downloads.copySessionUrls", UrlList.Count + BoardsList.Count));
+        RefreshCopySessionUrlsButton();
         CommandBindings.Apply(InspectorOpenFolderButton, "location.open-folder", iconOnly: true);
         CommandBindings.Apply(InspectorOpenBrowserButton, "location.open-source", iconOnly: true);
         CommandBindings.ApplyLabeled(InspectorMediaRetryButton, "watch.retry-media", Texts.T("work.retry"));
@@ -404,11 +404,7 @@ public partial class MainWindow
         AutomationProperties.SetName(WorkspaceCounts, fullSummary);
         SettingsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
         DownloadsNavigationButton.IsEnabled = SettingsMenuItem.IsEnabled;
-        Button sessionUrls = CopyAllUrlsButton;
-        sessionUrls.IsEnabled = !_isClosing && (UrlList.Count > 0 || BoardsList.Count > 0);
-        CommandBindings.ApplyLabeled(sessionUrls, "watch.copy-all-links", Texts.T("downloads.copySessionUrls", UrlList.Count + BoardsList.Count));
-        ToolTip.SetTip(sessionUrls, Texts.T("downloads.copySessionUrlsHint"));
-        AutomationProperties.SetHelpText(sessionUrls, Texts.T("downloads.copySessionUrlsHint"));
+        RefreshCopySessionUrlsButton();
         RefreshDetailsToggleIcon();
         RefreshWorkspaceStatusText();
         RefreshWorkspaceInspector();

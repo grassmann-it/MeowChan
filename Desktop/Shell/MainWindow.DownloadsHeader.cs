@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -22,18 +23,34 @@ public partial class MainWindow
         DownloadsColumnsButton.Command = new DelegateCommand(ToggleDownloadColumnsFromShortcut, () => !_isClosing);
         CopyAllUrlsButton.Command = new DelegateCommand(
             async () => await CopySessionUrlsAsync(),
-            () => !_isClosing && !IsDownloadsWatcherTab && (UrlList.Count > 0 || BoardsList.Count > 0));
+            () => !_isClosing && !IsDownloadsWatcherTab && SessionUrlCandidates().Any(url => !string.IsNullOrWhiteSpace(url)));
         ComboBox modes = WorkspaceModeComboBox;
         RefreshWorkspaceModeSelectionPresentation(modes);
         modes.DropDownOpened += (_, _) => RefreshWorkspaceModeDescriptions();
         modes.DropDownClosed += (_, _) => RefreshWorkspaceModeDescriptions();
     }
 
+    private IEnumerable<string> SessionUrlCandidates() =>
+        UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url));
+
+    private string[] GetSessionUrls() => SessionUrlCandidates().Where(url => !string.IsNullOrWhiteSpace(url))
+        .Distinct(StringComparer.Ordinal).ToArray();
+
+    private void RefreshCopySessionUrlsButton()
+    {
+        int count = GetSessionUrls().Length;
+        CopyAllUrlsButton.IsEnabled = !_isClosing && count > 0;
+        CommandBindings.ApplyLabeled(CopyAllUrlsButton, "watch.copy-all-links", Texts.T("downloads.copySessionUrls", count),
+            tip => tip + "\n" + Texts.T("downloads.copySessionUrlsHint"));
+    }
+
     private async Task CopySessionUrlsAsync()
     {
+        string[] urls = GetSessionUrls();
         bool includesFilteredRows = !string.IsNullOrWhiteSpace(DownloadSearchText)
-            && (VisibleThreads.Count < UrlList.Count || VisibleBoards.Count < BoardsList.Count);
-        int copied = await CopyUrlsAsync(UrlList.Select(row => row.Url).Concat(BoardsList.Select(row => row.Url)), null);
+            && urls.Except(VisibleThreads.Select(row => row.Url).Concat(VisibleBoards.Select(row => row.Url)),
+                StringComparer.Ordinal).Any();
+        int copied = await CopyUrlsAsync(urls, null);
         if (copied > 0 && !_isClosing)
             ShowNotification(Texts.T("downloads.title"), Texts.T(includesFilteredRows
                 ? "downloads.sessionUrlsCopiedWithFilter" : "downloads.sessionUrlsCopied", copied),
