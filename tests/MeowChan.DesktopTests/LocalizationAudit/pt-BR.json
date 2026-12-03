@@ -62,6 +62,7 @@
   "media.rating.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.scope.board": {"text": "boards", "reason": "Imageboard term retained in this locale."},
   "media.scope.tag": {"text": "tags", "reason": "Established tagging term in Brazilian Portuguese."},
+  "media.selection.copyTable.bytes": {"text": "Bytes", "reason": "Standard Brazilian Portuguese unit label “Bytes” for the numeric TSV column."},
   "media.tile.kind.gif": {"text": "GIF", "reason": "Standard image format name."},
   "media.toolbar.tagsLabel": {"text": "Tags", "reason": "Established tagging term in Brazilian Portuguese."},
   "menu.group.app": {"text": "App", "reason": "Common short term for an application in this locale."},

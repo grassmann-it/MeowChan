@@ -46,6 +46,7 @@
   "media.filter.kind.count": {"text": "{0} types", "reason": "Same-spelling French noun in a plural count template."},
   "media.filter.kind.count.one": {"text": "{0} type", "reason": "Same-spelling French noun in a singular count template."},
   "media.filter.kind.image": {"text": "Images", "reason": "Same-spelling French term “Images” in this context."},
+  "media.filter.orientation.portrait": {"text": "Portrait", "reason": "French orientation label with the same spelling as English."},
   "media.filter.source": {"text": "Source", "reason": "Same-spelling French term “Source” in this context."},
   "media.focus.label": {"text": "Focus", "reason": "Existing focus-mode label in the French and Italian packs."},
   "media.layout.preset.standard": {"text": "Standard", "reason": "Same-spelling French term “Standard” in this context."},

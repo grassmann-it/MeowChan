@@ -30,6 +30,7 @@
   "media.rating.accessibleValue": {"text": "{0}: {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "media.rating.identity": {"text": "{0} /{1}/ {2} · {3} · {4}\nSHA-256: {5}", "reason": "Media metadata template with the standard SHA-256 label."},
   "media.rating.row": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
+  "media.selection.copyTable.bytes": {"text": "Bytes", "reason": "Standard Spanish unit label “Bytes” for the numeric TSV column."},
   "media.state.no": {"text": "no", "reason": "Same-spelling Spanish term “no” in this context."},
   "media.tile.kind.gif": {"text": "GIF", "reason": "Standard image format name."},
   "mediahash.no": {"text": "no", "reason": "Same-spelling Spanish term “no” in this context."},
