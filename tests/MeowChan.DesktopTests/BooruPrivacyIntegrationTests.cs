@@ -12,6 +12,7 @@ using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Persistence;
 using MeowChan.PluginSdk;
+using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
