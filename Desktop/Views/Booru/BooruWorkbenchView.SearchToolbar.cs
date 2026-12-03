@@ -122,6 +122,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly Button _openSearch = new() { Name = OpenSearchName, Classes = { "bar-flat", "icon-square" } };
     private readonly MenuItem _openSearchItem = new();
     private StackPanel _ratingButtons = null!;
+    private SearchAction _bulkDownloadAction = null!;
     private readonly RatingSwitch[] _ratings = BooruRatingDraft.Codes.Select(code => new RatingSwitch(code)).ToArray();
 
     private SearchToolbar BuildSearchToolbar()
@@ -170,13 +171,14 @@ internal sealed partial class BooruWorkbenchView
             rating.Button.Click += (_, _) => ToggleRating(rating.Code);
         }
         BuildSearchMemoryActions();
+        _bulkDownloadAction = SearchAction.ForCommand(_downloadAll, DownloadAllCommand);
         SearchAction[] actions =
         [
             new(_searchHistory, _searchHistoryItem),
             new(_pinnedSearchTags, _pinnedSearchTagsItem),
             SearchAction.ForCommand(_alternateSubmit, AlternateSubmitCommand),
             SearchAction.ForCommand(_createWatcher, WatchSearchCommand),
-            SearchAction.ForCommand(_downloadAll, DownloadAllCommand),
+            _bulkDownloadAction,
             new(_openSearch, _openSearchItem),
             new(_ratingButtons, _ratings.Select(rating => rating.Item).ToArray())
         ];
@@ -369,6 +371,7 @@ internal sealed partial class BooruWorkbenchView
         internal Control Control { get; } = control;
         internal Border Slot { get; } = new() { Child = control };
         internal MenuItem[] Items { get; } = items;
+        internal bool KeepInline { get; set; }
         internal double Width => Control.IsVisible ? Control.DesiredSize.Width + SearchToolbar.Gap : 0;
 
         internal void RefreshGesture(EffectiveShortcutBindings bindings)
@@ -391,7 +394,7 @@ internal sealed partial class BooruWorkbenchView
     private sealed class SearchToolbar : Panel
     {
         internal const double Gap = 8;
-        private const double MinimumInputWidth = 160;
+        internal const double MinimumInputWidth = 160;
         private const double PreferredInputWidth = 320;
         private const double MaximumInputWidth = 512;
 
@@ -456,16 +459,20 @@ internal sealed partial class BooruWorkbenchView
             // Measure the controls inside their slots so hidden actions can move back as soon as they fit.
             foreach (SearchAction action in _optional) action.Control.Measure(Avalonia.Size.Infinity);
             double budget = width - SourceRowWidth - PreferredInputWidth - WidthWithGap(_submit) - WidthWithGap(_cancel);
-            double optionalWidth = _optional.Sum(action => action.Width);
+            double actionWidth = _optional.Sum(action => action.Width);
             int inline = _optional.Length;
-            bool needsOverflow = optionalWidth > 0 && optionalWidth > budget;
+            bool needsOverflow = actionWidth > budget && _optional.Any(action => !action.KeepInline && action.Width > 0);
             Control? displacedFocus = null;
             if (needsOverflow)
             {
                 _overflow.IsVisible = true;
                 _overflow.Measure(Avalonia.Size.Infinity);
                 budget -= WidthWithGap(_overflow);
-                while (inline > 0 && optionalWidth > budget) optionalWidth -= _optional[--inline].Width;
+                while (inline > 0 && actionWidth > budget)
+                {
+                    SearchAction action = _optional[--inline];
+                    if (!action.KeepInline) actionWidth -= action.Width;
+                }
             }
             else
             {
@@ -476,9 +483,10 @@ internal sealed partial class BooruWorkbenchView
             for (int i = 0; i < _optional.Length; i++)
             {
                 SearchAction action = _optional[i];
-                if (i >= inline && action.Slot.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
+                bool showInline = i < inline || action.KeepInline;
+                if (!showInline && action.Slot.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control focused)
                     displacedFocus = focused;
-                action.SetInline(i < inline);
+                action.SetInline(showInline);
             }
             _actions.Measure(Avalonia.Size.Infinity);
 

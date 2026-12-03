@@ -669,6 +669,9 @@ public sealed class BooruSearchOverflowTests
         {
             PressSearchAction(window, PhysicalKey.F8);
             Assert.True(page.Model.Search.Bulk.IsRunning);
+            Assert.True(bulk.IsEffectivelyVisible);
+            Control toolbar = Find<Control>(page, "BooruSearchToolbar");
+            Assert.True(new Rect(toolbar.Bounds.Size).Contains(new Rect(bulk.TranslatePoint(default, toolbar)!.Value, bulk.Bounds.Size)));
             Assert.Equal(new[] { ("cat", 1), ("cat", 1) }, harness.Search.Searches);
             AssertShortcutTip(bulk, "booru.search.download-all");
             Assert.Same(input, window.FocusManager?.GetFocusedElement());
