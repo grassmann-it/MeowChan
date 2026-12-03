@@ -13,13 +13,15 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 
 namespace MeowChan.DesktopSmoke;
 
 internal static class MediaOriginalDropChecks
 {
     private sealed record Ready(int ProcessId, long Handle, int X, int Y);
-    private sealed record Drop(int ProcessId, int Count, string? Path, long Bytes, string? Sha256, string Effect);
+    private sealed record FileSnapshot(RegularProfileFileIdentity Identity, string Sha256);
+    private sealed record Drop(int ProcessId, int Count, string? Path, FileSnapshot? Source, FileSnapshot? Copy, string Effect);
 
     internal static async Task RunAsync(MainWindow window)
     {
@@ -43,8 +45,7 @@ internal static class MediaOriginalDropChecks
                 && row.Entry.Name == asset.OriginalFileName && view.HasThumbnail)) != null);
         Image image = tile!.GetVisualDescendants().OfType<Image>().Single();
         string path = asset.Path;
-        byte[] before = await File.ReadAllBytesAsync(path);
-        string hash = Convert.ToHexString(SHA256.HashData(before));
+        FileSnapshot before = Snapshot(path);
 
         string directory = Directory.CreateTempSubdirectory("meowchan-aj-").FullName;
         try
@@ -72,14 +73,19 @@ internal static class MediaOriginalDropChecks
                 if (!File.Exists(Path.Combine(directory, "drop")))
                     throw new InvalidOperationException("AJ receiver exited without a native drop.");
                 Drop drop = Read<Drop>(directory, "drop");
-                bool unchanged = File.Exists(path) && (await File.ReadAllBytesAsync(path)).AsSpan().SequenceEqual(before);
+                FileSnapshot after = Snapshot(path);
+                FileSnapshot copy = Snapshot(Path.Combine(directory, "received-original"));
+                bool unchanged = before == after;
                 Console.WriteLine("AJ receipt: " + JsonSerializer.Serialize(new
                 {
-                    Backend = native.Backend, Sender = Environment.ProcessId, Receiver = drop, SourceUnchanged = unchanged
+                    Backend = native.Backend, Sender = Environment.ProcessId, Receiver = drop,
+                    SourceBefore = before, SourceAfter = after, PersistedCopy = copy, SourceUnchanged = unchanged
                 }));
                 if (drop.ProcessId != receiver.Id || drop.Count != 1 || drop.Path != path
-                    || drop.Bytes != before.Length || drop.Sha256 != hash || drop.Effect != "Copy" || !unchanged)
-                    throw new InvalidOperationException("AJ external receiver did not receive exactly the unchanged profile original with Copy.");
+                    || drop.Source != before || drop.Copy != copy || drop.Effect != "Copy" || !unchanged
+                    || copy.Identity.Size != before.Identity.Size || copy.Sha256 != before.Sha256
+                    || FileId(copy.Identity) == FileId(before.Identity))
+                    throw new InvalidOperationException("AJ receiver did not copy exactly the unchanged profile original into an independent file.");
                 File.WriteAllText(Path.Combine(directory, "done"), "");
                 await receiver.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
                 if (receiver.ExitCode != 0) throw new InvalidOperationException("AJ receiver exit was nonzero.");
@@ -137,15 +143,21 @@ internal static class MediaOriginalDropChecks
             {
                 var files = e.DataTransfer.TryGetFiles() ?? [];
                 string? path = files.Length == 1 ? files[0].TryGetLocalPath() : null;
-                long bytes = -1;
-                string? hash = null;
-                if (path != null && IsFixturePath(path))
+                FileSnapshot? source = null, copy = null;
+                if (path != null && IsFixturePath(path) && e.DragEffects == DragDropEffects.Copy)
                 {
-                    using FileStream stream = File.OpenRead(path);
-                    bytes = stream.Length;
-                    hash = Convert.ToHexString(SHA256.HashData(stream));
+                    string destination = Path.Combine(Directory, "received-original");
+                    using FileStream stream = RegularProfileFile.OpenRead(path);
+                    source = Snapshot(path, stream);
+                    stream.Position = 0;
+                    using (FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        stream.CopyTo(output);
+                    stream.Position = 0;
+                    if (source != Snapshot(path, stream))
+                        throw new IOException("AJ original changed while the receiver copied it.");
+                    copy = Snapshot(destination);
                 }
-                Write(Directory, "drop", new Drop(Environment.ProcessId, files.Length, path, bytes, hash, e.DragEffects.ToString()));
+                Write(Directory, "drop", new Drop(Environment.ProcessId, files.Length, path, source, copy, e.DragEffects.ToString()));
                 e.Handled = true;
             });
             DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -173,6 +185,25 @@ internal static class MediaOriginalDropChecks
             return relative == Path.Combine("media", "exif", "orientation-6.jpg");
         }
     }
+
+    private static FileSnapshot Snapshot(string path)
+    {
+        using FileStream stream = RegularProfileFile.OpenRead(path);
+        return Snapshot(path, stream);
+    }
+
+    private static FileSnapshot Snapshot(string path, FileStream stream)
+    {
+        RegularProfileFileIdentity identity = RegularProfileFile.TryGetIdentity(stream)
+            ?? throw new IOException("AJ requires native file identity from an open regular file.");
+        string sha256 = Convert.ToHexString(SHA256.HashData(stream));
+        if (RegularProfileFile.TryGetIdentity(stream) != identity || RegularProfileFile.TryGetIdentity(path) != identity)
+            throw new IOException("AJ could not bind the measured bytes to the current file path.");
+        return new FileSnapshot(identity, sha256);
+    }
+
+    private static (long Device, long Inode, long InodeHigh) FileId(RegularProfileFileIdentity identity) =>
+        (identity.Device, identity.Inode, identity.InodeHigh);
 
     private static T Read<T>(string directory, string name) =>
         JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(directory, name)))!;
