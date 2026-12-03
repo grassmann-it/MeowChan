@@ -84,6 +84,105 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidBookmarkedAnchorsProtectExactThreadsAndLeaveUnrelatedCandidatesExecutable(bool withMarkedBackup)
+    {
+        using Fixture fixture = new();
+        await fixture.SeedAsync((Id("100"), 1), (Id("101"), 1), (Id("102"), 1));
+        string bookmarkPath = Path.Combine(fixture.Profile, "post-bookmarks.json");
+        using (ProfileLease lease = ProfileLease.Acquire(fixture.Profile))
+        {
+            PostBookmarkStore store = new(fixture.Profile, lease);
+            using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+                store.SaveTextAnchorAdmitted(new(Id("100"), "100"), TextAnchor(), admission);
+            if (withMarkedBackup)
+            {
+                Guid operation = Guid.NewGuid();
+                string hash = new string('d', 64);
+                PostBookmarkKey recoveryOnly = new(Id("101"), "101");
+                PrivateStoreBatch batch = store.PrepareAdditiveBatch(operation, hash,
+                    [new PostBookmark(recoveryOnly, "kept in recovery image")]);
+                Assert.Equal(4, batch.Fence.ExpectedAfter.Schema);
+                Assert.Equal(PrivateStoreBatchInspection.ExactAfterWithMarker, store.CommitPreparedBatch(batch));
+                byte[] backup = File.ReadAllBytes(bookmarkPath);
+                Assert.Equal(PrivateStoreMarkerRetirementResult.Retired,
+                    store.RetirePreparedBatchMarker(batch, operation, hash, batch.Fence.Kind, batch.Fence.ExpectedAfter, null));
+                store.Remove(recoveryOnly, store.Read().Revision);
+                File.WriteAllBytes(bookmarkPath + ".bak", backup);
+            }
+        }
+
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var before = fixture.ProtectedFiles();
+        var preview = await host.PrepareArchiveCleanupAsync([]);
+        Assert.True(preview.Complete);
+        Assert.Contains(ArchiveCleanupReason.PostBookmark, Assert.Single(preview.Rows, row => row.Id == Id("100")).Reasons);
+        var recoveryRow = Assert.Single(preview.Rows, row => row.Id == Id("101"));
+        Assert.Equal(withMarkedBackup ? ArchiveCleanupEligibility.Protected : ArchiveCleanupEligibility.Candidate, recoveryRow.Eligibility);
+        Assert.False((await host.PrepareArchiveCleanupExecutionAsync(preview, [Id("100")])).CanExecute);
+        if (withMarkedBackup)
+            Assert.False((await host.PrepareArchiveCleanupExecutionAsync(preview, [Id("101")])).CanExecute);
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(preview, [Id("102")]);
+        Assert.True(plan.CanExecute, string.Join("; ", plan.Reasons));
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Equal(new[] { Id("102") }, result.DeletedThreads);
+        Assert.Empty(result.Errors);
+        fixture.AssertProtectedFiles(before);
+    }
+
+    [Theory]
+    [InlineData("post-bookmarks.json", """{"schemaVersion":5,"revision":1,"bookmarks":[]}""")]
+    [InlineData("post-bookmarks.json.bak", """{"schemaVersion":5,"revision":1,"bookmarks":[]}""")]
+    [InlineData("post-bookmarks.json.bak", """{"schemaVersion":4,"revision":1,"bookmarks":[]}""")]
+    [InlineData("post-bookmarks.json.bak", "{malformed")]
+    public async Task InvalidBookmarkEvidenceAfterConfirmationPreservesFilesAndBlocksDeletion(string fileName, string invalidJson)
+    {
+        using Fixture fixture = new();
+        await fixture.SeedAsync((Id("100"), 1), (Id("101"), 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        await host.SavePostBookmarkTextAsync(new(Id("100"), "100"), TextAnchor(), default);
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [Id("101")]);
+        Assert.True(plan.CanExecute);
+        string path = Path.Combine(fixture.Profile, fileName);
+        await File.WriteAllTextAsync(path, invalidJson);
+        var before = fixture.ProtectedFiles();
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Empty(result.DeletedThreads);
+        Assert.Equal(0, result.DeletedFileCount);
+        Assert.NotEmpty(result.Errors);
+        Assert.True(File.Exists(Path.Combine(fixture.Media(Id("101")), "asset0.bin")));
+        fixture.AssertProtectedFiles(before);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidBookmarkBackupCannotReviveAnOldPlanOrStandWithoutItsPrimary(bool primaryPresent)
+    {
+        using Fixture fixture = new();
+        await fixture.SeedAsync((Id("100"), 1), (Id("101"), 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        await host.SavePostBookmarkTextAsync(new(Id("100"), "100"), TextAnchor(), default);
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [Id("101")]);
+        Assert.True(plan.CanExecute);
+        string primary = Path.Combine(fixture.Profile, "post-bookmarks.json");
+        if (primaryPresent) File.Copy(primary, primary + ".bak");
+        else File.Move(primary, primary + ".bak");
+        var before = fixture.ProtectedFiles();
+
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.Empty(result.DeletedThreads);
+        Assert.Equal(0, result.DeletedFileCount);
+        Assert.NotEmpty(result.Errors);
+        Assert.Equal(primaryPresent, (await host.PrepareArchiveCleanupAsync([])).Complete);
+        fixture.AssertProtectedFiles(before);
+    }
+
+    private static PostBookmarkTextAnchor TextAnchor() =>
+        PostBookmarkTextAnchor.Create("Disposable archived text", 0, "Disposable archived text".Length)!;
+
+    [Theory]
     [InlineData("thread")]
     [InlineData("rating")]
     [InlineData("bookmark")]

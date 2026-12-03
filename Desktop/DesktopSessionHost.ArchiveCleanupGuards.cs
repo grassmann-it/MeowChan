@@ -39,15 +39,15 @@ internal sealed partial class DesktopSessionHost
         try
         {
             token.ThrowIfCancellationRequested();
-            string before = ReadCleanupProtectionFiles(token);
+            string before = ReadCleanupProtectionFiles(token, out var bookmarkedThreads);
             foreach (ResourceId id in new ThreadFavoriteStore(ProfileDirectory, _profileLease).ReadSnapshot().Threads)
                 Protect(id, ArchiveCleanupReason.ThreadFavorite);
             foreach (FavoriteEntry favorite in new FavoriteStore(ProfileDirectory, _profileLease).List())
                 Protect(favorite.Key.Thread, ArchiveCleanupReason.MediaFavorite);
             foreach (MediaRatingEntry rating in new MediaRatingStore(ProfileDirectory, _profileLease).List())
                 Protect(rating.Key.Thread, ArchiveCleanupReason.MediaRating);
-            foreach (PostBookmark bookmark in PostBookmarkStore.ReadOnly(ProfileDirectory, _profileLease).Bookmarks)
-                Protect(bookmark.Key.Thread, ArchiveCleanupReason.PostBookmark);
+            foreach (ResourceId id in bookmarkedThreads)
+                Protect(id, ArchiveCleanupReason.PostBookmark);
             ReaderGroupsLoadResult groups = await new ReaderGroupStore(ProfileDirectory, _profileLease).LoadAsync(token).ConfigureAwait(false);
             if (groups.State != ReaderGroupsLoadState.Ready || groups.Snapshot == null)
                 throw new InvalidDataException(groups.Error ?? "Reader groups require recovery.");
@@ -70,7 +70,7 @@ internal sealed partial class DesktopSessionHost
                 position.Validate(); Protect(position.ThreadId, ArchiveCleanupReason.ReadingPosition);
             }
             foreach (ResourceId id in openThreadIds) { ThreadFavoriteStore.Validate(id); Protect(id, ArchiveCleanupReason.OpenView); }
-            string after = ReadCleanupProtectionFiles(token);
+            string after = ReadCleanupProtectionFiles(token, out _);
             if (before != after) throw new InvalidDataException("Protection indexes changed during inventory.");
             protectionToken = ArchiveCleanupFingerprint.Of(new { Files = before,
                 Open = OrderedCleanupIds(openThreadIds) });
@@ -100,14 +100,16 @@ internal sealed partial class DesktopSessionHost
             work, Array.AsReadOnly(errors.ToArray()));
     }
 
-    private string ReadCleanupProtectionFiles(CancellationToken token)
+    private string ReadCleanupProtectionFiles(CancellationToken token, out HashSet<ResourceId> bookmarkedThreads)
     {
+        _profileLease.EnsureDirectoryIdentity();
+        bookmarkedThreads = new HashSet<ResourceId>();
         var definitions = new[]
         {
             ("thread-favorites.json", "Version", "Threads", 8_000_000, true),
             ("media-favorites.json", "Version", "Entries", 8_000_000, true),
             ("media-ratings.json", "Version", "Entries", 8_000_000, true),
-            ("post-bookmarks.json", "schemaVersion", "bookmarks", 32 * 1024 * 1024, false),
+            ("post-bookmarks.json", "", "", PostBookmarkStore.MaximumDocumentBytes, true),
             ("reader-groups.json", "schemaVersion", "groups", 16 * 1024 * 1024, true),
             (PrivateTagStore.FileName, "Version", "Tags", PrivateTagStore.MaximumBytes, true),
             ("reading-position.json", "", "", 16384, false)
@@ -129,6 +131,13 @@ internal sealed partial class DesktopSessionHost
                     FavoriteStore.ValidateDocumentBytes(bytes);
                     continue;
                 }
+                if (name == "post-bookmarks.json")
+                {
+                    // Protect identities from both accepted images. Use exactly the
+                    // bytes that go into the confirmation fingerprint.
+                    bookmarkedThreads.UnionWith(PostBookmarkStore.ReadProtectedThreadIds(bytes));
+                    continue;
+                }
                 if (name == PrivateTagStore.FileName)
                 {
                     // v1, the local-media v2 or the alias v3: the store's own strict parser decides, for primary and backup.
@@ -144,6 +153,7 @@ internal sealed partial class DesktopSessionHost
             proofs.Add(name + ":" + (primary == null ? "missing" : Convert.ToHexString(SHA256.HashData(primary)))
                 + ":" + (backup == null ? "missing" : Convert.ToHexString(SHA256.HashData(backup))));
         }
+        _profileLease.EnsureDirectoryIdentity();
         return ArchiveCleanupFingerprint.Of(proofs);
     }
 

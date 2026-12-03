@@ -304,6 +304,14 @@ internal sealed partial class PostBookmarkStore
 
     private static PostBookmarkSnapshot ReadFile(string path) => ReadParsedFile(path).Snapshot;
 
+    internal static IEnumerable<ResourceId> ReadProtectedThreadIds(byte[] document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.Length > MaximumDocumentBytes)
+            throw new InvalidDataException("Post bookmarks exceed the size limit.");
+        return ParseBookmarkBytes(document).Snapshot.Bookmarks.Select(bookmark => bookmark.Key.Thread);
+    }
+
     private static ParsedFile ReadParsedFile(string path) => ParseBookmarkBytes(ReadBoundedBytes(path));
 
     private static ParsedFile ParseBookmarkBytes(byte[]? bytes, bool exactNotes = false)
