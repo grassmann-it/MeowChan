@@ -95,13 +95,12 @@ public sealed partial class MediaStore
             if (!IsPlainLocalFile(path, directoryHandle) || !IsPlainLocalFile(manifestPath, directoryHandle)
                 || RegularProfileFile.TryGetIdentity(manifestPath) is not { } manifestIdentity) return null;
             MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, directoryHandle, token,
-                allowRecall: false).ConfigureAwait(false);
+                allowRecall: false, includeLegacy: false).ConfigureAwait(false);
             if (manifest.FindById(assetId) is not { } asset
                 || asset.Path != path || asset.Length != receipt.FileIdentity.Size || asset.Sha256 != receipt.Sha256
                 || !row.AttachmentReferences.Any(reference => IsMatchingLocalBinding(item, row, manifest, reference, receipt))) return null;
 
             file = RegularProfileFile.OpenReadRelative(directoryHandle, receipt.Name, allowRecall: false);
-            if (OperatingSystem.IsMacOS() && !LegacyMediaPosixFile.IsMaterializedDarwinFile(file.SafeFileHandle, null)) return null;
 #pragma warning disable CA2000 // Ownership of the handles transfers to the source object.
             var opened = new LocalOriginalSource(this, work, row, file, directoryHandle, manifestIdentity, targetDirectory,
                 initialTargetIdentity, targetProof);

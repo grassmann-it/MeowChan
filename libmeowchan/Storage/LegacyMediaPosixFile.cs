@@ -365,7 +365,7 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     // System.Native in .NET 10 only exposes UF_HIDDEN. Read SF_DATALESS from the
     // real Darwin metadata to avoid implicitly fetching an optional local-copy source.
-    internal static bool IsMaterializedDarwinFile(SafeFileHandle directory, string? name)
+    internal static bool IsMaterializedDarwinFile(SafeFileHandle directory, string? name, bool distinguishMissing = false)
     {
         const int noFollow = 0x20;
         const uint dataless = 0x40000000;
@@ -374,6 +374,8 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         int result = name == null
             ? (intel ? DarwinFStatInode64(directory, out status) : DarwinFStat(directory, out status))
             : (intel ? DarwinFStatAtInode64(directory, name, out status, noFollow) : DarwinFStatAt(directory, name, out status, noFollow));
+        if (result != 0 && distinguishMissing && name != null && Marshal.GetLastPInvokeError() == NoEntry)
+            throw new FileNotFoundException("The saved file is missing.");
         return result == 0 && (status.Mode & TypeMask) == RegularMode && (status.Flags & dataless) == 0;
     }
 

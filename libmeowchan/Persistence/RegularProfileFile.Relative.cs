@@ -17,6 +17,9 @@ internal static partial class RegularProfileFile
         try
         {
             bool windows = OperatingSystem.IsWindows();
+            bool localDarwin = !allowRecall && OperatingSystem.IsMacOS();
+            if (localDarwin && !Storage.LegacyMediaPosixFile.IsMaterializedDarwinFile(directory, name, distinguishMissing: true))
+                throw new IOException("The local file is unavailable.");
             file = windows ? OpenWindowsRelative(directory, name, allowRecall) : OpenUnixRelative(directory, name);
             bool regular = windows
                 ? WindowsGetFileType(file) == 1 && WindowsGetAttributeTag(file, 9 /* FileAttributeTagInfo */,
@@ -24,6 +27,8 @@ internal static partial class RegularProfileFile
                     && (allowRecall || !FolderSources.FolderSourceEntries.NeedsRecall(tag.Attributes))
                 : IsUnixRegularHandle(file);
             if (!regular) throw new InvalidDataException("The saved file is not a regular file.");
+            if (localDarwin && !Storage.LegacyMediaPosixFile.IsMaterializedDarwinFile(file, null))
+                throw new IOException("The local file is unavailable.");
             stream = new FileStream(file, FileAccess.Read, 81920, isAsync: false);
             file = null; // The constructed stream now owns the validated handle.
         }

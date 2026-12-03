@@ -1134,8 +1134,6 @@ public sealed partial class MediaStore
             ? new FileStream(path, FileMode.Open, FileAccess.Read,
                 FileShare.Read | FileShare.Delete, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan)
             : RegularProfileFile.OpenReadRelative(root, Path.GetFileName(path), allowRecall);
-        if (!allowRecall && OperatingSystem.IsMacOS() && !LegacyMediaPosixFile.IsMaterializedDarwinFile(stream.SafeFileHandle, null))
-            throw new IOException("The local media manifest is unavailable.");
         if (stream.Length > MaximumManifestBytes)
             throw new InvalidDataException("The media manifest exceeds the supported size limit.");
         using MemoryStream contents = new MemoryStream();

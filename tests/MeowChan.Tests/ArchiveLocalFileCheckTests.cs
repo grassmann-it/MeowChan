@@ -13,6 +13,31 @@ public sealed class ArchiveLocalFileCheckTests
     private const string Volume = "recorded-volume";
 
     [Fact]
+    public async Task OfflineCheckReadsALocalLegacyManifestWithoutMigratingIt()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        string directory = Path.Combine(temp.Path, "legacy-media");
+        var saved = await SaveAsync(catalog, provider, Selected, directory, "first");
+        string primary = Path.Combine(directory, MediaStore.ManifestFileName);
+        string legacy = Path.Combine(directory, MediaStore.LegacyManifestFileName);
+        File.Move(primary, legacy);
+        byte[] manifest = await File.ReadAllBytesAsync(legacy);
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+
+        var present = await ArchiveLocalFileCheck.RunAsync(reader, Selected, [saved], null, default, readVolume: _ => Volume);
+        Assert.Equal(1, present.Verified);
+        File.Delete(Path.Combine(directory, "first.png"));
+        var absent = await ArchiveLocalFileCheck.RunAsync(reader, Selected, [saved], null, default, readVolume: _ => Volume);
+        Assert.Equal(1, absent.Missing);
+        Assert.False(File.Exists(primary));
+        Assert.Equal(manifest, await File.ReadAllBytesAsync(legacy));
+    }
+
+    [Fact]
     public async Task BoardUsesExactSourceAndBoardAndReportsOnlyProvedOriginalsIncludingTrash()
     {
         using TempDirectory temp = new();

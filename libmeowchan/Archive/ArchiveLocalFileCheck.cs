@@ -122,7 +122,7 @@ internal static class ArchiveLocalFileCheck
         // Keep all names relative to the physically attested directory through the read.
         // Rechecking the original spelling also catches a changed mount or directory alias.
         using var root = identity.OpenMatchingDirectory(physical);
-        MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token).ConfigureAwait(false);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenInDirectoryAsync(directory, root, token, allowRecall: false).ConfigureAwait(false);
         if (manifest.Status != MediaManifestStatus.Available || manifest.Generation is not { } generation)
             throw new InvalidDataException("There is no readable media manifest for this registered directory.");
 
@@ -206,7 +206,7 @@ internal static class ArchiveLocalFileCheck
         token.ThrowIfCancellationRequested();
         if (ProfileDirectoryIdentity.ResolvePhysicalDirectory(directory).Identity.RelocationToken != identity.RelocationToken
             || readVolume(physical) != volume
-            || !await MediaStore.IsAssetSnapshotCurrentAsync(directory, root, generation, token).ConfigureAwait(false))
+            || !await MediaStore.IsAssetSnapshotCurrentAsync(directory, root, generation, token, allowRecall: false).ConfigureAwait(false))
             throw new IOException("The media location changed during the check.");
         return result;
     }
@@ -229,7 +229,7 @@ internal static class ArchiveLocalFileCheck
                     || FolderSourceEntries.NeedsRecall(attributes))
                     return ArchiveLocalFileState.Unverifiable;
 
-                await using FileStream file = RegularProfileFile.OpenReadRelative(root, name);
+                await using FileStream file = RegularProfileFile.OpenReadRelative(root, name, allowRecall: false);
                 if (RegularProfileFile.TryGetIdentity(file) is not { } before) return ArchiveLocalFileState.Unverifiable;
                 bool matches = before.Size == asset.Length
                     && string.Equals(Convert.ToHexString(await SHA256.HashDataAsync(file, token).ConfigureAwait(false)),
@@ -246,7 +246,7 @@ internal static class ArchiveLocalFileCheck
                 if (!canReportDefect) return ArchiveLocalFileState.Unverifiable;
                 try
                 {
-                    using FileStream appeared = RegularProfileFile.OpenReadRelative(root, name);
+                    using FileStream appeared = RegularProfileFile.OpenReadRelative(root, name, allowRecall: false);
                     return ArchiveLocalFileState.Unverifiable;
                 }
                 catch (FileNotFoundException) { state = ArchiveLocalFileState.Missing; }

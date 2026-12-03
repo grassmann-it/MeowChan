@@ -244,8 +244,8 @@ public static class MediaAssetReader
 
     // The exclusive export fallback is evidence about physical files, never a virtual provider.
     internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
-        CancellationToken token, bool allowRecall = true) =>
-        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall);
+        CancellationToken token, bool allowRecall = true, bool includeLegacy = true) =>
+        MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory, allowRecall, includeLegacy);
 
     /// <summary>
     /// <see cref="OpenAsync(string, CancellationToken)"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
@@ -270,24 +270,24 @@ public sealed partial class MediaStore
     // The generation is the digest of the pinned, already parsed manifest. Recheck the
     // bytes directly when an operation only needs to reject a stale generation.
     internal static async Task<bool> IsAssetSnapshotCurrentAsync(string directory, SafeFileHandle root,
-        string generation, CancellationToken token)
+        string generation, CancellationToken token, bool allowRecall = true)
     {
         byte[] bytes;
-        try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token, root).ConfigureAwait(false); }
+        try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, ManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
         catch (FileNotFoundException)
         {
-            try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, LegacyManifestFileName), token, root).ConfigureAwait(false); }
+            try { bytes = await ReadManifestBytesAsync(Path.Combine(directory, LegacyManifestFileName), token, root, allowRecall).ConfigureAwait(false); }
             catch (FileNotFoundException) { return false; }
         }
         return string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), generation, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static async Task<MediaAssetSnapshot> ReadAssetSnapshotAsync(string directory, CancellationToken cancellationToken,
-        SafeFileHandle? root = null, bool allowRecall = true)
+        SafeFileHandle? root = null, bool allowRecall = true, bool includeLegacy = true)
     {
         ManifestRead read = await ReadManifestAsync(directory, ManifestFileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
-        if (read.Missing && allowRecall)
-            read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, root).ConfigureAwait(false);
+        if (read.Missing && includeLegacy)
+            read = await ReadManifestAsync(directory, LegacyManifestFileName, cancellationToken, root, allowRecall).ConfigureAwait(false);
         if (read.Missing)
             return new MediaAssetSnapshot(directory, MediaManifestStatus.Missing, null, null,
                 Array.Empty<MediaAssetReference>());
