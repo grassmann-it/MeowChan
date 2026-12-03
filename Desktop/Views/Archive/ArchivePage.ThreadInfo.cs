@@ -76,12 +76,15 @@ public partial class ArchivePage
         AutomationProperties.SetName(results, Texts.T(datesOnly ? "readerThreadInfo.openDay" : "readerThreadInfo.open"));
         var jump = new Button { Content = Texts.T("readerThreadInfo.jump"), IsEnabled = false, IsVisible = false };
         AutomationProperties.SetAutomationId(jump, "ReaderThreadInfoJump");
+        var close = new Button { Content = Texts.T("action.close") };
+        AutomationProperties.SetAutomationId(close, "ReaderThreadInfoClose");
         var panel = new StackPanel
         {
             MinWidth = 210, MaxWidth = 360, Spacing = 8, Margin = new Thickness(8),
-            Children = { categories, domains, status, results, jump }
+            Children = { categories, domains, status, results, jump, close }
         };
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = panel };
+        close.Click += (_, _) => flyout.Hide();
         var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         CancellationToken token = cancellation.Token;
         bool jumping = false;
@@ -151,7 +154,8 @@ public partial class ArchivePage
             status.Text = Texts.T("readerThreadInfo.empty");
             categories.IsVisible = !datesOnly;
             categories.SelectedIndex = datesOnly ? 0 : 1;
-            if (datesOnly) results.Focus();
+            if (datesOnly && !results.IsVisible) close.Focus();
+            else if (datesOnly) results.Focus();
             else categories.Focus();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

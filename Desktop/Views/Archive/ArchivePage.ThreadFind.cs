@@ -319,7 +319,10 @@ public partial class ArchivePage
         row.Inlines!.Add(new Run { Text = visibleLocation + "\n",
             FontWeight = samePost ? FontWeight.Normal : FontWeight.SemiBold });
         AddThreadFindSnippet(row, snippet);
-        Avalonia.Automation.AutomationProperties.SetName(row, location + " " + snippet.Before + snippet.Match + snippet.After);
+        string limitation = ThreadFindDisplayLimitation(text, hit);
+        if (limitation.Length > 0) row.Inlines.Add(new Run { Text = "\n" + limitation });
+        Avalonia.Automation.AutomationProperties.SetName(row,
+            location + " " + snippet.Before + snippet.Match + snippet.After + " " + limitation);
         return row;
     }
 
@@ -416,12 +419,16 @@ public partial class ArchivePage
             excerpt.Inlines.Add(new Run { Text = Texts.T("readerFind.location", text.PostId,
                 field, hit.Offset + 1, hit.Length) + "\n" });
             AddThreadFindSnippet(excerpt, snippet);
-            if (text.Field == ReaderFindField.Body && hit.Offset + hit.Length > 65536)
-                excerpt.Inlines.Add(new Run { Text = "\n" + Texts.T("readerFind.beyondDisplay") });
+            string limitation = ThreadFindDisplayLimitation(text, hit);
+            if (limitation.Length > 0) excerpt.Inlines.Add(new Run { Text = "\n" + limitation });
         }
         UpdateThreadFindList(resetRows);
         UpdateUnifiedSearch(); // the File name and SHA-256 scopes replace status and actions
     }
+
+    private static string ThreadFindDisplayLimitation(ReaderFindText text, ReaderFindHit hit) =>
+        text.Field == ReaderFindField.Body && hit.Offset + hit.Length > ReaderBodyFormatting.DisplayTextLimit
+            ? Texts.T("readerFind.beyondDisplay") : string.Empty;
 
     private static void AddThreadFindSnippet(TextBlock block, (string Before, string Match, string After) snippet)
     {

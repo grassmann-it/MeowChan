@@ -26,6 +26,7 @@ internal static class ReaderThreadFindChecks
     private const string Needle = "w17needle";
     private const string Body = "before w17needle between w17needle after";
     private const string SpoilerNeedle = "w17spoiler";
+    private const string BeyondDisplay = "w17beyond-display";
     private const string Emoji = "\U0001F63A";
     private static readonly string MixedBoundary = new string('a', 510) + Emoji;
     private static readonly string EmojiBoundary = string.Concat(Enumerable.Repeat(Emoji, 256));
@@ -48,7 +49,8 @@ internal static class ReaderThreadFindChecks
             {
                 CapturedPost[] posts = Enumerable.Range(0, 651).Select(i => new CapturedPost(
                     (int.Parse(id.Thread!) + i).ToString(), i, PostFieldPresence.All,
-                    Html: i switch { 645 or 646 => "<s>" + SpoilerNeedle + "</s>",
+                    Html: i switch { 644 => new string('x', ReaderBodyFormatting.DisplayTextLimit) + " " + BeyondDisplay,
+                        645 or 646 => "<s>" + SpoilerNeedle + "</s>",
                         647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
                         650 => Body, _ => "offline plain post " + i })).ToArray();
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(id,
@@ -176,6 +178,18 @@ internal static class ReaderThreadFindChecks
                 "Concealing a spoiler left its search excerpt visible.");
             await page.ThreadFindTask.WaitAsync(Deadline);
             Status(0, 0);
+            query.Text = BeyondDisplay;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 1);
+            SmokeActionClick.Execute(listToggle);
+            string limitation = Texts.T("readerFind.beyondDisplay");
+            await UntilAsync(() => hitList.GetVisualDescendants().OfType<TextBlock>()
+                .Any(row => AutomationProperties.GetName(row)?.Contains(limitation, StringComparison.Ordinal) == true
+                    && row.Inlines?.OfType<Run>().Any(run => run.Text?.Contains(limitation, StringComparison.Ordinal) == true) == true));
+            Click("ReaderFindShowHit");
+            Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },
+                "The display-limited hit did not fall back to its exact post.");
+            SmokeActionClick.Execute(listToggle);
             previous = page.ThreadFindTask;
             query.Text = Needle;
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
