@@ -6,8 +6,13 @@ repository license.
 - `separate-default.apng` has an all-green PNG default image outside the animation
   and repeats indefinitely.
 - `still.apng` is an ordinary green PNG with an APNG suffix.
+- `offsets-poster.apng` has a separate green default image and four 4×3 canvas
+  states. The first state leaves the upper-left pixel transparent. Three offset
+  rectangles replace the blue center with yellow and restore it, paint cyan
+  and clear only that rectangle, then clear another pixel in the bottom row.
+  The unaffected red corner remains unchanged across every animation frame.
 
-Both animations show these 3×1 pixel rows in order. A dash denotes transparency.
+The two 3×1 animations show these pixel rows in order. A dash denotes transparency.
 
 | Duration | Left | Center | Right |
 | --- | --- | --- | --- |

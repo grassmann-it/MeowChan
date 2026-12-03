@@ -1,10 +1,12 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -136,12 +138,52 @@ public sealed class ApngPlaybackTests
     });
 
     [Fact]
+    public void GalleryDisplaysOffsetDisposalWithoutClearingUnchangedPixels() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temp = new();
+        const string fixture = "offsets-poster.apng";
+        GalleryEntry entry = await WriteAsync(temp, fixture, await ReadFixtureAsync(fixture));
+        await using GalleryViewer viewer = new();
+        Window window = new() { Width = 840, Height = 680, Content = viewer };
+        try
+        {
+            window.Show();
+            window.Activate();
+            window.PlatformImpl!.Activated?.Invoke();
+            ContextGestures.Settle(window);
+            viewer.SetInteractionAvailable(false);
+            await viewer.ShowAsync(entry, CancellationToken.None);
+            GalleryGifPlayback player = Assert.IsType<GalleryGifPlayback>(viewer.GifPlayback);
+            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
+            ContextGestures.Settle(window);
+            Assert.Same(player.Bitmap, image.Source);
+            Assert.Equal(0, player.Evidence.FrameIndex);
+            Assert.True(image.Bounds.Width > 0 && image.Bounds.Height > 0);
+
+            List<SKColor[]> frames = [PresentedPixels(image)];
+            player.FramePresented += () => frames.Add(PresentedPixels(image));
+            viewer.SetInteractionAvailable(true);
+            await BooruTestSupport.WaitAsync(() => player.Evidence.Ended, "the four visible APNG frames");
+            Assert.Null(player.Evidence.Failure);
+            Assert.Equal(1, player.Evidence.CompletedPasses);
+            Assert.Equal(4, frames.Count);
+            SKColor clear = new(0, 0, 0, 0), red = SKColors.Red, blue = SKColors.Blue;
+            Assert.Equal(new[] { clear, blue, red, red, red }, frames[0]);
+            Assert.Equal(new[] { clear, SKColors.Yellow, red, red, red }, frames[1]);
+            Assert.Equal(new[] { clear, blue, SKColors.Cyan, red, red }, frames[2]);
+            Assert.Equal(new[] { clear, blue, clear, clear, red }, frames[3]);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
     public void CorruptLaterFrameFallsBackToTheVerifiedDefaultImage() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
-        byte[] bytes = await ReadFixtureAsync("finite.png");
-        SetChunkValue(bytes, "fdAT"u8, 4, 0); // Keep the frame sequence and CRC valid, break its zlib stream.
+        byte[] bytes = await ReadFixtureAsync("offsets-poster.apng");
+        SetChunkValue(bytes, "fdAT"u8, 4, 0, occurrence: 1); // Keep the frame sequence and CRC valid, break its zlib stream.
         GalleryEntry entry = await WriteAsync(temp, "animation.png", bytes);
         await using GalleryViewer viewer = new();
         Window window = new() { Width = 840, Height = 680, Content = viewer };
@@ -149,34 +191,53 @@ public sealed class ApngPlaybackTests
         {
             window.Show();
             window.Activate();
+            window.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(window);
-            viewer.SetInteractionAvailable(true);
+            viewer.SetInteractionAvailable(false);
             await viewer.ShowAsync(entry, CancellationToken.None);
-            viewer.GifPlayback?.SetActive(true);
+            GalleryGifPlayback player = Assert.IsType<GalleryGifPlayback>(viewer.GifPlayback);
+            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
+            Assert.Same(player.Bitmap, image.Source);
+            Assert.Equal(new[] { new SKColor(0, 0, 0, 0), SKColors.Blue, SKColors.Red, SKColors.Red, SKColors.Red },
+                PresentedPixels(image));
+            viewer.SetInteractionAvailable(true);
             await BooruTestSupport.WaitAsync(() => viewer.GifPlayback == null,
                 "retirement of the APNG with a corrupt second frame");
-            Image image = SidePanelDesignTests.ById<Image>(viewer, "GalleryImage");
             TextBlock quality = SidePanelDesignTests.ById<TextBlock>(viewer, "GalleryQuality");
             await BooruTestSupport.WaitAsync(() => image.Source != null &&
                 quality.Text?.Contains(Texts.T("gallery.viewer12"), StringComparison.Ordinal) == true,
                 "the verified default image and its still-frame hint");
+            Assert.True(player.Evidence.Disposed);
+            Assert.All(PresentedPixels(image), pixel => Assert.Equal(SKColors.Lime, pixel));
         }
         finally { window.Close(); }
     });
 
-    private static int FindChunk(byte[] bytes, ReadOnlySpan<byte> type)
+    private static SKColor[] PresentedPixels(Image image)
+    {
+        Bitmap bitmap = Assert.IsAssignableFrom<Bitmap>(image.Source);
+        using MemoryStream png = new();
+        bitmap.Save(png);
+        png.Position = 0;
+        using SKBitmap? pixels = SKBitmap.Decode(png);
+        Assert.NotNull(pixels);
+        Assert.Equal((4, 3), (pixels.Width, pixels.Height));
+        return [pixels.GetPixel(0, 0), pixels.GetPixel(1, 1), pixels.GetPixel(2, 1), pixels.GetPixel(1, 2), pixels.GetPixel(3, 2)];
+    }
+
+    private static int FindChunk(byte[] bytes, ReadOnlySpan<byte> type, int occurrence = 0)
     {
         for (int offset = 8; offset < bytes.Length;)
         {
-            if (bytes.AsSpan(offset + 4, 4).SequenceEqual(type)) return offset;
+            if (bytes.AsSpan(offset + 4, 4).SequenceEqual(type) && occurrence-- == 0) return offset;
             offset += 12 + BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(offset));
         }
         throw new ArgumentException("Missing fixture chunk.", nameof(type));
     }
 
-    private static void SetChunkValue(byte[] bytes, ReadOnlySpan<byte> type, int payloadOffset, int value)
+    private static void SetChunkValue(byte[] bytes, ReadOnlySpan<byte> type, int payloadOffset, int value, int occurrence = 0)
     {
-        int position = FindChunk(bytes, type);
+        int position = FindChunk(bytes, type, occurrence);
         int length = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(position));
         BinaryPrimitives.WriteInt32BigEndian(bytes.AsSpan(position + 8 + payloadOffset), value);
         uint crc = PreviewPngIntegrity.Crc32(bytes.AsSpan(position + 4, length + 4));
