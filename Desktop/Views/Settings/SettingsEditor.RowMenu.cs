@@ -55,14 +55,19 @@ public partial class SettingsEditor
     internal ContextMenuBuilder? ComposeRowMenu(Visual target)
     {
         if (_isClosed || FindSettingRow(target) is not { } row) return null;
-        Config defaults = new();
+        Config defaults = ResetDefaults.Values;
         DefaultSetting? setting = row.Element.GetSelfAndLogicalDescendants().OfType<Control>()
             .Where(IsSettingInput).Select(input => input.Name).Where(name => name != null)
             .Select(name => DefaultSettings().GetValueOrDefault(name!)).FirstOrDefault(found => found != null);
         SettingsRowMenu.ResetState state = setting == null ? SettingsRowMenu.ResetState.NoDefault
             : setting.IsAtDefault(defaults) ? SettingsRowMenu.ResetState.AtDefault : SettingsRowMenu.ResetState.Resettable;
         return SettingsRowMenu.Compose(row.Label, row.Key, state,
-            reset: () => { if (setting != null && !_isClosed && !IsBusy) { setting.Apply(new Config()); RetireSavedStatus(); } },
+            reset: () =>
+            {
+                if (setting == null || _isClosed || !IsEditable) return;
+                setting.Apply(defaults);
+                ShowDraftResetStatus();
+            },
             copyId: () => _ = CopySettingIdAsync(row.Key ?? string.Empty));
     }
 
@@ -147,6 +152,8 @@ public partial class SettingsEditor
             Number(ClipboardUrlLimitInput, () => ClipboardUrlLimit, value => ClipboardUrlLimit = value, config => config.ClipboardUrlLimit),
             Number(ClipboardTextLimitKiBInput, () => ClipboardTextLimitKiB, value => ClipboardTextLimitKiB = value, config => config.ClipboardTextLimitKiB),
             Number(GalleryImageCacheMiBInput, () => GalleryImageCacheMiB, value => GalleryImageCacheMiB = value, config => config.GalleryImageCacheMiB),
+            Choice(HeaderTaglineInput, () => SelectedHeaderTagline?.Value,
+                value => SelectedHeaderTagline = Choice(HeaderTaglineChoices, value), config => config.HeaderTagline),
             Number(HeaderTaglineIntervalMinutesInput, () => HeaderTaglineIntervalMinutes, value => HeaderTaglineIntervalMinutes = value, config => config.HeaderTaglineIntervalMinutes),
             Number(GalleryPreloadAheadInput, () => GalleryPreloadAhead, value => GalleryPreloadAhead = value, config => config.GalleryPreloadAhead),
             Number(GalleryPreloadBehindInput, () => GalleryPreloadBehind, value => GalleryPreloadBehind = value, config => config.GalleryPreloadBehind),
@@ -179,6 +186,8 @@ public partial class SettingsEditor
             Flag(InformationNotificationsInput, () => ShowInformationNotifications, value => ShowInformationNotifications = value, config => config.ShowInformationNotifications),
             Flag(WarningNotificationsInput, () => ShowWarningNotifications, value => ShowWarningNotifications = value, config => config.ShowWarningNotifications),
             Flag(ErrorNotificationsInput, () => ShowErrorNotifications, value => ShowErrorNotifications = value, config => config.ShowErrorNotifications),
+            Number(WorkViewSwitchNoticeSecondsInput, () => WorkViewSwitchNoticeSeconds, value => WorkViewSwitchNoticeSeconds = value,
+                config => config.WorkViewSwitchNoticeSeconds),
             Flag(ShowShortcutHelpInput, () => ShowShortcutHelp, value => ShowShortcutHelp = value, config => config.ShowShortcutHelp),
             Flag(TileHoverPreviewInput, () => TileHoverPreview, value => TileHoverPreview = value, config => config.TileHoverPreview),
             Flag(MediaFocusHidesHeaderInput, () => MediaFocusHidesHeader, value => MediaFocusHidesHeader = value, config => config.MediaFocusHidesHeader),
@@ -208,12 +217,13 @@ public partial class SettingsEditor
     /// <summary>The names of the inputs that can be reset (tests check that each one is an input of this page).</summary>
     internal IReadOnlyCollection<string> ResettableInputNames => DefaultSettings().Keys;
 
-    private static DefaultSetting Number(Control input, Func<decimal?> current, Action<decimal?> set, Func<Config, decimal> defaultOf) =>
-        new(input.Name!, config => current() == defaultOf(config), config =>
+    private DefaultSetting Number(NumericUpDown input, Func<decimal?> current, Action<decimal?> set, Func<Config, decimal> defaultOf) =>
+        new(input.Name!, config => !NumberDraftChanged(input, current(), defaultOf(config)) && !DataValidationErrors.GetHasErrors(input), config =>
         {
             decimal value = defaultOf(config);
             set(value);
-            if (input is NumericUpDown number) ResetNumber(number, value);
+            ResetNumber(input, value);
+            ClearResetNumberError(input);
         });
 
     private static DefaultSetting Flag(Control input, Func<bool> current, Action<bool> set, Func<Config, bool> defaultOf) =>

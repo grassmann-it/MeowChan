@@ -350,6 +350,22 @@ public partial class SettingsEditor
         NotifyFieldHelpChanged();
     }
 
+    private void ClearResetNumberError(NumericUpDown input)
+    {
+        TextBlock? error = VisibleFieldError(input);
+        if (error != null)
+        {
+            error.IsVisible = false;
+            error.Text = null;
+        }
+        bool removedHelp = _fieldHelpErrors.Remove(input.Name!);
+        if (removedHelp) NotifyFieldHelpChanged();
+        if (_firstInvalidInput == input) _firstInvalidInput = null;
+        if ((error != null || removedHelp) && _errorMessageState?.Key == "settings.notSaved"
+            && _fieldHelpErrors.Count == 0 && !GallerySlideshowSecondsInputError.IsVisible)
+            SetErrorMessage(null);
+    }
+
     private static string FieldLabelWithUnit(string label, string unit)
     {
         if (string.IsNullOrWhiteSpace(unit)) return label;
