@@ -87,6 +87,8 @@ public sealed class LegacyTrashServiceTests
         Assert.Equal(1, backend.PurgeCalls);
         Assert.Empty(service.Read());
         Assert.Equal(LegacyTrashPhase.Purged, service.FindByOriginalPath(backend.OriginalPath)?.Phase);
+        string profile = Path.Combine(Path.GetDirectoryName(backend.Root)!, "profile");
+        Assert.True(LegacyTrashService.ReadReservedPaths(profile).Contains(backend.OriginalPath));
     });
 
     private static readonly LegacyTrashFileEvidence Original = new(new("volume", "inode-original", "birth"), 1024, new string('A', 64), 1);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -35,6 +36,24 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
 
     internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) =>
         Find(Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName), absolutePath);
+
+    internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory)
+    {
+        string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
+        using SqliteConnection? db = Open(path, create: false, readOnly: true);
+        if (db == null) return FrozenSet<string>.Empty;
+        using SqliteCommand command = db.CreateCommand();
+        command.CommandText = "SELECT original_path FROM legacy_trash";
+        using SqliteDataReader rows = command.ExecuteReader();
+        var paths = new List<string>();
+        while (rows.Read())
+        {
+            string originalPath = rows.GetString(0);
+            if (!Path.IsPathFullyQualified(originalPath)) throw new InvalidDataException("Invalid reserved legacy path.");
+            paths.Add(originalPath);
+        }
+        return paths.ToFrozenSet(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+    }
 
     private static LegacyTrashEntry? Find(string databasePath, string absolutePath)
     {

@@ -31,6 +31,7 @@ internal sealed class LegacyTrashService
     internal bool ContainsOriginalPath(string absolutePath) => FindByOriginalPath(absolutePath) != null;
     internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? LegacyTrashStore.FindByOriginalPath(profileDirectory, Path.GetFullPath(absolutePath)) : null;
+    internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory) => LegacyTrashStore.ReadReservedPaths(profileDirectory);
 
     internal LegacyTrashSnapshot Prepare(string registeredRoot, string absoluteLocation, string expectedSha256,
         long expectedLength, CancellationToken token)
@@ -177,6 +178,13 @@ internal sealed class LegacyTrashService
 
         LegacyTrashLocation payload = entry.Payload;
         LegacyTrashEntryObservation payloadObservation = _backend.Inspect(payload);
+        if (entry.Phase == LegacyTrashPhase.Purging && payloadObservation.Kind == LegacyTrashEntryKind.Missing)
+        {
+            // A missing name alone cannot show whether the previously authorized inode was actually removed.
+            _store.Update(entry, entry with { Phase = LegacyTrashPhase.RecoveryRequired,
+                RecoveryReason = LegacyTrashRecoveryReason.PurgeUncertain });
+            return;
+        }
         if (originalObservation.Kind == LegacyTrashEntryKind.Missing && IsExact(payload, payloadObservation, entry.Snapshot.Evidence, token))
         {
             _store.Update(entry, entry with { Phase = LegacyTrashPhase.Parked });
