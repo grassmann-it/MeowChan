@@ -384,6 +384,12 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
                 bool direct = toolbar.DirectHost!.Children.Contains(copy);
                 Assert.NotEqual(direct, toolbar.OverflowHost!.Children.Contains(copy));
                 Assert.True(direct, $"The English session label fits the {toolbar.Bounds.Width} DIP toolbar.");
+                if (width >= 1440)
+                {
+                    Assert.Contains(fixture.Find<Button>("DownloadsColumnsButton"), toolbar.DirectHost.Children);
+                    Assert.False(toolbar.More!.IsVisible);
+                    Assert.Empty(toolbar.OverflowHost.Children);
+                }
                 Assert.Same(command, copy.Command);
                 Assert.Equal(Texts.T("downloads.copySessionUrls", 3), AutomationProperties.GetName(copy));
                 Assert.Equal("CopyAllUrlsButton", AutomationProperties.GetAutomationId(copy));
@@ -434,6 +440,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.ShowThreads([Thread(1), Thread(2)]);
         fixture.Select(1);
         var columns = fixture.Find<ToggleButton>("DownloadsColumnsButton");
+        KeepOnlyColumnsUnderMore(fixture);
         Assert.True(columns.IsVisible && !columns.IsAttachedToVisualTree(),
             $"{mode}: Columns is expected under the closed More (IsVisible={columns.IsVisible}, attached={columns.IsAttachedToVisualTree()}).");
 
@@ -477,7 +484,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     public void ColumnsShortcutWorksFromTheOpenDownloadsOverflow(string mode) => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1)]);
-        var toolbar = ById<ActionToolBar>(fixture.Window, "WorkspaceListActions");
+        ActionToolBar toolbar = KeepOnlyColumnsUnderMore(fixture);
         var more = Assert.IsAssignableFrom<ToggleButton>(toolbar.More);
         Click(fixture, more);
         Assert.True(more.IsChecked);
@@ -504,6 +511,18 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         finally { ShortcutService.Publish(original); }
         return Task.CompletedTask;
     }, mode);
+
+    private static ActionToolBar KeepOnlyColumnsUnderMore(DownloadWindowFixture fixture)
+    {
+        ActionToolBar toolbar = fixture.Find<ActionToolBar>("WorkspaceListActions");
+        BooruReviewTestPlatform.Resize(fixture.Window, 1440);
+        fixture.Layout();
+        Assert.False(toolbar.More!.IsVisible);
+        toolbar.MaxWidth = toolbar.DirectHost!.DesiredSize.Width - 1;
+        fixture.Layout();
+        Assert.Same(fixture.Find<ToggleButton>("DownloadsColumnsButton"), Assert.Single(toolbar.OverflowHost!.Children));
+        return toolbar;
+    }
 
     [Fact]
     public void TheReadingHistoryArrowContextShortcutAndEscapeKeepTheSameOpenState() => RunWithGrid(async fixture =>

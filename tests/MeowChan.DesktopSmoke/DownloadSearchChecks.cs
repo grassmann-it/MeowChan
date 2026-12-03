@@ -200,7 +200,11 @@ internal static class DownloadSearchChecks
                         var more = toolbar.More!;
                         bool columnsOverflow = toolbar.OverflowHost!.Children.Contains(columns);
                         bool copyOverflow = toolbar.OverflowHost!.Children.Contains(copy);
-                        Require(more.IsEffectivelyVisible && columnsOverflow, "The column picker was lost after resizing in " + mode + ".");
+                        Require(columnsOverflow != toolbar.DirectHost!.Children.Contains(columns)
+                            && more.IsEffectivelyVisible == toolbar.OverflowHost.Children.Any(item => item.IsVisible),
+                            "Downloads must expose each action once and show More only for real overflow in " + mode + ".");
+                        if (width != minimumWidth)
+                            Require(!more.IsEffectivelyVisible, "The complete Downloads toolbar fits the wide header in " + mode + ".");
                         Require(copyOverflow != toolbar.DirectHost!.Children.Contains(copy) && (width == minimumWidth || !copyOverflow),
                             "Copy session URLs needs one reachable placement and a direct button on a wide header.");
                         Require(window.FindControl<Button>("DownloadSearchButton")!.IsEffectivelyVisible

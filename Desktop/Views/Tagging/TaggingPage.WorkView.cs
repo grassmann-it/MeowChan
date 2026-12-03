@@ -49,7 +49,7 @@ public sealed partial class TaggingPage
     {
         if (_queueWork.Ended) return;
         WorkViewPresenter.ApplyToolBar(_addAndHelp, _workView);
-        WorkViewPresenter.ApplyToolBar(_actions, _workView);
+        WorkViewPresenter.ApplyToolBar(_actions, _workView, menuOnly: true); // Queue management and destructive cleanup share one menu.
         WorkViewPresenter.ApplyToolBar(_listPresentation, _workView);
         ApplyToolbarIcons();
         ApplyDensity();
