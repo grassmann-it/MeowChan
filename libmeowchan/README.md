@@ -256,10 +256,10 @@ not provide an atomic snapshot spanning selection, session state and export cont
 
 Query/argument validation can throw before a task is returned. Cancellation throws
 `OperationCanceledException` without publishing a partial result. `DisposeAsync`
-closes admission without waiting for already-running reads, which own their own
-connections and may finish; later reads fail with `ObjectDisposedException`.
-Dispose a reader after dependent exports have finished. The library never acquires
-a writer lease for these reads or creates a missing archive.
+closes admission and waits for admitted catalog and manifest reads to finish.
+Later reads fail with `ObjectDisposedException`. Dispose a reader after dependent
+exports have finished. The library never acquires a writer lease for these reads
+or creates a missing archive.
 
 Archive schema 2 indexes decoded inert text with bundled SQLite FTS5/trigram.
 One/two-character terms use a cancellable scan so short terms do not become false
