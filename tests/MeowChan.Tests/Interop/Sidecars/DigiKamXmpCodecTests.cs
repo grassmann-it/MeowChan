@@ -152,6 +152,20 @@ public sealed class DigiKamXmpCodecTests
     }
 
     [Theory]
+    [InlineData("<r:Description x:Rating='4' k:PickLabel='1'/>", true)]
+    [InlineData("<r:Description x:Rating='4'><k:PickLabel>1</k:PickLabel></r:Description>", true)]
+    [InlineData("<r:Description x:Rating='4' lookalike:PickLabel='1'/>", false)]
+    [InlineData("<r:Description x:Rating='4' k:PickLabel='2'/>", false)]
+    public void RejectedPickLabelIsASeparateLossFromFourStars(string description, bool rejectedPick)
+    {
+        var parsed = Parse(description);
+        Assert.True(parsed.Success);
+        Assert.Equal(4, parsed.Rating);
+        Assert.Equal(DigiKamXmpFieldState.Value, parsed.RatingState);
+        Assert.Equal(rejectedPick, parsed.PickRejected);
+    }
+
+    [Theory]
     [InlineData("<r:Description x:Rating='4'><x:Rating>5</x:Rating></r:Description>", "DuplicateProperty")]
     [InlineData("<r:Description r:about='' x:Rating='4'/><r:Description r:about='' x:Rating='4'/>", "DuplicateProperty")]
     [InlineData("<r:Description x:Rating='4'/><r:Description k:ColorLabel='5'/>", "InvalidSchema")]

@@ -13,7 +13,7 @@ namespace MeowChan.Desktop;
 internal sealed record MediaSidecarImport(IReadOnlyList<string> Tags, bool IsXmp,
     DigiKamXmpFieldState RatingState = DigiKamXmpFieldState.Missing, int? Rating = null,
     DigiKamXmpFieldState ColorState = DigiKamXmpFieldState.Missing, string? Color = null,
-    bool UnsupportedMetadata = false)
+    bool UnsupportedMetadata = false, bool HasTags = true, bool PickRejected = false)
 {
     internal static async Task<MediaSidecarImport> ReadAsync(string path, CancellationToken token)
     {
@@ -33,12 +33,16 @@ internal sealed record MediaSidecarImport(IReadOnlyList<string> Tags, bool IsXmp
         {
             DigiKamXmpParseResult result = DigiKamXmpCodec.Parse(content);
             if (!result.Success) throw new InvalidDataException("Unsupported or damaged digiKam XMP sidecar.");
-            return new(result.Tags, true, result.RatingState, result.Rating, result.ColorState, result.Color, result.UnsupportedMetadata);
+            return new(result.Tags, true, result.RatingState, result.Rating, result.ColorState, result.Color,
+                result.UnsupportedMetadata, result.HasTags, result.PickRejected);
         }
         SidecarParseResult json = PassiveSidecarCodec.Parse(content, SidecarProfile.HydrusJsonTagsV1, SidecarDirection.Import);
         if (!json.Success) throw new InvalidDataException("Unsupported or damaged Hydrus JSON sidecar.");
         return new(json.Tags, false);
     }
+
+    internal string TagNoticeKey => !HasTags ? "media.sidecar.tagsMissing"
+        : Tags.Count == 0 ? "media.sidecar.noTags" : "tags.unavailable";
 
     internal MediaSidecarTagChanges PlanTags(PrivateTagStoreSnapshot snapshot, MediaTagSubject.Bound target)
     {

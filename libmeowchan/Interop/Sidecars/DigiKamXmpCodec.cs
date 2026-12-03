@@ -15,7 +15,7 @@ internal enum DigiKamXmpFieldState { Missing, Clear, Value, Rejected, Unsupporte
 
 internal sealed record DigiKamXmpParseResult(SidecarError Error, ImmutableArray<string> Tags,
     int? Rating, DigiKamXmpFieldState RatingState, string? Color, DigiKamXmpFieldState ColorState,
-    bool UnsupportedMetadata, bool HasTags)
+    bool UnsupportedMetadata, bool HasTags, bool PickRejected = false)
 {
     internal bool Success => Error == SidecarError.None;
 }
@@ -36,6 +36,7 @@ internal static class DigiKamXmpCodec
     private static readonly XName Subject = Dc + "subject";
     private static readonly XName Rating = Xmp + "Rating";
     private static readonly XName ColorLabel = DigiKam + "ColorLabel";
+    private static readonly XName PickLabel = DigiKam + "PickLabel";
 
     internal static DigiKamXmpParseResult Parse(ReadOnlyMemory<byte> bytes)
     {
@@ -83,6 +84,7 @@ internal static class DigiKamXmpCodec
 
         var fields = new Dictionary<XName, object>();
         bool unsupportedMetadata = false;
+        bool pickRejected = false;
         bool singleDescription = rdf.Elements().Take(2).Count() == 1;
         foreach (XElement description in rdf.Elements())
         {
@@ -102,6 +104,7 @@ internal static class DigiKamXmpCodec
                 {
                     if (!fields.TryAdd(attribute.Name, attribute.Value)) return Failed(SidecarError.DuplicateProperty);
                 }
+                else if (attribute.Name == PickLabel && attribute.Value.Trim() == "1") pickRejected = true;
                 else unsupportedMetadata = true;
             }
 
@@ -111,6 +114,7 @@ internal static class DigiKamXmpCodec
                 {
                     if (!fields.TryAdd(element.Name, element)) return Failed(SidecarError.DuplicateProperty);
                 }
+                else if (element.Name == PickLabel && IsLiteral(element) && element.Value.Trim() == "1") pickRejected = true;
                 else unsupportedMetadata = true;
             }
         }
@@ -136,7 +140,7 @@ internal static class DigiKamXmpCodec
             return Failed(SidecarError.InvalidSchema);
         var (rating, ratingState) = ReadRating(ratingText);
         var (color, colorState) = ReadColor(colorText);
-        return new(SidecarError.None, tags.ToImmutable(), rating, ratingState, color, colorState, unsupportedMetadata, hasTags);
+        return new(SidecarError.None, tags.ToImmutable(), rating, ratingState, color, colorState, unsupportedMetadata, hasTags, pickRejected);
     }
 
     private static bool TryReadScalar(Dictionary<XName, object> fields, XName name, out string? value)

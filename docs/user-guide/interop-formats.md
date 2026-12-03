@@ -438,7 +438,8 @@ bestätigst du selbst. Übereinstimmende Namen oder Tags belegen sie nicht.
 - **Eigene Medien-Tags hinzufügen** ergänzt die gezeigten normalisierten Tags an
   diesem Anhang. Der Dialog nennt bereits vorhandene, doppelte und ungültige Tags
   sowie Zuordnungen über vorhandene Aliase. Thread- und Provider-Tags werden durch
-  die Übernahme nicht bearbeitet.
+  die Übernahme nicht bearbeitet. Die Vorschau unterscheidet ein fehlendes XMP-Tagfeld
+  von einer leeren Tagliste. Vorhandene Tags bleiben in beiden Fällen erhalten.
 - **Gewählte Bewertungsfelder übernehmen** übernimmt nur angekreuzte Änderungen.
   Sterne und Farblabel gehören zur Medienversion im Thread. Zwei Post-Anhänge
   mit demselben Bewertungsschlüssel zeigen deshalb dieselbe Bewertung. Fehlende
@@ -446,7 +447,9 @@ bestätigst du selbst. Übereinstimmende Namen oder Tags belegen sie nicht.
   ausdrücklicher XMP-Wert 0 kann nach Auswahl das jeweilige Feld leeren.
 - Hierarchische Stichwörter, Auswahlmarkierungen, freie Labeltexte, Ablehnung
   und andere Farblabel haben keine Zuordnung in diesem Profil. Die Vorschau weist
-  auf übersprungene Felder hin. Beide Bestätigungen sind unabhängig und melden
+  auf übersprungene Felder hin. Die digiKam-Auswahlmarkierung „Abgelehnt“ wird
+  separat ausgewiesen und verändert den vorgeschlagenen Sternwert nicht. Beide
+  Bestätigungen sind unabhängig und melden
   ihren Erfolg einzeln. Original und gewählte Begleitdatei werden nur gelesen.
 
 In Hydrus vor dem Import einen JSON-Router vom vollständigen Dateinamen einschließlich

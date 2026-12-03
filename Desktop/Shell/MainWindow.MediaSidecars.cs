@@ -167,11 +167,12 @@ public partial class MainWindow
                 mapping.Text = tagPlan is { } tagChanges
                     ? Texts.T("media.sidecar.tagsSummary", tagChanges.Tags.Count, tagChanges.AlreadyAssigned,
                         tagChanges.Repeated, tagChanges.Invalid, tagChanges.Aliases)
-                    : Texts.T(preview.Tags.Count == 0 ? "media.sidecar.noTags" : "tags.unavailable");
+                    : Texts.T(preview.TagNoticeKey);
                 tagPreview.Text = tagPlan == null ? "" : string.Join(Environment.NewLine, tagPlan.Tags);
                 List<string> notes = new();
                 if (preview.Tags.Count > 0) notes.Add(Texts.T("media.sidecar.tagOriginLoss"));
                 if (preview.IsXmp) notes.Add(Texts.T("media.sidecar.ratingTarget"));
+                if (preview.PickRejected) notes.Add(Texts.T("media.sidecar.rejectedPickLabel"));
                 if (preview.UnsupportedMetadata) notes.Add(Texts.T("media.sidecar.unknownXmp"));
                 if (preview.RatingState is DigiKamXmpFieldState.Rejected or DigiKamXmpFieldState.Unsupported)
                     notes.Add(Texts.T(preview.RatingState == DigiKamXmpFieldState.Rejected ? "media.sidecar.rejectedRating" : "media.sidecar.unsupportedRating"));
