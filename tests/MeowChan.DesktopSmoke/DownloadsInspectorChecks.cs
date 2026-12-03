@@ -88,14 +88,20 @@ internal static class DownloadsInspectorChecks
             longReply.Focus();
             Press(longReply, Key.Space);
             Control longDetails = Part<StackPanel>(longReply, "RecentPostDetails");
-            Require(!reader.IsVisible && longReply.IsFocused && longDetails.IsVisible
-                && longDetails.GetVisualDescendants().OfType<SelectableTextBlock>().Single().Text!.Contains(ShowcaseData.InspectorReplyTail)
+            Require(!reader.IsVisible && longReply.IsFocused && longDetails.IsVisible,
+                "Space did not expand the reply in place and keep focus on its row.");
+            ScrollViewer longScroll = Part<ScrollViewer>(longReply, "RecentPostTextScroll");
+            if (longScroll.Content is not SelectableTextBlock longText)
+                throw new InvalidOperationException("The reply's text was not assigned to its scroll viewer.");
+            // Expansion reveals the viewer synchronously. Its template places the text on the next layout pass.
+            await Program.WaitUntilAsync(() => longScroll.IsVisualAncestorOf(longText) && longText.IsEffectivelyVisible
+                && longScroll.Viewport.Height > 0 && longScroll.Extent.Height > longScroll.Viewport.Height,
+                () => $"long reply attached={longText.IsAttachedToVisualTree()}, viewport={longScroll.Viewport}, extent={longScroll.Extent}; {Details()}");
+            Require(longText.Text?.Contains(ShowcaseData.InspectorReplyTail, StringComparison.Ordinal) == true
                 && !Part<Grid>(longReply, "RecentPostSummary").GetVisualDescendants().OfType<TextBlock>()
                     .Any(text => text.IsVisible && text.Text == longPost.Excerpt),
-                "Space did not expand the original longer text in place and keep focus on its row.");
+                "The expanded reply does not show the original longer text in place of its excerpt.");
             Button readLong = Part<Button>(longReply, "RecentPostRead");
-            ScrollViewer longScroll = Part<ScrollViewer>(longReply, "RecentPostTextScroll");
-            await Program.WaitUntilAsync(() => longScroll.Viewport.Height > 0 && longScroll.Extent.Height > longScroll.Viewport.Height, Details);
             Press(longReply, Key.Tab);
             Require(longScroll.IsFocused, "Tab from the expanded reply did not reach the overflowing text.");
             Press(longScroll, Key.PageDown);
