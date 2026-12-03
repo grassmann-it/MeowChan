@@ -62,10 +62,12 @@ public partial class MainWindow
         _seenTaglineVersion = TaglineCatalog.ParseVersion(_queuedTaglineVersion);
         PropertyChanged += OnTaglineWindowPropertyChanged;
         WorkspaceTaglineHost.SizeChanged += OnTaglineHostSizeChanged;
+        WorkspaceTitleBarFrame.PropertyChanged += OnTaglineFramePropertyChanged;
         WorkspaceSubtitle.PropertyChanged += OnTaglineTypographyChanged;
         ScalingChanged += OnTaglineScalingChanged;
         WorkspaceSubtitle.Focusable = true;
         WorkspaceSubtitle.AttachedToVisualTree += OnTaglineAttached;
+        WorkspaceSubtitle.DetachedFromVisualTree += OnTaglineDetached;
         if (WorkspaceSubtitle.IsAttachedToVisualTree()) ContextMenuHost.Install(WorkspaceSubtitle, ComposeTaglineMenu);
         ChooseHeaderTagline(atStart: true);
         UpdateHeaderTagline();
@@ -77,12 +79,14 @@ public partial class MainWindow
         if (!_taglineStarted) return;
         PropertyChanged -= OnTaglineWindowPropertyChanged;
         WorkspaceTaglineHost.SizeChanged -= OnTaglineHostSizeChanged;
+        WorkspaceTitleBarFrame.PropertyChanged -= OnTaglineFramePropertyChanged;
         WorkspaceSubtitle.PropertyChanged -= OnTaglineTypographyChanged;
         ScalingChanged -= OnTaglineScalingChanged;
         StopTaglineRotation();
         _taglineDailyTimer?.Stop();
         _taglineHistoryTimer?.Stop();
         WorkspaceSubtitle.AttachedToVisualTree -= OnTaglineAttached;
+        WorkspaceSubtitle.DetachedFromVisualTree -= OnTaglineDetached;
         ContextMenuHost.Uninstall(WorkspaceSubtitle);
         _taglineStarted = false;
     }
@@ -90,7 +94,16 @@ public partial class MainWindow
     private void OnTaglineAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
         ContextMenuHost.Install(WorkspaceSubtitle, ComposeTaglineMenu);
-        QueueTaglineDisplay();
+        QueueTaglineDisplay(resumeRotation: true);
+    }
+
+    private void OnTaglineDetached(object? sender, VisualTreeAttachmentEventArgs e) => _taglineRotationTimer?.Stop();
+
+    private void OnTaglineFramePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != IsVisibleProperty) return;
+        if (WorkspaceTitleBarFrame.IsVisible) QueueTaglineDisplay(resumeRotation: true);
+        else _taglineRotationTimer?.Stop();
     }
 
     private static DateOnly TaglineToday => DateOnly.FromDateTime(DateTime.Today);
@@ -256,9 +269,10 @@ public partial class MainWindow
         _taglineAwaitingDisplay = pick.Entry != null;
     }
 
-    private void QueueTaglineDisplay()
+    private void QueueTaglineDisplay(bool resumeRotation = false)
     {
-        if (_isClosing || _taglineDisplayQueued || (!_taglineAwaitingDisplay && !_taglineReopenPending)) return;
+        if (_isClosing || _taglineDisplayQueued || (!_taglineAwaitingDisplay && !_taglineReopenPending
+            && !(resumeRotation && TaglinePicker.HasInterval(_config.HeaderTagline)))) return;
         _taglineDisplayQueued = true;
         // A resize can change the fit again before layout settles. Count only the visible choice after the UI turn.
         Dispatcher.UIThread.Post(() =>
@@ -271,9 +285,13 @@ public partial class MainWindow
             {
                 _taglineReopenPending = false;
                 if (!_taglineAwaitingDisplay && AdvanceHeaderTagline()) return;
-                RefreshTaglineRotation();
             }
-            if (!_taglineAwaitingDisplay || _tagline is not { } entry) return;
+            if (!_taglineAwaitingDisplay || _tagline is not { } entry)
+            {
+                // The choice was already counted. Resume from its original visible timestamp.
+                RefreshTaglineRotation();
+                return;
+            }
 
             DateOnly? dailyDay = _taglineDailyChoice ? TaglineToday : null;
             if (dailyDay is { } currentDay && _taglineDay != currentDay && !_taglineReleasePending)
