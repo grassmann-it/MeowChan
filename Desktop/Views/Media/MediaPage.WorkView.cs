@@ -67,8 +67,10 @@ public sealed partial class MediaPage
         IconButtons.Record(_sizeOverviewTool, "hard-drive");
         _sizeOverviewTool.Click += (_, _) => ShowSizeOverview();
         WorkViewElement.SetId(_manageRatings, "media.toolbar.manage-ratings");
-        WorkViewElement.SetId(_collections, CollectionsWorkViewId);
+        WorkViewElement.SetId(_collections, "media.toolbar.collections");
         _collections.Click += (_, _) => RequestCollections();
+        WorkViewElement.SetId(_albums, "media.toolbar.albums");
+        _albums.Click += (_, _) => RequestAlbums(fromSelection: false);
         WorkViewElement.SetId(_booruOpen, "media.toolbar.booru");
         _booruOpen.Click += (_, _) => InvokeBooruOverflow();
         WorkViewElement.SetId(_booruMode, "media.toolbar.tag-list"); // MP4 (the "Booru mode" switch, since MP5 "Tag list")
@@ -100,6 +102,8 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selMore, "media.selection.more");
         AutomationProperties.SetAutomationId(_selMore, _selMore.Name);
         WorkViewElement.SetId(_selTag, "media.selection.tag");
+        WorkViewElement.SetId(_selAddToAlbum, "media.selection.album-add");
+        _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
@@ -146,6 +150,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_moreFilters, "filter");
         LocalizeBooruOverflow();
         LocalizeCollections();
+        LocalizeAlbumActions();
         RefreshWorkView(); // UpdateMore sets name and tooltip of both "More" buttons in the current language.
     }
 
@@ -191,6 +196,7 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_manageRatings, view);
         WorkViewGate.Apply(_sizeOverviewTool, view);
         WorkViewGate.Apply(_collections, view, stateVisible: _collectionStore is not null);
+        WorkViewGate.Apply(_albums, view, stateVisible: _albumStore is not null);
         WorkViewGate.Apply(_booruOpen, view, stateVisible: _canOpenBooru?.Invoke() == true);
         WorkViewGate.Apply(_booruMode, view);
         WorkViewGate.Apply(_layoutButton, view);
@@ -223,7 +229,9 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_selGallery, view);
         WorkViewGate.Apply(_selStamp, view, stateVisible: TagServices != null);
         if (!_stampHasTags) _selStamp.IsVisible = false;
-        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport); // taken before the width hides more
+        WorkViewGate.Apply(_selAddToAlbum, view, stateVisible: _albumStore is not null && _grid.Selection.Count > 0);
+        _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
+        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport, _selAddToAlbum); // taken before the width hides more
         ApplySelectionLevel(); // what the selection line's width moves under its More as well (MediaPage.Selection.cs)
         UpdateMore(_selMore, SelectionOverflow());
         if (previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible)
@@ -234,7 +242,7 @@ public sealed partial class MediaPage
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
     // A tool the view leaves out of every surface (Hidden) is in no menu, so it neither fills More nor keeps its button alive (MediaToolbarLayout.IsUnderMore).
-    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections)
+    private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
         .Where(control => (ReferenceEquals(control, _collections) && CollectionsMovedUnderMore) || MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
 
     // The selection line's More: what the view moved there and what the line's width moved there (FitSelectionLine), in policy order.
@@ -318,6 +326,11 @@ public sealed partial class MediaPage
             if (ReferenceEquals(control, _collections))
             {
                 item.Name = "MediaCollectionsOverflow";
+                AutomationProperties.SetAutomationId(item, item.Name);
+            }
+            if (control == _albums || control == _selAddToAlbum)
+            {
+                item.Name = control.Name;
                 AutomationProperties.SetAutomationId(item, item.Name);
             }
             if (control is Button tool && OverflowIconOf(tool) is { } icon)

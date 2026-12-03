@@ -17,6 +17,7 @@ public static partial class WorkViewPolicy
         Same("media.filter.toggle", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.sort", WorkViewPage.Media, WorkViewKind.Element, Required),
         new("media.toolbar.collections", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 8),
+        new("media.toolbar.albums", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 9),
         // The "More" (⋯) button itself: shown whenever the view keeps something under it.
         Same("media.toolbar.more", WorkViewPage.Media, WorkViewKind.Element, Required),
         // M4: the focus mode (⤢) hides the header rows above the grid; Barebones keeps it under More, from Simple it is a button of the
@@ -80,6 +81,7 @@ public static partial class WorkViewPolicy
         new("media.selection.tag", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 10),
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.
         new("media.selection.queue", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 5),
+        new("media.selection.album-add", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 18),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
     ];
 }

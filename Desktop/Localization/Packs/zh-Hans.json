@@ -6404,6 +6404,25 @@
     "media.collections.invalidFilter": "无法将当前筛选条件保存为合集。",
     "media.collections.failed": "无法读取或更改已保存的媒体合集。",
     "media.collections.conflictDeleted": "此合集已被删除，无法保存你的更改。",
-    "media.collections.limit": "已达到保存搜索的上限（{0}）。可在设置的“存储和限制”中提高上限。"
+    "media.collections.limit": "已达到保存搜索的上限（{0}）。可在设置的“存储和限制”中提高上限。",
+    "media.albums.openManager": "相册…",
+    "media.albums.addToAlbum": "添加到相册…",
+    "media.albums.title": "媒体相册",
+    "media.albums.list": "相册",
+    "media.albums.members": "相册内容",
+    "media.albums.name": "相册名称",
+    "media.albums.create": "新建相册…",
+    "media.albums.addSelection": "添加所选项目",
+    "media.albums.createWithSelection": "用所选项目创建",
+    "media.albums.open": "在图库中打开",
+    "media.albums.remove": "从相册移除",
+    "media.albums.empty": "还没有相册。",
+    "media.albums.emptyAlbum": "此相册为空。",
+    "media.albums.unavailable": "媒体不可用",
+    "media.albums.failed": "无法加载或更新媒体相册。",
+    "media.albums.conflict": "相册已更改。请检查当前内容后重试。",
+    "media.albums.galleryUnavailable": "图库中没有此相册的可用媒体。",
+    "media.albums.deleteConfirm": "删除相册",
+    "media.albums.deletePrompt": "删除相册“{0}”？媒体文件仍保留在媒体库中。"
   }
 }

@@ -6404,6 +6404,25 @@
     "media.collections.invalidFilter": "現在のフィルターはコレクションとして保存できません。",
     "media.collections.failed": "保存済みのメディアコレクションを読み込むか変更できませんでした。",
     "media.collections.conflictDeleted": "変更を保存する前にコレクションが削除されました。",
-    "media.collections.limit": "保存済み検索の上限（{0} 件）に達しました。設定の「ストレージと上限」で引き上げられます。"
+    "media.collections.limit": "保存済み検索の上限（{0} 件）に達しました。設定の「ストレージと上限」で引き上げられます。",
+    "media.albums.openManager": "アルバム…",
+    "media.albums.addToAlbum": "アルバムに追加…",
+    "media.albums.title": "メディアアルバム",
+    "media.albums.list": "アルバム",
+    "media.albums.members": "アルバムの内容",
+    "media.albums.name": "アルバム名",
+    "media.albums.create": "新規アルバム…",
+    "media.albums.addSelection": "選択項目を追加",
+    "media.albums.createWithSelection": "選択項目で作成",
+    "media.albums.open": "ギャラリーで開く",
+    "media.albums.remove": "アルバムから削除",
+    "media.albums.empty": "アルバムはまだありません。",
+    "media.albums.emptyAlbum": "このアルバムは空です。",
+    "media.albums.unavailable": "利用できないメディア",
+    "media.albums.failed": "メディアアルバムを読み込めないか、更新できませんでした。",
+    "media.albums.conflict": "アルバムが変更されました。現在の内容を確認してからやり直してください。",
+    "media.albums.galleryUnavailable": "このアルバムにはギャラリーで開けるメディアがありません。",
+    "media.albums.deleteConfirm": "アルバムを削除",
+    "media.albums.deletePrompt": "アルバム「{0}」を削除しますか？メディアファイルはライブラリに残ります。"
   }
 }

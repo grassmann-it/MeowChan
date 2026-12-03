@@ -482,7 +482,8 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
         BooruTabSnapshot.IsLocalResidue(name) || BooruSearchMemoryStore.IsLocalSnapshotResidue(name)
         || name.Equals(BooruWatcherCheckReportStore.TemporaryFileName, StringComparison.OrdinalIgnoreCase)
         || name.Equals("." + SavedArchiveSearchStore.MediaCollectionsFileName + ".tmp", StringComparison.OrdinalIgnoreCase)
-        || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase);
+        || name.Equals("." + BooruWatcherPauseFile.FileName + ".tmp", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("." + Gallery.MediaAlbumStore.FileName + ".tmp", StringComparison.OrdinalIgnoreCase);
 
     private static (string[] Directories, List<InventoryFile> Files) Inventory(string root, ProfileCopyOperation operation,
         bool excludeRequestMetadata = false, HashSet<string>? excludedDirectories = null, bool excludeAccounts = false,

@@ -6595,6 +6595,25 @@
     "media.collections.invalidFilter": "Nie można zapisać bieżących filtrów jako kolekcji.",
     "media.collections.failed": "Nie udało się odczytać ani zmienić zapisanych kolekcji multimediów.",
     "media.collections.conflictDeleted": "Kolekcję usunięto przed zapisaniem zmian.",
-    "media.collections.limit": "Osiągnięto limit zapisanych wyszukiwań ({0}). Możesz go zwiększyć w ustawieniach w sekcji Pamięć i limity."
+    "media.collections.limit": "Osiągnięto limit zapisanych wyszukiwań ({0}). Możesz go zwiększyć w ustawieniach w sekcji Pamięć i limity.",
+    "media.albums.openManager": "Albumy…",
+    "media.albums.addToAlbum": "Dodaj do albumu…",
+    "media.albums.title": "Albumy multimediów",
+    "media.albums.list": "Albumy",
+    "media.albums.members": "Zawartość albumu",
+    "media.albums.name": "Nazwa albumu",
+    "media.albums.create": "Nowy album…",
+    "media.albums.addSelection": "Dodaj zaznaczenie",
+    "media.albums.createWithSelection": "Utwórz z zaznaczenia",
+    "media.albums.open": "Otwórz w galerii",
+    "media.albums.remove": "Usuń z albumu",
+    "media.albums.empty": "Nie ma jeszcze albumów.",
+    "media.albums.emptyAlbum": "Ten album jest pusty.",
+    "media.albums.unavailable": "Multimedia niedostępne",
+    "media.albums.failed": "Nie udało się wczytać lub zaktualizować albumów multimediów.",
+    "media.albums.conflict": "Albumy uległy zmianie. Sprawdź bieżącą zawartość i spróbuj ponownie.",
+    "media.albums.galleryUnavailable": "W galerii brakuje dostępnych multimediów z tego albumu.",
+    "media.albums.deleteConfirm": "Usuń album",
+    "media.albums.deletePrompt": "Usunąć album „{0}”? Pliki multimedialne pozostaną w bibliotece."
   }
 }

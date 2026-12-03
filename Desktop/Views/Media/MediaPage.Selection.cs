@@ -73,7 +73,7 @@ public sealed partial class MediaPage
         _selectionText.FontWeight = Avalonia.Media.FontWeight.SemiBold; // the anchor of the line
         _selClear.Classes.Add("subtle"); // the way out weighs less than the actions (last in the row, as before)
         // MP2: "Add to tagging queue" comes before "Tag together": choosing and queueing is the way into the Tagging page.
-        foreach (Control control in new Control[] { _selectionText, _selQueue, _selTag, _selGallery, _selStamp, _selExport, _selMore, _selClear })
+        foreach (Control control in new Control[] { _selectionText, _selQueue, _selTag, _selGallery, _selStamp, _selExport, _selAddToAlbum, _selMore, _selClear })
         { control.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center; _selectionActions.Children.Add(control); }
         DockPanel.SetDock(_selectionActions, Dock.Left);
         _selectionRow.Children.Add(_selectionActions);

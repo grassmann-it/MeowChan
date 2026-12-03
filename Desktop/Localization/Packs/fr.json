@@ -6530,6 +6530,25 @@
     "media.collections.invalidFilter": "Les filtres actuels ne peuvent pas être enregistrés comme collection.",
     "media.collections.failed": "Impossible de lire ou de modifier les collections enregistrées.",
     "media.collections.conflictDeleted": "La collection a été supprimée avant que votre modification puisse être enregistrée.",
-    "media.collections.limit": "La limite de recherches enregistrées ({0}) est atteinte. Vous pouvez l’augmenter dans les paramètres, sous Stockage et limites."
+    "media.collections.limit": "La limite de recherches enregistrées ({0}) est atteinte. Vous pouvez l’augmenter dans les paramètres, sous Stockage et limites.",
+    "media.albums.openManager": "Albums…",
+    "media.albums.addToAlbum": "Ajouter à un album…",
+    "media.albums.title": "Albums multimédias",
+    "media.albums.list": "Albums",
+    "media.albums.members": "Contenu de l’album",
+    "media.albums.name": "Nom de l’album",
+    "media.albums.create": "Nouvel album…",
+    "media.albums.addSelection": "Ajouter la sélection",
+    "media.albums.createWithSelection": "Créer avec la sélection",
+    "media.albums.open": "Ouvrir dans la galerie",
+    "media.albums.remove": "Retirer de l’album",
+    "media.albums.empty": "Aucun album pour le moment.",
+    "media.albums.emptyAlbum": "Cet album est vide.",
+    "media.albums.unavailable": "Média indisponible",
+    "media.albums.failed": "Impossible de charger ou de modifier les albums multimédias.",
+    "media.albums.conflict": "Les albums ont changé. Vérifie leur contenu actuel et réessaie.",
+    "media.albums.galleryUnavailable": "Aucun média de cet album n’est disponible dans la galerie.",
+    "media.albums.deleteConfirm": "Supprimer l’album",
+    "media.albums.deletePrompt": "Supprimer l’album « {0} » ? Les fichiers multimédias restent dans la bibliothèque."
   }
 }

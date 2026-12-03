@@ -6595,6 +6595,25 @@
     "media.collections.invalidFilter": "Aktuální filtry nelze uložit jako sbírku.",
     "media.collections.failed": "Uložené sbírky médií nelze načíst ani upravit.",
     "media.collections.conflictDeleted": "Sbírka byla odstraněna před uložením vaší změny.",
-    "media.collections.limit": "Byl dosažen limit uložených hledání ({0}). Můžete jej zvýšit v nastavení v části Úložiště a limity."
+    "media.collections.limit": "Byl dosažen limit uložených hledání ({0}). Můžete jej zvýšit v nastavení v části Úložiště a limity.",
+    "media.albums.openManager": "Alba…",
+    "media.albums.addToAlbum": "Přidat do alba…",
+    "media.albums.title": "Alba médií",
+    "media.albums.list": "Alba",
+    "media.albums.members": "Obsah alba",
+    "media.albums.name": "Název alba",
+    "media.albums.create": "Nové album…",
+    "media.albums.addSelection": "Přidat výběr",
+    "media.albums.createWithSelection": "Vytvořit z výběru",
+    "media.albums.open": "Otevřít v galerii",
+    "media.albums.remove": "Odebrat z alba",
+    "media.albums.empty": "Zatím žádná alba.",
+    "media.albums.emptyAlbum": "Toto album je prázdné.",
+    "media.albums.unavailable": "Médium není dostupné",
+    "media.albums.failed": "Alba médií se nepodařilo načíst nebo upravit.",
+    "media.albums.conflict": "Alba se změnila. Zkontrolujte aktuální obsah a zkuste to znovu.",
+    "media.albums.galleryUnavailable": "V galerii nejsou dostupná žádná média z tohoto alba.",
+    "media.albums.deleteConfirm": "Smazat album",
+    "media.albums.deletePrompt": "Smazat album „{0}“? Soubory médií zůstanou v knihovně."
   }
 }

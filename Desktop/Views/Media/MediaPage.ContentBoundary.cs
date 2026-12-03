@@ -46,6 +46,7 @@ namespace MeowChan
             _tileHoverPreview.Clear();
             _contentProfile = profile;
             _stampBoundaryVersion++;
+            _albumLifetime?.Cancel();
             DismissStampAsk();
             _mediaStampWrite?.Cancel();
             _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);

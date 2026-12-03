@@ -580,6 +580,42 @@ public sealed class MediaPageContentBoundaryTests
             }
         });
 
+    [Fact]
+    public void AlbumOrderSurvivesAnUnrelatedCollectionFilterAndHonorsTheCurrentContentCeiling() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path);
+        await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+        Assert.Contains("media.toolbar.albums", page.HeaderMoreIds);
+        page.Grid.Selection.Select(0);
+        Assert.Contains("media.selection.album-add", page.SelectionMoreIds);
+        MediaLibraryEntry[] ordered = page.ShownEntries.OrderByDescending(entry => entry.BooruPostId, StringComparer.Ordinal).ToArray();
+        Assert.Equal(2, ordered.Length);
+        SavedMediaAlbum album = new(Guid.NewGuid(), "Fixed", ordered.Select(entry => MediaAlbumMemberKey.Of(entry)!.Value).ToArray());
+
+        MediaCollectionDefinition unrelated = MediaCollectionDefinition.Capture([MediaFilterTerm.Name("no matching png")], ArchiveTagMatch.All);
+        page.ApplyCollection(unrelated);
+        await page.PresentTask;
+        Assert.Empty(page.ShownEntries);
+        IReadOnlyList<MediaAlbumResolvedMember> available = await page.ResolveAlbumAsync(album, BooruComponentDispatcher.Cancellation);
+        Assert.Equal(new[] { "102", "101" }, available.Select(item => item.Tile?.Entry.BooruPostId));
+
+        ProfileLease lease = session.ProfileLeaseForTests;
+        SetCeiling(new BooruContentProfileStore(lease), lease, BooruPostClaimRating.General);
+        IReadOnlyList<MediaAlbumResolvedMember> protectedAlbum = await page.ResolveAlbumAsync(album, BooruComponentDispatcher.Cancellation);
+        Assert.Equal(album.Members, protectedAlbum.Select(item => item.Key));
+        Assert.Null(protectedAlbum[0].Tile);
+        Assert.Equal("101", protectedAlbum[1].Tile?.Entry.BooruPostId);
+        Assert.Equal("no matching png", page.CurrentFilter().NameContains);
+    });
+
     private static T ById<T>(Visual view, string id) where T : Control =>
         Assert.Single(view.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 

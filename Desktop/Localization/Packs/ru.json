@@ -6573,6 +6573,25 @@
     "media.collections.invalidFilter": "Текущие фильтры нельзя сохранить как коллекцию.",
     "media.collections.failed": "Не удалось прочитать или изменить сохранённые коллекции медиа.",
     "media.collections.conflictDeleted": "Коллекцию удалили до сохранения вашего изменения.",
-    "media.collections.limit": "Достигнут лимит сохранённых поисков ({0}). Его можно увеличить в настройках, в разделе «Хранилище и лимиты»."
+    "media.collections.limit": "Достигнут лимит сохранённых поисков ({0}). Его можно увеличить в настройках, в разделе «Хранилище и лимиты».",
+    "media.albums.openManager": "Альбомы…",
+    "media.albums.addToAlbum": "Добавить в альбом…",
+    "media.albums.title": "Медиаальбомы",
+    "media.albums.list": "Альбомы",
+    "media.albums.members": "Содержимое альбома",
+    "media.albums.name": "Название альбома",
+    "media.albums.create": "Новый альбом…",
+    "media.albums.addSelection": "Добавить выделенное",
+    "media.albums.createWithSelection": "Создать из выделенного",
+    "media.albums.open": "Открыть в галерее",
+    "media.albums.remove": "Убрать из альбома",
+    "media.albums.empty": "Альбомов пока нет.",
+    "media.albums.emptyAlbum": "Этот альбом пуст.",
+    "media.albums.unavailable": "Медиафайл недоступен",
+    "media.albums.failed": "Не удалось загрузить или изменить медиаальбомы.",
+    "media.albums.conflict": "Альбомы изменились. Проверьте текущее содержимое и попробуйте снова.",
+    "media.albums.galleryUnavailable": "В галерее нет доступных медиафайлов этого альбома.",
+    "media.albums.deleteConfirm": "Удалить альбом",
+    "media.albums.deletePrompt": "Удалить альбом «{0}»? Медиафайлы останутся в медиатеке."
   }
 }

@@ -103,7 +103,7 @@ public sealed partial class MediaPage
         _sidebarToggles.Children.Add(_booruMode);
         _sidebarToggles.Children.Add(_panelToggle);
         // Keep the independent switches together, after the focus-mode button.
-        foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _collections,
+        foreach (Control control in new Control[] { _filters, _shuffle, _sort, _sortDirection, _refresh, _layoutButton, _focus, _sidebarToggles, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _collections, _albums,
             _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _more })
         {
             control.VerticalAlignment = VerticalAlignment.Center;

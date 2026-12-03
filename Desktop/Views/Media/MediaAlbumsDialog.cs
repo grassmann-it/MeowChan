@@ -1,0 +1,479 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Media;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+
+namespace MeowChan;
+
+internal sealed record MediaAlbumGalleryRequest(SavedMediaAlbum Album, MediaAlbumMemberKey? StartMember);
+
+[SuppressMessage("Design", "CA1001", Justification = "Each member read disposes its own cancellation source. Closing the window cancels the last read.")]
+internal sealed class MediaAlbumsDialog : Window
+{
+    private enum Edit { None, Create, Rename, Delete }
+
+    private readonly MediaAlbumStore _store;
+    private readonly IReadOnlyList<MediaAlbumMemberKey> _selection;
+    private readonly Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> _resolve;
+    private readonly CancellationToken _lifetime;
+    private readonly ListBox _albums = new()
+    {
+        ItemTemplate = new FuncDataTemplate<SavedMediaAlbum>((item, _) => Label(item?.Name))
+    };
+    private readonly ListBox _members = new()
+    {
+        ItemTemplate = new FuncDataTemplate<MediaAlbumResolvedMember>((item, _) =>
+            Label(item?.Tile?.Entry.Name ?? Texts.T("media.albums.unavailable")))
+    };
+    private readonly TextBlock _status = Label(null);
+    private readonly TextBlock _prompt = Label(null);
+    private readonly TextBlock _memberStatus = Label(null);
+    private readonly TextBox _name = new() { MaxLength = 240 };
+    private readonly StackPanel _editor = new() { Spacing = 8, IsVisible = false };
+    private readonly Button _create = Action("Create", "media.albums.create");
+    private readonly Button _add = Action("Add", "media.albums.addSelection");
+    private readonly Button _rename = Action("Rename", "media.collections.rename");
+    private readonly Button _delete = Action("Delete", "media.collections.delete");
+    private readonly Button _up = Action("Up", "command.tagging.move-up");
+    private readonly Button _down = Action("Down", "command.tagging.move-down");
+    private readonly Button _remove = Action("Remove", "media.albums.remove");
+    private readonly Button _open = Action("Open", "media.albums.open");
+    private readonly Button _close = Action("Close", "action.close");
+    private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
+    private readonly Button _confirm = Action("Confirm", "settings.save");
+    private MediaAlbumSnapshot? _snapshot;
+    private SavedMediaAlbum? _editAlbum;
+    private CancellationTokenSource? _resolution;
+    private IReadOnlyList<MediaAlbumResolvedMember> _shown = [];
+    private bool _canOpen;
+    private IReadOnlyList<MediaAlbumMemberKey> _appendMembers = [];
+    private Edit _edit;
+    private bool _busy;
+    private bool _updatingAlbums;
+    private bool _closed;
+
+    internal MediaAlbumsDialog(MediaAlbumStore store, IReadOnlyList<MediaAlbumMemberKey> selection,
+        Func<SavedMediaAlbum, CancellationToken, Task<IReadOnlyList<MediaAlbumResolvedMember>>> resolve,
+        CancellationToken lifetime)
+    {
+        (_store, _selection, _resolve, _lifetime) = (store, selection.ToArray(), resolve, lifetime);
+        Title = Texts.T("media.albums.title");
+        Identify(this, "Dialog", Title);
+        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        Identify(_albums, "List", Texts.T("media.albums.list"));
+        Identify(_members, "Members", Texts.T("media.albums.members"));
+        Identify(_status, "Status", Title);
+        Identify(_memberStatus, "MemberStatus", Texts.T("media.albums.members"));
+        Identify(_name, "Name", Texts.T("media.albums.name"));
+        _name.Watermark = Texts.T("media.albums.name");
+        _open.Classes.Add("primary");
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(_memberStatus, AutomationLiveSetting.Polite);
+
+        DialogWindow.Frame(this, DialogFrame.Build(null, BuildBody(),
+            DialogFooter.Build(_confirm, [_close, _cancel, _open]), fillBody: true), modal: true);
+        DialogEscape.Attach(this, () =>
+        {
+            if (_edit == Edit.None || _busy) return false;
+            EndEdit();
+            return true;
+        }, isBusy: () => _busy);
+        _create.Click += (_, _) => BeginEdit(Edit.Create);
+        _rename.Click += (_, _) => BeginEdit(Edit.Rename);
+        _delete.Click += (_, _) => BeginEdit(Edit.Delete);
+        _cancel.Click += (_, _) => EndEdit();
+        _close.Click += (_, _) => Close();
+        _open.Click += (_, _) => OpenGallery();
+        _confirm.Click += async (_, _) => await CommitEditAsync();
+        _add.Click += async (_, _) => await AppendAsync();
+        _up.Click += async (_, _) => await MoveAsync(-1);
+        _down.Click += async (_, _) => await MoveAsync(1);
+        _remove.Click += async (_, _) => await RemoveAsync();
+        _albums.SelectionChanged += async (_, _) =>
+        {
+            if (!_updatingAlbums) await ResolveMembersAsync();
+        };
+        _members.SelectionChanged += (_, _) => RefreshActions();
+        _members.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || !_open.IsEnabled) return;
+            e.Handled = true;
+            OpenGallery();
+        };
+        _name.TextChanged += (_, _) => RefreshActions();
+        Opened += async (_, _) => await ReadAsync();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _resolution?.Cancel();
+        };
+        SetStatus(Texts.T("savedSearch.working"));
+        RefreshActions();
+    }
+
+    private Control BuildBody()
+    {
+        _editor.Children.Add(_prompt);
+        _editor.Children.Add(_name);
+        Grid lists = new() { ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
+        Grid albumPane = Pane("media.albums.list", _albums, Actions(_create, _add, _rename, _delete));
+        Grid memberPane = Pane("media.albums.members", _members, Actions(_up, _down, _remove), _memberStatus);
+        lists.Children.Add(albumPane);
+        Grid.SetColumn(memberPane, 1);
+        lists.Children.Add(memberPane);
+        Grid body = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10, Margin = new Thickness(16, 0) };
+        body.Children.Add(_status);
+        Grid.SetRow(lists, 1);
+        body.Children.Add(lists);
+        Grid.SetRow(_editor, 2);
+        body.Children.Add(_editor);
+        return body;
+    }
+
+    private static Grid Pane(string key, ListBox list, Control actions, TextBlock? status = null)
+    {
+        Grid pane = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 8 };
+        pane.Children.Add(Label(Texts.T(key)));
+        Grid.SetRow(list, 1);
+        pane.Children.Add(list);
+        Grid.SetRow(actions, 3);
+        pane.Children.Add(actions);
+        if (status is not null)
+        {
+            Grid.SetRow(status, 2);
+            pane.Children.Add(status);
+        }
+        return pane;
+    }
+
+    private static WrapPanel Actions(params Button[] buttons)
+    {
+        WrapPanel panel = new() { ItemSpacing = 8, LineSpacing = 4 };
+        foreach (Button button in buttons) panel.Children.Add(button);
+        return panel;
+    }
+
+    private static TextBlock Label(string? text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+
+    private static Button Action(string suffix, string key)
+    {
+        string label = Texts.T(key);
+        Button button = new() { Content = label };
+        Identify(button, suffix, label);
+        return button;
+    }
+
+    private static void Identify(Control control, string suffix, string label)
+    {
+        control.Name = "MediaAlbums" + suffix;
+        AutomationProperties.SetAutomationId(control, control.Name);
+        AutomationProperties.SetName(control, label);
+    }
+
+    private SavedMediaAlbum? SelectedAlbum => _albums.SelectedItem as SavedMediaAlbum;
+    private MediaAlbumResolvedMember? SelectedMember => _members.SelectedItem as MediaAlbumResolvedMember;
+
+    private async Task ReadAsync()
+    {
+        _busy = true;
+        RefreshActions();
+        try
+        {
+            MediaAlbumSnapshot snapshot = await _store.ReadAsync(_lifetime);
+            if (_closed) return;
+            SetStatus(snapshot.Albums.Count == 0 ? Texts.T("media.albums.empty") : null);
+            await ShowSnapshotAsync(snapshot, null);
+        }
+        catch (Exception error) when (IsAlbumError(error))
+        {
+            if (!_closed) SetStatus(Texts.T("media.albums.failed"));
+        }
+        finally
+        {
+            _busy = false;
+            if (!_closed)
+            {
+                RefreshActions();
+                FocusAlbums();
+            }
+        }
+    }
+
+    private async Task ShowSnapshotAsync(MediaAlbumSnapshot snapshot, Guid? id, MediaAlbumMemberKey? member = null, int fallback = 0)
+    {
+        _snapshot = snapshot;
+        SavedMediaAlbum[] albums = snapshot.Albums.OrderBy(album => album.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        _updatingAlbums = true;
+        try
+        {
+            _albums.ItemsSource = albums;
+            _albums.SelectedItem = albums.FirstOrDefault(album => album.Id == id) ?? albums.FirstOrDefault();
+        }
+        finally { _updatingAlbums = false; }
+        await ResolveMembersAsync(member, fallback);
+    }
+
+    private async Task ResolveMembersAsync(MediaAlbumMemberKey? member = null, int fallback = 0)
+    {
+        _resolution?.Cancel();
+        _resolution = null;
+        _shown = [];
+        _canOpen = false;
+        _appendMembers = [];
+        _members.ItemsSource = _shown;
+        SetMemberStatus(null);
+        if (SelectedAlbum is not { } album || _closed || _lifetime.IsCancellationRequested)
+        {
+            RefreshActions();
+            return;
+        }
+
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+        _resolution = request;
+        SetMemberStatus(Texts.T("savedSearch.working"));
+        RefreshActions();
+        try
+        {
+            IReadOnlyList<MediaAlbumResolvedMember> resolved = await _resolve(album, request.Token);
+            if (_closed || request.IsCancellationRequested || !ReferenceEquals(_resolution, request)) return;
+            ShowMembers(resolved, member, fallback);
+            SetMemberStatus(resolved.Count == 0 ? Texts.T("media.albums.emptyAlbum") : null);
+        }
+        catch (Exception error) when (IsAlbumError(error))
+        {
+            if (!_closed && !request.IsCancellationRequested)
+            {
+                ShowMembers(album.Members.Select(key => new MediaAlbumResolvedMember(key, null)).ToArray(), member, fallback);
+                SetMemberStatus(Texts.T("media.albums.failed"));
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_resolution, request))
+            {
+                _resolution = null;
+                if (!_closed) RefreshActions();
+            }
+        }
+    }
+
+    private void ShowMembers(IReadOnlyList<MediaAlbumResolvedMember> members, MediaAlbumMemberKey? member, int fallback)
+    {
+        _shown = members;
+        _canOpen = members.Any(CanPlay);
+        // A linked folder file can acquire a digest after it was added. Both forms still represent its same saved version.
+        HashSet<MediaAlbumMemberKey> alreadyInAlbum = members.Select(item => item.Key).ToHashSet();
+        if (_selection.Count > 0)
+        {
+            foreach (MediaLibraryEntry occurrence in members.Where(item => item.Tile is not null).SelectMany(item => item.Tile!.Occurrences))
+            {
+                if (MediaAlbumMemberKey.BytesOf(occurrence) is { } bytes) alreadyInAlbum.Add(bytes);
+                if (MediaAlbumMemberKey.FolderVersionOf(occurrence) is { } folder) alreadyInAlbum.Add(folder);
+            }
+        }
+        _appendMembers = _selection.Where(key => !alreadyInAlbum.Contains(key)).ToArray();
+        _members.ItemsSource = members;
+        if (members.Count > 0)
+        {
+            _members.SelectedItem = members.FirstOrDefault(item => item.Key == member)
+                ?? members[Math.Clamp(fallback, 0, members.Count - 1)];
+            _members.ScrollIntoView(_members.SelectedItem!);
+        }
+    }
+
+    private static bool CanPlay(MediaAlbumResolvedMember member) =>
+        member.Tile?.Entry.Presence == MediaLibraryPresence.Present;
+
+    private void OpenGallery()
+    {
+        if (!_open.IsEnabled || SelectedAlbum is not { } album) return;
+        MediaAlbumMemberKey? start = SelectedMember is { } member && CanPlay(member) ? member.Key : null;
+        Close(new MediaAlbumGalleryRequest(album, start));
+    }
+
+    private void BeginEdit(Edit edit)
+    {
+        if (_snapshot is null || _busy || _edit != Edit.None || _lifetime.IsCancellationRequested) return;
+        _editAlbum = SelectedAlbum;
+        if (edit != Edit.Create && _editAlbum is null) return;
+        _edit = edit;
+        _name.Text = edit == Edit.Rename ? _editAlbum?.Name : string.Empty;
+        _prompt.Text = edit == Edit.Delete ? Texts.T("media.albums.deletePrompt", _editAlbum!.Name) : null;
+        _prompt.IsVisible = edit == Edit.Delete;
+        string confirm = Texts.T(edit switch
+        {
+            Edit.Delete => "media.albums.deleteConfirm",
+            Edit.Create when _selection.Count > 0 => "media.albums.createWithSelection",
+            _ => "settings.save"
+        });
+        _confirm.Content = confirm;
+        AutomationProperties.SetName(_confirm, confirm);
+        _confirm.Classes.Set("danger", edit == Edit.Delete);
+        _confirm.Classes.Set("primary", edit != Edit.Delete);
+        SetStatus(null);
+        RefreshActions();
+        if (edit == Edit.Delete) _cancel.Focus();
+        else { _name.Focus(); _name.SelectAll(); }
+    }
+
+    private void EndEdit()
+    {
+        _edit = Edit.None;
+        _editAlbum = null;
+        SetStatus(_snapshot?.Albums.Count == 0 ? Texts.T("media.albums.empty") : null);
+        RefreshActions();
+        FocusAlbums();
+    }
+
+    private Task CommitEditAsync()
+    {
+        if (!_confirm.IsEnabled) return Task.CompletedTask;
+        string name = _name.Text ?? string.Empty;
+        Guid? id = _editAlbum?.Id;
+        MediaAlbumMemberKey? member = SelectedMember?.Key;
+        return ChangeAsync((expected, token) => _edit switch
+        {
+            Edit.Create => _store.CreateAsync(expected, name, _selection, token),
+            Edit.Rename => _store.RenameAsync(expected, id!.Value, name, token),
+            Edit.Delete => _store.DeleteAsync(expected, id!.Value, token),
+            _ => throw new InvalidOperationException("No album edit is active.")
+        }, id, member, selectCreated: _edit == Edit.Create);
+    }
+
+    private Task AppendAsync()
+    {
+        if (!_add.IsEnabled || SelectedAlbum is not { } album) return Task.CompletedTask;
+        IReadOnlyList<MediaAlbumMemberKey> additions = _appendMembers;
+        return ChangeAsync((expected, token) => _store.AppendAsync(expected, album.Id, additions, token),
+            album.Id, SelectedMember?.Key);
+    }
+
+    private Task RemoveAsync()
+    {
+        if (!_remove.IsEnabled || SelectedAlbum is not { } album || SelectedMember is not { } member)
+            return Task.CompletedTask;
+        return ChangeAsync((expected, token) => _store.RemoveAsync(expected, album.Id, [member.Key], token),
+            album.Id, null, _members.SelectedIndex, focusMembers: true);
+    }
+
+    private Task MoveAsync(int direction)
+    {
+        if (!(direction < 0 ? _up : _down).IsEnabled || SelectedAlbum is not { } album || SelectedMember is not { } member)
+            return Task.CompletedTask;
+        return ChangeAsync((expected, token) => _store.MoveAsync(expected, album.Id, member.Key, direction, token),
+            album.Id, member.Key, _members.SelectedIndex + direction, focusMembers: true);
+    }
+
+    private async Task ChangeAsync(Func<MediaAlbumSnapshot, CancellationToken, Task<MediaAlbumSnapshot>> change,
+        Guid? album, MediaAlbumMemberKey? member, int fallback = 0, bool selectCreated = false, bool focusMembers = false)
+    {
+        if (_snapshot is not { } expected || _busy || _closed || _lifetime.IsCancellationRequested) return;
+        _busy = true;
+        SetStatus(Texts.T("savedSearch.working"));
+        RefreshActions();
+        try
+        {
+            MediaAlbumSnapshot committed = await change(expected, _lifetime);
+            if (_closed) return;
+            if (selectCreated) album = committed.Albums.First(item => expected.Albums.All(old => old.Id != item.Id)).Id;
+            await ShowSnapshotAsync(committed, album, member, fallback);
+            if (_closed) return;
+            EndEdit();
+            SetStatus(Texts.T("savedSearch.saved"));
+        }
+        catch (MediaAlbumRevisionException conflict)
+        {
+            if (_closed) return;
+            await ShowSnapshotAsync(conflict.Snapshot, album, member, fallback);
+            if (!_closed) SetStatus(Texts.T("media.albums.conflict"));
+        }
+        catch (Exception error) when (IsAlbumError(error))
+        {
+            if (!_closed) SetStatus(Texts.T("media.albums.failed"));
+        }
+        finally
+        {
+            _busy = false;
+            if (!_closed)
+            {
+                RefreshActions();
+                if (_edit is Edit.Create or Edit.Rename) _name.Focus();
+                else if (_edit == Edit.Delete) _cancel.Focus();
+                else if (focusMembers && _shown.Count > 0) _members.Focus();
+                else FocusAlbums();
+            }
+        }
+    }
+
+    private static bool IsAlbumError(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException
+        or JsonException or ArgumentException or InvalidOperationException or OperationCanceledException or OverflowException
+        or Microsoft.Data.Sqlite.SqliteException;
+
+    private void RefreshActions()
+    {
+        bool browsing = _edit == Edit.None;
+        bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
+        bool album = ready && browsing && SelectedAlbum is not null;
+        bool member = album && _resolution is null && SelectedMember is not null;
+        _albums.IsEnabled = ready && browsing;
+        _members.IsEnabled = album && _resolution is null;
+        _editor.IsVisible = !browsing;
+        _name.IsVisible = _edit is Edit.Create or Edit.Rename;
+        _name.IsEnabled = ready;
+        _create.IsEnabled = ready && browsing;
+        _add.IsVisible = _selection.Count > 0;
+        _add.IsEnabled = album && _resolution is null && _appendMembers.Count > 0;
+        _rename.IsEnabled = _delete.IsEnabled = album;
+        _up.IsEnabled = member && _members.SelectedIndex > 0;
+        _down.IsEnabled = member && _members.SelectedIndex < _shown.Count - 1;
+        _remove.IsEnabled = member;
+        _open.IsVisible = _close.IsVisible = browsing;
+        _open.IsEnabled = album && _resolution is null && _canOpen;
+        _close.IsEnabled = !_busy;
+        _cancel.IsVisible = _confirm.IsVisible = !browsing;
+        _cancel.IsEnabled = !_busy;
+        _confirm.IsEnabled = ready && !browsing && (_edit == Edit.Delete || ValidName())
+            && (_edit == Edit.Create || _snapshot!.Albums.Any(item => item.Id == _editAlbum?.Id));
+        _confirm.IsDefault = _name.IsVisible;
+    }
+
+    private bool ValidName()
+    {
+        try { _ = SavedArchiveSearchStore.ValidateName(_name.Text ?? string.Empty); return true; }
+        catch (ArgumentException) { return false; }
+    }
+
+    private void FocusAlbums()
+    {
+        if (_albums.IsEnabled && _albums.ItemCount > 0) _albums.Focus();
+        else if (_create.IsEnabled) _create.Focus();
+        else if (_close.IsEnabled) _close.Focus();
+    }
+
+    private void SetStatus(string? text)
+    {
+        _status.Text = text;
+        _status.IsVisible = !string.IsNullOrEmpty(text);
+    }
+
+    private void SetMemberStatus(string? text)
+    {
+        _memberStatus.Text = text;
+        _memberStatus.IsVisible = !string.IsNullOrEmpty(text);
+    }
+}

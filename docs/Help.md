@@ -2690,6 +2690,34 @@ auf den aktuellen Bestand an, einschließlich neuer passender Medien. Entferne
 den temporären Filter **diese Threads** vor dem Speichern. Beim Löschen einer
 Sammlung bleiben die Mediendateien erhalten.
 
+### Fixed media albums / Feste Medienalben
+
+Select media tiles, then choose **More → Add to album…** in the selection bar.
+Choose **Add selection** for an existing album or **New album…** to create a named
+album with the selection. To browse or create an empty album, choose
+**More → Albums…** in the Media toolbar. Select a member and use **Move up** or
+**Move down** to set its position, or choose **Remove from album**. **Open in
+gallery** opens available members in album order, starting at the selected
+available member. Album membership and order are saved in the current profile.
+The current Media filters and sort apply to the grid. An album can use another
+available occurrence of the same file. Unavailable members stay in place until
+removed. Removing a member or deleting the album leaves the media files in place.
+
+Markiere Medienkacheln und wähle in der Auswahlleiste **Mehr → Zu Album
+hinzufügen…**. Wähle **Auswahl hinzufügen** für ein vorhandenes Album oder
+**Neues Album…**, um eines mit der Auswahl anzulegen. In der Medienleiste öffnet
+**Mehr → Alben…** die vorhandenen Alben und bietet das Anlegen eines leeren Albums
+an. Wähle ein Mitglied und ändere seine Position über **Nach oben** oder **Nach
+unten**, oder wähle **Aus Album entfernen**. **In Galerie öffnen** zeigt die
+verfügbaren Mitglieder in Albumreihenfolge und beginnt beim ausgewählten
+verfügbaren Mitglied. Inhalt und Reihenfolge werden im aktuellen Profil
+gespeichert. Die aktuellen Filter und die Sortierung gelten für das Medienraster.
+Ein Album kann eine andere verfügbare Fundstelle derselben Datei verwenden.
+Nicht verfügbare Mitglieder bleiben bis zum Entfernen an ihrer Position. Beim
+Entfernen eines Mitglieds und beim Löschen des Albums bleiben die Dateien erhalten.
+
+### Filter chips and focus mode
+
 Active filters appear as chips. For tag, type, source and board chips, clicking
 the body or its small toggle, or pressing Enter, switches include/exclude;
 Delete or × removes the chip. The context menu offers include, exclude, remove

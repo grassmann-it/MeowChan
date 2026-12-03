@@ -17,7 +17,6 @@ namespace MeowChan;
 
 public sealed partial class MediaPage
 {
-    private const string CollectionsWorkViewId = "media.toolbar.collections";
     private readonly Button _collections = new() { Name = "MediaCollections", IsVisible = false };
     private MediaCollectionStore? _collectionStore;
     private bool _collectionsDialogOpen;

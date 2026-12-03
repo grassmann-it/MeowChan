@@ -6530,6 +6530,25 @@
     "media.collections.invalidFilter": "No se pueden guardar los filtros actuales como colección.",
     "media.collections.failed": "No se pudieron leer o modificar las colecciones guardadas.",
     "media.collections.conflictDeleted": "La colección se eliminó antes de que se pudiera guardar tu cambio.",
-    "media.collections.limit": "Se alcanzó el límite de búsquedas guardadas ({0}). Puedes aumentarlo en Ajustes, en Almacenamiento y límites."
+    "media.collections.limit": "Se alcanzó el límite de búsquedas guardadas ({0}). Puedes aumentarlo en Ajustes, en Almacenamiento y límites.",
+    "media.albums.openManager": "Álbumes…",
+    "media.albums.addToAlbum": "Añadir a un álbum…",
+    "media.albums.title": "Álbumes multimedia",
+    "media.albums.list": "Álbumes",
+    "media.albums.members": "Contenido del álbum",
+    "media.albums.name": "Nombre del álbum",
+    "media.albums.create": "Nuevo álbum…",
+    "media.albums.addSelection": "Añadir selección",
+    "media.albums.createWithSelection": "Crear con la selección",
+    "media.albums.open": "Abrir en galería",
+    "media.albums.remove": "Quitar del álbum",
+    "media.albums.empty": "Aún no hay álbumes.",
+    "media.albums.emptyAlbum": "Este álbum está vacío.",
+    "media.albums.unavailable": "Archivo no disponible",
+    "media.albums.failed": "No se pudieron cargar o actualizar los álbumes multimedia.",
+    "media.albums.conflict": "Los álbumes cambiaron. Revisa el contenido actual y vuelve a intentarlo.",
+    "media.albums.galleryUnavailable": "No hay archivos de este álbum disponibles en la galería.",
+    "media.albums.deleteConfirm": "Eliminar álbum",
+    "media.albums.deletePrompt": "¿Eliminar el álbum «{0}»? Los archivos multimedia se conservarán en la biblioteca."
   }
 }

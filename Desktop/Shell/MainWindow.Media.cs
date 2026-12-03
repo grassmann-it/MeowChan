@@ -147,6 +147,9 @@ public partial class MainWindow
             PanelMinimumPageWidthSource = () => _session.Config.MediaPanelMinimumPageWidth
         };
         _mediaPage.AttachCollections(_session.MediaCollections);
+        _mediaPage.AttachAlbums(_session.MediaAlbums, (entries, start, current, token) =>
+            OpenMediaLibraryGalleryAsync(entries, start, current, useThreadCount: false, fromAlbum: true, cancellationToken: token),
+            () => ShowNotification(Texts.T("media.albums.title"), Texts.T("media.albums.galleryUnavailable"), NotificationType.Warning));
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync, TrashExistingMediaAsync);
         _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         _mediaPage.PlaybackGate = _playbackGate;
@@ -265,7 +268,7 @@ public partial class MainWindow
     }
 
     private async Task OpenMediaLibraryGalleryAsync(IReadOnlyList<MediaLibraryEntry> window, int start, Func<bool>? current = null,
-        bool useThreadCount = true)
+        bool useThreadCount = true, bool fromAlbum = false, CancellationToken cancellationToken = default)
     {
         // Direct tile/selection opens have no menu guard of their own. Keep the host's
         // navigation revision and any caller's stricter frozen-menu guard throughout admission.
@@ -276,7 +279,7 @@ public partial class MainWindow
         IReadOnlyList<MediaLibraryEntry> shown = page.ShownEntries;
         IReadOnlyList<MediaLibraryTile> tiles = page.Tiles;
         MediaLibrarySort sort = page.Sort;
-        MediaLibraryFilter filter = page.CurrentFilter();
+        MediaLibraryFilter? filter = fromAlbum ? null : page.CurrentFilter();
         bool presentationCurrent = true;
         void OnPresentationChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
@@ -287,12 +290,12 @@ public partial class MainWindow
                     && filter == page.CurrentFilter() && shown.SequenceEqual(page.ShownEntries);
         }
         bool Current() => hostCurrent() && presentationCurrent && current?.Invoke() != false;
-        page.Grid.PropertyChanged += OnPresentationChanged;
+        if (!fromAlbum) page.Grid.PropertyChanged += OnPresentationChanged;
         try
         {
             IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(window, _session.OpenArchiveReaderAsync,
-                _session.OpenMediaManifestAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
-                folderStart: start, folderHashWindow: _session.Config.FolderSourceGalleryHashWindow);
+                _session.OpenMediaManifestAsync, cancellationToken, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
+                folderStart: start, folderHashWindow: fromAlbum ? window.Count : _session.Config.FolderSourceGalleryHashWindow);
             GalleryEntry? first = entries.FirstOrDefault(entry => MediaMenuIdentity.Matches(chosen, entry));
             if (!Current()) return;
             if (first == null)
@@ -316,7 +319,7 @@ public partial class MainWindow
         {
             if (Current()) ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Error, operation: "media.gallery");
         }
-        finally { page.Grid.PropertyChanged -= OnPresentationChanged; }
+        finally { if (!fromAlbum) page.Grid.PropertyChanged -= OnPresentationChanged; }
     }
 
     // The gallery is an overlay in this window, so closing it does not reactivate the window: favorite, rating and
