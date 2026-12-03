@@ -37,13 +37,15 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
     internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) =>
         Find(Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName), absolutePath);
 
-    internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory)
+    internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory, string? directory = null)
     {
         string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
         using SqliteConnection? db = Open(path, create: false, readOnly: true);
         if (db == null) return FrozenSet<string>.Empty;
         using SqliteCommand command = db.CreateCommand();
-        command.CommandText = "SELECT original_path FROM legacy_trash";
+        command.CommandText = directory == null ? "SELECT original_path FROM legacy_trash"
+            : "SELECT original_path FROM legacy_trash WHERE original_directory=$directory";
+        if (directory != null) command.Parameters.AddWithValue("$directory", Key(ProfileLease.NormalizeDirectory(directory)));
         using SqliteDataReader rows = command.ExecuteReader();
         var paths = new List<string>();
         while (rows.Read())
@@ -79,8 +81,9 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
     internal void Insert(LegacyTrashEntry entry)
     {
         Validate(entry);
-        Edit("INSERT INTO legacy_trash(id,original_path,phase,entry_json) VALUES ($id,$path,$phase,$entry)",
+        Edit("INSERT INTO legacy_trash(id,original_path,original_directory,phase,entry_json) VALUES ($id,$path,$directory,$phase,$entry)",
             ("$id", entry.Id.ToString("N")), ("$path", Key(entry.OriginalPath)), ("$phase", (int)entry.Phase),
+            ("$directory", Key(entry.Snapshot.Original.AbsoluteDirectory)),
             ("$entry", JsonSerializer.Serialize(entry)));
     }
 
@@ -148,9 +151,11 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
                     ordinal INTEGER PRIMARY KEY,
                     id TEXT NOT NULL UNIQUE,
                     original_path TEXT NOT NULL UNIQUE,
-                    phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 6),
+                    original_directory TEXT NOT NULL,
+                    phase INTEGER NOT NULL CHECK(phase BETWEEN 0 AND 7),
                     entry_json TEXT NOT NULL
                 );
+                CREATE INDEX legacy_trash_directory ON legacy_trash(original_directory);
                 """);
             command.ExecuteNonQuery();
             transaction.Commit();
@@ -166,11 +171,12 @@ internal sealed class LegacyTrashStore(ProfileLease lease)
     {
         if (entry.Id == Guid.Empty || entry.Snapshot == null || string.IsNullOrWhiteSpace(entry.OwnerRevision)
             || entry.References.IsDefault || !Enum.IsDefined(entry.Phase)
-            || !Enum.IsDefined(entry.RecoveryReason) || (entry.Phase != LegacyTrashPhase.RecoveryRequired
+            || !Enum.IsDefined(entry.RecoveryReason) || (entry.Phase is not (LegacyTrashPhase.RecoveryRequired or LegacyTrashPhase.Returning)
                 && (entry.RecoveryReason != LegacyTrashRecoveryReason.None || entry.Displaced != null))
             || (entry.Phase is not (LegacyTrashPhase.Preparing or LegacyTrashPhase.RecoveryRequired)
                 && string.IsNullOrWhiteSpace(entry.StageIdentity)))
             throw new InvalidDataException("Invalid legacy trash journal entry.");
         LegacyTrashService.ValidateSnapshot(entry.Snapshot);
+        LegacyTrashService.ValidateRecovery(entry);
     }
 }

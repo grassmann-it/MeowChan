@@ -32,6 +32,8 @@ internal sealed class LegacyTrashService
     internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? LegacyTrashStore.FindByOriginalPath(profileDirectory, Path.GetFullPath(absolutePath)) : null;
     internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory) => LegacyTrashStore.ReadReservedPaths(profileDirectory);
+    internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory, string directory) =>
+        LegacyTrashStore.ReadReservedPaths(profileDirectory, directory);
 
     internal LegacyTrashSnapshot Prepare(string registeredRoot, string absoluteLocation, string expectedSha256,
         long expectedLength, CancellationToken token)
@@ -126,6 +128,44 @@ internal sealed class LegacyTrashService
         return true;
     });
 
+    internal LegacyTrashReturnPreview PrepareReturn(Guid id, long displayedRecoveryRevision, string newName, CancellationToken token)
+        => _lease.RunExclusive(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        LegacyTrashEntry entry = RequireReturnable(id, displayedRecoveryRevision);
+        RequireRoot(entry.Snapshot);
+        LegacyTrashLocation source = entry.DisplacedLocation!.Value;
+        LegacyTrashLocation target = ReturnTarget(entry, source, newName);
+        EnsureVacant(target);
+        using ILegacyTrashFile opened = _backend.OpenVerified(source, expected: null, token)
+            ?? throw new LegacyTrashRecoveryRequiredException();
+        LegacyTrashReturnPreview preview = new(id, displayedRecoveryRevision, source, target, opened.Evidence);
+        ValidateReturn(entry, preview);
+        return preview;
+    });
+
+    internal void Return(LegacyTrashReturnPreview approved, Action<LegacyTrashEntry> authorize, ProfileAdmissionToken admission,
+        CancellationToken token) => _lease.RunStoreWrite(admission, () =>
+    {
+        ArgumentNullException.ThrowIfNull(authorize);
+        token.ThrowIfCancellationRequested();
+        _lease.EnsureDirectoryIdentity();
+        LegacyTrashEntry entry = RequireReturnable(approved.Id, approved.RecoveryRevision);
+        ValidateReturn(entry, approved);
+        RequireRoot(entry.Snapshot);
+        EnsureVacant(approved.Target);
+        // A fresh user confirmation covers only these exact bytes at this pinned source and alternate target.
+        using ILegacyTrashFile source = OpenExact(approved.Source, approved.Evidence, token);
+        authorize(entry);
+        EnsureVacant(approved.Target);
+        token.ThrowIfCancellationRequested();
+        LegacyTrashEntry returning = entry with { Phase = LegacyTrashPhase.Returning, ReturnIntent = approved };
+        _store.Update(entry, returning);
+        LegacyTrashEntry current = Move(source, approved.Target, returning);
+        FinishReturn(current, approved);
+        return true;
+    });
+
     internal IReadOnlyList<LegacyTrashEntry> Recover(ProfileAdmissionToken admission, CancellationToken token)
         => _lease.RunStoreWrite(admission, () =>
     {
@@ -147,8 +187,12 @@ internal sealed class LegacyTrashService
         LegacyTrashEntry current = entry;
         LegacyTrashNativeResult result = source.RenameNoReplace(target, displaced =>
         {
+            ImmutableArray<LegacyTrashDisplacement>? previous = current.PreviousDisplacements;
+            if (current.DisplacedLocation is { } location && current.Displaced is { } prior)
+                previous = (previous ?? ImmutableArray<LegacyTrashDisplacement>.Empty).Add(new(location, prior));
             LegacyTrashEntry recovery = current with { Phase = LegacyTrashPhase.RecoveryRequired,
-                RecoveryReason = LegacyTrashRecoveryReason.Displacement, Displaced = displaced };
+                RecoveryReason = LegacyTrashRecoveryReason.Displacement, Displaced = displaced, DisplacedLocation = target,
+                RecoveryRevision = checked(current.RecoveryRevision + 1), ReturnIntent = null, PreviousDisplacements = previous };
             _store.Update(current, recovery);
             current = recovery;
         }, CancellationToken.None);
@@ -157,8 +201,9 @@ internal sealed class LegacyTrashService
         {
             LegacyTrashRecoveryReason reason = result.Outcome == LegacyTrashNativeOutcome.ReturnConflict
                 ? LegacyTrashRecoveryReason.ReturnConflict : LegacyTrashRecoveryReason.MismatchReturned;
-            _store.Update(current, current with { Phase = LegacyTrashPhase.RecoveryRequired, RecoveryReason = reason,
-                Displaced = result.Displaced ?? current.Displaced });
+            // Only the native hook that durably recorded a precisely observed object can create an actionable return.
+            if (current.Phase == LegacyTrashPhase.RecoveryRequired)
+                _store.Update(current, current with { RecoveryReason = reason });
         }
         throw new LegacyTrashRecoveryRequiredException();
     }
@@ -166,6 +211,11 @@ internal sealed class LegacyTrashService
     private void Reconcile(LegacyTrashEntry entry, CancellationToken token)
     {
         RequireRoot(entry.Snapshot);
+        if (entry.Phase == LegacyTrashPhase.Returning)
+        {
+            ReconcileReturn(entry, token);
+            return;
+        }
         LegacyTrashLocation original = entry.Snapshot.Original;
         LegacyTrashEntryObservation originalObservation = _backend.Inspect(original);
         if (entry.Phase == LegacyTrashPhase.Preparing)
@@ -185,7 +235,8 @@ internal sealed class LegacyTrashService
                 RecoveryReason = LegacyTrashRecoveryReason.PurgeUncertain });
             return;
         }
-        if (originalObservation.Kind == LegacyTrashEntryKind.Missing && IsExact(payload, payloadObservation, entry.Snapshot.Evidence, token))
+        if (IsAbsentOrDifferent(originalObservation, entry.Snapshot.Evidence)
+            && IsExact(payload, payloadObservation, entry.Snapshot.Evidence, token))
         {
             _store.Update(entry, entry with { Phase = LegacyTrashPhase.Parked });
         }
@@ -197,8 +248,37 @@ internal sealed class LegacyTrashService
         }
     }
 
+    private void ReconcileReturn(LegacyTrashEntry entry, CancellationToken token)
+    {
+        LegacyTrashReturnPreview intent = entry.ReturnIntent ?? throw new LegacyTrashRecoveryRequiredException();
+        LegacyTrashEntryObservation source = _backend.Inspect(intent.Source);
+        LegacyTrashEntryObservation target = _backend.Inspect(intent.Target);
+        if (IsAbsentOrDifferent(source, intent.Evidence) && IsExact(intent.Target, target, intent.Evidence, token))
+            FinishReturn(entry, intent);
+        else if (IsAbsentOrDifferent(target, intent.Evidence) && IsExact(intent.Source, source, intent.Evidence, token))
+            _store.Update(entry, entry with { Phase = LegacyTrashPhase.RecoveryRequired,
+                RecoveryReason = LegacyTrashRecoveryReason.ReturnConflict, ReturnIntent = null,
+                RecoveryRevision = checked(entry.RecoveryRevision + 1) });
+    }
+
+    private void FinishReturn(LegacyTrashEntry entry, LegacyTrashReturnPreview intent) =>
+        _store.Update(entry, entry with { Phase = LegacyTrashPhase.RecoveryRequired, RecoveryReason = LegacyTrashRecoveryReason.Returned,
+            DisplacedLocation = intent.Target, ReturnIntent = null, RecoveryRevision = checked(entry.RecoveryRevision + 1) });
+
+    private static bool IsAbsentOrDifferent(LegacyTrashEntryObservation observation, LegacyTrashFileEvidence evidence) =>
+        observation.Kind == LegacyTrashEntryKind.Missing || observation.Identity is { } identity && identity != evidence.Identity;
+
     private LegacyTrashEntry RequireParked(Guid id) => _store.Read().FirstOrDefault(entry => entry.Id == id && entry.Phase == LegacyTrashPhase.Parked)
         ?? throw new LegacyTrashRecoveryRequiredException();
+
+    private LegacyTrashEntry RequireReturnable(Guid id, long revision) =>
+        _store.Read().FirstOrDefault(entry => entry.Id == id && entry.CanReturn && entry.RecoveryRevision == revision)
+        ?? throw new LegacyTrashRecoveryRequiredException();
+
+    private void EnsureVacant(LegacyTrashLocation location)
+    {
+        if (_backend.Inspect(location).Kind != LegacyTrashEntryKind.Missing) throw new LegacyTrashNameConflictException();
+    }
 
     private void RequireRoot(LegacyTrashSnapshot snapshot)
     {
@@ -236,19 +316,72 @@ internal sealed class LegacyTrashService
 
     internal static void ValidateSnapshot(LegacyTrashSnapshot snapshot)
     {
-        if (snapshot.Evidence is not { Length: >= 0, LinkCount: 1 } evidence || !IsSha256(evidence.Sha256)
-            || string.IsNullOrWhiteSpace(evidence.Identity.VolumeId) || string.IsNullOrWhiteSpace(evidence.Identity.FileId)
-            || string.IsNullOrWhiteSpace(snapshot.Original.DirectoryIdentity) || string.IsNullOrWhiteSpace(snapshot.RootIdentity))
+        if (!ValidEvidence(snapshot.Evidence) || string.IsNullOrWhiteSpace(snapshot.Original.DirectoryIdentity)
+            || string.IsNullOrWhiteSpace(snapshot.RootIdentity))
             throw new InvalidDataException("Invalid legacy trash evidence.");
         ValidatePaths(snapshot.Root, snapshot.Original.AbsoluteDirectory, snapshot.Original.Name);
+    }
+
+    internal static void ValidateRecovery(LegacyTrashEntry entry)
+    {
+        if (entry.RecoveryRevision < 0 || (entry.Phase == LegacyTrashPhase.Returning) != (entry.ReturnIntent != null)
+            || entry.DisplacedLocation is { } location && (!SafeRecoverySource(entry, location) || entry.Displaced == null || entry.RecoveryRevision == 0))
+            throw new InvalidDataException("Invalid legacy trash recovery coordinates.");
+        if (entry.PreviousDisplacements is { IsDefault: false } history)
+            foreach (LegacyTrashDisplacement previous in history)
+                if (!SafeRecoverySource(entry, previous.Location)) throw new InvalidDataException("Invalid earlier legacy recovery coordinates.");
+        if (entry.ReturnIntent is { } intent) ValidateReturn(entry, intent);
+    }
+
+    private static void ValidateReturn(LegacyTrashEntry entry, LegacyTrashReturnPreview preview)
+    {
+        if (preview.Id != entry.Id || preview.RecoveryRevision != entry.RecoveryRevision
+            || preview.Source != entry.DisplacedLocation || !SafeRecoverySource(entry, preview.Source)
+            || entry.Displaced is not { Kind: LegacyTrashEntryKind.Regular, Identity: { } identity }
+            || !ValidEvidence(preview.Evidence) || preview.Evidence.Identity != identity || identity == entry.Snapshot.Evidence.Identity
+            || preview.Target != ReturnTarget(entry, preview.Source, preview.Target.Name))
+            throw new LegacyTrashRecoveryRequiredException();
+    }
+
+    private static bool SafeRecoverySource(LegacyTrashEntry entry, LegacyTrashLocation location) =>
+        (location.AbsoluteDirectory == entry.Snapshot.Original.AbsoluteDirectory
+            && location.DirectoryIdentity == entry.Snapshot.Original.DirectoryIdentity && ValidLeaf(location.Name))
+        || entry.StageIdentity != null && location == entry.Payload;
+
+    private static LegacyTrashLocation ReturnTarget(LegacyTrashEntry entry, LegacyTrashLocation source, string newName)
+    {
+        LegacyTrashLocation original = entry.Snapshot.Original;
+        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!ValidLeaf(newName) || newName.EndsWith(' ') || newName.EndsWith('.') || newName.Any(char.IsControl)
+            || newName.StartsWith(".meowchan-", comparison) || string.Equals(newName, original.Name, comparison)
+            || (OperatingSystem.IsWindows() && IsWindowsDeviceName(newName))
+            || (source.AbsoluteDirectory == original.AbsoluteDirectory && string.Equals(newName, source.Name, comparison)))
+            throw new LegacyTrashReturnNameException();
+        return original with { Name = newName };
+    }
+
+    private static bool ValidEvidence(LegacyTrashFileEvidence? evidence) => evidence is { Length: >= 0, LinkCount: 1 }
+        && IsSha256(evidence.Sha256) && !string.IsNullOrWhiteSpace(evidence.Identity.VolumeId)
+        && !string.IsNullOrWhiteSpace(evidence.Identity.FileId);
+
+    private static bool ValidLeaf(string? name) => !string.IsNullOrWhiteSpace(name) && name is not ("." or "..")
+        && name.AsSpan().IndexOfAny('/', '\\', ':') < 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+
+    private static bool IsWindowsDeviceName(string name)
+    {
+        int dot = name.IndexOf('.');
+        string stem = (dot < 0 ? name : name[..dot]).TrimEnd().ToUpperInvariant();
+        return stem is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+            || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && "123456789¹²³".Contains(stem[3], StringComparison.Ordinal);
     }
 
     private static void ValidatePaths(string root, string directory, string name)
     {
         if (!Path.IsPathFullyQualified(root) || !Path.IsPathFullyQualified(directory)
             || NormalizeDirectory(root) != root || NormalizeDirectory(directory) != directory
-            || string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains(':')
-            || Path.GetFileName(name) != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            || !ValidLeaf(name))
             throw new InvalidDataException("Invalid legacy trash coordinates.");
         string relative = Path.GetRelativePath(root, directory);
         if (relative is "." or ".." || Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))

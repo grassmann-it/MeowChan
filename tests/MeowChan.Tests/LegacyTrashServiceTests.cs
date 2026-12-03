@@ -17,18 +17,21 @@ public sealed class LegacyTrashServiceTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void InterruptedParkingReconcilesWithoutAnotherMove(bool moved) => WithFixture((service, backend, admission) =>
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void InterruptedParkingReconcilesWithoutAnotherMove(bool moved, bool sourceReoccupied) => WithFixture((service, backend, admission) =>
     {
         LegacyTrashSnapshot approved = Prepare(service, backend);
         backend.RenameBehavior = moved ? RenameBehavior.InterruptAfterMove : RenameBehavior.InterruptBeforeMove;
         Assert.Throws<IOException>(() => Park(service, approved, admission));
         Assert.Equal(LegacyTrashPhase.Parking, Assert.Single(service.Read()).Phase);
+        if (sourceReoccupied) backend.Set(backend.OriginalPath, OtherOccupant);
 
         IReadOnlyList<LegacyTrashEntry> recovered = service.Recover(admission, default);
         if (moved) Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(recovered).Phase);
         else Assert.Empty(recovered);
+        if (sourceReoccupied) Assert.Equal(OtherOccupant, backend.Get(backend.OriginalPath));
         Assert.Equal(1, backend.MoveCalls);
     });
 
@@ -43,7 +46,84 @@ public sealed class LegacyTrashServiceTests
         Assert.Equal(Replacement.Identity, row.Displaced?.Identity);
         Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Purge(row.Id, _ => { }, admission, default));
         Assert.Equal(0, backend.PurgeCalls);
+        Assert.Equal(OtherOccupant, backend.Get(backend.OriginalPath));
         Assert.Equal(Replacement, backend.Get(Path.Combine(row.Payload.AbsoluteDirectory, row.Payload.Name)));
+    });
+
+    [Fact]
+    public void ReturnsOnlyTheConfirmedDisplacedObjectToAnAlternateName() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry conflict = CreateConflict(service, backend, admission);
+        Assert.True(conflict.CanReturn);
+        Assert.Throws<LegacyTrashReturnNameException>(() => service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "../elsewhere", default));
+        Assert.Throws<LegacyTrashReturnNameException>(() => service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "image.jpg", default));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.PrepareReturn(conflict.Id, conflict.RecoveryRevision - 1, "returned.jpg", default));
+
+        LegacyTrashReturnPreview approved = service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "returned.jpg", default);
+        Assert.Equal(Replacement, approved.Evidence);
+        Assert.Equal(conflict.DisplacedPath, approved.SourcePath);
+        backend.RenameBehavior = RenameBehavior.Normal;
+        service.Return(approved, _ => { }, admission, default);
+
+        LegacyTrashEntry returned = Assert.Single(service.Read());
+        Assert.Equal(LegacyTrashRecoveryReason.Returned, returned.RecoveryReason);
+        Assert.Equal(approved.TargetPath, returned.DisplacedPath);
+        Assert.False(returned.CanReturn);
+        Assert.Null(backend.Get(approved.SourcePath));
+        Assert.Equal(Replacement, backend.Get(approved.TargetPath));
+        Assert.Equal(OtherOccupant, backend.Get(backend.OriginalPath));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Return(approved, _ => { }, admission, default));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UnfinishedReturnReconcilesWithoutRepeatingPhysicalMove(bool moved) => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry conflict = CreateConflict(service, backend, admission);
+        LegacyTrashReturnPreview approved = service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "returned.jpg", default);
+        backend.RenameBehavior = moved ? RenameBehavior.InterruptAfterMove : RenameBehavior.InterruptBeforeMove;
+        Assert.Throws<IOException>(() => service.Return(approved, _ => { }, admission, default));
+        Assert.Equal(LegacyTrashPhase.Returning, Assert.Single(service.Read()).Phase);
+        LegacyTrashEntry reloaded = Assert.Single(service.Recover(admission, default));
+        Assert.Equal(moved ? LegacyTrashRecoveryReason.Returned : LegacyTrashRecoveryReason.ReturnConflict, reloaded.RecoveryReason);
+        Assert.Equal(moved ? approved.TargetPath : approved.SourcePath, reloaded.DisplacedPath);
+        Assert.Equal(Replacement, backend.Get(reloaded.DisplacedPath!));
+        Assert.Equal(2, backend.MoveCalls);
+    });
+
+    [Fact]
+    public void AnotherReturnCollisionKeepsThePriorEvidenceAndRefusesDeletion() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry conflict = CreateConflict(service, backend, admission);
+        LegacyTrashReturnPreview approved = service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "returned.jpg", default);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Return(approved, _ => { }, admission, default));
+        LegacyTrashEntry repeated = Assert.Single(service.Read());
+        Assert.True(repeated.CanReturn);
+        Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, repeated.RecoveryReason);
+        Assert.Equal(AdditionalDisplaced.Identity, repeated.Displaced?.Identity);
+        Assert.Equal(approved.TargetPath, repeated.DisplacedPath);
+        Assert.Equal(new LegacyTrashDisplacement(approved.Source, conflict.Displaced!), Assert.Single(repeated.PreviousDisplacements!.Value));
+        Assert.Equal(OtherOccupant, backend.Get(backend.OriginalPath));
+        Assert.Equal(Replacement, backend.Get(approved.SourcePath + ".elsewhere"));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Purge(repeated.Id, _ => { }, admission, default));
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
+    [Fact]
+    public void ReturnRejectsChangedSourceOrNewDestinationOccupant() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry conflict = CreateConflict(service, backend, admission);
+        LegacyTrashReturnPreview approved = service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "returned.jpg", default);
+        backend.Set(approved.TargetPath, OtherOccupant);
+        Assert.Throws<LegacyTrashNameConflictException>(() => service.Return(approved, _ => { }, admission, default));
+        Assert.Equal(OtherOccupant, backend.Get(approved.TargetPath));
+        backend.Remove(approved.TargetPath);
+        backend.Set(approved.SourcePath, AdditionalDisplaced);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Return(approved, _ => { }, admission, default));
+        Assert.Null(backend.Get(approved.TargetPath));
+        Assert.Equal(AdditionalDisplaced, backend.Get(approved.SourcePath));
+        Assert.Equal(1, backend.MoveCalls);
     });
 
     [Fact]
@@ -89,16 +169,27 @@ public sealed class LegacyTrashServiceTests
         Assert.Equal(LegacyTrashPhase.Purged, service.FindByOriginalPath(backend.OriginalPath)?.Phase);
         string profile = Path.Combine(Path.GetDirectoryName(backend.Root)!, "profile");
         Assert.True(LegacyTrashService.ReadReservedPaths(profile).Contains(backend.OriginalPath));
+        Assert.True(LegacyTrashService.ReadReservedPaths(profile, Path.GetDirectoryName(backend.OriginalPath)!).Contains(backend.OriginalPath));
+        Assert.Empty(LegacyTrashService.ReadReservedPaths(profile, backend.Root));
     });
 
     private static readonly LegacyTrashFileEvidence Original = new(new("volume", "inode-original", "birth"), 1024, new string('A', 64), 1);
     private static readonly LegacyTrashFileEvidence Replacement = Original with { Identity = Original.Identity with { FileId = "inode-replacement" } };
+    private static readonly LegacyTrashFileEvidence OtherOccupant = Original with { Identity = Original.Identity with { FileId = "other-occupant" } };
+    private static readonly LegacyTrashFileEvidence AdditionalDisplaced = Original with { Identity = Original.Identity with { FileId = "additional-displaced" } };
 
     private static LegacyTrashSnapshot Prepare(LegacyTrashService service, FakeBackend backend) =>
         service.Prepare(backend.Root, backend.OriginalPath, Original.Sha256, Original.Length, default);
 
     private static LegacyTrashEntry Park(LegacyTrashService service, LegacyTrashSnapshot approved, ProfileAdmissionToken admission) =>
         service.Park(approved, "archive owner revision", ["attachment"], () => { }, admission, default);
+
+    private static LegacyTrashEntry CreateConflict(LegacyTrashService service, FakeBackend backend, ProfileAdmissionToken admission)
+    {
+        backend.RenameBehavior = RenameBehavior.Displace;
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => Park(service, Prepare(service, backend), admission));
+        return Assert.Single(service.Read());
+    }
 
     private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test)
     {
@@ -180,11 +271,15 @@ public sealed class LegacyTrashServiceTests
                 owner.MoveCalls++;
                 string destination = owner.VerifiedPath(target);
                 if (owner.RenameBehavior == RenameBehavior.InterruptBeforeMove) throw new IOException("Simulated interruption.");
+                if (owner.Get(destination) != null) return new(LegacyTrashNativeOutcome.NotMoved);
                 owner.Remove(path);
                 if (owner.RenameBehavior == RenameBehavior.Displace)
                 {
-                    owner.Set(destination, Replacement);
-                    LegacyTrashEntryObservation displaced = new(LegacyTrashEntryKind.Regular, Replacement.Identity);
+                    LegacyTrashFileEvidence different = evidence == Original ? Replacement : AdditionalDisplaced;
+                    owner.Set(path + ".elsewhere", evidence);
+                    owner.Set(path, OtherOccupant);
+                    owner.Set(destination, different);
+                    LegacyTrashEntryObservation displaced = new(LegacyTrashEntryKind.Regular, different.Identity);
                     recordDisplaced(displaced);
                     return new(LegacyTrashNativeOutcome.ReturnConflict, displaced);
                 }

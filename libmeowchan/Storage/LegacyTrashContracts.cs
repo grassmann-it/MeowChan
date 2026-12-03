@@ -38,14 +38,25 @@ internal sealed record LegacyTrashSnapshot(string Root, string RootIdentity, Leg
     internal string OriginalPath => Path.Combine(Original.AbsoluteDirectory, Original.Name);
 }
 
-internal enum LegacyTrashPhase { Preparing, Parking, Parked, Restoring, Purging, RecoveryRequired, Purged }
+internal enum LegacyTrashPhase { Preparing, Parking, Parked, Restoring, Purging, RecoveryRequired, Purged, Returning }
 
-internal enum LegacyTrashRecoveryReason { None, AmbiguousLocation, Displacement, MismatchReturned, ReturnConflict, PurgeUncertain }
+internal enum LegacyTrashRecoveryReason { None, AmbiguousLocation, Displacement, MismatchReturned, ReturnConflict, PurgeUncertain, Returned }
+
+internal sealed record LegacyTrashDisplacement(LegacyTrashLocation Location, LegacyTrashEntryObservation Observation);
+
+internal sealed record LegacyTrashReturnPreview(Guid Id, long RecoveryRevision, LegacyTrashLocation Source,
+    LegacyTrashLocation Target, LegacyTrashFileEvidence Evidence)
+{
+    internal string SourcePath => Path.Combine(Source.AbsoluteDirectory, Source.Name);
+    internal string TargetPath => Path.Combine(Target.AbsoluteDirectory, Target.Name);
+}
 
 internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, string? StageIdentity,
     string OwnerRevision, ImmutableArray<string> References, DateTimeOffset DeletedAt,
     LegacyTrashPhase Phase, LegacyTrashRecoveryReason RecoveryReason = LegacyTrashRecoveryReason.None,
-    LegacyTrashEntryObservation? Displaced = null)
+    LegacyTrashEntryObservation? Displaced = null, LegacyTrashLocation? DisplacedLocation = null,
+    long RecoveryRevision = 0, LegacyTrashReturnPreview? ReturnIntent = null,
+    ImmutableArray<LegacyTrashDisplacement>? PreviousDisplacements = null)
 {
     internal const string StageNamePrefix = ".meowchan-trash-v1-";
     internal string OriginalPath => Snapshot.OriginalPath;
@@ -53,8 +64,15 @@ internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, s
     internal LegacyTrashLocation StageDirectory => new(Snapshot.Root, Snapshot.RootIdentity, StageName);
     internal LegacyTrashLocation Payload => new(Path.Combine(Snapshot.Root, StageName),
         StageIdentity ?? throw new InvalidDataException("The trash stage has no verified identity."), "payload");
+    internal bool CanReturn => Phase == LegacyTrashPhase.RecoveryRequired && RecoveryRevision > 0
+        && RecoveryReason is LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict
+        && Displaced is { Kind: LegacyTrashEntryKind.Regular, Identity: { } identity }
+        && identity != Snapshot.Evidence.Identity && DisplacedLocation.HasValue;
+    internal string? DisplacedPath => DisplacedLocation is { } location ? Path.Combine(location.AbsoluteDirectory, location.Name) : null;
 }
 
-internal sealed class LegacyTrashNameConflictException() : IOException("The original name is occupied.");
+internal sealed class LegacyTrashNameConflictException() : IOException("The destination name is occupied.");
+
+internal sealed class LegacyTrashReturnNameException() : ArgumentException("Use a new, valid single filename.");
 
 internal sealed class LegacyTrashRecoveryRequiredException() : IOException("This legacy trash operation needs recovery.");
