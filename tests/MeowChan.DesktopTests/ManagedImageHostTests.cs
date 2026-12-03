@@ -3,6 +3,7 @@ using MeowChan.Gallery;
 using MeowChan.Import;
 using MeowChan.Interfaces;
 using MeowChan.Lifecycle;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -160,6 +161,120 @@ public sealed class ManagedImageHostTests
         Assert.Equal(moved.Asset.Sha256, imported.Sha256);
         Assert.Equal(Image, await File.ReadAllBytesAsync(moved.Asset.Path));
         Assert.Equal(Image, await File.ReadAllBytesAsync(picked.Asset.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStaleImportClickCannotCopyEqualBytesFromAnotherOwnersReservedName(bool renamedDirectory)
+    {
+        using TempDirectory folder = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(folder.Path).Path;
+        string profile = Path.Combine(root, "profile"), copy = Path.Combine(root, "copy");
+        string downloads = Path.Combine(root, "downloads"), selected = Path.Combine(root, "source.png");
+        await File.WriteAllBytesAsync(selected, Image);
+        Configure(profile, downloads);
+        Configure(copy, downloads);
+        await using DesktopSessionHost owner = new(profile, Array.Empty<IImageBoard>());
+        await owner.StartAsync();
+        var (batch, occurrence, picked) = await ImportLegacyImageAsync(owner, selected);
+
+        await owner.ParkLegacyTrashAsync(await owner.PrepareLegacyTrashAsync(occurrence));
+        LegacyTrashEntry parked = Assert.Single(await owner.ReadLegacyTrashAsync());
+        string original = parked.OriginalPath;
+        string payload = Path.Combine(parked.Payload.AbsoluteDirectory, parked.Payload.Name);
+        Assert.False(File.Exists(original));
+        Assert.Equal(Image, await File.ReadAllBytesAsync(payload));
+
+        if (renamedDirectory)
+        {
+            string alias = batch.Directory + "-renamed";
+            Directory.Move(batch.Directory, alias);
+            batch = batch with { Directory = alias };
+        }
+        await File.WriteAllBytesAsync(Path.Combine(copy, ManualImportCatalogStore.FileName),
+            ManualImportCatalogStore.Serialize(new(1, [batch])));
+        File.Copy(Path.Combine(profile, LegacyTrashStore.FileName), Path.Combine(copy, LegacyTrashStore.FileName));
+        await using DesktopSessionHost olderProfile = new(copy, Array.Empty<IImageBoard>());
+        await olderProfile.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, olderProfile.State);
+        Assert.Empty(await olderProfile.ReadLegacyTrashAsync()); // Reservation is recorded for the other owner.
+
+        if (renamedDirectory)
+        {
+            MediaAssetSnapshot aliasManifest = await MediaAssetReader.OpenAsync(batch.Directory);
+            Assert.Equal(picked.Manifest.Generation, aliasManifest.Generation);
+            MediaAssetReference alias = Assert.IsType<MediaAssetReference>(aliasManifest.FindById(picked.Asset.AssetId));
+            picked = picked with { Key = picked.Key with { Directory = batch.Directory }, Manifest = aliasManifest, Asset = alias };
+            Assert.NotEqual(original, picked.Asset.Path); // Only the native directory identity and leaf match here.
+        }
+
+        string replacement = picked.Asset.Path;
+        await File.WriteAllBytesAsync(replacement, Image);
+        var oldObject = RegularProfileFile.TryGetIdentity(payload);
+        var newObject = RegularProfileFile.TryGetIdentity(replacement);
+        Assert.NotNull(oldObject);
+        Assert.NotNull(newObject);
+        Assert.NotEqual((oldObject.Value.Device, oldObject.Value.Inode, oldObject.Value.InodeHigh),
+            (newObject.Value.Device, newObject.Value.Inode, newObject.Value.InodeHigh));
+
+        bool reachedPublication = false;
+        olderProfile.BeforeManagedImageSourcePublishForTests = () => { reachedPublication = true; return Task.CompletedTask; };
+        await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => olderProfile.CopyImportToManagedImageAsync(picked, default));
+        Assert.False(reachedPublication);
+        Assert.Empty(await olderProfile.ListManagedImagesAsync(false, default));
+        Assert.Equal(oldObject, RegularProfileFile.TryGetIdentity(payload));
+        Assert.Equal(newObject, RegularProfileFile.TryGetIdentity(replacement));
+        Assert.Equal(Image, await File.ReadAllBytesAsync(payload));
+        Assert.Equal(Image, await File.ReadAllBytesAsync(replacement));
+
+        ManagedMediaEntry selectedFile = await olderProfile.ImportManagedImagePathAsync(replacement, default);
+        Assert.Null(selectedFile.SourceReference);
+        Assert.Equal(selectedFile.Id, Assert.Single(await olderProfile.ListManagedImagesAsync(false, default)).Id);
+        Assert.Equal(oldObject, RegularProfileFile.TryGetIdentity(payload));
+        Assert.Equal(newObject, RegularProfileFile.TryGetIdentity(replacement));
+    }
+
+    [Fact]
+    public async Task AReservationCommittedAfterReadingStillRefusesCopyAtPublication()
+    {
+        using TempDirectory folder = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(folder.Path).Path;
+        string profile = Path.Combine(root, "profile"), selected = Path.Combine(root, "source.png");
+        await File.WriteAllBytesAsync(selected, Image);
+        Configure(profile, Path.Combine(root, "downloads"));
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        var (_, occurrence, picked) = await ImportLegacyImageAsync(host, selected);
+        var approved = await host.PrepareLegacyTrashAsync(occurrence);
+
+        var intent = new LegacyTrashEntry(Guid.NewGuid(), approved.Snapshot, null, approved.Selection.OwnerRevision,
+            [.. approved.Selection.References], DateTimeOffset.UtcNow, LegacyTrashPhase.Preparing);
+        host.BeforeManagedImageSourcePublishForTests = () =>
+        {
+            // A persisted parking intent reserves the name before the physical rename, even with no change to the bytes.
+            new LegacyTrashStore(host.ProfileLeaseForTests).Insert(intent);
+            return Task.CompletedTask;
+        };
+
+        await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => host.CopyImportToManagedImageAsync(picked, default));
+        Assert.Equal(intent.Id, Assert.Single(await host.ReadLegacyTrashAsync()).Id);
+        Assert.Empty(await host.ListManagedImagesAsync(false, default));
+        Assert.Equal(Image, await File.ReadAllBytesAsync(picked.Asset.Path));
+    }
+
+    private static async Task<(ManualImportBatch Batch, MediaLibraryEntry Occurrence, GalleryEntry Picked)> ImportLegacyImageAsync(
+        DesktopSessionHost host, string path)
+    {
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        var plan = await host.PlanManualImportAsync(new ManualImportRequest([path]),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, default);
+        ManualImportOutcome imported = await host.RunManualImportAsync(plan, new("Earlier import", []), null, default);
+        var catalog = Assert.IsType<ManualImportCatalogSnapshot>(host.ReadManualImportCatalog());
+        var (entries, _) = await ManualImportMediaProjection.EntriesAsync(catalog, MediaAssetReader.OpenAsync);
+        MediaLibraryEntry occurrence = Assert.Single(entries);
+        var picked = Assert.IsType<GalleryEntry>(await ManualImportMediaGallery.ResolveAsync(occurrence, catalog, MediaAssetReader.OpenAsync));
+        return (imported.Batch, occurrence, picked);
     }
 
     private static void Configure(string profile, string downloads) => new Config

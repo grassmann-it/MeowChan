@@ -84,7 +84,12 @@ internal sealed partial class DesktopSessionHost
                 || ManualImportMediaProjection.Matching(manifest, item) is not { } asset || asset != entry.Asset)
                 throw new InvalidDataException("The selected import revision changed.");
             RequireManagedImageLength(asset.Length);
-            await using FileStream input = RegularProfileFile.OpenReadRelative(directoryHandle, Path.GetFileName(asset.Path));
+            await using FileStream input = _profileLease.RunExclusive(() =>
+            {
+                directory.EnsureMatches(batch.Directory);
+                LegacyTrashMediaAccess.RequireAvailable(ProfileDirectory, asset.Path);
+                return RegularProfileFile.OpenReadRelative(directoryHandle, Path.GetFileName(asset.Path));
+            });
             RegularProfileFileIdentity selected = RegularProfileFile.TryGetIdentity(input)
                 ?? throw new InvalidDataException("The selected import is no longer a verifiable regular file.");
             string sha256 = await ReadManagedImageDigestAsync(input, asset.Length, token).ConfigureAwait(false);
@@ -104,6 +109,7 @@ internal sealed partial class DesktopSessionHost
             void VerifySource()
             {
                 // This runs on the profile store writer, with relocation switches excluded.
+                LegacyTrashMediaAccess.RequireAvailable(ProfileDirectory, asset.Path);
                 if (ManualImportStore.Read(token).Find(batchId) is not { } current
                     || current.Directory != batch.Directory || current.Find(itemId) != item)
                     throw new InvalidDataException("The selected import registration changed.");
