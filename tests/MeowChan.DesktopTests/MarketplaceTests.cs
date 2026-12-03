@@ -54,6 +54,15 @@ public sealed class MarketplaceTests
     }
 
     [Theory]
+    [InlineData("1.2.0-alpha1", false)]
+    [InlineData("1.2.0", true)]
+    public void StableAppMinimumRequiresTheFinalRelease(string appVersion, bool supported)
+    {
+        MarketplaceEntry entry = Assert.Single(Parse(Index(PluginEntry())));
+        Assert.Equal(supported, entry.Supports("linux-x64", SemanticVersion.Parse(appVersion), SemanticVersion.Parse(SdkContract.Version)));
+    }
+
+    [Theory]
     [InlineData("missingHash")]
     [InlineData("badHash")]
     [InlineData("badVersion")]
