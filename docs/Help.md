@@ -3000,6 +3000,17 @@ delivered as previews or samples. Thumbnails show a still frame. Open the
 associated GIF in the gallery to use its playback controls.
 The explicitly started slideshow still treats a GIF as an image for its selected
 image duration; Repeat-video preferences do not rewrite a GIF's encoded loop count.
+For an animated PNG saved locally, open the image from **Media** in the gallery.
+Both `.png` and `.apng` files can contain an animation. Use the existing
+Play/Pause control or **Space**. Playback follows the file’s loop count. If
+the animation cannot play, the gallery can still show a valid default image.
+
+Öffne ein lokal gespeichertes animiertes PNG (`.png` oder `.apng`) aus
+**Medien** in der Galerie. Mit der Wiedergabetaste oder der **Leertaste**
+pausierst du die Animation und setzt sie wieder fort. Die Datei bestimmt die
+Anzahl der Wiederholungen. Kann die Animation nicht abgespielt werden, zeigt
+die Galerie ein gültiges Standardbild an, sofern vorhanden.
+
 Other animated image formats retain their still-first-frame fallback. GIF animation
 uses verified originals in the Reader, Media, Tagging and gallery, with limits of
 64 MiB, 16 million source pixels and 1024 frames. A sidebar keeps its still preview
