@@ -4317,7 +4317,7 @@
     "booru.ui.watcher.never": "nunca",
     "booru.ui.watcher.notScheduled": "sin programar",
     "booru.ui.watcher.pausedNext": "ninguna mientras está en pausa (comprobación única posible)",
-    "booru.ui.watcher.hits": "Coincidencias: {0} · añadidas a la cola de descargas: {1}",
+    "booru.ui.watcher.hits": "Coincidencias: {0} · con enlace local: {1}",
     "booru.ui.watcher.baseline": "A la espera de la primera comprobación correcta para fijar el punto de partida.",
     "booru.ui.watcher.budget": "Hay más publicaciones nuevas de las que cubre una comprobación; la siguiente continúa donde se detuvo esta.",
     "booru.ui.watcher.cooldown": "El proveedor pausó las solicitudes hasta las {0}.",

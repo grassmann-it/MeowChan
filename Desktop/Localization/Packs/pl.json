@@ -3978,7 +3978,7 @@
     "booru.ui.watcher.never": "nigdy",
     "booru.ui.watcher.notScheduled": "nie zaplanowano",
     "booru.ui.watcher.pausedNext": "brak podczas wstrzymania (możliwe jednorazowe sprawdzenie)",
-    "booru.ui.watcher.hits": "Trafienia: {0} · dodane do kolejki pobierania: {1}",
+    "booru.ui.watcher.hits": "Trafienia: {0} · powiązane lokalnie: {1}",
     "booru.ui.watcher.baseline": "Oczekiwanie na pierwsze udane sprawdzenie, które wyznaczy punkt początkowy.",
     "booru.ui.watcher.budget": "Więcej nowych postów, niż obejmuje jedno sprawdzenie; następne sprawdzenie będzie kontynuować od miejsca, w którym to się zatrzymało.",
     "booru.ui.watcher.cooldown": "Dostawca wstrzymał żądania do {0}.",

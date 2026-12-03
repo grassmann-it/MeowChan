@@ -4118,7 +4118,7 @@
     "booru.ui.watcher.never": "없음",
     "booru.ui.watcher.notScheduled": "예약되지 않음",
     "booru.ui.watcher.pausedNext": "일시 중지 중에는 없음(1회 확인 가능)",
-    "booru.ui.watcher.hits": "일치: {0} · 다운로드 대기열에 추가됨: {1}",
+    "booru.ui.watcher.hits": "일치: {0} · 로컬에 연결됨: {1}",
     "booru.ui.watcher.baseline": "감시 기준점을 정하기 위해 확인에 처음 성공할 때까지 기다리는 중입니다.",
     "booru.ui.watcher.budget": "새 게시물이 한 번의 확인 범위보다 많습니다. 다음 확인에서 이번에 멈춘 지점부터 이어서 진행합니다.",
     "booru.ui.watcher.cooldown": "제공자가 {0}까지 요청을 일시 중지했습니다.",

@@ -51,13 +51,13 @@ internal static class BooruUiFixtures
 
     internal static BooruWatcherView Watcher(string id, string query, BooruWatcherStatus status = BooruWatcherStatus.Active,
         BooruManualClock? clock = null, DateTimeOffset? cooldownUntil = null, string? errorCode = null,
-        int hits = 0, int queued = 0, bool baseline = true)
+        int hits = 0, int localLinks = 0, bool baseline = true)
     {
         DateTimeOffset now = clock?.GetUtcNow() ?? new DateTimeOffset(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);
         return new BooruWatcherView(id, query, status, now - TimeSpan.FromDays(2),
             baseline ? now - TimeSpan.FromMinutes(20) : null,
             status == BooruWatcherStatus.Active ? now + TimeSpan.FromMinutes(40) : null,
-            cooldownUntil, errorCode, hits, queued, baseline);
+            cooldownUntil, errorCode, hits, localLinks, baseline);
     }
 
     /// <summary>A small deterministic PNG so previews render without any request.</summary>
@@ -264,7 +264,7 @@ internal sealed class FakeBooruWatcherPort : IBooruWatcherPort
             {
                 LastCheckedAt = _clock.GetUtcNow(),
                 NextCheckAt = watcher.Status == BooruWatcherStatus.Paused ? null : _clock.GetUtcNow() + TimeSpan.FromMinutes(30),
-                BaselineEstablished = true, HitCount = watcher.HitCount + 2, QueuedCount = watcher.QueuedCount + 2
+                BaselineEstablished = true, HitCount = watcher.HitCount + 2
             });
         }
         return Task.FromResult(BooruWatcherCommandResult.Success(2, 2));

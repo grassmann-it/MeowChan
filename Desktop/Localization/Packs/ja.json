@@ -4118,7 +4118,7 @@
     "booru.ui.watcher.never": "なし",
     "booru.ui.watcher.notScheduled": "予定なし",
     "booru.ui.watcher.pausedNext": "一時停止中はなし（1回限りの確認は可能）",
-    "booru.ui.watcher.hits": "一致: {0} · ダウンロードキューに追加: {1}",
+    "booru.ui.watcher.hits": "一致: {0} · ローカルにリンク済み: {1}",
     "booru.ui.watcher.baseline": "監視の起点を決めるため、確認が初めて成功するのを待っています。",
     "booru.ui.watcher.budget": "1回の確認で扱える以上の新しい投稿があります。次の確認は今回止まったところから続けます。",
     "booru.ui.watcher.cooldown": "提供元がリクエストを {0} まで一時停止しました。",

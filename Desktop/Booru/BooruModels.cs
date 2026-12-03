@@ -179,7 +179,7 @@ internal sealed record BooruWatcherView(
     DateTimeOffset? CooldownUntil = null,
     string? ErrorCode = null,
     int HitCount = 0,
-    int QueuedCount = 0,
+    int LocalLinkCount = 0,
     bool BaselineEstablished = false,
     bool BudgetLimited = false,
     string? LatestPostId = null)

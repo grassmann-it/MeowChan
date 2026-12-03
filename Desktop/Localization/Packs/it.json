@@ -3952,7 +3952,7 @@
     "booru.ui.watcher.never": "mai",
     "booru.ui.watcher.notScheduled": "non programmato",
     "booru.ui.watcher.pausedNext": "nessuno mentre è in pausa (controllo singolo possibile)",
-    "booru.ui.watcher.hits": "Risultati: {0} · aggiunti alla coda di download: {1}",
+    "booru.ui.watcher.hits": "Risultati: {0} · collegati localmente: {1}",
     "booru.ui.watcher.baseline": "In attesa del primo controllo riuscito per fissare il punto di partenza.",
     "booru.ui.watcher.budget": "Più nuovi post di quanti ne copra un controllo; il prossimo controllo riprende da dove si è fermato questo.",
     "booru.ui.watcher.cooldown": "Il fornitore ha messo in pausa le richieste fino alle {0}.",

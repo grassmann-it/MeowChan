@@ -124,7 +124,9 @@ public sealed class BooruAdapterTests
         BooruFinding Finding(string id, string watcher) => new(id, BooruFindingKind.Watcher, watcher, "cat", Now);
         BooruCatalogSnapshot snapshot = new(1, new[]
         {
-            Record("1", "a", Finding("f1", "w1")), Record("2", null, Finding("f2", "w1")), Record("3", null, Finding("f3", "w2"))
+            Record("1", "a", Finding("f1", "w1")),
+            Record("2", null, Finding("f2", "w1")) with { OriginalIntent = BooruOriginalIntent.Requested },
+            Record("3", null, Finding("f3", "w2"))
         }, new[]
         {
             new BooruWatcherRecord("w1", "danbooru", "cat", "Active", Now, Now, null, null, "3", 0, true),
@@ -135,7 +137,7 @@ public sealed class BooruAdapterTests
         });
         var views = BooruCatalogReadMapper.Watchers(snapshot, "danbooru");
         Assert.Equal(new[] { "w1", "w2", "w4" }, views.Select(view => view.WatcherId).ToArray());
-        Assert.Equal((2, 1), (views[0].HitCount, views[0].QueuedCount));
+        Assert.Equal((2, 1), (views[0].HitCount, views[0].LocalLinkCount));
         Assert.True(views[0].BaselineEstablished);
         Assert.Equal(BooruWatcherStatus.Paused, views[1].Status);
         Assert.Equal(BooruWatcherStatus.Error, views[2].Status); // an unreadable state is shown, never guessed
@@ -167,16 +169,16 @@ public sealed class BooruAdapterTests
         BooruContentFilter general = new(2, new(BooruPostClaimRating.General, "", []));
 
         BooruWatcherView previous = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", broad));
-        Assert.Equal((4, 3, "420104"), (previous.HitCount, previous.QueuedCount, previous.LatestPostId));
+        Assert.Equal((4, 3, "420104"), (previous.HitCount, previous.LocalLinkCount, previous.LatestPostId));
         BooruWatcherView shown = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", general));
-        Assert.Equal((2, 2, "1000"), (shown.HitCount, shown.QueuedCount, shown.LatestPostId));
+        Assert.Equal((2, 2, "1000"), (shown.HitCount, shown.LocalLinkCount, shown.LatestPostId));
         Assert.True(shown.LatestPostSaved);
         Assert.Equal("420104", watcher.HighWaterMark);
 
         BooruContentFilter blocked = new(3, new(null, "", []));
         BooruWatcherView hidden = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "e926", blocked));
         Assert.Equal(0, hidden.HitCount);
-        Assert.Equal(0, hidden.QueuedCount);
+        Assert.Equal(0, hidden.LocalLinkCount);
         Assert.Null(hidden.LatestPostId);
     }
 

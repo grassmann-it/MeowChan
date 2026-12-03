@@ -491,7 +491,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             {
                 DanbooruWatcher watcher = item.Watcher;
                 var hits = counts.GetValueOrDefault((_sourceId, BooruPostKey.DefaultInstance, watcher.WatcherId));
-                return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, hits.Hits, hits.Loaded) with
+                return BooruCatalogReadMapper.View(watcher, nextCheckAt: null, hits.Hits, hits.LocalLinks) with
                 {
                     LatestPostId = hits.LatestPostId, LatestPostSaved = hits.LatestPostSaved, FindingsFilter = filter,
                     FindingsRevision = findingsRevision, LastCheckReport = item.Report
@@ -515,7 +515,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
         string? error = status.ErrorCode;
         return new BooruWatcherView(status.WatcherId, status.Query, mapped, status.CreatedAtUtc, status.LastCheckedAtUtc,
             mapped is BooruWatcherStatus.Active or BooruWatcherStatus.Cooldown ? status.NextCheckAtUtc : null, cooldown, error,
-            stored?.HitCount ?? 0, stored?.QueuedCount ?? 0, status.BaselineEstablished, status.BudgetLimited,
+            stored?.HitCount ?? 0, stored?.LocalLinkCount ?? 0, status.BaselineEstablished, status.BudgetLimited,
             stored?.LatestPostId)
         {
             PauseUntilUtc = status.PauseUntilUtc,

@@ -90,10 +90,10 @@ internal static partial class BooruWorkbenchChecks
             BooruUiHarness h = new();
             h.Serve(pages: 3, perPage: 3);
             h.Watchers.Seed(
-                BooruUiFixtures.Watcher("w-active", "cat blue_eyes", clock: h.Clock, hits: 6, queued: 5) with { LatestPostId = "9001" },
-                BooruUiFixtures.Watcher("w-paused", "landscape", BooruWatcherStatus.Paused, h.Clock, hits: 2, queued: 2),
+                BooruUiFixtures.Watcher("w-active", "cat blue_eyes", clock: h.Clock, hits: 6, localLinks: 5) with { LatestPostId = "9001" },
+                BooruUiFixtures.Watcher("w-paused", "landscape", BooruWatcherStatus.Paused, h.Clock, hits: 2, localLinks: 2),
                 BooruUiFixtures.Watcher("w-cooling", "scenery sky", BooruWatcherStatus.Cooldown, h.Clock,
-                    cooldownUntil: h.Clock.GetUtcNow() + TimeSpan.FromMinutes(7), hits: 1, queued: 1),
+                    cooldownUntil: h.Clock.GetUtcNow() + TimeSpan.FromMinutes(7), hits: 1, localLinks: 1),
                 BooruUiFixtures.Watcher("w-error", "ruins", BooruWatcherStatus.Error, h.Clock, errorCode: "http-network"));
             owner.SessionHost.BooruServices = h.Services;
             // The old standalone tool exposed all actions. Exercise that same complete surface on
@@ -382,7 +382,7 @@ internal static partial class BooruWorkbenchChecks
             await Program.WaitUntilAsync(() => Cards(page, "BooruWatcher:").Count == 5, () => "watcher cards=" + Cards(page, "BooruWatcher:").Count);
             string watcherText = Text(page);
             foreach (string expected in new[] { "cat blue_eyes", "landscape", "scenery sky", "ruins", "Active", "Paused", "Cooling down", "Error",
-                "Last check:", "Next check:", "Hits: 6 · added to the download queue: 5", "The provider paused requests until",
+                "Last check:", "Next check:", "Hits: 6 · linked locally: 5", "The provider paused requests until",
                 // The app points the code seam at the booru message catalog, so the code reads as a sentence.
                 Texts.T("booru.ui.watcher.error", BooruText.CodeText("http-network")), "none while paused", "Removing a watcher only stops watching" })
                 Require(watcherText.Contains(expected), "Watcher list lacks '" + expected + "'.");
@@ -433,6 +433,8 @@ internal static partial class BooruWorkbenchChecks
             string expectedCheck = Texts.T("booru.ui.watcher.msg.checked", 2, 2);
             await Program.WaitUntilAsync(() => h.Watchers.Checks == checks + 1 && Text(page).Contains(expectedCheck),
                 () => "check result missing: " + Text(page));
+            await Program.WaitUntilAsync(() => Text(page).Contains("Hits: 8 · linked locally: 5"),
+                () => "Queued originals changed the local link count: " + Text(page));
             await Program.WaitUntilAsync(() => Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName).Text?.StartsWith("cat blue_eyes: " + expectedCheck, StringComparison.Ordinal) == true
                     && Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName).IsEffectivelyVisible,
                 () => "watcher notice line does not repeat the check result: " + Find<TextBlock>(page, BooruWorkbenchView.WatcherNoticeName).Text);

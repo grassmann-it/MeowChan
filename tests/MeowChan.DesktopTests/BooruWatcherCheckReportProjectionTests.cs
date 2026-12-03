@@ -17,7 +17,7 @@ public sealed class BooruWatcherCheckReportProjectionTests
         BooruWatcherView view = Assert.Single(BooruCatalogReadMapper.Watchers(catalog, "danbooru", Filter()));
 
         Assert.Equal(2, view.HitCount);
-        Assert.Equal(0, view.QueuedCount);
+        Assert.Equal(0, view.LocalLinkCount);
         BooruWatcherCheckReportView report = Assert.IsType<BooruWatcherCheckReportView>(view.LastCheckReport);
         Assert.Equal(Now, report.FinishedAtUtc);
         Assert.Equal(new BooruWatcherCheckRowView[]

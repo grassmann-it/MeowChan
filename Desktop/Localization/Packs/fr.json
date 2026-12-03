@@ -4317,7 +4317,7 @@
     "booru.ui.watcher.never": "jamais",
     "booru.ui.watcher.notScheduled": "non planifiée",
     "booru.ui.watcher.pausedNext": "aucune pendant la pause (vérification unique possible)",
-    "booru.ui.watcher.hits": "Résultats : {0} · ajoutés à la file de téléchargement : {1}",
+    "booru.ui.watcher.hits": "Résultats : {0} · liés localement : {1}",
     "booru.ui.watcher.baseline": "En attente de la première vérification réussie pour fixer le point de départ.",
     "booru.ui.watcher.budget": "Il y a plus de nouvelles publications qu’une vérification n’en couvre ; la suivante reprend là où celle-ci s’est arrêtée.",
     "booru.ui.watcher.cooldown": "Le fournisseur a suspendu les requêtes jusqu’à {0}.",

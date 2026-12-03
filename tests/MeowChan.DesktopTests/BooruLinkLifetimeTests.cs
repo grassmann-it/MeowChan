@@ -357,7 +357,7 @@ public sealed class BooruLinkLifetimeTests
         {
             BooruContentSettings settings = new(BooruPostClaimRating.General, string.Empty, []);
             _content = new(new(BooruContentProfileState.Ready, settings, new(1, settings)));
-            Harness.Watchers.Seed(BooruUiFixtures.Watcher(WatcherId, "cat", clock: Harness.Clock, hits: 1, queued: 1) with
+            Harness.Watchers.Seed(BooruUiFixtures.Watcher(WatcherId, "cat", clock: Harness.Clock, hits: 1, localLinks: 1) with
             {
                 LatestPostId = PostId, LatestPostSaved = true, FindingsFilter = _content.Snapshot.Filter
             });

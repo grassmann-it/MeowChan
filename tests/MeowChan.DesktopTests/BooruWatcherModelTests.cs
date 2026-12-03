@@ -17,7 +17,7 @@ public sealed class BooruWatcherModelTests : IDisposable
     [Fact]
     public async Task LoadingTheListReadsStoredWatchersAndChecksNothing()
     {
-        _h.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: _h.Clock, hits: 4, queued: 3));
+        _h.Watchers.Seed(BooruUiFixtures.Watcher("w1", "cat", clock: _h.Clock, hits: 4, localLinks: 3));
         Assert.Equal(BooruWatcherListStatus.Loading, _model.View.Status);
         await _model.RefreshAsync();
         Assert.Equal(BooruWatcherListStatus.Ready, _model.View.Status);
@@ -27,7 +27,7 @@ public sealed class BooruWatcherModelTests : IDisposable
         Assert.Equal("cat", watcher.Query);
         Assert.NotNull(watcher.LastCheckedAt);
         Assert.NotNull(watcher.NextCheckAt);
-        Assert.Equal((4, 3), (watcher.HitCount, watcher.QueuedCount));
+        Assert.Equal((4, 3), (watcher.HitCount, watcher.LocalLinkCount));
     }
 
     [Fact]
@@ -51,6 +51,7 @@ public sealed class BooruWatcherModelTests : IDisposable
         Assert.Equal("booru.ui.watcher.msg.checked", Row("w1").Message!.Key);
         Assert.Equal(new object?[] { 2, 2 }, Row("w1").Message!.Args);
         Assert.Equal(2, Row("w1").Watcher.HitCount);
+        Assert.Equal(0, Row("w1").Watcher.LocalLinkCount);
         Assert.False(Row("w1").Busy);
     }
 

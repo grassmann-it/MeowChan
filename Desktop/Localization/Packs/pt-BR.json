@@ -3952,7 +3952,7 @@
     "booru.ui.watcher.never": "nunca",
     "booru.ui.watcher.notScheduled": "não agendada",
     "booru.ui.watcher.pausedNext": "nenhuma enquanto pausado (verificação única possível)",
-    "booru.ui.watcher.hits": "Ocorrências: {0} · adicionadas à fila de download: {1}",
+    "booru.ui.watcher.hits": "Ocorrências: {0} · vinculadas localmente: {1}",
     "booru.ui.watcher.baseline": "Aguardando a primeira verificação bem-sucedida para definir o ponto de partida.",
     "booru.ui.watcher.budget": "Há mais postagens novas do que uma verificação cobre; a próxima verificação continua de onde esta parou.",
     "booru.ui.watcher.cooldown": "O provedor pausou as requisições até {0}.",

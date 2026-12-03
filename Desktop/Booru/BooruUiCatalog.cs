@@ -222,7 +222,7 @@ internal static class BooruUiCatalog
         ("booru.ui.watcher.never", "never", "noch nie"),
         ("booru.ui.watcher.notScheduled", "not scheduled", "nicht geplant"),
         ("booru.ui.watcher.pausedNext", "none while paused (one-time check possible)", "keine während der Pause (einmalige Prüfung möglich)"),
-        ("booru.ui.watcher.hits", "Hits: {0} · added to the download queue: {1}", "Treffer: {0} · in die Downloadwarteschlange gelegt: {1}"),
+        ("booru.ui.watcher.hits", "Hits: {0} · linked locally: {1}", "Treffer: {0} · lokal verknüpft: {1}"),
         ("booru.ui.watcher.baseline", "Waiting for the first successful check to set the starting point.", "Wartet auf die erste erfolgreiche Prüfung, die den Startpunkt festlegt."),
         ("booru.ui.watcher.budget", "More new posts than one check covers; the next check continues where this one stopped.", "Mehr neue Posts, als eine Prüfung abdeckt; die nächste Prüfung setzt dort fort."),
         ("booru.ui.watcher.cooldown", "The provider paused requests until {0}.", "Der Anbieter hat Anfragen bis {0} pausiert."),

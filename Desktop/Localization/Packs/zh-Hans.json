@@ -4118,7 +4118,7 @@
     "booru.ui.watcher.never": "从未",
     "booru.ui.watcher.notScheduled": "未安排",
     "booru.ui.watcher.pausedNext": "暂停期间无（可进行一次性检查）",
-    "booru.ui.watcher.hits": "命中：{0} · 已添加到下载队列：{1}",
+    "booru.ui.watcher.hits": "命中：{0} · 已建立本地关联：{1}",
     "booru.ui.watcher.baseline": "正在等待首次检查成功以确定关注起点。",
     "booru.ui.watcher.budget": "新帖子多于一次检查所能覆盖的数量；下次检查将从本次停止的位置继续。",
     "booru.ui.watcher.cooldown": "提供方已暂停请求，直到 {0}。",

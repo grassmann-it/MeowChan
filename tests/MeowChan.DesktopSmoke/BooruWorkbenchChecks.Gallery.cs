@@ -514,8 +514,8 @@ internal static partial class BooruWorkbenchChecks
             BooruUiHarness h = new();
             h.Serve(pages: 3, perPage: 3);
             h.Watchers.Seed(
-                BooruUiFixtures.Watcher("w-active", "cat blue_eyes", clock: h.Clock, hits: 6, queued: 5) with { LatestPostId = "9001" },
-                BooruUiFixtures.Watcher("w-paused", "landscape", BooruWatcherStatus.Paused, h.Clock, hits: 2, queued: 2),
+                BooruUiFixtures.Watcher("w-active", "cat blue_eyes", clock: h.Clock, hits: 6, localLinks: 5) with { LatestPostId = "9001" },
+                BooruUiFixtures.Watcher("w-paused", "landscape", BooruWatcherStatus.Paused, h.Clock, hits: 2, localLinks: 2),
                 BooruUiFixtures.Watcher("w-error", "ruins", BooruWatcherStatus.Error, h.Clock, errorCode: "http-network"));
             owner.SessionHost.BooruServices = h.Services;
             // As the booru-workbench smoke: the configured Advanced view shows the complete page; no visibility gate is overridden.

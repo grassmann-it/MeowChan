@@ -245,7 +245,8 @@ internal sealed record BooruWatcherRecord(
     public DateTimeOffset? PauseUntilUtc { get; init; }
 }
 
-internal readonly record struct BooruWatcherFindings(int Hits, int Loaded, string? LatestPostId, bool LatestPostSaved);
+/// <summary>Catalog links are counted even when the linked original is currently unavailable.</summary>
+internal readonly record struct BooruWatcherFindings(int Hits, int LocalLinks, string? LatestPostId, bool LatestPostSaved);
 
 /// <summary>Versioned additive Booru catalog. The file contains no private-tag data.</summary>
 internal sealed record BooruCatalogSnapshot(
@@ -515,7 +516,7 @@ internal sealed class BooruCatalogStore
             {
                 if (!post.Findings.Any(static finding => finding.Kind == BooruFindingKind.Watcher)
                     || filter?.Evaluate(post.Post).IsAllowed == false) continue;
-                bool saved = post.LocalAssetId is { Length: > 0 };
+                bool locallyLinked = post.LocalAssetId is { Length: > 0 };
                 seen.Clear();
                 foreach (BooruFinding finding in post.Findings)
                 {
@@ -525,8 +526,8 @@ internal sealed class BooruCatalogStore
                     BooruWatcherFindings countsForWatcher = counts.GetValueOrDefault(key);
                     bool latest = DanbooruPostReference.IsValidPostId(post.PostId)
                         && (countsForWatcher.LatestPostId is not { } previous || DanbooruPostReference.ComparePostIds(post.PostId, previous) > 0);
-                    counts[key] = new(countsForWatcher.Hits + 1, countsForWatcher.Loaded + (saved ? 1 : 0),
-                        latest ? post.PostId : countsForWatcher.LatestPostId, latest ? saved : countsForWatcher.LatestPostSaved);
+                    counts[key] = new(countsForWatcher.Hits + 1, countsForWatcher.LocalLinks + (locallyLinked ? 1 : 0),
+                        latest ? post.PostId : countsForWatcher.LatestPostId, latest ? locallyLinked : countsForWatcher.LatestPostSaved);
                 }
             }
             return counts;

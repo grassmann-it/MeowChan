@@ -1503,7 +1503,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         if (findingsCurrent)
             panel.Children.Add(new TextBlock
             {
-                Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.QueuedCount), Classes = { "workspace-meta" }
+                Text = Texts.T("booru.ui.watcher.hits", watcher.HitCount, watcher.LocalLinkCount), Classes = { "workspace-meta" }
             });
         if (watcher.HiddenCount > 0)
             panel.Children.Add(new TextBlock { Text = Texts.T("booru.content.hidden", watcher.HiddenCount),

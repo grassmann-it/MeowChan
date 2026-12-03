@@ -3978,7 +3978,7 @@
     "booru.ui.watcher.never": "nikdy",
     "booru.ui.watcher.notScheduled": "nenaplánováno",
     "booru.ui.watcher.pausedNext": "žádná, dokud je pozastaveno (možná jednorázová kontrola)",
-    "booru.ui.watcher.hits": "Shody: {0} · přidáno do fronty stahování: {1}",
+    "booru.ui.watcher.hits": "Shody: {0} · místní odkazy: {1}",
     "booru.ui.watcher.baseline": "Čeká se na první úspěšnou kontrolu, která určí výchozí bod.",
     "booru.ui.watcher.budget": "Nových příspěvků je víc, než pokryje jedna kontrola; další kontrola naváže tam, kde tato skončila.",
     "booru.ui.watcher.cooldown": "Poskytovatel pozastavil požadavky do {0}.",
