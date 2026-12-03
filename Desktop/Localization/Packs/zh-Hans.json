@@ -4090,6 +4090,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "正在关注的搜索对该来源无效。请使用该来源支持的搜索词创建新的关注。",
     "booru.watcher.problem.malformed_post": "提供方的响应包含 MeowChan 无法存储的帖子。",
     "booru.watcher.problem.not_admitted": "下载队列未接受原图（它可能正在停止）。请重试。",
+    "booru.watcher.problem.original_in_media_trash": "此原文件由下载和导入回收站管理。如果文件仍在回收站中，可以从那里还原。清空回收站后，原下载路径仍会保留。",
     "booru.watcher.problem.target_unconfirmed": "请在设置中重新选择下载文件夹并保存，以确认目标驱动器。",
     "booru.watcher.problem.booru-source": "此帖子属于其他来源。",
     "booru.watcher.problem.booru-cooldown": "提供方 限制了请求（HTTP 429）。MeowChan 会等待后再请求。",

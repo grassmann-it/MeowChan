@@ -4087,6 +4087,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "監視中の検索はこのソースでは無効です。対応している検索語を使って新しい監視を作成してください。",
     "booru.watcher.problem.malformed_post": "プロバイダーの応答にMeowChanが保存できない投稿が含まれていました。",
     "booru.watcher.problem.not_admitted": "ダウンロードキューがオリジナルを受け付けませんでした（停止中の可能性があります）。もう一度お試しください。",
+    "booru.watcher.problem.original_in_media_trash": "このオリジナルはダウンロードとインポートのごみ箱の管理下にあります。ファイルがごみ箱に残っていれば、そこから復元できます。ごみ箱を空にしても、元のダウンロード先のパスは予約されたままです。",
     "booru.watcher.problem.target_unconfirmed": "設定でダウンロード先のフォルダーを選び直し、保存してドライブを確認してください。",
     "booru.watcher.problem.booru-source": "この投稿は別のソースに属しています。",
     "booru.watcher.problem.booru-cooldown": "プロバイダーがリクエストを制限しました（HTTP 429）。MeowChanは待ってから再度問い合わせます。",

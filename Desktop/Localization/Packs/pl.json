@@ -4042,6 +4042,7 @@
     "booru.watcher.problem.watcher_query_out_of_policy": "Obserwowane wyszukiwanie jest nieprawidłowe dla tego źródła. Utwórz nową obserwację, używając obsługiwanych terminów wyszukiwania.",
     "booru.watcher.problem.malformed_post": "Odpowiedź dostawcy zawierała post, którego MeowChan nie może zapisać.",
     "booru.watcher.problem.not_admitted": "Kolejka pobierania nie przyjęła oryginału (może być w trakcie zatrzymywania). Spróbuj ponownie.",
+    "booru.watcher.problem.original_in_media_trash": "Oryginał należy do kosza plików pobranych i zaimportowanych. Jeśli plik wciąż jest w koszu, możesz go stamtąd przywrócić. Jego poprzednia ścieżka pobrania pozostaje zarezerwowana po opróżnieniu kosza.",
     "booru.watcher.problem.target_unconfirmed": "Wybierz ponownie folder pobierania w ustawieniach i zapisz zmiany, aby potwierdzić dysk.",
     "booru.watcher.problem.booru-source": "Ten post należy do innego źródła.",
     "booru.watcher.problem.booru-cooldown": "Dostawca ograniczył żądania (HTTP 429). MeowChan odczeka, zanim zapyta ponownie.",
