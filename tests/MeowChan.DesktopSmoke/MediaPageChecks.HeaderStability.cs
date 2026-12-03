@@ -132,6 +132,7 @@ internal static partial class MediaPageChecks
 
             async Task SetRowWidthAsync(double target)
             {
+                if (Same(row.Bounds.Width, target)) return;
                 await SetWindowWidthAsync(target + 24);
                 for (int attempt = 0; attempt < 4 && Math.Abs(row.Bounds.Width - target) > 0.5; attempt++)
                     await SetWindowWidthAsync(window.Width + target - row.Bounds.Width);
@@ -261,11 +262,9 @@ internal static partial class MediaPageChecks
             }
 
             foreach (double width in CaptureWidths)
-                foreach (string theme in new[] { "Light", "Dark" })
-                    await StatesAsync("en", theme, width);
-            foreach (double width in new double[] { 1440, 760 })
-                foreach (string theme in new[] { "Light", "Dark" })
-                    await StatesAsync("de", theme, width);
+                foreach (string code in width is 760 or 1440 ? new[] { "en", "de" } : new[] { "en" })
+                    foreach (string theme in new[] { "Light", "Dark" })
+                        await StatesAsync(code, theme, width);
             window.RequestedThemeVariant = ThemeVariant.Light;
             await SelectAsync(0);
 
@@ -404,15 +403,19 @@ internal static partial class MediaPageChecks
             page.ApplyLayout(originalLayout, save: false);
             await SettleAsync();
 
-            // (b): every row width over all languages; the gap never falls below the group gap, the order and the last tool stay inside the row.
-            foreach (LanguageInfo info in Texts.Languages)
+            // (b): change the native window once per target width. A language that changes the measured row may still need a correction.
+            foreach (double target in SweepRowWidths)
             {
-                Texts.SetLanguage(info.Code);
-                await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort"));
-                foreach (double target in SweepRowWidths)
+                await SetRowWidthAsync(target);
+                foreach (LanguageInfo info in Texts.Languages)
                 {
+                    Texts.SetLanguage(info.Code);
+                    await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
+                    await UntilAsync(() => AutomationName(C<Control>(page, "MediaSort")) == Texts.T("media.sort"));
                     await SetRowWidthAsync(target);
                     HeaderBounds bounds = Measure();
+                    Require(Same(bounds.Row, target) && page.ToolbarLevel == MediaToolbarLayout.For(bounds.Row),
+                        info.Code + ": the measured toolbar width " + F(bounds.Row) + " must match the target " + F(target) + ".");
                     Record(info.Code + "-sweep-" + target.ToString(CultureInfo.InvariantCulture), "none", bounds);
                     if (bounds.Gap < MediaToolbarLayoutGroupGap - 0.5)
                         failures.Add("(b) " + info.Code + " row " + F(bounds.Row) + " (" + bounds.Level + "): filters to order gap " + F(bounds.Gap) + " < " + MediaToolbarLayoutGroupGap);
@@ -433,12 +436,14 @@ internal static partial class MediaPageChecks
             // PKG-A evidence: selection counts are independent of window widths. The minimum
             // supported shell client width is 760 dip (MainWindow.axaml), not the 640-dip stress width.
             List<string> counterTable = new() { "language,width,count,actualCount,lines,gridX,gridY,gridWidth,gridHeight,gridDelta,clearText,accessibleName" };
-            foreach (string code in new[] { "en", "de" })
+            foreach (double width in new double[] { 760, 1099, 1100 })
             {
-                Texts.SetLanguage(code);
-                foreach (double width in new double[] { 760, 1099, 1100 })
+                await SetWindowWidthAsync(width);
+                foreach (string code in new[] { "en", "de" })
                 {
-                    await SetWindowWidthAsync(width);
+                    Texts.SetLanguage(code);
+                    await Dispatcher.UIThread.InvokeAsync(page.UpdateLayout, DispatcherPriority.Background);
+                    if (Math.Abs(window.ClientSize.Width - width) >= 0.5) await SetWindowWidthAsync(width);
                     Require(Math.Abs(window.ClientSize.Width - width) < 0.5, "Counter capture client width differs from requested dip width");
                     await SelectAsync(0);
                     Rect GridBounds() => new(gridCard.TranslatePoint(default, page)!.Value, gridCard.Bounds.Size);
@@ -447,6 +452,7 @@ internal static partial class MediaPageChecks
                     {
                         await SelectAsync(count);
                         string cell = code + "-counter-" + count + "-width-" + width;
+                        Require(Math.Abs(window.ClientSize.Width - width) < 0.5, cell + ": the measured client width differs from the target.");
                         Require(page.Grid.Selection.Count == count, cell + ": selection fixture did not select the requested count");
                         RequireOneLine(cell, count.ToString(CultureInfo.InvariantCulture), baseline.Y);
                         Control[] visible = VisibleSelectionControls().ToArray();
