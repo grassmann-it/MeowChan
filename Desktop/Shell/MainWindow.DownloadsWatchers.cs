@@ -585,6 +585,11 @@ public partial class MainWindow
         if (!watcher.BaselineEstablished) reasons.Add(Texts.T("booru.ui.watcher.createHint"));
         else if (watcher.LastCheck?.Kind == DanbooruWatcherCheckKind.BaselineEstablished)
             reasons.Add(Texts.T("downloads.watcher.baselineSet"));
+        var report = watcher.FindingsRevision == source.Model.FindingsRevision
+            && ReferenceEquals(watcher.FindingsFilter, _downloadsWatcherContent?.Snapshot.Filter)
+            ? watcher.LastCheckReport : null;
+        if (contentProblem is null && DownloadsWatcherProjection.CheckNotice(watcher, report) is { } checkNotice)
+            reasons.Add(Texts.T(checkNotice));
         if (watcher.BudgetLimited) reasons.Add(Texts.T("booru.ui.watcher.budget"));
         if (watcher.Status == BooruWatcherStatus.Paused) reasons.Add(Texts.T("downloads.watcher.pausedHelp"));
         else if (_session.Projection.IsPaused) reasons.Add(BooruText.CodeText(BooruCodes.SessionPaused));

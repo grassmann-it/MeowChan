@@ -41,6 +41,22 @@ internal static class DownloadsWatcherProjection
     internal static int VisibleNewPosts(DanbooruWatcherCheckSummary check) =>
         Math.Max(0, check.NewPosts - check.HiddenCount);
 
+    internal static string? CheckNotice(BooruWatcherView watcher, BooruWatcherCheckReportView? report)
+    {
+        DanbooruWatcherCheckSummary? check = watcher.LastCheck;
+        if (report is not null && (check is null || report.FinishedAtUtc == check.FinishedAtUtc && report.Kind == check.Kind))
+            return Notice(report.Kind, report.Rows.Count);
+        if (check is not null) return Notice(check.Kind, VisibleNewPosts(check));
+        return null;
+
+        static string? Notice(DanbooruWatcherCheckKind kind, int visibleNew) => kind switch
+        {
+            DanbooruWatcherCheckKind.Completed when visibleNew == 0 => "downloads.watcher.check.noNewFindings",
+            DanbooruWatcherCheckKind.Deferred => "downloads.watcher.check.deferred",
+            _ => null
+        };
+    }
+
     internal static DateTimeOffset? RetryAt(BooruWatcherView watcher, DateTimeOffset now)
     {
         DateTimeOffset? unavailable = watcher.LastCheck is { Kind: DanbooruWatcherCheckKind.SourceUnavailable } check

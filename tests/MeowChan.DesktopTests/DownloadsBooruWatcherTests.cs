@@ -110,7 +110,7 @@ public sealed class DownloadsBooruWatcherTests
         var foreign = first with { SourceId = "aibooru" };
         var otherInstance = first with { InstanceId = "other" };
         BooruPostRecord linked = Post(first, "7", BooruOriginalIntent.Linked, "asset-a", "w1", "w2") with { LocalPath = original };
-        BooruPostRecord pending = Post(first, "8", BooruOriginalIntent.Requested, null, "w1");
+        BooruPostRecord pending = Post(first, "8", BooruOriginalIntent.Requested, null, "w1") with { OriginalAwaitingAdmission = true };
         pending = pending with { Findings = [pending.Findings[0] with { FoundAtUtc = Now.AddMinutes(2) },
             new("other-watch", BooruFindingKind.Watcher, "w2", "same query", Now.AddMinutes(8))] };
         BooruPostRecord searchOnly = Post(first, "12", BooruOriginalIntent.None, null, "w1");
@@ -675,6 +675,43 @@ public sealed class DownloadsBooruWatcherTests
         BooruPortException fault = await Assert.ThrowsAsync<BooruPortException>(
             () => composition.Services.Watchers.ListAsync(CancellationToken.None));
         Assert.Equal(BooruCodes.CatalogUnreadable, fault.Code);
+    }
+
+    [Theory]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Completed), "downloads.watcher.check.noNewFindings")]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Deferred), "downloads.watcher.check.deferred")]
+    [InlineData(nameof(DanbooruWatcherCheckKind.PartialBudgetLimited), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.BaselineEstablished), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Cancelled), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.SourceUnavailable), null)]
+    [InlineData(nameof(DanbooruWatcherCheckKind.Failed), null)]
+    public void EmptyCheckReportsKeepTheirOutcomeAfterRestart(string kindName, string? expected)
+    {
+        DanbooruWatcherCheckKind kind = Enum.Parse<DanbooruWatcherCheckKind>(kindName);
+        BooruWatcherView watcher = new("w", "sky", BooruWatcherStatus.Active, Now);
+        BooruWatcherCheckReportView report = new(Now, kind, []);
+        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher, report));
+        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, null));
+
+        DanbooruWatcherCheckSummary current = new(kind, Now, Now, 1, 0, 0, 0, 0, 0, 0);
+        Assert.Equal(expected, DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = current }, null));
+    }
+
+    [Fact]
+    public void CurrentCheckSupersedesAnOlderEmptyReportAndVisibleFindingsPreventEmptyNotice()
+    {
+        BooruWatcherView watcher = new("w", "sky", BooruWatcherStatus.Active, Now);
+        BooruWatcherCheckReportView empty = new(Now, DanbooruWatcherCheckKind.Completed, []);
+        DanbooruWatcherCheckSummary deferred = new(DanbooruWatcherCheckKind.Deferred, Now, Now.AddMinutes(1),
+            1, 0, 0, 0, 0, 0, 0);
+        Assert.Equal("downloads.watcher.check.deferred",
+            DownloadsWatcherProjection.CheckNotice(watcher with { LastCheck = deferred }, empty));
+
+        BooruWatcherCheckReportView pending = empty with
+        {
+            Rows = [new("123", BooruWatcherCheckRowState.Queued)]
+        };
+        Assert.Null(DownloadsWatcherProjection.CheckNotice(watcher, pending));
     }
 
     [Fact]
