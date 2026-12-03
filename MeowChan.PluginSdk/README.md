@@ -1,19 +1,20 @@
 # MeowChan.PluginSdk
 
-Public .NET 10 source and image-filter contracts for MeowChan. The SDK is not
+Public .NET 10 source, image-filter and tagger contracts for MeowChan. The SDK is not
 stable in 1.x; minor releases may change its public API. The SDK version is
 independent of the product and the private worker protocol. The current SDK
 version is `1.2.0`. The host accepts SDK `1.0.0`, `1.1.0` and `1.2.0`.
 SDK 1.1.0 added Booru post search and declaration status. SDK 1.2.0 adds
-account metadata to post-search sources. The previous JSON shape is preserved
-when the account descriptor is absent. Source-build fingerprints include the
-SDK and reference hashes.
+declarative endpoint profiles and host-owned account metadata to post-search
+sources. Omitting both properties preserves the earlier JSON shape.
+Source-build fingerprints include the SDK and reference hashes.
 
 A drop-in assembly has exactly one public, concrete `IPlugin` implementation
 with a public parameterless constructor. `Describe()` returns passive data and
-does not fetch sites or mutate host state. `ISourcePlugin` and
-`IImageFilterPlugin` are independent capabilities. `IPluginSettingsValidator`
-optionally supplies domain errors after the host's simple schema validation.
+does not fetch sites or mutate host state. A plugin may implement independent
+interfaces for board sources, Booru sources, image filters and taggers.
+`IPluginSettingsValidator` optionally supplies domain errors after the host's
+simple schema validation.
 
 `PluginCallContext` supplies immutable active configuration and host-service
 interfaces. Host HTTP is bounded metadata GET/HEAD with declared destinations,
@@ -23,8 +24,8 @@ Deferred results carry actual due times and do not mean an empty snapshot.
 
 Research-only source bundles may use `PluginDeclarationStatus.Blocked` when a
 source is intentionally shipped as metadata without a verified executable
-route. Blocked declarations must contain neither sources nor filters; they are
-accepted for startup and presentation but never create a host adapter. This is
+route. A blocked declaration leaves sources, filters and taggers empty. The host
+accepts it for startup and presentation only. This is
 not a way to bypass capability validation or to ship a guessed endpoint.
 
 Source IDs, plugin IDs, resource IDs and execution/configuration revisions are
@@ -45,9 +46,9 @@ entries never imply deletion or source end. Attachments carry stable identity,
 variant and per-post position, support multiple files, and contain no paths.
 A deletion marker without media identity refers to the previously captured
 position. `StableOrdinal` sources keep their post order stable across partial
-snapshots; `DecimalPostId` orders arbitrary-length decimal IDs without integer
-conversion. Plain text and HTML are explicit formats; rendered HTML remains
-subject to host sanitization.
+thread snapshots. For board/thread sources, `DecimalPostId` compares decimal
+IDs by length and digits without integer conversion. The host distinguishes
+plain text from HTML and sanitizes rendered HTML.
 
 Thread results distinguish `Snapshot`, `Unchanged`, `NotFound`, `Deferred` and
 `Failure`. An archived snapshot contains the final available posts; absence can
@@ -74,11 +75,10 @@ fake boards or threads.
   end; it carries no cursor.
 - Order and cursor: `SourceDescription.PostOrder` is the switch. With
   `StableOrdinal` (the default) post-search ids stay opaque, pages promise no
-  order and the host never sends a cursor. `DecimalPostId` declares that every
-  post id is a positive decimal without leading zeros, that a larger id was
-  assigned later, that every page lists strictly descending ids and that the
-  source serves cursors (this declaration is the only switch for the cursor; a
-  source with decimal ids that cannot serve cursors keeps `StableOrdinal`):
+  order and the host never sends a cursor. With `DecimalPostId`, IDs have
+  1–18 ASCII digits and start with 1–9. Larger IDs were assigned later.
+  Pages are strictly descending and the source serves before-ID cursors.
+  A source with decimal IDs that cannot serve cursors keeps `StableOrdinal`.
   `BooruSearchRequest.BeforePostId` asks for the posts
   of the query with a lower id, newest first. A cursor request uses `Page = 1`
   (the cursor alone selects the position); the cursor is a post id the host
@@ -90,7 +90,9 @@ fake boards or threads.
   `invalid_cursor`, `ambiguous_page`, `cursor_not_advanced`, `missing_cursor`,
   `end_with_cursor`, `invalid_order`. A cursor never appears in an issue text.
   `DecimalPostId` does not promise dense ids, creation-time order or that an
-  older post never starts matching a query later.
+  older post never starts matching a query later. SDK 1.2 validation applies
+  the 18-digit Booru limit to decimal-ordered IDs and their cursors, including
+  declarations that specify SDK 1.1.0.
 - Claims: ratings, scores, counts, tags, sizes, dimensions and MD5 (base64 of 16
   bytes) are provider claims. `Rating` is the provider's, never the user's.
   `SourceClaim` is the provider's free-text "source" and stays inert text.
@@ -107,10 +109,9 @@ fake boards or threads.
   reports any status it cannot verify as absence as a `Failure`.
 - Limits: metadata goes through `IHostHttp` only. Plugins add no retry loops and
   download no media; the host owns pacing, retries and the media queue.
-- Use in MeowChan 1.1.0: the app runs searches, one-shot posts and watchers
-  only for the Danbooru source (source id `danbooru`, shipped as an official
-  plugin). Another `PostSearch` source is validated like any plugin, but the app
-  does not use it for search or watchers in this version.
+- MeowChan 1.2 binds each enabled source to its own instance, endpoint profile
+  and metadata origin. Danbooru retains its host-defined endpoint profile,
+  including for older plugins. See the [Booru source contract](../docs/plugins/booru-source-contract.md).
 - Evolution: a further positional record parameter or a new interface member
   is a binary or implementer break and needs a new SDK version with its own
   review; additive fields in 1.x come as init properties. `BooruFieldPresence.All`
@@ -181,8 +182,9 @@ Bytes are read only through `context.Images` with the batch's asset tokens.
 Results return raw confidences (between the requested floor and 1), optional
 time ranges for video/animation and the model provenance; the host validates
 them with `SdkValidation.ValidateTaggerResult` and keeps them as suggestions in
-a review state. The host does not yet run tagger plugins through the worker;
-see `docs/development/tagger-contract-1.2.0.md`.
+a review state. The local CPU image tagger runs in a plugin worker with a
+verified adapter and installed model. Its HTTP service is disabled, and only
+the current batch can read the supplied asset tokens.
 
 ## Security
 

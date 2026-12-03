@@ -1,44 +1,37 @@
-# Booru source contract (P2, release 1.2.0)
+# Booru source contract for MeowChan 1.2
 
-Status 2026-11-22, branch `p2-multi-booru`. Design and host step for several booru
-post-search sources side by side. Decisions marked *open* are proposals until Tom
-confirms them; nothing here changes the Danbooru behaviour of 1.1.x.
-
-## Starting point
-
-- `BooruHostHttp` accepted metadata requests only for the source id `danbooru`, with
-  a hard-coded path and parameter allowlist. Every other post-search source failed
-  closed before the transport.
-- `BooruSearchService` validated queries and post ids only for Danbooru; the
-  desktop plugin session composed only the Danbooru source.
-- The core catalog, original queue, watcher and UI are Danbooru-only
-  (`DanbooruPostReference.ProviderId` checks in `BooruCatalog`, `BooruOriginalQueue`,
-  `BooruClaimMapper`, `BooruMediaProjection`).
-- The SDK has no secret setting kind; official plugins must not declare
-  secret-like settings (`NoSecretLikeSettingsTests`).
-
-## Contract: `SourceDescription.BooruProfile`
-
-A post-search source declares one `BooruSourceProfile` (SDK 1.1.0, additive,
-init-only, omitted from JSON while null, so existing declarations keep their exact
-serialized form and fingerprint):
+An `IBooruSourcePlugin` declares each post-search source in `Describe()`.
+Use `SourceDescription.BooruProfile` for its endpoint and query rules. The
+optional init-only property is omitted from JSON when absent, preserving the
+declaration of existing plugins. MeowChan 1.1.x shipped typed Booru search
+and post reads for Danbooru. MeowChan 1.2 also accepts profiles for other
+enabled sources.
 
 | Field | Meaning | Host rule |
 | --- | --- | --- |
-| Source id | the existing `SourceDescription.SourceId` | one host state (pacing, cooldown) per source id |
+| Source id | the existing `SourceDescription.SourceId` | binds each operation to its source and instance |
 | `Endpoints` | exactly one `Search` and one `Post` endpoint: exact absolute path (a post endpoint may name `{post}` once) and its declared query parameters | a request must match one endpoint; undeclared, duplicate or missing required parameters are refused |
-| Parameter kinds | `Fixed` (exact value), `TagQuery`, `PageNumber` (1-based), `PageIndex` (0-based), `PageOrBeforeCursor` (`n` or `b<id>`), `Limit`, `PostId` | every value is checked against its kind before the request is sent |
+| Parameter kinds | `Fixed` (exact value), `TagQuery`, `PageNumber` (1-based), `PageIndex` (0-based), `PageOrBeforeCursor` (`n` or `b<id>`), `Limit`, `PostId`, `PostIdTag` (e.g. `id:42`), `RecordOffset` (zero-based offset) | every value is checked against its kind before the request is sent |
 | `Query` (tag syntax) | `MaximumTagTerms` (1–8), the source's `rating:` values, whether `-tag` exclusions are allowed, optional cursor term prefix (for example `id:<`) | literal tags only (letters, digits, marks, `_ - .`), at most one rating term, no other meta terms, no boolean or grouped expressions; the cursor term is accepted only in the outgoing request, never from the user |
 | `TagCategories` | categories the provider reports (empty = none, e.g. Gelbooru lists) | informational for the UI; mapping stays in the plugin |
 | `Ratings` | provider ratings the source uses | informational for filters |
-| `MaximumPage`, `MaximumLimit` | provider paging limits | the host ceilings (5 pages of 20) still apply; a profile can only lower them |
-| `Authentication` | `None` only | credentials are not part of this SDK version (see below) |
-| `MinimumRequestSpacingMilliseconds` | provider's requested spacing between request starts | never below the host floor of 1 s; applied per source |
+| `MaximumPage`, `MaximumLimit` | provider paging limits | the host allows page numbers up to 1000 and at most 20 posts per page; a profile can lower either limit |
+| `Authentication` | `None` only | plugin requests are anonymous; the host handles any account under the separate descriptor below |
+| `MinimumRequestSpacingMilliseconds` | provider's requested spacing between request starts | never below the host floor of 1 s; subject to the host’s source and provider pacing rules |
 
 `SdkValidation.ValidateBooruProfile(source)` checks a profile on its own;
 description validation checks every declared profile. A decimal-ordered source
 must declare how a before-id cursor is sent (`PageOrBeforeCursor` or a cursor
-prefix), and not both.
+prefix), and not both. For that post order, IDs and before-ID cursors use
+1–18 ASCII decimal digits with no leading zero. A `StableOrdinal` source may return
+opaque IDs in search results. The host’s typed HTTP single-post routes
+currently accept canonical decimal IDs of 1–18 digits.
+
+In MeowChan 1.1.x, the Desktop composed only Danbooru, and its Booru metadata
+transport accepted only Danbooru requests. A caller using the host service
+directly could still invoke a third-party worker that answered offline. In
+1.2 a third-party source needs a valid endpoint profile before the host service
+invokes that worker.
 
 ### Security properties
 
@@ -47,8 +40,8 @@ prefix), and not both.
   parameters on those hosts. Scheme, port, user info, fragments, redirects,
   `Authorization`/`Cookie` headers and the 20-send/120-second job budget are
   unchanged.
-- A post-search source without a profile, or with an invalid one, has no
-  endpoint at all (fail closed), as before.
+- Apart from the host-defined Danbooru profile, the host requires a valid
+  profile before it will send a metadata request.
 - A changed profile changes the source's serialized declaration, so bundled
   candidate migration treats it like any other declaration change (no silent
   narrowing shortcut); consent review is unchanged.
@@ -71,62 +64,24 @@ prefix), and not both.
   ETags through the typed header collection. Malformed or duplicate inputs
   are rejected before transport.
 
-## Host implementation (this branch)
+## Desktop and media
 
-- `MeowChan.PluginSdk/BooruSourceProfile.cs`, `SourceDescription.BooruProfile`,
-  `SdkValidation.ValidateBooruProfile` (new public API in `PublicAPI.Unshipped.txt`).
-- `MeowChan.PluginHost/Sources/Booru/BooruEndpointPolicy.cs`: profile resolution,
-  endpoint and parameter checks, generic tag-syntax check, per-source spacing.
-- `BooruHostHttp`: allowlist and pacing from the resolved profile; per-source
-  cooldown and send gate as before.
-- `BooruSearchService`: per-source query normalization, page and limit ceilings
-  from the profile, canonical decimal post ids and cursors for decimal sources,
-  `capability` failure for a source without a usable profile.
-- Desktop `PluginSession`: every post-search source of every active plugin is
-  composed (`BooruSources`); each plugin's sources share one booru host services
-  instance (one job registry, one transport; pacing and cooldown per source).
-  Only Danbooru has the desktop composition (catalog, watcher, pages); `Booru`
-  still returns the Danbooru binding.
+The workbench uses the source and instance selected in the tab. Watchers retain
+their own source binding. The host checks returned metadata and media URLs
+before using them. Originals must use an `OriginalMedia` host. Samples and previews
+must use a `PreviewMedia` host. The catalog, original queue and local file paths belong to the
+host. [Source and instance identity](../development/booru-source-identity-1.2.0.md)
 
-### Remaining transport hardening
+## Accounts
 
-The Desktop transport already disables automatic redirects. Constraining DNS
-and destination IPs at connection time, enforcing transport ownership across
-custom clients, sanitizing general Worker logs and aligning retry pacing with
-per-provider spacing remain separate changes.
+SDK 1.2 sources can set `SourceDescription.Account` to declare account fields,
+the authentication scheme and the supported operations. The host obtains the
+user’s consent for interactive use or separately for a watcher. It applies
+the credential to the verified canonical HTTPS metadata request for that
+source and instance. Plugins receive the field declarations and submit the
+ordinary credential-free URL. Media requests use their own host grants.
 
-## Not in this step (follow-up P2b)
-
-- Core catalog, original queue, watcher, gallery projection and claim mapper are
-  still Danbooru-only. Other sources therefore run host-side (search and post read
-  through their worker) but have no page, catalog storage or downloads yet.
-- Source picker in the Booru page, per-source search tabs, per-source capability
-  matrix rows (`source-capabilities.md`) once the UI exists.
-- Shared pacing for sibling sources of one provider (e621/e926) is not modelled;
-  each source id is paced on its own.
-
-## Credentials (open decision for Tom)
-
-The 1.2.0 Gelbooru.com bundle uses SDK 1.2.0's host-owned account descriptor
-and query credential transport. See the [current source and account contract](../../plugins/Official/README.md).
-
-The SDK has no secret setting kind and official plugins must not declare
-secret-like settings. Gelbooru-engine sites accept `user_id` and `api_key` only as
-query parameters. Options:
-
-1. **Public only (current state, proposed for 1.2.0):** `Authentication = None`;
-   sources that need an account stay unavailable. Safebooru, e621 and e926 work
-   anonymously; Gelbooru works only if its public API answers without a key
-   (to be verified live).
-2. **Host-owned credential, never plugin-visible:** a new SDK access mode such as
-   `QueryApiKey(userParameter, keyParameter)`; the user enters the values in a host
-   dialog, the host stores them in the OS credential store (Secret Service /
-   Keychain / Credential Manager, no plaintext file, not in profiles, exports or
-   diagnostics), appends them itself after the allowlist check and strips them from
-   logs, failure messages and history. The plugin never sees them.
-3. **Plugin setting (Gelbooru branch as written):** rejected by the current rule;
-   values would be ordinary plaintext settings visible to plugin code.
-
-Questions: is option 2 wanted for 1.2.0 or later; which OS store and fallback when
-none is available (refuse, or session-only memory); whether a credential may also
-lift provider limits (more pages) or only enable access.
+Danbooru and e621/e926 declare optional Basic authentication. Gelbooru.com
+requires query credentials, and Derpibooru declares an optional query key.
+The host supplies these values after checking the typed route. Store account
+data through the host’s account UI. [Official source and account details](../../plugins/Official/README.md)
