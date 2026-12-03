@@ -52,13 +52,14 @@ internal static class ManagedMediaDatabase
     internal static SqliteConnection? Open(string profile, bool write)
     {
         string path = Path.Combine(profile, FileName);
-        bool hotJournal = CheckSidecars(path);
-        if (ReadHeader(path) is not { } header)
+        if (!RegularProfileFile.HasSqliteApplicationId(path, ApplicationId))
         {
-            if (hotJournal) throw Invalid();
+            if (Exists(path) || Exists(path + "-journal") || Exists(path + "-wal") || Exists(path + "-shm"))
+                throw new InvalidDataException("The managed media database name is already in use.");
             return null;
         }
-        if (header != (ApplicationId, Version)) throw Invalid();
+        if (ReadHeader(path) != (ApplicationId, Version)) throw Invalid();
+        bool hotJournal = CheckSidecars(path);
         Guid owner = ProfileInstanceIdentity.TryRead(profile)?.Id ?? throw Invalid();
         SqliteConnection db = OpenFile(path, write || hotJournal ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly);
         try
@@ -125,6 +126,7 @@ internal static class ManagedMediaDatabase
     internal static void PrepareProfileCopy(string profile, bool recover)
     {
         string path = Path.Combine(profile, FileName);
+        if (!RegularProfileFile.HasSqliteApplicationId(path, ApplicationId)) return;
         if (!recover && CheckSidecars(path))
             throw new InvalidDataException("Open the managed media profile to recover its database before copying it.");
         using (Open(profile, write: false)) { }
@@ -132,12 +134,15 @@ internal static class ManagedMediaDatabase
             throw new InvalidDataException("The managed media rollback journal is still present.");
     }
 
-    internal static bool IsStagingFile(string name)
+    internal static bool IsStagingFile(string name, string path, FileStream file)
     {
         if (!name.StartsWith(StagingPrefix, StringComparison.OrdinalIgnoreCase)) return false;
         ReadOnlySpan<char> id = name.AsSpan(StagingPrefix.Length);
-        if (id.EndsWith("-journal", StringComparison.OrdinalIgnoreCase)) id = id[..^8];
-        return Guid.TryParseExact(id, "N", out _);
+        bool journal = id.EndsWith("-journal", StringComparison.OrdinalIgnoreCase);
+        if (journal) id = id[..^8];
+        return Guid.TryParseExact(id, "N", out _) && (journal
+            ? RegularProfileFile.HasSqliteApplicationId(path[..^8], ApplicationId)
+            : RegularProfileFile.HasSqliteApplicationId(file, ApplicationId));
     }
 
     internal static ManagedMediaLegacyState ReadLegacyState(string profile)

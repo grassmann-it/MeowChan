@@ -488,7 +488,7 @@ internal sealed record ProfileSnapshot(int Version, string SourceDirectory, Date
                     if (excludeAccounts && BooruSecretReference.IsLocalProfileFile(name)) continue;
                     if (excludeTabResidue && BooruTabSnapshot.IsLocalResidue(name)) continue;
                     if (excludeTabResidue && StorageRelocationJournal.IsLocalMetadata(name, stream)) continue;
-                    if (excludeTabResidue && ManagedMediaDatabase.IsStagingFile(name)) continue;
+                    if (excludeTabResidue && ManagedMediaDatabase.IsStagingFile(name, entry, stream)) continue;
                     if (excludeRelocationOwnership && StorageRelocationOwnership.IsLocalMetadata(name)) continue;
                     files.Add(new(name, stream.Length, File.GetLastWriteTimeUtc(stream.SafeFileHandle)));
                 }

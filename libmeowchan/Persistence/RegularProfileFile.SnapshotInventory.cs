@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -31,6 +32,32 @@ internal static partial class RegularProfileFile
             ErrorPermissionDenied or ErrorAccessDenied => new UnauthorizedAccessException($"Cannot inspect snapshot entry '{path}'."),
             _ => new IOException($"Cannot inspect snapshot entry '{path}' (errno {error})."),
         };
+    }
+
+    internal static bool HasSqliteApplicationId(string path, int applicationId)
+    {
+        try
+        {
+            if ((GetEntryAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                return false;
+            using FileStream file = OpenRead(path);
+            return HasSqliteApplicationId(file, applicationId);
+        }
+        catch (FileNotFoundException) { return false; }
+    }
+
+    internal static bool HasSqliteApplicationId(FileStream file, int applicationId)
+    {
+        Span<byte> header = stackalloc byte[72];
+        long offset = file.Position;
+        try
+        {
+            file.Position = 0;
+            return file.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length
+                && header.StartsWith("SQLite format 3\0"u8)
+                && BinaryPrimitives.ReadInt32BigEndian(header[68..]) == applicationId;
+        }
+        finally { file.Position = offset; }
     }
 
     internal static (long Device, long Inode)? GetUnixLinkIdentity(string path) =>

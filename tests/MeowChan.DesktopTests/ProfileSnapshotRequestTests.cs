@@ -6,11 +6,142 @@ using MeowChan.Lifecycle;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tests.Shared;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.DesktopTests;
 
 public sealed class ProfileSnapshotRequestTests
 {
+    [Theory]
+    [InlineData("ordinary file")]
+    [InlineData("directory")]
+    [InlineData("foreign SQLite")]
+    [InlineData("sidecars only")]
+    public async Task ForeignMediaJournalNamesSurviveUpgradeScheduledBackupAndRestore(string conflict)
+    {
+        using TempDirectory folder = new();
+        string profile = CreateProfile(folder.Path, legacy: true);
+        string image = Path.Combine(folder.Path, "import.bmp");
+        await File.WriteAllBytesAsync(image, CompressibleBmp());
+        Dictionary<string, byte[]> expected = new(StringComparer.Ordinal);
+        foreach (string name in new[] { ManagedMediaDatabase.FileName, LegacyTrashStore.FileName })
+        {
+            string path = Path.Combine(profile, name);
+            switch (conflict)
+            {
+                case "directory":
+                    Directory.CreateDirectory(path);
+                    await WriteAsync(Path.Combine(name, "personal-data.txt"));
+                    break;
+                case "foreign SQLite":
+                    using (SqliteConnection sqlite = new(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString()))
+                    {
+                        sqlite.Open();
+                        using SqliteCommand command = sqlite.CreateCommand();
+                        command.CommandText = "CREATE TABLE personal_notes (message TEXT); INSERT INTO personal_notes VALUES ('retain');";
+                        command.ExecuteNonQuery();
+                    }
+                    expected.Add(name, await File.ReadAllBytesAsync(path));
+                    break;
+                case "ordinary file":
+                    await WriteAsync(name);
+                    break;
+            }
+            await WriteAsync(name + "-wal");
+            await WriteAsync(name + "-shm");
+            await WriteAsync(name + "-journal");
+        }
+        string staging = ".managed-media.sqlite.pending-" + Guid.NewGuid().ToString("N");
+        await WriteAsync(staging);
+        await WriteAsync(staging + "-journal");
+
+        await using (DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true))
+        {
+            await host.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, host.State);
+            Assert.NotEqual(profile, host.ProfileDirectory);
+            await CheckBytesAsync(host.ProfileDirectory);
+            ProfileSnapshotEntry upgrade = Assert.Single((await host.ReadProfileBackupsAsync()).Entries);
+            Assert.True(upgrade.BeforeUpgrade);
+            string oldCopy = Path.Combine(folder.Path, "restored-legacy");
+            ProfileSnapshot.Read(upgrade.Path).Restore(upgrade.Path, oldCopy);
+            await CheckBytesAsync(oldCopy);
+            await host.ScheduleProfileBackupAsync();
+        }
+
+        string restored = Path.Combine(folder.Path, "restored-current");
+        await using (DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true))
+        {
+            await host.StartAsync();
+            ProfileSnapshotStatus status = await host.ReadProfileBackupsAsync();
+            Assert.False(status.Pending);
+            ProfileSnapshotEntry manual = Assert.Single(status.Entries.Where(entry => !entry.BeforeUpgrade));
+            ProfileSnapshot.Read(manual.Path).Restore(manual.Path, restored);
+            await CheckBytesAsync(restored);
+        }
+        await using (DesktopSessionHost clone = new(restored, providers: [], admitProfileUpgrade: true))
+        {
+            await clone.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, clone.State);
+            Assert.Empty(await clone.ReadLegacyTrashAsync());
+            InvalidDataException failure = await Assert.ThrowsAsync<InvalidDataException>(() =>
+                clone.ImportManagedImagePathAsync(image, default));
+            Assert.Contains("already in use", failure.Message, StringComparison.Ordinal);
+            await CheckBytesAsync(clone.ProfileDirectory);
+        }
+        await CheckBytesAsync(profile);
+
+        async Task WriteAsync(string name)
+        {
+            byte[] data = System.Text.Encoding.UTF8.GetBytes("user data for " + name);
+            await File.WriteAllBytesAsync(Path.Combine(profile, name), data);
+            expected.Add(name, data);
+        }
+
+        async Task CheckBytesAsync(string current)
+        {
+            foreach ((string name, byte[] bytes) in expected)
+                Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(current, name)));
+            if (conflict == "sidecars only")
+            {
+                Assert.False(Path.Exists(Path.Combine(current, ManagedMediaDatabase.FileName)));
+                Assert.False(Path.Exists(Path.Combine(current, LegacyTrashStore.FileName)));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OwnedMediaJournalWithWalDefersBackupAndPreservesTheExistingFiles(bool managed)
+    {
+        using TempDirectory folder = new();
+        string profile = CreateProfile(folder.Path, legacy: false);
+        string name = managed ? ManagedMediaDatabase.FileName : LegacyTrashStore.FileName;
+        string db = Path.Combine(profile, name);
+        int applicationId = managed ? 0x4D434D4D : 0x4D434C54;
+        using (SqliteConnection sqlite = new(new SqliteConnectionStringBuilder { DataSource = db, Pooling = false }.ToString()))
+        {
+            sqlite.Open();
+            using SqliteCommand command = sqlite.CreateCommand();
+            command.CommandText = FormattableString.Invariant($"PRAGMA application_id={applicationId}; CREATE TABLE synthetic (id INTEGER);");
+            command.ExecuteNonQuery();
+        }
+        byte[] before = await File.ReadAllBytesAsync(db);
+        byte[] sidecar = "unexpected managed SQLite WAL"u8.ToArray();
+        await File.WriteAllBytesAsync(db + "-wal", sidecar);
+        Schedule(profile);
+
+        await using DesktopSessionHost host = new(profile, providers: [], admitProfileUpgrade: true);
+        await host.StartAsync();
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        ProfileSnapshotStatus status = await host.ReadProfileBackupsAsync();
+        Assert.True(status.Pending);
+        Assert.Empty(status.Entries);
+        Assert.Equal(before, await File.ReadAllBytesAsync(db));
+        Assert.Equal(sidecar, await File.ReadAllBytesAsync(db + "-wal"));
+    }
+
     [Fact]
     public async Task ScheduledBackupRestoresManagedBytesWithoutInheritingExternalTrashAuthority()
     {
