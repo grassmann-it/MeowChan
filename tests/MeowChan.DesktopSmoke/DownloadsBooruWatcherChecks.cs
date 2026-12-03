@@ -124,6 +124,22 @@ internal static class DownloadsBooruWatcherChecks
             Require(watchers.ItemCount == 1, "Waiting includes a paused or blocked watcher.");
             watchers.SelectedIndex = 0;
             Require(Find<TextBlock>("DownloadsWatcherReason").Text!.Contains(Texts.T("booru.ui.watcher.createHint")), "The baseline explanation is missing.");
+            bool wasSessionPaused = window.SessionHost.Projection.IsPaused;
+            try
+            {
+                await window.SessionHost.SetPausedAsync(true);
+                string sessionPause = BooruText.CodeText(BooruCodes.SessionPaused);
+                await Program.WaitUntilAsync(() => watchers.ItemCount == 1
+                    && Find<TextBlock>("DownloadsWatcherReason").Text?.Contains(sessionPause, StringComparison.Ordinal) == true);
+                Require(Find<Button>("DownloadsWatcherCheck").IsEnabled, "Session pause disabled a manual watcher check.");
+                SelectFilter("Paused");
+                watchers.SelectedIndex = 0;
+                string? pauseReasons = Find<TextBlock>("DownloadsWatcherReason").Text;
+                Require(pauseReasons?.Contains(sessionPause, StringComparison.Ordinal) == true
+                    && pauseReasons.Contains(Texts.T("downloads.watcher.pausedHelp"), StringComparison.Ordinal),
+                    "The individual and session pause explanations did not appear together.");
+            }
+            finally { await window.SessionHost.SetPausedAsync(wasSessionPaused); }
             SelectFilter("Blocked");
             Require(watchers.ItemCount == 2, "Blocked did not include both cooldown and error.");
             watchers.SelectedIndex = 0;

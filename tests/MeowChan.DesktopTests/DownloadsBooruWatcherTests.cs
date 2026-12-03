@@ -30,21 +30,20 @@ public sealed class DownloadsBooruWatcherTests
     private static readonly DateTimeOffset Now = new(2026, 12, 2, 15, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void FilterDistinguishesUserPauseCheckRetryAndSessionPause()
+    public void FilterDistinguishesUserPauseCheckRetryAndBlocking()
     {
         BooruWatcherView active = new("w", "sky", BooruWatcherStatus.Active, Now);
         DownloadsWatcherFilter Classify(BooruWatcherStatus status, DateTimeOffset? retry = null,
-            bool missingGrant = false, bool sessionPaused = false) =>
-            DownloadsWatcherProjection.State(active with { Status = status }, retry, missingGrant, sessionPaused);
+            bool missingGrant = false) =>
+            DownloadsWatcherProjection.State(active with { Status = status }, retry, missingGrant);
 
         Assert.Equal(DownloadsWatcherFilter.Waiting, Classify(BooruWatcherStatus.Active));
         Assert.Equal(DownloadsWatcherFilter.Waiting, Classify(BooruWatcherStatus.Cooldown));
-        Assert.Equal(DownloadsWatcherFilter.Checking, Classify(BooruWatcherStatus.Checking, sessionPaused: true));
+        Assert.Equal(DownloadsWatcherFilter.Checking, Classify(BooruWatcherStatus.Checking));
         Assert.Equal(DownloadsWatcherFilter.Paused, Classify(BooruWatcherStatus.Paused, Now.AddMinutes(2), missingGrant: true));
         Assert.Equal(DownloadsWatcherFilter.Blocked, Classify(BooruWatcherStatus.Cooldown, Now.AddMinutes(2)));
         Assert.Equal(DownloadsWatcherFilter.Blocked, Classify(BooruWatcherStatus.Error));
         Assert.Equal(DownloadsWatcherFilter.Blocked, Classify(BooruWatcherStatus.Active, missingGrant: true));
-        Assert.Equal(DownloadsWatcherFilter.Blocked, Classify(BooruWatcherStatus.Active, sessionPaused: true));
     }
 
     [Fact]
@@ -59,7 +58,7 @@ public sealed class DownloadsBooruWatcherTests
         harness.Watchers.Seed(watcher);
         using BooruWatcherListModel model = new(harness.Watchers, harness.Clock);
 
-        Assert.Equal(DownloadsWatcherFilter.Paused, DownloadsWatcherProjection.State(watcher, retry, false, false));
+        Assert.Equal(DownloadsWatcherFilter.Paused, DownloadsWatcherProjection.State(watcher, retry, false));
         Assert.Equal(retry, DownloadsWatcherProjection.RetryAt(watcher, now));
         Assert.Equal(BooruWatcherBlock.CoolingDown, model.CheckBlock(new(watcher)));
         harness.Clock.Advance(TimeSpan.FromMinutes(5));
@@ -67,6 +66,24 @@ public sealed class DownloadsBooruWatcherTests
         Assert.Equal(BooruWatcherBlock.None, model.CheckBlock(new(watcher)));
         Assert.Equal(BooruWatcherStatus.Paused, watcher.Status);
         Assert.Empty(harness.Watchers.Calls);
+    }
+
+    [Fact]
+    public void TimedPauseRetainsTheWatcherErrorThroughExpiry()
+    {
+        Assert.True(DanbooruWatcher.TryCreate("w-timed-error", "cat", Now, out DanbooruWatcher? active, out _));
+        DanbooruWatcher checking = active! with { State = DanbooruWatcherState.Checking };
+        DanbooruWatcher error = DanbooruWatcher.ApplyError(checking, "http-network", Now).Watcher;
+        DateTimeOffset until = Now.AddHours(1);
+        DanbooruWatcher paused = DanbooruWatcher.Pause(error, until).Watcher;
+        Assert.Equal(until, paused.PauseUntilUtc);
+        Assert.Equal(DanbooruWatcherState.Error, paused.State);
+        Assert.Equal("http-network", paused.ErrorCode);
+
+        DanbooruWatcher expired = DanbooruWatcher.ResumeExpiredPause(paused, until);
+        Assert.Null(expired.PauseUntilUtc);
+        Assert.Equal(DanbooruWatcherState.Error, expired.State);
+        Assert.Equal("http-network", expired.ErrorCode);
     }
 
     [Fact]
