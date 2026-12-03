@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -65,7 +66,7 @@ public sealed partial class MediaPage
             {
                 if (dialog.IsVisible) dialog.Close();
             }));
-            MediaCollectionDefinition? apply = await dialog.ShowDialog<MediaCollectionDefinition?>(owner);
+            MediaCollectionDefinition? apply = await DialogWindow.ShowActiveDialogAsync<MediaCollectionDefinition?>(dialog, owner);
             if (_lifetime.IsCancellationRequested) return;
             if (apply is not null)
             {

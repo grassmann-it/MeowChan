@@ -1,6 +1,8 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Threading;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -25,6 +27,17 @@ internal static class DialogWindow
         Window window = new() { Title = title };
         Configure(window, size, modal, heightToContent);
         return window;
+    }
+
+    internal static async Task<T> ShowActiveDialogAsync<T>(Window window, Window owner)
+    {
+        Task<T> closed = window.ShowDialog<T>(owner);
+        // Request native activation once the dialog is mapped and the owner's input dispatch has completed.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (window.IsVisible && !window.IsActive) window.Activate();
+        }, DispatcherPriority.Background);
+        return await closed;
     }
 
     /// <summary>

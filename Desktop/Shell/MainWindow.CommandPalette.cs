@@ -89,13 +89,7 @@ public partial class MainWindow
         try
         {
             Window palette = CommandPaletteDialog.Create(navigation.Concat(registered.Keys));
-            Task<string?> closed = palette.ShowDialog<string?>(this);
-            // Let the menu release its native focus before requesting it for the mapped dialog.
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (palette.IsVisible && !palette.IsActive) palette.Activate();
-            }, DispatcherPriority.Background);
-            selected = await closed;
+            selected = await DialogWindow.ShowActiveDialogAsync<string?>(palette, this);
             // Give the native owner activation and menu focus restoration their dispatcher turn.
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         }
