@@ -218,7 +218,7 @@ public sealed partial class ArchiveCollectionHtmlExportTests
                 }
                 else
                 {
-                    byte[] content = await File.ReadAllBytesAsync(path);
+                    byte[] content = await File.ReadAllBytesAsync(path, CancellationToken.None);
                     response.ContentType = Path.GetExtension(path) switch
                     {
                         ".html" => "text/html; charset=utf-8",
@@ -227,7 +227,7 @@ public sealed partial class ArchiveCollectionHtmlExportTests
                         _ => "application/octet-stream"
                     };
                     response.ContentLength64 = content.Length;
-                    await response.OutputStream.WriteAsync(content);
+                    await response.OutputStream.WriteAsync(content, CancellationToken.None);
                 }
                 response.Close();
             }
