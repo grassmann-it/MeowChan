@@ -88,9 +88,22 @@ internal sealed partial class LegacyTrashStore
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
     }
 
+    // Live operations compare directory handles within this process. This also works for
+    // ordinary archive stores on volumes which do not support durable trash identities.
+    private static string? LiveDirectoryToken(string directory)
+    {
+        try
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.Directory) == 0) return null;
+            using var handle = ProfileDirectoryIdentity.OpenDirectory(directory);
+            return ProfileDirectoryIdentity.Capture(handle).RelocationToken;
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return null; }
+    }
+
     internal static bool SameDirectory(string left, string right) =>
         DirectoryComparer.Equals(ProfileLease.NormalizeDirectory(left), ProfileLease.NormalizeDirectory(right))
-        || PhysicalDirectoryToken(left) is { } token && token == PhysicalDirectoryToken(right);
+        || LiveDirectoryToken(left) is { } token && token == LiveDirectoryToken(right);
 
     // Registration and Park's final check use the same OS-lease monitor as journal insertion.
     // The returned token spans the asynchronous mutations without retaining the monitor.
@@ -129,10 +142,10 @@ internal sealed partial class LegacyTrashStore
         internal void Add(string directory)
         {
             _paths.Add(ProfileLease.NormalizeDirectory(directory));
-            if (PhysicalDirectoryToken(directory) is { } token) _tokens.Add(token);
+            if (LiveDirectoryToken(directory) is { } token) _tokens.Add(token);
         }
         internal bool Contains(string directory) => _paths.Contains(ProfileLease.NormalizeDirectory(directory))
-            || PhysicalDirectoryToken(directory) is { } token && _tokens.Contains(token);
+            || LiveDirectoryToken(directory) is { } token && _tokens.Contains(token);
         public void Dispose() { lock (held) held.Remove(this); }
     }
 }
