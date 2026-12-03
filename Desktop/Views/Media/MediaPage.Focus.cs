@@ -72,7 +72,7 @@ public sealed partial class MediaPage
     private void InstallFocus(Panel body)
     {
         Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };
-        Control[] bottom = { _queryHint, (Control)_status.Parent!, _filterSurface! };
+        Control[] bottom = { _queryHint, _statusContext, _filterSurface! };
         int at = _headerBody.Children.IndexOf(top[0]);
         foreach (Control row in top) _headerBody.Children.Remove(row);
         foreach (Control row in bottom) _headerBody.Children.Remove(row);

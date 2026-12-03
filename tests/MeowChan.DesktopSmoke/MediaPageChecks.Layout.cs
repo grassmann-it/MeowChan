@@ -71,7 +71,7 @@ internal static partial class MediaPageChecks
             && AutomationProperties.GetName(page.PanelToggleButton)?.StartsWith(Texts.T("command.media.panel.toggle") + ": ", StringComparison.Ordinal) == true);
         MediaTagSidebar sidebar = page.TagSidebar;
         Control surface = C<Control>(page, "MediaGridSurface");
-        Control chipRow = C<Control>(page, "MediaFilterChipRow"), statusRow = (Control)C<TextBlock>(page, "MediaStatus").Parent!;
+        Control chipRow = C<Control>(page, "MediaFilterChipRow"), statusRow = C<Control>(page, "MediaStatusRow");
         TextBlock subtitle = page.GetVisualDescendants().OfType<TextBlock>().First(text => text.Text == Texts.T("media.subtitle"));
         List<MediaPageLayout> saved = new();
         page.SaveLayoutAsync = layout => { saved.Add(layout); return Task.CompletedTask; };

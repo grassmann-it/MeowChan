@@ -168,7 +168,7 @@ public sealed class MediaFocusModeTests : IDisposable
     {
         string focus = Source(Focus), page = Source("Desktop/Views/Media/MediaPage.cs");
         Assert.Contains("Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
-        Assert.Contains("Control[] bottom = { _queryHint, (Control)_status.Parent!, _filterSurface! };", focus);
+        Assert.Contains("Control[] bottom = { _queryHint, _statusContext, _filterSurface! };", focus);
         // The two groups are the only things hidden; the filter error stays between them, the selection bar and the grid are not in them.
         Assert.Contains("_topRows!.IsVisible = _bottomRows!.IsVisible = !on;", focus);
         Assert.DoesNotContain("_filterError.IsVisible", focus);

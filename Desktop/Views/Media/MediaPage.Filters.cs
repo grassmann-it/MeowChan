@@ -314,7 +314,7 @@ public sealed partial class MediaPage
         row[!MinLineWrapPanel.MinLineHeightProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Size.Control");
         status.VerticalAlignment = VerticalAlignment.Center;
         row.Children.Add(status); row.Children.Add(_untaggedLink);
-        return row;
+        return _statusContext = new MatchContextLine(row) { Name = "MediaStatusRow" };
     }
 
     private void UpdateUntaggedLink()

@@ -41,6 +41,8 @@ public sealed class MediaPageSelectionLayoutTests
             StackPanel actions = page.GetLogicalDescendants().OfType<StackPanel>().Single(control => control.Name == "MediaSelectionActions");
             TextBlock reason = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaSelectionReason");
             TextBlock matchScope = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaMatchesScope");
+            Control statusRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaStatusRow");
+            Control chipRow = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaFilterChipRow");
             ReservedTextBlock count = page.GetLogicalDescendants().OfType<ReservedTextBlock>().Single(control => control.Name == "MediaSelectionStatus");
             Assert.Equal(new[] { "MediaSelectionStatus", "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaStampApply", "MediaSelectionExport", "MediaSelectionMore", "MediaSelectionClear" },
                 actions.Children.Select(child => child.Name));
@@ -58,13 +60,25 @@ public sealed class MediaPageSelectionLayoutTests
             fixture.Grid.Selection.Clear();
             Layout();
             Assert.False(row.IsEffectivelyVisible);
+            Assert.False(chipRow.IsEffectivelyVisible);
             Assert.True(matchScope.IsEffectivelyVisible);
             Assert.Equal("Matches: 4", matchScope.Text);
+            Assert.Contains(statusRow, matchScope.GetVisualAncestors());
+            Assert.False(matchScope.Focusable);
+            Assert.Equal(AutomationLiveSetting.Off, AutomationProperties.GetLiveSetting(matchScope));
             double before = fixture.Grid.TranslatePoint(default, page)!.Value.Y;
             fixture.Grid.SelectedIndex = 0;
             Layout();
             Assert.Equal(32, row.Bounds.Height);
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
+            Assert.False(chipRow.IsEffectivelyVisible);
+            Assert.False(statusRow.IsEffectivelyVisible);
+            Assert.Contains((Control)row.Parent!, matchScope.GetVisualAncestors());
+            if (matchScope.IsEffectivelyVisible)
+            {
+                Assert.Equal(row.Bounds.Width, matchScope.TranslatePoint(new Point(matchScope.Bounds.Width, 0), row)!.Value.X, 0);
+                Assert.True(matchScope.TranslatePoint(default, row)!.Value.X >= actions.Bounds.Right);
+            }
             Assert.Equal(0, actions.Bounds.X);
             Assert.True(actions.Bounds.Right <= row.Bounds.Right);
             Assert.Equal(MediaLibraryCatalog.SelectionCount(MediaPage.CounterReserveSample(fixture.Rows.Length)), count.ReserveText);
@@ -89,6 +103,11 @@ public sealed class MediaPageSelectionLayoutTests
             fixture.Grid.Selection.Clear();
             Layout();
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
+            Assert.Contains(statusRow, matchScope.GetVisualAncestors());
+            page.ApplyLayout(page.PageLayout with { StatusLine = false }, save: false);
+            Layout();
+            Assert.False(matchScope.IsEffectivelyVisible);
+            Assert.False(chipRow.IsEffectivelyVisible);
         });
     }
 }

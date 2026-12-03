@@ -47,7 +47,7 @@ public sealed partial class MediaPage
     private MediaTileAppearance _tileAppearance = MediaTileMetrics.Standard;
     private Grid? _bodyRow, _contentGrid;
     private Border? _bodySurface;
-    private Control? _chipRow, _statusRow;
+    private Control? _chipRow;
     private bool _layoutInstalled, _statusAttention;
     private double _appliedTagListWidth, _appliedPanelWidth, _panelEdge = SidebarMargin;
     private bool _panelHasItems = true;
@@ -184,7 +184,6 @@ public sealed partial class MediaPage
     private void InstallLayout()
     {
         _chipRow = (Control)_filterChips.Parent!;
-        _statusRow = (Control)_status.Parent!;
         _layoutInstalled = true;
         ApplyLayoutPlan();
     }
@@ -239,21 +238,20 @@ public sealed partial class MediaPage
         MediaPageLayoutPlan? before = _plan;
         _plan = plan;
         // The summary and the selection actions are one context line (same height, same place): while tiles are selected the actions take the place
-        // of the summary, unless the summary says something that must stay visible (a read problem, an incomplete index). The chip row has
-        // no height unless there are chips or a result scope to show.
+        // of the summary, unless the summary says something that must stay visible (a read problem, an incomplete index).
         bool chips = ChipRowShown(plan), status = plan.StatusLine && (_grid.Selection.Count == 0 || _statusAttention);
         // A row that goes away takes the keyboard focus with it: it continues on the grid.
-        bool focusLost = (!chips && _chipRow!.IsVisible && FocusWithin(_chipRow)) || (!status && _statusRow!.IsVisible && FocusWithin(_statusRow));
+        bool focusLost = (!chips && _chipRow!.IsVisible && FocusWithin(_chipRow)) || (!status && _statusContext.IsVisible && FocusWithin(_statusContext));
         _subtitle.IsVisible = plan.Subtitle;
         _chipRow!.IsVisible = chips;
-        _statusRow!.IsVisible = status;
+        _statusContext.IsVisible = status;
         LayoutBody(plan);
         if (before == null || before.Tiles != plan.Tiles) ApplyTileAppearance(plan.Tiles);
         if (focusLost) FocusGrid();
     }
 
-    // The chip row shows when the layout wants it and there are chips or a result scope.
-    private bool ChipRowShown(MediaPageLayoutPlan plan) => plan.FilterChips && (ActiveFilterCount > 0 || _filterAdd.IsVisible || _stampScope.IsVisible);
+    // The chip row shows only when the layout wants it and filters are active.
+    private bool ChipRowShown(MediaPageLayoutPlan plan) => plan.FilterChips && ActiveFilterCount > 0;
 
     // Chips or results changed. A layout that hides the row keeps it hidden.
     private void UpdateChipRowVisibility()

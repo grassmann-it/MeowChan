@@ -91,7 +91,11 @@ public sealed partial class MediaPage
         _selClear.Click += (_, _) => ClearSelection();
         // Escape that left the media panel unhandled: its level of the page's ladder (after the focus mode, which MediaPage.Focus.cs ends here first).
         AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled && !DismissStampOnEscape(e)) OnPanelEscape(e); }, Avalonia.Interactivity.RoutingStrategies.Bubble);
-        return new StackPanel { Spacing = 2, Children = { _selectionRow, _selectionNote, BuildQueueAsk() } };
+        _selectionContext = new MatchContextLine(_selectionRow, () => _selectionLevel == 0 && !_selectionReason.IsVisible)
+        {
+            IsVisible = false
+        };
+        return new StackPanel { Spacing = 2, Children = { _selectionContext, _selectionNote, BuildQueueAsk() } };
     }
 
     private void LocalizeSelection()
@@ -172,12 +176,13 @@ public sealed partial class MediaPage
         bool hasSelection = count > 0;
         bool rowFocused = _selectionRow.IsKeyboardFocusWithin;
         if (!hasSelection) _selMore.Flyout?.Hide();
-        _selectionRow.IsVisible = hasSelection;
+        _selectionContext.IsVisible = _selectionRow.IsVisible = hasSelection;
         if (!hasSelection && rowFocused) FocusGrid();
         if (hasSelection != _selectionShown)
         {
             // The actions take the place of the summary line (or give it back): MediaPage.Layout.cs decides which rows show.
             _selectionShown = hasSelection;
+            PlaceMatchScope();
             ApplyLayoutPlan();
         }
         _selectionText.ReserveText = MediaLibraryCatalog.SelectionCount(CounterReserveSample(_tiles.Count));

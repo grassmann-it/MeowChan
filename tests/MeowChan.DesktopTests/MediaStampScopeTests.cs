@@ -88,7 +88,8 @@ public sealed class MediaStampScopeTests
         page.ApplyWorkView(WorkView.Barebones, viewChanged: true);
         Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
         page.ApplyWorkView(WorkView.Simple, viewChanged: true);
-        Assert.Contains("3 of 5", ById<TextBlock>(page, "MediaMatchesScope").Text);
+        TextBlock scope = ById<TextBlock>(page, "MediaMatchesScope");
+        Assert.Equal(Texts.T("media.matches.taggable", "3", "5"), scope.Text);
         Button more = ById<Button>(page, "MediaMore");
         Assert.True(more.IsEffectivelyVisible);
         page.SetFocusMode(true);
@@ -101,6 +102,12 @@ public sealed class MediaStampScopeTests
         ListBox grid = ById<ListBox>(page, "MediaGrid");
         Assert.Equal(2, grid.ItemCount);
         grid.SelectedIndex = 0;
+        Assert.Equal(Texts.T("media.matches.taggable", "2", "3"), scope.Text);
+        Button selectionMore = ById<Button>(page, "MediaSelectionMore");
+        Assert.StartsWith(Texts.T("media.title") + " · ", AutomationProperties.GetName(more));
+        Assert.StartsWith(Texts.T("media.selection.exportScope") + " · ", AutomationProperties.GetName(selectionMore));
+        Assert.Contains("media.toolbar.tag-all", page.HeaderMoreIds);
+        Assert.DoesNotContain("media.toolbar.tag-all", page.SelectionMoreIds);
 
         InvokeMediaMatchAction(page, "MediaStampTagAll");
         QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
@@ -240,6 +247,7 @@ public sealed class MediaStampScopeTests
         await BooruTestSupport.WaitAsync(() => no.IsFocused, "Cancel to receive focus");
         no.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
         Assert.False(yes.IsEffectivelyVisible);
+        Assert.True(ById<Button>(page, "MediaMore").IsFocused);
         Assert.Equal(revision, Snapshot(session).Revision);
 
         InvokeMediaMatchAction(page, "MediaStampStampAll");
@@ -262,6 +270,7 @@ public sealed class MediaStampScopeTests
         MenuItem emptyStamp = MatchItem(flyout, "MediaStampStampAll");
         Assert.False(emptyStamp.IsEnabled);
         Assert.Contains(Texts.T("tags.quick.archive.emptyStamp"), AutomationProperties.GetHelpText(emptyStamp));
+        Assert.Contains(Texts.T("media.matches.taggable", "2", "3"), AutomationProperties.GetHelpText(emptyStamp));
         flyout.Hide();
     });
 

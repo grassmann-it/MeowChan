@@ -260,8 +260,10 @@ public sealed partial class MediaPage
     private void UpdateMore(Button more, List<Control> items)
     {
         more.IsVisible = items.Count > 0;
-        string name = Texts.Count("workview.moreCount", items.Count);
+        string scope = Texts.T(more == _selMore ? "media.selection.exportScope" : "media.title");
+        string name = scope + " · " + Texts.Count("workview.moreCount", items.Count);
         WorkViewMoreSurface.Apply(more, name);
+        ToolTip.SetTip(more, name);
         AutomationProperties.SetHelpText(more, name);
     }
 
@@ -288,9 +290,8 @@ public sealed partial class MediaPage
                         () => (string)button.Content!, showShortcut: true, keyContext: "media");
                     commandItem.Name = button.Name;
                     AutomationProperties.SetAutomationId(commandItem, button.Name);
-                    if (button.IsEnabled)
-                        AutomationProperties.SetHelpText(commandItem, AutomationProperties.GetHelpText(button));
-                    if (button.IsEnabled && ToolTip.GetTip(button) is string commandTip)
+                    AutomationProperties.SetHelpText(commandItem, AutomationProperties.GetHelpText(button));
+                    if (ToolTip.GetTip(button) is string commandTip)
                         ToolTip.SetTip(commandItem, commandTip);
                 }
                 else commandItem = WorkViewOverflow.CreateForwardingItem(button, entry.CommandId,

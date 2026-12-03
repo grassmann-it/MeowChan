@@ -466,7 +466,7 @@ public sealed class MediaFilterGridTests : IDisposable
     public void TheFocusGroupsStillFindTheSurfaceAndTheSectionStaysAnInlineBorderWithCycleTabbing()
     {
         string focus = Source("Desktop/Views/Media/MediaPage.Focus.cs"), surface = Source("Desktop/Views/Media/MediaPage.FilterSurface.cs");
-        Assert.Contains("Control[] bottom = { _queryHint, (Control)_status.Parent!, _filterSurface! };", focus);
+        Assert.Contains("Control[] bottom = { _queryHint, _statusContext, _filterSurface! };", focus);
         Assert.Contains("Name = \"MediaFilterSurface\"", surface);
         Assert.Contains("KeyboardNavigation.SetTabNavigation(surface, KeyboardNavigationMode.Cycle);", surface);
         Assert.Contains("return _filterSurface = surface;", surface);

@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -103,6 +105,7 @@ internal static partial class MediaPageChecks
             Button[] buttons = new[] { "MediaSelectionQueue", "MediaSelectionTag", "MediaSelectionGallery", "MediaSelectionExport", "MediaSelectionClear" }.Select(name => C<Button>(page, name)).ToArray();
             Button tagMatches = C<Button>(page, "MediaStampTagAll");
             TextBlock matchScope = C<TextBlock>(page, "MediaMatchesScope");
+            Control statusRow = C<Control>(page, "MediaStatusRow"), chipRow = C<Control>(page, "MediaFilterChipRow");
             double X(Control control, Visual to) => control.TranslatePoint(default, to)!.Value.X;
 
             async Task SettleAsync()
@@ -192,8 +195,8 @@ internal static partial class MediaPageChecks
                 HeaderBounds none = Measure(); Record(cell, "none", none); double gridTopNone = GridTop(); Capture("header-" + cell + "-none");
                 string? readyScope = matchScope.Text;
                 string pendingScope = Texts.T("media.matches.updating");
-                Require(matchScope.IsEffectivelyVisible && !string.IsNullOrEmpty(readyScope) && readyScope != pendingScope && tagMatches.IsEnabled,
-                    cell + ": the settled fixture must show the match count and allow tagging matches.");
+                Require(!chipRow.IsEffectivelyVisible && !string.IsNullOrEmpty(readyScope) && readyScope != pendingScope && tagMatches.IsEnabled,
+                    cell + ": the settled fixture must have a match count, allow tagging matches and omit the chip row without filters.");
                 await SelectAsync(1);
                 HeaderBounds one = Measure(); Record(cell, "one", one); RequireOneLine(cell, "one", gridTopNone); Capture("header-" + cell + "-one");
                 await SelectAsync(12);
@@ -206,8 +209,8 @@ internal static partial class MediaPageChecks
                 await UntilAsync(() => !tagMatches.IsEnabled && !buttons[1].IsEnabled && !buttons[3].IsEnabled);
                 await SettleAsync();
                 HeaderBounds building = Measure(); Record(cell, "building", building); RequireOneLine(cell, "building", gridTopOne); Capture("header-" + cell + "-building");
-                if (!matchScope.IsEffectivelyVisible || matchScope.Text != pendingScope || !Equals(ToolTip.GetTip(matchScope), pendingScope))
-                    failures.Add("(e) " + cell + ": the match count and its tooltip must show the updating state while the index is built.");
+                if (matchScope.IsEffectivelyVisible || !reason.IsEffectivelyVisible)
+                    failures.Add("(e) " + cell + ": the index-building message must be shown without an additional match status.");
                 await SelectAsync(0);
                 CheckGridTop(cell, "building with no selection", gridTopNone);
                 await SelectAsync(1);
@@ -219,7 +222,7 @@ internal static partial class MediaPageChecks
                 hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 await SettleAsync();
                 RequireOneLine(cell, "after rebuilding", gridTopOne);
-                if (!matchScope.IsEffectivelyVisible || matchScope.Text != readyScope || !tagMatches.IsEnabled)
+                if (matchScope.Text != readyScope || !tagMatches.IsEnabled)
                     failures.Add("(e) " + cell + ": the settled match count and tagging action did not return after rebuilding.");
                 foreach ((string state, HeaderBounds other) in new[] { ("one", one), ("twelve", twelve), ("building", building) })
                     if (!Same(none.SearchX, other.SearchX) || !Same(none.SearchW, other.SearchW) || !Same(none.FiltersX, other.FiltersX)
@@ -242,6 +245,100 @@ internal static partial class MediaPageChecks
                     await StatesAsync("de", theme, width);
             window.RequestedThemeVariant = ThemeVariant.Light;
             await SelectAsync(0);
+
+            // Same client, different center widths. Exercise the result caption with both sidebars open in EN and DE.
+            MediaPageLayout originalLayout = page.PageLayout;
+            TimeSpan originalDebounce = page.NameFilter.Debounce;
+            await SetWindowWidthAsync(1920);
+            foreach (string code in new[] { "en", "de" })
+            {
+                Texts.SetLanguage(code);
+                MediaPageLayout split = originalLayout with { TagList = true, Panel = true };
+                page.ApplyLayout(split, save: false);
+                await SelectAsync(0);
+                Require(page.TagSidebar.IsEffectivelyVisible && page.IsPanelShown && !chipRow.IsEffectivelyVisible,
+                    code + ": the wide comparison needs both sidebars and no active filters.");
+                Require(matchScope.IsEffectivelyVisible && matchScope.GetVisualAncestors().Contains(statusRow),
+                    code + ": the match caption must be in the status row before selecting.");
+                Capture("matches-" + code + "-wide-none");
+                page.NameFilter.Debounce = TimeSpan.FromMinutes(1);
+                page.NameFilter.Text = "st-1000-";
+                await SettleAsync();
+                Require(matchScope.IsEffectivelyVisible && matchScope.Text == Texts.T("media.matches.updating") && !tagMatches.IsEnabled,
+                    code + ": a pending query must replace the previous number and suspend all-match tags.");
+                page.NameFilter.FlushQuery();
+                await page.PresentTask.WaitAsync(Deadline);
+                await SettleAsync();
+                string countText = StabilityFilesPerThread.ToString("N0", Texts.Culture);
+                string filteredScope = Texts.T("media.matches.taggable", countText, countText);
+                Require(chipRow.IsEffectivelyVisible && matchScope.IsEffectivelyVisible && matchScope.Text == filteredScope && tagMatches.IsEnabled,
+                    code + ": the applied query must show its own filtered taggable count and its filter chip.");
+
+                int mediumCenter = (int)((MediaToolbarLayout.CompactWidth + MediaToolbarLayout.ReducedWidth) / 2);
+                int mediumPanel = (int)(window.ClientSize.Width - Config.MediaTagListWidthMaximum - MediaPageLayoutPlan.BodyChrome
+                    - MediaPanelColumns.PanelChrome - mediumCenter);
+                MediaPageLayout medium = split with { TagListWidth = Config.MediaTagListWidthMaximum, PanelWidth = mediumPanel };
+                MediaPageLayout narrow = medium with { PanelWidth = Config.MediaPanelWidthMaximum };
+                foreach ((MediaPageLayout layout, MediaToolbarLayout.Level level) in new[]
+                         { (split, MediaToolbarLayout.Level.Wide), (medium, MediaToolbarLayout.Level.Reduced), (narrow, MediaToolbarLayout.Level.Compact) })
+                {
+                    page.ApplyLayout(layout, save: false);
+                    await SelectAsync(0);
+                    double baseline = GridTop();
+                    string cell = "matches-" + code + "-" + level.ToString().ToLowerInvariant();
+                    Require(page.TagSidebar.IsEffectivelyVisible && page.IsPanelShown && page.ToolbarLevel == level,
+                        cell + ": the stage must follow the actual center width with both sidebars open.");
+                    foreach (int count in new[] { 0, 1, 12 })
+                    {
+                        await SelectAsync(count);
+                        Require(page.Grid.Selection.Count == count && matchScope.Text == filteredScope
+                            && page.Tiles.Count == StabilityFilesPerThread && page.StampScopeTotal == StabilityFilesPerThread,
+                            cell + ": selection changes cannot affect filter or taggable counts.");
+                        bool visible = matchScope.IsEffectivelyVisible;
+                        if (level == MediaToolbarLayout.Level.Wide) Require(visible, cell + ": the count fits at wide width.");
+                        if (count > 0)
+                        {
+                            RequireOneLine(cell, count.ToString(CultureInfo.InvariantCulture), baseline);
+                            if (level == MediaToolbarLayout.Level.Compact)
+                                Require(!visible, cell + ": the count must yield to the selection actions at the compact width.");
+                            if (visible)
+                                Require(!statusRow.IsEffectivelyVisible && X(matchScope, page) >= X(actions, page) + actions.Bounds.Width
+                                    && Same(X(matchScope, page) + matchScope.Bounds.Width, X(row, page) + row.Bounds.Width)
+                                    && Same(matchScope.TranslatePoint(new Point(0, matchScope.Bounds.Height / 2), page)!.Value.Y,
+                                        actions.TranslatePoint(new Point(0, actions.Bounds.Height / 2), page)!.Value.Y),
+                                    cell + ": the full match count should trail the selection controls on the same line.");
+                        }
+                        Console.WriteLine("SMOKE media matches " + System.Text.Json.JsonSerializer.Serialize(new
+                        {
+                            cell, selected = count, center = row.Bounds.Width, tags = page.TagSidebar.IsEffectivelyVisible, viewer = page.IsPanelShown,
+                            matches = page.StampScopeTotal, taggable = countText, captionVisible = visible
+                        }));
+                        Capture(cell + "-" + count.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+
+                Require(page.HeaderMoreIds.Contains("media.toolbar.tag-all") && !page.SelectionMoreIds.Contains("media.toolbar.tag-all"),
+                    code + ": the all-match action belongs to toolbar More in compact view.");
+                Button headerMore = (Button)more;
+                Require(headerMore.Focus(NavigationMethod.Tab) && headerMore.Flyout is MenuFlyout, code + ": toolbar More must be keyboard reachable.");
+                MenuFlyout menu = (MenuFlyout)headerMore.Flyout!;
+                menu.ShowAt(headerMore);
+                MenuItem tagAll = menu.Items.OfType<MenuItem>().Single(item => AutomationProperties.GetAutomationId(item) == "MediaStampTagAll");
+                Require(tagAll.IsEnabled && AutomationProperties.GetHelpText(tagAll)?.Contains(filteredScope, StringComparison.Ordinal) == true,
+                    code + ": the full match scope must still be available through the all-match action.");
+                menu.Hide();
+                Require(page.Grid.Focus(NavigationMethod.Tab), code + ": the grid must be keyboard reachable.");
+                page.Grid.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await SettleAsync();
+                Require(page.Grid.Selection.Count == 0 && page.Grid.IsKeyboardFocusWithin, code + ": Escape must clear selection and leave focus in the grid.");
+
+                page.NameFilter.Text = string.Empty;
+                page.NameFilter.FlushQuery();
+                await page.PresentTask.WaitAsync(Deadline);
+            }
+            page.NameFilter.Debounce = originalDebounce;
+            page.ApplyLayout(originalLayout, save: false);
+            await SettleAsync();
 
             // (b): every row width over all languages; the gap never falls below the group gap, the order and the last tool stay inside the row.
             foreach (LanguageInfo info in Texts.Languages)
