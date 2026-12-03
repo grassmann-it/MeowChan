@@ -14,6 +14,7 @@
   "booru.ui.rating.Sensitive": {"text": "Sensitive", "reason": "Provider rating label carried over as technical vocabulary."},
   "booru.ui.tagCategory.Meta": {"text": "Meta", "reason": "Provider tag category label."},
   "booru.ui.title": {"text": "Danbooru", "reason": "Provider name."},
+  "booru.ui.watcher.checkReport.finished": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "budgets.group.import": {"text": "Import", "reason": "Same-spelling Polish term “Import” in this context."},
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},

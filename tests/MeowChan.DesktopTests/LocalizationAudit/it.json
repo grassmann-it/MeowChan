@@ -16,6 +16,7 @@
   "booru.ui.tagCategory.Copyright": {"text": "Copyright", "reason": "Conventional copyright label."},
   "booru.ui.tagCategory.Meta": {"text": "Meta", "reason": "Provider tag category label."},
   "booru.ui.title": {"text": "Danbooru", "reason": "Provider name."},
+  "booru.ui.watcher.checkReport.finished": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "column.board": {"text": "Board", "reason": "Imageboard term retained in this locale."},
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},

@@ -3,6 +3,7 @@
   "booru.media.badge": {"text": "Danbooru", "reason": "Provider name."},
   "booru.media.source": {"text": "Danbooru", "reason": "Provider name."},
   "booru.ui.title": {"text": "Danbooru", "reason": "Provider name."},
+  "booru.ui.watcher.checkReport.finished": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},
   "command.navigation.booru": {"text": "Booru", "reason": "Name of the Booru source family."},
   "detail.url": {"text": "URL", "reason": "Standard address abbreviation."},

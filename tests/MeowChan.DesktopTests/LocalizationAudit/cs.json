@@ -7,6 +7,7 @@
   "booru.tagCategory.Meta": {"text": "Meta", "reason": "Provider tag category label."},
   "booru.ui.tagCategory.Meta": {"text": "Meta", "reason": "Provider tag category label."},
   "booru.ui.title": {"text": "Danbooru", "reason": "Provider name."},
+  "booru.ui.watcher.checkReport.finished": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "budgets.group.import": {"text": "Import", "reason": "Same-spelling Czech term “Import” in this context."},
   "column.board": {"text": "Board", "reason": "Imageboard term retained in this locale."},
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},

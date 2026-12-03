@@ -9,6 +9,7 @@
   "booru.ui.result.localNo": {"text": "no", "reason": "Same-spelling Spanish term “no” in this context."},
   "booru.ui.tagCategory.Meta": {"text": "Meta", "reason": "Provider tag category label."},
   "booru.ui.title": {"text": "Danbooru", "reason": "Provider name."},
+  "booru.ui.watcher.checkReport.finished": {"text": "{0} · {1}", "reason": "Formatting template consisting of placeholders and punctuation."},
   "booru.ui.watcher.status.Error": {"text": "Error", "reason": "Same-spelling Spanish term “Error” in this context."},
   "booru.watcher.state.Error": {"text": "Error", "reason": "Same-spelling Spanish term “Error” in this context."},
   "command.gallery.actual-size": {"text": "1:1", "reason": "Aspect-ratio notation."},
