@@ -1,3 +1,4 @@
+using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -92,6 +93,9 @@ public sealed class TaggingPageShellTests
         WithTaggingPage(false, async (window, session, _) =>
         {
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            page.Filter = TaggingQueueFilter.Open;
+            TagQueueKey[] visible = page.Rows.Select(row => row.Key).ToArray();
+            Assert.Equal(2, visible.Length);
             page.ShownList.SelectedIndex = 0;
             Button start = Find<Button>(window, "TaggingStart");
             Assert.True(start.Focus());
@@ -100,6 +104,7 @@ public sealed class TaggingPageShellTests
             ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
             await WaitAsync(window, () => host.Content is GalleryViewer { IsTaggingMode: true, IsTagPanelOpen: true }, "the focus queue walk");
             GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            Assert.Equal(visible, viewer.Tagging!.Items.Select(item => item.Key));
             GalleryEntry source = Assert.IsType<GalleryEntry>(viewer.CurrentEntry);
             QuickTagSurface panel = Assert.IsType<QuickTagSurface>(viewer.TagSurface);
             Button copy = viewer.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "GalleryFocusCopyPreviousTags");
@@ -132,7 +137,70 @@ public sealed class TaggingPageShellTests
                 MediaTagSubject subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
                 return session.GetPublishedPrivateTagSnapshot().Snapshot!.TagsOf(subject).Select(tag => tag.Name.Display).Order().ToArray();
             }
-        }, includeSecondImage: true);
+        }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FinishedAndSkippedFiltersRefuseBothHeaderAndRowStarts(bool skipped) =>
+        WithTaggingPage(false, async (window, session, _) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            Button start = Find<Button>(window, "TaggingStart");
+            Assert.True(start.IsEnabled);
+            TagQueueKey hidden = page.Queue.Items.First(item => item.State == TagQueueState.Open).Key;
+            long revision = page.Queue.Revision;
+            page.Filter = skipped ? TaggingQueueFilter.Skipped : TaggingQueueFilter.Done;
+
+            Assert.False(start.IsEnabled);
+            Assert.Contains(Texts.T("tagging.page.start.noVisibleOpen"), AutomationProperties.GetHelpText(start));
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            TaggingQueueRow decided = Assert.Single(page.Rows);
+            page.ShownList.SelectedIndex = 0;
+            window.UpdateLayout();
+            ListBoxItem row = Assert.IsType<ListBoxItem>(page.ShownList.ContainerFromItem(decided));
+            Assert.True(row.Focus());
+            Assert.False(page.CanRowCommand(TaggingCommands.ContinueHere));
+            Press(window, PhysicalKey.Enter);
+            Assert.Equal(Texts.T("tagging.page.continue.notOpen"), page.StatusText.Text);
+            await page.StartAsync(hidden);
+
+            Assert.Null(window.GalleryTagging);
+            Assert.False(window.FindControl<ContentControl>("GalleryHost")!.IsVisible);
+            Assert.Equal(revision, session.GetTagQueue()!.Revision);
+        }, includeSecondImage: true, extraDecidedState: skipped ? TagQueueState.Skipped : TagQueueState.Done);
+
+    [Fact]
+    public void ScopeChangesRetireAnOldContinueCommandAndAnOpeningFocusWalk() =>
+        WithTaggingPage(false, async (window, session, _) =>
+        {
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            page.Filter = TaggingQueueFilter.Open;
+            page.ShownList.SelectedIndex = 1;
+            var oldContinue = Assert.Single(page.ListMenuModel()!.Entries, entry => entry.Id == TaggingCommands.ContinueHere);
+            Assert.True(oldContinue.Available);
+            page.Filter = TaggingQueueFilter.All;
+            Assert.True(page.CanRowCommand(TaggingCommands.ContinueHere));
+
+            var commandGate = (SemaphoreSlim)typeof(DesktopSessionHost)
+                .GetField("_commands", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
+            await commandGate.WaitAsync();
+            Task opening;
+            try
+            {
+                oldContinue.Invoke!();
+                Assert.False(page.IsBusy);
+                opening = page.StartAsync(null);
+                Assert.False(opening.IsCompleted);
+                page.Filter = TaggingQueueFilter.Done;
+            }
+            finally { commandGate.Release(); }
+
+            await opening;
+            Assert.Null(window.GalleryTagging);
+            Assert.False(window.FindControl<ContentControl>("GalleryHost")!.IsVisible);
+            Assert.False(page.StartButton.IsEnabled);
+        }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
 
     [Theory]
     [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 886)] // 640 DIP for the list, 6 for the splitter, 240 for the sidebar.
@@ -241,7 +309,7 @@ public sealed class TaggingPageShellTests
 
     private static void WithTaggingPage(bool panelEnabled, Func<MainWindow, DesktopSessionHost, FavoriteAssetKey, Task> test,
         Func<string>? waitingFor = null, int minimumPageWidth = Config.MediaPanelMinimumPageWidthDefault,
-        bool includeSecondImage = false) =>
+        bool includeSecondImage = false, TagQueueState? extraDecidedState = null) =>
         BooruComponentDispatcher.Run(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -267,12 +335,16 @@ public sealed class TaggingPageShellTests
                     ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
                         fileName: "second.png", resource: capture.Summary.Id with { Thread = "41" })
                     : null;
-                if (second != null)
+                using var decided = extraDecidedState != null
+                    ? await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false,
+                        fileName: "decided.png", resource: capture.Summary.Id with { Thread = "45" })
+                    : null;
+                foreach (ArchiveAttachmentMatchingTests.Fixture extra in new[] { second, decided }.OfType<ArchiveAttachmentMatchingTests.Fixture>())
                 {
-                    ArchivedThreadView secondCapture = RateAndTagWindowFixture.View(second);
-                    await RateAndTagWindowFixture.SeedAsync(profile.Path, secondCapture);
+                    ArchivedThreadView extraCapture = RateAndTagWindowFixture.View(extra);
+                    await RateAndTagWindowFixture.SeedAsync(profile.Path, extraCapture);
                     queued.Add(Assert.IsType<TagQueueItem>(
-                        TagQueueItem.From(Assert.Single(GallerySelection.Build(secondCapture, [second.Snapshot]).Entries), DateTimeOffset.UnixEpoch)));
+                        TagQueueItem.From(Assert.Single(GallerySelection.Build(extraCapture, [extra.Snapshot]).Entries), DateTimeOffset.UnixEpoch)));
                 }
 
                 await using DesktopSessionHost session = new(profile.Path, [],
@@ -284,6 +356,7 @@ public sealed class TaggingPageShellTests
                     Assert.True(archived.Summary.Revision > 0);
                 }
                 await session.EnqueueTagQueueAsync(queued);
+                if (extraDecidedState is { } state) await session.SetTagQueueStatesAsync([new(queued[^1].Key, state)]);
                 await using MainWindow window = new(session) { Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass } };
                 window.Show();
                 window.PlatformImpl!.Activated?.Invoke();

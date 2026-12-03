@@ -52,8 +52,10 @@ public partial class MainWindow
     {
         if (_taggingPage is not { } page) return Task.CompletedTask;
         int visit = _taggingPageVisit;
+        int scopeRevision = page.FocusWalkScopeRevision;
         bool IsCurrent() => _selectedPage == WorkspacePage.Tagging && visit == _taggingPageVisit && !_isClosing && !_largeReaderOpen;
-        return OpenTagQueueGalleryAsync(scope, IsCurrent, page.CaptureFocusWalkReturn(() => IsCurrent() && _gallery == null));
+        bool CanOpen() => IsCurrent() && scopeRevision == page.FocusWalkScopeRevision;
+        return OpenTagQueueGalleryAsync(scope, CanOpen, page.CaptureFocusWalkReturn(() => IsCurrent() && _gallery == null));
     }
 
     private async Task OpenTagQueueGalleryAsync(TaggingWalkScope scope, Func<bool>? isCurrent = null, Action? returnToQueue = null)
@@ -79,7 +81,8 @@ public partial class MainWindow
             if (walk.Length == 0)
             {
                 bool empty = !queue.Items.Any(scope.Includes);
-                ShowNotification(Texts.T("queue.title"), Texts.T(empty ? "queue.empty" : "queue.allDone"), NotificationType.Information, operation: "media.queue.open");
+                string reason = returnToQueue != null ? "tagging.page.start.noVisibleOpen" : empty ? "queue.empty" : "queue.allDone";
+                ShowNotification(Texts.T("queue.title"), Texts.T(reason), NotificationType.Information, operation: "media.queue.open");
                 return;
             }
             MediaLibraryEntry[] indexed = walk.Select(item => item.ToLibraryEntry()).ToArray();

@@ -35,10 +35,18 @@ public sealed partial class TaggingPage
     internal Button GroupManageButton => _groupManage;
 
     private Func<TagQueueItem, bool>? _effectiveScope;
+    private (TaggingQueueFilter Filter, string? GroupId, bool Ungrouped, Func<TagQueueItem, bool>? Custom) _renderedScope;
+    internal int FocusWalkScopeRevision { get; private set; }
 
-    // Freeze membership once per render so the marker, commands and asynchronous gallery handoff share one scope.
     private void CaptureScope(TagQueueSnapshot queue)
     {
+        var scope = (Filter, _selectedGroupId, _ungroupedSelected, Scope);
+        if (scope != _renderedScope)
+        {
+            _renderedScope = scope;
+            FocusWalkScopeRevision++;
+        }
+
         bool untagged = Filter == TaggingQueueFilter.Untagged;
         if (!untagged && Scope == null && _selectedGroupId == null && !_ungroupedSelected)
         {

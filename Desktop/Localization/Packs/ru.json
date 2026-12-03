@@ -5627,6 +5627,7 @@
     "tagging.page.next": "Проход продолжится здесь.",
     "tagging.page.listName": "Записи очереди тегов",
     "tagging.page.filterEmpty": "Нет записей с этим состоянием.",
+    "tagging.page.start.noVisibleOpen": "В этом представлении нет открытых записей.",
     "tagging.page.filterEmpty.untagged": "Нет записей без тегов.",
     "tagging.page.keys": "{0} продолжает с выбранной записи · {1} убирает её · {2} и {3} перемещают её",
     "tagging.page.loading": "Чтение очереди тегов…",

@@ -221,6 +221,7 @@ public sealed partial class TaggingPage
         string names = SelectionFileNames(context.Selected);
         TagQueueKey[] keys = context.Selected.Select(row => row.Key).ToArray();
         TagQueueKey lead = leadRow.Key;
+        int scopeRevision = FocusWalkScopeRevision;
         bool Current() => !_queueWork.Ended && Lead?.Key == lead && keys.SequenceEqual(Selected.Select(row => row.Key));
         return TaggingQueueMenu.Compose(context, id => () => OpenActions.Start(() =>
         {
@@ -229,7 +230,8 @@ public sealed partial class TaggingPage
             if (id == TaggingCommands.Remove)
                 return CanChange && keys.All(Queue.Contains)
                     ? AfterAsync(_queueWork.RemoveAsync(keys), select: RowAfter(context.Selected)?.Key) : Task.CompletedTask;
-            if (!Current()) return Task.CompletedTask;
+            if (!Current() || id == TaggingCommands.ContinueHere && scopeRevision != FocusWalkScopeRevision)
+                return Task.CompletedTask;
             return ExecuteRowCommandAsync(id);
         }, "tagging.menu"), () => OpenActions.Start(() => ShowTagSuggestionsAsync(leadRow.Item), "tagging.suggestions"), mediaSource: menu =>
         {
@@ -351,7 +353,7 @@ public sealed partial class TaggingPage
         TagQueueKey[] keys = selected.Select(row => row.Key).ToArray();
         return id switch
         {
-            TaggingCommands.ContinueHere => StartAsync(lead.Index),
+            TaggingCommands.ContinueHere => StartAsync(lead.Key),
             TaggingCommands.Tag or TaggingCommands.TagTogether => TagSelectionAsync(),
             TaggingCommands.ApplyStamp => ApplyStampToSelectionAsync(),
             TaggingCommands.MarkDone => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Done)),
@@ -422,7 +424,7 @@ public sealed partial class TaggingPage
             if (id == TaggingCommands.ContinueHere && Lead == null && ResultItem(e.Source)?.DataContext is TaggingQueueRow focused)
             {
                 if (focused.Item.State == TagQueueState.Open)
-                    OpenActions.Start(() => StartAsync(focused.Index), "tagging.list.key");
+                    OpenActions.Start(() => StartAsync(focused.Key), "tagging.list.key");
                 else ShowStatus(Texts.T("tagging.page.continue.notOpen"));
             }
             else OpenActions.Start(() => ExecuteRowCommandAsync(command, explain: true), "tagging.list.key");
@@ -579,23 +581,34 @@ public sealed partial class TaggingPage
         else ActiveList.Selection.Select(index);
     }
 
-    /// <summary>Moves the cursor to <paramref name="index"/> (an entry the user picked) and hands over to the gallery.</summary>
-    internal async Task StartAsync(int? index)
+    /// <summary>Starts in the visible scope, optionally at the exact entry the user picked.</summary>
+    internal async Task StartAsync(TagQueueKey? key)
     {
-        if (StartTagging is not { } start || _queueWork.Ended) return;
-        int? target = index ?? TaggingQueueView.Resume(Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope);
-        if (target is not { } position || position < 0 || position >= Queue.Count) return;
-        TaggingWalkScope walk = new(_selectedGroupId, _ungroupedSelected, _effectiveScope, Queue.Items[position].Key);
-        if (index is { } at)
+        if (StartTagging is not { } start || !CanChange) return;
+        int scopeRevision = FocusWalkScopeRevision;
+        TaggingWalkScope walk = new(_selectedGroupId, _ungroupedSelected, _visibleOpenScope, key) { RequireStart = key != null };
+        if (key is { } selected)
         {
-            if (!CanChange) return;
-            Task<bool> moved = _queueWork.SetCursorAsync(at);
+            if (walk.OpenIndexOf(Queue, selected) < 0) { ShowStatus(NoOpenInView); return; }
+            Task<bool> moved = _queueWork.SetOpenCursorAsync(selected, walk.Includes);
             UpdateActions();
             bool done = await moved;
+            if (_queueWork.Ended) return;
             Show(keepScroll: true);
             if (!done) { ShowStatus(_queueWork.Status); return; }
+            if (scopeRevision != FocusWalkScopeRevision) return;
+            TaggingWalkScope current = new(_selectedGroupId, _ungroupedSelected, _visibleOpenScope, selected);
+            if (current.OpenIndexOf(Queue, selected) < 0) { ShowStatus(NoOpenInView); return; }
         }
-        else if (!CanStart) return;
+        else
+        {
+            if (TaggingQueueView.Resume(Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope) is not { } position)
+            {
+                ShowStatus(NoOpenInView);
+                return;
+            }
+            walk = walk with { Start = Queue.Items[position].Key };
+        }
         await start(walk);
     }
 

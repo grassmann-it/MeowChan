@@ -181,6 +181,9 @@ internal sealed class TaggingQueueController
     internal Task<bool> SetCursorAsync(int index) => index == Queue.Cursor ? Task.FromResult(true)
         : RunAsync(() => _host.SetTagQueueCursorAsync(index), _ => null);
 
+    internal Task<bool> SetOpenCursorAsync(TagQueueKey key, Func<TagQueueItem, bool> includes) =>
+        RunAsync(() => _host.SetTagQueueOpenCursorAsync(key, includes), _ => null);
+
     /// <summary>
     /// Appends a name to the stamp. Refused, with a sentence, when the name cannot be an own tag name, is already in the stamp, or the
     /// stamp holds <paramref name="capacity"/> names. The text may name several tags (<see cref="TagEntryParser"/>: spaces, commas,

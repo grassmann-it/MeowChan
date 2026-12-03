@@ -101,7 +101,12 @@ internal static class TaggingRowCommands
         {
             case TaggingCommands.ContinueHere:
                 if (!can.CanContinue || !can.CanChange) return TaggingCommandState.No("tagging.menu.reason.busy");
-                return lead.Item.State == TagQueueState.Open ? TaggingCommandState.Yes : TaggingCommandState.No("tagging.page.continue.notOpen");
+                int index = queue.IndexOf(lead.Key);
+                if (index >= 0 && queue.Items[index] is { State: not TagQueueState.Open })
+                    return TaggingCommandState.No("tagging.page.continue.notOpen");
+                return index >= 0 && TaggingQueueView.Shows(context.Filter, queue.Items[index].State)
+                    && context.Scope?.Invoke(queue.Items[index]) != false
+                    ? TaggingCommandState.Yes : TaggingCommandState.No("tagging.page.start.noVisibleOpen");
             case TaggingCommands.Tag:
                 if (selected.Count > 1) return TaggingCommandState.No("tagging.menu.reason.useTogether");
                 if (!can.CanTag) return TaggingCommandState.No("tagging.menu.reason.noTagging");

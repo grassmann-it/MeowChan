@@ -152,6 +152,18 @@ internal sealed class TagQueueStore
         return cursor == current.Cursor ? current : Commit(current, current.Items.ToList(), cursor, current.Stamp, token);
     });
 
+    /// <summary>Moves the cursor to the selected occurrence if it is still open and in scope.</summary>
+    internal TagQueueSnapshot SetOpenCursor(TagQueueKey key, Func<TagQueueItem, bool> includes, CancellationToken token = default) =>
+        _lease.RunExclusive(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            TagQueueSnapshot current = ReadWritable();
+            int index = current.IndexOf(key);
+            if (index < 0 || index == current.Cursor || current.Items[index].State != TagQueueState.Open || !includes(current.Items[index]))
+                return current;
+            return Commit(current, current.Items.ToList(), index, current.Stamp, token);
+        });
+
     /// <summary>Moves one entry so that it stands at <paramref name="index"/>; the cursor keeps standing on the same entry.</summary>
     internal TagQueueSnapshot Move(TagQueueKey key, int index, CancellationToken token = default) => _lease.RunExclusive(() =>
     {

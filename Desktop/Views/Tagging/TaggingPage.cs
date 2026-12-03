@@ -485,6 +485,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             RenderGroups();
             CaptureScope(queue);
             _rows = TaggingQueueView.Rows(queue, Filter, _effectiveScope, _selectedGroupId, _ungroupedSelected);
+            // The async gallery handoff can only narrow the open entries offered by this render.
+            HashSet<TagQueueKey> openKeys = _rows.Where(row => row.Item.State == TagQueueState.Open).Select(row => row.Key).ToHashSet();
+            _visibleOpenScope = item => openKeys.Contains(item.Key);
             UpdateOptionalColumns();
             // Only the shown list is bound: the other one holds no rows (no tiles or rows built behind the scenes).
             // Clear both native selection collections before replacing ItemsSource. Avalonia can retain the old
@@ -552,12 +555,17 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     private bool CanChange => _queueWork.CanChange;
 
-    private bool CanStart => _queueWork.Loaded && !_queueWork.Busy && !_queueWork.Loading && _queueWork.LoadError == null && !_queueWork.Ended
-        && StartTagging != null && _queueWork.HostReady && TaggingQueueView.Resume(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope) != null;
+    private Func<TagQueueItem, bool>? _visibleOpenScope;
+
+    private bool CanStart => CanChange && StartTagging != null
+        && TaggingQueueView.Resume(Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope) != null;
+
+    private string NoOpenInView => Texts.T(Filter == TaggingQueueFilter.Untagged && _rows.Count == 0
+        ? "tagging.page.filterEmpty.untagged" : "tagging.page.start.noVisibleOpen");
 
     private void UpdateActions()
     {
-        _startContext = TaggingQueueView.LastShown(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope)?.Description;
+        _startContext = TaggingQueueView.LastShown(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope)?.Description;
         UpdateStart();
         RefreshCommandStates();
         RefreshPanelActions();
@@ -566,7 +574,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
 
     private void UpdateStart()
     {
-        string? label = TaggingQueueView.StartLabel(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _effectiveScope);
+        string? label = TaggingQueueView.StartLabel(_queueWork.Queue, _selectedGroupId, _ungroupedSelected, _visibleOpenScope);
         _start.IsEnabled = label != null && CanStart;
         CommandBindings.ApplyLabeled(_start, "tagging.start", label ?? Texts.T("command.tagging.start"), tip =>
         {
@@ -578,7 +586,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 {
                     (true, _) => Texts.T("tagging.menu.reason.notReady"),
                     (false, TaggingEmptyKind.GroupEmpty) => _empty.Text ?? Texts.T("queue.empty"),
-                    (false, TaggingEmptyKind.FilterNoHits) when Filter == TaggingQueueFilter.Untagged => Texts.T("tagging.page.filterEmpty.untagged"),
+                    (false, _) when Filter != TaggingQueueFilter.All || Scope != null || _selectedGroupId != null || _ungroupedSelected => NoOpenInView,
                     _ => Texts.T(_queueWork.Queue.Count == 0 ? "queue.empty" : "queue.allDone")
                 };
                 tip += " · " + reason;

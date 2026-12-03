@@ -5597,6 +5597,7 @@
     "tagging.page.next": "Il giro riprende da qui.",
     "tagging.page.listName": "Voci della coda di tagging",
     "tagging.page.filterEmpty": "Nessuna voce ha questo stato.",
+    "tagging.page.start.noVisibleOpen": "In questa vista non ci sono voci da fare.",
     "tagging.page.filterEmpty.untagged": "Nessuna voce senza tag.",
     "tagging.page.keys": "{0} continua dalla voce selezionata · {1} la rimuove · {2} e {3} la spostano",
     "tagging.page.loading": "Lettura della coda di tagging…",

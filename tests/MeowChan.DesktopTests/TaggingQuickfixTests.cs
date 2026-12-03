@@ -146,6 +146,26 @@ public sealed class TaggingQuickfixTests : IDisposable
     });
 
     [Fact]
+    public void AReloadCannotExpandTheSetOfOpenEntriesThePageOffered() => WithPage(page =>
+    {
+        DesktopSessionHost host = (DesktopSessionHost)typeof(TaggingPage).GetField("_host", Private)!.GetValue(page)!;
+        Task.Run(() => host.StartAsync()).GetAwaiter().GetResult();
+        TagQueueItem decided = Item(1, TagQueueState.Done), first = Item(2), stillOpen = Item(3), newlyQueued = Item(4);
+        TaggingWalkScope? captured = null;
+        page.StartTagging = walk => { captured = walk; return Task.CompletedTask; };
+        Render(page, Queue(0, decided, first, stillOpen));
+        Assert.True(page.StartButton.IsEnabled);
+        page.StartAsync(null).GetAwaiter().GetResult();
+
+        TaggingWalkScope scope = Assert.IsType<TaggingWalkScope>(captured);
+        Assert.Equal(first.Key, scope.Start);
+        TagQueueSnapshot reloaded = Queue(0, decided with { State = TagQueueState.Open },
+            first with { State = TagQueueState.Done }, stillOpen, newlyQueued);
+        Assert.Equal(stillOpen.Key, Assert.Single(scope.OpenEntries(reloaded)).Key);
+        Assert.Empty((scope with { RequireStart = true }).OpenEntries(reloaded));
+    });
+
+    [Fact]
     public void OnlyAnExactMediaIndexMatchResolvesTheTagCountOfAVersionTwoEntry() => WithPage(page =>
     {
         TagQueueItem tagged = Bound(1), bare = Bound(2), absent = Bound(3), ambiguous = Bound(4);

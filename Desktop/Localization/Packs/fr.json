@@ -5591,6 +5591,7 @@
     "tagging.page.next": "Le parcours reprend ici.",
     "tagging.page.listName": "Entrées de la file d’étiquetage",
     "tagging.page.filterEmpty": "Aucune entrée n’a cet état.",
+    "tagging.page.start.noVisibleOpen": "Cette vue ne contient aucune entrée à faire.",
     "tagging.page.filterEmpty.untagged": "Aucune entrée sans étiquettes.",
     "tagging.page.keys": "{0} reprend à l’entrée sélectionnée · {1} la retire · {2} et {3} la déplacent",
     "tagging.page.loading": "Lecture de la file d’étiquetage…",

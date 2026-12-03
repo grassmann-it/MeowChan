@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -100,9 +101,15 @@ public sealed partial class TaggingPage
 
     private string SelectionTagCommand => SelectedCount > 1 ? TaggingCommands.TagTogether : TaggingCommands.Tag;
 
-    private ContextMenuBuilder? ComposeSelectionMenu() => SelectedCount == 0 ? null
-        : TaggingQueueMenu.ComposeSelection(CommandContext(), id =>
-            () => OpenActions.Start(() => ExecuteRowCommandAsync(id), "tagging.selection.more"));
+    private ContextMenuBuilder? ComposeSelectionMenu()
+    {
+        TaggingCommandContext context = CommandContext();
+        if (context.Lead is not { } lead) return null;
+        int scopeRevision = FocusWalkScopeRevision;
+        return TaggingQueueMenu.ComposeSelection(context, id => () => OpenActions.Start(() =>
+            id == TaggingCommands.ContinueHere && (scopeRevision != FocusWalkScopeRevision || Lead?.Key != lead.Key)
+                ? Task.CompletedTask : ExecuteRowCommandAsync(id), "tagging.selection.more"));
+    }
 
     internal ContextMenuModel? SelectionMenuModel() => ComposeSelectionMenu()?.ToModel();
     internal void ShowSelectionMenu() => _selectionMenuHost?.Activate();

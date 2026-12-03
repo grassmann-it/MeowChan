@@ -118,6 +118,9 @@ internal sealed partial class DesktopSessionHost
     internal Task<TagQueueSnapshot> SetTagQueueCursorAsync(int cursor, CancellationToken token = default)
         => TagQueueCommandAsync(nameof(SetTagQueueCursorAsync), store => store.SetCursor(cursor, token), token);
 
+    internal Task<TagQueueSnapshot> SetTagQueueOpenCursorAsync(TagQueueKey key, Func<TagQueueItem, bool> includes, CancellationToken token = default)
+        => TagQueueCommandAsync(nameof(SetTagQueueOpenCursorAsync), store => store.SetOpenCursor(key, includes, token), token);
+
     internal Task<TagQueueSnapshot> MoveInTagQueueAsync(TagQueueKey key, int index, CancellationToken token = default)
         => TagQueueCommandAsync(nameof(MoveInTagQueueAsync), store => store.Move(key, index, token), token);
 

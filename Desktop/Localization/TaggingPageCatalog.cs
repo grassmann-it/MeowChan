@@ -82,6 +82,7 @@ internal static class TaggingPageCatalog
         ("tagging.page.panel.multi", "Use {0} to rate and tag several selected entries.", "Verwende {0}, um mehrere ausgewählte Einträge zu bewerten und zu taggen."),
         ("tagging.page.listName", "Entries of the tagging queue", "Einträge der Tagging-Warteschlange"),
         ("tagging.page.filterEmpty", "No entry has this state.", "Kein Eintrag hat diesen Zustand."),
+        ("tagging.page.start.noVisibleOpen", "There are no open entries in this view.", "In dieser Ansicht gibt es keine offenen Einträge."),
         ("tagging.page.filterEmpty.untagged", "No entry without tags.", "Kein Eintrag ohne Tags."),
         ("tagging.page.keys", "{0} continues at the selected entry · {1} removes it · {2} and {3} move it", "{0} setzt beim ausgewählten Eintrag fort · {1} entfernt ihn · {2} und {3} verschieben ihn"),
         ("tagging.page.loading", "Reading the tagging queue…", "Tagging-Warteschlange wird gelesen…"),

@@ -3394,11 +3394,15 @@ storage limits are under **Storage and limits**.
 Open **Tagging** (German: **Taggen**) with its footer button right after Media (in Barebones under **More**) to see queue progress,
 the shared stamp editor and entries marked **Open**, **Finished** or **Skipped**.
 **Start tagging** or **Continue tagging (no. n)** opens a gallery walk over open entries. It gives the picture room with a compact filmstrip
-below it and the queue decisions in reach. In a short window the filmstrip folds away and the keyboard shortcuts still work. Browsing in the
-walk marks nothing as finished. Esc returns to your queue list or grid, with its filter and the selection still in that filter.
+below it and the queue decisions in reach. The walk uses the open entries shown by the current group and filter.
+Choose **Open** or **All entries** when reviewing finished or skipped entries and you want to start tagging open entries.
+In a short window the filmstrip folds away and the keyboard shortcuts still work. Browsing in the walk marks nothing as finished.
+Esc returns to your queue list or grid, with its filter and the selection still in that filter.
 
 **Deutsch:** **Taggen starten** oder **Weiter taggen** öffnet die offenen Einträge mit großem Bild, kompaktem Filmstreifen und den
-Entscheidungen für die Warteschlange. In niedrigen Fenstern bleibt der Filmstreifen verborgen. Die Tastenkürzel funktionieren weiter.
+Entscheidungen für die Warteschlange. Der Durchgang umfasst die offenen Einträge der gewählten Gruppe und des aktiven Filters.
+Wechsle von **Erledigt** oder **Übersprungen** zu **Offen** oder **Alle Einträge**, um offene Einträge zu taggen.
+In niedrigen Fenstern bleibt der Filmstreifen verborgen. Die Tastenkürzel funktionieren weiter.
 Esc bringt dich zur Liste oder zum Raster mit dem bisherigen Filter und den darin noch sichtbaren ausgewählten Einträgen.
 In the list, Enter continues at the selected entry, Delete removes it, Alt+Up/Down
 moves it, and the context menu changes its state. **Remove finished** and
