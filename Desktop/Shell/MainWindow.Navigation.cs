@@ -167,6 +167,8 @@ public partial class MainWindow
         _archivePage.QuickSettingsHost = CreateQuickSettingsHost(reader: true);
         _archivePage.GetFavorites = _session.GetFavorites;
         _archivePage.GetMediaRating = _session.GetMediaRating;
+        _archivePage.ReadSidecarExportRatings = _session.ReadSidecarExportRatings;
+        _archivePage.AllowsSidecarExport = asset => _session.AllowsMediaSidecar(asset.Key.Thread);
         _archivePage.SetMediaRatingAsync = SetMediaRatingAsync;
         _archivePage.CanChangeMediaRating = key => !_isClosing && !_ratingChanges.Contains(key);
         _archivePage.EditArchiveMediaTagsAsync = entry => EditGalleryMediaTagsAsync(entry);

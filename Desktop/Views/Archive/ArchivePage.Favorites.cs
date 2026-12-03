@@ -315,6 +315,9 @@ public partial class ArchivePage
         entry.Key.Thread.Source + " /" + entry.Key.Thread.Board + "/ " + entry.Key.Thread.Thread + " · " +
         (entry.OriginalFileName ?? entry.Key.MediaIdentifier) + " · " + MediaProvenanceText.FactSize(entry.Length);
 
+    internal Func<(IReadOnlyDictionary<FavoriteAssetKey, int> Ratings, IReadOnlyDictionary<FavoriteAssetKey, string> Labels)>? ReadSidecarExportRatings { get; set; }
+    internal Func<FavoriteExportAsset, bool>? AllowsSidecarExport { get; set; }
+
     internal async Task OpenOriginalExportAsync(IReadOnlyList<FavoriteExportAsset> frozenAssets, Control? origin = null,
         int missingCount = 0, string? scopeLabel = null)
     {
@@ -360,6 +363,12 @@ public partial class ArchivePage
         sourceTags.IsEnabled = _sourceTagSuggestions.Read != null && assets.Any(asset => BooruMediaIdentity.IsBooruThread(asset.Key.Thread));
         writeSidecar.IsEnabled = assets.Length > 0 && (privateTags.IsEnabled || sourceTags.IsEnabled);
         bool sidecarAvailable = writeSidecar.IsEnabled;
+        CheckBox writeXmp = OriginalExportOption("OriginalExportDigiKamXmp", "export.sidecar.digikam");
+        bool xmpAvailable = assets.Length > 0;
+        writeXmp.IsEnabled = xmpAvailable;
+        CheckBox ratingsOption = OriginalExportOption("OriginalExportRating", "export.sidecar.rating");
+        CheckBox labelsOption = OriginalExportOption("OriginalExportColorLabel", "export.sidecar.label");
+        ratingsOption.IsEnabled = labelsOption.IsEnabled = ReadSidecarExportRatings != null;
         TextBlock sidecarHint = new() { Text = Texts.T("export.sidecar.chooseTags"), TextWrapping = TextWrapping.Wrap, Classes = { "workspace-help" } };
         TextBlock pairLimitLabel = new() { Text = Texts.T("export.sidecar.pairLimit"), TextWrapping = TextWrapping.Wrap };
         pairLimitLabel.Classes.Add("workspace-field-label");
@@ -370,8 +379,24 @@ public partial class ArchivePage
         };
         AutomationProperties.SetAutomationId(pairLimit, "OriginalExportSidecarPairLimit");
         AutomationProperties.SetLabeledBy(pairLimit, pairLimitLabel);
-        StackPanel sidecarFields = new() { Spacing = 4, IsVisible = false, Children = { sidecarHint, privateTags, sourceTags, pairLimitLabel, pairLimit } };
-        writeSidecar.IsCheckedChanged += (_, _) => sidecarFields.IsVisible = writeSidecar.IsChecked == true;
+        StackPanel sidecarFields = new() { Spacing = 4, IsVisible = false, Children = { sidecarHint, privateTags, sourceTags, ratingsOption, labelsOption, pairLimitLabel, pairLimit } };
+        void RefreshSidecarFields()
+        {
+            bool xmp = writeXmp.IsChecked == true;
+            sidecarFields.IsVisible = xmp || writeSidecar.IsChecked == true;
+            ratingsOption.IsVisible = labelsOption.IsVisible = xmp;
+            sidecarHint.Text = Texts.T(xmp ? "export.sidecar.xmpHint" : "export.sidecar.chooseTags");
+        }
+        writeSidecar.IsCheckedChanged += (_, _) =>
+        {
+            if (writeSidecar.IsChecked == true) writeXmp.IsChecked = false;
+            RefreshSidecarFields();
+        };
+        writeXmp.IsCheckedChanged += (_, _) =>
+        {
+            if (writeXmp.IsChecked == true) writeSidecar.IsChecked = false;
+            RefreshSidecarFields();
+        };
         TextBlock targetLabel = new() { Text = Texts.T("export.target") }; targetLabel.Classes.Add("section-title");
         TextBlock unavailable = new() { Text = Texts.Count("viewer.favorites.unavailable", missingCount), TextWrapping = TextWrapping.Wrap, IsVisible = missingCount > 0 };
         unavailable.Classes.Add("workspace-warning");
@@ -384,8 +409,9 @@ public partial class ArchivePage
             templateNote.Classes.Add("workspace-help");
             content.Children.Add(templateNote);
         }
+        RefreshSidecarFields();
         content.Children.Add(hint); content.Children.Add(unavailable);
-        content.Children.Add(writeSidecar); content.Children.Add(sidecarFields); content.Children.Add(targetLabel);
+        content.Children.Add(writeSidecar); content.Children.Add(writeXmp); content.Children.Add(sidecarFields); content.Children.Add(targetLabel);
         content.Children.Add(destination); content.Children.Add(browse);
         AutomationProperties.SetLabeledBy(destination, targetLabel);
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
@@ -444,11 +470,14 @@ public partial class ArchivePage
         start.Click += async (_, _) =>
         {
             if (running || string.IsNullOrWhiteSpace(destination.Text)) return;
-            bool withSidecar = writeSidecar.IsChecked == true;
-            if (withSidecar && privateTags.IsChecked != true && sourceTags.IsChecked != true)
+            bool xmp = writeXmp.IsChecked == true;
+            bool withSidecar = xmp || writeSidecar.IsChecked == true;
+            bool withRatings = xmp && ratingsOption.IsChecked == true;
+            bool withLabels = xmp && labelsOption.IsChecked == true;
+            if (withSidecar && privateTags.IsChecked != true && sourceTags.IsChecked != true && !withRatings && !withLabels)
             {
-                Fail(Texts.T("export.sidecar.chooseTags"));
-                (privateTags.IsEnabled ? privateTags : sourceTags).Focus();
+                Fail(Texts.T(xmp ? "export.sidecar.chooseXmpFields" : "export.sidecar.chooseTags"));
+                (privateTags.IsEnabled ? privateTags : sourceTags.IsEnabled ? sourceTags : ratingsOption).Focus();
                 return;
             }
             int limit = OriginalExportSidecarOptions.DefaultPairLimit;
@@ -460,7 +489,7 @@ public partial class ArchivePage
                 return;
             }
             running = true; start.IsEnabled = browse.IsEnabled = openFolder.IsEnabled = false;
-            writeSidecar.IsEnabled = sidecarFields.IsEnabled = false;
+            writeSidecar.IsEnabled = writeXmp.IsEnabled = sidecarFields.IsEnabled = false;
             CommandBindings.Apply(cancel, "export.cancel");
             cancel.Focus();
             Notice(Texts.T("viewer.export.running"));
@@ -484,7 +513,12 @@ public partial class ArchivePage
                             source = await Task.Run(read, run.Token);
                         if (source == null) { Fail(Texts.T("booru.media.details.unavailable")); return; }
                     }
-                    sidecar = new OriginalExportSidecarOptions(limit, own, source);
+                    IReadOnlyDictionary<FavoriteAssetKey, int>? ratings = null;
+                    IReadOnlyDictionary<FavoriteAssetKey, string>? labels = null;
+                    if ((withRatings || withLabels) && ReadSidecarExportRatings is { } readRatings)
+                        (ratings, labels) = await Task.Run(readRatings, run.Token);
+                    sidecar = new OriginalExportSidecarOptions(limit, own, source, xmp, withRatings ? ratings : null,
+                        withLabels ? labels : null, AllowsSidecarExport);
                 }
                 exportStarted = true;
                 FavoriteExportResult result = await FavoriteOriginalExporter.ExportAsync(assets, destination.Text,
@@ -508,6 +542,7 @@ public partial class ArchivePage
                 CommandBindings.Apply(cancel, "export.close");
                 sidecarFields.IsEnabled = !exportStarted && !run.IsCancellationRequested;
                 writeSidecar.IsEnabled = sidecarAvailable && sidecarFields.IsEnabled;
+                writeXmp.IsEnabled = xmpAvailable && sidecarFields.IsEnabled;
                 start.IsEnabled = !exportStarted && !run.IsCancellationRequested;
                 browse.IsEnabled = assets.Length > 0;
                 openFolder.IsEnabled = !string.IsNullOrWhiteSpace(destination.Text);

@@ -64,6 +64,42 @@ public sealed class OriginalExportSidecarTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task XmpExportsOnlyChosenRatingFieldBesideACopyAndPreservesForeignSidecar(bool stars)
+    {
+        using TempDirectory fixture = new();
+        FavoriteExportAsset original = CreateOriginal(fixture.Path, new("test", "g", "42"), "first");
+        string destination = Path.Combine(fixture.Path, "export");
+        string firstPath = Assert.Single((await FavoriteOriginalExporter.ExportAsync([original], destination)).Items).Path!;
+        string foreign = firstPath + ".xmp";
+        byte[] source = await File.ReadAllBytesAsync(firstPath);
+        const string foreignMetadata = "<foreign:provenance xmlns:foreign=\"urn:fixture\"/>";
+        await File.WriteAllTextAsync(foreign, foreignMetadata);
+
+        var options = new OriginalExportSidecarOptions(xmp: true,
+            ratings: stars ? new Dictionary<FavoriteAssetKey, int> { [original.Key] = 4 } : null,
+            labels: stars ? null : new Dictionary<FavoriteAssetKey, string> { [original.Key] = "blue" });
+        FavoriteExportResult result = await FavoriteOriginalExporter.ExportAsync([original], destination, null, options, default);
+        Assert.Equal(1, result.Copied);
+        string secondPath = Assert.Single(result.Items).Path!;
+        Assert.NotEqual(firstPath, secondPath);
+        Assert.Equal(foreignMetadata, await File.ReadAllTextAsync(foreign));
+        Assert.Equal(source, await File.ReadAllBytesAsync(firstPath));
+        Assert.Equal(source, await File.ReadAllBytesAsync(secondPath));
+        string exportedSidecar = secondPath + ".xmp";
+        DigiKamXmpParseResult metadata = DigiKamXmpCodec.Parse(await File.ReadAllBytesAsync(exportedSidecar));
+        Assert.True(metadata.Success);
+        Assert.Empty(metadata.Tags);
+        Assert.DoesNotContain("subject", await File.ReadAllTextAsync(exportedSidecar), StringComparison.Ordinal);
+        Assert.Equal(stars ? DigiKamXmpFieldState.Value : DigiKamXmpFieldState.Missing, metadata.RatingState);
+        Assert.Equal(stars ? DigiKamXmpFieldState.Missing : DigiKamXmpFieldState.Value, metadata.ColorState);
+        Assert.Equal(stars ? (int?)4 : null, metadata.Rating);
+        Assert.Equal(stars ? null : "blue", metadata.Color);
+        Assert.Equal(1, (await FavoriteOriginalExporter.ExportAsync([original], destination, null, options, default)).AlreadyExists);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CancellingDuringPublicationCompletesTheCurrentPairAndSkipsTheNext(bool preexisting)

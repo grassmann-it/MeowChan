@@ -313,6 +313,7 @@ internal sealed partial class GalleryViewer
             // A command presenter (shortcut or language change) may have replaced the row with plain text.
             if (!ReferenceEquals(button.Content, item.Root)) button.Content = item.Root;
         }
+        _importSidecar.IsEnabled = CanImportSidecar;
         RefreshFrameCommands(); // the moment-dependent rows are enabled exactly while they can act
         RefreshSavedRotationMenu();
         RefreshFitModeRows();
