@@ -199,14 +199,43 @@ public partial class DownloadQueue
 
     /// <summary>The profile's configured private tag write limits, used when a commit carries media tags over.</summary>
     internal Tags.PrivateTagLimits PrivateTagLimits { get; set; } = new();
-    public Task CheckTargetsAsync(CancellationToken cancellationToken = default) => _targets.CheckBlockedAsync(true, cancellationToken);
+    public async Task CheckTargetsAsync(CancellationToken cancellationToken = default)
+    {
+        try { await RecheckBlockedTargetsAsync(true, cancellationToken).ConfigureAwait(false); }
+        catch (ProducerSuspendedException) { }
+    }
     internal DownloadTargetGate TargetGate => _targets;
 
     // Probe the same filesystem as the file-write fence, including mounts below the watch root.
     private static string TargetPath(DownloadItem item) => Path.GetDirectoryName(item.DestinationPath)!;
 
     private bool IsTargetBlocked(DownloadItem item) =>
-        item.QueueProfileFailure == null && _targets.IsBlocked(TargetPath(item), item.ExpectedTargetVolume);
+        item.QueueProfileFailure == null && _targets.IsBlocked(TargetPath(item), item.ExpectedSize, item.ExpectedTargetVolume);
+
+    private void ReviseBlockedDemandLocked(DownloadItem previous, DownloadItem replacement)
+    {
+        if (JournalFor(replacement) != null && previous.QueueProfileFailure == null && previous.ExpectedSize != replacement.ExpectedSize
+            && previous.ExpectedTargetVolume == replacement.ExpectedTargetVolume
+            && _targets.ReviseBlockedDemand(TargetPath(replacement), replacement.ExpectedTargetVolume, replacement.ExpectedSize))
+            SignalTargetPollLocked();
+    }
+
+    private void SignalTargetPollLocked()
+    {
+        TaskCompletionSource old = _targetChanged;
+        _targetChanged = CreateCompletionSource();
+        old.TrySetResult();
+    }
+
+    private async Task RecheckBlockedTargetsAsync(bool force, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_targets.NextCheckAt == null) return;
+        using Transition execution = BeginTransition();
+        await _targets.CheckBlockedAsync(force, cancellationToken, profile =>
+            GetQueueProfileError(null, execution.Admission, out _, requireToken: true, targetProfile: profile) == null)
+            .ConfigureAwait(false);
+    }
 
     internal void NotifyAdmissionTargetsChanged()
     {
@@ -224,9 +253,7 @@ public partial class DownloadQueue
         lock (_stateLock)
         {
             if (_stopping) return;
-            TaskCompletionSource old = _targetChanged;
-            _targetChanged = CreateCompletionSource();
-            old.TrySetResult();
+            SignalTargetPollLocked();
             if (_targetPolling == null && !_producerSuspended && _targetPollingFailures < MaxLoopFailures && _targets.NextCheckAt != null)
                 _targetPolling = Task.Run(() => SuperviseLoopAsync(PollTargetsAsync, schedule: false));
             if (_workStore != null) SignalScheduleLocked();
@@ -262,10 +289,13 @@ public partial class DownloadQueue
                 {
                     try
                     {
-                        using Transition execution = BeginTransition();
-                        await _targets.CheckBlockedAsync(false, _lifetime.Token).ConfigureAwait(false);
+                        await RecheckBlockedTargetsAsync(false, _lifetime.Token).ConfigureAwait(false);
                     }
-                    catch (ProducerSuspendedException) { }
+                    catch (ProducerSuspendedException)
+                    {
+                        // Suspension can win between the resume wait and acquiring a Use.
+                        await Task.Delay(DownloadTargetGate.RecheckInterval, _timeProvider, _lifetime.Token).ConfigureAwait(false);
+                    }
                 }
                 lock (_stateLock) _targetPollingFailures = 0;
             }
@@ -318,11 +348,12 @@ public partial class DownloadQueue
                 DownloadTargetGate.ProbeResult target;
                 using (Transition execution = BeginTransition(item))
                 {
-                    if (!PrepareQueueProfile(ref item, execution.Admission, out _, scheduled: expected != null)) return null;
+                    if (!PrepareQueueProfile(ref item, execution.Admission, out ProfileLease? profile, scheduled: expected != null)) return null;
                     if (item.QueueProfileFailure != null) return item;
                     RequireCurrentAdmissionTarget(item);
                     target = await _targets.ProbeTargetAsync(TargetPath(item), item.ExpectedSize, linked.Token,
-                        volume: item.ExpectedTargetVolume, captureVolume: item.IsAdmissionTargetCurrent != null).ConfigureAwait(false);
+                        volume: item.ExpectedTargetVolume, captureVolume: item.IsAdmissionTargetCurrent != null,
+                        profile: profile, allowSmallerReserveProbe: expected == null && (profile == null || execution.Admission != null)).ConfigureAwait(false);
                 }
                 if (target.Ready)
                     return item.IsAdmissionTargetCurrent != null ? item.WithTargetVolume(target.Volume!) : item;
@@ -1171,7 +1202,13 @@ public partial class DownloadQueue
                     { _reservedSuccessors--; PulseCapacityLocked(); }
                     existing.Replacement = needsSuccessor ? item : null;
                 }
-                else { DetachFilter(existing); existing.Item = item; AttachFilter(existing); }
+                else
+                {
+                    ReviseBlockedDemandLocked(existing.Item, item);
+                    DetachFilter(existing);
+                    existing.Item = item;
+                    AttachFilter(existing);
+                }
                 ready = new List<QueuedDownload>();
             }
             else
@@ -1643,6 +1680,7 @@ public partial class DownloadQueue
         // An external owner has no journal: every job end that is neither a commit nor a reported
         // failure must reach it as a cancellation, or its completion would never terminate.
         bool externalReported = false;
+        ProfileLease? expectedLease = null;
         using AsyncCancellationLink cancellation = new(job.ThreadState.Token, job.EpochToken);
         try
         {
@@ -1650,7 +1688,6 @@ public partial class DownloadQueue
             cancellation.Token.ThrowIfCancellationRequested();
             // Freeze the consumer identity alongside the already-owned job Use,
             // before durable eligibility can itself finalize expired work.
-            ProfileLease? expectedLease = null;
             if ((job.Item.QueueProfileFailure ??
                 GetQueueProfileError(job.Item, producerAdmission, out expectedLease, requireToken: true)) is { } failure)
             {
@@ -1663,7 +1700,7 @@ public partial class DownloadQueue
                     .RequireProfileWriteAdmission(expectedLease);
             if (!CanRunDurable(job.Item, producerAdmission)) return;
             if (!await _targets.CheckAsync(TargetPath(job.Item), job.Item.ExpectedSize, cancellation.Token,
-                    volume: job.Item.ExpectedTargetVolume).ConfigureAwait(false))
+                    volume: job.Item.ExpectedTargetVolume, profile: expectedLease).ConfigureAwait(false))
             { targetBlocked = true; return; }
             DownloadWorker worker = new DownloadWorker(job.Item, _bandwidthLimiter, _mediaStore, _bodyIdleTimeout, _timeProvider,
                 _logger, notifyThread: _workStore == null && job.Item.Thread is not IExternalMediaWorkOwner)
@@ -1713,7 +1750,7 @@ public partial class DownloadQueue
         {
             // Storage waits are not network attempts. Keep DueAt, 404 count and source-end deadline intact.
             targetBlocked = true;
-            _targets.Block(TargetPath(job.Item), exception, job.Item.ExpectedTargetVolume);
+            _targets.Block(TargetPath(job.Item), exception, job.Item.ExpectedTargetVolume, job.Item.ExpectedSize, expectedLease);
         }
         catch (Exception exception)
         {
@@ -1771,6 +1808,7 @@ public partial class DownloadQueue
                     job.IsActive = false;
                     if (job.Replacement != null && job.Item.QueueProfileFailure == null)
                     {
+                        ReviseBlockedDemandLocked(job.Item, job.Replacement);
                         DetachFilter(job);
                         job.Item = job.Replacement;
                         AttachFilter(job);
@@ -1796,6 +1834,7 @@ public partial class DownloadQueue
                     if (job.Replacement is DownloadItem replacement && !_stopping && !job.ThreadState.Token.IsCancellationRequested
                         && !_cancelledThreads.TryGetValue(replacement.Thread, out _))
                     {
+                        ReviseBlockedDemandLocked(job.Item, replacement);
                         QueuedDownload successor = new QueuedDownload(job.Identity, replacement.DownloadUri.ToString(), replacement, job.ThreadState);
                         _jobs.Add(job.Identity, successor);
                         AttachFilter(successor);

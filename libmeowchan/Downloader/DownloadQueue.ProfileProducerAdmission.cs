@@ -62,7 +62,7 @@ public partial class DownloadQueue
         return expected;
     }
 
-    private string? GetExecutionProfileError(DownloadItem? item, out ProfileLease? expected)
+    private string? GetExecutionProfileError(DownloadItem? item, out ProfileLease? expected, ProfileLease? targetProfile = null)
     {
         ProfileLease? bound, store;
         lock (_stateLock)
@@ -70,7 +70,7 @@ public partial class DownloadQueue
             bound = _boundProfileLease;
             store = (_workStore as WorkStateStore)?.ProfileLease;
         }
-        ProfileLease? content = item?.ContentProfileLease;
+        ProfileLease? content = item?.ContentProfileLease ?? targetProfile;
         expected = bound ?? store ?? content;
         if (store != null && !ReferenceEquals(store, expected))
             return "The queue work store belongs to a different profile lease.";
@@ -80,9 +80,9 @@ public partial class DownloadQueue
     }
 
     private string? GetQueueProfileError(DownloadItem? item, ProfileAdmissionToken? admission,
-        out ProfileLease? expected, bool requireToken)
+        out ProfileLease? expected, bool requireToken, ProfileLease? targetProfile = null)
     {
-        if (GetExecutionProfileError(item, out expected) is { } error) return error;
+        if (GetExecutionProfileError(item, out expected, targetProfile) is { } error) return error;
         if (expected is { IsHeld: false }) return "The queue profile lease is no longer held.";
         // A paused compatibility queue can observe reservations without a producer
         // token. Actual workers still require the job's token for profile media.
@@ -158,6 +158,7 @@ public partial class DownloadQueue
             _producerSuspended = false;
             _transferEpoch = new CancellationTokenSource();
             _producerResumed.TrySetResult();
+            SignalTargetPollLocked();
             PulseCapacityLocked();
             SignalScheduleLocked();
             if (_targetPolling == null && _targetPollingFailures < MaxLoopFailures && _targets.NextCheckAt != null)
