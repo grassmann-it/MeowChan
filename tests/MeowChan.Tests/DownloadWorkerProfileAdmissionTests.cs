@@ -1,8 +1,13 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
 
 namespace MeowChan.Tests;
 
@@ -400,9 +405,7 @@ public sealed class DownloadWorkerProfileAdmissionTests
             Assert.Empty(item.Thread.MediaFailures);
             Assert.False(queue.WaitForIdleAsync().IsCompleted);
 
-            queue.DetachProfileEpoch(wrong);
-            await wrong.Close().WaitAsync(Deadline);
-            queue.InstallProfileEpoch(recovered);
+            await ReplaceEpochAsync(queue, wrong, recovered);
             await queue.SetPausedAsync(false);
             await queue.WaitForIdleAsync().WaitAsync(Deadline);
 
@@ -418,6 +421,196 @@ public sealed class DownloadWorkerProfileAdmissionTests
             await queue.StopAllAsync().WaitAsync(Deadline);
             await wrong.Close(); wrong.Dispose();
             await recovered.Close(); recovered.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ValidReadmissionBeforeResumeDoesNotDisplaceAcceptedProfileFailure(bool foreignItem)
+    {
+        using TempDirectory root = new();
+        using TempDirectory other = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        using ProfileLease foreign = ProfileLease.Acquire(other.Path);
+        WorkStateStore work = new(root.Path, lease);
+        lease.Admission.CompleteStartup(); foreign.Admission.CompleteStartup();
+        int requests = 0;
+        using StubImageBoard board = Board(() => Interlocked.Increment(ref requests));
+        DownloadItem valid = Item(board, root.Path, lease);
+        DownloadItem rejected = foreignItem ? Item(board, root.Path, foreign, valid.Thread) : valid;
+        WorkResource owner = BindableOwner(work, valid, root.Path);
+        FailureSink failures = new(() => valid.Thread.MediaFailures.GetValueOrDefault(valid.MediaIdentifier));
+        using Logger logger = new LoggerConfiguration().WriteTo.Sink(failures).CreateLogger();
+        DownloadQueue queue = new(1, long.MaxValue, maxPendingDownloads: 2, logger: logger);
+        using ProfileProducerEpoch wrong = new((foreignItem ? lease : foreign).Admission.EnterOrdinaryWriter());
+        using ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            await queue.SetPausedAsync(true);
+            queue.InstallProfileEpoch(wrong);
+            queue.BindWork(valid.Thread, owner);
+            var before = work.QueryCounts;
+            Assert.True(queue.TryEnqueue(rejected));
+            Assert.False(queue.TryEnqueue(rejected)); // Duplicate, not another accepted notice.
+            Assert.Empty(failures.Messages);
+            Assert.Equal(before, work.QueryCounts);
+
+            await ReplaceEpochAsync(queue, wrong, recovered);
+            Assert.True(foreignItem ? await queue.EnqueueAsync(valid).WaitAsync(Deadline) : queue.TryEnqueue(valid));
+            Assert.False(queue.TryEnqueue(valid));
+            if (foreignItem) Assert.False(queue.TryEnqueue(rejected));
+            Assert.Equal((0, 2, 0), queue.GetCapacitySnapshot());
+            Assert.Empty(failures.Messages);
+            Assert.Empty(valid.Thread.MediaFailures);
+            Assert.Equal(0, requests);
+
+            await queue.SetPausedAsync(false);
+            await queue.WaitForIdleAsync().WaitAsync(Deadline);
+            string expectedFailure = ProfileFailureMessage(foreignItem);
+            Assert.Equal((expectedFailure, (string?)expectedFailure), Assert.Single(failures.Messages));
+            Assert.Equal(1, requests);
+            Assert.True(valid.Thread.IsMediaDownloaded(valid.MediaIdentifier));
+            Assert.Empty(valid.Thread.MediaFailures);
+            Assert.Equal(MediaWorkStatus.Succeeded, Assert.Single(work.LoadMedia(owner.Url, owner.Generation)).Status);
+            Assert.Equal(Payload, await File.ReadAllBytesAsync(valid.DestinationPath));
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+        }
+        finally
+        {
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await wrong.Close();
+            await recovered.Close();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SchedulerLosingItsAuthorityDoesNotQuarantineAnyRevision(bool replace)
+    {
+        using TempDirectory root = new();
+        using TempDirectory other = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        using ProfileLease foreign = ProfileLease.Acquire(other.Path);
+        WorkStateStore work = new(root.Path, lease);
+        lease.Admission.CompleteStartup(); foreign.Admission.CompleteStartup();
+        ConcurrentQueue<Uri> requests = new();
+        TaskCompletionSource requested = Signal();
+        using StubImageBoard board = StubImageBoardFactory.Create((request, _) =>
+        {
+            requests.Enqueue(request.RequestUri!);
+            requested.TrySetResult();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Payload) });
+        });
+        DownloadItem old = Item(board, root.Path, lease);
+        DownloadItem newer = new(new Uri("https://stub.test/media/revised.bin"), old.DestinationPath, board,
+            old.Thread, old.MediaIdentifier, old.ExpectedSize, old.ExpectedMd5) { ContentProfileLease = lease };
+        WorkResource owner = BindableOwner(work, old, root.Path);
+        Assert.True(work.CommitMedia(SavedRow(owner, old, root.Path) with
+        {
+            Status = MediaWorkStatus.Waiting, DueAt = DateTimeOffset.UnixEpoch
+        }));
+        using ProfileProducerEpoch original = new(lease.Admission.EnterOrdinaryWriter());
+        using ProfileProducerEpoch wrong = new(foreign.Admission.EnterOrdinaryWriter());
+        using ProfileProducerEpoch recovered = new(lease.Admission.EnterOrdinaryWriter());
+        DownloadQueue queue = new(1, long.MaxValue);
+        TaskCompletionSource selected = Signal(), release = Signal(), nextPass = Signal();
+        int passes = 0;
+        queue.BeforeSchedulePass = () => { if (Interlocked.Increment(ref passes) == 2) nextPass.TrySetResult(); };
+        queue.BeforeScheduledAdmission = _ => { selected.TrySetResult(); return release.Task; };
+        ConcurrentQueue<string> warnings = new();
+        queue.PersistenceFailed += warnings.Enqueue;
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            await queue.SetPausedAsync(true);
+            queue.InstallProfileEpoch(original);
+            queue.BindWork(old.Thread, owner);
+            await selected.Task.WaitAsync(Deadline);
+            if (replace)
+            {
+                Assert.True(queue.TryEnqueue(newer)); // The scheduler already captured the old row.
+                Assert.Equal(newer.DownloadUri.AbsoluteUri, Assert.Single(work.LoadMedia(owner.Url, owner.Generation)).DownloadUrl);
+            }
+
+            await ReplaceEpochAsync(queue, original, wrong);
+            var before = work.QueryCounts;
+            release.TrySetResult();
+            await nextPass.Task.WaitAsync(Deadline); // The captured retry attempted admission under the wrong token.
+            Assert.Equal(before, work.QueryCounts);
+            Assert.Empty(requests);
+            Assert.Empty(warnings);
+            Assert.Empty(old.Thread.MediaFailures);
+
+            await ReplaceEpochAsync(queue, wrong, recovered);
+            await queue.SetPausedAsync(false);
+            await requested.Task.WaitAsync(Deadline);
+            await queue.WaitForIdleAsync().WaitAsync(Deadline);
+            DownloadItem completed = replace ? newer : old;
+            Assert.Equal(completed.DownloadUri, Assert.Single(requests));
+            MediaWork actual = Assert.Single(work.LoadMedia(owner.Url, owner.Generation));
+            Assert.Equal(completed.DownloadUri.AbsoluteUri, actual.DownloadUrl);
+            Assert.Equal(MediaWorkStatus.Succeeded, actual.Status);
+            Assert.True(completed.Thread.IsMediaDownloaded(completed.MediaIdentifier));
+            Assert.Empty(warnings);
+            Assert.Empty(old.Thread.MediaFailures);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await original.Close();
+            await wrong.Close();
+            await recovered.Close();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManualRetryWithForeignTokenDoesNotReadOrChangeJournal(bool memory)
+    {
+        using TempDirectory root = new();
+        using TempDirectory other = new();
+        using ProfileLease lease = ProfileLease.Acquire(root.Path);
+        using ProfileLease foreign = ProfileLease.Acquire(other.Path);
+        WorkStateStore? sqlite = memory ? null : new(root.Path, lease);
+        IWorkStateStore work = (IWorkStateStore?)sqlite ?? new MemoryWorkStateStore();
+        lease.Admission.CompleteStartup(); foreign.Admission.CompleteStartup();
+        int requests = 0;
+        using StubImageBoard board = Board(() => Interlocked.Increment(ref requests));
+        DownloadItem item = Item(board, root.Path, lease);
+        WorkResource owner = BindableOwner(work, item, root.Path);
+        MediaWork row = SavedRow(owner, item, root.Path) with { Status = MediaWorkStatus.NeedsIntervention };
+        Assert.True(work.CommitMedia(row));
+        using ProfileProducerEpoch wrong = new(foreign.Admission.EnterOrdinaryWriter());
+        DownloadQueue queue = new(1, long.MaxValue);
+        try
+        {
+            queue.ConfigureWorkState(work);
+            queue.BindProfileLease(lease);
+            await queue.SetPausedAsync(true);
+            queue.InstallProfileEpoch(wrong);
+            queue.BindWork(item.Thread, owner);
+            var before = sqlite?.QueryCounts;
+            var accessBefore = WorkStateAccess.For(work).Counts;
+
+            Assert.Equal(0, queue.RequestMediaRetry(item.Thread, item.MediaIdentifier));
+            Assert.Equal(0, queue.RequestMediaRetry(item.Thread));
+            Assert.Equal(before, sqlite?.QueryCounts);
+            Assert.Equal(accessBefore, WorkStateAccess.For(work).Counts);
+            Assert.Equal(row, Assert.Single(work.LoadMedia(owner.Url, owner.Generation)));
+            Assert.Equal((0, 0, 0), queue.GetCapacitySnapshot());
+            Assert.Equal(0, requests);
+        }
+        finally
+        {
+            await queue.StopAllAsync().WaitAsync(Deadline);
+            await wrong.Close();
         }
     }
 
@@ -606,10 +799,44 @@ public sealed class DownloadWorkerProfileAdmissionTests
     private static string ProfileFailureMessage(bool foreignItem) => foreignItem
         ? "The queue media item belongs to a different profile lease."
         : "The profile admission token cannot be used for this operation.";
-    private static DownloadItem Item(StubImageBoard board, string root, ProfileLease? lease) => new(
+    private static DownloadItem Item(StubImageBoard board, string root, ProfileLease? lease, IThread? thread = null) => new(
         new Uri("https://stub.test/media/456.bin"), Path.Combine(root, "media", "456.bin"), board,
-        board.GetThread(new Uri("https://stub.test/g/thread/123")), "456", Payload.Length,
+        thread ?? board.GetThread(new Uri("https://stub.test/g/thread/123")), "456", Payload.Length,
         Convert.ToBase64String(MD5.HashData(Payload))) { ContentProfileLease = lease };
+
+    private static WorkResource BindableOwner(IWorkStateStore work, DownloadItem item, string root) => work.CommitIntent(new()
+    {
+        Url = item.Thread.Url, Generation = 1, OutputRoot = root, Intent = WorkIntent.Watching, IsThread = true
+    });
+
+    private static MediaWork SavedRow(WorkResource owner, DownloadItem item, string root) => new()
+    {
+        ResourceUrl = owner.Url, Generation = owner.Generation, MediaIdentifier = item.MediaIdentifier,
+        DestinationPath = item.DestinationPath, DownloadUrl = item.DownloadUri.AbsoluteUri,
+        ExpectedSize = item.ExpectedSize, ExpectedMd5 = item.ExpectedMd5,
+        TargetVolume = DownloadVolumeIdentity.Read(root) ?? throw new InvalidOperationException("Test volume unavailable.")
+    };
+
+    private static async Task ReplaceEpochAsync(DownloadQueue queue, ProfileProducerEpoch old, ProfileProducerEpoch next)
+    {
+        await queue.SuspendProfileProducersAsync().WaitAsync(Deadline);
+        await old.Close().WaitAsync(Deadline);
+        queue.DetachProfileEpoch(old);
+        queue.InstallProfileEpoch(next);
+        queue.ResumeProfileProducers();
+    }
+
+    private sealed class FailureSink(Func<string?> readRecipient) : ILogEventSink
+    {
+        internal ConcurrentQueue<(string Reported, string? Received)> Messages { get; } = new();
+        public void Emit(LogEvent logEvent)
+        {
+            // Emitted once after the queue calls the recipient, even if a later commit clears MediaFailures.
+            if (logEvent.MessageTemplate.Text == "Error downloading {DownloadUri}" && logEvent.Exception is { } failure)
+                Messages.Enqueue((failure.Message, readRecipient()));
+        }
+    }
+
     private static StubImageBoard Board(Action? request = null) => StubImageBoardFactory.Create((_, _) =>
     {
         request?.Invoke();

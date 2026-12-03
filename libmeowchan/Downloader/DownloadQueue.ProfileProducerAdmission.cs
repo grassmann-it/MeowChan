@@ -62,7 +62,7 @@ public partial class DownloadQueue
         return expected;
     }
 
-    private string? GetExecutionProfileError(DownloadItem item, out ProfileLease? expected)
+    private string? GetExecutionProfileError(DownloadItem? item, out ProfileLease? expected)
     {
         ProfileLease? bound, store;
         lock (_stateLock)
@@ -70,15 +70,16 @@ public partial class DownloadQueue
             bound = _boundProfileLease;
             store = (_workStore as WorkStateStore)?.ProfileLease;
         }
-        expected = bound ?? store ?? item.ContentProfileLease;
+        ProfileLease? content = item?.ContentProfileLease;
+        expected = bound ?? store ?? content;
         if (store != null && !ReferenceEquals(store, expected))
             return "The queue work store belongs to a different profile lease.";
-        if (item.ContentProfileLease != null && !ReferenceEquals(item.ContentProfileLease, expected))
+        if (content != null && !ReferenceEquals(content, expected))
             return "The queue media item belongs to a different profile lease.";
         return null;
     }
 
-    private string? GetQueueProfileError(DownloadItem item, ProfileAdmissionToken? admission,
+    private string? GetQueueProfileError(DownloadItem? item, ProfileAdmissionToken? admission,
         out ProfileLease? expected, bool requireToken)
     {
         if (GetExecutionProfileError(item, out expected) is { } error) return error;
@@ -90,15 +91,25 @@ public partial class DownloadQueue
                 ? "Profile media execution requires the queue job's producer admission." : null;
         if (expected == null)
             return "Profile queue execution has no expected lease. Root must call BindProfileLease before installing the first producer epoch.";
-        return expected.Admission.IsActiveOrdinary(admission)
-            ? null : "The profile admission token cannot be used for this operation.";
+        try
+        {
+            // The producer Use owns the token's lifetime. Reuse the kernel's
+            // membership and role checks; actual writers pin their own I/O.
+            expected.Admission.RunWithToken(admission, static () => true, ProfileAdmissionKind.Ordinary);
+            return null;
+        }
+        catch (InvalidOperationException failure) { return failure.Message; }
     }
 
-    private bool PrepareQueueProfile(ref DownloadItem item, ProfileAdmissionToken? admission, out ProfileLease? lease)
+    private bool PrepareQueueProfile(ref DownloadItem item, ProfileAdmissionToken? admission, out ProfileLease? lease,
+        bool scheduled = false)
     {
         bool external = item.Thread is IExternalMediaWorkOwner;
         string? error = GetQueueProfileError(item, admission, out lease, requireToken: external || JournalFor(item) != null);
-        if (item.QueueProfileFailure != null || error == null) return true;
+        if (error == null || item.QueueProfileFailure != null) return true;
+        // A saved retry is not a new user admission. Without authority it must
+        // leave its journal row (and any successor) alone.
+        if (scheduled) throw new ScheduledProfileAdmissionException();
         // External owners require a durable admission receipt before queue publication.
         if (external) return false;
         item = item.WithQueueProfileFailure(error);
@@ -125,7 +136,9 @@ public partial class DownloadQueue
             if (_producerEpoch != null && !ReferenceEquals(_producerEpoch, epoch))
                 throw new InvalidOperationException("The old queue epoch must drain first.");
             _profileBindingClosed = true;
+            bool changed = !ReferenceEquals(_producerEpoch, epoch);
             _producerEpoch = epoch;
+            if (changed && _scheduleTask != null) SignalScheduleLocked();
         }
     }
 
@@ -242,4 +255,5 @@ public partial class DownloadQueue
         }
     }
     private sealed class ProducerSuspendedException() : InvalidOperationException("Queue producer execution is suspended.");
+    private sealed class ScheduledProfileAdmissionException : Exception { }
 }
