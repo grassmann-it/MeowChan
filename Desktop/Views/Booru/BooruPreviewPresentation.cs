@@ -14,7 +14,7 @@ namespace MeowChan.Desktop.Booru;
 /// <summary>Masks only the child picture. The caller still owns permission and must rebind the presentation with its target.</summary>
 internal sealed class BooruPreviewPresentation : Panel
 {
-    private static readonly BlurEffect Blur = new() { Radius = 22 };
+    private BlurEffect? _blur;
     private readonly Border _picture;
     private readonly TextBlock _notice = new()
     {
@@ -124,7 +124,7 @@ internal sealed class BooruPreviewPresentation : Panel
         bool reveal = Treatment == BooruPreviewTreatment.Blur && (_keyboard || _hover) && _canReveal?.Invoke() != false;
         bool hidden = Treatment == BooruPreviewTreatment.Hide;
         bool blurred = Treatment == BooruPreviewTreatment.Blur && !reveal;
-        _picture.Effect = blurred ? Blur : null;
+        _picture.Effect = blurred ? (_blur ??= new BlurEffect { Radius = 22 }) : null;
         _picture.Opacity = hidden ? 0 : blurred ? .72 : 1;
         Focusable = Treatment == BooruPreviewTreatment.Blur;
         IsTabStop = Focusable;

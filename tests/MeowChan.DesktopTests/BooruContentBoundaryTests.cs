@@ -434,16 +434,8 @@ public sealed class BooruContentBoundaryTests
             });
     }
 
-    private static BooruPostView Post(string id, BooruRating rating = BooruRating.General, string[]? tags = null, bool sample = false)
-    {
-        BooruPost post = BooruUiFixtures.Post(id, rating: rating, tags: tags, sample: sample).Post;
-        // The production SDK accepts only dot-prefixed extensions.
-        return BooruPostView.From(post with
-        {
-            Media = post.Media!.Select(media => media.Extension is { } extension
-                ? media with { Extension = "." + extension.TrimStart('.') } : media).ToArray()
-        });
-    }
+    private static BooruPostView Post(string id, BooruRating rating = BooruRating.General, string[]? tags = null, bool sample = false) =>
+        BooruUiFixtures.Post(id, rating: rating, tags: tags, sample: sample);
 
     private static BooruSearchModel Create(BooruUiHarness harness, BooruWorkspaceContent content) =>
         new([new(harness.Search, harness.Queue, harness.Previews, Content: content)], harness.Clock);

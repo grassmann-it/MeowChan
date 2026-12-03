@@ -76,7 +76,7 @@ public sealed class MediaPageContentBoundaryTests
         Move(4);
         await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted hover before page navigation");
         Image beforeNavigation = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
-        ById<Button>(window, "DownloadsNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.IsType<Button>(window.FindControl<Button>("DownloadsNavigationButton")).RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Assert.False(page.IsEffectivelyVisible);
         Assert.Null(Overlay());
         Assert.Null(beforeNavigation.Source);

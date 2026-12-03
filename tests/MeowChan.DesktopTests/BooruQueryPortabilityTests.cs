@@ -101,11 +101,6 @@ public sealed class BooruQueryPortabilityTests
     private static BooruPostView Post(string sourceId, string id, BooruRating rating, string rawRating, bool preview = true)
     {
         BooruPost post = BooruUiFixtures.Post(id, rating: rating, rawRating: rawRating, preview: preview).Post;
-        return BooruPostView.From(post with
-        {
-            Id = new BooruPostId(sourceId, id),
-            Media = post.Media!.Select(media => media.Extension is { } extension
-                ? media with { Extension = "." + extension.TrimStart('.') } : media).ToArray()
-        });
+        return BooruPostView.From(post with { Id = new BooruPostId(sourceId, id) });
     }
 }

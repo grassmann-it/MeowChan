@@ -42,6 +42,20 @@ public sealed class BooruPreviewPrivacyTests
     }
 
     [Fact]
+    public void MaskedPicturesCanRenderOnEachOwningDispatcher()
+    {
+        for (int i = 0; i < 2; i++)
+            BooruComponentDispatcher.Run(() =>
+            {
+                using IDisposable platform = BooruReviewTestPlatform.Enter();
+                BooruPreviewPresentation preview = new(new Border());
+                preview.SetTreatment(BooruPreviewTreatment.Blur);
+                Border picture = Assert.IsType<Border>(preview.Children[0]);
+                Assert.Equal(22d, Assert.IsType<BlurEffect>(picture.Effect).Radius);
+            });
+    }
+
+    [Fact]
     public void PreviewRevealIsMomentaryAndRechecksAuthorization() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

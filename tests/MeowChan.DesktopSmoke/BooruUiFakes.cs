@@ -30,11 +30,11 @@ internal static class BooruUiFixtures
         bool deleted = false, bool banned = false, string? rawRating = null, bool sample = false)
     {
         List<BooruMediaVariant> media = new();
-        if (preview) media.Add(new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/180x180/{id}.jpg"), "jpg", null, 180, 180));
+        if (preview) media.Add(new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/180x180/{id}.jpg"), ".jpg", null, 180, 180));
         if (original != BooruOriginalAccess.NotOffered)
             media.Add(new BooruMediaVariant(BooruMediaRole.Original,
                 original == BooruOriginalAccess.Available ? new Uri($"https://cdn.donmai.us/original/{id}.png") : null,
-                "png", 1_234_567, 1920, 1080));
+                ".png", 1_234_567, 1920, 1080));
         if (sample) media.Add(new BooruMediaVariant(BooruMediaRole.Sample, new Uri($"https://cdn.donmai.us/sample/{id}.jpg")));
         string[] names = tags ?? new[] { "cat", "blue_eyes", "sky" };
         BooruTag[] tagList = names.Select((name, index) => new BooruTag(name, index switch

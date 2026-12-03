@@ -36,7 +36,7 @@ public sealed class BooruPrivacyIntegrationTests
             var store = session.GetBooruSearchMemoryStore();
             BooruSearchMemoryScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
             await store.PinAsync(scope, FixturePin);
-            await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
+            await SubmitSearchAsync(page, PublicQuery);
             Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
             Assert.True(ById<Button>(page, HistoryAction).IsEffectivelyVisible);
 
@@ -55,7 +55,7 @@ public sealed class BooruPrivacyIntegrationTests
             Assert.False(ById<Button>(page, HistoryAction).IsEffectivelyVisible);
 
             AssertNoOverflowMemory(window, page);
-            await BooruTestSupport.SearchAsync(page.Model.Search, "fixture_private");
+            await SubmitSearchAsync(page, "fixture_private");
             Assert.Equal("fixture_private", ports.Search.Searches.Last().Query);
             Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
 
@@ -66,7 +66,7 @@ public sealed class BooruPrivacyIntegrationTests
                 && ById<ListBox>(dialog, PinsAction + "List").Items.Contains(FixturePin), "the original pin after returning");
             PinDialog(window)!.Close();
             Assert.Equal(new[] { FixturePin }, await store.ReadAsync(scope, pins: true));
-            await BooruTestSupport.SearchAsync(page.Model.Search, "fixture_public_again");
+            await SubmitSearchAsync(page, "fixture_public_again");
             Assert.Equal(new[] { "fixture_public_again", PublicQuery }, await store.ReadAsync(scope, pins: false));
         });
 
@@ -78,12 +78,13 @@ public sealed class BooruPrivacyIntegrationTests
         {
             var store = session.GetBooruSearchMemoryStore();
             BooruSearchMemoryScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
-            await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
-            SetPrivacy(window, page, privateAtSubmit);
+            await SubmitSearchAsync(page, PublicQuery);
+            Assert.False(ById<ToggleButton>(page.View.Header, PrivacyAction).IsChecked == true);
+            if (privateAtSubmit) SetPrivacy(window, page, enabled: true);
             string query = privateAtSubmit ? "fixture_private_start" : "fixture_private_finish";
             TaskCompletionSource<BooruCallResult<BooruResultPage>> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             ports.Search.OnSearch = (_, _, _) => release.Task;
-            Task pending = BooruTestSupport.SearchAsync(page.Model.Search, query);
+            Task pending = SubmitSearchAsync(page, query);
             try
             {
                 await BooruTestSupport.WaitAsync(() => ports.Search.Searches.Any(entry => entry.Query == query),
@@ -108,7 +109,7 @@ public sealed class BooruPrivacyIntegrationTests
             BooruPostView allowed = BooruUiFixtures.Post(GeneralPost);
             ports.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, number, true, sensitive, blacklisted, allowed)));
-            await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
+            await SubmitSearchAsync(page, PublicQuery);
             Assert.Equal(3, page.Model.Search.View.Rows.Length);
             Image openImage = await ReadDecodedPreviewAsync(page, SensitivePost);
 
@@ -132,7 +133,7 @@ public sealed class BooruPrivacyIntegrationTests
             TaskCompletionSource<BooruCallResult<BooruResultPage>> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
             ports.Search.OnSearch = (_, _, _) => release.Task;
             const string pendingQuery = "fixture_pending_rules";
-            Task pending = BooruTestSupport.SearchAsync(page.Model.Search, pendingQuery);
+            Task pending = SubmitSearchAsync(page, pendingQuery);
             int previewsBeforeRelease = 0;
             try
             {
@@ -168,7 +169,7 @@ public sealed class BooruPrivacyIntegrationTests
             const string inactive = "fixture_inactive_tab";
             Assert.True(page.View.TryShowQueryInNewTab(inactive));
             int inactiveId = Assert.IsType<int>(page.View.SearchTabs.ActiveId);
-            await BooruTestSupport.SearchAsync(page.Model.Search, inactive);
+            await SubmitSearchAsync(page, inactive);
             Image cached = await ReadDecodedPreviewAsync(page, SensitivePost);
             Assert.True(page.View.SearchTabs.Select(BooruSearchTabs.PrimaryId));
             await SwitchProfile(window, page, content, NarrowProfile);
@@ -228,6 +229,12 @@ public sealed class BooruPrivacyIntegrationTests
             ContextGestures.Settle(window);
             await test(window, page, session, content, ports);
         });
+
+    private static Task SubmitSearchAsync(BooruPage page, string query)
+    {
+        page.View.ShowQuery(query);
+        return page.View.SubmitSearchAsync();
+    }
 
     private static void AssertNoOverflowMemory(Window window, BooruPage page)
     {

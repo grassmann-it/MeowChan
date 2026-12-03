@@ -2141,17 +2141,8 @@ public sealed class BooruSearchTabPersistenceTests
         new(harness.Search, harness.Queue, harness.Watchers, harness.Previews, harness.Clock, harness.Links.Actions)
         { Source = Source, Content = content };
 
-    private static BooruPostView Post(string id, int score = 12)
-    {
-        BooruPost post = BooruUiFixtures.Post(id, score: score, sample: true).Post;
-        return BooruPostView.From(post with
-        {
-            Media = post.Media!.Select(variant => variant with
-            {
-                Extension = variant.Extension is { } extension ? "." + extension : null
-            }).ToArray()
-        });
-    }
+    private static BooruPostView Post(string id, int score = 12) =>
+        BooruUiFixtures.Post(id, score: score, sample: true);
 
     private sealed class TestWindow : IDisposable
     {
