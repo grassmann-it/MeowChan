@@ -903,7 +903,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
                 : Texts.T("booru.ui.loadFilter.count", shown.Length, view.Rows.Length));
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
-        _retry.Content = Texts.T("booru.ui.status.retry");
+        _retry.Content = Texts.T(view.IsPostResult ? "action.retry" : "booru.ui.status.retry");
         // Searching again before the restart fails the same way, so the repair route replaces retry.
         _retry.IsVisible = view.CanRetry && !repairShown;
         _retry.IsEnabled = !paused;

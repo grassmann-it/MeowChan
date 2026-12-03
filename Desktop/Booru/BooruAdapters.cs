@@ -47,8 +47,11 @@ internal static class BooruSdkMapper
 
     private static BooruCallResult<T> Failure<T>(FailureDetail failure)
     {
-        // Previously installed Szurubooru templates carry the number separately from their generic code.
-        string code = failure.Code == "http-status" && failure.HttpStatusCode is int http and >= 100 and <= 599
+        // A provider server failure cannot be resolved by changing a local account.
+        // Previously installed Szurubooru templates also carry the number separately from the generic code.
+        bool httpFailure = failure.Code == "http-status"
+            || failure.Code == "account_required" && failure.HttpStatusCode is >= 500 and <= 599;
+        string code = httpFailure && failure.HttpStatusCode is int http and >= 100 and <= 599
             ? "http-" + http.ToString(CultureInfo.InvariantCulture) : failure.Code;
         BooruCallStatus status = failure.HttpStatusCode is 401 or 403 || failure.Code == "access-denied" ? BooruCallStatus.Denied
             : code == "not-found" || (failure.HttpStatusCode == 404 && code != "http-404") ? BooruCallStatus.NotFound

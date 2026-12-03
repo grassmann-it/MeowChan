@@ -6,15 +6,19 @@ using Avalonia.Threading;
 using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
+using MeowChan.Persistence;
 using MeowChan.PluginHost.Secrets;
 using MeowChan.PluginSdk;
+using MeowChan.Secrets;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
-public sealed class BooruSearchAccountTests
+public sealed class BooruSearchAccountTests : IDisposable
 {
+    public void Dispose() => Texts.SetLanguage("en");
+
     [Fact]
     public void SearchFailureOffersOnlyTheExactLocalAccountAndHttpFailuresStillOfferRetry() => BooruComponentDispatcher.Run(() =>
     {
@@ -46,8 +50,7 @@ public sealed class BooruSearchAccountTests
             int gelTab = view.SearchTabs.ActiveId!.Value;
 
             var status = view.SearchRepairForTests;
-            Button manage = Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(), button =>
-                AutomationProperties.GetAutomationId(button) == BooruWorkbenchView.ManageSearchAccountName);
+            Button manage = SearchAccountButton(view);
             Assert.Equal("Gelbooru · Konto erforderlich", status.Text.Text);
             Assert.Equal("Konto verwalten", manage.Content);
             Assert.Equal("Konto für Gelbooru verwalten", AutomationProperties.GetName(manage));
@@ -76,7 +79,7 @@ public sealed class BooruSearchAccountTests
             Assert.DoesNotContain("diagnostic text", status.Text.Text);
             Assert.False(manage.IsVisible);
             Assert.True(status.Retry.IsVisible);
-            Assert.Equal("Erneut versuchen", status.Retry.Content);
+            Assert.Equal("Erneut suchen", status.Retry.Content);
             status.Retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(new[] { ("dog", 1), ("dog", 1) }, ((FakeBooruSearchPort)other.Search).Searches);
             Assert.False(pendingReveal!()); // The scope exists again, but the originating tab was left.
@@ -88,6 +91,67 @@ public sealed class BooruSearchAccountTests
             Assert.False(manage.IsVisible);
             Assert.False(status.Retry.IsVisible);
             Assert.Single(opened);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void AnExecutedPostOffersItsInstanceInLocalSettingsWithoutResubmitting() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        MissingSecrets secrets = new();
+        BooruAccountBinding binding = new(lease, secrets);
+        BooruWorkbenchServices site = Source("gelbooru", "Gelbooru East", "east");
+        BooruWorkbenchServices sibling = Source("gelbooru", "Gelbooru West", "west");
+        var exact = Account(site, BooruAccountOperations.ReadPost, binding: binding);
+        var other = Account(sibling, BooruAccountOperations.ReadPost, binding: binding);
+        BooruAccountManagement[] accounts = [other, exact];
+        using BooruPage page = new(site, [site, sibling]);
+        using SettingsEditor settings = new(new Config()) { IsAvailable = true };
+        settings.SetBooruAccountsSource(() => accounts, null);
+        Grid settingsSurface = new();
+        settingsSurface.Children.AddRange([page, settings]);
+        settings.IsVisible = false;
+        Window window = new() { Content = settingsSurface, Width = 1200, Height = 800 };
+        BooruWorkbenchView view = page.View;
+        view.ResolveSearchAccount = state => BooruAccountManagement.ResolveForegroundScope(state, page.Model.Sources, accounts);
+        view.OpenSearchAccount = (scope, stillRequested) =>
+        {
+            Assert.Equal(exact.Scope, scope);
+            page.IsVisible = false;
+            settings.IsVisible = true;
+            Assert.True(stillRequested());
+            settings.RevealBooruAccount(scope);
+        };
+        var postPort = (FakeBooruSearchPort)site.Search;
+        postPort.OnPost = (id, _) => Task.FromResult(BooruSdkMapper.Map(
+            new BooruPostFailure(new(site.Search.ProviderId, id), new FailureDetail("account_required", "diagnostic text"))));
+        window.Show();
+        try
+        {
+            window.PlatformImpl!.Activated?.Invoke();
+            Assert.True(BooruComponentDispatcher.Wait(view.OpenExactInputAsync(site.Search, BooruInputMode.Post, "103")));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.Equal<BooruPostKey?>(new BooruPostKey(site.Search.ProviderId, site.Search.InstanceId, "103"),
+                page.Model.Search.View.ExecutedPostIdentity);
+            Button manage = SearchAccountButton(view);
+            Assert.True(manage.IsEffectivelyVisible);
+            Assert.False(view.SearchRepairForTests.Retry.IsVisible);
+
+            manage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            ComboBox selected = Assert.Single(settings.GetLogicalDescendants().OfType<ComboBox>(),
+                control => AutomationProperties.GetAutomationId(control) == "BooruAccountSource");
+            Assert.True(selected.IsEffectivelyVisible);
+            Assert.Equal("Gelbooru East · east.fixture.invalid", selected.SelectedItem?.ToString());
+            Assert.Equal("103", Assert.Single(postPort.PostReads));
+            Assert.Empty(postPort.Searches);
+            Assert.Empty(((FakeBooruSearchPort)sibling.Search).PostReads);
+            Assert.Equal(0, secrets.MutationAttempts);
         }
         finally { window.Close(); }
     });
@@ -120,20 +184,57 @@ public sealed class BooruSearchAccountTests
             BooruAccountManagement.ResolveForegroundScope(failure, [gel], [.. otherAccounts, account]));
     }
 
-    private static BooruWorkbenchServices Source(string sourceId, string name)
+    [Fact]
+    public void AServerFailureStaysHttpEvenWithAConflictingAccountCode()
+    {
+        var result = BooruSdkMapper.Map(new BooruPostFailure(new("gelbooru", "103"),
+            new FailureDetail("account_required", "diagnostic text", 523)));
+        Assert.Equal((BooruCallStatus.Failed, "http-523", (int?)523), (result.Status, result.Code, result.HttpStatus));
+    }
+
+    private static Button SearchAccountButton(BooruWorkbenchView view) =>
+        Assert.Single(view.SearchContent.GetLogicalDescendants().OfType<Button>(), button =>
+            AutomationProperties.GetAutomationId(button) == BooruWorkbenchView.ManageSearchAccountName);
+
+    private static BooruWorkbenchServices Source(string sourceId, string name, string instance = BooruPostKey.DefaultInstance)
     {
         BooruUiHarness harness = new();
-        FakeBooruSearchPort port = new() { ProviderId = sourceId, ProviderName = name };
+        FakeBooruSearchPort port = new() { ProviderId = sourceId, ProviderName = name, InstanceId = instance };
         return new(port, harness.Queue, harness.Watchers, harness.Previews, harness.Clock) { PluginId = "fixture.owner" };
     }
 
     private static BooruAccountManagement Account(BooruWorkbenchServices source,
-        BooruAccountOperations operations = BooruAccountOperations.Search, string? owner = null, string? instance = null)
+        BooruAccountOperations operations = BooruAccountOperations.Search, string? owner = null, string? instance = null,
+        BooruAccountBinding? binding = null)
     {
+        instance ??= source.Search.InstanceId;
+        Uri origin = new($"https://{instance}.fixture.invalid/");
         var scope = BooruAccountScope.Create(owner ?? source.PluginId!, "rev1", source.Search.ProviderId,
-            instance ?? BooruPostKey.DefaultInstance, new Uri("https://fixture.invalid/"));
-        // This is only registered metadata. No secret store, account values or provider services are used.
-        return new(null!, new(BooruAccountAccess.Required, BooruAccountScheme.Basic, [], operations), scope, null!, null!);
+            instance, origin);
+        BooruAccountDescriptor descriptor = new(BooruAccountAccess.Required, BooruAccountScheme.Query,
+            [new BooruAccountField("api_key", BooruAccountFieldKind.ApiKey, "API key", Required: true, QueryParameter: "api_key")], operations);
+        SourceDescription description = new(source.Search.ProviderId, source.Search.ProviderName, origin,
+            SourceCapabilities.PostSearch, [], [], new SettingsSchema("1", [])) { Account = descriptor };
+        return new(description, descriptor, scope, binding!, null!);
+    }
+
+    private sealed class MissingSecrets : IBooruSecretStore
+    {
+        private int _mutationAttempts;
+        internal int MutationAttempts => Volatile.Read(ref _mutationAttempts);
+
+        public SecretStoreRead Read(string target, CancellationToken cancellationToken) => new(SecretStoreStatus.Missing);
+        public SecretStoreStatus Write(string target, byte[] secret, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _mutationAttempts);
+            return SecretStoreStatus.Disabled;
+        }
+
+        public SecretStoreStatus Delete(string target, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _mutationAttempts);
+            return SecretStoreStatus.Disabled;
+        }
     }
 
     private static void FailSearch(BooruWorkbenchServices source, string code, int? http = null) =>
