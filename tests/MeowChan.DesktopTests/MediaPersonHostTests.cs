@@ -1,3 +1,9 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MeowChan.Archive;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using Microsoft.Data.Sqlite;
 using MeowChan.Desktop;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -76,6 +82,110 @@ public sealed class MediaPersonHostTests
             Assert.Null(unchanged.Find(second.PersonId));
             Assert.Equal(2, unchanged.Assignments.Count);
         }, duplicateBytes: true);
+
+    [Fact]
+    public void RemovalAndUndoUseProofsFromTheOtherAuthoritativeManifest() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using TempDirectory temp = new();
+            using var media = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
+            string profile = Path.Combine(temp.Path, "profile");
+            string root = Path.Combine(temp.Path, "downloads");
+            string first = Path.Combine(root, "first"), second = Path.Combine(root, "second");
+            string missing = second + ".missing";
+            Directory.CreateDirectory(profile);
+            Directory.CreateDirectory(first);
+            Directory.CreateDirectory(second);
+            foreach (string file in Directory.GetFiles(media.Directory))
+            {
+                File.Copy(file, Path.Combine(first, Path.GetFileName(file)));
+                File.Copy(file, Path.Combine(second, Path.GetFileName(file)));
+            }
+            MediaAttachmentBinding current = media.Binding!;
+            MediaProviderMetadata oldProvider = current.Provider with { ExpectedMd5 = null };
+            AttachmentRevisionReference reference = current.Reference;
+            AttachmentRevisionReference oldReference = reference with
+            {
+                RevisionKey = MediaRevisionKeys.CreateAttachmentKey(reference.Resource, reference.PostId, reference.Position, oldProvider)
+            };
+            MediaAttachmentBinding historical = current with
+            {
+                Reference = oldReference,
+                AcquisitionRevisionKey = MediaRevisionKeys.CreateAcquisitionKey(reference.Resource, oldProvider),
+                Provider = oldProvider
+            };
+            string secondDocument = Path.Combine(second, ".meowchan-manifest.json");
+            JsonNode document = JsonNode.Parse(await File.ReadAllTextAsync(secondDocument))!;
+            document["AttachmentBindings"]![oldReference.RevisionKey] = JsonSerializer.SerializeToNode(historical);
+            await File.WriteAllTextAsync(secondDocument, document.ToJsonString());
+
+            new Config { DownloadPath = root, FirstRunSetupVersion = 1, DownloadsPaused = true }.SaveConfig(profile);
+            MediaPerson person = new(Guid.NewGuid(), "Alex", null, []);
+            MediaPerson other = new(Guid.NewGuid(), "Sam", null, []);
+            MediaTagSubject.Bound currentSubject = SubjectOf(current);
+            MediaTagSubject.Bound oldSubject = SubjectOf(historical);
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+            {
+                ArchivedThreadView view = RateAndTagWindowFixture.View(media);
+                await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+                    await catalog.CaptureAsync(new(reference.Resource, view.Summary.Url, view.Summary.Title,
+                        ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, first, view.GetPosts()));
+                using (SqliteConnection connection = ArchiveSql.OpenConnection(Path.Combine(profile, "archive.db"), SqliteOpenMode.ReadWrite))
+                using (SqliteTransaction transaction = connection.BeginTransaction())
+                {
+                    ArchiveSql.RegisterMediaDirectory(connection, transaction, reference.Resource, second);
+                    transaction.Commit();
+                }
+                using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+                MediaPersonStore store = new(profile, lease);
+                store.SetAdmitted(person.PersonId, person, [currentSubject, oldSubject], true, 0, admission);
+            }
+
+            await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+            await host.StartAsync();
+            await host.MediaTagReconcileForTests;
+            MediaPersonOccurrence selected = new(currentSubject, first, media.Asset.AssetId);
+            MediaPersonSnapshot before = Assert.IsType<MediaPersonSnapshot>(host.GetPublishedMediaPersonSnapshot());
+            Directory.Move(second, missing);
+            var unproven = await Assert.ThrowsAsync<PrivateTagStoreException>(() =>
+                host.SetMediaPersonAsync(person.PersonId, null, [selected], false, before.Revision, () => true, default));
+            Assert.Equal(PrivateTagStoreError.TargetUnavailable, unproven.Error);
+            MediaPersonCommit otherAssigned = await host.SetMediaPersonAsync(other.PersonId, other, [selected], true,
+                before.Revision, () => true, default);
+            MediaPersonCommit otherRemoved = await host.SetMediaPersonAsync(other.PersonId, null, [selected], false,
+                otherAssigned.Snapshot.Revision, () => true, default);
+            Assert.Single(otherRemoved.Removed);
+            Directory.Move(missing, second);
+
+            MediaPersonCommit removed = await host.SetMediaPersonAsync(person.PersonId, null, [selected], false,
+                otherRemoved.Snapshot.Revision, () => true, default);
+            Assert.True(removed.Removed.Select(item => item.Bound).ToHashSet().SetEquals([oldSubject.Target, currentSubject.Target]));
+            await host.ReconcileMediaTagKeysAsync(default);
+            Assert.Empty(host.GetPublishedMediaPersonSnapshot()!.Assignments);
+            MediaPersonUndo undo = Assert.IsType<MediaPersonUndo>(MediaPersonUndo.For(removed, [selected]));
+
+            string copy = Path.Combine(second, media.Asset.RequestedFileName);
+            byte[] intact = await File.ReadAllBytesAsync(copy);
+            byte[] replacement = intact.ToArray();
+            replacement[0] ^= 0xff;
+            await File.WriteAllBytesAsync(copy, replacement);
+            var changed = await Assert.ThrowsAsync<PrivateTagStoreException>(() => host.UndoMediaPersonAsync(undo, () => true, default));
+            Assert.Equal(PrivateTagStoreError.TargetUnavailable, changed.Error);
+            Assert.Empty(host.GetPublishedMediaPersonSnapshot()!.Assignments);
+            await File.WriteAllBytesAsync(copy, intact);
+
+            MediaPersonCommit restored = await host.UndoMediaPersonAsync(undo, () => true, default);
+            Assert.True(restored.Snapshot.Carries(person.PersonId, currentSubject));
+            Assert.True(restored.Snapshot.Carries(person.PersonId, oldSubject));
+            Assert.False(restored.Snapshot.Carries(other.PersonId, currentSubject));
+        });
+
+    private static MediaTagSubject.Bound SubjectOf(MediaAttachmentBinding binding)
+    {
+        Assert.True(PrivateMediaTagTarget.TryCreate(binding.Reference, binding.Provider.MediaId, binding.Provider.Variant,
+            TransferMediaRole.Original, binding.Actual.Sha256, out PrivateMediaTagTarget? target, out _));
+        return new(target!);
+    }
 
     [Fact]
     public void UndoOfHistoricalRemovalRequiresFreshProofForItsExactRevision()

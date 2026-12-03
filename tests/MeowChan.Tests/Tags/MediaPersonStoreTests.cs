@@ -64,6 +64,80 @@ public sealed class MediaPersonStoreTests
         Assert.Single(undo.Snapshot.Persons);
     }
 
+    private static MediaTagSubject.Bound BoundAt(string post)
+    {
+        var fixture = MediaPersonStore.ParseDocumentBytes(Encoding.UTF8.GetBytes(Fixture));
+        var target = fixture.Assignments.Single(a => a.Bound != null).Bound!;
+        Assert.True(PrivateMediaTagTarget.TryCreate(target.Reference with { PostId = post }, target.MediaId,
+            target.Variant, target.Role, target.Sha256, out var bound, out _));
+        return new(bound!);
+    }
+
+    [Fact]
+    public async Task ConcurrentMixedCreatesPublishOneCompleteBatchAtCapturedRevision()
+    {
+        using TempDirectory temp = new();
+        using var lease = ProfileLease.Acquire(temp.Path);
+        var firstStore = new MediaPersonStore(temp.Path, lease);
+        var secondStore = new MediaPersonStore(temp.Path, lease);
+        long revision = firstStore.ReadSnapshot().Revision;
+        Guid other = Guid.NewGuid();
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<MediaPersonCommit?> Attempt(MediaPersonStore store, Guid id, string post, string slot)
+        {
+            using var admission = lease.Admission.EnterStoreWriter();
+            MediaTagSubject[] subjects = [BoundAt(post), Loose(slot)];
+            await start.Task.ConfigureAwait(false);
+            try { return store.SetAdmitted(id, new(id, "Alex", slot, []), subjects, true, revision, admission); }
+            catch (PrivateTagStoreException e) when (e.Error == PrivateTagStoreError.StaleRevision) { return null; }
+        }
+
+        // Both admitted calls are suspended at the same gate before either can write.
+        var first = Attempt(firstStore, Alex, "100", "first.jpg");
+        var second = Attempt(secondStore, other, "200", "second.jpg");
+        start.SetResult();
+        var results = await Task.WhenAll(first, second);
+        var winner = Assert.Single(results.OfType<MediaPersonCommit>());
+        Assert.Single(results.Where(result => result == null));
+        var winnerPerson = Assert.Single(winner.Snapshot.Persons);
+        bool firstWon = winnerPerson.PersonId == Alex;
+        var persisted = new MediaPersonStore(temp.Path, lease).ReadSnapshot();
+        Assert.Equal(revision + 1, persisted.Revision);
+        Assert.True(Assert.Single(persisted.Persons).SameFields(winnerPerson));
+        Assert.Null(persisted.Find(firstWon ? other : Alex));
+        Assert.Equal(2, winner.Added.Count);
+        Assert.True(winner.Added.ToHashSet().SetEquals(persisted.Assignments));
+        Assert.True(persisted.Carries(winnerPerson.PersonId, BoundAt(firstWon ? "100" : "200")));
+        var local = Loose(firstWon ? "first.jpg" : "second.jpg");
+        Assert.True(persisted.Carries(winnerPerson.PersonId, local));
+        var occurrence = Assert.Single(persisted.LocalRegistry.Occurrences);
+        Assert.Equal(local.Observation.Locator, occurrence.Locator);
+        var expected = Assert.Single(winner.Snapshot.LocalRegistry.Occurrences);
+        Assert.Equal(expected.Id, occurrence.Id);
+        Assert.Equal(Assert.Single(expected.Revisions), Assert.Single(occurrence.Revisions));
+    }
+
+    [Fact]
+    public void PreCancelledMixedCreatePublishesNothing()
+    {
+        using TempDirectory temp = new();
+        using var lease = ProfileLease.Acquire(temp.Path);
+        var store = new MediaPersonStore(temp.Path, lease);
+        using var admission = lease.Admission.EnterStoreWriter();
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        Assert.Throws<OperationCanceledException>(() => store.SetAdmitted(Alex, new(Alex, "Alex", null, []),
+            [BoundAt("100"), Loose()], true, 0, admission, cancellation.Token));
+        var snapshot = new MediaPersonStore(temp.Path, lease).ReadSnapshot();
+        Assert.Equal(0, snapshot.Revision);
+        Assert.Empty(snapshot.Persons);
+        Assert.Empty(snapshot.Assignments);
+        Assert.Empty(snapshot.LocalRegistry.Occurrences);
+        string path = Path.Combine(temp.Path, MediaPersonStore.FileName);
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".bak"));
+    }
+
     [Fact]
     public void AmbiguousAliasesPartialCoverageDeltaAndRename()
     {
