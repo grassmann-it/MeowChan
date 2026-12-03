@@ -48,8 +48,11 @@ internal sealed record ProfileInstanceIdentity(Guid Id, DateTimeOffset CreatedUt
     {
         ArgumentNullException.ThrowIfNull(lease);
         using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
-        return lease.RunStoreWrite(admission, () => TryRead(lease.ProfileDirectory) ?? Create(lease.ProfileDirectory, initialId));
+        return ReadOrCreateAdmitted(lease, admission, initialId);
     }
+
+    internal static ProfileInstanceIdentity ReadOrCreateAdmitted(ProfileLease lease, ProfileAdmissionToken admission, Guid? initialId = null) =>
+        lease.RunStoreWrite(admission, () => TryRead(lease.ProfileDirectory) ?? Create(lease.ProfileDirectory, initialId));
 
     /// <summary>Fixed-length fingerprint of the normalized folder path (SHA-256, hex). Compares folders without
     /// storing their path; on Windows the comparison ignores case like the file system.</summary>
