@@ -19,7 +19,9 @@ internal sealed partial class DesktopSessionHost
             try { reader = await OpenArchiveReaderAsync(lifetime.Token).ConfigureAwait(false); }
             catch (FileNotFoundException) { return ArchiveLocalFileCheckResult.Empty; }
             await using var catalog = reader;
-            return await ArchiveLocalFileCheck.RunAsync(catalog, scope, GetThreadWorkSnapshots(), progress,
-                lifetime.Token, _profileLease.EnsureDirectoryIdentity).ConfigureAwait(false);
+            var journal = _registry.StorageRelocationWorkStore;
+            return await ArchiveLocalFileCheck.RunAsync(catalog, scope, journal == null ? GetThreadWorkSnapshots() : [], progress,
+                lifetime.Token, _profileLease.EnsureDirectoryIdentity,
+                readReceipts: journal == null ? null : journal.ReadCompletedArchiveReceipts).ConfigureAwait(false);
         }, captureAfter: false);
 }

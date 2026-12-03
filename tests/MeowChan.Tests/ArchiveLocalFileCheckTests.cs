@@ -337,6 +337,49 @@ public sealed class ArchiveLocalFileCheckTests
         Assert.False(File.Exists(Path.Combine(directory, ".meowchan-store.lock")));
     }
 
+    [Fact]
+    public async Task RemovedWatchKeepsItsArchivedFileCheckableUntilTheHistoricalReceiptIsPruned()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        string directory = Path.Combine(temp.Path, "media");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        using StubImageBoard provider = OfflineProvider();
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, owner);
+        var recorded = await SaveAsync(catalog, provider, Selected, directory, "original");
+        WorkStateStore journal = new(profile, owner);
+        var watch = journal.CommitIntent(new()
+        {
+            Url = recorded.Url, OutputRoot = temp.Path, Generation = 1, Intent = WorkIntent.Watching, IsThread = true
+        });
+        Assert.True(journal.CommitMedia(Assert.Single(recorded.Media)));
+        var removed = journal.CommitIntent(watch with { Generation = 2, Intent = WorkIntent.Suppressed });
+        Assert.Empty(journal.LoadMedia(watch.Url, removed.Generation));
+        await File.WriteAllBytesAsync(Path.Combine(directory, "original.png"), [99]);
+        string database = Path.Combine(profile, "work-state.sqlite");
+        byte[] before = await File.ReadAllBytesAsync(database);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        Task<ArchiveLocalFileCheckResult> Check() =>
+            ArchiveLocalFileCheck.RunAsync(reader, Selected, [], null, default, readVolume: _ => Volume,
+                readReceipts: journal.ReadCompletedArchiveReceipts);
+
+        var historical = await Check();
+        Assert.Equal(1L, historical.Damaged);
+        Assert.Equal(0L, historical.Unverifiable);
+        Assert.Equal(before, await File.ReadAllBytesAsync(database));
+        Assert.Equal(removed, Assert.Single(journal.LoadResources()));
+        Assert.Empty(journal.LoadMedia(watch.Url, removed.Generation));
+        Assert.Empty(journal.ReadCompletedArchiveReceipts("https://stub.test/other", default));
+
+        Assert.Equal(1L, journal.PruneSupersededMedia(admission: null).Removed);
+        var pruned = await Check();
+        Assert.Equal(0L, pruned.Damaged);
+        Assert.Equal(1L, pruned.Unverifiable);
+        Assert.Equal("original.png", Assert.Single(pruned.Issues).Name);
+        Assert.Equal(removed, Assert.Single(journal.LoadResources()));
+    }
+
     private sealed class ScopedBoard(StubImageBoard provider, string code) : ProbeBoard(provider)
     {
         public override string BoardCode => code;

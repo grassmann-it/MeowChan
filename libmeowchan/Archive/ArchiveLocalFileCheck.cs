@@ -31,7 +31,8 @@ internal static class ArchiveLocalFileCheck
 
     internal static async Task<ArchiveLocalFileCheckResult> RunAsync(ArchiveReader reader, ResourceId scope,
         IReadOnlyList<ThreadWorkSnapshot> work, IProgress<int>? progress, CancellationToken token,
-        Action? requireProfile = null, Func<string, string?>? readVolume = null)
+        Action? requireProfile = null, Func<string, string?>? readVolume = null,
+        Func<string, CancellationToken, IReadOnlyList<MediaWork>>? readReceipts = null)
     {
         readVolume ??= path => DownloadVolumeIdentity.Read(path, requireExistingDirectory: true);
         requireProfile?.Invoke();
@@ -52,7 +53,18 @@ internal static class ArchiveLocalFileCheck
 
             if (thread == null) continue;
             run.Threads++;
-            IReadOnlyList<MediaWork> transfers = workByUrl.TryGetValue(thread.Summary.Url, out var snapshot) ? snapshot.Media : [];
+            IReadOnlyList<MediaWork> transfers;
+            try
+            {
+                string url = thread.Summary.Url;
+                transfers = readReceipts != null ? readReceipts(url, token)
+                    : workByUrl.TryGetValue(url, out var snapshot) ? snapshot.Media : [];
+            }
+            catch (Exception error) when (IsReadFailure(error))
+            {
+                run.Add(id, null, ArchiveLocalFileState.Unverifiable);
+                continue;
+            }
             var transfersByParent = transfers
                 .Where(item => item.Status == MediaWorkStatus.Succeeded && Path.IsPathFullyQualified(item.DestinationPath))
                 .ToLookup(item => Path.GetDirectoryName(item.DestinationPath), Paths);

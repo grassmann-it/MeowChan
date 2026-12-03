@@ -433,8 +433,9 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
 
     // Retention (user decision 11.11.2026): only media rows of a generation lower than their resource's
     // current generation are removed. Every LoadMedia/FindMedia names the owner's current generation
-    // (restore, work cache, queue binding, retries and archive cleanup), and generations only advance,
-    // so no reader can observe them again. The owner's generation is read exactly as restore reads it;
+    // (restore, work cache, queue binding, retries and archive cleanup). The local archive
+    // file check can use the completed receipts passively until this explicit prune.
+    // The owner's generation is read exactly as restore reads it;
     // resource rows always stay (they fix the generation number), and media of a missing or unreadable
     // resource row is of unknown state and stays. Media payloads are not parsed: a corrupt media row is
     // kept or removed by its key columns like any other. A verified copy is written before the first
