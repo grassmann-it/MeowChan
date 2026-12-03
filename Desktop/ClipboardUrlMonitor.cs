@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -37,7 +38,7 @@ internal sealed class ClipboardUrlMonitor
     private bool _enabled, _polling, _startupBaselinePending;
     private long _generation;
     private int _ownWritesInProgress;
-    private string? _ownTextHash;
+    private (int Length, string Digest)? _ownText;
     private string? _lastTextHash, _pendingHash, _supportedHostsHash, _startupBaselineTextHash;
     internal IReadOnlyList<string> Pending { get; private set; } = Array.Empty<string>();
     /// <summary>Most URLs of one text that are checked (the "Clipboard: URLs checked per read" setting).</summary>
@@ -75,7 +76,8 @@ internal sealed class ClipboardUrlMonitor
         ++_generation;
         Pending = Array.Empty<string>();
         Notice = ClipboardNotice.None; _oversized = false;
-        _pendingHash = _lastTextHash = _startupBaselineTextHash = _ownTextHash = null;
+        _pendingHash = _lastTextHash = _startupBaselineTextHash = null;
+        _ownText = null;
         _seen.Clear(); _seenOrder.Clear();
     }
 
@@ -87,7 +89,9 @@ internal sealed class ClipboardUrlMonitor
         {
             await writeClipboard(text);
             if (!_enabled) return;
-            _ownTextHash = FitsTextLimit(text, TextLimit) ? Hash(text) : null;
+            // The configured scan limit still governs external text. Only a read with the
+            // exact length of this bounded, successful write can use the separate digest.
+            _ownText = text.Length <= MaximumTextLimitKiB * 1024 ? (text.Length, OwnTextDigest(text)) : null;
             _startupBaselinePending = false;
             _startupBaselineTextHash = _lastTextHash = _pendingHash = null;
             Pending = Array.Empty<string>();
@@ -149,10 +153,15 @@ internal sealed class ClipboardUrlMonitor
         {
             string? text = await readClipboard();
             if (!Current()) return;
+            if (_ownText is { } own)
+            {
+                if (text is not null && text.Length == own.Length && OwnTextDigest(text) == own.Digest) return;
+                _ownText = null;
+            }
             // Check the UTF-8 byte budget before hashing, whitespace scanning or candidate extraction.
             if (text != null && !FitsTextLimit(text, TextLimit))
             {
-                Pending = Array.Empty<string>(); _pendingHash = _lastTextHash = _ownTextHash = null;
+                Pending = Array.Empty<string>(); _pendingHash = _lastTextHash = null;
                 if (baselineOnly) ++_generation; // Retry a baseline, never classify after an oversized read.
                 // Say once per oversized text that nothing was searched; a startup baseline is ignored silently as always.
                 else if (!_oversized) { _oversized = true; Notice = ClipboardNotice.TextTooLong; }
@@ -160,11 +169,6 @@ internal sealed class ClipboardUrlMonitor
             }
             _oversized = false;
             if (Notice == ClipboardNotice.TextTooLong) Notice = ClipboardNotice.None;
-            if (_ownTextHash is string ownHash)
-            {
-                if (text is not null && Hash(text) == ownHash) return;
-                _ownTextHash = null;
-            }
             if (baselineOnly)
             {
                 _startupBaselineTextHash = Hash(text ?? string.Empty);
@@ -281,4 +285,6 @@ internal sealed class ClipboardUrlMonitor
     }
 
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+
+    private static string OwnTextDigest(string text) => Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(text.AsSpan())));
 }

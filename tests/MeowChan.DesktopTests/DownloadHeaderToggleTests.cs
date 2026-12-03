@@ -348,6 +348,39 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             new(control.TranslatePoint(default, fixture.Window)!.Value, control.Bounds.Size);
     });
 
+    [Fact]
+    public void EmptySessionCopyPassesTheShortcutAndEditorsKeepNativeCopy() => RunWithGrid(async fixture =>
+    {
+        MainWindow window = fixture.Window;
+        fixture.ShowRows([], []);
+        window.FocusDownloadSearch();
+        fixture.Layout();
+        Button copy = fixture.Find<Button>("CopyAllUrlsButton");
+        Assert.True(copy.IsEffectivelyVisible);
+        Assert.False(copy.IsEnabled);
+
+        var clipboard = window.Clipboard!;
+        await clipboard.SetTextAsync("clipboard sentinel");
+        ShortcutBindingsSection original = ShortcutService.CurrentSection;
+        try
+        {
+            ShortcutService.Publish(original.Set("watch.copy-all-links", [ShortcutGesture.Parse("F8")]));
+            KeyEventArgs emptyCopy = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F8 };
+            window.RaiseEvent(emptyCopy);
+            Assert.False(emptyCopy.Handled);
+            Assert.Equal("clipboard sentinel", await clipboard.TryGetTextAsync());
+
+            TextBox editor = fixture.Find<TextBox>("DownloadSearchInput");
+            editor.Text = "native editor text";
+            Assert.True(editor.Focus());
+            editor.SelectAll();
+            KeyModifiers primary = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+            Press(fixture, window, new KeyGesture(Key.C, primary));
+            Assert.Equal("native editor text", await clipboard.TryGetTextAsync());
+        }
+        finally { ShortcutService.Publish(original); }
+    });
+
     [Theory]
     [InlineData("Barebones")]
     [InlineData("Simple")]

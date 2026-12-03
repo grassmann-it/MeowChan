@@ -40,6 +40,38 @@ public sealed class ClipboardOwnWriteRegressionTests
     }
 
     [Fact]
+    public async Task OwnCopyOverTheByteLimitIsSilentAndAnExternalCopyOfEqualLengthIsStillOversized()
+    {
+        ClipboardUrlMonitor monitor = new();
+        int limit = ClipboardUrlMonitor.MinimumTextLimitKiB * 1024;
+        monitor.Configure(ClipboardUrlMonitor.MaximumUrls, limit);
+        monitor.SetEnabled(true);
+        string copied = External + "?tag=" + new string('é', limit / 2);
+        string external = copied[..^1] + "ü";
+        int classifications = 0;
+        Task Poll(string text) => monitor.PollAsync(() => true, () => Task.FromResult<string?>(text), [Host], url =>
+        {
+            classifications++;
+            return Accept(url);
+        });
+
+        await monitor.WriteOwnTextAsync(copied, _ => Task.CompletedTask);
+        await Poll(copied);
+        await Poll(copied);
+        Assert.Equal(ClipboardNotice.None, monitor.Notice);
+        Assert.Empty(monitor.Pending);
+
+        await Poll(external);
+        Assert.Equal(ClipboardNotice.TextTooLong, monitor.Notice);
+        Assert.Equal(0, classifications);
+        await Poll(External);
+        Assert.Equal(External, Assert.Single(monitor.Pending));
+        Assert.Equal(1, classifications);
+        await Poll(copied);
+        Assert.Equal(ClipboardNotice.TextTooLong, monitor.Notice);
+    }
+
+    [Fact]
     public async Task SuccessfulWriteInvalidatesTheOutstandingReadAndBlocksPollingUntilCompletion()
     {
         ClipboardUrlMonitor monitor = new();
