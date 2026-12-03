@@ -1,6 +1,8 @@
 using MeowChan.Desktop;
 using MeowChan.Gallery;
+using MeowChan.Storage;
 using MeowChan.Tags;
+using MeowChan.Transfer;
 
 namespace MeowChan.DesktopTests;
 
@@ -74,6 +76,28 @@ public sealed class MediaPersonHostTests
             Assert.Null(unchanged.Find(second.PersonId));
             Assert.Equal(2, unchanged.Assignments.Count);
         }, duplicateBytes: true);
+
+    [Fact]
+    public void UndoOfHistoricalRemovalRequiresFreshProofForItsExactRevision()
+    {
+        AttachmentRevisionReference present = new(new("4chan", "g", "123"), "124", 0, "att-v2:" + new string('a', 64));
+        string previous = "att-v2:" + new string('b', 64);
+        string digest = new('c', 64);
+        Assert.True(PrivateMediaTagTarget.TryCreate(present, "media-1", "original", TransferMediaRole.Original,
+            digest, out PrivateMediaTagTarget? target, out _));
+        var handover = new MediaTagKeyHandover(previous, present, digest) { MediaId = "media-1", Variant = "original" };
+        PrivateMediaTagTarget historical = Assert.IsType<PrivateMediaTagTarget>(handover.PredecessorOf(target!));
+        MediaPerson person = new(Guid.NewGuid(), "Alex", null, []);
+        MediaPersonSnapshot snapshot = new(7, [person], [], LocalMediaRegistry.Empty);
+        MediaPersonCommit commit = new(snapshot, [], [new(person.PersonId, historical, null)], true) { Handovers = [handover] };
+        MediaPersonOccurrence occurrence = new(new MediaTagSubject.Bound(target!), "manifest-directory", "asset");
+        MediaPersonUndo undo = Assert.IsType<MediaPersonUndo>(MediaPersonUndo.For(commit, [occurrence]));
+
+        Assert.Equal(occurrence, Assert.Single(undo.Occurrences));
+        Assert.False(undo.CoversDelta([]));
+        Assert.False(undo.CoversDelta([handover with { FromRevisionKey = "att-v2:" + new string('d', 64) }]));
+        Assert.True(undo.CoversDelta([handover]));
+    }
 
     private static MediaPersonOccurrence[] Occurrences(MediaPage page)
     {
