@@ -37,7 +37,7 @@ internal static partial class RegularProfileFile
     {
         identity = null;
         // Attribute access only, sharing everything: a probe must never block the store's own rename or a reader.
-        using SafeFileHandle handle = WindowsCreateFile(path, 0x80 /* FILE_READ_ATTRIBUTES */,
+        using SafeFileHandle handle = WindowsCreateFile(WindowsReadPath(path), 0x80 /* FILE_READ_ATTRIBUTES */,
             7 /* FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE */, IntPtr.Zero, 3 /* OPEN_EXISTING */,
             0x02200000 /* BACKUP_SEMANTICS | OPEN_REPARSE_POINT */, IntPtr.Zero);
         if (handle.IsInvalid) return false;

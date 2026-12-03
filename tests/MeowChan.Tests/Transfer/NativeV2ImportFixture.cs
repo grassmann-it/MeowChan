@@ -32,9 +32,9 @@ internal sealed class NativeV2ImportFixture : IAsyncDisposable
     { Files = files; Lease = lease; Catalog = catalog; Stage = stage; Plan = plan; }
 
     internal static async Task<NativeV2ImportFixture> CreateAsync(NativeTransferCatalog? content = null,
-        byte[][]? payloads = null)
+        byte[][]? payloads = null, int minimumProfilePathLength = 0)
     {
-        Workspace files = new();
+        Workspace files = new(minimumProfilePathLength);
         ProfileLease? lease = null;
         ArchiveCatalog? catalog = null;
         NativeTransferImportStage? stage = null;
@@ -175,9 +175,14 @@ internal sealed class NativeV2ImportFixture : IAsyncDisposable
         internal string Root { get; } = TemporaryWorkspacePaths.CreateDirectory("meowchan-v2-import-tests-");
         internal string Profile { get; }
         internal string StageRoot { get; }
-        internal Workspace()
-        { Profile = Directory.CreateDirectory(Path.Combine(Root, "profile")).FullName;
-            StageRoot = Directory.CreateDirectory(Path.Combine(Root, "stage")).FullName; }
+        internal Workspace(int minimumProfilePathLength = 0)
+        {
+            string profile = Path.Combine(Root, "profile");
+            if (profile.Length < minimumProfilePathLength)
+                profile += new string('p', minimumProfilePathLength - profile.Length);
+            Profile = Directory.CreateDirectory(profile).FullName;
+            StageRoot = Directory.CreateDirectory(Path.Combine(Root, "stage")).FullName;
+        }
         public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }
 }

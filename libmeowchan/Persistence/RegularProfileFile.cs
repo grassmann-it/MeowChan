@@ -192,10 +192,6 @@ internal static partial class RegularProfileFile
         {
             throw new FileNotFoundException("The profile file is missing.");
         }
-        catch (DirectoryNotFoundException)
-        {
-            throw new IOException("The profile file could not be read.");
-        }
         catch (UnauthorizedAccessException)
         {
             throw new UnauthorizedAccessException("The profile file could not be read.");
@@ -204,30 +200,37 @@ internal static partial class RegularProfileFile
         {
             throw;
         }
-        catch (IOException)
+        catch (IOException error)
         {
-            throw new IOException("The profile file could not be read.");
+            // Preserve the numeric cause, not a possibly path-bearing message or inner exception.
+            throw new IOException("The profile file could not be read.", error.HResult);
         }
     }
 
-    private static string WindowsReadPath(string path)
+    // Only the two CreateFileW reads use this spelling. Callers must still check
+    // reservations and links against their original path; this neither resolves links
+    // nor provides a new canonical name for storage or identity comparisons.
+    internal static string WindowsReadPath(string path)
     {
         // Managed copy/restore can create paths beyond MAX_PATH even when the host
         // has not opted in to long paths for native Win32 calls. Normalize before
         // adding the prefix, which disables Win32's normal path processing.
-        if (path.Length < 260) return path;
+        if (path.Length < 260 || IsWindowsDevicePath(path)) return path;
         string full = Path.GetFullPath(path);
-        if (full.Length < 260 || full.StartsWith(@"\\?\", StringComparison.Ordinal)
-            || full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+        if (full.Length < 260 || IsWindowsDevicePath(full)) return full;
         return full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..] : @"\\?\" + full;
     }
+
+    private static bool IsWindowsDevicePath(string path) =>
+        path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal)
+        || path.StartsWith(@"\??\", StringComparison.Ordinal);
 
     internal static Exception WindowsOpenError(int error) => error switch
     {
         2 /* ERROR_FILE_NOT_FOUND */ => new FileNotFoundException("The profile file is missing."),
         5 /* ERROR_ACCESS_DENIED */ => new UnauthorizedAccessException("The profile file could not be read."),
         // ERROR_PATH_NOT_FOUND is a read failure for an established profile, like a missing parent on Unix.
-        _ => new IOException("The profile file could not be read.")
+        _ => new IOException("The profile file could not be read.", unchecked((int)0x80070000) | error)
     };
 
     private static FileStream OpenUnix(string path, bool lockShared)

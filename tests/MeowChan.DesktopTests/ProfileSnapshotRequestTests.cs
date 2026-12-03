@@ -92,7 +92,7 @@ public sealed class ProfileSnapshotRequestTests
         {
             await host.StartAsync();
             ProfileSnapshotStatus status = await host.ReadProfileBackupsAsync();
-            Assert.False(status.Pending, backupLog.Failure?.ToString());
+            Assert.False(status.Pending, backupLog.Failure);
             if (OperatingSystem.IsWindows()) Assert.True(copiedLongTrialJournal);
             ProfileSnapshotEntry manual = Assert.Single(status.Entries.Where(entry => !entry.BeforeUpgrade));
             ProfileSnapshot.Read(manual.Path).Restore(manual.Path, restored);
@@ -131,12 +131,13 @@ public sealed class ProfileSnapshotRequestTests
 
     private sealed class BackupFailureLog : ILogEventSink
     {
-        internal Exception? Failure { get; private set; }
+        internal string? Failure { get; private set; }
 
         public void Emit(LogEvent logEvent)
         {
-            if (logEvent.MessageTemplate.Text == "The scheduled profile backup failed and will be retried on the next startup.")
-                Failure = logEvent.Exception;
+            if (logEvent.MessageTemplate.Text == "The scheduled profile backup failed and will be retried on the next startup."
+                && logEvent.Exception is { } error)
+                Failure = $"{error.GetType().Name} (HRESULT 0x{error.HResult:X8})";
         }
     }
 
