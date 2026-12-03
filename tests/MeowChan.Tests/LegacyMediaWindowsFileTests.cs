@@ -5,12 +5,17 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using MeowChan.Tests.Transfer;
 using Microsoft.Win32.SafeHandles;
 
 namespace MeowChan.Tests;
 
 public sealed class LegacyMediaWindowsFileTests
 {
+    private const string AfterWindowsRename = "windows-parking-after-native-rename";
+    private static readonly byte[] CrashOriginal = [1, 3, 5, 7];
+    private static readonly byte[] CrashReplacement = [2, 4, 6, 8];
+
     [WindowsLegacyTrashFact]
     public void ExistingBytesKeepTheirPhysicalIdentityAcrossTrashRestoreAndPurge()
     {
@@ -224,6 +229,77 @@ public sealed class LegacyMediaWindowsFileTests
         Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(trash).Kind);
     }
 
+    [WindowsLegacyTrashCrashFact]
+    public async Task KillingTheProcessAfterNativeRenameRecoversTheExactParkedOriginal()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string child = nameof(LegacyMediaWindowsFileTests) + "." + nameof(ChildParksWindowsOriginalUntilTheCheckpoint);
+        string root = await NativeV2ImportCrashTests.KillAtCheckpointAsync(child, AfterWindowsRename);
+        try
+        {
+            using ProfileLease lease = ProfileLease.Acquire(Path.Combine(root, "profile"));
+            using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+            LegacyTrashService service = new(lease);
+            LegacyTrashEntry pending = Assert.Single(service.Read());
+            Assert.Equal(LegacyTrashPhase.Parking, pending.Phase);
+            LegacyTrashLocation original = pending.Snapshot.Original;
+            LegacyTrashFileEvidence expected = pending.Snapshot.Evidence;
+            Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(original).Kind);
+            Assert.Equal(expected, Capture(pending.Payload));
+            Assert.Equal(CrashOriginal, File.ReadAllBytes(PathOf(pending.Payload)));
+
+            using (FileStream replacement = new(PathOf(original), FileMode.CreateNew, FileAccess.Write))
+                replacement.Write(CrashReplacement);
+            // Give both objects the same birth time so NTFS name tunneling cannot affect the restore assertion.
+            File.SetCreationTimeUtc(PathOf(original), File.GetCreationTimeUtc(PathOf(pending.Payload)));
+            LegacyTrashFileEvidence occupant = Capture(original);
+            Assert.NotEqual(expected.Identity, occupant.Identity);
+
+            LegacyTrashEntry parked = Assert.Single(service.Recover(admission, default));
+            Assert.Equal(pending.Id, parked.Id);
+            Assert.Equal(LegacyTrashPhase.Parked, parked.Phase);
+            Assert.Equal(expected, Capture(parked.Payload));
+            Assert.Throws<LegacyTrashNameConflictException>(() => service.Restore(parked.Id,
+                _ => Assert.Fail("Recovery must leave the occupied original name alone."), admission, default));
+            Assert.Equal(occupant, Capture(original));
+            Assert.Equal(CrashReplacement, File.ReadAllBytes(PathOf(original)));
+
+            LegacyTrashLocation saved = original with { Name = "saved-replacement.bin" };
+            File.Move(PathOf(original), PathOf(saved));
+            service.Restore(parked.Id, _ => { }, admission, default);
+
+            Assert.Empty(service.Read());
+            Assert.Equal(expected, Capture(original));
+            Assert.Equal(CrashOriginal, File.ReadAllBytes(PathOf(original)));
+            Assert.Equal(occupant, Capture(saved));
+            Assert.Equal(CrashReplacement, File.ReadAllBytes(PathOf(saved)));
+            Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(parked.Payload).Kind);
+        }
+        finally { TestDirectoryCleanup.Delete(root); }
+    }
+
+    [CrashChildFact]
+    public void ChildParksWindowsOriginalUntilTheCheckpoint()
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        Assert.Equal(AfterWindowsRename, Environment.GetEnvironmentVariable("MEOWCHAN_CRASH_CHILD"));
+        using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
+        string media = Path.Combine(folder.Path, "legacy");
+        string directory = Directory.CreateDirectory(Path.Combine(media, "thread")).FullName;
+        string original = Path.Combine(directory, "original.bin");
+        File.WriteAllBytes(original, CrashOriginal);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease, backend: new CrashCheckpointBackend(() =>
+            NativeV2ImportCrashTests.HoldAtCheckpoint(folder.Path)));
+        LegacyTrashSnapshot approved = service.Prepare(media, original,
+            Convert.ToHexString(SHA256.HashData(CrashOriginal)), CrashOriginal.Length, default);
+
+        service.Park(approved, "owner", ["archive/media"], () => { }, admission, default);
+        throw new InvalidOperationException("The Windows parking checkpoint was not reached.");
+    }
+
     [SupportedOSPlatform("windows")]
     private static LegacyTrashLocation Stage(string parent)
     {
@@ -259,6 +335,50 @@ public sealed class LegacyMediaWindowsFileTests
         public WindowsLegacyTrashFactAttribute()
         {
             if (!OperatingSystem.IsWindows()) Skip = "Requires native Windows file identity and namespace operations.";
+        }
+    }
+
+    private sealed class WindowsLegacyTrashCrashFactAttribute : FactAttribute
+    {
+        public WindowsLegacyTrashCrashFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires native Windows file rename and process termination.";
+            else if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" &&
+                     Environment.GetEnvironmentVariable("MEOWCHAN_CRASH_RUN") != "1")
+                Skip = "Native process termination runs in GitHub Actions. To run locally, set MEOWCHAN_CRASH_RUN=1.";
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed class CrashCheckpointBackend(Action checkpoint) : ILegacyTrashBackend
+    {
+        public bool CanPurge => true;
+        public string CaptureDirectoryToken(string directory) => LegacyMediaWindowsFile.CaptureDirectoryToken(directory);
+        public string CreateStageDirectory(string directory, string token, string name) =>
+            LegacyMediaWindowsFile.CreateStageDirectory(directory, token, name);
+        public bool IsStageEmpty(string directory, string token) => LegacyMediaWindowsFile.IsStageEmpty(directory, token);
+        public LegacyTrashEntryObservation Inspect(LegacyTrashLocation location) => LegacyMediaWindowsFile.Inspect(location);
+
+        public ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token)
+        {
+            ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(location, expected, token);
+            return file is null ? null : new CheckedFile(file, checkpoint);
+        }
+
+        private sealed class CheckedFile(ILegacyTrashFile file, Action checkpoint) : ILegacyTrashFile
+        {
+            public LegacyTrashFileEvidence Evidence => file.Evidence;
+            public void Purge() => file.Purge();
+            public void Dispose() => file.Dispose();
+
+            public LegacyTrashNativeResult RenameNoReplace(LegacyTrashLocation target,
+                Action<LegacyTrashEntryObservation> recordDisplaced, CancellationToken token)
+            {
+                LegacyTrashNativeResult result = file.RenameNoReplace(target, recordDisplaced, token);
+                Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, result.Outcome);
+                checkpoint();
+                return result;
+            }
         }
     }
 
