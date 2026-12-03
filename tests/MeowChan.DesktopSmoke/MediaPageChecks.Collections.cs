@@ -35,7 +35,9 @@ internal static partial class MediaPageChecks
             TextBox input = C<TextBox>(dialog, "MediaCollectionsName");
             await UntilAsync(() => input.IsKeyboardFocusWithin);
             input.Text = name;
-            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsConfirm"));
+            Button confirm = C<Button>(dialog, "MediaCollectionsConfirm");
+            await UntilAsync(() => confirm.IsEffectivelyEnabled);
+            SmokeActionClick.Execute(confirm);
             await UntilAsync(() => C<ListBox>(dialog, "MediaCollectionsList").SelectedItem is SavedMediaCollection { Name: name });
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsClose"));
             await UntilAsync(() => !dialog.IsVisible);
@@ -61,7 +63,9 @@ internal static partial class MediaPageChecks
             dialog = await OpenAsync(shell, page, compact: true);
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsRename"));
             C<TextBox>(dialog, "MediaCollectionsName").Text = renamed;
-            SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsConfirm"));
+            Button confirm = C<Button>(dialog, "MediaCollectionsConfirm");
+            await UntilAsync(() => confirm.IsEffectivelyEnabled);
+            SmokeActionClick.Execute(confirm);
             await UntilAsync(() => C<ListBox>(dialog, "MediaCollectionsList").SelectedItem is SavedMediaCollection { Name: renamed });
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsDelete"));
             SmokeActionClick.Execute(C<Button>(dialog, "MediaCollectionsConfirm"));
