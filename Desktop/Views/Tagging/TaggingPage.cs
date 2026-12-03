@@ -437,7 +437,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             list.UpdateLayout();
             target = list.ContainerFromItem(row);
         }
-        target?.Focus();
+        (target ?? list).Focus();
     }
 
     internal Action CaptureFocusWalkReturn(Func<bool> isCurrent)
