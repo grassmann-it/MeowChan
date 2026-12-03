@@ -141,7 +141,11 @@ substituting compatible rebuilt libraries/plugins. `Contents/MacOS/libvlc` is a
 relative link to the payload; edit the real tree. For a clean repack, replace
 `libvlc/<RID>` in an unsigned `dotnet publish` directory before invoking
 `scripts/package-macos.py`; it performs the core load-command repair before
-signing. No C launcher is required.
+signing. For a private Intel repack with a replacement engine, pass
+`--sign-adhoc --runtime osx-x64 --replacement-vlc`. The ordinary release
+packager regenerates an index with the pinned engine. The private repack and
+the direct re-sign command below remove the previous generated Intel index in
+the app copy so the compatible engine can discover its own plugins.
 
 For a modified installed app, run on the matching Mac:
 

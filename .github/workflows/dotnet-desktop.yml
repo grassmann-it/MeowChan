@@ -2120,9 +2120,15 @@ jobs:
           dotnet restore "$POSTER_PROJECT" -p:Configuration=Release --locked-mode -warnaserror:NU1900 \
             2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/restore.log"
       - name: Build only the Release DesktopTests project graph
+        env:
+          # Only the A/B control needs an initially uncached output.
+          MeowChanIntelVlcCache: ${{ inputs.scenario == 'media-cache-ab' && 'false' || '' }}
         run: |
           dotnet build "$POSTER_PROJECT" --configuration Release --no-restore \
             2>&1 | tee "$RUNNER_TEMP/intel-poster-diagnosis/build.log"
+      - name: Read the installed DesktopTests plugin index with native scanning disabled
+        if: inputs.scenario == 'media-input'
+        run: python3 -I scripts/intel-vlc-cache.py "${POSTER_PROJECT%/*}/bin/Release/net10.0" --verify
       - name: Record the native-03 runtime and checked-in inputs from the DesktopTests build
         run: |
           # No RID override: the Release project reference copies the same pinned

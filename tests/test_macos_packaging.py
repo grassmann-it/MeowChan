@@ -113,6 +113,42 @@ class MacosPackagingTests(unittest.TestCase):
         self.assertEqual(self.png, icon[16:])
         self.assertEqual(self.png, packaging.validate_icns(icon))
 
+    def test_roundtrip_manifest_binds_whole_second_mtimes_only_for_cached_intel_plugins(self):
+        bundle = self.root / packaging.BUNDLE_NAME
+        native = bundle / "Contents/Resources/application/libvlc"
+        intel_cache = native / "osx-x64" / packaging.VLC_PLUGIN_CACHE
+        intel_plugin = intel_cache.parent / "libintel_plugin.dylib"
+        arm_cache = native / "osx-arm64" / packaging.VLC_PLUGIN_CACHE
+        arm_plugin = arm_cache.parent / "libarm_plugin.dylib"
+        intel_data = intel_cache.parent / "data.bin"
+        for path in (intel_plugin, intel_data, arm_plugin, arm_cache):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"fixture")
+        even_second = 1_700_000_000_000_000_000
+
+        def set_mtime(path, timestamp):
+            os.utime(path, ns=(timestamp, timestamp))
+
+        set_mtime(intel_plugin, even_second)
+        uncached = packaging.tree_manifest(bundle)
+        set_mtime(intel_plugin, even_second + 1_000_000_000)
+        self.assertEqual(uncached, packaging.tree_manifest(bundle))
+
+        intel_cache.write_bytes(b"fixture Intel cache")
+        set_mtime(intel_plugin, even_second)
+        cached = packaging.tree_manifest(bundle)
+        set_mtime(intel_plugin, even_second + 900_000_000)
+        set_mtime(intel_data, even_second)
+        set_mtime(arm_plugin, even_second)
+        self.assertEqual(cached, packaging.tree_manifest(bundle))
+
+        set_mtime(intel_plugin, even_second + 1_000_000_000)
+        roundtrip = packaging.tree_manifest(bundle)
+        self.assertEqual(
+            {intel_plugin.relative_to(bundle).as_posix()},
+            {name for name in cached if cached[name] != roundtrip[name]},
+        )
+
     def test_archive_round_trip_includes_only_full_bundle(self):
         bundle, archive_path = self.package(archive_path=self.archive)
         self.assertEqual(self.archive, archive_path)
@@ -253,6 +289,16 @@ class MacosPackagingTests(unittest.TestCase):
             self.package(sign_adhoc=True)
         self.assert_no_bundle()
 
+    def test_local_replacement_is_explicit_and_never_uses_distribution_indexing(self):
+        with self.assertRaisesRegex(packaging.PackagingError, "signed Intel"):
+            self.package(runtime="osx-arm64", sign_adhoc=True, replacement_vlc=True)
+        for replacement in (False, True):
+            signer = mock.Mock()
+            with mock.patch.object(packaging.sys, "platform", "darwin"), mock.patch.object(packaging, "signing_module", return_value=signer), mock.patch.object(packaging, "validate_bundle"):
+                bundle, _ = self.package(runtime="osx-x64", sign_adhoc=True, replacement_vlc=replacement)
+            self.assertEqual(not replacement, signer.sign.call_args.kwargs["distribution"])
+            shutil.rmtree(bundle)
+
     def test_signed_layout_keeps_real_apphost_and_seals_resource_targets(self):
         # This is a layout-only test; Apple signature execution is covered by
         # the separate native fixture, never inferred from this mock.
@@ -325,7 +371,12 @@ int main(int argc, char **argv) {
         payload_dependency = self.publish / "native.dylib"
         subprocess.run(["/usr/bin/clang", "-dynamiclib", str(core_source), "-install_name", "@executable_path/native.dylib", "-o", str(payload_dependency)], check=True)
         subprocess.run(["/usr/bin/clang", str(source), str(payload_dependency), "-framework", "CoreFoundation", "-o", str(self.publish / "MeowChan")], check=True)
-        bundle, archive = self.package(archive_path=self.output / "native.zip", runtime=runtime, sign_adhoc=True)
+        # This synthetic load-command fixture has no LibVLC engine. Exercise the
+        # real signing/ZIP path and check where it asks for the native index.
+        signer = packaging.signing_module()
+        with mock.patch.object(packaging, "signing_module", return_value=signer), mock.patch.object(signer, "index_intel_vlc") as index:
+            bundle, archive = self.package(archive_path=self.output / "native.zip", runtime=runtime, sign_adhoc=True)
+        self.assertEqual(int(runtime == "osx-x64"), index.call_count)
         self.assertTrue(archive.is_file())
         report = packaging.signing_module().validate(bundle, runtime)
         self.assertEqual(5, report["macho_files"])

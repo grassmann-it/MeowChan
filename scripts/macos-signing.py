@@ -164,9 +164,38 @@ def repair_vlc_references(bundle: Path, runtime: str) -> None:
             run('/usr/bin/install_name_tool', '-change', '@rpath/libvlccore.dylib', '@loader_path/' + relative, path)
 
 
-def sign(bundle: Path, runtime: str) -> dict:
+def index_intel_vlc(bundle: Path) -> None:
+    run(sys.executable, "-I", Path(__file__).with_name("intel-vlc-cache.py"),
+        bundle / "Contents/Resources/application", "--signing-stage")
+
+
+def previous_intel_cache(bundle: Path) -> Path | None:
+    # The direct re-sign entry accepts compatible replacement engines. Only
+    # discard a generated VLC index in the real resource copy of this app.
+    cache = bundle / "Contents/Resources/application/libvlc/osx-x64/lib/vlc/plugins/plugins.dat"
+    if cache.resolve() != cache or cache.is_symlink() or (cache.exists() and not cache.is_file()):
+        raise ValueError(f"Unsafe Intel plugin cache in replacement app: {cache}")
+    if cache.is_file():
+        with cache.open("rb") as stream:
+            if stream.read(10) == b"cache vlc ":
+                return cache
+        raise ValueError(f"Unrecognized file at plugin cache path; preserve it outside the private copy before re-signing: {cache}")
+    return None
+
+
+def sign(bundle: Path, runtime: str, *, distribution: bool = False) -> dict:
     if sys.platform != 'darwin':
         raise ValueError('Native macOS is required for signing')
+    bundle = bundle.resolve(strict=True)
+    old_cache = None
+    if runtime == 'osx-x64':
+        if platform.machine() != 'x86_64':
+            raise ValueError('Intel signing requires an x86_64 macOS process')
+        if distribution:
+            if (bundle / 'Contents/_CodeSignature').exists():
+                raise ValueError('Distribution indexing requires a fresh unsigned staging bundle')
+        else:
+            old_cache = previous_intel_cache(bundle)
     repair_vlc_references(bundle, runtime)
     validate(bundle, runtime, signatures=False)
     executable = apphost_path(bundle.resolve())
@@ -182,6 +211,11 @@ def sign(bundle: Path, runtime: str) -> dict:
         nested = [p for p in bundle.rglob('*') if not p.is_symlink() and p.is_dir() and p.suffix in {'.framework', '.app', '.xpc', '.bundle'}]
         for path in sorted(nested, key=lambda p: len(p.parts), reverse=True):
             run('/usr/bin/codesign', '--force', '--sign', '-', '--timestamp=none', path)
+        if runtime == 'osx-x64' and distribution:
+            index_intel_vlc(bundle)
+        elif old_cache is not None:
+            old_cache.unlink()
+
         # Signing an apphost inside Contents/MacOS can make codesign inspect
         # sibling code as part of its enclosing bundle. All sibling libraries
         # and nested containers therefore must already have their final seals.

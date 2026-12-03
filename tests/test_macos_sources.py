@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import plistlib
+import stat
 import subprocess
 import tarfile
 import tempfile
@@ -33,7 +34,7 @@ class MacSourceOverlayTests(unittest.TestCase):
         original = [{"path": name, "official_app_path": name, "bytes": len(self.data),
                      "sha256": hashlib.sha256(self.data).hexdigest()} for name in self.native_names]
         inputs = {"source_base": SOURCES.file_record(self.base),
-                  "architectures": {"osx-arm64": {"original_files": original}},
+                  "architectures": {rid: {"original_files": original} for rid in SOURCES.RIDS},
                   "coverage": {"finding": "fixture"}, "rebuild_provenance_uncertainties": ["fixture"]}
         self.files = {name: b"fixture committed source\n" for name in SOURCES.REQUIRED}
         self.files[SOURCES.INPUT_MANIFEST] = SOURCES.json_bytes(inputs)
@@ -55,7 +56,8 @@ class MacSourceOverlayTests(unittest.TestCase):
     def git(self, *arguments):
         return subprocess.check_output(["git", "-C", str(self.repository), *arguments], text=True)
 
-    def write_zip(self, omit=None, stale_notice=False, version="0.9.0", product_version=None):
+    def write_zip(self, omit=None, stale_notice=False, version="0.9.0", product_version=None, *,
+                  rid="osx-arm64", cache_mode=None, extra_path=None):
         with zipfile.ZipFile(self.binary, "w") as archive:
             metadata = {"CFBundleShortVersionString": version.split("-")[0],
                         "CFBundleVersion": version.split("-")[0]}
@@ -63,10 +65,18 @@ class MacSourceOverlayTests(unittest.TestCase):
                 metadata["MeowChanProductVersion"] = product_version
             archive.writestr("MeowChan.app/Contents/Info.plist",
                              plistlib.dumps(metadata))
+            prefix = f"MeowChan.app/Contents/Resources/application/libvlc/{rid}/"
             for name in self.native_names:
                 if name != omit:
                     data = b"new signed native bytes" if name.endswith(".dylib") else self.data
-                    archive.writestr("MeowChan.app/Contents/Resources/application/libvlc/osx-arm64/" + name, data)
+                    archive.writestr(prefix + name, data)
+            if cache_mode is not None:
+                cache = zipfile.ZipInfo(prefix + SOURCES.METADATA.VLC_PLUGIN_CACHE)
+                cache.create_system = 3
+                cache.external_attr = (cache_mode | 0o644) << 16
+                archive.writestr(cache, b"derived plugin cache")
+            if extra_path:
+                archive.writestr(prefix + extra_path, b"unexpected native payload")
             for name in (SOURCES.INPUT_MANIFEST, "docs/native-video-macos-sources.md",
                          "docs/native-video-macos-COPYING", "docs/native-video-licenses.txt", "THIRD-PARTY-NOTICES.md"):
                 data = b"stale notice" if stale_notice and name.endswith("-sources.md") else self.files[name]
@@ -100,6 +110,60 @@ class MacSourceOverlayTests(unittest.TestCase):
             for line in archive.extractfile("SHA256SUMS").read().decode().splitlines():
                 expected, name = line.split("  ", 1)
                 self.assertEqual(expected, SOURCES.sha256(archive.extractfile(name).read()))
+
+    def test_intel_cache_inventory_follows_committed_build_inputs(self):
+        rid = "osx-x64"
+        dmg = self.root / f"MeowChan-0.9.0-{rid}.dmg"
+        dmg.write_bytes(b"fixture dmg")
+
+        def generate(name):
+            output = self.root / name
+            SOURCES.generate(self.repository, self.commit, self.base, {rid: self.binary},
+                             {rid: dmg}, {}, "0.9.0", output)
+            return output
+
+        self.write_zip(rid=rid)
+        with tarfile.open(generate("legacy.tar.gz")) as archive:
+            inventory = json.load(archive.extractfile(f"binary-inventories/{rid}.json"))
+            self.assertNotIn("derived_files", inventory)
+
+        cache_sources = (SOURCES.INTEL_CACHE_SOURCE, SOURCES.INTEL_CACHE_LAUNCHER, SOURCES.BUILD_TARGETS)
+        for name in cache_sources:
+            (self.repository / name).write_bytes(b"fixture cache source")
+        self.git("add", ".")
+        self.git("-c", "user.name=Source fixture", "-c", "user.email=fixture@example.invalid",
+                 "commit", "--quiet", "-m", "add cache build inputs")
+        self.commit = self.git("rev-parse", "HEAD").strip()
+        with self.assertRaisesRegex(ValueError, "missing=.*plugins.dat"):
+            generate("missing.tar.gz")
+
+        self.write_zip(rid=rid, cache_mode=stat.S_IFREG)
+        with tarfile.open(generate("cached.tar.gz")) as archive:
+            inventory = json.load(archive.extractfile(f"binary-inventories/{rid}.json"))
+            self.assertEqual(set(self.native_names), {row["original_path"] for row in inventory["native_files"]})
+            data = b"derived plugin cache"
+            self.assertEqual([{
+                "zip_path": f"MeowChan.app/Contents/Resources/application/libvlc/{rid}/lib/vlc/plugins/plugins.dat",
+                "packaged_sha256": SOURCES.sha256(data),
+                "packaged_bytes": len(data),
+            }], inventory["derived_files"])
+            for name in cache_sources:
+                self.assertEqual(b"fixture cache source", archive.extractfile("release-source/" + name).read())
+
+    def test_intel_cache_is_the_only_allowed_additional_native_file(self):
+        inputs = json.loads(self.files[SOURCES.INPUT_MANIFEST])
+        for options, message in (
+            ({"rid": "osx-arm64", "cache_mode": stat.S_IFREG}, "extra=.*plugins.dat"),
+            ({"rid": "osx-x64", "cache_mode": stat.S_IFLNK}, "requires a regular"),
+            ({"rid": "osx-x64", "cache_mode": stat.S_IFDIR}, "requires a regular"),
+            ({"rid": "osx-x64", "extra_path": "lib/vlc/plugins/plugins.dat/"}, "requires a regular"),
+            ({"rid": "osx-x64", "cache_mode": stat.S_IFREG, "extra_path": "other.dat"}, "extra=.*other.dat"),
+            ({"rid": "osx-x64", "cache_mode": stat.S_IFREG, "omit": self.native_names[2]}, "missing=.*liblua_plugin"),
+        ):
+            with self.subTest(options=options):
+                self.write_zip(**options)
+                with self.assertRaisesRegex(ValueError, message):
+                    SOURCES.inventory_zip(self.binary, options["rid"], inputs, "0.9.0")
 
     def test_removed_plugin_is_rejected(self):
         self.write_zip(omit="lib/vlc/plugins/liblua_plugin.dylib")

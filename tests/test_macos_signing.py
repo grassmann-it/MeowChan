@@ -13,6 +13,54 @@ SPEC.loader.exec_module(signing)
 
 
 class SigningContracts(unittest.TestCase):
+    def test_local_intel_resign_accepts_replacement_engine_and_discards_only_private_cache(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "MeowChan.app"
+            contents = root / "Contents"
+            (contents / "_CodeSignature").mkdir(parents=True)
+            main = contents / "MacOS/MeowChan"
+            main.parent.mkdir()
+            main.write_bytes(b"fixture")
+            library = contents / "Resources/application/libvlc/osx-x64/lib"
+            cache = library / "vlc/plugins/plugins.dat"
+            cache.parent.mkdir(parents=True)
+            cache.write_bytes(b"cache vlc 3.0.24 previously generated")
+            original = Path(temporary) / "publish-cache"
+            original.write_bytes(cache.read_bytes())
+            core = library / "libvlccore.dylib"
+            core.write_bytes(b"compatible replacement")
+            def command(*args):
+                if args[-1] == root:
+                    self.assertFalse(cache.exists())
+                return ""
+            with mock.patch.object(signing.sys, "platform", "darwin"), mock.patch.object(signing.platform, "machine", return_value="x86_64"), mock.patch.object(signing, "validate", return_value={}), mock.patch.object(signing, "inventory", return_value=[main, core]), mock.patch.object(signing, "repair_vlc_references"), mock.patch.object(signing, "run", side_effect=command), mock.patch.object(signing, "index_intel_vlc") as index:
+                signing.sign(root, "osx-x64")
+                index.assert_not_called()
+            self.assertTrue(original.is_file())
+            self.assertTrue(core.is_file())
+
+    def test_invalid_intel_signing_destination_fails_before_load_command_repair(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve() / "MeowChan.app"
+            contents = root / "Contents"
+            (contents / "_CodeSignature").mkdir(parents=True)
+            with mock.patch.object(signing.sys, "platform", "darwin"), mock.patch.object(signing.platform, "machine", return_value="x86_64"), mock.patch.object(signing, "repair_vlc_references") as repair:
+                with self.assertRaisesRegex(ValueError, "fresh unsigned"):
+                    signing.sign(root, "osx-x64", distribution=True)
+                parent = contents / "Resources/application/libvlc/osx-x64/lib/vlc/plugins"
+                parent.mkdir(parents=True)
+                cache = parent / "plugins.dat"
+                foreign = Path(temporary) / "source.dat"
+                foreign.write_bytes(b"source")
+                try:
+                    cache.symlink_to(foreign)
+                except OSError:
+                    self.skipTest("Symlinks unavailable")
+                with self.assertRaisesRegex(ValueError, "Unsafe"):
+                    signing.sign(root, "osx-x64")
+                self.assertEqual(b"source", foreign.read_bytes())
+                repair.assert_not_called()
+
     def test_only_known_helper_apphosts_receive_coreclr_permissions(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

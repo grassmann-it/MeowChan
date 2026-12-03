@@ -22,6 +22,9 @@ import zipfile
 
 INPUT_MANIFEST = "docs/native-video-macos-source-manifest.json"
 RIDS = ("osx-arm64", "osx-x64")
+INTEL_CACHE_SOURCE = "scripts/intel-vlc-cache.py"
+BUILD_TARGETS = "Directory.Build.targets"
+INTEL_CACHE_LAUNCHER = "scripts/try-index-intel-vlc.sh"
 METADATA_SPEC = importlib.util.spec_from_file_location("macos_source_bundle_metadata", Path(__file__).with_name("package-macos.py"))
 METADATA = importlib.util.module_from_spec(METADATA_SPEC)
 METADATA_SPEC.loader.exec_module(METADATA)
@@ -84,11 +87,15 @@ def committed_sources(repository: Path, commit: str) -> tuple[str, bytes, dict[s
     return exact, archive, files
 
 
-def inventory_zip(path: Path, rid: str, inputs: dict, version: str) -> dict:
-    """Hash the final ZIP itself and each original native path after packaging/signing."""
+def inventory_zip(path: Path, rid: str, inputs: dict, version: str, *, require_intel_cache: bool | None = None) -> dict:
+    """Hash final ZIP payloads, keeping derived files outside the original source mapping.
+
+    With no committed-source context, accept either Intel layout.
+    """
     prefix = f"MeowChan.app/Contents/Resources/application/libvlc/{rid}/"
     expected = {row["path"]: row for row in inputs["architectures"][rid]["original_files"]}
     rows = []
+    derived = []
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)):
@@ -113,8 +120,26 @@ def inventory_zip(path: Path, rid: str, inputs: dict, version: str) -> dict:
             if other != rid and any(f"/libvlc/{other}/" in name for name in names):
                 raise ValueError("ZIP includes the other native architecture.")
         actual = {name[len(prefix):] for name in names if name.startswith(prefix) and not name.endswith("/")}
-        if actual != expected.keys():
-            raise ValueError(f"{rid}: native path set differs: missing={sorted(expected.keys() - actual)}, extra={sorted(actual - expected.keys())}")
+        expected_paths = set(expected)
+        cache = METADATA.VLC_PLUGIN_CACHE
+        has_derived_cache = rid == "osx-x64" and cache not in expected and cache in actual
+        if prefix + cache + "/" in names:
+            raise ValueError("VLC cache requires a regular ZIP payload file.")
+        if require_intel_cache is None:
+            require_intel_cache = has_derived_cache
+        if rid == "osx-x64" and require_intel_cache:
+            expected_paths.add(cache)
+        if actual != expected_paths:
+            raise ValueError(f"{rid}: native path set differs: missing={sorted(expected_paths - actual)}, extra={sorted(actual - expected_paths)}")
+        if has_derived_cache:
+            name = prefix + cache
+            info = archive.getinfo(name)
+            if not stat.S_ISREG(info.external_attr >> 16):
+                raise ValueError("Derived Intel VLC cache requires a regular ZIP payload file.")
+            data = archive.read(info)
+            if not data:
+                raise ValueError("Derived Intel VLC cache is empty.")
+            derived.append({"zip_path": name, "packaged_sha256": sha256(data), "packaged_bytes": len(data)})
         for relative, original in sorted(expected.items()):
             name = prefix + relative
             info = archive.getinfo(name)
@@ -134,9 +159,12 @@ def inventory_zip(path: Path, rid: str, inputs: dict, version: str) -> dict:
             name = "MeowChan.app/Contents/Resources/application/" + notice
             if name not in names:
                 raise ValueError("Binary ZIP lacks required Mac notices: " + name)
-    return {"rid": rid, "signed_zip": file_record(path), "native_files": rows,
-            "signature_validation": "Not inferred from hashing; see separately supplied native validation evidence.",
-            "native_changes": "Selected LC_LOAD_DYLIB @rpath/libvlccore.dylib references repaired to relative @loader_path; Mach-O ad-hoc signatures replaced. No VLC source changes or plugin removals."}
+    inventory = {"rid": rid, "signed_zip": file_record(path), "native_files": rows,
+                 "signature_validation": "Not inferred from hashing; see separately supplied native validation evidence.",
+                 "native_changes": "Selected LC_LOAD_DYLIB @rpath/libvlccore.dylib references repaired to relative @loader_path; Mach-O ad-hoc signatures replaced. No VLC source changes or plugin removals."}
+    if derived:
+        inventory["derived_files"] = derived
+    return inventory
 
 
 def generate(repository: Path, commit: str, base: Path, binaries: dict[str, Path], dmgs: dict[str, Path],
@@ -150,11 +178,18 @@ def generate(repository: Path, commit: str, base: Path, binaries: dict[str, Path
     if any(base_record[key] != inputs["source_base"][key] for key in ("bytes", "sha256")):
         raise ValueError("Immutable source base size/hash mismatch.")
     entries = {"application-source.tar": application_archive}
-    for name in REQUIRED:
+    has_cache_source = INTEL_CACHE_SOURCE in sources
+    release_sources = REQUIRED
+    if has_cache_source:
+        for path in (BUILD_TARGETS, INTEL_CACHE_LAUNCHER):
+            if path not in sources:
+                raise ValueError("Source commit lacks required source/notices: " + path)
+        release_sources += (BUILD_TARGETS, INTEL_CACHE_LAUNCHER, INTEL_CACHE_SOURCE)
+    for name in release_sources:
         entries["release-source/" + name] = sources[name]
     inventories = {}
     for rid, binary in sorted(binaries.items()):
-        inventory = inventory_zip(binary, rid, inputs, version)
+        inventory = inventory_zip(binary, rid, inputs, version, require_intel_cache=has_cache_source)
         dmg = dmgs[rid]
         if dmg.name != f"MeowChan-{version}-{rid}.dmg":
             raise ValueError("DMG filename does not match version and RID.")
