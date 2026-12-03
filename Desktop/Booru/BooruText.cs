@@ -114,6 +114,7 @@ internal static class BooruText
             BooruSearchStatus.NotFound => Texts.T("booru.ui.status.notFound"),
             BooruSearchStatus.Unavailable => Texts.T("booru.ui.status.unavailable"),
             BooruSearchStatus.InvalidInput => Issue(view.Parsed.Issue),
+            BooruSearchStatus.Failed when view.RequiresAccount => Texts.T("booru.accounts.required", view.ProviderName),
             BooruSearchStatus.Failed when view.Code is "malformed" or "not-json" => Texts.T("booru.ui.status.responseFormat", view.ProviderName),
             // The active plugin build does not fit this MeowChan (for example a pinned older build): say what to do.
             BooruSearchStatus.Failed when view.Code == SdkMismatchCode => Texts.T("booru.ui.status.pluginMismatch", Texts.T("plugins.repair.review"), view.ProviderName),

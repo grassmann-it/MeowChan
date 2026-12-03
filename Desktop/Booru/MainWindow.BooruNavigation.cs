@@ -79,6 +79,15 @@ public partial class MainWindow
             && CanOpenBooru && _profileDialog is null && _selectedPage == WorkspacePage.Booru
             && _session.ActiveBooruServices.Any(active => ReferenceEquals(active.Search, source));
         page.View.ShowWatcherFindings = ShowDownloadsWatcherFindings;
+        page.View.ResolveSearchAccount = view =>
+            ReferenceEquals(_session, session) && ReferenceEquals(_booruPage, page) && CanOpenBooru && _profileDialog is null
+            && session.Plugins is { } plugins && session.ActiveBooruServices is { } active && page.HasSources(active)
+                ? BooruAccountManagement.ResolveForegroundScope(view, active, plugins.GetBooruAccounts())
+                : null;
+        page.View.OpenSearchAccount = (scope, stillRequested) =>
+        {
+            if (_selectedPage == WorkspacePage.Booru) OpenBooruAccount(scope, stillRequested);
+        };
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);
         // The sdk-mismatch repair route (MainWindow.BooruRepair): review, confirm, restart.

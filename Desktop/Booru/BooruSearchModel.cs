@@ -66,6 +66,7 @@ internal sealed record BooruSearchView(
     internal BooruPostKey? ExecutedPostIdentity => ExecutedPostId is { } postId ? new(ProviderId, InstanceId, postId) : null;
     internal bool IsPostResult => ExecutedPostIdentity is not null;
     internal bool IsBusy => Status == BooruSearchStatus.Searching;
+    internal bool RequiresAccount => Status == BooruSearchStatus.Failed && Code == "account_required";
     /// <summary>Whether the search has another page within its configured limit.</summary>
     internal bool HasNextPage => Status == BooruSearchStatus.Results && ExecutedQuery is not null && !IsPostResult
         && !IsEnd && Page < (LastResultPage ?? PagerLimits.Pages);
@@ -73,9 +74,9 @@ internal sealed record BooruSearchView(
     internal bool HasPreviousPage => Status is BooruSearchStatus.Results or BooruSearchStatus.Empty
         or BooruSearchStatus.Offline or BooruSearchStatus.Failed or BooruSearchStatus.Idle
         && ExecutedQuery is not null && !IsPostResult && Page > 1;
-    /// <summary>Explicit repeat of the shown search or lookup after an offline, failed or cancelled request; never for the initial Idle.</summary>
+    /// <summary>Explicit repeat of the shown request; an account requirement needs a separate user decision.</summary>
     internal bool CanRetry => Status is BooruSearchStatus.Offline or BooruSearchStatus.Failed or BooruSearchStatus.Idle
-        && (ExecutedQuery is not null || ExecutedPostId is not null);
+        && !RequiresAccount && (ExecutedQuery is not null || ExecutedPostId is not null);
     /// <summary>Whether paging stopped at the configured limit.</summary>
     internal bool PageLimitReached => Status == BooruSearchStatus.Results && ExecutedQuery is not null && !IsPostResult
         && !IsEnd && Page >= PagerLimits.Pages;

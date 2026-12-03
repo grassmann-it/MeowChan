@@ -467,6 +467,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         StackPanel status = new() { Spacing = 8 };
         status.Children.Add(_statusText);
         status.Children.Add(_retry);
+        WireSearchAccount(status);
         // The repair route's actions sit under the status text, left-aligned like "Create watcher"; they never stretch across the box.
         WireRepair(_searchRepair, status);
         _statusHost.Child = status;
@@ -903,9 +904,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetName(_statusText, _statusText.Text);
         ApplyTone(_statusHost, tone);
         _retry.Content = Texts.T("booru.ui.status.retry");
-        // Searching again before the restart fails the same way, so the route replaces "Search again".
+        // Searching again before the restart fails the same way, so the repair route replaces retry.
         _retry.IsVisible = view.CanRetry && !repairShown;
         _retry.IsEnabled = !paused;
+        RenderSearchAccount(view);
         RenderRepairControls(_searchRepair, repairShown);
 
         bool paging = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty && view.ExecutedQuery is not null && !view.IsPostResult;
