@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -263,6 +264,22 @@ internal static class DownloadsBooruWatcherChecks
                 && mediaPage.CurrentFilter().Thread == MeowChan.Gallery.BooruMediaIdentity.Thread(first.Post));
             Require(search.Requests == 2, "Opening the saved original contacted the provider.");
 
+            SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
+            await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
+            await Program.WaitUntilAsync(() => findings.IsEffectivelyVisible && findings.ItemCount == 8);
+            findings.SelectedIndex = 1;
+            Require(findings.SelectedItem is DownloadsWatcherFinding
+                { State: DownloadsWatcherFindingState.Pending }, "The pending finding was not selected for the watcher-wide action.");
+            int priorProviderRequests = fixture.ProviderRequests;
+            await ClickAsync(Find<Button>("DownloadsWatcherOpenLatestLocal"));
+            ContentControl galleryHost = Find<ContentControl>("GalleryHost");
+            await Program.WaitUntilAsync(() => galleryHost.IsEffectivelyVisible && galleryHost.Content is GalleryViewer gallery
+                && gallery.CurrentEntry?.Asset.OriginalFileName == latest + ".png");
+            Require(search.Requests == 2 && fixture.ProviderRequests == priorProviderRequests,
+                "The watcher-wide local shortcut contacted the provider.");
+            await GalleryViewerChecksAccess.WaitForLayoutAsync(window);
+            GalleryViewerChecksAccess.Click((GalleryViewer)galleryHost.Content!, "GalleryClose");
+            await Program.WaitUntilAsync(() => !galleryHost.IsVisible);
             SmokeActionClick.Execute(Find<Button>("DownloadsNavigationButton"));
             await Program.WaitUntilAsync(() => watchers.IsEffectivelyVisible && watchers.SelectedItem is not null);
             SelectFilter("All");
