@@ -45,10 +45,15 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
         self.assert_ordered(load,
             "token.ThrowIfCancellationRequested();",
             "if (Kind(row) == SavedMediaKind.Video)",
-            "return await MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, "
-            "MaximumWidth, MaximumHeight, CacheKey(row), token, gate)",
+            "MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, "
+            "MaximumWidth, MaximumHeight, CacheKey(row), token, decodeGate, allowsMedia: allowsMedia)",
+            "gate.RunAsync(ThumbnailDecodePriority.Prefetch, () => Poster(null), token)",
+            ": Poster(gate)",
             "if (Kind(row) != SavedMediaKind.Image) return null;",
-            "MediaTileThumbnails.KeepAsync(CacheKey(row), decode)")
+            "allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)",
+            "MediaTileThumbnails.KeepAsync(CacheKey(row), Decode)",
+            "MediaTileThumbnails.KeepGatedAsync(gate, lowPriority ? ThumbnailDecodePriority.Prefetch "
+            ": ThumbnailDecodePriority.Image, CacheKey(row), Decode, token)")
 
     def test_archive_tile_default_video_decoder_uses_the_shared_local_poster(self):
         self.assertIn('DecodeAsync(row, token, posterCacheDirectory: null)',
@@ -83,9 +88,11 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
     def test_shared_loader_keeps_the_verified_original_boundary(self):
         load = section(self.media, "internal static Task<Bitmap?> LoadPosterAsync(",
                        "internal static async Task<T?> KeepVerifiedPosterAsync<T>(")
-        self.assertIn("KeepVerifiedPosterAsync(Cache, key, cancellation => "
-                      "VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, cancellation, Verified),", load)
-        self.assertIn("VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation)", load)
+        self.assert_ordered(load,
+            "KeepVerifiedPosterAsync(Cache, key, cancellation => allowsMedia?.Invoke() == false ? Task.FromResult<byte[]?>(null)",
+            "VideoPosterCache.GetPngAsync(manifest, asset, posterCacheDirectory, cancellation, Verified, useFailureBackoff: useFailureBackoff)",
+            "(png, cancellation) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)",
+            "VideoPosterCache.DecodeBitmapAsync(png, asset.AssetId, maximumWidth, maximumHeight, cancellation)")
         self.assertIn("VideoPosterCache.GetPngAsync(row.Manifest, row.Asset, posterCacheDirectory, token, "
                       "MediaTileThumbnails.Verified)", self.archive_list)
 
@@ -131,12 +138,12 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
             "if (request != _request || !_visible || !IsEffectivelyVisible || !ReferenceEquals(DataContext, row) "
             "|| loading.IsCancellationRequested)",
             "{ if (bitmap != null) MediaTileThumbnails.Release(bitmap); return; }",
-            "_bitmap = bitmap;", "_image.Source = bitmap;")
+            "_bitmap = bitmap;", "_tile.Thumbnail = bitmap;")
         self.assertIn("finally { if (ReferenceEquals(_loading, loading)) _loading = null; }", load)
 
     def test_reset_cancels_generation_and_releases_the_displayed_lease(self):
         reset = self.archive_tile[self.archive_tile.index("private void Reset()") :]
-        self.assert_ordered(reset, "++_request;", "_loading?.Cancel();", "_image.Source = null;",
+        self.assert_ordered(reset, "++_request;", "_loading?.Cancel();", "_tile.Thumbnail = null;",
             "if (_bitmap != null) MediaTileThumbnails.Release(_bitmap);", "_bitmap = null;")
         changed = section(self.archive_tile, "DataContextChanged +=", "EffectiveViewportChanged +=")
         detached = section(self.archive_tile, "DetachedFromVisualTree +=", "private void OnAncestorVisibilityChanged(")
