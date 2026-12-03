@@ -36,7 +36,7 @@ public static class Texts
     // A bundled pack that exceeds either ceiling is rejected with a warning and disappears from the language
     // picker. BundledLanguagePackTests checks that each bundled pack stays within 75 % of both ceilings.
     internal const int MaximumPackBytes = 2 * 1024 * 1024;
-    internal const int MaximumPackKeys = 9000;
+    internal const int MaximumPackKeys = 10000;
     // Every Desktop/Localization/Packs/<code>.json is embedded under this prefix (MeowChan.csproj); the file name
     // is the language code, so a new pack needs no code change here. The pack's own "code" must match its file name.
     internal const string BundledPackResourcePrefix = "MeowChan.Desktop.Localization.Packs.";
