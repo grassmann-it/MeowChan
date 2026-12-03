@@ -390,14 +390,12 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         string part = stage.Part(root);
         string target = stage.Target(root);
         // A park can begin after inventory. Reserve the exact directories before touching any bytes.
-        IDisposable trashReservation;
-        try { trashReservation = LegacyTrashStore.ReserveDirectories(_lease, [stage.Source, part, target]); }
-        catch (LegacyTrashDirectoryReservedException error) when (error.IsLegacyReservation)
+        using IDisposable? trashReservation = TryReserveCopyDirectories([stage.Source, part, target], out string? reservedDirectory);
+        if (reservedDirectory != null)
         {
-            journal = journal with { Findings = [..journal.Findings, StorageRelocationIssues.LegacyTrashReservation(error.Directory)] };
+            journal = journal with { Findings = [..journal.Findings, StorageRelocationIssues.LegacyTrashReservation(reservedDirectory)] };
             return begin ? Save(journal, admission) : DiscardUnswitchedStage(journal, stage, admission);
         }
-        using IDisposable reservedAgainstPark = trashReservation;
         if (begin)
         {
             stage = BeginStage(journal, stage, admission);
@@ -451,6 +449,17 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         });
         NotifySwitched(updates);
         return result;
+    }
+
+    private IDisposable? TryReserveCopyDirectories(IReadOnlyCollection<string> directories, out string? reservedDirectory)
+    {
+        reservedDirectory = null;
+        try { return LegacyTrashStore.ReserveDirectories(_lease, directories); }
+        catch (LegacyTrashDirectoryReservedException error) when (error.IsLegacyReservation)
+        {
+            reservedDirectory = error.Directory;
+            return null;
+        }
     }
 
     private void CopyFiles(RelocationJournal journal, RelocationStage stage, string part, CancellationToken token)
