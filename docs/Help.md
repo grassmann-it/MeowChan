@@ -561,6 +561,19 @@ The interface calls ongoing observation **watch** (German: **beobachten**).
 **Show details** (**Details anzeigen**) opens details in Downloads, Archive and
 Plugins; it is not a command to start watching or downloading.
 
+To save a single thread as it stands, enter its address in **Downloads**, open
+**⋯** beside the URL field and choose **Archive thread once**. If the field is
+empty, MeowChan uses the address on the clipboard. Downloads shows the progress
+of the snapshot and its media. A thread you already watch keeps its regular
+schedule.
+
+Um den aktuellen Stand eines einzelnen Threads zu archivieren, gib seine
+Adresse unter **Downloads** ein. Öffne **⋯** neben dem URL-Feld und wähle
+**Thread einmal archivieren**. Ist das Feld leer, verwendet MeowChan die
+Adresse aus der Zwischenablage. Unter Downloads siehst du den Fortschritt der
+Erfassung und der Medien. Ein bereits beobachteter Thread behält seinen
+regulären Prüftakt.
+
 #### Import a public video link
 
 In **Downloads**, open **⋯** next to the URL field and choose **Import video link…**.
