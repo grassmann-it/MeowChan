@@ -1,4 +1,4 @@
-using System.Reflection;
+using System.Runtime.CompilerServices;
 using Ursa.Controls;
 using Avalonia;
 using Avalonia.Controls;
@@ -78,22 +78,47 @@ public sealed class TaggingLayoutRhythmTests
         // Hidden feedback/secondary rows must not add phantom spacing.
         Assert.False(page.ErrorPanel.IsVisible);
     });
-    private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
-
     internal static void RenderSnapshot(TaggingPage page, TagQueueSnapshot snapshot, TaggingQueueFilter filter = TaggingQueueFilter.All,
         string? group = null, bool ungrouped = false, bool loading = false, Exception? error = null)
     {
         // Feed immutable queue states into the actual presenter, not a parallel role model.
-        object work = typeof(TaggingPage).GetField("_queueWork", Private)!.GetValue(page)!;
-        foreach ((string name, object? value) in new (string, object?)[]
-        {
-            ("Queue", snapshot), ("Loaded", !loading), ("Loading", loading), ("LoadError", error)
-        }) typeof(TaggingQueueController).GetProperty(name, Private)!.SetValue(work, value);
-        typeof(TaggingPage).GetField("_selectedGroupId", Private)!.SetValue(page, group);
-        typeof(TaggingPage).GetField("_ungroupedSelected", Private)!.SetValue(page, ungrouped);
+        TaggingQueueController work = QueueWork(page);
+        SetQueue(work, snapshot);
+        SetLoaded(work, !loading);
+        SetLoading(work, loading);
+        SetLoadError(work, error);
+        SelectedGroup(page) = group;
+        UngroupedSelected(page) = ungrouped;
         page.Filter = filter;
-        typeof(TaggingPage).GetMethod("Show", Private)!.Invoke(page, null);
+        PresentQueue(page, keepScroll: false);
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Show")]
+    private static extern void PresentQueue(TaggingPage page, bool keepScroll);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_queueWork")]
+    private static extern ref TaggingQueueController QueueWork(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_host")]
+    private static extern ref DesktopSessionHost SessionHost(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_selectedGroupId")]
+    private static extern ref string? SelectedGroup(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_ungroupedSelected")]
+    private static extern ref bool UngroupedSelected(TaggingPage page);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.Queue))]
+    private static extern void SetQueue(TaggingQueueController controller, TagQueueSnapshot queue);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.Loaded))]
+    private static extern void SetLoaded(TaggingQueueController controller, bool loaded);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.Loading))]
+    private static extern void SetLoading(TaggingQueueController controller, bool loading);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_" + nameof(TaggingQueueController.LoadError))]
+    private static extern void SetLoadError(TaggingQueueController controller, Exception? error);
 
     internal static TagQueueItem Item(TagQueueState state = TagQueueState.Open) =>
         new(new ResourceId("4chan", "g", "123"), "/media/123", "asset-1", new string('a', 64), 101, "media-1", "original",
@@ -139,6 +164,8 @@ public sealed class TaggingLayoutRhythmTests
     public void EveryEmptyStateOwnsAtMostOneEnabledPrimaryAndStartRegainsItOnReturn(string language) => WithPage(page =>
     {
         Texts.SetLanguage(language);
+        BooruComponentDispatcher.Wait(SessionHost(page).StartAsync());
+        page.StartTagging = _ => Task.CompletedTask;
         page.AddRequested = () => { };
         TagQueueGroup group = new("empty", "Empty", 0, Array.Empty<string>());
         TagQueueSnapshot open = new(1, 0, Array.Empty<string>(), new[] { Item() }, TagQueueLoadState.Ready, new[] { group });
@@ -156,6 +183,7 @@ public sealed class TaggingLayoutRhythmTests
             Check(new TagQueueSnapshot(1, 0, Array.Empty<string>(), new[] { Item() with { GroupId = group.Id } }, TagQueueLoadState.Ready, new[] { group }), TaggingQueueFilter.All, null, true,
                 TaggingEmptyKind.GroupEmpty, page.EmptyShowAllButton);
             RenderSnapshot(page, open);
+            Assert.True(page.StartButton.IsEnabled);
             Assert.True(page.StartButton.Classes.Contains("primary"));
             Assert.False(page.EmptyMediaButton.Classes.Contains("primary"));
             Assert.False(page.EmptyShowAllButton.Classes.Contains("primary"));
@@ -182,14 +210,14 @@ public sealed class TaggingLayoutRhythmTests
     [Fact]
     public void HelpBelongsToTheEmptyQueueAndGroupDeletionRemainsInTheGroupMenu() => WithPage(page =>
     {
-        DesktopSessionHost host = (DesktopSessionHost)typeof(TaggingPage).GetField("_host", Private)!.GetValue(page)!;
+        DesktopSessionHost host = SessionHost(page);
         BooruComponentDispatcher.Wait(host.StartAsync());
         TagQueueGroup group = new("empty", "Empty", 0, Array.Empty<string>());
         TagQueueSnapshot queue = new(1, 0, Array.Empty<string>(), new[] { Item() }, TagQueueLoadState.Ready, new[] { group });
         foreach (string language in new[] { "en", "de" })
         {
             Texts.SetLanguage(language);
-            typeof(TaggingPage).GetMethod("Localize", Private)!.Invoke(page, null);
+            Dispatcher.UIThread.RunJobs();
             RenderSnapshot(page, queue, group: group.Id);
             Assert.Equal(TaggingEmptyKind.GroupEmpty, page.EmptyKind);
             Assert.False(page.EmptyHowButton.IsVisible);
@@ -308,7 +336,7 @@ public sealed class TaggingLayoutRhythmTests
     public void ClosedStampShowsCountOrUpToTwoChipsAndKeepsTheEditorInTheFlyout(string language) => WithPage(page =>
     {
         Texts.SetLanguage(language);
-        typeof(TaggingPage).GetMethod("Localize", Private)!.Invoke(page, null);
+        Dispatcher.UIThread.RunJobs();
         RenderSnapshot(page, TagQueueSnapshot.Empty);
         Assert.IsType<Flyout>(page.StampButton.Flyout);
         Assert.DoesNotContain(page.StampInput, ((ILogical)page).GetLogicalDescendants());
@@ -380,10 +408,9 @@ public sealed class TaggingLayoutRhythmTests
         }
     });
     [Fact]
-    public void EnabledStartYieldsToTheEmptyRecommendationAndReclaimsPrimaryWithRows() => WithPage(page =>
+    public void StartRequiresVisibleOpenRowsAndReclaimsPrimaryWhenTheyReturn() => WithPage(page =>
     {
-        DesktopSessionHost host = (DesktopSessionHost)typeof(TaggingPage).GetField("_host", Private)!.GetValue(page)!;
-        Task.Run(() => host.StartAsync()).GetAwaiter().GetResult();
+        BooruComponentDispatcher.Wait(SessionHost(page).StartAsync());
         page.StartTagging = _ => Task.CompletedTask;
         page.AddRequested = () => { };
         TagQueueSnapshot open = new(1, 0, Array.Empty<string>(), new[] { Item() }, TagQueueLoadState.Ready);
@@ -392,7 +419,7 @@ public sealed class TaggingLayoutRhythmTests
             page.ApplyWorkView(view);
             RenderSnapshot(page, open, TaggingQueueFilter.Done);
             Assert.Equal(TaggingEmptyKind.FilterNoHits, page.EmptyKind);
-            Assert.True(page.StartButton.IsEnabled); // A state filter does not prevent continuing the queue.
+            Assert.False(page.StartButton.IsEnabled); // The filter hides the only open row.
             Assert.DoesNotContain("primary", page.StartButton.Classes);
             Assert.Same(page.EmptyShowAllButton, Assert.Single(EnabledPrimaries()));
             RenderSnapshot(page, open);
