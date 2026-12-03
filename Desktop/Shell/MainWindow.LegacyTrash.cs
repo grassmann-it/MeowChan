@@ -25,7 +25,7 @@ public partial class MainWindow
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
                 _session.PrepareLegacyTrashReleaseOriginalAsync,
                 (preview, token) => RefreshAfterReturnAsync(_session.ReleaseLegacyTrashOriginalAsync(preview, token)),
-                _session.CanPurgeLegacyTrash));
+                _session.CanPurgeLegacyTrash, _session.InspectLegacyTrashConflictAsync));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
             finally

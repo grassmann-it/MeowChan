@@ -147,6 +147,10 @@ public sealed class LegacyTrashPosixTests
         LegacyTrashEntry conflict = Assert.Single(fresh.Recover(recoveredAdmission, default));
         Assert.Equal(recoveryId, conflict.Id);
         Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, conflict.RecoveryReason);
+        Assert.Equal(new LegacyTrashConflictObservation(Occupied: true, Retained: true), fresh.InspectConflict(conflict));
+        File.Move(files.OriginalPath, files.SavedOccupantPath);
+        Assert.Equal(new LegacyTrashConflictObservation(Occupied: false, Retained: true), fresh.InspectConflict(conflict));
+        File.Move(files.SavedOccupantPath, files.OriginalPath);
         Assert.Equal(rival, EvidenceAt(conflict.Payload));
         Assert.Equal(occupant, EvidenceAt(files.At(files.OriginalPath)));
         Assert.Equal(original, EvidenceAt(files.At(files.SavedOriginalPath)));
@@ -172,6 +176,7 @@ public sealed class LegacyTrashPosixTests
         Assert.Equal(LegacyTrashPhase.RecoveryRequired, returned.Phase);
         Assert.Equal(LegacyTrashRecoveryReason.Returned, returned.RecoveryReason);
         Assert.False(returned.CanReturn);
+        Assert.Equal(default, fresh.InspectConflict(conflict));
         Assert.Equal(preview.TargetPath, returned.DisplacedPath);
         Assert.Equal(rival, EvidenceAt(preview.Target));
         Assert.Equal(alternateOccupant, EvidenceAt(files.At(savedAlternate)));

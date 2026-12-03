@@ -28,12 +28,17 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         Func<LegacyTrashReturnPreview, CancellationToken, Task> Return,
         Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashReleasePreview>> PrepareReleaseOriginal,
         Func<LegacyTrashReleasePreview, CancellationToken, Task> ReleaseOriginal,
-        bool CanPurge);
+        bool CanPurge,
+        Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashConflictObservation>> InspectConflict);
 
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ListBox _entries = new() { MaxHeight = 208 };
     private readonly StackPanel _details = new() { Spacing = 8 };
+    private readonly Expander _recoveryDetails = new()
+    {
+        Name = "LegacyTrashRecoveryDetails", HorizontalContentAlignment = HorizontalAlignment.Stretch
+    };
     private readonly TextBlock _empty = Line("LegacyTrashEmpty");
     private readonly TextBlock _purgeUnavailable = Line("LegacyTrashPurgeUnavailable");
     private readonly TextBlock _status = Line("LegacyTrashStatus");
@@ -77,19 +82,22 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _emptyBin.Click += (_, _) => OpenActions.Start(() => RunAsync(PurgeAsync), "legacy-trash.purge");
         _close.Click += (_, _) => Close();
         _emptyBin.Classes.Add("danger");
+        _return.Classes.Add("primary");
+        _recoveryDetails.Header = Texts.T("workview.switch.details");
+        AutomationProperties.SetAutomationId(_recoveryDetails, "LegacyTrashRecoveryDetails");
 
         var entryActions = new WrapPanel
         {
             Orientation = Orientation.Horizontal,
             ItemSpacing = 8,
             LineSpacing = 8,
-            Children = { _recheck, _return, _restore, _release }
+            Children = { _return, _recheck, _restore, _release }
         };
         var body = new StackPanel
         {
             Margin = new Thickness(16, 0, 16, 16),
             Spacing = 12,
-            Children = { _empty, _entries, _details, entryActions, _purgeUnavailable }
+            Children = { _empty, _entries, _details, entryActions, _recoveryDetails, _purgeUnavailable }
         };
         DialogWindow.Frame(this, DialogFrame.Build(null, body, DialogFooter.Build(
             _close, [_refresh, _emptyBin], _status, statusAbove: true), _error), modal: true);
@@ -112,15 +120,22 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     {
         LegacyTrashEntry? entry = Selected;
         _details.Children.Clear();
+        _recoveryDetails.Content = null;
+        _recoveryDetails.IsExpanded = false;
+        _recoveryDetails.IsVisible = false;
+        _entries.MaxHeight = entry is { CanReturn: true } ? 104 : 208;
         _entries.IsVisible = _shown.Count > 0;
         SetMessage(_empty, _loaded && _shown.Count == 0 ? Texts.T("legacyTrash.empty") : null);
         SetMessage(_purgeUnavailable, !_actions.CanPurge && _shown.Count > 0 ? Texts.T("legacyTrash.purgeUnavailable") : null);
         if (entry != null)
         {
-            _details.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
-            _details.Children.Add(Value("legacyTrash.parkedAt", entry.DeletedAt.ToLocalTime().ToString("g", Texts.Culture)));
-            if (entry.Phase != LegacyTrashPhase.Parked)
-                AddRecoveryDetails(entry);
+            if (entry.Phase == LegacyTrashPhase.Parked)
+            {
+                _details.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
+                _details.Children.Add(Value("legacyTrash.parkedAt", entry.DeletedAt.ToLocalTime().ToString("g", Texts.Culture)));
+            }
+            else
+                RenderRecoveryDetails(entry);
         }
         UpdateActions();
     }
@@ -146,26 +161,75 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _emptyBin.IsEnabled = !_busy && _shown.Any(row => row.Phase == LegacyTrashPhase.Parked);
     }
 
-    private void AddRecoveryDetails(LegacyTrashEntry entry)
+    private void RenderRecoveryDetails(LegacyTrashEntry entry)
     {
         if (entry.RecoveryReason != LegacyTrashRecoveryReason.None)
             _details.Children.Add(Line(text: Texts.T("legacyTrash.reason." + entry.RecoveryReason)));
-        _details.Children.Add(Value("legacyTrash.stagePath", Path.Combine(entry.Snapshot.Root, entry.StageName, "payload"),
-            "LegacyTrashStagePath"));
-        _details.Children.Add(Value("legacyTrash.identity", DescribeIdentity(entry.Snapshot.Evidence.Identity),
-            "LegacyTrashFileIdentity"));
-        if (entry.DisplacedPath is { } path)
-            _details.Children.Add(Value(entry.RecoveryReason == LegacyTrashRecoveryReason.Returned
-                ? "legacyTrash.returnTarget" : "legacyTrash.candidatePath", path, "LegacyTrashCandidatePath"));
-        if (entry.Displaced is { } displaced)
+
+        bool hasConflictLocation = entry is { Phase: LegacyTrashPhase.RecoveryRequired,
+            RecoveryReason: LegacyTrashRecoveryReason.ReturnConflict, DisplacedFrom: not null };
+        if (hasConflictLocation && entry.DisplacedFrom is { } blocked)
         {
-            _details.Children.Add(Line(text: Texts.T("legacyTrash.candidate." + displaced.Kind)));
-            if (displaced.Identity is { } identity)
-                _details.Children.Add(Value("legacyTrash.candidateIdentity", DescribeIdentity(identity),
-                    "LegacyTrashCandidateIdentity"));
+            var locations = new StackPanel { Spacing = 8 };
+            _details.Children.Add(locations);
+            void ShowLocations(LegacyTrashConflictObservation observation)
+            {
+                locations.Children.Clear();
+                locations.Children.Add(Value(observation.Occupied ? "legacyTrash.blockedFile" : "legacyTrash.recordedReturnPath",
+                    Path.Combine(blocked.AbsoluteDirectory, blocked.Name), "LegacyTrashBlockedPath"));
+                AddRecordedFile(locations, entry, observation.Retained);
+            }
+            ShowLocations(default);
+            OpenActions.Start(() => InspectConflictAsync(entry, locations, ShowLocations), "legacy-trash.inspect-conflict");
+        }
+        else
+        {
+            _details.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
+            AddRecordedFile(_details, entry, retained: false);
         }
         if (!entry.CanReturn && entry.RecoveryReason != LegacyTrashRecoveryReason.Returned)
             _details.Children.Add(Line(text: Texts.T("legacyTrash.returnUnavailable")));
+
+        var technical = new StackPanel { Spacing = 8 };
+        technical.Children.Add(Value("legacyTrash.parkedAt", entry.DeletedAt.ToLocalTime().ToString("g", Texts.Culture)));
+        if (hasConflictLocation)
+            technical.Children.Add(Value("legacyTrash.originalPath", entry.OriginalPath, "LegacyTrashOriginalPath"));
+        technical.Children.Add(Value("legacyTrash.stagePath", Path.Combine(entry.Snapshot.Root, entry.StageName, "payload"),
+            "LegacyTrashStagePath"));
+        technical.Children.Add(Value("legacyTrash.identity", DescribeIdentity(entry.Snapshot.Evidence.Identity),
+            "LegacyTrashFileIdentity"));
+        if (entry.Displaced is { } displaced)
+        {
+            technical.Children.Add(Line(text: Texts.T("legacyTrash.candidate." + displaced.Kind)));
+            if (displaced.Identity is { } identity)
+                technical.Children.Add(Value("legacyTrash.candidateIdentity", DescribeIdentity(identity),
+                    "LegacyTrashCandidateIdentity"));
+        }
+        _recoveryDetails.Content = technical;
+        _recoveryDetails.IsVisible = true;
+    }
+
+    private static void AddRecordedFile(StackPanel fields, LegacyTrashEntry entry, bool retained)
+    {
+        if (entry.DisplacedPath is not { } path) return;
+        string label = entry.RecoveryReason == LegacyTrashRecoveryReason.Returned ? "legacyTrash.returnTarget"
+            : retained ? "legacyTrash.retainedFile" : "legacyTrash.candidatePath";
+        string? recordedName = entry.CanReturn ? entry.DisplacedFrom?.Name : null;
+        fields.Children.Add(Value(label, path, "LegacyTrashCandidatePath", recordedName));
+    }
+
+    private async Task InspectConflictAsync(LegacyTrashEntry entry, StackPanel locations,
+        Action<LegacyTrashConflictObservation> showLocations)
+    {
+        // SetEntries can render twice as it replaces the ItemsSource and restores the selection.
+        await Task.Yield();
+        if (_closed || !_details.Children.Contains(locations)) return;
+        LegacyTrashConflictObservation observation;
+        try { observation = await _actions.InspectConflict(entry, _lifetime.Token); }
+        catch (OperationCanceledException) when (_closed) { return; }
+        catch (Exception error) when (IsOperationError(error)) { return; }
+        if (!_closed && _details.Children.Contains(locations) && observation != default)
+            showLocations(observation);
     }
 
     private static string DescribePhase(LegacyTrashEntry entry) => Texts.T(entry.Phase switch
@@ -256,7 +320,13 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             {
                 Value("legacyTrash.returnSource", preview.SourcePath, "LegacyTrashReturnSource"),
                 Value("legacyTrash.returnTarget", preview.TargetPath, "LegacyTrashReturnTarget"),
-                Value("legacyTrash.returnIdentity", DescribeIdentity(preview.Evidence.Identity), "LegacyTrashReturnIdentity")
+                new Expander
+                {
+                    Name = "LegacyTrashReturnDetails",
+                    Header = Texts.T("workview.switch.details"),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Content = Value("legacyTrash.returnIdentity", DescribeIdentity(preview.Evidence.Identity), "LegacyTrashReturnIdentity")
+                }
             }
         };
         return ConfirmAsync("LegacyTrashReturn", "legacyTrash.returnTitle", "legacyTrash.returnTitle", fields, danger: false);
@@ -419,12 +489,18 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         block.IsVisible = !string.IsNullOrEmpty(text);
     }
 
-    private static Control Value(string labelKey, string text, string? name = null)
+    private static Control Value(string labelKey, string text, string? name = null, string? fileName = null)
     {
         var value = new SelectableTextBlock { Name = name, Text = text, TextWrapping = TextWrapping.Wrap, Focusable = true };
         AutomationProperties.SetName(value, Texts.T(labelKey));
         if (name != null) AutomationProperties.SetAutomationId(value, name);
-        return new StackPanel { Spacing = 2, Children = { Line(text: Texts.T(labelKey)), value } };
+        var field = new StackPanel { Spacing = 2 };
+        field.Children.Add(Line(text: Texts.T(labelKey)));
+        if (fileName != null)
+            field.Children.Add(new TextBlock { Name = "LegacyTrashRetainedName", Text = fileName,
+                TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
+        field.Children.Add(value);
+        return field;
     }
 
     private void EndLifetime()

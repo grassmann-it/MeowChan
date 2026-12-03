@@ -52,6 +52,9 @@ internal sealed partial class DesktopSessionHost
     internal Task<IReadOnlyList<LegacyTrashEntry>> ReadLegacyTrashAsync(CancellationToken token = default)
         => Task.Run(() => { EnsureReady(); return LegacyTrash.Read(); }, token);
 
+    internal Task<LegacyTrashConflictObservation> InspectLegacyTrashConflictAsync(LegacyTrashEntry entry, CancellationToken token)
+        => Task.Run(() => { EnsureReady(); return LegacyTrash.InspectConflict(entry); }, token);
+
     internal Task<IReadOnlyList<LegacyTrashEntry>> RecoverLegacyTrashAsync(CancellationToken token = default)
         => RunInteractiveWithAdmissionAsync(nameof(RecoverLegacyTrashAsync), "existing-media",
             admission => Task.Run(() => LegacyTrash.Recover(admission, token), token));

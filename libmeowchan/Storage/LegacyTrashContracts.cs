@@ -9,6 +9,8 @@ internal readonly record struct LegacyTrashLocation(string AbsoluteDirectory, st
 internal readonly record struct LegacyTrashObjectId(string VolumeId, string FileId, string? BirthId);
 internal sealed record LegacyTrashFileEvidence(LegacyTrashObjectId Identity, long Length, string Sha256, uint LinkCount);
 
+internal readonly record struct LegacyTrashConflictObservation(bool Occupied, bool Retained);
+
 internal enum LegacyTrashEntryKind { Missing, Regular, Directory, SymbolicLink, Other }
 internal sealed record LegacyTrashEntryObservation(LegacyTrashEntryKind Kind, LegacyTrashObjectId? Identity);
 internal enum LegacyTrashNativeOutcome { VerifiedMoved, MismatchReturned, ReturnConflict, NotMoved }

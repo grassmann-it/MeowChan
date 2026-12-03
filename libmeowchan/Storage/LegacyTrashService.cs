@@ -28,6 +28,24 @@ internal sealed class LegacyTrashService
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
     internal LegacyTrashEntry? FindByOriginalPath(string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? _store.FindByOriginalPath(Path.GetFullPath(absolutePath)) : null;
+    internal LegacyTrashConflictObservation InspectConflict(LegacyTrashEntry approved) => _lease.RunExclusive<LegacyTrashConflictObservation>(() =>
+    {
+        _lease.EnsureDirectoryIdentity();
+        if (FindByOriginalPath(approved.OriginalPath) is not { Phase: LegacyTrashPhase.RecoveryRequired,
+                RecoveryReason: LegacyTrashRecoveryReason.ReturnConflict, DisplacedFrom: { } blocked,
+                DisplacedLocation: { } retained, Displaced: { Identity: { } retainedId } } current
+            || current.Id != approved.Id || current.RecoveryRevision != approved.RecoveryRevision
+            || current.DisplacedFrom != approved.DisplacedFrom || current.DisplacedLocation != approved.DisplacedLocation
+            || current.Displaced != approved.Displaced)
+            return default;
+
+        RequireRoot(current.Snapshot);
+        LegacyTrashEntryObservation occupant = _backend.Inspect(blocked);
+        LegacyTrashEntryObservation staged = _backend.Inspect(retained);
+        return new(occupant.Kind != LegacyTrashEntryKind.Missing && occupant.Identity is { } occupantId
+            && occupantId != retainedId, current.CanReturn && staged == current.Displaced);
+    });
+
     internal bool ContainsOriginalPath(string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         && LegacyTrashStore.IsOriginalReserved(_lease.ProfileDirectory, absolutePath);
     internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) => Path.IsPathFullyQualified(absolutePath)

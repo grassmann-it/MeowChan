@@ -278,19 +278,23 @@ public sealed class LegacyTrashWindowTests
         finally { owner.Close(); }
     });
 
-    [Fact]
-    public void ReturnConflictReviewsExactObjectAndDestinationBeforePassingApproval() => BooruComponentDispatcher.Run(async () =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReturnConflictReviewsExactObjectAndDestinationBeforePassingApproval(bool independentlyObserved) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         LegacyTrashEntry conflict = Entry("original.bin", LegacyTrashPhase.RecoveryRequired);
         LegacyTrashLocation source = new(Path.Combine(conflict.Snapshot.Root, conflict.StageName), "stage-id", "payload");
         var identity = new LegacyTrashObjectId("vol-2", "file-7", "creation-8");
+        LegacyTrashLocation blocked = conflict.Snapshot.Original with { Name = "occupied.bin" };
         conflict = conflict with
         {
             RecoveryReason = LegacyTrashRecoveryReason.ReturnConflict,
             RecoveryRevision = 3,
             Displaced = new(LegacyTrashEntryKind.Regular, identity),
-            DisplacedLocation = source
+            DisplacedLocation = source,
+            DisplacedFrom = blocked
         };
         LegacyTrashLocation target = conflict.Snapshot.Original with { Name = "chosen.bin" };
         var preview = new LegacyTrashReturnPreview(conflict.Id, conflict.RecoveryRevision, source, target,
@@ -300,6 +304,11 @@ public sealed class LegacyTrashWindowTests
         var actions = ReadOnly(() => [shownEntry]) with
         {
             CanPurge = false,
+            InspectConflict = (entry, _) =>
+            {
+                Assert.Same(conflict, entry);
+                return Task.FromResult(new LegacyTrashConflictObservation(independentlyObserved, independentlyObserved));
+            },
             PrepareReturn = (entry, name, _) =>
             {
                 Assert.Same(conflict, entry);
@@ -326,12 +335,25 @@ public sealed class LegacyTrashWindowTests
             Assert.False(Find<Button>(dialog, "LegacyTrashRestore").IsVisible);
             Assert.False(Find<Button>(dialog, "LegacyTrashPurge").IsVisible);
             Assert.True(Find<TextBlock>(dialog, "LegacyTrashPurgeUnavailable").IsVisible);
-            Assert.Equal(conflict.OriginalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashOriginalPath").Text);
+            string occupiedLabel = Texts.T(independentlyObserved ? "legacyTrash.blockedFile" : "legacyTrash.recordedReturnPath");
+            await BooruTestSupport.WaitAsync(() => AutomationProperties.GetName(Find<SelectableTextBlock>(dialog,
+                "LegacyTrashBlockedPath")) == occupiedLabel, "the current observations apply only to this conflict");
+            Assert.Equal(Texts.T("legacyTrash.returnChoose"), returnButton.Content);
+            Assert.Equal(Path.Combine(blocked.AbsoluteDirectory, blocked.Name),
+                Find<SelectableTextBlock>(dialog, "LegacyTrashBlockedPath").Text);
+            Assert.Equal(blocked.Name, Find<TextBlock>(dialog, "LegacyTrashRetainedName").Text);
             SelectableTextBlock candidate = Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath");
             dialog.UpdateLayout();
             Assert.True(candidate.IsEffectivelyVisible && candidate.Bounds.Height > 0);
             Assert.Equal(preview.SourcePath, candidate.Text);
+            Assert.Equal(Texts.T(independentlyObserved ? "legacyTrash.retainedFile" : "legacyTrash.candidatePath"),
+                AutomationProperties.GetName(candidate));
+            Expander details = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+            Assert.False(details.IsExpanded);
+            details.IsExpanded = true;
+            dialog.UpdateLayout();
             Assert.Contains(identity.FileId, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidateIdentity").Text);
+            details.IsExpanded = false;
 
             Window confirmation = await ReviewReturnAsync();
             Escape(confirmation);
@@ -362,6 +384,10 @@ public sealed class LegacyTrashWindowTests
                 prompt.UpdateLayout();
                 Assert.True(destination.IsEffectivelyVisible && destination.Bounds.Height > 0);
                 Assert.Equal(preview.TargetPath, destination.Text);
+                Expander returnDetails = Find<Expander>(prompt, "LegacyTrashReturnDetails");
+                Assert.False(returnDetails.IsExpanded);
+                returnDetails.IsExpanded = true;
+                prompt.UpdateLayout();
                 Assert.Contains(identity.FileId, Find<SelectableTextBlock>(prompt, "LegacyTrashReturnIdentity").Text);
                 return prompt;
             }
@@ -530,7 +556,8 @@ public sealed class LegacyTrashWindowTests
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected return."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release preview."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release."),
-        CanPurge: true);
+        CanPurge: true,
+        InspectConflict: (_, _) => Task.FromResult(default(LegacyTrashConflictObservation)));
 
     private static Window OpenOwner()
     {
