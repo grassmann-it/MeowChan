@@ -29,6 +29,7 @@ namespace MeowChan
 
         internal void SetBooruPreviewPolicy(LocalBooruPreviewPolicy policy)
         {
+            _tileHoverPreview.Clear();
             _booruPreviewPolicy = policy;
             foreach (Avalonia.Controls.Control container in _grid.GetRealizedContainers())
                 if (container is Avalonia.Controls.ContentControl { Presenter.Child: Desktop.MediaLibraryTileView tile })
@@ -42,6 +43,7 @@ namespace MeowChan
             BooruContentProfileSnapshot profile = ReadContentProfile();
             bool active = MediaContentBoundary.RatingFilter(profile) != null;
             if (MediaContentBoundary.SameCeiling(_contentProfile, profile) && !(active && localRatingsChanged)) return;
+            _tileHoverPreview.Clear();
             _contentProfile = profile;
             _stampBoundaryVersion++;
             DismissStampAsk();

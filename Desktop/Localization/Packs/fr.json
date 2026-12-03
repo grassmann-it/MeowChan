@@ -553,6 +553,8 @@
     "budgets.videoScrubCacheMiBHint": "Espace disque réservé aux aperçus de la ligne de temps vidéo dans ce profil ; les médias originaux ne sont pas modifiés. Par défaut : {0} MiB ; autorisé : de {1} à {2} MiB.",
     "settings.shrinkWindowForBarebones": "Réduire la fenêtre lors du passage à Minimal",
     "settings.shrinkWindowForBarebonesHint": "Activé par défaut. Si désactivé, le passage à Minimal conserve la taille actuelle de la fenêtre. Enregistrez pour appliquer ce réglage ; un choix de vue non enregistré ne redimensionne pas la fenêtre.",
+    "settings.tileHoverPreview": "Agrandir les vignettes de Médias et Booru au survol",
+    "settings.tileHoverPreviewHint": "Laissez le pointeur sur une image pour agrandir l’aperçu fixe disponible. Désactivé par défaut.",
     "settings.transfer.more": "Autres actions sur les paramètres",
     "settings.transfer.export": "Exporter les paramètres enregistrés…",
     "settings.transfer.exportTitle": "Exporter les paramètres enregistrés (sans les modifications non enregistrées)",

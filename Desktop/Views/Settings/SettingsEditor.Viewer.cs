@@ -29,6 +29,7 @@ public partial class SettingsEditor
     private bool _galleryFilmstripFlagRating = true;
     private SettingsChoice? _selectedGalleryFilmstripFlagUntagged;
     private bool _mediaFocusHidesHeader = true;
+    private bool _tileHoverPreview;
     private decimal? _galleryFilmstripHeight = Config.GalleryFilmstripHeightDefault;
     private decimal? _galleryFilmstripPreload = Config.GalleryFilmstripPreloadDefault;
     private decimal? _galleryVideoSeekStepSeconds = Config.GalleryVideoSeekStepSecondsDefault;
@@ -71,6 +72,7 @@ public partial class SettingsEditor
     public bool GalleryFilmstripFlagFavorite { get => _galleryFilmstripFlagFavorite; set => SetField(ref _galleryFilmstripFlagFavorite, value, nameof(GalleryFilmstripFlagFavorite)); }
     public bool GalleryFilmstripFlagRating { get => _galleryFilmstripFlagRating; set => SetField(ref _galleryFilmstripFlagRating, value, nameof(GalleryFilmstripFlagRating)); }
     public SettingsChoice? SelectedGalleryFilmstripFlagUntagged { get => _selectedGalleryFilmstripFlagUntagged; set => SetField(ref _selectedGalleryFilmstripFlagUntagged, value, nameof(SelectedGalleryFilmstripFlagUntagged)); }
+    public bool TileHoverPreview { get => _tileHoverPreview; set => SetField(ref _tileHoverPreview, value, nameof(TileHoverPreview)); }
     public bool MediaFocusHidesHeader { get => _mediaFocusHidesHeader; set => SetField(ref _mediaFocusHidesHeader, value, nameof(MediaFocusHidesHeader)); }
     public decimal? GalleryFilmstripHeight { get => _galleryFilmstripHeight; set => SetField(ref _galleryFilmstripHeight, value, nameof(GalleryFilmstripHeight)); }
     public decimal? GalleryFilmstripPreload { get => _galleryFilmstripPreload; set => SetField(ref _galleryFilmstripPreload, value, nameof(GalleryFilmstripPreload)); }
@@ -122,6 +124,8 @@ public partial class SettingsEditor
     public string ReaderNavigationModeHint => Texts.T("settings.reader.navigation.hint");
     public string ReaderNavigationShowPositionLabel => Texts.T("settings.reader.navigationPosition");
     public string ReaderNavigationShowPositionHint => Texts.T("settings.reader.navigationPosition.hint");
+    public string TileHoverPreviewLabel => Texts.T("settings.tileHoverPreview");
+    public string TileHoverPreviewHint => Texts.T("settings.tileHoverPreviewHint");
     public string MediaFocusHidesHeaderLabel => Texts.T("settings.mediaFocusHidesHeader");
     public string MediaFocusHidesHeaderHint => Texts.T("settings.mediaFocusHidesHeaderHint");
     public string GalleryFilmstripLabel => Texts.T("settings.galleryFilmstrip");
@@ -199,6 +203,7 @@ public partial class SettingsEditor
         nameof(GallerySlideshowVideoRepeatsHint), nameof(ControlsIdleHideMsLabel), nameof(ControlsIdleHideMsHint),
         nameof(ReaderNavigationModeLabel), nameof(ReaderNavigationModeHint), nameof(ReaderNavigationShowPositionLabel), nameof(ReaderNavigationShowPositionHint),
         nameof(GalleryFilmstripLabel), nameof(GalleryFilmstripHint), nameof(GalleryFilmstripHeightLabel), nameof(GalleryFilmstripHeightHint),
+        nameof(TileHoverPreviewLabel), nameof(TileHoverPreviewHint),
         nameof(GalleryFilmstripPreloadLabel), nameof(GalleryFilmstripPreloadHint), nameof(MediaFocusHidesHeaderLabel), nameof(MediaFocusHidesHeaderHint),
         nameof(GalleryLayoutResetLabel), nameof(GalleryLayoutResetHint), nameof(GalleryVideoSeekStepSecondsLabel), nameof(GalleryVideoSeekStepSecondsHint),
         nameof(MediaBadgeCollapseBelowLabel), nameof(MediaBadgeCollapseBelowHint), nameof(MediaBadgeHideBelowLabel), nameof(MediaBadgeHideBelowHint),
@@ -300,6 +305,7 @@ public partial class SettingsEditor
         RefreshGalleryFilmstripFlagUntaggedChoices(config.GalleryFilmstripFlagUntagged);
         if (!layoutReset) _initialGalleryFilmstrip = config.GalleryFilmstrip; // the section reset is an edit of this draft, not a new load
         MediaFocusHidesHeader = config.MediaFocusHidesHeader;
+        TileHoverPreview = config.TileHoverPreview;
         GalleryFilmstripHeight = config.GalleryFilmstripHeight;
         GalleryFilmstripPreload = config.GalleryFilmstripPreload;
         ResetNumber(GalleryFilmstripHeightInput, config.GalleryFilmstripHeight);
@@ -333,6 +339,7 @@ public partial class SettingsEditor
         candidate.GalleryFilmstripFlagUntagged = SelectedGalleryFilmstripFlagUntagged?.Value ?? _config.GalleryFilmstripFlagUntagged;
         candidate.SettingsBaselineGalleryFilmstrip = _initialGalleryFilmstrip;
         candidate.MediaFocusHidesHeader = MediaFocusHidesHeader;
+        candidate.TileHoverPreview = TileHoverPreview;
         candidate.GalleryLayoutResetRequested = GalleryLayoutResetPending;
         candidate.HeaderTaglineIntervalMinutes = HeaderTaglineIntervalForSave();
         candidate.GalleryFilmstripHeight = GetInteger(GalleryFilmstripHeight, GalleryFilmstripHeightLabel, Config.GalleryFilmstripHeightMinimum, Config.GalleryFilmstripHeightMaximum);

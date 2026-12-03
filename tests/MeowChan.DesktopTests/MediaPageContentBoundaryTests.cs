@@ -3,6 +3,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
@@ -26,6 +27,63 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class MediaPageContentBoundaryTests
 {
+    [Fact]
+    public void LocalBooruPrivacyDismissesVisibleAndPendingMediaHoverBeforeMasking() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory temporary = new();
+        ConfigureWindow(temporary.Path, tileHoverPreview: true);
+        await SeedPostsAsync(temporary.Path, BooruPostClaimRating.Explicit, BooruPostClaimRating.Explicit);
+        await using DesktopSessionHost session = CreateSession(temporary.Path);
+        await using MainWindow window = await ShowWindowAsync(session);
+        MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
+        ById<Button>(window, "MediaNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.BuildTask;
+        await page.PresentTask;
+        window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        await BooruTestSupport.WaitAsync(() => page.GetVisualDescendants().OfType<MediaLibraryTileView>()
+            .Any(tile => tile.HasThumbnail && tile.DataContext is MediaLibraryTileRow { Entry.BooruPostId: "102" }),
+            "the saved Booru thumbnail");
+        MediaLibraryTileView target = Assert.Single(page.GetVisualDescendants().OfType<MediaLibraryTileView>(),
+            tile => tile.DataContext is MediaLibraryTileRow { Entry.BooruPostId: "102" });
+        Control picture = ById<MeowChan.Desktop.Controls.MediaTileView>(target, "MediaLibraryTileContent").PictureSlot;
+        OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(picture));
+        Assert.Equal(BooruPreviewTreatment.Show, target.CurrentThumbnailTreatment);
+
+        Move(0);
+        await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted Media hover");
+        Image borrowed = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
+        Assert.NotNull(borrowed.Source);
+
+        session.LocalMediaContent.SetPreviewPrivacy(true);
+        Assert.Equal(BooruPreviewTreatment.Blur, target.CurrentThumbnailTreatment);
+        Assert.Null(Overlay());
+        Assert.Null(borrowed.Source);
+
+        session.LocalMediaContent.SetPreviewPrivacy(false);
+        Move(2);
+        BooruContentProfileSnapshot before = session.LocalMediaContent.Snapshot;
+        BooruContentSettings hidden = before.Settings with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+        session.LocalMediaContent.Publish(before with { Settings = hidden, Filter = new(before.Revision + 1, hidden) });
+        Assert.Equal(BooruPreviewTreatment.Hide, target.CurrentThumbnailTreatment);
+        await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
+        Assert.Null(Overlay());
+        Assert.Null(borrowed.Source);
+
+        Canvas? Overlay() => layer.Children.OfType<Canvas>()
+            .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+
+        void Move(int offset)
+        {
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Point position = picture.TranslatePoint(new Point(picture.Bounds.Width / 2 + offset, picture.Bounds.Height / 2), window)!.Value;
+            Assert.Contains(picture, Assert.IsAssignableFrom<Visual>(window.InputHitTest(position)).GetSelfAndVisualAncestors());
+            window.MouseMove(position);
+        }
+    });
+
     [Fact]
     public async Task RatingCorrectionRetiresTheGridWhileItsThumbnailIsDecoding()
     {
@@ -515,10 +573,10 @@ public sealed class MediaPageContentBoundaryTests
     private static T ById<T>(Visual view, string id) where T : Control =>
         Assert.Single(view.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
 
-    private static void ConfigureWindow(string path) => new Config
+    private static void ConfigureWindow(string path, bool tileHoverPreview = false) => new Config
     {
         FirstRunSetupVersion = 1, DownloadsPaused = true, DownloadPath = Path.Combine(path, "downloads"),
-        Language = "en", SaveUrlsOnExit = false, GalleryFilmstripHeight = 96, Animations = "Off"
+        Language = "en", SaveUrlsOnExit = false, GalleryFilmstripHeight = 96, Animations = "Off", TileHoverPreview = tileHoverPreview
     }.SaveConfig(path);
 
     private static DesktopSessionHost CreateSession(string path) => new(path, [],

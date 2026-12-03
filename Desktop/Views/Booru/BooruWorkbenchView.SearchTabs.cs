@@ -459,7 +459,9 @@ internal sealed partial class BooruWorkbenchView
 
     private void OnTabsSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_syncingTabs || _closed || e.Source != _tabs || _tabs.SelectedItem is not TabItem item) return;
+        if (_closed || e.Source != _tabs) return;
+        DismissTileHoverPreview();
+        if (_syncingTabs || _tabs.SelectedItem is not TabItem item) return;
         if (ReferenceEquals(item, _addTab) && SearchTabs.ActiveId.HasValue)
         {
             _tabs.SelectedItem = ActiveSearchItem;

@@ -68,6 +68,7 @@ internal sealed partial class BooruWorkbenchView
             return;
         }
         if (_closed) return;
+        DismissTileHoverPreview();
         RenderPreviewPrivacyButton();
         RenderSearchMemoryActions(_model.Search.View);
         foreach (ResultPreview preview in _resultPreviews.Values)

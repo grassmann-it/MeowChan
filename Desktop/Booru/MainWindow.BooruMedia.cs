@@ -27,6 +27,7 @@ public partial class MainWindow
 
     private void ConfigureBooruMediaLinks(BooruWorkbenchView view)
     {
+        view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
         view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
         view.IsPostSavedInMedia = IsSavedBooruPost;
         view.ResultTagsShown = () => _session.Config.BooruResultTagsShown;

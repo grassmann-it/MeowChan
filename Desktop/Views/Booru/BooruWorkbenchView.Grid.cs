@@ -6,8 +6,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.PluginSdk;
@@ -156,7 +158,11 @@ internal sealed partial class BooruWorkbenchView
     private BooruResultView _resultView = BooruResultView.List;
     private MediaTileSize _tileSize = MediaTileSize.Medium;
     private BooruTilePanel? _tiles;
+    private readonly TileHoverPreview _tileHoverPreview = new();
     private bool _syncingView;
+
+    internal void ConfigureTileHoverPreview(bool enabled) => _tileHoverPreview.Configure(enabled);
+    internal void DismissTileHoverPreview() => _tileHoverPreview.Clear();
 
     /// <summary>The shell saves the view the person picked (the profile's <c>BooruPageView</c>).</summary>
     internal Action<BooruResultView>? SaveResultView { get; set; }
@@ -292,6 +298,7 @@ internal sealed partial class BooruWorkbenchView
     /// <summary>Builds the hits of <paramref name="view"/> into the results panel: the cards of the list, or the one tile panel.</summary>
     private void RebuildResults(BooruSearchView view, bool preserveFocus)
     {
+        _tileHoverPreview.Clear();
         _resultMiddleClick.Cancel();
         if (_resultView == BooruResultView.Gallery && view.Rows.Any())
         {
@@ -329,7 +336,19 @@ internal sealed partial class BooruWorkbenchView
         double picture = BooruTileMetrics.PictureSize(_tileSize);
 
         Panel frame = new() { Width = picture, Height = picture, HorizontalAlignment = HorizontalAlignment.Center };
-        frame.Children.Add(WithPreviewCorners(CreatePreview(row, picture), post, picture));
+        Border preview = CreatePreview(row, picture);
+        frame.Children.Add(WithPreviewCorners(preview, post, picture));
+        ResultPreview picturePreview = _resultPreviews[post.Identity];
+        Func<Bitmap?> readThumbnail = () => result.IsCurrent()
+            && _resultPreviews.TryGetValue(post.Identity, out ResultPreview? current) && ReferenceEquals(picturePreview, current)
+            && current.Row is { Preview: BooruPreviewState.Ready } bound && PreviewTreatment(bound.Post) == BooruPreviewTreatment.Show
+                ? current.Image.Source as Bitmap : null;
+        preview.PointerMoved += (_, pointer) =>
+        {
+            if (_tileHoverPreview.Enabled && picturePreview.Presentation.Treatment == BooruPreviewTreatment.Show
+                && picturePreview.Image.Source is Bitmap)
+                _tileHoverPreview.Track(preview, pointer, readThumbnail);
+        };
         // Bottom right: the original is saved locally (the same fact as the card's "Show in Media" button).
         Border local = WorkspaceChips.CreateCornerMark("BooruResultLocal:" + postId, HorizontalAlignment.Right, VerticalAlignment.Bottom);
         local.Margin = new Thickness(0, 0, 4, 4);

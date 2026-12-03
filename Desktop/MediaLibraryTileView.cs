@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -121,6 +122,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
     private CancellationTokenSource? _loading;
     private int _request;
     private bool _visible;
+
+    private Func<Bitmap?>? _readHoverThumbnail;
+    internal TileHoverPreview? HoverPreview { get; set; }
 
     /// <summary>Set by the page: loads a verified thumbnail (image, or the local video poster) for a tile, or null when none can be shown.</summary>
     internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? ThumbnailLoader { get; set; }
@@ -276,6 +280,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
                     .Any(node => node is Button || ReferenceEquals(node, _badges)))
                 this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer);
         }, RoutingStrategies.Tunnel);
+        _tile.PictureSlot.PointerMoved += OnPicturePointerMoved;
         DataContextChanged += (_, _) => { Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync(); };
         EffectiveViewportChanged += (_, e) =>
         {
@@ -285,6 +290,25 @@ internal sealed partial class MediaLibraryTileView : UserControl
             if (visible) _ = LoadAsync(); else Reset();
         };
         DetachedFromVisualTree += (_, _) => { _visible = false; Reset(); };
+    }
+
+    private void OnPicturePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_bitmap != null && _tile.PresentedThumbnailTreatment == BooruPreviewTreatment.Show
+            && HoverPreview is { Enabled: true } hover)
+            hover.Track(_tile.PictureSlot, e, _readHoverThumbnail ??= ReadHoverThumbnail);
+    }
+
+    private Bitmap? ReadHoverThumbnail()
+    {
+        if (!_visible || _bitmap == null || DataContext is not MediaLibraryTileRow row) return null;
+        try
+        {
+            return CurrentThumbnailTreatment == BooruPreviewTreatment.Show
+                && (ThumbnailAllowed == null || ThumbnailAllowed(row.Tile, false) == true) ? _bitmap : null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException)
+        { return null; }
     }
 
     private void Present()
@@ -510,8 +534,12 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (ThumbnailRelease is { } release) release(bitmap); else bitmap.Dispose();
     }
 
-    internal void RefreshThumbnailTreatment(bool resetReveal = true) =>
-        _tile.SetPreviewTreatment(CurrentThumbnailTreatment, resetReveal);
+    internal void RefreshThumbnailTreatment(bool resetReveal = true)
+    {
+        BooruPreviewTreatment treatment = CurrentThumbnailTreatment;
+        if (treatment != BooruPreviewTreatment.Show) HoverPreview?.Clear(_tile.PictureSlot);
+        _tile.SetPreviewTreatment(treatment, resetReveal);
+    }
 
     /// <summary>
     /// Gives up the preview this tile shows, with its lease, for the page to hand to whichever tile shows the same bytes after a row swap
@@ -520,13 +548,14 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal (MediaLibraryTile Tile, Bitmap Bitmap)? TakeShownThumbnail()
     {
         if (_bitmap is not { } bitmap || DataContext is not MediaLibraryTileRow row) return null;
-        _bitmap = null; // not discarded: the lease moves to the caller
+        _bitmap = null; // not discarded: the lease moves to the caller after Reset closes the hover
         Reset();
         return (row.Tile, bitmap);
     }
 
     private void Reset()
     {
+        HoverPreview?.Clear(_tile.PictureSlot);
         ++_request;
         _loading?.Cancel(); _loading = null;
         _tile.Thumbnail = null; Discard(_bitmap); _bitmap = null; ThumbnailWasCached = false;

@@ -1,0 +1,211 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Booru;
+using MeowChan.PluginSdk;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class TileHoverPreviewTests
+{
+    [Fact]
+    public void ThePreferenceIsOptInAndSurvivesSavingAndExporting()
+    {
+        Config missing = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
+        Assert.False(missing.TileHoverPreview);
+
+        Config active = new() { TileHoverPreview = true };
+        Config clone = active.Clone();
+        Assert.True(clone.TileHoverPreview);
+        Config settings = new();
+        settings.CopySettingsFieldsFrom(clone);
+        Config profile = new();
+        profile.CopyFrom(settings);
+        Config portable = JsonSerializer.Deserialize(SettingsTransfer.Export(profile, "1.2.0").ToJsonString(),
+            ConfigJsonContext.Default.Config)!;
+        Assert.True(portable.TileHoverPreview);
+    }
+
+    [Fact]
+    public void APreviewFitsOnEitherSideAndInANarrowWindowWithoutDistortingThePicture()
+    {
+        Size window = new(1100, 620), picture = new(300, 225);
+        Rect left = new(50, 200, 190, 190), right = new(880, 200, 190, 190);
+        Rect after = TileHoverPreview.Placement(left, window, picture)!.Value;
+        Rect before = TileHoverPreview.Placement(right, window, picture)!.Value;
+        Assert.True(after.Left > left.Right);
+        Assert.True(before.Right < right.Left);
+        Assert.True(after.Width > left.Width);
+        Assert.Equal(4d / 3d, (after.Width - 10) / (after.Height - 10), 6);
+
+        Size narrow = new(230, 160);
+        Rect inside = TileHoverPreview.Placement(new Rect(25, 30, 180, 110), narrow, new Size(1, 200))!.Value;
+        Assert.True(new Rect(narrow).Contains(inside));
+        Assert.Null(TileHoverPreview.Placement(left, new Size(10, 10), picture));
+    }
+
+    [Fact]
+    public void PassiveOverlayUsesTheCurrentPictureAndReleasesItOnInputOrInvalidation() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using WriteableBitmap one = new(new PixelSize(32, 24), new Vector(96, 96));
+        using WriteableBitmap two = new(new PixelSize(24, 32), new Vector(96, 96));
+        TileHoverPreview hover = new();
+        Button first = Tile(20, one), second = Tile(200, two);
+        Canvas content = new() { Background = Brushes.Transparent, Children = { first, second } };
+        Window window = new() { Width = 700, Height = 400, Content = content };
+        int moves = 0;
+        try
+        {
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+            OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(first));
+            Assert.True(first.Focus(NavigationMethod.Tab));
+
+            Move(first);
+            PassDelay();
+            Assert.False(hover.IsShowing);
+
+            hover.Configure(true);
+            Move(first);
+            Assert.False(hover.IsShowing);
+            Move(second);
+            BooruComponentDispatcher.WaitUntil(() => hover.IsShowing, "the current tile preview");
+            Canvas overlay = Assert.Single(layer.Children.OfType<Canvas>(), child => child.Name == "TileHoverPreviewOverlay");
+            Assert.False(overlay.IsHitTestVisible);
+            Image image = Assert.Single(overlay.GetVisualDescendants().OfType<Image>());
+            Assert.Same(two, image.Source);
+            Assert.True(first.IsFocused);
+
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Assert.False(hover.IsShowing);
+            Assert.Null(image.Source);
+
+            Move(first);
+            hover.Clear(first); // a thumbnail is about to be retired
+            PassDelay();
+            Assert.False(hover.IsShowing);
+            Assert.Null(image.Source);
+
+            Move(second);
+            BooruComponentDispatcher.WaitUntil(() => hover.IsShowing, "another deliberate hover");
+            window.MouseWheel(PointInWindow(second), new Vector(0, -1), RawInputModifiers.None);
+            Assert.False(hover.IsShowing);
+            Assert.Null(image.Source);
+
+            Move(first);
+            BooruComponentDispatcher.WaitUntil(() => hover.IsShowing, "the first tile preview");
+            window.PlatformImpl!.Deactivated?.Invoke();
+            Assert.False(hover.IsShowing);
+            Assert.Null(image.Source);
+        }
+        finally
+        {
+            hover.Configure(false);
+            window.Close();
+        }
+
+        Button Tile(double x, Bitmap bitmap)
+        {
+            Button button = new() { Width = 120, Height = 100 };
+            Canvas.SetLeft(button, x);
+            Canvas.SetTop(button, 30);
+            button.PointerMoved += (_, pointer) => hover.Track(button, pointer, () => bitmap);
+            return button;
+        }
+
+        Point PointInWindow(Control control) =>
+            control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+        void Move(Control control) => window.MouseMove(PointInWindow(control) + new Vector(++moves % 8, 0));
+
+        static void PassDelay() => BooruComponentDispatcher.Wait(Task.Delay(TileHoverPreview.DelayMilliseconds + 100));
+    });
+
+    [Fact]
+    public void BooruGridDismissesTheOpenOverlayWhenPrivacyChangesAndNeverRequestsMoreMedia() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            BooruUiHarness harness = new();
+            BooruPostView post = BooruUiFixtures.Post("101", rating: BooruRating.Sensitive, sample: true);
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(
+                BooruCallResult<BooruResultPage>.Ok(BooruUiFixtures.Page(query, page, true, post)));
+            BooruContentSettings rules = new(BooruPostClaimRating.Sensitive, string.Empty, []);
+            BooruWorkspaceContent privacy = new(new(BooruContentProfileState.Ready, rules, new(1, rules)));
+            BooruWorkbenchServices services = new(harness.Search, harness.Queue, harness.Watchers,
+                harness.Previews, harness.Clock, harness.Links.Actions) { Content = privacy };
+            using BooruWorkbenchModel model = new(services);
+            using BooruWorkbenchView view = new(model, ownsModel: false);
+            view.RestoreResultView(BooruResultView.Grid, MediaTileSize.Medium);
+            view.ConfigureTileHoverPreview(true);
+            Window window = new() { Content = view, Width = 1040, Height = 750 };
+            window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
+            try
+            {
+                await BooruTestSupport.SearchAsync(model.Search, "cat");
+                await BooruTestSupport.WaitAsync(() => view.GetVisualDescendants().OfType<Image>()
+                    .Any(image => image.Source is Bitmap && Avalonia.Automation.AutomationProperties.GetAutomationId(image) == "BooruPreview:101"),
+                    "the ready Booru thumbnail");
+                Border frame = Assert.Single(view.GetVisualDescendants().OfType<Border>().Where(control =>
+                    control.Name == "BooruPreviewFrame:101"));
+                BooruPreviewPresentation presentation = Assert.IsType<BooruPreviewPresentation>(frame.Child);
+                Image picture = Assert.IsType<Image>(presentation.Children[0]);
+                OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(frame));
+                Assert.Equal(BooruPreviewTreatment.Show, presentation.Treatment);
+                int requests = harness.Previews.Requests;
+
+                MoveOnPicture(0);
+                await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted Booru hover");
+                Image borrowed = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
+                Assert.Same(picture.Source, borrowed.Source);
+
+                privacy.SetPreviewPrivacy(true);
+                Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
+                Assert.Null(Overlay());
+                Assert.Null(borrowed.Source);
+
+                MoveOnPicture(2);
+                await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
+                Assert.Null(Overlay());
+
+                privacy.SetPreviewPrivacy(false);
+                MoveOnPicture(4);
+                rules = rules with { SensitivePreviewTreatment = BooruPreviewTreatment.Hide };
+                privacy.Publish(new(BooruContentProfileState.Ready, rules, new(2, rules)));
+                await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
+                Assert.Null(Overlay());
+                Assert.Equal(requests, harness.Previews.Requests);
+                Assert.Empty(harness.Previews.SampleRequests);
+                Assert.Empty(harness.Queue.Loads);
+
+                Canvas? Overlay() => layer.Children.OfType<Canvas>()
+                    .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
+
+                void MoveOnPicture(int offset)
+                {
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    Point position = frame.TranslatePoint(new Point(frame.Bounds.Width / 2 + offset, frame.Bounds.Height / 2), window)!.Value;
+                    Assert.Contains(frame, Assert.IsAssignableFrom<Visual>(window.InputHitTest(position)).GetSelfAndVisualAncestors());
+                    window.MouseMove(position);
+                }
+            }
+            finally { window.Close(); }
+        });
+}

@@ -79,3 +79,25 @@ files, so a new code without a text fails the test. Texts of the booru screens (
 use the `booru.ui.*` key prefix and are not covered by this catalog; their separate
 checks are in `BooruLocalizationTests` and `BundledLanguagePackCompletenessTests`.
 Presence/completeness is not a native, screen-reader or translation-quality PASS.
+
+## Media and Booru tile hover previews
+
+Run `TileHoverPreviewTests` in the DesktopTests project. For a native offline
+check, use a temporary profile with local pictures, a missing preview, a local
+video with a poster, and a fixture-backed Booru search with ready thumbnails.
+
+1. Before enabling the option, pause over both tile types. The larger preview
+   stays closed. Open **Settings → Reading & media**, enable **Enlarge Media and
+   Booru tiles on hover**, and save. Repeat after restarting the profile.
+2. Pause on a picture in **Media**, then in **Booru → Tiles**. Allow about half a
+   second for each preview. Move quickly across several tiles first and confirm
+   the final preview belongs to the tile where the pointer rests. Try the
+   narrow window and tiles near the opposite edge.
+3. Scroll both with the wheel and by dragging the scrollbar. Recycle a Media
+   row with filtering, switch Booru tabs or result pages, and switch workspace
+   pages. Repeat while the delay is pending and while a preview is visible.
+   Check the same behavior on Esc, window deactivation and minimization.
+4. Confirm the pointer still selects, opens context menus and uses tile
+   actions normally. Retain the same keyboard focus as the pointer moves.
+   Verify a missing picture has no preview, a video shows its still poster,
+   and Booru hover adds zero provider requests or original files.

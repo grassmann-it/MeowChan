@@ -1317,7 +1317,10 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         BooruResultRowView? previous = preview.Row;
         preview.Row = row;
-        preview.Presentation.SetTreatment(PreviewTreatment(row.Post), resetReveal: !ReferenceEquals(previous?.Post, row.Post));
+        BooruPreviewTreatment treatment = PreviewTreatment(row.Post);
+        bool postChanged = !ReferenceEquals(previous?.Post, row.Post);
+        if (postChanged || treatment != BooruPreviewTreatment.Show) _tileHoverPreview.Clear(preview.Frame);
+        preview.Presentation.SetTreatment(treatment, resetReveal: postChanged);
         if (previous is not null && previous.Preview == row.Preview && ReferenceEquals(previous.PreviewBytes, row.PreviewBytes)) return;
         var key = (Post: row.Post.Identity, preview.DecodeWidth);
         if (row.Preview != BooruPreviewState.Ready || !_model.Search.IsMediaAllowed(row.Post)
@@ -1355,8 +1358,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             }, bitmap => bitmap?.Dispose(), pending.Cancellation.Token), "booru.thumbnail.decode");
     }
 
-    private static void ShowPreview(ResultPreview preview, Bitmap? bitmap, BooruPreviewState state)
+    private void ShowPreview(ResultPreview preview, Bitmap? bitmap, BooruPreviewState state)
     {
+        if (!ReferenceEquals(preview.Image.Source, bitmap)) _tileHoverPreview.Clear(preview.Frame);
         preview.Frame.Classes.Set("workspace-thumb-placeholder", bitmap is null);
         if (preview.DecodeWidth > 0)
         {
@@ -1662,6 +1666,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         ShortcutService.Changed -= OnModelChanged;
         _model.Search.Changed -= OnModelChanged;
         _model.WatchersChanged -= OnModelChanged;
+        _tileHoverPreview.Configure(false);
         foreach (CachedBitmap cached in _bitmaps.Values) cached.Dispose();
         _resultPreviews.Clear();
         _bitmaps.Clear();

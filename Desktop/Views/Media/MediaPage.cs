@@ -222,7 +222,7 @@ public sealed partial class MediaPage : UserControl
         });
         _grid.ItemTemplate = new FuncDataTemplate<MediaLibraryTileRow>((_, _) => new MediaLibraryTileView { ThumbnailLoader = LoadThumbnailAsync, ThumbnailCached = MediaTileThumbnails.TryGetCached, ThumbnailAllowed = AllowsThumbnail,
             ThumbnailTreatment = BooruPreviewTreatmentForTile,
-            ThumbnailRelease = MediaTileThumbnails.Release, ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread,
+            HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release, ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread,
             TagFilter = FilterToTag, TagExclude = ExcludeTag, ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync,
             CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null, InTagQueue = IsInTagQueue, Appearance = _tileAppearance,
             EditTags = EditTagsOfTile, OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null });
@@ -1683,10 +1683,14 @@ public sealed partial class MediaPage : UserControl
     }
 
     private readonly IDisposable _pageKeyContext;
+    private readonly TileHoverPreview _tileHoverPreview = new();
+
+    internal void ConfigureTileHoverPreview(bool enabled) => _tileHoverPreview.Configure(enabled);
 
     internal void EndLifetime()
     {
         if (_lifetime.IsCancellationRequested) return;
+        _tileHoverPreview.Configure(false);
         _lifetimeSource.Cancel();
         _lifetimeSource.Dispose();
         _pageKeyContext.Dispose();

@@ -553,6 +553,8 @@
     "budgets.videoScrubCacheMiBHint": "Spazio su disco per le anteprime della barra temporale video in questo profilo; i media originali non vengono modificati. Valore predefinito: {0} MiB; consentiti: da {1} a {2} MiB.",
     "settings.shrinkWindowForBarebones": "Riduci la finestra passando a Essenziale",
     "settings.shrinkWindowForBarebonesHint": "Attivato per impostazione predefinita. Se disattivato, il passaggio a Essenziale mantiene le dimensioni attuali della finestra. Salva per applicare; la scelta della vista, finché non viene salvata, non ridimensiona la finestra.",
+    "settings.tileHoverPreview": "Ingrandisci le tessere di Media e Booru al passaggio del puntatore",
+    "settings.tileHoverPreviewHint": "Tieni il puntatore su un’immagine per ingrandire l’anteprima statica disponibile. Disattivato per impostazione predefinita.",
     "settings.transfer.more": "Altre azioni sulle impostazioni",
     "settings.transfer.export": "Esporta le impostazioni salvate…",
     "settings.transfer.exportTitle": "Esporta le impostazioni salvate (senza le modifiche non salvate)",

@@ -1204,6 +1204,15 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="TileHoverPreviewFieldLabel" Text="{Binding TileHoverPreviewLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding TileHoverPreviewHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="TileHoverPreviewInput" IsChecked="{Binding TileHoverPreview, Mode=TwoWay}" AutomationProperties.Name="{Binding TileHoverPreviewLabel}" AutomationProperties.HelpText="{Binding TileHoverPreviewHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=TileHoverPreviewFieldLabel}" />
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="RestoreBooruSearchTabsFieldLabel" Text="{Binding RestoreBooruSearchTabsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />

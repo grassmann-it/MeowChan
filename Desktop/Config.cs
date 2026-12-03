@@ -1594,6 +1594,8 @@ namespace MeowChan
         [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
         public bool MediaFocusHidesHeader { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool TileHoverPreview { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryContextOpen { get; set; }
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryThreadDockExpanded { get; set; }
@@ -2533,6 +2535,7 @@ namespace MeowChan
                 GalleryOverlayPostContext = GalleryOverlayPostContext,
                 ShowShortcutHelp = ShowShortcutHelp,
                 MediaFocusHidesHeader = MediaFocusHidesHeader,
+                TileHoverPreview = TileHoverPreview,
                 GalleryContextOpen = GalleryContextOpen,
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
@@ -2835,6 +2838,7 @@ namespace MeowChan
             GalleryPlaybackPreferences.FromConfig(source).ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
+            TileHoverPreview = source.TileHoverPreview;
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
@@ -3142,6 +3146,7 @@ namespace MeowChan
                 galleryDraft.ApplyTo(this);
             ShowShortcutHelp = source.ShowShortcutHelp;
             MediaFocusHidesHeader = source.MediaFocusHidesHeader;
+            TileHoverPreview = source.TileHoverPreview;
         }
 
         internal void ForgetReadingPositionFile()

@@ -209,6 +209,7 @@ public sealed partial class MediaPage
         _panelObscured = covers;
         if (covers)
         {
+            _tileHoverPreview.Clear();
             _panel?.InvalidateTagEditor();
             _panel?.ColorLabelEditor?.InvalidateTarget();
         }

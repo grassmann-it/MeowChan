@@ -553,6 +553,8 @@
     "budgets.videoScrubCacheMiBHint": "Espacio en disco para vistas previas de la línea de tiempo de vídeo en este perfil; los medios originales no se modifican. Predeterminado: {0} MiB; permitido: de {1} a {2} MiB.",
     "settings.shrinkWindowForBarebones": "Reducir la ventana al cambiar a Mínimo",
     "settings.shrinkWindowForBarebonesHint": "Activado de forma predeterminada. Si se desactiva, al cambiar a Mínimo se mantiene el tamaño actual de la ventana. Guarde para aplicarlo; seleccionar una vista sin guardar no cambia el tamaño de la ventana.",
+    "settings.tileHoverPreview": "Ampliar las miniaturas de Multimedia y Booru al pasar el puntero",
+    "settings.tileHoverPreviewHint": "Mantén el puntero sobre una imagen para ampliar la vista previa estática disponible. Desactivado de forma predeterminada.",
     "settings.transfer.more": "Más acciones de configuración",
     "settings.transfer.export": "Exportar la configuración guardada…",
     "settings.transfer.exportTitle": "Exportar la configuración guardada (no incluye los cambios sin guardar)",

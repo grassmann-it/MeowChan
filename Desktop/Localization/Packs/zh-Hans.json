@@ -541,6 +541,8 @@
     "budgets.videoScrubCacheMiBHint": "此配置文件中用于视频时间轴预览的磁盘空间上限；原始媒体不受影响。默认值：{0} MiB，允许范围：{1} 到 {2} MiB。",
     "settings.shrinkWindowForBarebones": "切换到“极简”时缩小窗口",
     "settings.shrinkWindowForBarebonesHint": "默认开启。关闭后，切换到“极简”时会保持当前窗口大小。需要保存才能应用；未保存的视图选择不会调整窗口大小。",
+    "settings.tileHoverPreview": "悬停时放大媒体和 Booru 磁贴",
+    "settings.tileHoverPreviewHint": "将指针停留在图片上片刻，即可放大可用的静态预览。默认关闭。",
     "settings.transfer.more": "更多设置操作",
     "settings.transfer.export": "导出已保存的设置…",
     "settings.transfer.exportTitle": "导出已保存的设置（不包含未保存的更改）",

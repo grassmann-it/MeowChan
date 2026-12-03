@@ -541,6 +541,8 @@
     "budgets.videoScrubCacheMiBHint": "이 프로필에서 동영상 타임라인 미리보기에 사용하는 디스크 용량의 상한입니다. 원본 미디어에는 영향이 없습니다. 기본값: {0} MiB, 허용 범위: {1}~{2} MiB.",
     "settings.shrinkWindowForBarebones": "최소 보기로 전환할 때 창 크기 줄이기",
     "settings.shrinkWindowForBarebonesHint": "기본적으로 켜져 있습니다. 끄면 최소 보기로 전환해도 현재 창 크기가 유지됩니다. 적용하려면 저장하세요. 저장하지 않은 보기 선택으로는 창 크기가 바뀌지 않습니다.",
+    "settings.tileHoverPreview": "마우스를 올리면 미디어와 Booru 타일 확대",
+    "settings.tileHoverPreviewHint": "이미지 위에 포인터를 잠시 두면 사용 가능한 정지 미리보기가 확대됩니다. 기본값은 꺼짐입니다.",
     "settings.transfer.more": "추가 설정 작업",
     "settings.transfer.export": "저장된 설정 내보내기…",
     "settings.transfer.exportTitle": "저장된 설정 내보내기(저장하지 않은 변경 사항은 포함되지 않음)",

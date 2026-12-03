@@ -119,6 +119,7 @@ internal static class SettingsSearchAliases
         ["BooruGalleryCacheMiB"] = "booru danbooru gallery inline image cache memory samples keep paging back mib booru-galerie bild speicher zwischenspeicher blättern zurück",
         ["MediaTagListWidth"] = "tag list width sidebar handle resize wide narrow booru layout breite tag-liste seitenleiste layout schmal breit",
         ["MediaPanelWidth"] = "media panel width sidebar preview large medium split view handle resize wide narrow medienleiste breite vorschau groß seitenleiste schmal breit",
+        ["TileHoverPreview"] = "hover mouse pointer tile image enlarge video poster thumbnails preview maus überfahren zeiger kachel standbild miniatur vorschau",
         ["MediaPanelMinimumPageWidth"] = "media panel hide narrow page width threshold auto split view medienleiste ausblenden schmal seitenbreite schwelle automatisch",
         ["TaggingCardCount"] = "cards tinder karten kartenmodus card mode",
         ["TaggingCardsDefault"] = "cards tinder karten kartenmodus card mode start default beginnen standard",

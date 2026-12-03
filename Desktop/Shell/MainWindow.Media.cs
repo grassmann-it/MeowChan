@@ -70,6 +70,8 @@ public partial class MainWindow
     // and file limits, and the gallery's fit limit for its picture.
     private void ConfigureMediaPanel()
     {
+        _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
+        _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _mediaPage?.ConfigurePanel(ReaderInlineVideoOptions.From(_session.Config) with { Enabled = true }, ReaderSettingsPreferences.Gallery(_session.Config));

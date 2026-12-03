@@ -770,6 +770,7 @@ public partial class MainWindow
         }
         _archivePage?.SetObscuredByGallery(covers);
         _mediaPage?.SetObscuredByGallery(covers);
+        if (covers) _booruPage?.View.DismissTileHoverPreview();
         if (!covers && _sessionDirtyWhileCovered && !_isClosing)
         {
             _sessionDirtyWhileCovered = false;

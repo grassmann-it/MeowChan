@@ -553,6 +553,8 @@
     "budgets.videoScrubCacheMiBHint": "Espaço em disco para prévias da linha do tempo de vídeo neste perfil; as mídias originais não são alteradas. Padrão: {0} MiB; permitido: {1} a {2} MiB.",
     "settings.shrinkWindowForBarebones": "Reduzir a janela ao mudar para Básico",
     "settings.shrinkWindowForBarebonesHint": "Ativado por padrão. Quando desativado, mudar para Básico mantém o tamanho atual da janela. Salve para aplicar; a escolha de uma visualização, antes de ser salva, não altera o tamanho da janela.",
+    "settings.tileHoverPreview": "Ampliar os blocos de Mídia e Booru ao passar o ponteiro",
+    "settings.tileHoverPreviewHint": "Mantenha o ponteiro sobre uma imagem para ampliar a prévia estática disponível. Desativado por padrão.",
     "settings.transfer.more": "Outras ações de configuração",
     "settings.transfer.export": "Exportar configurações salvas…",
     "settings.transfer.exportTitle": "Exportar configurações salvas (alterações não salvas não são incluídas)",

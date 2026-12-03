@@ -563,6 +563,8 @@
     "budgets.videoScrubCacheMiBHint": "Limit místa na disku pro náhledy časové osy videa v tomto profilu; původní média zůstávají beze změny. Výchozí: {0} MiB; povoleno: {1}–{2} MiB.",
     "settings.shrinkWindowForBarebones": "Zmenšit okno při přepnutí na Minimální zobrazení",
     "settings.shrinkWindowForBarebonesHint": "Ve výchozím nastavení zapnuto. Po vypnutí zachová přepnutí na Minimální zobrazení aktuální velikost okna. Pro použití zvolte „Uložit“; neuložený výběr zobrazení nemění velikost okna.",
+    "settings.tileHoverPreview": "Zvětšit dlaždice médií a Booru při najetí myší",
+    "settings.tileHoverPreviewHint": "Podržte ukazatel nad obrázkem a dostupný statický náhled se zvětší. Ve výchozím nastavení vypnuto.",
     "settings.transfer.more": "Další akce s nastavením",
     "settings.transfer.export": "Exportovat uložené nastavení…",
     "settings.transfer.exportTitle": "Export uloženého nastavení (bez neuložených změn)",

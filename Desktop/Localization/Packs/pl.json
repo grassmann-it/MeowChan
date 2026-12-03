@@ -562,6 +562,8 @@
     "budgets.videoScrubCacheMiBHint": "Limit miejsca na dysku na podglądy osi czasu wideo w tym profilu; oryginalne pliki multimedialne pozostają bez zmian. Domyślnie: {0} MiB; dozwolone: {1}–{2} MiB.",
     "settings.shrinkWindowForBarebones": "Zmniejszaj okno przy przełączaniu na widok Minimalny",
     "settings.shrinkWindowForBarebonesHint": "Domyślnie włączone. Po wyłączeniu przełączenie na widok Minimalny zachowuje bieżący rozmiar okna. Wybierz „Zapisz”, aby zastosować; niezapisany wybór widoku nie zmienia rozmiaru okna.",
+    "settings.tileHoverPreview": "Powiększ kafelki multimediów i Booru po najechaniu",
+    "settings.tileHoverPreviewHint": "Przytrzymaj wskaźnik nad obrazem, aby powiększyć dostępny podgląd statyczny. Domyślnie wyłączone.",
     "settings.transfer.more": "Więcej działań dotyczących ustawień",
     "settings.transfer.export": "Eksportuj zapisane ustawienia…",
     "settings.transfer.exportTitle": "Eksport zapisanych ustawień (bez niezapisanych zmian)",

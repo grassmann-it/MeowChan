@@ -348,6 +348,7 @@ public static class SettingsTransfer
             GalleryOverlayPostContext = source.GalleryOverlayPostContext,
             ShowShortcutHelp = source.ShowShortcutHelp,
             MediaFocusHidesHeader = source.MediaFocusHidesHeader,
+            TileHoverPreview = source.TileHoverPreview,
             ShortcutBindings = source.ShortcutBindings.Clone(),
             PluginEditorArguments = (string[])source.PluginEditorArguments.Clone(),
         };
