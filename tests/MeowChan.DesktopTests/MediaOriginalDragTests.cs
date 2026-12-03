@@ -146,7 +146,7 @@ public sealed class MediaOriginalDragTests
 
     private sealed class DragStorageFile(string path) : IStorageFile
     {
-        public string Name => System.IO.Path.GetFileName(path);
+        public string Name { get; } = System.IO.Path.GetFileName(path);
         public Uri Path { get; } = new(path);
         public bool CanBookmark => false;
         public void Dispose() { }
