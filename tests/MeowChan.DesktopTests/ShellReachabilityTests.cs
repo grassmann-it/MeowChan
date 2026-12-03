@@ -136,7 +136,7 @@ public sealed class ShellReachabilityTests : IDisposable
     // ---- #13: the header menu groups ----
 
     private static readonly string[] AllEntries =
-        ["resume", "history", "postBookmarks", "readerGroups", "import", "booru", "profile", "pause", "theme", "fullscreen", "view", "settings", "shortcuts", "guide", "updates", "about", "exit"];
+        ["resume", "history", "postBookmarks", "readerGroups", "import", "booru", "profile", "pause", "theme", "fullscreen", "view", "settings", "palette", "shortcuts", "guide", "updates", "about", "exit"];
 
     private static string Shape(IEnumerable<HeaderMenuEntry> entries) => string.Join(" ", entries.Select(entry => entry.Kind switch
     {
@@ -149,7 +149,7 @@ public sealed class ShellReachabilityTests : IDisposable
     public void TheHeaderMenuHasTheThreeLabelledGroupsAndExitApart()
     {
         Assert.Equal("[menu.group.read] resume history postBookmarks readerGroups | [menu.group.collection] import booru profile | "
-            + "[menu.group.app] pause theme fullscreen view settings shortcuts guide updates about | exit",
+            + "[menu.group.app] pause theme fullscreen view settings palette shortcuts guide updates about | exit",
             Shape(HeaderMenuGroups.Arrange(AllEntries)));
         // The order of the input does not matter (the parts of the window insert themselves in their own order).
         Assert.Equal(Shape(HeaderMenuGroups.Arrange(AllEntries)), Shape(HeaderMenuGroups.Arrange(AllEntries.Reverse())));

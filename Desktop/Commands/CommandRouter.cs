@@ -54,9 +54,7 @@ public sealed class CommandRouter : IDisposable
     {
         if (_disposed || e.Handled || ShortcutService.IsCapturing || e.Key is Key.Escape or Key.Tab) return false;
         if (!IsRoutingContextActive(_root, e.Source)) return false;
-        var top = TopLevel.GetTopLevel(_root);
-        var matches = _registrations.Where(r => r.Owner.IsEffectivelyVisible && TopLevel.GetTopLevel(r.Owner) == top
-            && r.IsActive() && (!IsNativeInput(e.Source, e.Key) || r.AllowInTextInput
+        var matches = ActiveRegistrations().Where(r => (!IsNativeInput(e.Source, e.Key) || r.AllowInTextInput
                 || r.AllowInTextSelection && OnlyTextSelectionHoldsKey(e))
             && ShortcutService.Current.Matches(e, r.CommandId)).OrderByDescending(r => r.Priority).ToArray();
         if (matches.Length == 0) return false;
@@ -67,6 +65,33 @@ public sealed class CommandRouter : IDisposable
         if (chosen.CanExecute()) chosen.Execute();
         return true;
     }
+    private IEnumerable<CommandRegistration> ActiveRegistrations()
+    {
+        var top = TopLevel.GetTopLevel(_root);
+        return _registrations.Where(r => r.Owner.IsEffectivelyVisible && ReferenceEquals(TopLevel.GetTopLevel(r.Owner), top)
+            && r.IsActive());
+    }
+
+    private bool CanInvokeAvailableAction() =>
+        !_disposed && !ShortcutService.IsCapturing && IsRoutingContextActive(_root, _root);
+
+    internal IReadOnlyList<CommandRegistration> AvailableActions() => CanInvokeAvailableAction()
+        ? ActiveRegistrations().GroupBy(r => r.CommandId, StringComparer.Ordinal).Select(group => group.MaxBy(r => r.Priority))
+            .OfType<CommandRegistration>().Where(IsAvailable).ToArray()
+        : [];
+
+    internal bool TryExecuteAvailable(CommandRegistration approved)
+    {
+        if (!CanInvokeAvailableAction()) return false;
+        var chosen = ActiveRegistrations().Where(r => r.CommandId == approved.CommandId).MaxBy(r => r.Priority);
+        if (!ReferenceEquals(chosen, approved) || !IsAvailable(approved)) return false;
+        approved.Execute();
+        return true;
+    }
+
+    private static bool IsAvailable(CommandRegistration registration) =>
+        registration.Owner.IsEffectivelyEnabled && registration.CanExecute();
+
     internal static bool IsRoutingContextActive(Control root, object? source)
     {
         if (!root.IsEffectivelyVisible || !root.IsEffectivelyEnabled) return false;

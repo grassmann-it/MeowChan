@@ -1388,6 +1388,18 @@ bullet points. Text and the further-help link wrap within the popup; help popups
 and tooltips do not scroll sideways. Esc closes the help popup and returns focus
 to the button.
 
+### Command palette / Befehlspalette
+
+Open **⋯ → App → Command palette** or press **Ctrl+K** (**⌘K** on macOS) in the main
+workspace. Type a command name, choose a result with the arrow keys, and press
+Enter to run it. The list depends on the active page and selection. Escape closes
+the palette. Text fields keep their editing shortcuts.
+
+Öffne **⋯ → App → Befehlspalette** oder drücke **Strg+K** (**⌘K** unter macOS)
+im Hauptfenster. Tippe den Namen eines Befehls, wähle ihn mit den Pfeiltasten und
+führe ihn mit der Eingabetaste aus. Die Liste richtet sich nach der offenen Seite
+und der Auswahl. Esc schließt die Palette. Textfelder behalten ihre Bearbeitungstasten.
+
 ### Customizing shortcuts
 
 **F1** opens the **Keyboard shortcuts** window (German: **Tastenkürzel**) at the

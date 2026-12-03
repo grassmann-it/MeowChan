@@ -34,7 +34,7 @@ internal static class HeaderMenuGroups
     [
         (HeaderMenuGroup.Read, ["resume", "history", "postBookmarks", "readerGroups"]),
         (HeaderMenuGroup.Collection, ["import", "booru", "profile"]),
-        (HeaderMenuGroup.App, ["pause", "theme", "fullscreen", "view", "settings", "shortcuts", "guide", "updates", "about"]),
+        (HeaderMenuGroup.App, ["pause", "theme", "fullscreen", "view", "settings", "palette", "shortcuts", "guide", "updates", "about"]),
         (HeaderMenuGroup.Exit, ["exit"])
     ];
 

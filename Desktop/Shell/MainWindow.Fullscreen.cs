@@ -920,19 +920,10 @@ public partial class MainWindow
             && activeGallery.RouteUnfocusedHostShortcut(e)) return;
         if (CanExecuteShellPowerCommand(e))
         {
+            if (TryOpenCommandPaletteByKey(e)) return;
             if (ShellPageCommand(e, CanOpenBooru) is { } pageCommand)
             {
-                WorkspacePage page = PageFor(pageCommand);
-                if (_gallery != null) CloseGallery(restoreOrigin: false);
-                if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-                // The tagging page is built when it is first opened (ShowTaggingPage), which NavigateWorkspace alone does not do. Its chord is a page chord
-                // like the others (S3 P2-1): it also runs from a text field and from the gallery or the large reader, which close first.
-                e.Handled = page switch
-                {
-                    WorkspacePage.Status => ShowStatus(),
-                    WorkspacePage.Tagging => ShowTaggingPage(),
-                    _ => NavigateWorkspace(page)
-                };
+                e.Handled = NavigateByShellCommand(pageCommand);
                 return;
             }
             // Compatibility route: saved plugin shortcuts open the merged page's All plugins mode, not a hidden footer button.
@@ -987,10 +978,7 @@ public partial class MainWindow
         else if (CommandBindings.Matches(e, "navigation.settings"))
         {
             e.Handled = true;
-            if (_readerSettingsVisit != null) return;
-            if (_gallery != null) CloseGallery(restoreOrigin: false);
-            if (_largeReaderOpen) CloseLargeReader(restoreOrigin: false);
-            NavigateWorkspace(WorkspacePage.Settings);
+            NavigateByShellCommand("navigation.settings");
         }
         // RD-02: with the focus inside the reader (embedded, or its sidebar) the same key finds in the thread; the list and the search fields keep the archive search.
         else if ((_selectedPage == WorkspacePage.Archive || _largeReaderOpen) && (_gallery == null || _gallerySuspended) && _archivePage?.TryOpenReaderFindByKey(e) == true)

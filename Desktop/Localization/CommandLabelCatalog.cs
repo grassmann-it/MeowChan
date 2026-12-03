@@ -51,6 +51,7 @@ internal static class CommandLabelCatalog
         ("command.navigation.media", "Media", "Medien"),
         ("command.navigation.rules", "Rules", "Regeln"),
         ("command.navigation.diagnostics", "Diagnostics", "Diagnose"),
+        ("command.workspace.command-palette", "Command palette", "Befehlspalette"),
         ("command.navigation.settings", "Settings", "Einstellungen"),
         ("command.navigation.about", "About MeowChan", "Über MeowChan"),
         ("command.navigation.tools-menu", "More", "Mehr"),

@@ -167,7 +167,7 @@ public partial class MainWindow
     /// which close the gallery and the large reader first; their menu entry would open the page behind the overlay (S3 P1-1).
     /// </summary>
     internal static bool IsUnroutedShellCommand(string id) =>
-        id is not ("navigation.settings" or "input.focus-url")
+        id is not ("navigation.settings" or "input.focus-url" or CommandPaletteId)
         && EffectiveShortcutBindings.ExecutionContexts(id).Contains("shell", StringComparer.Ordinal);
 
     /// <summary>The main-page command the key is a gesture of (the footer order of <see cref="MainPageOrder.CommandIds"/>), or null. Danbooru counts

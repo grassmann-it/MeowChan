@@ -493,7 +493,7 @@ internal static class FooterNavigationChecks
         Require(menu.Items.OfType<MenuItem>().All(item => item.Tag as string != "media.queue.open")
             && menu.Items.OfType<MenuItem>().All(item => item.Header as string != Texts.T("command.media.queue.open")),
             "The ⋯ menu still offers the tagging queue walk-through.");
-        foreach (string name in new[] { "ManualImportMenuItem", "PauseMenuItem", "SettingsMenuItem", "ShortcutHelpMenuItem", "AboutMenuItem", "ExitMenuItem" })
+        foreach (string name in new[] { "ManualImportMenuItem", "PauseMenuItem", "SettingsMenuItem", "CommandPaletteMenuItem", "ShortcutHelpMenuItem", "AboutMenuItem", "ExitMenuItem" })
             Require(menu.Items.OfType<MenuItem>().Any(item => item.Name == name), "The ⋯ menu lost its entry " + name + ".");
         Require(window.FindControl<CheckBox>("ShowBooruToolsToggle") == null && menu.Items.OfType<MenuItem>().All(item => item.Name != "BooruToolsMenuItem"),
             "The Show Booru switch is still in the footer or the ⋯ menu (it is Settings > Appearance > Footer since F1).");
