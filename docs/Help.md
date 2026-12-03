@@ -790,6 +790,36 @@ Suchbeobachtungen und Downloads laufen nach ihren bisherigen Pausen-, Cooldown- 
 Verfügbarkeitsregeln weiter. Anzeigen setzt keine pausierte Suchbeobachtung automatisch
 fort, sendet keine Suche und umgeht diese Regeln nicht.
 
+#### Content profiles and preview privacy
+
+In **Booru → Content rules → Content profiles**, duplicate the default profile
+to keep a second rating ceiling, blacklist and preview setting. Choose **Show
+previews**, **Blur previews** or **Hide previews** for allowed posts rated
+sensitive or higher. Choose **Save and use selected profile**. With two or more
+profiles, you can switch between them in the Booru header.
+
+On the Booru toolbar, **Preview privacy** also blurs otherwise visible Booru
+previews for this session. Hidden previews stay hidden. Hover over a blurred
+preview or focus it and hold **Space** to reveal it temporarily. While the
+switch is on, search history and pinned tags are hidden and new searches are
+omitted from the local history. Switch it off to see your existing entries.
+Searches you submit still contact the source.
+
+Unter **Booru → Inhaltsregeln → Inhaltsprofile** kannst du das Standardprofil
+duplizieren und eine andere Einstufungsgrenze, Tag-Sperrliste und
+Vorschau-Einstellung speichern. Für erlaubte Posts ab „sensibel“ stehen
+**Vorschauen anzeigen**, **Vorschauen weichzeichnen** und **Vorschauen
+ausblenden** zur Wahl. Wähle **Speichern und ausgewähltes Profil verwenden**.
+Ab zwei Profilen kannst du oben in Booru zwischen ihnen wechseln.
+
+**Privatmodus für Vorschauen** in der Booru-Werkzeugleiste zeichnet für diese
+Sitzung auch sonst sichtbare Booru-Vorschauen weich. Ausgeblendete Vorschauen
+bleiben verborgen. Fahre zum vorübergehenden Anzeigen über eine weichgezeichnete
+Vorschau oder fokussiere sie und halte die **Leertaste**. Suchverlauf und Pins
+bleiben bei aktivem Schalter verborgen, neue Suchen werden nicht im lokalen
+Verlauf erfasst. Nach dem Ausschalten siehst du die bisherigen Einträge wieder.
+Abgeschickte Suchen erreichen weiterhin die Quelle.
+
 #### Booru accounts
 
 **English:** MeowChan reads from Booru providers; it does not post, edit or vote
