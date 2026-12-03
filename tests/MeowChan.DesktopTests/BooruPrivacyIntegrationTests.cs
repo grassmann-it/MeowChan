@@ -33,7 +33,7 @@ public sealed class BooruPrivacyIntegrationTests
         WithWorkbench(async (window, page, session, content, ports) =>
         {
             var store = session.GetBooruSearchMemoryStore();
-            BooruSearchScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
+            BooruSearchMemoryScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
             await store.PinAsync(scope, FixturePin);
             await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
             Assert.Equal(new[] { PublicQuery }, await store.ReadAsync(scope, pins: false));
@@ -76,7 +76,7 @@ public sealed class BooruPrivacyIntegrationTests
         WithWorkbench(async (window, page, session, _, ports) =>
         {
             var store = session.GetBooruSearchMemoryStore();
-            BooruSearchScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
+            BooruSearchMemoryScope scope = new(ports.Search.ProviderId, ports.Search.InstanceId);
             await BooruTestSupport.SearchAsync(page.Model.Search, PublicQuery);
             SetPrivacy(window, page, privateAtSubmit);
             string query = privateAtSubmit ? "fixture_private_start" : "fixture_private_finish";
