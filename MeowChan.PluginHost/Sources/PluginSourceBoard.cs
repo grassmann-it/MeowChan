@@ -10,7 +10,7 @@ namespace MeowChan.PluginHost.Sources;
 internal sealed class PluginSourceBoard : BaseBoard
 {
     private readonly PluginSourceImageBoard _source;
-    private readonly SemaphoreSlim _readGate = new(1, 1);
+    private readonly BoardRequestGate _readGate = new();
     private SourceValidators? _validators;
     private IReadOnlyList<IThread>? _lastCatalog;
     private ObservedCatalogPages? _lastCatalogPages;
@@ -29,7 +29,7 @@ internal sealed class PluginSourceBoard : BaseBoard
 
     public override async Task<IEnumerable<IThread>> GetThreadsAsync(CancellationToken cancellationToken = default)
     {
-        await _readGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _readGate.EnterAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using CancellationTokenSource lifetime = _source.LinkLifetime(cancellationToken);
@@ -120,8 +120,8 @@ internal sealed class PluginSourceBoard : BaseBoard
         finally
         {
             // History is retired before this clear; the gate still excludes a successor.
-            SetRequestProgress(null);
-            _readGate.Release();
+            try { SetRequestProgress(null); }
+            finally { _readGate.Exit(); }
         }
     }
 
