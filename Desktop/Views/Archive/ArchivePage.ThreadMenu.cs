@@ -19,7 +19,7 @@ namespace MeowChan;
 // is disabled with its reason in the tip. Deleting a thread permanently stays in the lists.
 public partial class ArchivePage
 {
-    /// <summary>The unconditional "Thread" menu entries, in order (separators are not listed).</summary>
+    /// <summary>The unconditional catalog commands in the "Thread" menu, in order.</summary>
     internal static readonly string[] ReaderThreadMenuIds =
     {
         "archive.capture-toggle", "watch.check", "watch.retry-media", "rules.edit-scope",
@@ -102,7 +102,9 @@ public partial class ArchivePage
             () => Texts.T("reader.thread.bookmarksUnavailable"), () => Texts.T("reader.thread.postBookmarks"));
         Add("thread.details", () => { if (row != null) _ = ShowArchiveDetailsAsync(row); });
         builder.Item("reader.review-changes", Texts.T("reader.changes.title"), () => _ = ReviewReaderChangesAsync(),
-            CanReviewReaderChanges, availableWhen: () => CanReviewReaderChanges);
+            CanReviewReaderChanges, availableWhen: () => CanReviewReaderChanges,
+            reasonWhen: () => ThreadMenuReady ? Texts.T("reader.changes.unavailable")
+                : ReaderThreadActionsReason ?? Texts.T("archive.command.busy"));
         // QW-A #7: the thread's media on the Media page (the thread: chip).
         Add("thread.show-in-media", () => { if (id != null) ShowThreadInMediaRequested?.Invoke(id, summary?.Title); }, () => ShowThreadInMediaRequested != null && id?.Thread != null);
         Add("location.open-folder", () => { if (row != null) RunArchiveLeadAction(row, "folder"); },

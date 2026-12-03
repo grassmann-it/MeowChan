@@ -10,6 +10,7 @@ internal static class ReaderLiveCatalog
         ("reader.newPostsCount", "{0} new saved posts", "{0} neue gespeicherte Posts"),
         ("reader.savedUpdate", "Saved thread updated", "Gespeicherter Thread aktualisiert"),
         ("reader.changes.title", "Review changes…", "Änderungen ansehen…"),
+        ("reader.changes.unavailable", "Changes cannot be reviewed in the current reader view.", "Änderungen können in der aktuellen Reader-Ansicht nicht angesehen werden."),
         ("reader.changes.dialog", "Changes since opening", "Änderungen seit dem Öffnen"),
         ("reader.changes.empty", "No new posts or confirmed text changes since you opened this thread.", "Seit dem Öffnen dieses Threads sind keine neuen Posts oder belegten Textänderungen gespeichert."),
         ("reader.changes.new", "New saved post #{0}", "Neu gespeicherter Post #{0}"),
