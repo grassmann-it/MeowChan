@@ -3774,6 +3774,8 @@
     "archive.cleanup.state.unknown": "Nieznany — nie można zaznaczyć",
     "archive.cleanup.reason.threadFavorite": "Ulubiony wątek",
     "archive.cleanup.reason.mediaFavorite": "Ulubione media (łącznie ze starszymi wersjami)",
+    "archive.cleanup.reason.mediaLabel": "Kolorowa etykieta pliku",
+    "archive.cleanup.reason.openTagQueue": "Otwarte zadanie tagowania",
     "archive.cleanup.reason.mediaRating": "Ocenione media (łącznie ze starszymi wersjami)",
     "archive.cleanup.reason.postBookmark": "Zakładka postu lub notatka",
     "archive.cleanup.reason.readerGroup": "Element grupy czytnika",

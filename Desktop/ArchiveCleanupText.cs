@@ -20,6 +20,8 @@ internal static class ArchiveCleanupText
     {
         ArchiveCleanupReason.ThreadFavorite => Texts.T("archive.cleanup.reason.threadFavorite"),
         ArchiveCleanupReason.MediaFavorite => Texts.T("archive.cleanup.reason.mediaFavorite"),
+        ArchiveCleanupReason.MediaLabel => Texts.T("archive.cleanup.reason.mediaLabel"),
+        ArchiveCleanupReason.OpenTagQueue => Texts.T("archive.cleanup.reason.openTagQueue"),
         ArchiveCleanupReason.MediaRating => Texts.T("archive.cleanup.reason.mediaRating"),
         ArchiveCleanupReason.PostBookmark => Texts.T("archive.cleanup.reason.postBookmark"),
         ArchiveCleanupReason.ReaderGroup => Texts.T("archive.cleanup.reason.readerGroup"),

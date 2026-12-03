@@ -3810,6 +3810,8 @@
     "archive.cleanup.state.unknown": "未知 — 无法选择",
     "archive.cleanup.reason.threadFavorite": "串收藏",
     "archive.cleanup.reason.mediaFavorite": "媒体收藏（包括较早的版本）",
+    "archive.cleanup.reason.mediaLabel": "媒体颜色标签",
+    "archive.cleanup.reason.openTagQueue": "待处理的加标签任务",
     "archive.cleanup.reason.mediaRating": "已评分的媒体（包括较早的版本）",
     "archive.cleanup.reason.postBookmark": "帖子书签或备注",
     "archive.cleanup.reason.readerGroup": "阅读组成员",

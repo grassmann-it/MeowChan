@@ -5,6 +5,8 @@ using MeowChan.Desktop;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
+using MeowChan.Ratings;
+using MeowChan.Tags;
 using MeowChan.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -64,6 +66,8 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     [InlineData("open", "OpenView")]
     [InlineData("rotation", "GalleryMetadata")]
     [InlineData("video mark", "GalleryMetadata")]
+    [InlineData("label", "MediaLabel")]
+    [InlineData("open tagging", "OpenTagQueue")]
     public async Task EachProtectionIndependentlyBlocksSelectionAndPreservesBytes(string protection, string expected)
     {
         using Fixture fixture = new(); await fixture.SeedAsync((Id("100"), 1), (Id("101"), 1));
@@ -192,6 +196,9 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     [InlineData("position")]
     [InlineData("rotation")]
     [InlineData("video mark")]
+    [InlineData("label")]
+    [InlineData("open tagging")]
+    [InlineData("text anchor")]
     public async Task NewlyProtectedThreadInvalidatesAlreadyPreparedPlan(string protection)
     {
         using Fixture fixture = new(); await fixture.SeedAsync((Id("100"), 1));
@@ -410,6 +417,8 @@ public sealed class ArchiveCleanupAcceptanceHostTests
     [InlineData("reading-position.json")]
     [InlineData(ProfileSnapshot.GalleryFileMetadataName)]
     [InlineData(ProfileSnapshot.GalleryFileMetadataName + ".bak")]
+    [InlineData(TagQueueStore.FileName)]
+    [InlineData(TagQueueStore.FileName + ".bak")]
     public async Task CorruptProtectionAfterConfirmationStopsBeforeAnyDeletion(string file)
     {
         using Fixture fixture = new(); await fixture.SeedAsync((Id("100"), 1));
@@ -473,6 +482,79 @@ public sealed class ArchiveCleanupAcceptanceHostTests
         Assert.NotNull(await reader.ReadThreadAsync(Id("100")));
     }
 
+    [Theory]
+    [InlineData("label")]
+    [InlineData("open tagging")]
+    [InlineData("text anchor")]
+    public async Task MediaAnnotationBetweenPreviewAndConfirmationRequiresNewPreview(string protection)
+    {
+        using Fixture fixture = new(); await fixture.SeedAsync((Id("100"), 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var preview = await host.PrepareArchiveCleanupAsync([]);
+        await ProtectAsync(host, Id("100"), protection);
+
+        Assert.False((await host.PrepareArchiveCleanupExecutionAsync(preview, [Id("100")])).CanExecute);
+        var current = await host.PrepareArchiveCleanupAsync([]);
+        Assert.Equal(ArchiveCleanupEligibility.Protected, Assert.Single(current.Rows).Eligibility);
+    }
+
+    [Theory]
+    [InlineData("label")]
+    [InlineData("open tagging")]
+    [InlineData("text anchor")]
+    public async Task MediaAnnotationAtThePhysicalCommitBoundaryPreventsTheFirstUnlink(string protection)
+    {
+        using Fixture fixture = new(); await fixture.SeedAsync((Id("100"), 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        var plan = await host.PrepareArchiveCleanupExecutionAsync(await host.PrepareArchiveCleanupAsync([]), [Id("100")]);
+        Assert.True(plan.CanExecute);
+        bool wrote = false;
+        host.BeforeArchiveCleanupFileCommitForTests = () =>
+        {
+            if (protection == "label")
+                wrote = new MediaRatingStore(fixture.Profile, host.ProfileLeaseForTests)
+                    .SetLabel(new(Id("100"), "asset0", "original", new string('a', 64)), MediaLabelColors.Red).Changed;
+            else if (protection == "open tagging")
+                wrote = new TagQueueStore(fixture.Profile, host.ProfileLeaseForTests).Add([QueueItem(host, Id("100"))]).Added == 1;
+            else
+            {
+                using ProfileAdmissionToken admission = host.ProfileLeaseForTests.Admission.EnterStoreWriter();
+                new PostBookmarkStore(fixture.Profile, host.ProfileLeaseForTests)
+                    .SaveTextAnchorAdmitted(new(Id("100"), "100"), TextAnchor(), admission);
+                wrote = true;
+            }
+        };
+        var result = await host.ExecuteArchiveCleanupAsync(plan);
+        Assert.True(wrote);
+        Assert.Empty(result.DeletedThreads);
+        Assert.Equal(0, result.DeletedFileCount);
+        Assert.NotEmpty(result.Errors);
+        Assert.True(File.Exists(Path.Combine(fixture.Media(Id("100")), "asset0.bin")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TagQueueHistoryAloneDoesNotProtectAThreadEvenWithAnOlderOpenBackup(bool skipped)
+    {
+        using Fixture fixture = new(); await fixture.SeedAsync((Id("100"), 1));
+        await using DesktopSessionHost host = await fixture.StartAsync();
+        TagQueueStore queue = new(host.ProfileDirectory, host.ProfileLeaseForTests);
+        TagQueueItem item = QueueItem(host, Id("100"));
+        queue.Add([item]);
+        queue.SetStates([new(item.Key, skipped ? TagQueueState.Skipped : TagQueueState.Done)], DateTimeOffset.UtcNow);
+        Assert.True(File.Exists(Path.Combine(host.ProfileDirectory, TagQueueStore.FileName + ".bak")));
+
+        var preview = await host.PrepareArchiveCleanupAsync([]);
+        Assert.True(preview.Complete, string.Join("; ", preview.Errors));
+        Assert.Equal(ArchiveCleanupEligibility.Candidate, Assert.Single(preview.Rows).Eligibility);
+    }
+
+    private static TagQueueItem QueueItem(DesktopSessionHost host, ResourceId id) =>
+        TagQueueItem.From(ArchiveDeletionCancellationTests.GalleryFile(host.ProfileDirectory, id,
+            StorageLayout.GetThreadDirectory(host.Config.DownloadPath, id.Source, id.Board, id.Thread!), "image.png"),
+            DateTimeOffset.UtcNow)!;
+
     private static async Task ProtectAsync(DesktopSessionHost host, ResourceId id, string kind)
     {
         FavoriteAssetKey key = new(id, "asset0", "original", new string('a', 64));
@@ -481,6 +563,9 @@ public sealed class ArchiveCleanupAcceptanceHostTests
             case "thread": await host.SetThreadFavoriteAsync(id, true); break;
             case "media": await host.SetFavoriteAsync(new FavoriteEntry(key, 3, "asset0.bin"), true); break;
             case "rating": await host.SetMediaRatingAsync(key, 5); break;
+            case "label": await host.SetMediaLabelAsync(key, MediaLabelColors.Red); break;
+            case "open tagging": new TagQueueStore(host.ProfileDirectory, host.ProfileLeaseForTests).Add([QueueItem(host, id)]); break;
+            case "text anchor": await host.SavePostBookmarkTextAsync(new(id, id.Thread!), TextAnchor(), default); break;
             case "bookmark": await host.SavePostBookmarkAsync(new(id, "100"), "private note\n🙂", 0, false); break;
             case "group": await host.SaveReaderGroupsAsync(new(1, 0, [new(Guid.NewGuid(), "Keep", [id])]), 0); break;
             case "position": await host.RememberReadingPositionAsync(new(id.Source, id.Board, id.Thread!, "100", -4, null), host.ReadingPositionGeneration); break;
@@ -540,7 +625,7 @@ public sealed class ArchiveCleanupAcceptanceHostTests
             var files = Directory.EnumerateFiles(Profile).Where(path =>
             Path.GetFileName(path).Replace(".bak", "", StringComparison.Ordinal) is "settings.json" or "saved_urls.json" or "work-state.json" or "media-favorites.json" or "media-ratings.json"
                 or "thread-favorites.json" or "post-bookmarks.json" or "reader-groups.json" or "reading-position.json"
-                or ProfileSnapshot.GalleryFileMetadataName)
+                or ProfileSnapshot.GalleryFileMetadataName or TagQueueStore.FileName)
             .ToDictionary(path => Path.GetFileName(path), File.ReadAllBytes);
             files["work-state.logical"] = WorkJournal(Profile);
             return files;

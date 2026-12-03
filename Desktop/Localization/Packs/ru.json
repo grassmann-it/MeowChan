@@ -4026,6 +4026,8 @@
     "archive.cleanup.state.unknown": "Неизвестно — выбрать нельзя",
     "archive.cleanup.reason.threadFavorite": "Избранный тред",
     "archive.cleanup.reason.mediaFavorite": "Избранный медиафайл (включая более старые версии)",
+    "archive.cleanup.reason.mediaLabel": "Цветовая метка медиафайла",
+    "archive.cleanup.reason.openTagQueue": "Открытая задача по разметке",
     "archive.cleanup.reason.mediaRating": "Оценённый медиафайл (включая более старые версии)",
     "archive.cleanup.reason.postBookmark": "Закладка или заметка к посту",
     "archive.cleanup.reason.readerGroup": "Участник группы для чтения",

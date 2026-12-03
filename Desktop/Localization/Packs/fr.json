@@ -4008,6 +4008,8 @@
     "archive.cleanup.state.unknown": "Inconnu — sélection impossible",
     "archive.cleanup.reason.threadFavorite": "Fil favori",
     "archive.cleanup.reason.mediaFavorite": "Média favori (y compris les versions plus anciennes)",
+    "archive.cleanup.reason.mediaLabel": "Étiquette de couleur du média",
+    "archive.cleanup.reason.openTagQueue": "Tâche d’étiquetage ouverte",
     "archive.cleanup.reason.mediaRating": "Média noté (y compris les versions plus anciennes)",
     "archive.cleanup.reason.postBookmark": "Signet ou note de message",
     "archive.cleanup.reason.readerGroup": "Membre d’un groupe de lecture",

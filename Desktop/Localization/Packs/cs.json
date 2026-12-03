@@ -3774,6 +3774,8 @@
     "archive.cleanup.state.unknown": "Neznámé — nelze vybrat",
     "archive.cleanup.reason.threadFavorite": "Oblíbené vlákno",
     "archive.cleanup.reason.mediaFavorite": "Oblíbené médium (včetně starších verzí)",
+    "archive.cleanup.reason.mediaLabel": "Barevný štítek média",
+    "archive.cleanup.reason.openTagQueue": "Otevřená úloha štítkování",
     "archive.cleanup.reason.mediaRating": "Hodnocené médium (včetně starších verzí)",
     "archive.cleanup.reason.postBookmark": "Záložka nebo poznámka příspěvku",
     "archive.cleanup.reason.readerGroup": "Člen skupiny pro čtení",

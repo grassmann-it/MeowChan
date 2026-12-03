@@ -558,6 +558,14 @@ internal sealed class TagQueueStore
         return bytes;
     }
 
+    internal static IReadOnlyCollection<ResourceId> ReadOpenThreadIds(byte[] bytes)
+    {
+        TagQueueSnapshot snapshot = ParseBytes(bytes, out _);
+        if (snapshot.State != TagQueueLoadState.Ready)
+            throw new InvalidDataException("The tagging queue has an unsupported version.");
+        return snapshot.Items.Where(item => item.State == TagQueueState.Open).Select(item => item.Thread).Distinct().ToArray();
+    }
+
     private static TagQueueSnapshot ParseBytes(byte[] bytes, out int version)
     {
         try

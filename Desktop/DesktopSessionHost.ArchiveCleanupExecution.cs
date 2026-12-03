@@ -42,6 +42,7 @@ internal sealed record ArchiveCleanupExecutionResult(IReadOnlyList<ResourceId> D
 internal sealed partial class DesktopSessionHost
 {
     // Observation seams only; never replace resource ownership or manufacture admission.
+    internal Action? BeforeArchiveCleanupFileCommitForTests { get; set; }
     internal Action<ProfileAdmissionToken>? AfterArchiveCleanupFileDeletedForTests { get; set; }
     internal Func<ProfileAdmissionToken, Task>? AfterArchiveCleanupDisposalForTests { get; set; }
 
@@ -168,13 +169,17 @@ internal sealed partial class DesktopSessionHost
                     if (!SameCatalogPlan(catalog, now) || now.SharedMediaDirectories.Count != 0)
                         throw new InvalidDataException("Archive ownership changed during cleanup.");
                 }
-                void RequireGalleryProof() => RequireCleanupGalleryMetadata(plan.Preview.GalleryMetadataProof, token);
-                void CommitFile(Action deleteFile) => _profileLease.RunStoreWrite(admission, () =>
+                void RequireMediaAnnotationsProof() => RequireCleanupMediaAnnotations(plan.Preview.MediaAnnotationsProof, token);
+                void CommitFile(Action deleteFile)
                 {
-                    RequireGalleryProof();
-                    deleteFile();
-                    return true;
-                });
+                    BeforeArchiveCleanupFileCommitForTests?.Invoke();
+                    _profileLease.RunStoreWrite(admission, () =>
+                    {
+                        RequireMediaAnnotationsProof();
+                        deleteFile();
+                        return true;
+                    });
+                }
 
                 await ArchiveCleanupExecutionFiles.DeleteAsync(currentFiles, ProfileDirectory, RevalidateGuard,
                     bytes =>
@@ -191,7 +196,7 @@ internal sealed partial class DesktopSessionHost
                 }
                 await RevalidateGuard().ConfigureAwait(false);
                 ArchiveCleanupExecutionFiles.ValidateCompleted(currentFiles, ProfileDirectory);
-                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, RequireGalleryProof).ConfigureAwait(false);
+                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, RequireMediaAnnotationsProof).ConfigureAwait(false);
                 deleted.Add(row.Id);
             }
         }
@@ -243,7 +248,7 @@ internal sealed partial class DesktopSessionHost
     {
         if (!fresh.Complete || fresh.IsStale || fresh.ProfileBinding != original.ProfileBinding
             || fresh.PolicyVersion != original.PolicyVersion || fresh.ProtectionToken != original.ProtectionToken
-            || fresh.GalleryMetadataProof != original.GalleryMetadataProof || fresh.WorkToken != original.WorkToken)
+            || fresh.MediaAnnotationsProof != original.MediaAnnotationsProof || fresh.WorkToken != original.WorkToken)
             throw new InvalidDataException("The cleanup prerequisites changed. Create a new preview.");
     }
 

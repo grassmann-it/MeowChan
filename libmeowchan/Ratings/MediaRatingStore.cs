@@ -216,12 +216,22 @@ public sealed class MediaRatingStore
     {
         RejectLink(path);
         if (new FileInfo(path).Length > ProfileStoreLimits.FavoriteFileCeilingBytes) throw new InvalidDataException("The ratings index exceeds its size limit.");
+        return ParseDocument(File.ReadAllBytes(path), reportNewerVersion);
+    }
+
+    internal static (IReadOnlyList<MediaRatingEntry> Ratings, IReadOnlyList<MediaLabelEntry> Labels) ReadCleanupIndexes(byte[] bytes)
+    {
+        Document document = ParseDocument(bytes);
+        return (document.Entries, document.Labels is { } labels ? labels : Array.Empty<MediaLabelEntry>());
+    }
+
+    private static Document ParseDocument(byte[] bytes, bool reportNewerVersion = false)
+    {
         Document? document;
         try
         {
             // Never replace malformed bytes inside an identity with U+FFFD. Decode before
             // parsing so every property, including otherwise ignored properties, is validated.
-            byte[] bytes = File.ReadAllBytes(path);
             string json = StrictUtf8.GetString(bytes);
             // Accept an optional UTF-8 BOM without enabling UTF-16/32 encoding detection.
             if (json.Length > 0 && json[0] == '\uFEFF') json = json[1..];

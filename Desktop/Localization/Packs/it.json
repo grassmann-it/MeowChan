@@ -3751,6 +3751,8 @@
     "archive.cleanup.state.unknown": "Sconosciuto — non selezionabile",
     "archive.cleanup.reason.threadFavorite": "Thread preferito",
     "archive.cleanup.reason.mediaFavorite": "Media preferito (incluse versioni precedenti)",
+    "archive.cleanup.reason.mediaLabel": "Etichetta di colore del media",
+    "archive.cleanup.reason.openTagQueue": "Attività di assegnazione tag aperta",
     "archive.cleanup.reason.mediaRating": "Media valutato (incluse versioni precedenti)",
     "archive.cleanup.reason.postBookmark": "Segnalibro o nota di un post",
     "archive.cleanup.reason.readerGroup": "Membro di un gruppo di lettura",

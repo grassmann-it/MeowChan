@@ -3810,6 +3810,8 @@
     "archive.cleanup.state.unknown": "알 수 없음 — 선택할 수 없음",
     "archive.cleanup.reason.threadFavorite": "스레드 즐겨찾기",
     "archive.cleanup.reason.mediaFavorite": "미디어 즐겨찾기(이전 버전 포함)",
+    "archive.cleanup.reason.mediaLabel": "미디어 색상 라벨",
+    "archive.cleanup.reason.openTagQueue": "열린 태그 지정 작업",
     "archive.cleanup.reason.mediaRating": "평가된 미디어(이전 버전 포함)",
     "archive.cleanup.reason.postBookmark": "게시물 책갈피 또는 메모",
     "archive.cleanup.reason.readerGroup": "리더 그룹 구성원",

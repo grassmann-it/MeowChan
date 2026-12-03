@@ -3751,6 +3751,8 @@
     "archive.cleanup.state.unknown": "Desconhecido — não pode ser selecionado",
     "archive.cleanup.reason.threadFavorite": "Tópico favorito",
     "archive.cleanup.reason.mediaFavorite": "Mídia favorita (incluindo versões antigas)",
+    "archive.cleanup.reason.mediaLabel": "Rótulo de cor da mídia",
+    "archive.cleanup.reason.openTagQueue": "Tarefa aberta de marcação",
     "archive.cleanup.reason.mediaRating": "Mídia avaliada (incluindo versões antigas)",
     "archive.cleanup.reason.postBookmark": "Marcador ou nota de postagem",
     "archive.cleanup.reason.readerGroup": "Membro de um grupo de leitura",

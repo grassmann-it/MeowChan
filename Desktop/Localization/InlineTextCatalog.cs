@@ -17,6 +17,8 @@ internal static class InlineTextCatalog
         ("archive.cleanup.state.unknown", "Unknown — cannot select", "Unbekannt — nicht auswählbar"),
         ("archive.cleanup.reason.threadFavorite", "Thread favorite", "Threadfavorit"),
         ("archive.cleanup.reason.mediaFavorite", "Media favorite (including older versions)", "Medienfavorit (auch ältere Fassungen)"),
+        ("archive.cleanup.reason.mediaLabel", "Media color label", "Farblabel an einem Medium"),
+        ("archive.cleanup.reason.openTagQueue", "Open tagging task", "Offene Taggingaufgabe"),
         ("archive.cleanup.reason.mediaRating", "Rated media (including older versions)", "Bewertetes Medium (auch ältere Fassungen)"),
         ("archive.cleanup.reason.postBookmark", "Post bookmark or note", "Post-Lesezeichen oder Notiz"),
         ("archive.cleanup.reason.readerGroup", "Reader group member", "Mitglied einer Readergruppe"),

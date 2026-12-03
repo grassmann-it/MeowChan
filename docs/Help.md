@@ -3985,9 +3985,11 @@ automatically.
    locally**. This archive cleanup bypasses the media recycle bins. Closing the
    preview before this confirmation leaves the archive unchanged.
 
-Thread and media favorites, ratings (including older versions), post bookmarks
-or notes, saved gallery rotations, named video time marks, reader groups and
-saved reading positions protect their threads.
+Thread and media favorites, ratings and color labels (including older versions),
+post bookmarks or notes, saved gallery rotations, named video time marks, open
+tagging tasks, reader groups and saved reading positions protect their threads.
+Finished and skipped tagging entries are history. They do not protect a thread on
+their own. Explicit deletion from the archive remains available.
 Threads open in a reader, gallery or export are protected too, as are unfinished
 download/watch jobs, including paused work or work needing attention. The preview
 explains protected or uncertain entries instead of selecting them. A path reserved

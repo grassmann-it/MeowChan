@@ -3810,6 +3810,8 @@
     "archive.cleanup.state.unknown": "不明 — 選択できません",
     "archive.cleanup.reason.threadFavorite": "スレッドのお気に入り",
     "archive.cleanup.reason.mediaFavorite": "メディアのお気に入り（古いバージョンを含む）",
+    "archive.cleanup.reason.mediaLabel": "メディアのカラーラベル",
+    "archive.cleanup.reason.openTagQueue": "未完了のタグ付けタスク",
     "archive.cleanup.reason.mediaRating": "評価済みのメディア（古いバージョンを含む）",
     "archive.cleanup.reason.postBookmark": "投稿のブックマークまたはメモ",
     "archive.cleanup.reason.readerGroup": "リーダーグループのメンバー",

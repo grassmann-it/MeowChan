@@ -4008,6 +4008,8 @@
     "archive.cleanup.state.unknown": "Desconocido: no se puede seleccionar",
     "archive.cleanup.reason.threadFavorite": "Hilo favorito",
     "archive.cleanup.reason.mediaFavorite": "Medio favorito (incluidas versiones anteriores)",
+    "archive.cleanup.reason.mediaLabel": "Etiqueta de color del medio",
+    "archive.cleanup.reason.openTagQueue": "Tarea de etiquetado abierta",
     "archive.cleanup.reason.mediaRating": "Medio valorado (incluidas versiones anteriores)",
     "archive.cleanup.reason.postBookmark": "Marcador o nota de publicación",
     "archive.cleanup.reason.readerGroup": "Miembro de un grupo de lectura",
