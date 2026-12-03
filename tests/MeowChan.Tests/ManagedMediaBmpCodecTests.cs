@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using MeowChan.Storage;
 
 namespace MeowChan.Tests;
@@ -23,6 +24,28 @@ public sealed class ManagedMediaBmpCodecTests
         byte[] bmp = Bmp(random: true);
         byte[] stored = ManagedMediaBmpCodec.Encode(bmp, default);
         Assert.False(ManagedMediaBmpCodec.MeetsSavings(bmp.Length, stored.Length, 0));
+    }
+
+    [Fact]
+    public void MultiChunkPublishedResearchVectorReproducesItsKnownOriginalDigest()
+    {
+        // The measured 513 × 384 gradient, bottom-up BGR with one zero padding byte per row.
+        const int width = 513, height = 384;
+        const int stride = (width * 3 + 3) & ~3;
+        byte[] bmp = Header(width, height, stride, topDown: false);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int index = 54 + (height - 1 - y) * stride + x * 3;
+            bmp[index] = (byte)(255 * (x + y) / (width + height - 2));
+            bmp[index + 1] = (byte)(255 * y / (height - 1));
+            bmp[index + 2] = (byte)(255 * x / (width - 1));
+        }
+        byte[] stored = ManagedMediaBmpCodec.Encode(bmp, default);
+        byte[] restored = ManagedMediaBmpCodec.Decode(stored, bmp.Length, default);
+        Assert.True(ManagedMediaBmpCodec.MeetsSavings(bmp.Length, stored.Length, 64));
+        Assert.Equal("0a20a8cff6f9ece31934f8c0f5d4150c7a3f0916defa3cc1ef9c614779fe2bf5",
+            Convert.ToHexStringLower(SHA256.HashData(restored)));
     }
 
     [Theory]
@@ -72,17 +95,7 @@ public sealed class ManagedMediaBmpCodecTests
     {
         const int width = 129, height = 145;
         const int stride = (width * 3 + 3) & ~3;
-        byte[] bytes = new byte[54 + stride * height];
-        bytes[0] = (byte)'B';
-        bytes[1] = (byte)'M';
-        Put(bytes, 2, bytes.Length);
-        Put(bytes, 10, 54);
-        Put(bytes, 14, 40);
-        Put(bytes, 18, width);
-        Put(bytes, 22, topDown ? -height : height);
-        bytes[26] = 1;
-        bytes[28] = 24;
-        Put(bytes, 34, stride * height);
+        byte[] bytes = Header(width, height, stride, topDown);
         Put(bytes, 38, 3780);
         Put(bytes, 42, 945);
         if (random)
@@ -101,6 +114,22 @@ public sealed class ManagedMediaBmpCodecTests
             }
             bytes[row + stride - 1] = (byte)y;
         }
+        return bytes;
+    }
+
+    private static byte[] Header(int width, int height, int stride, bool topDown)
+    {
+        byte[] bytes = new byte[54 + stride * height];
+        bytes[0] = (byte)'B';
+        bytes[1] = (byte)'M';
+        Put(bytes, 2, bytes.Length);
+        Put(bytes, 10, 54);
+        Put(bytes, 14, 40);
+        Put(bytes, 18, width);
+        Put(bytes, 22, topDown ? -height : height);
+        bytes[26] = 1;
+        bytes[28] = 24;
+        Put(bytes, 34, stride * height);
         return bytes;
     }
 
