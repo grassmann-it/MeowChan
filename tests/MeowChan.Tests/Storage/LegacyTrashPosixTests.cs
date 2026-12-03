@@ -71,6 +71,39 @@ public sealed class LegacyTrashPosixTests
     }
 
     [LegacyTrashPosixFact]
+    public void ReleasesRestoredOriginalOnlyAfterEnumeratingTheEntirePinnedStage()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease, backend: new PosixBackend(beforeRename: files.SwapOriginalForRival));
+        LegacyTrashSnapshot approved = files.Prepare(service);
+        LegacyTrashFileEvidence rival = EvidenceAt(files.At(files.RivalPath));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => Park(service, approved, admission));
+        LegacyTrashEntry returned = Assert.Single(service.Read());
+        Assert.Equal(LegacyTrashRecoveryReason.MismatchReturned, returned.RecoveryReason);
+
+        File.Move(files.OriginalPath, files.SavedOccupantPath);
+        File.Move(files.SavedOriginalPath, files.OriginalPath);
+        string hidden = Path.Combine(returned.Payload.AbsoluteDirectory, ".other-file");
+        File.WriteAllBytes(hidden, MediaFiles.NewOccupant);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.PrepareReleaseOriginal(returned.Id, returned.RecoveryRevision, default));
+        Assert.Equal(MediaFiles.NewOccupant, File.ReadAllBytes(hidden));
+        Assert.True(service.ContainsOriginalPath(files.OriginalPath));
+        File.Delete(hidden);
+
+        LegacyTrashReleasePreview release = service.PrepareReleaseOriginal(returned.Id, returned.RecoveryRevision, default);
+        service.ReleaseOriginal(release, entry => Assert.Equal(returned.OwnerRevision, entry.OwnerRevision), admission, default);
+        Assert.Empty(service.Read());
+        Assert.False(service.ContainsOriginalPath(files.OriginalPath));
+        Assert.Equal(approved.Evidence, EvidenceAt(approved.Original));
+        Assert.Equal(rival, EvidenceAt(files.At(files.SavedOccupantPath)));
+        Assert.True(Directory.Exists(returned.Payload.AbsoluteDirectory));
+    }
+
+    [LegacyTrashPosixFact]
     public void ANewOccupantBlocksCompensationAndTheExactDisplacedInodeCanBeReturnedToAnotherName()
     {
         using TempDirectory temp = new();
@@ -338,6 +371,7 @@ public sealed class LegacyTrashPosixTests
         public string CaptureDirectoryToken(string directory) => LegacyMediaPosixFile.CaptureDirectoryToken(directory);
         public string CreateStageDirectory(string directory, string token, string name) =>
             LegacyMediaPosixFile.CreateStageDirectory(directory, token, name);
+        public bool IsStageEmpty(string directory, string token) => LegacyMediaPosixFile.IsStageEmpty(directory, token);
         public LegacyTrashEntryObservation Inspect(LegacyTrashLocation location) => LegacyMediaPosixFile.Inspect(location);
         public ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token)
         {

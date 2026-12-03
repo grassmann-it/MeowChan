@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -22,8 +23,8 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     private const uint Open = 1, Create = 2, DirectoryFile = 1, NonDirectoryFile = 0x40,
         SynchronousIo = 0x20, OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
     private const int NoSuchFile = unchecked((int)0xc000000f), NameNotFound = unchecked((int)0xc0000034),
-        NameCollision = unchecked((int)0xc0000035);
-    private const int FileRenameInformation = 10, FileDispositionInfoEx = 21;
+        NameCollision = unchecked((int)0xc0000035), NoMoreFiles = unchecked((int)0x80000006);
+    private const int FileRenameInformation = 10, FileNamesInformation = 12, FileDispositionInfoEx = 21;
     private const uint PosixDelete = 0x1 | 0x2 | 0x4; // DELETE, POSIX_SEMANTICS, FORCE_IMAGE_SECTION_CHECK
     private const uint SymbolicLinkTag = 0xa000000c;
 
@@ -73,6 +74,34 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     {
         using SafeFileHandle directory = OpenDirectory(location.AbsoluteDirectory, 0, location.DirectoryIdentity);
         return InspectRelative(directory, location.Name);
+    }
+
+    internal static bool IsStageEmpty(string directory, string directoryToken)
+    {
+        // For a directory, ReadData is FILE_LIST_DIRECTORY. The handle pins the recorded stage and denies deletion.
+        using SafeFileHandle stage = OpenDirectory(directory, ReadData | Synchronize, directoryToken);
+        WindowsFileBasicInfo before = ReadBasic(stage);
+        byte[] names = new byte[1024];
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            int status = NtQueryDirectoryFile(stage, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, out IoStatusBlock info,
+                names, (uint)names.Length, FileNamesInformation, returnSingleEntry: true, IntPtr.Zero, restartScan: attempt == 0);
+            if (status == NoMoreFiles || (attempt == 0 && status == NoSuchFile))
+            {
+                WindowsFileBasicInfo after = ReadBasic(stage);
+                return after.ChangeTime == before.ChangeTime && after.LastWriteTime == before.LastWriteTime
+                    && after.FileAttributes == before.FileAttributes;
+            }
+            if (status != 0)
+                throw NativeError("The legacy trash stage could not be enumerated.", unchecked((int)RtlNtStatusToDosError(status)));
+            const int headerSize = 12;
+            long written = info.Information.ToInt64();
+            int length = BinaryPrimitives.ReadInt32LittleEndian(names.AsSpan(8, 4));
+            if (written < headerSize || written > names.Length || length <= 0 || length > written - headerSize || (length & 1) != 0)
+                throw new InvalidDataException("The legacy trash stage returned an incomplete entry name.");
+            if (names.AsSpan(headerSize, length) is not ([0x2e, 0] or [0x2e, 0, 0x2e, 0])) return false;
+        }
+        return false;
     }
 
     internal static ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected,
@@ -408,6 +437,12 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int NtSetInformationFile(SafeFileHandle file, out IoStatusBlock ioStatus,
         IntPtr information, uint size, int informationClass);
+
+    [DllImport("ntdll.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int NtQueryDirectoryFile(SafeFileHandle file, IntPtr completedEvent, IntPtr apcRoutine, IntPtr apcContext,
+        out IoStatusBlock ioStatus, [Out] byte[] information, uint size, int informationClass,
+        [MarshalAs(UnmanagedType.U1)] bool returnSingleEntry, IntPtr fileName, [MarshalAs(UnmanagedType.U1)] bool restartScan);
 
     [DllImport("ntdll.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

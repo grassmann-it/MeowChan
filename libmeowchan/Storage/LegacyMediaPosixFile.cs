@@ -73,6 +73,32 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         return Observe(ReadAt(directory, location.Name));
     }
 
+    internal static bool IsStageEmpty(string directory, string directoryToken)
+    {
+        using SafeFileHandle stage = OpenMatchingDirectory(directory, directoryToken);
+        PosixStatus before = RequirePrivateStage(stage);
+        // Open a separate stream by the held directory object. Do not enumerate a re-resolved path.
+        using SafeFileHandle listing = CheckedHandle(OpenAt(stage, ".", DirectoryFlags, 0));
+        IntPtr stream = OpenDirectoryStream(listing.DangerousGetHandle().ToInt32());
+        if (stream == IntPtr.Zero)
+            throw NativeFailure("The legacy trash stage could not be enumerated.", Marshal.GetLastPInvokeError());
+        listing.SetHandleAsInvalid(); // fdopendir owns the descriptor on success.
+        try
+        {
+            int result;
+            while ((result = ReadDirectoryStream(stream, out DirectoryEntry entry)) == 0)
+            {
+                string? name = entry.NameLength < 0 ? Marshal.PtrToStringUTF8(entry.Name)
+                    : Marshal.PtrToStringUTF8(entry.Name, entry.NameLength);
+                if (name is not ("." or "..")) return false;
+            }
+            if (result != -1) throw NativeFailure("The legacy trash stage could not be read.", result);
+            using SafeFileHandle resolved = OpenMatchingDirectory(directory, directoryToken);
+            return RequirePrivateStage(stage) == before && RequirePrivateStage(resolved) == before;
+        }
+        finally { _ = CloseDirectoryStream(stream); }
+    }
+
     internal static ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected,
         CancellationToken token)
     {
@@ -398,6 +424,13 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct NativeTime(long Seconds, long Nanoseconds);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DirectoryEntry
+    {
+        internal IntPtr Name;
+        internal int NameLength, InodeType;
+    }
+
     // Linux UAPI's statx layout is fixed across x64 and arm64.
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct LinuxStatus
@@ -447,6 +480,15 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     [DllImport("libc", EntryPoint = "mkdirat", SetLastError = true)]
     private static extern int MakeDirectoryAt(SafeFileHandle parent, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, uint mode);
+
+    [DllImport("libc", EntryPoint = "fdopendir", SetLastError = true)]
+    private static extern IntPtr OpenDirectoryStream(int descriptor);
+
+    [DllImport("System.Native", EntryPoint = "SystemNative_ReadDir")]
+    private static extern int ReadDirectoryStream(IntPtr directory, out DirectoryEntry entry);
+
+    [DllImport("System.Native", EntryPoint = "SystemNative_CloseDir")]
+    private static extern int CloseDirectoryStream(IntPtr directory);
 
     [DllImport("libc", EntryPoint = "fsync", SetLastError = true)]
     private static extern int Sync(SafeFileHandle directory);

@@ -170,6 +170,33 @@ internal sealed class LegacyTrashService
         return true;
     });
 
+    internal LegacyTrashReleasePreview PrepareReleaseOriginal(Guid id, long displayedRecoveryRevision, CancellationToken token)
+        => _lease.RunExclusive(() =>
+    {
+        token.ThrowIfCancellationRequested();
+        LegacyTrashEntry entry = RequireReleaseable(id, displayedRecoveryRevision);
+        using ILegacyTrashFile original = OpenOriginalForRelease(entry, token);
+        return ReleasePreview(entry);
+    });
+
+    internal void ReleaseOriginal(LegacyTrashReleasePreview approved, Action<LegacyTrashEntry> authorize,
+        ProfileAdmissionToken admission, CancellationToken token) => _lease.RunStoreWrite(admission, () =>
+    {
+        ArgumentNullException.ThrowIfNull(authorize);
+        token.ThrowIfCancellationRequested();
+        _lease.EnsureDirectoryIdentity();
+        LegacyTrashEntry entry = RequireReleaseable(approved.Id, approved.RecoveryRevision);
+        if (ReleasePreview(entry) != approved) throw new LegacyTrashRecoveryRequiredException();
+        authorize(entry);
+        entry = RequireReleaseable(approved.Id, approved.RecoveryRevision);
+        if (ReleasePreview(entry) != approved) throw new LegacyTrashRecoveryRequiredException();
+        using ILegacyTrashFile original = OpenOriginalForRelease(entry, token);
+        token.ThrowIfCancellationRequested();
+        // Keep the verified original open through retirement of the reservation. No filesystem name or payload is changed.
+        _store.Remove(entry);
+        return true;
+    });
+
     internal IReadOnlyList<LegacyTrashEntry> Recover(ProfileAdmissionToken admission, CancellationToken token)
         => _lease.RunStoreWrite(admission, () =>
     {
@@ -304,6 +331,48 @@ internal sealed class LegacyTrashService
         _store.Read().FirstOrDefault(entry => entry.Id == id && entry.CanReturn && entry.RecoveryRevision == revision)
         ?? throw new LegacyTrashRecoveryRequiredException();
 
+    private LegacyTrashEntry RequireReleaseable(Guid id, long revision)
+    {
+        IReadOnlyList<LegacyTrashEntry> entries = _store.Read();
+        LegacyTrashEntry entry = entries.FirstOrDefault(row => row.Id == id && row.CanReleaseOriginal && row.RecoveryRevision == revision)
+            ?? throw new LegacyTrashRecoveryRequiredException();
+        LegacyTrashObjectId original = entry.Snapshot.Evidence.Identity;
+        LegacyTrashObjectId displaced = entry.Displaced!.Identity!.Value;
+        foreach (LegacyTrashEntry other in entries)
+        {
+            if (other.Id == entry.Id) continue;
+            if (Mentions(other, original) || Mentions(other, displaced)) throw new LegacyTrashRecoveryRequiredException();
+        }
+        return entry;
+    }
+
+    private static bool Mentions(LegacyTrashEntry entry, LegacyTrashObjectId identity) =>
+        entry.Snapshot.Evidence.Identity == identity || entry.Displaced?.Identity == identity || entry.ReturnIntent?.Evidence.Identity == identity
+        || entry.PreviousDisplacements is { IsDefault: false } history && history.Any(previous => previous.Observation.Identity == identity);
+
+    private static LegacyTrashReleasePreview ReleasePreview(LegacyTrashEntry entry) =>
+        new(entry.Id, entry.RecoveryRevision, entry.Snapshot, entry.Payload.DirectoryIdentity);
+
+    private ILegacyTrashFile OpenOriginalForRelease(LegacyTrashEntry entry, CancellationToken token)
+    {
+        RequireRoot(entry.Snapshot);
+        LegacyTrashLocation stage = entry.Payload;
+        if (!_backend.IsStageEmpty(stage.AbsoluteDirectory, stage.DirectoryIdentity)) throw new LegacyTrashRecoveryRequiredException();
+        ILegacyTrashFile original = OpenExact(entry.Snapshot.Original, entry.Snapshot.Evidence, token);
+        try
+        {
+            if (!_backend.IsStageEmpty(stage.AbsoluteDirectory, stage.DirectoryIdentity)
+                || _backend.Inspect(entry.Snapshot.Original) != new LegacyTrashEntryObservation(LegacyTrashEntryKind.Regular, original.Evidence.Identity))
+                throw new LegacyTrashRecoveryRequiredException();
+            return original;
+        }
+        catch
+        {
+            original.Dispose();
+            throw;
+        }
+    }
+
     private void EnsureVacant(LegacyTrashLocation location)
     {
         if (_backend.Inspect(location).Kind != LegacyTrashEntryKind.Missing) throw new LegacyTrashNameConflictException();
@@ -434,6 +503,9 @@ internal sealed class LegacyTrashService
         public string CreateStageDirectory(string directory, string directoryToken, string stageName) => OperatingSystem.IsWindows()
             ? LegacyMediaWindowsFile.CreateStageDirectory(directory, directoryToken, stageName)
             : LegacyMediaPosixFile.CreateStageDirectory(directory, directoryToken, stageName);
+
+        public bool IsStageEmpty(string directory, string directoryToken) => OperatingSystem.IsWindows()
+            ? LegacyMediaWindowsFile.IsStageEmpty(directory, directoryToken) : LegacyMediaPosixFile.IsStageEmpty(directory, directoryToken);
 
         public LegacyTrashEntryObservation Inspect(LegacyTrashLocation location) => OperatingSystem.IsWindows()
             ? LegacyMediaWindowsFile.Inspect(location) : LegacyMediaPosixFile.Inspect(location);

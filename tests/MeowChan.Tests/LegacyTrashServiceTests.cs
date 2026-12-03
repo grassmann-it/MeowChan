@@ -198,6 +198,109 @@ public sealed class LegacyTrashServiceTests
         Assert.Equal(1, backend.MoveCalls);
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReleasesOnlyTheReservationWhenExactOriginalWasPutBackAndStageIsEmpty(bool alternateReturn)
+        => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry terminal = CompleteConflict(service, backend, admission, alternateReturn);
+        Assert.True(terminal.CanReleaseOriginal);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() =>
+            service.PrepareReleaseOriginal(terminal.Id, terminal.RecoveryRevision - 1, default));
+        LegacyTrashReleasePreview preview = service.PrepareReleaseOriginal(terminal.Id, terminal.RecoveryRevision, default);
+        Assert.Equal(Original, preview.Evidence);
+        Assert.Equal(backend.OriginalPath, preview.OriginalPath);
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+        int moves = backend.MoveCalls;
+
+        int authorizations = 0;
+        service.ReleaseOriginal(preview, verified =>
+        {
+            Assert.Equal(terminal.Id, verified.Id);
+            authorizations++;
+        }, admission, default);
+        Assert.Equal(1, authorizations);
+        Assert.False(service.ContainsOriginalPath(backend.OriginalPath));
+        Assert.Empty(service.Read());
+        Assert.Equal(Original, backend.Get(backend.OriginalPath));
+        Assert.Equal(Replacement, backend.Get(backend.OriginalPath + ".saved-by-user"));
+        Assert.Equal(moves, backend.MoveCalls);
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
+    [Theory]
+    [InlineData("replacement")]
+    [InlineData("hash")]
+    [InlineData("length")]
+    [InlineData("extra stage entry")]
+    [InlineData("other stage identity")]
+    [InlineData("missing stage")]
+    public void KeepsReservationWhenOriginalOrEntireStageCannotBeProven(string difference) => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry terminal = CompleteConflict(service, backend, admission, alternateReturn: false);
+        LegacyTrashReleasePreview preview = service.PrepareReleaseOriginal(terminal.Id, terminal.RecoveryRevision, default);
+        string stage = terminal.Payload.AbsoluteDirectory;
+        switch (difference)
+        {
+            case "replacement": backend.Set(backend.OriginalPath, Replacement); break;
+            case "hash": backend.Set(backend.OriginalPath, Original with { Sha256 = new('B', 64) }); break;
+            case "length": backend.Set(backend.OriginalPath, Original with { Length = Original.Length + 1 }); break;
+            case "extra stage entry": backend.Set(Path.Combine(stage, ".hidden-extra"), OtherOccupant); break;
+            case "other stage identity": backend.SetDirectory(stage, "foreign stage"); break;
+            case "missing stage": backend.RemoveDirectory(stage); break;
+        }
+
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.ReleaseOriginal(preview, _ => { }, admission, default));
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+        Assert.Equal(1, backend.MoveCalls);
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
+    [Fact]
+    public void ReleaseRechecksContentsAfterHostAuthorization() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry terminal = CompleteConflict(service, backend, admission, alternateReturn: false);
+        LegacyTrashReleasePreview preview = service.PrepareReleaseOriginal(terminal.Id, terminal.RecoveryRevision, default);
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.ReleaseOriginal(preview,
+            _ => backend.Set(backend.OriginalPath, Replacement), admission, default));
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+        Assert.Equal(Replacement, backend.Get(backend.OriginalPath));
+    });
+
+    [Fact]
+    public void ReleaseCannotRetireAnObjectStillReferencedByAnotherOperation() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry terminal = CompleteConflict(service, backend, admission, alternateReturn: false);
+        LegacyTrashSnapshot savedDisplaced = service.Prepare(backend.Root, backend.OriginalPath + ".saved-by-user",
+            Replacement.Sha256, Replacement.Length, default);
+        backend.RenameBehavior = RenameBehavior.Normal;
+        Park(service, savedDisplaced, admission);
+
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.PrepareReleaseOriginal(terminal.Id, terminal.RecoveryRevision, default));
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+    });
+
+    [Fact]
+    public void CopiedProfileCannotReleaseTheOriginalProfilesReservation() => WithFixture((service, backend, admission) =>
+    {
+        LegacyTrashEntry terminal = CompleteConflict(service, backend, admission, alternateReturn: false);
+        LegacyTrashReleasePreview preview = service.PrepareReleaseOriginal(terminal.Id, terminal.RecoveryRevision, default);
+        string root = Path.GetDirectoryName(backend.Root)!;
+        string clone = Path.Combine(root, "clone");
+        Directory.CreateDirectory(clone);
+        File.Copy(Path.Combine(root, "profile", LegacyTrashStore.FileName), Path.Combine(clone, LegacyTrashStore.FileName));
+        using ProfileLease cloneLease = ProfileLease.Acquire(clone);
+        using ProfileAdmissionToken cloneAdmission = cloneLease.Admission.EnterStartupWriter();
+        var cloneService = new LegacyTrashService(cloneLease, backend: backend);
+
+        Assert.Empty(cloneService.Read());
+        Assert.True(LegacyTrashService.ReadReservedPaths(clone).Contains(backend.OriginalPath));
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => cloneService.ReleaseOriginal(preview, _ => { }, cloneAdmission, default));
+        Assert.True(service.ContainsOriginalPath(backend.OriginalPath));
+        Assert.Equal(Original, backend.Get(backend.OriginalPath));
+    });
+
     [Fact]
     public void RestoreKeepsAnOccupiedNameThenReturnsExactBytesWhenItIsVacant() => WithFixture((service, backend, admission) =>
     {
@@ -263,6 +366,30 @@ public sealed class LegacyTrashServiceTests
         return Assert.Single(service.Read());
     }
 
+    private static LegacyTrashEntry CompleteConflict(LegacyTrashService service, FakeBackend backend, ProfileAdmissionToken admission,
+        bool alternateReturn)
+    {
+        if (alternateReturn)
+        {
+            LegacyTrashEntry conflict = CreateConflict(service, backend, admission);
+            LegacyTrashReturnPreview approved = service.PrepareReturn(conflict.Id, conflict.RecoveryRevision, "returned.jpg", default);
+            backend.RenameBehavior = RenameBehavior.Normal;
+            service.Return(approved, _ => { }, admission, default);
+        }
+        else
+        {
+            backend.RenameBehavior = RenameBehavior.Compensate;
+            Assert.Throws<LegacyTrashRecoveryRequiredException>(() => Park(service, Prepare(service, backend), admission));
+        }
+        LegacyTrashEntry terminal = Assert.Single(service.Read());
+        string displaced = terminal.DisplacedPath!;
+        backend.Set(backend.OriginalPath + ".saved-by-user", backend.Get(displaced)!);
+        backend.Remove(displaced);
+        backend.Set(backend.OriginalPath, backend.Get(backend.OriginalPath + ".elsewhere")!);
+        backend.Remove(backend.OriginalPath + ".elsewhere");
+        return terminal;
+    }
+
     private static void WithFixture(Action<LegacyTrashService, FakeBackend, ProfileAdmissionToken> test) =>
         WithFixture((service, backend, admission, _) => test(service, backend, admission));
 
@@ -306,6 +433,8 @@ public sealed class LegacyTrashServiceTests
         public bool CanPurge => true;
         internal void Set(string path, LegacyTrashFileEvidence evidence) => _files[path] = evidence;
         internal void Remove(string path) => _files.Remove(path);
+        internal void SetDirectory(string path, string identity) => _directories[path] = identity;
+        internal void RemoveDirectory(string path) => _directories.Remove(path);
         internal LegacyTrashFileEvidence? Get(string path) => _files.GetValueOrDefault(path);
 
         public string CaptureDirectoryToken(string directory) => _directories.GetValueOrDefault(directory)
@@ -317,6 +446,10 @@ public sealed class LegacyTrashServiceTests
             _directories.Add(path, stageName);
             return stageName;
         }
+
+        public bool IsStageEmpty(string directory, string directoryToken) => _directories.GetValueOrDefault(directory) == directoryToken
+            && !_files.Keys.Any(path => Path.GetDirectoryName(path) == directory)
+            && !_directories.Keys.Any(path => Path.GetDirectoryName(path) == directory);
 
         public LegacyTrashEntryObservation Inspect(LegacyTrashLocation location)
         {
