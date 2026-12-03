@@ -124,17 +124,14 @@ internal static class ReaderThreadFindChecks
             Require(query.IsFocused && query.Text == Needle, "Hit navigation moved focus or changed the query.");
             var hitList = C<ListBox>("ReaderFindResults");
             var listToggle = C<Avalonia.Controls.Primitives.ToggleButton>("ReaderFindListToggle");
-            SmokeActionClick.Execute(listToggle);
-            Require(hitList.IsEffectivelyVisible && hitList.ItemCount == 2 && hitList.IsKeyboardFocusWithin,
-                "The hit list did not expose both occurrences or take focus on explicit open.");
+            await SetHitListAsync(open: true, expectedHits: 2);
             hitList.SelectedIndex = 0;
             hitList.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
             CheckHit(1, 8);
             hitList.SelectedIndex = 1;
             Click("ReaderFindShowHit");
             CheckHit(2, 26);
-            SmokeActionClick.Execute(listToggle);
-            Require(!hitList.IsVisible && hitList.ItemCount == 0, "Closing the hit list retained displayed rows.");
+            await SetHitListAsync(open: false);
             query.Focus();
             // Toggle audit, Reader Find: Escape collapses even with text. Only Clear discards the draft.
             Dispatch(Key.Escape);
@@ -181,7 +178,7 @@ internal static class ReaderThreadFindChecks
             query.Text = BeyondDisplay;
             await page.ThreadFindTask.WaitAsync(Deadline);
             Status(0, 1);
-            SmokeActionClick.Execute(listToggle);
+            await SetHitListAsync(open: true, expectedHits: 1);
             string limitation = Texts.T("readerFind.beyondDisplay");
             await UntilAsync(() => hitList.GetVisualDescendants().OfType<TextBlock>()
                 .Any(row => AutomationProperties.GetName(row)?.Contains(limitation, StringComparison.Ordinal) == true
@@ -189,7 +186,8 @@ internal static class ReaderThreadFindChecks
             Click("ReaderFindShowHit");
             Require(posts.SelectedItem is ArchivePostRow { Id: "1644" },
                 "The display-limited hit did not fall back to its exact post.");
-            SmokeActionClick.Execute(listToggle);
+            await SetHitListAsync(open: false);
+            Console.WriteLine($"SMOKE reader-find hit list [{language}]: managed Space opened two exact hits and one display-limited hit, moved focus to the list and cleared rows on close.");
             previous = page.ThreadFindTask;
             query.Text = Needle;
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));
@@ -214,6 +212,22 @@ internal static class ReaderThreadFindChecks
             await ending.WaitAsync(Deadline);
             Closed();
             Console.WriteLine($"SMOKE reader-find lifetime [{language}]: close/switch/EndLifetime before UI continuation; no stale result publication checked. Managed dispatch only.");
+
+            async Task SetHitListAsync(bool open, int expectedHits = 0)
+            {
+                Require(listToggle.IsEffectivelyVisible && listToggle.IsEffectivelyEnabled && (listToggle.IsChecked == true) != open,
+                    "The Find list toggle must start in the opposite state before activation.");
+                Require(listToggle.Focus(NavigationMethod.Tab), "The Find list toggle could not take keyboard focus.");
+                // Button's Space route calls ToggleButton.OnClick before raising Click.
+                listToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space });
+                listToggle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Space });
+                await SmokeDispatcher.SettleAsync();
+                Require(listToggle.IsChecked == open && hitList.IsEffectivelyVisible == open && hitList.ItemCount == expectedHits
+                    && C<Button>("ReaderFindShowHit").IsEffectivelyVisible == open
+                    && (open ? hitList.IsKeyboardFocusWithin : listToggle.IsFocused),
+                    open ? "Opening the hit list did not check the toggle, expose the expected hits and move focus into the list."
+                        : "Closing the hit list did not uncheck the toggle, remove its rows and release list focus.");
+            }
 
             async Task CappedLayoutAsync()
             {
