@@ -98,6 +98,83 @@ public sealed class LegacyTrashSelectionTests
         Assert.Equal(new byte[] { 99 }, await File.ReadAllBytesAsync(requested));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(11)]
+    [InlineData(99)]
+    public async Task SelectiveRelocationLeavesParkedOriginalAndItsRestorePathUntouched(int replacementFirstByte)
+    {
+        using TempDirectory temp = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string profile = Path.Combine(root, "profile");
+        string oldRoot = Path.Combine(root, "former-output");
+        string destination = Directory.CreateDirectory(Path.Combine(root, "new-output")).FullName;
+        new Config { DownloadPath = destination, MinimumFreeSpaceGiB = 0, DownloadsPaused = true,
+            SaveUrlsOnExit = false, AutomaticUpdateChecks = false }.SaveConfig(profile);
+        ResourceId first = new("source", "board", "123"), other = new("source", "board", "789");
+        string firstDirectory = ArchiveCleanupFixtures.DirectoryFor(oldRoot, first);
+        string otherDirectory = ArchiveCleanupFixtures.DirectoryFor(oldRoot, other);
+        const string name = "photo.png";
+        string original = Path.Combine(firstDirectory, name);
+        byte[] bytes = [11, 12, 13];
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+        {
+            foreach (var (id, directory) in new[] { (first, firstDirectory), (other, otherDirectory) })
+            {
+                string path = Path.Combine(directory, name);
+                await ArchiveCleanupFixtures.AssetsAsync(directory, new ArchiveCleanupFixtures.Asset("17", "original", name, name, bytes));
+                CapturedPost post = new(id.Thread!, 1, PostFieldPresence.Attachments, Attachments:
+                    [new(0, "17", Url: "https://offline.invalid/photo.png", PlannedPath: path, ExpectedSize: bytes.Length)]);
+                await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/" + id.Thread, "Saved thread",
+                    ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, [post]));
+            }
+        }
+
+        await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        var library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync);
+        var indexed = Assert.Single(library.Entries, entry => entry.Thread == first);
+        await host.ParkLegacyTrashAsync(await host.PrepareLegacyTrashAsync(indexed));
+        LegacyTrashEntry parked = Assert.Single(await host.ReadLegacyTrashAsync());
+        Assert.False(File.Exists(original));
+        byte[] replacement = [(byte)replacementFirstByte, 12, 13];
+        if (replacementFirstByte != 0) await File.WriteAllBytesAsync(original, replacement);
+
+        StorageRelocationService service = Assert.IsType<StorageRelocationService>(host.StorageRelocation);
+        StorageRelocationRequest request = new(destination, StorageRelocationScope.SelectedThreads, [first, other], PreviousRoot: oldRoot);
+        StorageRelocationPreview preview = await service.PreviewAsync(request);
+        Assert.True(preview.CanStart);
+        Assert.Equal(otherDirectory, Assert.Single(preview.Candidates).Directory);
+        Assert.Contains(preview.Findings, finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation
+            && finding.Path == firstDirectory && !finding.BlocksStart);
+
+        StorageRelocationStatus result = await service.StartAsync(request, expectedTargetIdentity: preview.TargetIdentity);
+        Assert.Equal(StorageRelocationState.Completed, result.State);
+        Assert.Contains(result.Findings, finding => finding.Code == StorageRelocationIssueCode.LegacyTrashReservation && finding.Path == firstDirectory);
+        string moved = Assert.Single(Directory.GetDirectories(destination));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(moved, name)));
+        await using (ArchiveReader reader = await host.OpenArchiveReaderAsync())
+        {
+            Assert.Equal(firstDirectory, Assert.Single(await reader.GetMediaDirectoriesAsync(first)));
+            Assert.Equal(moved, Assert.Single(await reader.GetMediaDirectoriesAsync(other)));
+            ArchivedThreadView thread = Assert.IsType<ArchivedThreadView>(await reader.ReadThreadAsync(first));
+            Assert.Equal(original, Assert.Single(Assert.Single(thread.Posts).Attachments!).PlannedPath);
+        }
+        Assert.Equal(parked.Id, Assert.Single(await host.ReadLegacyTrashAsync()).Id);
+
+        if (replacementFirstByte != 0)
+        {
+            await Assert.ThrowsAsync<LegacyTrashNameConflictException>(() => host.RestoreLegacyTrashAsync(parked));
+            Assert.Equal(replacement, await File.ReadAllBytesAsync(original));
+            File.Move(original, Path.Combine(root, "kept-replacement"));
+        }
+        else Assert.False(File.Exists(original));
+        await host.RestoreLegacyTrashAsync(parked);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(original));
+        Assert.Empty(await host.ReadLegacyTrashAsync());
+    }
+
     [Fact]
     public async Task ExistingImportIsParkedAndRestoredAtItsOwnPathAcrossSessionRestart()
     {

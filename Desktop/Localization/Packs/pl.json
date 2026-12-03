@@ -6348,6 +6348,7 @@
     "downloadStorage.privateHint": "Pozwala to zwolnić miejsce zajęte przez kwalifikujące się pliki przy kolejnym przenoszeniu. Nie udostępniaj tych folderów ani nie kopiuj samego profilu poza MeowChan. Kopia zapasowa profilu utworzona w aplikacji chroni już używane kopie.",
     "downloadStorage.releasePrivateConfirm": "Potwierdzam, że te prywatne foldery nie były udostępniane i nie istnieją utworzone przeze mnie ręczne kopie samego profilu, które nadal z nich korzystają.",
     "downloadStorage.finding.UnownedSource": "Nie potwierdzono wyłącznego użycia. Stare pliki pozostają na miejscu.",
+    "downloadStorage.finding.LegacyTrashReservation": "Kosz rezerwuje nazwę w folderze „{0}”. Aby przenieść ten folder, przywróć oryginały pozostające w koszu i ponownie otwórz podgląd.",
     "downloadStorage.threads": "Wybierz wątki do przeniesienia",
     "downloadStorage.noThreads": "Podgląd nie znalazł odpowiednich aktywnych ani obserwowanych wątków.",
     "downloadStorage.threadSize": "{0} · Pliki: {1:N0} · {2}",

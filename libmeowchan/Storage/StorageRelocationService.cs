@@ -140,7 +140,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (journal.State == StorageRelocationState.Completed) return journal;
             if (journal.Current is { Switching: true } interrupted)
             {
-                journal = ResumeSwitch(journal, interrupted, admission, cancellation);
+                journal = FinishSwitch(journal, interrupted, admission, cancellation, reserveTransfer: true);
                 if (journal.Current != null) return journal;
             }
             List<StorageRelocationIssue> findings = [..journal.Findings];
@@ -177,9 +177,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             // catalog readers. A missing/replaced target leaves the startup fence in place.
             try
             {
-                StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
-                VerifyTarget(journal, stage, token);
-                journal = FinishSwitch(journal, stage, admission);
+                journal = FinishSwitch(journal, stage, admission, token);
             }
             catch (StorageRelocationFileException error) when (error.Issue.Code == StorageRelocationIssueCode.DeviceChanged)
             {
@@ -313,7 +311,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         StorageRelocationPaths.VerifyDirectory(request.DestinationRoot, journal.TargetIdentity);
         if (journal.Current is { Switching: true } interrupted)
         {
-            journal = ResumeSwitch(journal, interrupted, admission, token);
+            journal = FinishSwitch(journal, interrupted, admission, token, reserveTransfer: true);
             if (journal.Current != null) return journal;
         }
         if (journal.State == StorageRelocationState.Completed)
@@ -333,8 +331,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (same is { Waiting: true }) waiting = true;
             else if (same == null || !Matches(stage, same))
             {
-                AbandonUnswitchedStage(journal, stage);
-                journal = Save(journal with { Current = null }, admission);
+                journal = DiscardUnswitchedStage(journal, stage, admission);
             }
             else
             {
@@ -351,9 +348,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             foreach (RelocationPlan plan in pendingPlans)
             {
                 token.ThrowIfCancellationRequested();
-                RelocationStage next = BeginStage(journal, plan, admission);
-                journal = Save(journal with { Current = next }, admission);
-                journal = CopyAndSwitch(journal, next, admission, token);
+                var next = new RelocationStage(Guid.NewGuid(), plan.Directory, plan.Identity, "",
+                    plan.Threads, plan.WorkUrls, plan.Booru, plan.Imports, plan.Files, plan.RequestedNames,
+                    SourceOwnership: plan.Shared ? null : plan.Ownership);
+                journal = CopyAndSwitch(journal, next, admission, token, begin: true);
                 if (journal.Current == null && journal.State != StorageRelocationState.WaitingForTransfers) continue;
                 waiting = true;
                 break;
@@ -364,14 +362,11 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         return journal.ReleaseRequested ? Release(journal, admission, token) : journal;
     }
 
-    private RelocationStage BeginStage(RelocationJournal journal, RelocationPlan plan, ProfileAdmissionToken admission)
+    private RelocationStage BeginStage(RelocationJournal journal, RelocationStage stage, ProfileAdmissionToken admission)
     {
         string root = journal.Request.DestinationRoot;
         StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
-        VerifySource(journal, plan.Directory, plan.Identity);
-        var stage = new RelocationStage(Guid.NewGuid(), plan.Directory, plan.Identity, "",
-            plan.Threads, plan.WorkUrls, plan.Booru, plan.Imports, plan.Files, plan.RequestedNames,
-            SourceOwnership: plan.Shared ? null : plan.Ownership);
+        VerifySource(journal, stage.Source, stage.SourceIdentity);
         string part = stage.Part(root);
         if (StorageRelocationPaths.Exists(part) || StorageRelocationPaths.Exists(stage.Target(root)))
             throw new StorageRelocationFileException(StorageRelocationIssueCode.Collision, part, "The relocation output name is occupied.");
@@ -389,13 +384,27 @@ internal sealed class StorageRelocationService : IAsyncDisposable
     }
 
     private RelocationJournal CopyAndSwitch(RelocationJournal journal, RelocationStage stage,
-        ProfileAdmissionToken admission, CancellationToken token)
+        ProfileAdmissionToken admission, CancellationToken token, bool begin = false)
     {
         string root = journal.Request.DestinationRoot;
-        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
-        VerifySource(journal, stage.Source, stage.SourceIdentity);
         string part = stage.Part(root);
         string target = stage.Target(root);
+        // A park can begin after inventory. Reserve the exact directories before touching any bytes.
+        IDisposable trashReservation;
+        try { trashReservation = LegacyTrashStore.ReserveDirectories(_lease, [stage.Source, part, target]); }
+        catch (LegacyTrashDirectoryReservedException error) when (error.IsLegacyReservation)
+        {
+            journal = journal with { Findings = [..journal.Findings, StorageRelocationIssues.LegacyTrashReservation(error.Directory)] };
+            return begin ? Save(journal, admission) : DiscardUnswitchedStage(journal, stage, admission);
+        }
+        using IDisposable reservedAgainstPark = trashReservation;
+        if (begin)
+        {
+            stage = BeginStage(journal, stage, admission);
+            journal = Save(journal with { Current = stage }, admission);
+        }
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
+        VerifySource(journal, stage.Source, stage.SourceIdentity);
         if (StorageRelocationPaths.Exists(part))
         {
             StorageRelocationPaths.VerifyDirectory(part, stage.TargetIdentity);
@@ -424,7 +433,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (fresh.Findings.AnyBlocksStart() || plan == null || plan.Waiting || !Matches(stage, plan))
             {
                 if (plan is { Waiting: true }) return journal;
-                AbandonUnswitchedStage(journal, stage);
+                AbandonUnswitchedStage(journal, stage, destinationReserved: true);
                 return Save(journal with { Current = null,
                     Findings = fresh.Findings, State = StorageRelocationState.WaitingForTransfers }, admission);
             }
@@ -486,19 +495,16 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         }
     }
 
-    private RelocationJournal ResumeSwitch(RelocationJournal journal, RelocationStage stage,
-        ProfileAdmissionToken admission, CancellationToken token)
+    private RelocationJournal FinishSwitch(RelocationJournal journal, RelocationStage stage, ProfileAdmissionToken admission,
+        CancellationToken token, bool reserveTransfer = false)
     {
-        StorageRelocationPaths.VerifyDirectory(journal.Request.DestinationRoot, journal.TargetIdentity);
+        string root = journal.Request.DestinationRoot;
+        using IDisposable trashReservation = LegacyTrashStore.ReserveDirectories(_lease, [stage.Source, stage.Target(root)]);
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
         VerifyTarget(journal, stage, token);
-        using IDisposable? reservation = _queue.TryReserveStorageRelocation(stage.Source);
-        return reservation == null
-            ? Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission)
-            : FinishSwitch(journal, stage, admission);
-    }
-
-    private RelocationJournal FinishSwitch(RelocationJournal journal, RelocationStage stage, ProfileAdmissionToken admission)
-    {
+        using IDisposable? transfer = reserveTransfer ? _queue.TryReserveStorageRelocation(stage.Source) : null;
+        if (reserveTransfer && transfer == null)
+            return Save(journal with { State = StorageRelocationState.WaitingForTransfers }, admission);
         RelocationSwitchUpdates? updates = null;
         RelocationJournal result = _lease.RunStoreWrite(admission, () => FinishSwitchLocked(journal, stage, admission, out updates));
         NotifySwitched(updates);
@@ -543,6 +549,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             if (stage.Released) continue;
             try
             {
+                using IDisposable trashReservation = LegacyTrashStore.ReserveDirectories(_lease, [stage.Source, stage.Target(root)]);
                 StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
                 VerifySource(journal, stage.Source, stage.SourceIdentity);
                 VerifyTarget(journal, stage, token);
@@ -591,6 +598,10 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                     return ReplaceCompleted(journal, stage with { Released = true }, i, admission);
                 });
             }
+            catch (LegacyTrashDirectoryReservedException error) when (error.IsLegacyReservation)
+            {
+                findings.Add(StorageRelocationIssues.LegacyTrashReservation(error.Directory));
+            }
             catch (Exception error) when (ExpectedFailure(error)) { Protect(error.Message); }
 
             void Protect(string reason) => findings.Add(new(StorageRelocationIssueCode.ProtectedSource, stage.Source, reason));
@@ -629,12 +640,24 @@ internal sealed class StorageRelocationService : IAsyncDisposable
                 StorageRelocationPaths.VerifyDirectory(pair.Key, pair.Value);
     }
 
-    private static void AbandonUnswitchedStage(RelocationJournal journal, RelocationStage stage)
+    private RelocationJournal DiscardUnswitchedStage(RelocationJournal journal, RelocationStage stage, ProfileAdmissionToken admission)
+    {
+        try { AbandonUnswitchedStage(journal, stage); }
+        catch (LegacyTrashDirectoryReservedException error) when (error.IsLegacyReservation)
+        {
+            // No references were switched. Leave the reserved output undisturbed.
+            journal = journal with { Findings = [..journal.Findings, StorageRelocationIssues.LegacyTrashReservation(error.Directory)] };
+        }
+        return Save(journal with { Current = null }, admission);
+    }
+
+    private void AbandonUnswitchedStage(RelocationJournal journal, RelocationStage stage, bool destinationReserved = false)
     {
         string root = journal.Request.DestinationRoot;
-        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
         string part = stage.Part(root);
         string target = stage.Target(root);
+        using IDisposable? trashReservation = destinationReserved ? null : LegacyTrashStore.ReserveDirectories(_lease, [part, target]);
+        StorageRelocationPaths.VerifyDirectory(root, journal.TargetIdentity);
         string directory = StorageRelocationPaths.Exists(part) ? part : target;
         if (!StorageRelocationPaths.Exists(directory)) return;
         StorageRelocationPaths.VerifyDirectory(directory, stage.TargetIdentity);
@@ -716,6 +739,8 @@ internal sealed class StorageRelocationService : IAsyncDisposable
 
     private static StorageRelocationIssue Issue(Exception error, string path) =>
         error is StorageRelocationFileException typed ? typed.Issue
+        : error is LegacyTrashDirectoryReservedException reserved && reserved.IsLegacyReservation
+            ? StorageRelocationIssues.LegacyTrashReservation(reserved.Directory)
         : error is ProfileLinkedEntryException linked ? new(StorageRelocationIssueCode.UnsafePath, linked.Path, linked.Message)
         : new(StorageRelocationIssueCode.IoFailure, path, error.Message);
 

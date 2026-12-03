@@ -67,6 +67,7 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
                 candidates.Add(group.Key);
         if (onlyDirectory != null) candidates.IntersectWith([onlyDirectory]);
 
+        LegacyTrashDirectoryReservations trashReservations = LegacyTrashStore.ReadDirectoryReservations(lease.ProfileDirectory);
         List<StorageRelocationIssue> findings = new();
         List<RelocationPlan> plans = new();
         HashSet<string> roots = new(StorageRelocationPaths.Comparer);
@@ -84,6 +85,11 @@ internal sealed class StorageRelocationInventory(ProfileLease lease, DownloadQue
         foreach (string directory in candidates.OrderBy(Priority).ThenBy(path => path, StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
+            if (trashReservations.Contains(directory))
+            {
+                findings.Add(StorageRelocationIssues.LegacyTrashReservation(directory));
+                continue;
+            }
             RelocationArchiveOwner[] archiveOwners = archiveByDir.GetValueOrDefault(directory) ?? [];
             ManualImportBatch[] importOwners = importByDir.GetValueOrDefault(directory) ?? [];
             BooruPostRecord[] booruOwners = booruByDir.GetValueOrDefault(directory) ?? [];

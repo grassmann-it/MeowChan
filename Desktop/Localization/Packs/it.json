@@ -6292,6 +6292,7 @@
     "downloadStorage.privateHint": "In un trasferimento successivo sarà possibile liberare i file idonei. Non condividere queste cartelle e non copiare il solo profilo al di fuori di MeowChan. Un backup del profilo creato nell’app protegge le copie già in uso.",
     "downloadStorage.releasePrivateConfirm": "Non ho condiviso queste cartelle private né creato copie manuali del solo profilo che ne dipendano ancora.",
     "downloadStorage.finding.UnownedSource": "Uso esclusivo non accertato. I vecchi file rimangono al loro posto.",
+    "downloadStorage.finding.LegacyTrashReservation": "Il cestino riserva un nome in «{0}». Per trasferire questa cartella, ripristina gli originali ancora nel cestino e poi riapri l’anteprima.",
     "downloadStorage.threads": "Seleziona i thread da trasferire",
     "downloadStorage.noThreads": "L'anteprima non ha trovato thread attivi o monitorati idonei.",
     "downloadStorage.threadSize": "{0} · File: {1:N0} · {2}",

@@ -6286,6 +6286,7 @@
     "downloadStorage.privateHint": "Les fichiers concernés pourront être supprimés de leur ancien emplacement lors d’un prochain déplacement. Ne partagez pas ces dossiers et ne copiez pas le profil seul en dehors de MeowChan. Une sauvegarde de profil créée dans l’application protège les copies déjà utilisées.",
     "downloadStorage.releasePrivateConfirm": "Je n’ai ni partagé ces dossiers privés ni copié manuellement le profil seul en créant une copie qui en dépend encore.",
     "downloadStorage.finding.UnownedSource": "Aucun profil exclusif établi. Les anciens fichiers restent en place.",
+    "downloadStorage.finding.LegacyTrashReservation": "La corbeille réserve un nom dans « {0} ». Pour transférer ce dossier, restaurez les originaux qui s’y trouvent encore, puis relancez l’aperçu.",
     "downloadStorage.threads": "Sélectionnez les fils à transférer",
     "downloadStorage.noThreads": "L'aperçu n'a trouvé aucun fil actif ou surveillé éligible.",
     "downloadStorage.threadSize": "{0} · Fichiers : {1:N0} · {2}",

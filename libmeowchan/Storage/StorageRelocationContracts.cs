@@ -9,7 +9,7 @@ internal enum StorageRelocationIssueCode
 {
     UnsafePath, DeviceChanged, InsufficientSpace, PendingTransfer, MissingMedia, SharedDirectory,
     UnmanagedEntries, ProfileOwned, ExternalFolder, Collision, UnresolvedReference, ProtectedSource, StoppedByUser, IoFailure,
-    UnownedSource
+    UnownedSource, LegacyTrashReservation
 }
 
 internal sealed record StorageRelocationRequest(string DestinationRoot, StorageRelocationScope Scope,
@@ -36,6 +36,10 @@ internal sealed record StorageRelocationStatus(Guid OperationId, StorageRelocati
 
 internal static class StorageRelocationIssues
 {
+    internal static StorageRelocationIssue LegacyTrashReservation(string directory) =>
+        new(StorageRelocationIssueCode.LegacyTrashReservation, directory,
+            "A name in this folder is reserved by the recycle bin. Restore parked originals there, then preview the transfer again.");
+
     internal static bool AnyBlocksStart(this IReadOnlyList<StorageRelocationIssue> findings)
     {
         foreach (StorageRelocationIssue finding in findings)

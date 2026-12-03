@@ -163,6 +163,8 @@ public partial class MainWindow
 
     private static string DescribeStorageFinding(StorageRelocationIssue finding)
     {
+        if (finding.Code == StorageRelocationIssueCode.LegacyTrashReservation)
+            return Texts.T("downloadStorage.finding.LegacyTrashReservation", finding.Path);
         string key = "downloadStorage.finding." + finding.Code;
         string label = Texts.T(key);
         if (label == key) label = Texts.T("downloadStorage.finding.other");

@@ -55,6 +55,16 @@ internal sealed class StorageRelocationJournal(ProfileLease lease)
         return journal;
     }
 
+    internal void RequireNoSwitchingDirectory(string directory)
+    {
+        if (Read() is not { Current: { Switching: true } stage } journal) return;
+        string destination = journal.Request.DestinationRoot;
+        if (LegacyTrashStore.SameDirectory(stage.Source, directory)
+            || LegacyTrashStore.SameDirectory(stage.Part(destination), directory)
+            || LegacyTrashStore.SameDirectory(stage.Target(destination), directory))
+            throw new IOException("Finish the interrupted storage transfer before parking files in this folder.");
+    }
+
     private static RelocationJournal? ReadFile(string path, bool legacy)
     {
         ProfileSnapshot.CheckProfileEntry(path);

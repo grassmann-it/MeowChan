@@ -71,6 +71,7 @@ internal sealed class LegacyTrashService
         RequireRoot(approved);
         using ILegacyTrashFile original = OpenExact(approved.Original, approved.Evidence, token);
         authorize();
+        new StorageRelocationJournal(_lease).RequireNoSwitchingDirectory(approved.Original.AbsoluteDirectory);
         token.ThrowIfCancellationRequested();
         LegacyTrashEntry entry = new(Guid.NewGuid(), approved, null, ownerRevision, references.ToImmutableArray(),
             _clock.GetUtcNow(), LegacyTrashPhase.Preparing);
