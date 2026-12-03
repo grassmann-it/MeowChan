@@ -237,6 +237,7 @@ public partial class MainWindow
     {
         if (_isClosing || _selectedPage != WorkspacePage.Booru || CanOpenBooru) return;
         // The disposed page must not remain the visible body while the ordinary route is gated.
+        _booruPage?.View.DismissTileHoverPreview();
         BooruPageHost.IsVisible = false;
         _booruUnavailableNavigation.Request();
         TryCompleteBooruUnavailableFallback();

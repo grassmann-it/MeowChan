@@ -1686,6 +1686,7 @@ public sealed partial class MediaPage : UserControl
     private readonly TileHoverPreview _tileHoverPreview = new();
 
     internal void ConfigureTileHoverPreview(bool enabled) => _tileHoverPreview.Configure(enabled);
+    internal void DismissTileHoverPreview() => _tileHoverPreview.Clear();
 
     internal void EndLifetime()
     {

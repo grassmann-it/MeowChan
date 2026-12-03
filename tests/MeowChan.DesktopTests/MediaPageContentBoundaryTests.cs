@@ -71,6 +71,16 @@ public sealed class MediaPageContentBoundaryTests
         Assert.Null(Overlay());
         Assert.Null(borrowed.Source);
 
+        session.LocalMediaContent.Publish(before with { Filter = new(before.Revision + 2, before.Settings) });
+        Assert.Equal(BooruPreviewTreatment.Show, target.CurrentThumbnailTreatment);
+        Move(4);
+        await BooruTestSupport.WaitAsync(() => Overlay() != null, "the admitted hover before page navigation");
+        Image beforeNavigation = Assert.Single(Overlay()!.GetVisualDescendants().OfType<Image>());
+        ById<Button>(window, "DownloadsNavigationButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.False(page.IsEffectivelyVisible);
+        Assert.Null(Overlay());
+        Assert.Null(beforeNavigation.Source);
+
         Canvas? Overlay() => layer.Children.OfType<Canvas>()
             .SingleOrDefault(child => child.Name == "TileHoverPreviewOverlay");
 
