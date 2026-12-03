@@ -227,6 +227,7 @@ public static class CommandCatalog
         new("gallery.fit", "command.gallery.fit", "Fit", "Einpassen", "image", "Primary+0", CommandScope.Gallery, new[] { "gallery-toolbar", "image-double-click" }),
         new("gallery.fit-width", "command.gallery.fit-width", "Fit to width", "An Breite anpassen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.fit-height", "command.gallery.fit-height", "Fit to height", "An Höhe anpassen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
+        new("gallery.fit-fill", "command.gallery.fit-fill", "Fill gallery area", "Galeriefläche füllen", "image", null, CommandScope.Gallery, new[] { "gallery-toolbar", "gallery-keyboard" }),
         new("gallery.actual-size", "command.gallery.actual-size", "1:1", "1:1", "crosshair", "Z", CommandScope.Gallery, new[] { "gallery-toolbar", "image-double-click" }),
         new("gallery.zoom-in", "command.gallery.zoom-in", "Zoom in", "Vergrößern", "zoom-in", "Plus", CommandScope.Gallery, new[] { "gallery-toolbar", "image-wheel" }),
         new("gallery.zoom-out", "command.gallery.zoom-out", "Zoom out", "Verkleinern", "zoom-out", "Minus", CommandScope.Gallery, new[] { "gallery-toolbar", "image-wheel" }),

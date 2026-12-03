@@ -195,8 +195,48 @@ public sealed class GalleryFitModeTests
     }
 
     [Theory]
+    [InlineData(1200, 3600, 0, 1)]
+    [InlineData(3600, 1200, 0, 0.75)]
+    [InlineData(1200, 3600, 90, 0.75)]
+    public void FillCoversBothAxesAndCropsFromTheCenter(int width, int height, int rotation, double zoom)
+    {
+        GalleryViewGeometry geometry = new(width, height, 800, 600, 1.5, Rotation: rotation, FitMode: GalleryFitMode.Fill);
+        GalleryViewPlacement view = GalleryViewMath.Fitted(geometry);
+        Assert.Equal(zoom, view.Zoom);
+        Assert.Equal(0, view.PanX);
+        Assert.Equal(0, view.PanY);
+        Assert.False(view.Manual);
+        double shownWidth = geometry.Oriented.Width * zoom / geometry.DisplayScale;
+        double shownHeight = geometry.Oriented.Height * zoom / geometry.DisplayScale;
+        Assert.True(shownWidth >= geometry.ViewportWidth);
+        Assert.True(shownHeight >= geometry.ViewportHeight);
+        Assert.True(shownWidth == geometry.ViewportWidth || shownHeight == geometry.ViewportHeight);
+    }
+
+    [Fact]
+    public void FillKeepsCoverageWhenSmallImagesAreCappedForFit()
+    {
+        GalleryViewGeometry geometry = new(200, 300, 800, 600, 1, FitCap: 1, FitMode: GalleryFitMode.Fill);
+        Assert.Equal(4, geometry.Fit);
+        Assert.Equal(1, (geometry with { FitMode = GalleryFitMode.Fit }).Fit);
+    }
+
+    [Theory]
+    [InlineData(2000, 4000, 800, 600, 800, 1600)]
+    [InlineData(4000, 2000, 800, 600, 1200, 600)]
+    [InlineData(100, 50, 800, 600, 100, 50)]
+    public void FillDecodesForTheCoveredAxisWithoutResamplingAboveSourceSize(int width, int height,
+        int viewportWidth, int viewportHeight, int targetWidth, int targetHeight)
+    {
+        GalleryImageInfo source = new(width, height, "png", false);
+        Assert.Equal(new PixelSize(targetWidth, targetHeight),
+            GalleryFitTarget.Calculate(source, new GalleryDecodeRequest.Fit(viewportWidth, viewportHeight, Fill: true)));
+    }
+
+    [Theory]
     [InlineData(" width ", "Width")]
     [InlineData("HEIGHT", "Height")]
+    [InlineData(" fill ", "Fill")]
     [InlineData("invalid", "Fit")]
     public void ConfigRoundTripsTheModeAndSettingsDraftsPreserveTheLiveChoice(string stored, string expected)
     {

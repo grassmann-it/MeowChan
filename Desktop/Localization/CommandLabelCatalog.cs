@@ -120,6 +120,7 @@ internal static class CommandLabelCatalog
         ("command.gallery.fit", "Fit", "Einpassen"),
         ("command.gallery.fit-width", "Fit to width", "An Breite anpassen"),
         ("command.gallery.fit-height", "Fit to height", "An Höhe anpassen"),
+        ("command.gallery.fit-fill", "Fill gallery area", "Galeriefläche füllen"),
         ("command.gallery.actual-size", "1:1", "1:1"),
         ("command.gallery.zoom-in", "Zoom in", "Vergrößern"),
         ("command.gallery.rotate", "Rotate 90°", "90° drehen"),

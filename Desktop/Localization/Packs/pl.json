@@ -2824,6 +2824,7 @@
     "command.gallery.fit": "Dopasuj",
     "command.gallery.fit-width": "Dopasuj do szerokości",
     "command.gallery.fit-height": "Dopasuj do wysokości",
+    "command.gallery.fit-fill": "Wypełnij obszar galerii",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "Powiększ",
     "command.gallery.zoom-out": "Pomniejsz",

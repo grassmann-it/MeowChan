@@ -2825,6 +2825,7 @@
     "command.gallery.fit": "Přizpůsobit",
     "command.gallery.fit-width": "Přizpůsobit šířce",
     "command.gallery.fit-height": "Přizpůsobit výšce",
+    "command.gallery.fit-fill": "Vyplnit plochu galerie",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "Přiblížit",
     "command.gallery.zoom-out": "Oddálit",

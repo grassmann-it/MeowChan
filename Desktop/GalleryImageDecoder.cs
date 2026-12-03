@@ -20,7 +20,7 @@ internal sealed class GalleryPreviewTooLargeException() : IOException(Localizati
 
 internal abstract record GalleryDecodeRequest
 {
-    internal sealed record Fit(double PhysicalWidth, double PhysicalHeight) : GalleryDecodeRequest;
+    internal sealed record Fit(double PhysicalWidth, double PhysicalHeight, bool Fill = false) : GalleryDecodeRequest;
     internal sealed record Original : GalleryDecodeRequest;
 }
 
@@ -34,7 +34,9 @@ internal static class GalleryFitTarget
     {
         double width = double.IsFinite(viewport.PhysicalWidth) ? Math.Max(1, viewport.PhysicalWidth) : 1;
         double height = double.IsFinite(viewport.PhysicalHeight) ? Math.Max(1, viewport.PhysicalHeight) : 1;
-        double ratio = Math.Min(1, Math.Min(width / source.Width, height / source.Height));
+        double widthRatio = width / source.Width;
+        double heightRatio = height / source.Height;
+        double ratio = Math.Min(1, viewport.Fill ? Math.Max(widthRatio, heightRatio) : Math.Min(widthRatio, heightRatio));
         ratio = Math.Min(ratio, Math.Sqrt((double)MaximumPixels / source.Pixels));
         bool wide = source.Width >= source.Height;
         int major = wide ? source.Width : source.Height;
@@ -180,6 +182,9 @@ internal static class GalleryGeometry
         double fit = Math.Min(Math.Max(1, viewportWidth) * displayScale / width, Math.Max(1, viewportHeight) * displayScale / height);
         return maxUpscale is { } cap && double.IsFinite(cap) ? Math.Min(fit, Math.Max(1, cap)) : fit;
     }
+    internal static double Fill(int width, int height, double viewportWidth, double viewportHeight, double displayScale) =>
+        Math.Max(Math.Max(1, viewportWidth) * displayScale / width, Math.Max(1, viewportHeight) * displayScale / height);
+
     internal static double Pan(double pan, int sourcePixels, double physicalZoom, double displayScale, double viewport) =>
         Math.Clamp(pan, -Math.Max(0, (sourcePixels * physicalZoom / displayScale - viewport) / 2),
             Math.Max(0, (sourcePixels * physicalZoom / displayScale - viewport) / 2));

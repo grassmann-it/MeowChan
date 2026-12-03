@@ -343,6 +343,7 @@ internal static class GalleryViewAnnouncement
                 {
                     GalleryFitMode.Width => Texts.T("command.gallery.fit-width"),
                     GalleryFitMode.Height => Texts.T("command.gallery.fit-height"),
+                    GalleryFitMode.Fill => Texts.T("command.gallery.fit-fill"),
                     _ => Texts.T("viewer.view.fitAnnounce")
                 });
         if (rotation)

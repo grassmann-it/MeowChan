@@ -3019,6 +3019,7 @@
     "command.gallery.fit": "맞춤",
     "command.gallery.fit-width": "너비에 맞춤",
     "command.gallery.fit-height": "높이에 맞춤",
+    "command.gallery.fit-fill": "갤러리 영역 채우기",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "확대",
     "command.gallery.zoom-out": "축소",

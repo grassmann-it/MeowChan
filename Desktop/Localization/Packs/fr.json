@@ -3185,6 +3185,7 @@
     "command.gallery.fit": "Ajuster",
     "command.gallery.fit-width": "Ajuster à la largeur",
     "command.gallery.fit-height": "Ajuster à la hauteur",
+    "command.gallery.fit-fill": "Remplir la zone de la galerie",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "Zoom avant",
     "command.gallery.zoom-out": "Zoom arrière",

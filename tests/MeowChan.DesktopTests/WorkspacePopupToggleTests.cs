@@ -341,6 +341,14 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             PressAtFocus(window, Key.Down);
             Assert.Same(Find<ToggleButton>(viewer.OverflowMenuContent, "gallery.fit-height"), window.FocusManager?.GetFocusedElement());
             PressAtFocus(window, Key.Down);
+            var fill = Find<ToggleButton>(viewer.OverflowMenuContent, "gallery.fit-fill");
+            Assert.Same(fill, window.FocusManager?.GetFocusedElement());
+            PressAtFocus(window, Key.Enter);
+            Assert.True(viewer.IsOverflowOpen);
+            Assert.True(fill.IsChecked);
+            Assert.False(widthFit.IsChecked);
+
+            PressAtFocus(window, Key.Down);
             Button zoom = Find<Button>(viewer.OverflowMenuContent, "gallery.zoom-in");
             Assert.True(zoom.IsEffectivelyEnabled);
             Assert.Same(zoom, window.FocusManager?.GetFocusedElement());

@@ -12,11 +12,13 @@ internal sealed partial class GalleryViewer
 {
     private const string FitWidthCommand = "gallery.fit-width";
     private const string FitHeightCommand = "gallery.fit-height";
+    private const string FitFillCommand = "gallery.fit-fill";
     private static readonly (GalleryFitMode Mode, string CommandId)[] FitCommands =
     {
         (GalleryFitMode.Fit, "gallery.fit"),
         (GalleryFitMode.Width, FitWidthCommand),
-        (GalleryFitMode.Height, FitHeightCommand)
+        (GalleryFitMode.Height, FitHeightCommand),
+        (GalleryFitMode.Fill, FitFillCommand)
     };
 
     private GalleryFitPreferences _fitPreferences = new();
@@ -81,6 +83,7 @@ internal sealed partial class GalleryViewer
     {
         GalleryFitMode.Width => CommandCatalog.Label(FitWidthCommand),
         GalleryFitMode.Height => CommandCatalog.Label(FitHeightCommand),
+        GalleryFitMode.Fill => CommandCatalog.Label(FitFillCommand),
         _ => Texts.T("gallery.fit")
     };
 
@@ -109,7 +112,8 @@ internal sealed partial class GalleryViewer
         // The decoder also limits Fit buffers to the source size and pixel budget.
         (double width, double height) = GalleryViewGeometry.FitBounds(
             available.Width * scale, available.Height * scale, _fitPreferences.Mode);
-        return GalleryRotation.IsQuarterTurn(_rotation) ? new(height, width) : new(width, height);
+        bool fill = _fitPreferences.Mode == GalleryFitMode.Fill;
+        return GalleryRotation.IsQuarterTurn(_rotation) ? new(height, width, fill) : new(width, height, fill);
     }
 
     private bool RouteFitScrollKey(KeyEventArgs e)

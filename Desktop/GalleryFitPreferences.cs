@@ -6,7 +6,8 @@ internal enum GalleryFitMode
 {
     Fit,
     Width,
-    Height
+    Height,
+    Fill
 }
 
 /// <summary>
@@ -29,6 +30,7 @@ internal readonly record struct GalleryFitPreferences(bool Limit = false, int Ma
         string? name = value?.Trim();
         if (string.Equals(name, nameof(GalleryFitMode.Width), StringComparison.OrdinalIgnoreCase)) return GalleryFitMode.Width;
         if (string.Equals(name, nameof(GalleryFitMode.Height), StringComparison.OrdinalIgnoreCase)) return GalleryFitMode.Height;
+        if (string.Equals(name, nameof(GalleryFitMode.Fill), StringComparison.OrdinalIgnoreCase)) return GalleryFitMode.Fill;
         return GalleryFitMode.Fit;
     }
 

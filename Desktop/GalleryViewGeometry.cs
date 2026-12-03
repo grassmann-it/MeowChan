@@ -65,7 +65,11 @@ internal readonly record struct GalleryViewGeometry(int SourceWidth, int SourceH
         {
             if (!IsValid) return 1;
             (double width, double height) = FitBounds(ViewportWidth, ViewportHeight, FitMode);
-            return GalleryGeometry.Fit(Oriented.Width, Oriented.Height, width, height, DisplayScale, FitCap);
+            (int sourceWidth, int sourceHeight) = Oriented;
+            // Fill promises full viewport coverage, including when a small image needs more enlargement.
+            return FitMode == GalleryFitMode.Fill
+                ? GalleryGeometry.Fill(sourceWidth, sourceHeight, width, height, DisplayScale)
+                : GalleryGeometry.Fit(sourceWidth, sourceHeight, width, height, DisplayScale, FitCap);
         }
     }
 

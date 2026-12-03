@@ -3019,6 +3019,7 @@
     "command.gallery.fit": "适应窗口",
     "command.gallery.fit-width": "适应宽度",
     "command.gallery.fit-height": "适应高度",
+    "command.gallery.fit-fill": "填满图库区域",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "放大",
     "command.gallery.zoom-out": "缩小",

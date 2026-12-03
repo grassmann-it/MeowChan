@@ -3202,6 +3202,7 @@
     "command.gallery.fit": "Вписать",
     "command.gallery.fit-width": "По ширине",
     "command.gallery.fit-height": "По высоте",
+    "command.gallery.fit-fill": "Заполнить область галереи",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "Увеличить",
     "command.gallery.zoom-out": "Уменьшить",

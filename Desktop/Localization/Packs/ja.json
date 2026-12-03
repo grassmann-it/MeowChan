@@ -3019,6 +3019,7 @@
     "command.gallery.fit": "全体表示",
     "command.gallery.fit-width": "幅に合わせる",
     "command.gallery.fit-height": "高さに合わせる",
+    "command.gallery.fit-fill": "ギャラリー領域を埋める",
     "command.gallery.actual-size": "1:1",
     "command.gallery.zoom-in": "拡大",
     "command.gallery.zoom-out": "縮小",
