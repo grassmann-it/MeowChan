@@ -465,13 +465,24 @@ internal static class TaggingPageChecks
             await ResizeAsync(window, 1440);
             Program.CaptureWindow(window, "smoke-tagging-page-1440-de.png");
             CheckHeaderGeometry(tagging, 1, "wide growth start");
-            double trackWidth = bar.Bounds.Width;
-            bool labelled = SegmentLabelsVisible(tagging);
+            CheckSegments(tagging, labelsVisible: false);
+            var compact = CheckTrackBudget("1440");
+
             await ResizeAsync(window, 1600);
+            Program.CaptureWindow(window, "smoke-tagging-page-1600-de.png");
+            CheckHeaderGeometry(tagging, 1, "wide label restoration");
+            CheckSegments(tagging, labelsVisible: true);
+            var labelled = CheckTrackBudget("1600");
+            Require(Math.Abs(labelled.Header - compact.Header - 160) <= 1 && labelled.Fixed > compact.Fixed,
+                "The additional header space did not restore the presentation labels.");
+
+            await ResizeAsync(window, 1760);
             CheckHeaderGeometry(tagging, 1, "wide growth end");
-            Require(SegmentLabelsVisible(tagging) == labelled && Math.Abs(bar.Bounds.Width - trackWidth - 160) <= 1,
-                $"The progress track did not absorb the added 160 DIP ({trackWidth} → {bar.Bounds.Width}).");
-            Console.WriteLine($"SMOKE tagging progress track: {trackWidth} → {bar.Bounds.Width} DIP at 1440 → 1600 DIP.");
+            CheckSegments(tagging, labelsVisible: true);
+            var wider = CheckTrackBudget("1760");
+            Require(Math.Abs(wider.Header - labelled.Header - 160) <= 1 && Math.Abs(wider.Fixed - labelled.Fixed) <= 1
+                && Math.Abs(wider.Track - labelled.Track - 160) <= 1,
+                $"The progress track did not absorb the added 160 DIP after the labels fit ({labelled.Track} → {wider.Track}).");
 
             tagging.Stamp = originalStamp;
             await ResizeAsync(window, 1400);
@@ -525,6 +536,22 @@ internal static class TaggingPageChecks
             }, error => Console.Error.WriteLine("SMOKE tagging header cleanup failed: " + error));
         }
         CheckSegments(tagging, labelsVisible: true);
+
+        (double Header, double Track, double Fixed) CheckTrackBudget(string stage)
+        {
+            TaggingHeader header = tagging.Header;
+            Control[] groups = header.Children.Where(child => child.IsEffectivelyVisible).ToArray();
+            Control walk = groups.Single(group => group.Name == "TaggingWalk");
+            double leading = bar.TranslatePoint(default, walk)!.Value.X;
+            double fixedWidth = groups.Where(group => group != walk).Sum(group => group.Bounds.Width)
+                + TaggingHeader.GroupSpacing * (groups.Length - 1) + leading + tagging.ProgressText.Bounds.Width + 4;
+            double track = bar.Bounds.Width;
+            Require(Math.Abs(header.Bounds.Width - fixedWidth - track) <= 1,
+                $"{stage}: the progress track does not fill the space after the other controls ({header.Bounds.Width} - {fixedWidth} != {track}).");
+            Console.WriteLine($"SMOKE tagging progress at {stage}: header {header.Bounds.Width}, fixed {fixedWidth}, track {track}; "
+                + string.Join(", ", groups.Select(group => $"{group.Name}={group.Bounds.Width}")));
+            return (header.Bounds.Width, track, fixedWidth);
+        }
     }
 
     private static async Task ResizeAsync(MainWindow window, double width)
