@@ -67,6 +67,34 @@ public sealed class MediaCollectionTests
     }
 
     [Fact]
+    public async Task ReplacingFiltersPreservesIdentityNameAndOtherCollections()
+    {
+        using TempDirectory profile = new();
+        using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        MediaCollectionStore store = new(lease);
+        MediaCollectionDefinition oldFilters = MediaCollectionDefinition.Capture([MediaFilterTerm.Rating(3)], ArchiveTagMatch.All);
+        MediaCollectionDefinition newFilters = MediaCollectionDefinition.Capture(
+            [MediaFilterTerm.Label("red"), MediaFilterTerm.Rating(5)], ArchiveTagMatch.Any);
+        MediaCollectionSnapshot first = await store.CreateAsync(await store.ReadAsync(), "Scenes", oldFilters, CancellationToken.None);
+        MediaCollectionSnapshot two = await store.CreateAsync(first, "Other", oldFilters, CancellationToken.None);
+        Guid target = first.Searches[0].Id;
+
+        MediaCollectionSnapshot replaced = await store.ReplaceDefinitionAsync(two, target, newFilters, CancellationToken.None);
+        Assert.Equal(two.Revision + 1, replaced.Revision);
+        await Assert.ThrowsAsync<MediaCollectionRevisionException>(() =>
+            store.ReplaceDefinitionAsync(two, target, oldFilters, CancellationToken.None));
+
+        MediaCollectionSnapshot reopened = await store.ReadAsync();
+        Assert.Equal(target, reopened.Searches[0].Id);
+        Assert.Equal("Scenes", reopened.Searches[0].Name);
+        Assert.Equal(ArchiveTagMatch.Any, reopened.Searches[0].Definition.TagMatch);
+        Assert.True(newFilters.FilterTerms().SequenceEqual(reopened.Searches[0].Definition.FilterTerms()));
+        Assert.Equal(two.Searches[1].Id, reopened.Searches[1].Id);
+        Assert.Equal("Other", reopened.Searches[1].Name);
+        Assert.Equal(MediaFilterTerm.Rating(3), Assert.Single(reopened.Searches[1].Definition.FilterTerms()));
+    }
+
+    [Fact]
     public async Task UnknownFormatIsPreservedAndTemporaryThreadSetsCannotBecomeCollections()
     {
         Assert.Throws<InvalidDataException>(() => MediaCollectionDefinition.Capture([

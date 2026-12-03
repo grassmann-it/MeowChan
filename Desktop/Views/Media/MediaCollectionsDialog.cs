@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Media;
 using MeowChan.Desktop;
@@ -19,11 +20,12 @@ namespace MeowChan;
 
 internal sealed class MediaCollectionsDialog : Window
 {
-    private enum Edit { None, Save, Rename, Delete }
+    private enum Edit { None, Save, Rename, Replace, Delete }
 
     private readonly MediaCollectionStore _store;
     private readonly MediaCollectionDefinition? _currentFilters;
     private readonly CancellationToken _lifetime;
+    private readonly Func<MediaCollectionDefinition, string> _describe;
     private readonly ListBox _list = new()
     {
         ItemTemplate = new FuncDataTemplate<SavedMediaCollection>((item, _) => new TextBlock { Text = item?.Name, TextWrapping = TextWrapping.Wrap })
@@ -35,6 +37,8 @@ internal sealed class MediaCollectionsDialog : Window
     private readonly Button _save = Action("SaveCurrent", "media.collections.saveCurrent");
     private readonly Button _open = Action("Open", "media.collections.open");
     private readonly Button _rename = Action("Rename", "media.collections.rename");
+    private readonly ScrollViewer _comparison = new() { IsVisible = false, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly Button _replace = Action("Replace", "media.collections.replace");
     private readonly Button _delete = Action("Delete", "media.collections.delete");
     private readonly Button _close = Action("Close", "savedSearch.close");
     private readonly Button _cancel = Action("Cancel", "savedSearch.cancel");
@@ -46,9 +50,10 @@ internal sealed class MediaCollectionsDialog : Window
     private bool _closed;
 
     internal MediaCollectionsDialog(MediaCollectionStore store, MediaCollectionDefinition? currentFilters, string? saveDisabledReason,
-        CancellationToken lifetime)
+        CancellationToken lifetime, Func<MediaCollectionDefinition, string> describe)
     {
         (_store, _currentFilters, _lifetime) = (store, currentFilters, lifetime);
+        _describe = describe;
         Title = Texts.T("media.collections.title");
         Identify(this, "Dialog", Title);
         DialogWindow.Configure(this, DialogSize.M, modal: true);
@@ -66,6 +71,9 @@ internal sealed class MediaCollectionsDialog : Window
             ToolTip.SetTip(_save, saveDisabledReason);
             ToolTip.SetShowOnDisabled(_save, true);
             AutomationProperties.SetHelpText(_save, saveDisabledReason);
+            ToolTip.SetTip(_replace, saveDisabledReason);
+            ToolTip.SetShowOnDisabled(_replace, true);
+            AutomationProperties.SetHelpText(_replace, saveDisabledReason);
         }
         _editor.Children.Add(_prompt);
         _editor.Children.Add(_name);
@@ -73,10 +81,12 @@ internal sealed class MediaCollectionsDialog : Window
         body.Children.Add(_status);
         Grid.SetRow(_list, 1);
         body.Children.Add(_list);
+        Grid.SetRow(_comparison, 1);
+        body.Children.Add(_comparison);
         Grid.SetRow(_editor, 2);
         body.Children.Add(_editor);
         DialogWindow.Frame(this, DialogFrame.Build(null, body,
-            DialogFooter.Build(_confirm, [_save, _rename, _delete, _close, _cancel, _open]), fillBody: true), modal: true);
+            DialogFooter.Build(_confirm, [_save, _rename, _replace, _delete, _close, _cancel, _open]), fillBody: true), modal: true);
         DialogEscape.Attach(this, () =>
         {
             if (_edit == Edit.None || _busy) return false;
@@ -85,6 +95,7 @@ internal sealed class MediaCollectionsDialog : Window
         }, isBusy: () => _busy);
         _save.Click += (_, _) => BeginEdit(Edit.Save);
         _rename.Click += (_, _) => BeginEdit(Edit.Rename);
+        _replace.Click += (_, _) => BeginEdit(Edit.Replace);
         _delete.Click += (_, _) => BeginEdit(Edit.Delete);
         _cancel.Click += (_, _) => EndEdit();
         _close.Click += (_, _) => Close();
@@ -131,30 +142,58 @@ internal sealed class MediaCollectionsDialog : Window
         if (_snapshot is null || _busy || _edit != Edit.None || _lifetime.IsCancellationRequested) return;
         SavedMediaCollection? selected = Selected;
         if (edit == Edit.Save ? _currentFilters is null : selected is null) return;
+        if (edit == Edit.Replace && _currentFilters is null) return;
         _edit = edit;
         _editId = edit == Edit.Save ? null : selected?.Id;
         _prompt.Text = edit switch
         {
             Edit.Rename => Texts.T("savedSearch.prompt.Rename", selected!.Name),
             Edit.Delete => Texts.T("media.collections.deletePrompt", selected!.Name),
+            Edit.Replace => Texts.T("media.collections.replacePrompt", selected!.Name),
             _ => Texts.T("media.collections.savePrompt")
         };
         _name.Text = edit == Edit.Rename ? selected!.Name : string.Empty;
-        string confirm = Texts.T(edit == Edit.Delete ? "media.collections.deleteConfirm" : "settings.save");
+        if (edit == Edit.Replace)
+        {
+            _comparison.Content = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    DefinitionHeading("media.collections.before"),
+                    DefinitionText(_describe(selected!.Definition)),
+                    DefinitionHeading("media.collections.after"),
+                    DefinitionText(_describe(_currentFilters!))
+                }
+            };
+            _comparison.Offset = default;
+        }
+        string confirm = Texts.T(edit switch
+        {
+            Edit.Delete => "media.collections.deleteConfirm",
+            Edit.Replace => "media.collections.replaceConfirm",
+            _ => "settings.save"
+        });
         _confirm.Content = confirm;
         AutomationProperties.SetName(_confirm, confirm);
         _confirm.Classes.Set("danger", edit == Edit.Delete);
         _confirm.Classes.Set("primary", edit != Edit.Delete);
         SetStatus(null);
         RefreshActions();
-        if (edit == Edit.Delete) _cancel.Focus();
+        if (edit is Edit.Delete or Edit.Replace) _cancel.Focus();
         else { _name.Focus(); _name.SelectAll(); }
     }
+
+    private static TextBlock DefinitionHeading(string key) =>
+        new() { Text = Texts.T(key), FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+
+    private static TextBlock DefinitionText(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
 
     private void EndEdit()
     {
         _edit = Edit.None;
         _editId = null;
+        _comparison.Content = null;
         SetStatus(_list.ItemCount == 0 ? Texts.T("media.collections.empty") : null);
         RefreshActions();
         FocusList();
@@ -197,6 +236,7 @@ internal sealed class MediaCollectionsDialog : Window
             {
                 Edit.Save => await _store.CreateAsync(expected, name, _currentFilters!, _lifetime),
                 Edit.Rename => await _store.RenameAsync(expected, edited!.Value, name, _lifetime),
+                Edit.Replace => await _store.ReplaceDefinitionAsync(expected, edited!.Value, _currentFilters!, _lifetime),
                 Edit.Delete => await _store.DeleteAsync(expected, edited!.Value, _lifetime),
                 _ => throw new InvalidOperationException("No collection edit is active.")
             };
@@ -210,9 +250,14 @@ internal sealed class MediaCollectionsDialog : Window
         catch (MediaCollectionRevisionException changed)
         {
             if (_closed) return;
+            bool deleted = edited.HasValue && !changed.Snapshot.Searches.Any(search => search.Id == edited.Value);
             ShowSnapshot(changed.Snapshot, edited);
-            SetStatus(Texts.T(edited.HasValue && !changed.Snapshot.Searches.Any(search => search.Id == edited.Value)
-                ? "media.collections.conflictDeleted" : "savedSearch.conflict"));
+            if (_edit == Edit.Replace)
+            {
+                if (deleted) _list.SelectedItem = null;
+                EndEdit();
+            }
+            SetStatus(Texts.T(deleted ? "media.collections.conflictDeleted" : "savedSearch.conflict"));
         }
         catch (InvalidDataException error) when (PrivateStoreLimit.TryDescribe(error, out _, out long limit))
         {
@@ -226,7 +271,7 @@ internal sealed class MediaCollectionsDialog : Window
             {
                 RefreshActions();
                 if (_edit == Edit.None) FocusList();
-                else if (_edit != Edit.Delete) _name.Focus();
+                else if (_edit is Edit.Save or Edit.Rename) _name.Focus();
             }
         }
     }
@@ -239,15 +284,18 @@ internal sealed class MediaCollectionsDialog : Window
         bool list = _edit == Edit.None;
         bool ready = !_busy && !_lifetime.IsCancellationRequested && _snapshot is not null;
         _editor.IsVisible = !list;
+        _comparison.IsVisible = _edit == Edit.Replace;
+        _list.IsVisible = !_comparison.IsVisible;
         _list.IsEnabled = list && ready;
-        _save.IsVisible = _open.IsVisible = _rename.IsVisible = _delete.IsVisible = _close.IsVisible = list;
+        _save.IsVisible = _open.IsVisible = _rename.IsVisible = _replace.IsVisible = _delete.IsVisible = _close.IsVisible = list;
         _cancel.IsVisible = _confirm.IsVisible = !list;
         _name.IsVisible = _edit is Edit.Save or Edit.Rename;
         _name.IsEnabled = ready;
         _save.IsEnabled = list && ready && _currentFilters is not null;
         _open.IsEnabled = _rename.IsEnabled = _delete.IsEnabled = list && ready && Selected is not null;
+        _replace.IsEnabled = _open.IsEnabled && _currentFilters is not null;
         _cancel.IsEnabled = !_busy;
-        _confirm.IsEnabled = ready && !list && (_edit != Edit.Delete ? ValidName() : true)
+        _confirm.IsEnabled = ready && !list && (!_name.IsVisible || ValidName())
             && (_editId is not { } id || _snapshot!.Searches.Any(search => search.Id == id));
         _confirm.IsDefault = _name.IsVisible;
     }
