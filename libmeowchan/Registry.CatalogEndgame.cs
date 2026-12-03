@@ -30,6 +30,6 @@ public sealed partial class Registry
     }
 
     private static void ApplyThreadEndgame(BaseThread thread, ObservedCatalogPages? pages) =>
-        thread.ObserveEndgame(pages != null && pages.LastPageThreads.Contains(thread.ThreadId)
+        thread.ObserveEndgame(!thread.ArchivesOnce && pages != null && pages.LastPageThreads.Contains(thread.ThreadId)
             ? new ThreadEndgame(pages.LastPage, pages.ObservedAtUtc) : null);
 }

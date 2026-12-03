@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Net;
+using MeowChan.Archive;
 using MeowChan.Boards.Base;
 using MeowChan.Boards.FourChan;
 using MeowChan.Boards.EightKun;
 using MeowChan.Downloader;
 using MeowChan.Interfaces;
+using MeowChan.Persistence;
 
 namespace MeowChan.Tests;
 
@@ -149,6 +151,64 @@ public sealed class CatalogEndgameTests
         await registry.RemoveBoardAsync(watch).WaitAsync(TestWait.Timeout);
         Assert.Null(g.GetSnapshot(default).Endgame);
         Assert.Equal(1, catalogReads);
+    }
+
+    [Fact]
+    public async Task LastPageObservationOnlyAffectsTheRegularWatch()
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = ProfileLease.Acquire(folder.Path);
+        await using ThreadContentRuntime content = new(folder.Path, lease);
+        const string boardUrl = "https://boards.4chan.org/g/";
+        const string regularUrl = boardUrl + "thread/123";
+        const string archiveUrl = boardUrl + "thread/124";
+        TaskCompletionSource releaseArchive = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int archiveReads = 0;
+        using HttpClient client = new(new DelegateHandler(async (request, token) =>
+        {
+            string body;
+            switch (request.RequestUri!.AbsolutePath)
+            {
+                case "/boards.json":
+                    body = """{"boards":[{"board":"g","title":"Technology"}]}""";
+                    break;
+                case "/g/thread/123.json":
+                    body = """{"posts":[{"no":123}]}""";
+                    break;
+                case "/g/thread/124.json":
+                    Interlocked.Increment(ref archiveReads);
+                    await releaseArchive.Task.WaitAsync(token);
+                    body = """{"posts":[{"no":124}]}""";
+                    break;
+                case "/g/catalog.json":
+                    body = """[{"page":1,"threads":[]},{"page":2,"threads":[{"no":123},{"no":124}]}]""";
+                    break;
+                default:
+                    throw new InvalidOperationException("Unexpected source request.");
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
+        }));
+        var queue = new DownloadQueue(1, 1 << 20) { AdaptiveRecheck = new(900, 900, 900) };
+        await using var registry = new Registry([new FourChanImageBoard(client)], queue, folder.Path,
+            TimeSpan.FromMinutes(15), 900, contentRuntime: content);
+        await registry.StartAsync(lease);
+        IThread regular = (await registry.AddAsync(regularUrl)).Thread!;
+        BaseThread archive;
+        using (ProfileAdmissionToken command = lease.Admission.EnterOrdinaryWriter())
+            archive = Assert.IsAssignableFrom<BaseThread>((await registry.AddAdmittedAsync(archiveUrl, command, archiveOnce: true)).Thread);
+        try
+        {
+            await TestWait.UntilAsync(() => Volatile.Read(ref archiveReads) == 1);
+            await registry.AddAsync(boardUrl);
+            await TestWait.UntilAsync(() => regular.GetSnapshot(default).Endgame?.LastPage == 2);
+            Assert.Null(archive.GetSnapshot(default).Endgame);
+            Assert.False(archive.IsInCatalogEndgame);
+        }
+        finally { releaseArchive.TrySetResult(); }
+
+        await TestWait.UntilAsync(() => registry.Threads.Count == 1);
+        Assert.Same(regular, Assert.Single(registry.Threads));
+        Assert.Equal(1, Volatile.Read(ref archiveReads));
     }
 
     private sealed class ClockedThread(IBoard board, TimeProvider clock)
