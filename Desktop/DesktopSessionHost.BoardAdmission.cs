@@ -61,7 +61,7 @@ internal sealed partial class DesktopSessionHost
         // The passive archive reader needs neither a profile writer nor a catalog preview slot.
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _startupCancellation.Token);
         token = lifetime.Token;
-        return await Task.Run(async () =>
+        return await Task.Run(() =>
         {
             token.ThrowIfCancellationRequested();
             EnsureReady();
@@ -73,9 +73,8 @@ internal sealed partial class DesktopSessionHost
             int limit = Config.BoardSuggestionLimit;
             try
             {
-                IReadOnlyList<BoardTitleHistory> rows;
-                await using (ArchiveReader reader = await OpenArchiveReaderAsync(token).ConfigureAwait(false))
-                    rows = await reader.ReadBoardTitleHistoryAsync(board.Source, board.Board, scan, token).ConfigureAwait(false);
+                IReadOnlyList<BoardTitleHistory> rows = ArchiveReader.ReadBoardTitleHistory(
+                    ProfileDirectory, board.Source, board.Board, scan, token);
                 return TitlePatternMiner.Mine(rows, board.Board, now, minimum, limit, token);
             }
             catch (FileNotFoundException) { return new BoardTitleSuggestions(0, now, []); }

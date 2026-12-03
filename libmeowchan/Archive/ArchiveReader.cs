@@ -379,19 +379,7 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         lock (_readGate)
         {
             ObjectDisposedException.ThrowIf(_disposed != 0, this);
-            Task<T> pending = Task.Run(() =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                using SqliteConnection connection = ArchiveSql.OpenConnection(DatabasePath, SqliteOpenMode.ReadOnly);
-                using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
-                ArchiveSql.ValidateSchema(connection, transaction);
-                T value;
-                try { value = read(connection, transaction); }
-                catch (Exception) when (cancellationToken.IsCancellationRequested) { throw new OperationCanceledException(cancellationToken); }
-                cancellationToken.ThrowIfCancellationRequested();
-                transaction.Commit();
-                return value;
-            }, cancellationToken);
+            Task<T> pending = Task.Run(() => ReadSnapshot(DatabasePath, read, cancellationToken), cancellationToken);
             _reads.Add(pending);
             _ = pending.ContinueWith(completed =>
             {
@@ -399,6 +387,21 @@ public sealed partial class ArchiveReader : IAsyncDisposable
             }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             return pending;
         }
+    }
+
+    private static T ReadSnapshot<T>(string databasePath, Func<SqliteConnection, SqliteTransaction, T> read,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using SqliteConnection connection = ArchiveSql.OpenConnection(databasePath, SqliteOpenMode.ReadOnly);
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        ArchiveSql.ValidateSchema(connection, transaction);
+        T value;
+        try { value = read(connection, transaction); }
+        catch (Exception) when (cancellationToken.IsCancellationRequested) { throw new OperationCanceledException(cancellationToken); }
+        cancellationToken.ThrowIfCancellationRequested();
+        transaction.Commit();
+        return value;
     }
 
     /// <summary>Closes admission and waits for admitted reads to release their connections.</summary>
