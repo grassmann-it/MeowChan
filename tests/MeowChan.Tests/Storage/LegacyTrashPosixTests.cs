@@ -190,7 +190,8 @@ public sealed class LegacyTrashPosixTests
 
         Assert.False(service.CanPurge);
         Assert.Throws<PlatformNotSupportedException>(() => service.Purge(parked.Id, _ => throw new InvalidOperationException(), admission, default));
-        using ILegacyTrashFile payload = Assert.IsType<LegacyMediaPosixFile>(LegacyMediaPosixFile.OpenVerified(parked.Payload, approved.Evidence, default));
+        using ILegacyTrashFile? opened = LegacyMediaPosixFile.OpenVerified(parked.Payload, approved.Evidence, default);
+        LegacyMediaPosixFile payload = Assert.IsType<LegacyMediaPosixFile>(opened);
         Assert.Throws<PlatformNotSupportedException>(payload.Purge);
 
         Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
@@ -315,7 +316,8 @@ public sealed class LegacyTrashPosixTests
 
     private static LegacyTrashFileEvidence EvidenceAt(LegacyTrashLocation location)
     {
-        using ILegacyTrashFile file = Assert.IsType<LegacyMediaPosixFile>(LegacyMediaPosixFile.OpenVerified(location, null, default));
+        using ILegacyTrashFile? opened = LegacyMediaPosixFile.OpenVerified(location, null, default);
+        LegacyMediaPosixFile file = Assert.IsType<LegacyMediaPosixFile>(opened);
         return file.Evidence;
     }
 
