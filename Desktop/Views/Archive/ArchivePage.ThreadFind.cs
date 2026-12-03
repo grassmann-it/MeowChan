@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -24,6 +25,7 @@ public partial class ArchivePage
     private long _threadFindRequest;
     private ReaderThreadFindIndex? _threadFindResult;
     private ReaderPostProjection? _threadFindProjection;
+    private HashSet<string>? _threadFindRevealedSpoilers;
     private int _threadFindCursor = -1;
     private string _threadFindStatus = "readerFind.ready";
     internal Task ThreadFindTask { get; private set; } = Task.CompletedTask;
@@ -156,6 +158,7 @@ public partial class ArchivePage
         _threadFindCancellation?.Cancel();
         _threadFindResult = null;
         _threadFindProjection = null;
+        _threadFindRevealedSpoilers = null;
         _threadFindCursor = -1;
         ReaderFindListToggle.IsChecked = false;
         _threadFindStatus = "readerFind.ready";
@@ -180,12 +183,20 @@ public partial class ArchivePage
             ThreadFindTask = SearchThreadFindAsync();
     }
 
+    private void RefreshThreadFindSpoilers()
+    {
+        if (_threadFindRevealedSpoilers is { } revealed
+            && !revealed.SetEquals(CaptureReaderRevealedSpoilers()))
+            RefreshThreadFindVisibility();
+    }
+
     private async Task SearchThreadFindAsync()
     {
         long request = ++_threadFindRequest;
         _threadFindCancellation?.Cancel();
         _threadFindResult = null;
         _threadFindProjection = null;
+        _threadFindRevealedSpoilers = null;
         _threadFindCursor = -1;
         var thread = _thread;
         string query = ReaderFindQuery.Text ?? "";
@@ -196,6 +207,8 @@ public partial class ArchivePage
         LocalizeThreadFind();
         if (_ended || thread == null || projection == null || _threadFindStatus != "readerFind.searching") return;
         bool hideSpoilers = ReaderSpoilerModePreference != ReaderSpoilerMode.Always;
+        var revealedSpoilers = hideSpoilers ? CaptureReaderRevealedSpoilers() : null;
+        _threadFindRevealedSpoilers = revealedSpoilers;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _threadFindCancellation = cancellation;
         try
@@ -203,7 +216,7 @@ public partial class ArchivePage
             var factory = ThreadFindIndexFactory;
             var result = await Task.Run(() => factory != null ? factory(thread, query, cancellation.Token)
                 : ReaderThreadFindIndex.Create(thread, query, cancellationToken: cancellation.Token,
-                    visiblePosts: projection, hideSpoilers: hideSpoilers), cancellation.Token);
+                    visiblePosts: projection, hideSpoilers: hideSpoilers, revealedSpoilers: revealedSpoilers), cancellation.Token);
             if (!AcceptThreadFind(request, result) || cancellation.IsCancellationRequested
                 || !ReferenceEquals(VisibleThreadProjection, projection)) return;
             _threadFindProjection = projection;

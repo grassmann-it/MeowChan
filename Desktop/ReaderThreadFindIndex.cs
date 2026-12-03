@@ -42,7 +42,8 @@ internal sealed class ReaderThreadFindIndex
 
     internal static ReaderThreadFindIndex Create(ArchivedThreadView thread, string query,
         ReaderFindLimits? limits = null, CancellationToken cancellationToken = default,
-        ReaderPostProjection? visiblePosts = null, bool hideSpoilers = false)
+        ReaderPostProjection? visiblePosts = null, bool hideSpoilers = false,
+        IReadOnlySet<string>? revealedSpoilers = null)
     {
         ArgumentNullException.ThrowIfNull(thread);
         ArgumentNullException.ThrowIfNull(query);
@@ -113,7 +114,7 @@ internal sealed class ReaderThreadFindIndex
             ArchiveTextMark[] spoilers = Array.Empty<ArchiveTextMark>();
             if (field == ReaderFindField.Body)
             {
-                if (hideSpoilers)
+                if (hideSpoilers && revealedSpoilers?.Contains(post.PostId) != true)
                 {
                     var projection = ArchiveText.PlainTextWithMarks(raw);
                     text = projection.Text;

@@ -25,6 +25,7 @@ internal static class ReaderThreadFindChecks
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
     private const string Needle = "w17needle";
     private const string Body = "before w17needle between w17needle after";
+    private const string SpoilerNeedle = "w17spoiler";
     private const string Emoji = "\U0001F63A";
     private static readonly string MixedBoundary = new string('a', 510) + Emoji;
     private static readonly string EmojiBoundary = string.Concat(Enumerable.Repeat(Emoji, 256));
@@ -47,7 +48,8 @@ internal static class ReaderThreadFindChecks
             {
                 CapturedPost[] posts = Enumerable.Range(0, 651).Select(i => new CapturedPost(
                     (int.Parse(id.Thread!) + i).ToString(), i, PostFieldPresence.All,
-                    Html: i switch { 647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
+                    Html: i switch { 645 or 646 => "<s>" + SpoilerNeedle + "</s>",
+                        647 => LongNeedle + " " + LongNeedle, 648 => MixedBoundary, 649 => EmojiBoundary,
                         650 => Body, _ => "offline plain post " + i })).ToArray();
                 await catalog.CaptureAsync(new CapturedThreadSnapshot(id,
                     "https://boards.4chan.org/g/thread/" + id.Thread, "Offline find fixture",
@@ -160,6 +162,20 @@ internal static class ReaderThreadFindChecks
             Require(!C<Button>("ReaderFindPrevious").IsEnabled && !C<Button>("ReaderFindNext").IsEnabled
                 && !C<TextBlock>("ReaderFindStatus").IsEffectivelyVisible
                 && C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0, "No-hit query retained hits.");
+            query.Text = SpoilerNeedle;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 0);
+            ArchivePostRow spoiler = ((ReaderPostRows)posts.ItemsSource!)[646];
+            spoiler.SpoilersRevealed = true;
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 1);
+            Click("ReaderFindNext");
+            Require(posts.SelectedItem is ArchivePostRow { Id: "1646" }, "Find did not jump to the revealed spoiler.");
+            spoiler.SpoilersRevealed = false;
+            Require(C<TextBlock>("ReaderFindExcerpt").Inlines!.Count == 0,
+                "Concealing a spoiler left its search excerpt visible.");
+            await page.ThreadFindTask.WaitAsync(Deadline);
+            Status(0, 0);
             previous = page.ThreadFindTask;
             query.Text = Needle;
             await UntilAsync(() => !ReferenceEquals(previous, page.ThreadFindTask));

@@ -646,6 +646,7 @@ public partial class ArchivePage : UserControl
         Dispatcher.UIThread.Post(UpdateUnreadReturn, DispatcherPriority.Background);
         RenderMedia();
         AnnounceProjection();
+        RefreshThreadFindSpoilers();
     }
 
     private readonly record struct PostRowContext(ArchivedThreadView Thread, string? OpeningPost,
@@ -706,6 +707,12 @@ public partial class ArchivePage : UserControl
             if (row.ShowsMedia) ReservePreviewSize(threadId, row.Id, attachment);
         }
         RestorePostInteraction(row, context.Interaction, threadId);
+        row.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(ArchivePostRow.SpoilersRevealed)
+                && ArchivePosts.ItemsSource is ReaderPostRows rows && rows.IndexOf(row) >= 0)
+                RefreshThreadFindSpoilers();
+        };
         return row;
     }
 

@@ -169,6 +169,7 @@ public partial class ArchivePage
             _threadFindCancellation?.Cancel();
             _threadFindResult = null;
             _threadFindProjection = null;
+            _threadFindRevealedSpoilers = null;
             ReaderFindListToggle.IsChecked = false;
             _threadFindCursor = -1;
             _threadFindStatus = "readerFind.ready";
