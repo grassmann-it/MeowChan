@@ -51,6 +51,7 @@ namespace MeowChan
             _mediaStampWrite?.Cancel();
             _selectionTagPopover?.Close(QuickTagPopoverCloseReason.Stale);
             _selectionTag?.CloseForLifetime();
+            _selectionTableDialog?.Close();
             _presentIndex = null;
             if (_providerEntries > 0)
             {

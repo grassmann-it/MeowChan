@@ -82,6 +82,7 @@ public static partial class WorkViewPolicy
         // MP2: queueing comes before tagging together, in the bar (direct from Simple on, like tagging) and under its More.
         new("media.selection.queue", WorkViewPage.Media, WorkViewKind.Action, Overflow, Direct, Direct, OverflowOrder: 5),
         new("media.selection.album-add", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 18),
+        new("media.selection.copy-table", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 21),
         new("media.selection.export", WorkViewPage.Media, WorkViewKind.Action, Overflow, Overflow, Overflow, OverflowOrder: 20),
     ];
 }

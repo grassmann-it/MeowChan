@@ -1734,6 +1734,7 @@ public sealed partial class MediaPage : UserControl
         _occurrences?.Close();
         CloseSizeOverview();
         _selectionTag?.CloseForLifetime();
+        _selectionTableDialog?.Close();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
         CancelPanelLoad();

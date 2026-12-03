@@ -104,6 +104,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_selTag, "media.selection.tag");
         WorkViewElement.SetId(_selAddToAlbum, "media.selection.album-add");
         _selAddToAlbum.Click += (_, _) => RequestAlbums(fromSelection: true);
+        WorkViewElement.SetId(_selCopyTable, "media.selection.copy-table");
         WorkViewElement.SetId(_selExport, "media.selection.export");
         WorkViewElement.SetId(_selQueue, "media.selection.queue");
         WorkViewElement.SetId(_selStamp, "media.selection.stamp");
@@ -225,13 +226,15 @@ public sealed partial class MediaPage
         Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         WorkViewGate.Apply(_selTag, view);
         WorkViewGate.Apply(_selExport, view);
+        WorkViewGate.Apply(_selCopyTable, view);
+        _selCopyTable.IsEnabled = MatchProjectionReady;
         WorkViewGate.Apply(_selQueue, view);
         WorkViewGate.Apply(_selGallery, view);
         WorkViewGate.Apply(_selStamp, view, stateVisible: TagServices != null);
         if (!_stampHasTags) _selStamp.IsVisible = false;
         WorkViewGate.Apply(_selAddToAlbum, view, stateVisible: _albumStore is not null && _grid.Selection.Count > 0);
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
-        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport, _selAddToAlbum); // taken before the width hides more
+        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport, _selAddToAlbum, _selCopyTable); // taken before the width hides more
         ApplySelectionLevel(); // what the selection line's width moves under its More as well (MediaPage.Selection.cs)
         UpdateMore(_selMore, SelectionOverflow());
         if (previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible)

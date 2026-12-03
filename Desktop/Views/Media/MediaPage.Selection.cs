@@ -87,6 +87,7 @@ public sealed partial class MediaPage
         CommandBindings.EnsureIconBeforeText(_selClear, "x");
         _selTag.Click += async (_, _) => await TagSelectionAsync();
         _selGallery.Click += (_, _) => OpenActions.Start(OpenSelectionGalleryAsync, "media.selection.gallery");
+        _selCopyTable.Click += (_, _) => OpenActions.Start(CopySelectionTableAsync, "media.selection.copyTable");
         _selExport.Click += async (_, _) => await ExportSelectionAsync();
         _selClear.Click += (_, _) => ClearSelection();
         // Escape that left the media panel unhandled: its level of the page's ladder (after the focus mode, which MediaPage.Focus.cs ends here first).
@@ -100,6 +101,7 @@ public sealed partial class MediaPage
 
     private void LocalizeSelection()
     {
+        _selCopyTable.Content = Texts.T("media.selection.copyTable");
         _selExport.Content = Texts.T("media.selection.export");
         ApplyClearLabel();
         ResetSelectionFit();

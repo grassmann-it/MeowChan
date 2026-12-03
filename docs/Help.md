@@ -2630,7 +2630,9 @@ the header even when nothing is selected.
 
 The selection has its own count and actions: **Edit tags…** and **Open in
 gallery** for one item; **Tag together…** and **Selection as gallery** for several.
-Use selection **More** for **Export** and for actions that do not fit. An empty
+Use selection **More** for **Export**, **Copy as table…**, and actions that do not fit.
+The table preview lists the row count and columns before copying the displayed
+file name, bytes, stars and color label for each selected tile. An empty
 stamp is disabled there with an explanation. On the Tagging page the same
 selection wording applies; queue and group controls remain separate, and model
 suggestions in the selection bar refer to a single selected item.
@@ -2647,7 +2649,9 @@ Prüfe vor dem Stempeln die Datei- und Tag-Anzahl und bestätige mit
 **Rückgängig** bleiben auch ohne Auswahl erreichbar.
 Die Auswahlzeile unterscheidet **Tags bearbeiten…** und **In Galerie öffnen**
 für eine Datei von **Gemeinsam taggen…** und **Auswahl als Galerie** für mehrere.
-**Exportieren** steht unter **Mehr** in der Auswahlzeile, ebenso die Aktionen,
+**Exportieren** und **Als Tabelle kopieren…** stehen unter **Mehr** in der
+Auswahlzeile. Die Tabellenvorschau nennt die Zeilenzahl und die Spalten für
+Dateiname, Bytes, Sterne und Farblabel. Dort stehen auch die Aktionen,
 die bei wenig Platz nicht direkt hineinpassen.
 
 In **Media → More → Formats and sizes**, the overview groups all results of the
