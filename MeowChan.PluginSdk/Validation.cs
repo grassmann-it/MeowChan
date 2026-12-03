@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 
@@ -1372,10 +1373,15 @@ public static partial class SdkValidation
             AllowedHttpUri(request.Url, source, path + ".url");
             Headers(request.Headers, path + ".headers", requestHeaders: true);
             Validators(request.Validators, path + ".validators");
-            if (request.Headers is not null && request.Headers.Keys.Any(name =>
-                (request.Validators?.EntityTag is not null && name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase))
-                || (request.Validators?.LastModified is not null && name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase))))
-                Add(path + ".headers", "duplicate_validator", "Provide each conditional validator through one input only.");
+            if (request.Headers is null || request.Validators is null) return;
+            foreach ((string name, string value) in request.Headers)
+            {
+                if (name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase) && request.Validators.EntityTag is not null)
+                    Add(path + ".headers", "duplicate_validator", "Provide the entity tag through one input only.");
+                if (name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase) && request.Validators.LastModified is { } modified
+                    && !string.Equals(value, modified.UtcDateTime.ToString("R", CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                    Add(path + ".headers", "duplicate_validator", "The modification date must match its canonical HTTP header.");
+            }
         }
 
         internal void AllowedHttpUri(Uri? uri, SourceDescription? source, string path)

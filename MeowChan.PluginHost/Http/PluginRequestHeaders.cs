@@ -14,6 +14,9 @@ internal static class PluginRequestHeaders
         if (request.Headers is not null)
             foreach ((string name, string value) in request.Headers)
             {
+                // Validation accepts matching legacy date inputs. Emit just the structured date below.
+                if (request.Validators?.LastModified is not null && name.Equals("If-Modified-Since", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (name.Equals("If-None-Match", StringComparison.OrdinalIgnoreCase))
                     message.Headers.IfNoneMatch.ParseAdd(value);
                 else
