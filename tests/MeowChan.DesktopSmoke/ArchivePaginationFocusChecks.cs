@@ -163,8 +163,10 @@ internal static class ArchivePaginationFocusChecks
             Program.CaptureWindow(host, "smoke-archive-pager-wide-first.png");
 
             Button(ArchivePagerPanel.ButtonKind.Page, 1).Focus();
-            host.Width = 376;
-            await Program.WaitUntilAsync(() => navigation.Bounds.Width < 392 && VisibleButtons().Count(button => button.Page > 0) < 12);
+            // Keep the selected thread and its list visible beside the reader while shrinking the list pane.
+            page.ArchiveSplitPreference = 376;
+            await Program.WaitUntilAsync(() => navigation.IsEffectivelyVisible && navigation.Bounds.Width < 392
+                && VisibleButtons().Count(button => button.Page > 0) < 12);
             await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
             check(markerLabel.IsVisible && markerLabel.Text == markedAnchor && ReferenceEquals(rows.SelectedItem, anchor)
                 && Button(ArchivePagerPanel.ButtonKind.Page, 1).IsFocused,
