@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
@@ -55,12 +56,7 @@ internal static class TileHoverPreviewNativeChecks
             await native.ClickButtonAsync(settings);
             await Program.WaitUntilAsync(() => shell.GetVisualDescendants().OfType<SettingsEditor>().Any(editor => editor.IsEffectivelyVisible));
             SettingsEditor editor = shell.GetVisualDescendants().OfType<SettingsEditor>().Single(candidate => candidate.IsEffectivelyVisible);
-            editor.OpenSectionNavigation();
-            editor.GoToSection("settings.reading-media");
-            ToggleSwitch toggle = editor.FindControl<ToggleSwitch>("TileHoverPreviewInput")!;
-            await Program.WaitUntilAsync(() => toggle.IsEffectivelyVisible && toggle.IsChecked == false);
-            toggle.BringIntoView();
-            await Program.WaitUntilAsync(() => toggle.IsArrangeValid && toggle.Bounds.Width > 0);
+            ToggleSwitch toggle = await PlaceHoverSwitchAsync(shell, editor);
             await native.ClickAsync(toggle);
             await Program.WaitUntilAsync(() => toggle.IsChecked == true);
             Button save = editor.FindControl<Button>("SaveSettingsButton")!;
@@ -79,6 +75,33 @@ internal static class TileHoverPreviewNativeChecks
             await Program.WaitUntilAsync(() => Overlay(picture) == null);
         }
         finally { Directory.Delete(profile, recursive: true); }
+    }
+
+    private static async Task<ToggleSwitch> PlaceHoverSwitchAsync(Window shell, SettingsEditor editor)
+    {
+        await SettingsSectionChecks.OpenAsync(editor, "settings.reading-media");
+        ToggleSwitch toggle = editor.FindControl<ToggleSwitch>("TileHoverPreviewInput")!;
+        ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
+        await Program.WaitUntilAsync(() => toggle.IsEffectivelyVisible && toggle.IsChecked == false && toggle.IsArrangeValid
+            && toggle.Bounds.Width > 0 && toggle.Bounds.Height > 0 && scroll.Viewport.Height > 0);
+        var viewport = toggle.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+        Point Center() => new Rect(toggle.Bounds.Size).Center;
+
+        // The form arranges rows even when clipped by the scroll viewport. Position the
+        // actual switch after the category jump settles, then verify its native hit point.
+        Point initial = toggle.TranslatePoint(Center(), viewport)
+            ?? throw new InvalidOperationException("The hover switch is outside the settings scroll presentation.");
+        double maximum = Math.Max(0, scroll.Extent.Height - scroll.Viewport.Height);
+        scroll.Offset = new Vector(scroll.Offset.X,
+            Math.Clamp(scroll.Offset.Y + initial.Y - scroll.Viewport.Height / 2, 0, maximum));
+
+        await Program.WaitUntilAsync(() => shell.IsActive && MediaInteractionSmokeHelpers.IsPointerTargetReady(toggle)
+            && toggle.TranslatePoint(Center(), viewport) is { } inViewport && new Rect(viewport.Viewport).Contains(inViewport)
+            && shell.Screens.ScreenFromWindow(shell)?.WorkingArea.Contains(toggle.PointToScreen(Center())) == true,
+            () => $"Hover switch not reachable: scroll={scroll.Offset}, viewport={viewport.Viewport}, "
+                + $"position={toggle.TranslatePoint(Center(), viewport)}, scale={shell.RenderScaling}, "
+                + $"work area={shell.Screens.ScreenFromWindow(shell)?.WorkingArea}.");
+        return toggle;
     }
 
     private static async Task CheckBooruAsync(MainWindow owner)
