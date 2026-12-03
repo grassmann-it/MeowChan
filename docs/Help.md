@@ -955,14 +955,17 @@ one-shot and watcher findings retain their provenance.
 In **Settings → Reading & media**, enable **Enlarge Media and Booru tiles on
 hover** and choose **Save**. Rest the pointer on an image in **Media** or
 **Booru → Grid** to enlarge the still preview already on its tile. A video
-tile can show its existing poster. Move away, scroll or press **Esc** to close
-the preview.
+tile can show its existing poster. Hover enlargement is unavailable for blurred
+or hidden Booru previews, even while you temporarily reveal a blurred image. Move
+away, scroll or press **Esc** to close an enlarged preview.
 
 Aktiviere unter **Einstellungen → Lesen & Medien** die Option **Medien- und
 Booru-Kacheln beim Überfahren vergrößern** und speichere. Halte den Mauszeiger
 in **Medien** oder **Booru → Raster** kurz über ein Bild. Das vorhandene
-Vorschaubild erscheint größer, bei Videos das vorhandene Standbild. Bewege
-den Zeiger weg, scrolle oder drücke **Esc**, um die Vorschau zu schließen.
+Vorschaubild erscheint größer, bei Videos das vorhandene Standbild. Für
+weichgezeichnete oder ausgeblendete Booru-Vorschauen bleibt die Vergrößerung
+gesperrt, auch wenn du ein weichgezeichnetes Bild kurz einblendest. Bewege
+den Zeiger weg, scrolle oder drücke **Esc**, um die vergrößerte Vorschau zu schließen.
 
 Choose **Gallery** above the results or **Open in gallery** on a result card.
 Enter or a double-click on the body of an unsaved result opens the gallery. For
