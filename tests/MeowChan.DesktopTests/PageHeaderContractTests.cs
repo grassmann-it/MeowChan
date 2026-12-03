@@ -12,6 +12,9 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
+using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
 
@@ -274,14 +277,17 @@ public sealed class PageHeaderContractTests
         try
         {
             page.IsAvailable = true;
-            ShowAtWidth(window, page, width);
+            window.Show();
+            LayoutAtWidth(window, page, width);
             Grid toolbar = page.ToolbarRow;
             StackPanel header = Assert.Single(toolbar.GetVisualAncestors().OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
             Assert.Equal(Orientation.Vertical, header.Orientation);
             Visual[] contents = header.GetVisualDescendants().ToArray();
             TextBlock title = Assert.Single(contents.OfType<TextBlock>(), text => text.Classes.Contains("page-title"));
+            TextBlock subtitle = Assert.Single(contents.OfType<TextBlock>(), text => text.Text == Texts.T("media.subtitle"));
             Button open = Assert.Single(contents.OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
-            Assert.Equal(new Visual[] { title, open, toolbar }, contents.Where(item => item == title || item == open || item == toolbar));
+            Assert.Equal(new Visual[] { title, open, subtitle, toolbar },
+                contents.Where(item => item == title || item == open || item == subtitle || item == toolbar));
             Assert.Equal(Texts.T("media.title"), title.Text);
             Assert.Equal("Verwaltete Bilder", AutomationProperties.GetName(open));
             TextBlock label = Assert.Single(open.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Verwaltete Bilder");
@@ -293,7 +299,10 @@ public sealed class PageHeaderContractTests
             AssertTextFits(label, BoundsWithin(label, open));
             Assert.True(titleBounds.Right <= openBounds.Left + 0.5);
             Assert.InRange(openBounds.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
-            Assert.True(BoundsWithin(toolbar, header).Top >= Math.Max(titleBounds.Bottom, openBounds.Bottom) - 0.5);
+            Rect subtitleBounds = BoundsWithin(subtitle, header);
+            AssertTextFits(subtitle, subtitleBounds);
+            Assert.True(subtitleBounds.Top >= Math.Max(titleBounds.Bottom, openBounds.Bottom) - 0.5);
+            Assert.True(BoundsWithin(toolbar, header).Top >= subtitleBounds.Bottom - 0.5);
             Assert.Equal(MediaToolbarLayout.Level.Compact, page.ToolbarLevel);
             Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaMore" }
                 .Select(name => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name)).ToArray();
@@ -318,45 +327,102 @@ public sealed class PageHeaderContractTests
     [InlineData(1920, false)]
     [InlineData(760, true)]
     [InlineData(640, true)]
-    public void TheTaggingTitlePrecedesStartAndProgressAndTheToolbarWrapsWhenNarrow(double width, bool wraps) => BooruComponentDispatcher.Run(() =>
-    {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
-        using TempDirectory profile = new();
-        DesktopSessionHost host = new(profile.Path, []);
-        TaggingPage page = new(host);
-        Window window = new() { Width = width, Height = 640, Content = page };
-        try
+    public void TheTaggingTitlePrecedesStartAndProgressAndTheToolbarWrapsWhenNarrow(double width, bool wraps) =>
+        WithTaggingPage(width, async (host, page, window) =>
         {
-            ShowAtWidth(window, page, width);
+            TagQueueItem reviewed = Item(1), pending = Item(2);
+            await host.EnqueueTagQueueAsync([reviewed, pending]);
+            await host.SetTagQueueStatesAsync([KeyValuePair.Create(reviewed.Key, TagQueueState.Done)]);
+            await page.ActivateAsync();
+            LayoutAtWidth(window, page, width);
+
+            Assert.False(page.IsBusy);
+            Assert.False(page.ErrorPanel.IsEffectivelyVisible);
+            Assert.Equal(new[] { reviewed.Key, pending.Key }, page.Queue.Items.Select(item => item.Key));
+            Assert.Equal(1, page.Queue.Done);
+            Assert.Equal(1, page.Queue.Open);
+            Assert.True(page.StartButton.IsEffectivelyEnabled);
+
             TaggingHeader header = page.Header;
+            BoundsWithin(header, page);
             Grid walk = Assert.IsType<Grid>(header.Children[0]);
             Assert.Equal(new[] { "TaggingTitle", "TaggingStart", "TaggingProgress" }, walk.Children.Select(child => child.Name));
             TextBlock title = Assert.IsType<TextBlock>(walk.Children[0]);
+            Assert.Equal(Texts.T("tagging.page.title"), title.Text);
+            Assert.Same(page.StartButton, walk.Children[1]);
+            string startText = Texts.T("tagging.page.continue", 2);
+            Assert.Equal(startText, AutomationProperties.GetName(page.StartButton));
+            TextBlock startLabel = Assert.Single(page.StartButton.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == startText);
+            DockPanel progress = Assert.IsAssignableFrom<DockPanel>(walk.Children[2]);
             Rect titleBounds = BoundsWithin(title, walk);
-            Rect start = BoundsWithin(page.StartButton, walk), progress = BoundsWithin(walk.Children[2], walk);
+            Rect startBounds = BoundsWithin(page.StartButton, walk), progressBounds = BoundsWithin(progress, walk);
             AssertTextFits(title, titleBounds);
-            Assert.True(titleBounds.Right <= start.Left + 0.5 && start.Right <= progress.Left + 0.5);
+            AssertTextFits(startLabel, BoundsWithin(startLabel, page.StartButton));
+            Assert.True(titleBounds.Right <= startBounds.Left + 0.5 && startBounds.Right <= progressBounds.Left + 0.5);
 
-            BoundsWithin(header, page);
+            ProgressBar track = Assert.Single(progress.Children.OfType<ProgressBar>(),
+                control => AutomationProperties.GetAutomationId(control) == "TaggingProgressBar");
+            Assert.Equal(50d, track.Value);
+            Assert.Equal(Texts.T("tagging.page.progress.reviewed", 1, 2), page.ProgressText.Text);
+            Rect trackBounds = BoundsWithin(track, progress), countBounds = BoundsWithin(page.ProgressText, progress);
+            Assert.True(trackBounds.Width >= TaggingHeaderSettings.ProgressMinWidth - 1 && trackBounds.Right <= countBounds.Left + 0.5);
+            AssertTextFits(page.ProgressText, countBounds);
+
             Control presentation = Assert.Single(header.Children, group => group.Name == "TaggingListPresentation");
             Rect last = BoundsWithin(presentation, header);
             Assert.Equal(wraps, last.Top >= walk.Bounds.Bottom - 0.5);
-            Rect[] groups = header.Children.Where(group => group.IsVisible).Select(group => BoundsWithin(group, header)).ToArray();
+            Rect[] groups = header.Children.Select(group => BoundsWithin(group, header)).ToArray();
             foreach ((Rect before, Rect after) in groups.Zip(groups.Skip(1)))
                 Assert.True(after.Top >= before.Bottom - 0.5 || (after.Bottom > before.Top && after.Left >= before.Right - 0.5),
                     $"Tagging groups overlap or are out of order at {width} DIP: {before}, {after}.");
-        }
-        finally
+
+            TagQueueItem Item(int number) => new(new ResourceId("4chan", "g", "123"), host.ProfileDirectory,
+                "asset-" + number, number.ToString("x64"), 100, "media-" + number, "original", "1",
+                null, null, null, false, null, $"file-{number}.png", SavedMediaKind.Image, TagQueueState.Open, DateTimeOffset.UnixEpoch);
+        });
+
+    [Fact]
+    public void TaggingShowsProgressForALoadedEmptyQueueButNotBeforeLoading() =>
+        WithTaggingPage(640, async (_, page, window) =>
         {
-            window.Close();
-            page.End();
-            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+            DockPanel progress = Assert.IsAssignableFrom<DockPanel>(page.ProgressText.Parent);
+            Assert.Empty(page.Queue.Items);
+            Assert.False(progress.IsEffectivelyVisible);
+            Assert.False(page.EmptyText.IsEffectivelyVisible);
+
+            await page.ActivateAsync();
+            LayoutAtWidth(window, page, 640);
+
+            Assert.Empty(page.Queue.Items);
+            Assert.False(page.StartButton.IsEffectivelyEnabled);
+            Assert.False(page.ErrorPanel.IsEffectivelyVisible);
+            Assert.True(page.EmptyText.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("tagging.page.empty.queue"), page.EmptyText.Text);
+            Assert.True(progress.IsEffectivelyVisible);
+            Assert.Equal(Texts.T("tagging.page.progress.reviewed", 0, 0), page.ProgressText.Text);
+        });
+
+    private static void WithTaggingPage(double width, Func<DesktopSessionHost, TaggingPage, Window, Task> exercise) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config { DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1 }.SaveConfig(profile.Path);
+        await using DesktopSessionHost host = new(profile.Path, [],
+            updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        await host.StartAsync();
+        Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
+        using TaggingPage page = new(host) { StartTagging = _ => Task.CompletedTask };
+        Window window = new() { Width = width, Height = 640, Content = page };
+        try
+        {
+            window.Show();
+            await exercise(host, page, window);
         }
+        finally { window.Close(); }
     });
 
-    private static void ShowAtWidth(Window window, Control page, double width)
+    private static void LayoutAtWidth(Window window, Control page, double width)
     {
-        window.Show();
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         Assert.InRange(page.Bounds.Width, width - 0.5, width + 0.5);
