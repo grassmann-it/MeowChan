@@ -3787,6 +3787,7 @@
     "archive.cleanup.reason.mediaRating": "評価済みのメディア（古いバージョンを含む）",
     "archive.cleanup.reason.postBookmark": "投稿のブックマークまたはメモ",
     "archive.cleanup.reason.readerGroup": "リーダーグループのメンバー",
+    "archive.cleanup.reason.galleryMetadata": "保存した回転設定または動画のタイムマーカー",
     "archive.cleanup.reason.privateTag": "スレッドまたはそのメディアに独自タグあり",
     "archive.cleanup.reason.readingPosition": "保存された閲覧位置",
     "archive.cleanup.reason.openView": "リーダー、ギャラリー、またはエクスポートで開いている",

@@ -168,12 +168,20 @@ internal sealed partial class DesktopSessionHost
                     if (!SameCatalogPlan(catalog, now) || now.SharedMediaDirectories.Count != 0)
                         throw new InvalidDataException("Archive ownership changed during cleanup.");
                 }
+                void RequireGalleryProof() => RequireCleanupGalleryMetadata(plan.Preview.GalleryMetadataProof, token);
+                void CommitFile(Action deleteFile) => _profileLease.RunStoreWrite(admission, () =>
+                {
+                    RequireGalleryProof();
+                    deleteFile();
+                    return true;
+                });
+
                 await ArchiveCleanupExecutionFiles.DeleteAsync(currentFiles, ProfileDirectory, RevalidateGuard,
                     bytes =>
                     {
                         deletedFiles++; deletedBytes += bytes;
                         AfterArchiveCleanupFileDeletedForTests?.Invoke(admission);
-                    }, token).ConfigureAwait(false);
+                    }, token, CommitFile).ConfigureAwait(false);
                 if (currentFiles.All(directory => directory.Files.Count == 0))
                 {
                     // A zero-file candidate still needs its storage/anchor evidence immediately before loss of catalog data.
@@ -183,7 +191,7 @@ internal sealed partial class DesktopSessionHost
                 }
                 await RevalidateGuard().ConfigureAwait(false);
                 ArchiveCleanupExecutionFiles.ValidateCompleted(currentFiles, ProfileDirectory);
-                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token).ConfigureAwait(false);
+                await _content.Catalog.DeleteCleanupThreadAdmittedAsync(admission, expected, token, RequireGalleryProof).ConfigureAwait(false);
                 deleted.Add(row.Id);
             }
         }
@@ -235,7 +243,7 @@ internal sealed partial class DesktopSessionHost
     {
         if (!fresh.Complete || fresh.IsStale || fresh.ProfileBinding != original.ProfileBinding
             || fresh.PolicyVersion != original.PolicyVersion || fresh.ProtectionToken != original.ProtectionToken
-            || fresh.WorkToken != original.WorkToken)
+            || fresh.GalleryMetadataProof != original.GalleryMetadataProof || fresh.WorkToken != original.WorkToken)
             throw new InvalidDataException("The cleanup prerequisites changed. Create a new preview.");
     }
 

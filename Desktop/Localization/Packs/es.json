@@ -3985,6 +3985,7 @@
     "archive.cleanup.reason.mediaRating": "Medio valorado (incluidas versiones anteriores)",
     "archive.cleanup.reason.postBookmark": "Marcador o nota de publicación",
     "archive.cleanup.reason.readerGroup": "Miembro de un grupo de lectura",
+    "archive.cleanup.reason.galleryMetadata": "Giro guardado o marca de tiempo de vídeo",
     "archive.cleanup.reason.privateTag": "Etiqueta propia en el hilo o en sus medios",
     "archive.cleanup.reason.readingPosition": "Posición de lectura guardada",
     "archive.cleanup.reason.openView": "Abierto en un lector, una galería o una exportación",

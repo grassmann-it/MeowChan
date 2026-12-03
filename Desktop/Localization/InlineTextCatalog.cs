@@ -20,6 +20,7 @@ internal static class InlineTextCatalog
         ("archive.cleanup.reason.mediaRating", "Rated media (including older versions)", "Bewertetes Medium (auch ältere Fassungen)"),
         ("archive.cleanup.reason.postBookmark", "Post bookmark or note", "Post-Lesezeichen oder Notiz"),
         ("archive.cleanup.reason.readerGroup", "Reader group member", "Mitglied einer Readergruppe"),
+        ("archive.cleanup.reason.galleryMetadata", "Saved rotation or video time mark", "Gespeicherte Drehung oder Video-Zeitmarke"),
         ("archive.cleanup.reason.privateTag", "Own tag on the thread or its media", "Eigener Tag am Thread oder an seinen Medien"),
         ("archive.cleanup.reason.readingPosition", "Saved reading position", "Gespeicherte Lesestelle"),
         ("archive.cleanup.reason.openView", "Open in a reader, gallery or export", "In Reader, Galerie oder Export geöffnet"),

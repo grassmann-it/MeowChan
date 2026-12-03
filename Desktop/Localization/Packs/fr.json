@@ -3985,6 +3985,7 @@
     "archive.cleanup.reason.mediaRating": "Média noté (y compris les versions plus anciennes)",
     "archive.cleanup.reason.postBookmark": "Signet ou note de message",
     "archive.cleanup.reason.readerGroup": "Membre d’un groupe de lecture",
+    "archive.cleanup.reason.galleryMetadata": "Rotation enregistrée ou repère temporel de vidéo",
     "archive.cleanup.reason.privateTag": "Étiquette personnelle sur le fil ou ses médias",
     "archive.cleanup.reason.readingPosition": "Position de lecture enregistrée",
     "archive.cleanup.reason.openView": "Ouvert dans un lecteur, une galerie ou un export",

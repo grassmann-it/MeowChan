@@ -3728,6 +3728,7 @@
     "archive.cleanup.reason.mediaRating": "Media valutato (incluse versioni precedenti)",
     "archive.cleanup.reason.postBookmark": "Segnalibro o nota di un post",
     "archive.cleanup.reason.readerGroup": "Membro di un gruppo di lettura",
+    "archive.cleanup.reason.galleryMetadata": "Rotazione salvata o marcatore temporale del video",
     "archive.cleanup.reason.privateTag": "Tag personale sul thread o sui suoi media",
     "archive.cleanup.reason.readingPosition": "Posizione di lettura salvata",
     "archive.cleanup.reason.openView": "Aperto in un lettore, in una galleria o in un’esportazione",

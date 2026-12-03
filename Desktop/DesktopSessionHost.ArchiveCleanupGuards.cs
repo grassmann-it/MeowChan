@@ -9,13 +9,14 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Favorites;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Ratings;
 using MeowChan.Tags;
 
 namespace MeowChan.Desktop;
 
-internal sealed record ArchiveCleanupGuards(string ProtectionToken, string WorkToken, bool Reliable,
+internal sealed record ArchiveCleanupGuards(string ProtectionToken, string GalleryMetadataProof, string WorkToken, bool Reliable,
     IReadOnlyDictionary<ResourceId, IReadOnlyList<ArchiveCleanupReason>> Protections,
     ArchiveCleanupWorkState? Work, IReadOnlyList<string> Errors);
 
@@ -36,10 +37,11 @@ internal sealed partial class DesktopSessionHost
             if (!reasons.Contains(reason)) reasons.Add(reason);
         }
         string protectionToken;
+        string galleryMetadataProof = string.Empty;
         try
         {
             token.ThrowIfCancellationRequested();
-            string before = ReadCleanupProtectionFiles(token, out var bookmarkedThreads);
+            string before = ReadCleanupProtectionFiles(token, out var bookmarkedThreads, out var galleryAnnotatedThreads, out galleryMetadataProof);
             foreach (ResourceId id in new ThreadFavoriteStore(ProfileDirectory, _profileLease).ReadSnapshot().Threads)
                 Protect(id, ArchiveCleanupReason.ThreadFavorite);
             foreach (FavoriteEntry favorite in new FavoriteStore(ProfileDirectory, _profileLease).List())
@@ -48,6 +50,8 @@ internal sealed partial class DesktopSessionHost
                 Protect(rating.Key.Thread, ArchiveCleanupReason.MediaRating);
             foreach (ResourceId id in bookmarkedThreads)
                 Protect(id, ArchiveCleanupReason.PostBookmark);
+            foreach (ResourceId id in galleryAnnotatedThreads)
+                Protect(id, ArchiveCleanupReason.GalleryMetadata);
             ReaderGroupsLoadResult groups = await new ReaderGroupStore(ProfileDirectory, _profileLease).LoadAsync(token).ConfigureAwait(false);
             if (groups.State != ReaderGroupsLoadState.Ready || groups.Snapshot == null)
                 throw new InvalidDataException(groups.Error ?? "Reader groups require recovery.");
@@ -70,7 +74,7 @@ internal sealed partial class DesktopSessionHost
                 position.Validate(); Protect(position.ThreadId, ArchiveCleanupReason.ReadingPosition);
             }
             foreach (ResourceId id in openThreadIds) { ThreadFavoriteStore.Validate(id); Protect(id, ArchiveCleanupReason.OpenView); }
-            string after = ReadCleanupProtectionFiles(token, out _);
+            string after = ReadCleanupProtectionFiles(token, out _, out _, out _);
             if (before != after) throw new InvalidDataException("Protection indexes changed during inventory.");
             protectionToken = ArchiveCleanupFingerprint.Of(new { Files = before,
                 Open = OrderedCleanupIds(openThreadIds) });
@@ -94,22 +98,26 @@ internal sealed partial class DesktopSessionHost
             errors.Add("Work journal: " + error.Message);
             workToken = "unavailable-" + Guid.NewGuid().ToString("N");
         }
-        return new(protectionToken, workToken, errors.Count == 0,
+        return new(protectionToken, galleryMetadataProof, workToken, errors.Count == 0,
             new ReadOnlyDictionary<ResourceId, IReadOnlyList<ArchiveCleanupReason>>(protectedIds.ToDictionary(
                 pair => pair.Key, pair => (IReadOnlyList<ArchiveCleanupReason>)Array.AsReadOnly(pair.Value.Order().ToArray()))),
             work, Array.AsReadOnly(errors.ToArray()));
     }
 
-    private string ReadCleanupProtectionFiles(CancellationToken token, out HashSet<ResourceId> bookmarkedThreads)
+    private string ReadCleanupProtectionFiles(CancellationToken token, out HashSet<ResourceId> bookmarkedThreads,
+        out HashSet<ResourceId> galleryAnnotatedThreads, out string galleryMetadataProof)
     {
         _profileLease.EnsureDirectoryIdentity();
         bookmarkedThreads = new HashSet<ResourceId>();
+        galleryAnnotatedThreads = new HashSet<ResourceId>();
+        galleryMetadataProof = string.Empty;
         var definitions = new[]
         {
             ("thread-favorites.json", "Version", "Threads", 8_000_000, true),
             ("media-favorites.json", "Version", "Entries", 8_000_000, true),
             ("media-ratings.json", "Version", "Entries", 8_000_000, true),
             ("post-bookmarks.json", "", "", PostBookmarkStore.MaximumDocumentBytes, true),
+            (ProfileSnapshot.GalleryFileMetadataName, "", "", ProfileSnapshot.GalleryFileMetadataMaximumBytes, false),
             ("reader-groups.json", "schemaVersion", "groups", 16 * 1024 * 1024, true),
             (PrivateTagStore.FileName, "Version", "Tags", PrivateTagStore.MaximumBytes, true),
             ("reading-position.json", "", "", 16384, false)
@@ -138,6 +146,11 @@ internal sealed partial class DesktopSessionHost
                     bookmarkedThreads.UnionWith(PostBookmarkStore.ReadProtectedThreadIds(bytes));
                     continue;
                 }
+                if (name == ProfileSnapshot.GalleryFileMetadataName)
+                {
+                    galleryAnnotatedThreads.UnionWith(GalleryFileMetadataStore.ReadProtectedThreadIds(bytes));
+                    continue;
+                }
                 if (name == PrivateTagStore.FileName)
                 {
                     // v1, the local-media v2 or the alias v3: the store's own strict parser decides, for primary and backup.
@@ -150,12 +163,29 @@ internal sealed partial class DesktopSessionHost
                     || document.RootElement.GetProperty(entries).ValueKind != JsonValueKind.Array))
                     throw new InvalidDataException(name + " has an unsupported or invalid schema.");
             }
-            proofs.Add(name + ":" + (primary == null ? "missing" : Convert.ToHexString(SHA256.HashData(primary)))
-                + ":" + (backup == null ? "missing" : Convert.ToHexString(SHA256.HashData(backup))));
+            string proof = CleanupFileProof(primary, backup);
+            if (name == ProfileSnapshot.GalleryFileMetadataName) galleryMetadataProof = proof;
+            proofs.Add(name + ":" + proof);
         }
         _profileLease.EnsureDirectoryIdentity();
         return ArchiveCleanupFingerprint.Of(proofs);
     }
+
+    private void RequireCleanupGalleryMetadata(string expected, CancellationToken token)
+    {
+        _profileLease.EnsureDirectoryIdentity();
+        byte[]? primary = ReadCleanupOptionalFile(ProfileSnapshot.GalleryFileMetadataName,
+            ProfileSnapshot.GalleryFileMetadataMaximumBytes, token);
+        byte[]? backup = ReadCleanupOptionalFile(ProfileSnapshot.GalleryFileMetadataName + ".bak",
+            ProfileSnapshot.GalleryFileMetadataMaximumBytes, token);
+        if (CleanupFileProof(primary, backup) != expected)
+            throw new InvalidDataException("Gallery cleanup protections changed. Create a new preview.");
+        _profileLease.EnsureDirectoryIdentity();
+    }
+
+    private static string CleanupFileProof(byte[]? primary, byte[]? backup) =>
+        (primary == null ? "missing" : Convert.ToHexString(SHA256.HashData(primary)))
+        + ":" + (backup == null ? "missing" : Convert.ToHexString(SHA256.HashData(backup)));
 
     private byte[]? ReadCleanupOptionalFile(string name, int maximum, CancellationToken token)
     {

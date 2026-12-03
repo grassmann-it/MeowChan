@@ -3787,6 +3787,7 @@
     "archive.cleanup.reason.mediaRating": "평가된 미디어(이전 버전 포함)",
     "archive.cleanup.reason.postBookmark": "게시물 책갈피 또는 메모",
     "archive.cleanup.reason.readerGroup": "리더 그룹 구성원",
+    "archive.cleanup.reason.galleryMetadata": "저장된 회전 상태 또는 동영상 시간 마커",
     "archive.cleanup.reason.privateTag": "스레드 또는 해당 미디어의 내 태그",
     "archive.cleanup.reason.readingPosition": "저장된 읽기 위치",
     "archive.cleanup.reason.openView": "리더, 갤러리 또는 내보내기에서 열려 있음",

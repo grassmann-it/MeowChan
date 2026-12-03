@@ -21,9 +21,10 @@ public sealed partial class ArchiveCatalog
     }
 
     internal Task<bool> DeleteCleanupThreadAdmittedAsync(ProfileAdmissionToken admission,
-        ArchiveDeletedThread expected, CancellationToken token = default)
+        ArchiveDeletedThread expected, CancellationToken token = default, Action? validateGalleryProtection = null)
         => WriteAdmittedAsync(admission, (connection, transaction) =>
         {
+            validateGalleryProtection?.Invoke();
             ResourceId id = expected.Summary.Id;
             IReadOnlyList<ArchiveDeletedThread> current = ReadSelected(connection, transaction, new[] { id }, token);
             if (current.Count != 1 || current[0].Summary != expected.Summary

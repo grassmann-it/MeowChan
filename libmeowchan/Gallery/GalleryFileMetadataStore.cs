@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Archive;
 using MeowChan.FolderSources;
 using MeowChan.Persistence;
 using MeowChan.Storage;
@@ -112,6 +114,8 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
         return await Task.Run(() => lease.RunStoreWrite(admission, () =>
         {
             token.ThrowIfCancellationRequested();
+            if (key.Directory != FolderItemDirectory)
+                LegacyTrashStore.RequireDirectoryAvailable(lease, key.Directory);
             List<FileMetadata> entries = Read();
             int index = entries.FindIndex(metadata => metadata.File.ComparisonKey == key.ComparisonKey);
             FileMetadata current = index < 0 ? new(key, 0, []) : entries[index];
@@ -195,8 +199,22 @@ internal sealed class GalleryFileMetadataStore(ProfileLease lease)
     {
         lease.EnsureDirectoryIdentity();
         string? text = RegularProfileFile.ReadBoundedText(_path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
-        if (text is null) return [];
-        Document? data = JsonSerializer.Deserialize<Document>(text, Json);
+        return text is null ? [] : Validate(JsonSerializer.Deserialize<Document>(text, Json));
+    }
+
+    internal static IReadOnlyCollection<ResourceId> ReadProtectedThreadIds(byte[] bytes)
+    {
+        ReadOnlySpan<byte> content = bytes;
+        if (content.StartsWith(Encoding.UTF8.Preamble)) content = content[Encoding.UTF8.Preamble.Length..];
+        List<FileMetadata> entries = Validate(JsonSerializer.Deserialize<Document>(content, Json));
+        ResourceId[] protectedThreads = entries.Where(entry => entry.Rotation != 0 || entry.Marks.Length != 0)
+            .Select(entry => entry.File.Thread).Distinct().ToArray();
+        foreach (ResourceId id in protectedThreads) ArchiveValidation.ValidateId(id);
+        return protectedThreads;
+    }
+
+    private static List<FileMetadata> Validate(Document? data)
+    {
         if (data is not { SchemaVersion: Version, Entries: not null })
             throw new InvalidDataException("Unsupported gallery metadata.");
 

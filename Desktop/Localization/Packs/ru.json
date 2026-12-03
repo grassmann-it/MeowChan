@@ -4003,6 +4003,7 @@
     "archive.cleanup.reason.mediaRating": "Оценённый медиафайл (включая более старые версии)",
     "archive.cleanup.reason.postBookmark": "Закладка или заметка к посту",
     "archive.cleanup.reason.readerGroup": "Участник группы для чтения",
+    "archive.cleanup.reason.galleryMetadata": "Сохранённый поворот или временная метка видео",
     "archive.cleanup.reason.privateTag": "Собственный тег на треде или его медиафайлах",
     "archive.cleanup.reason.readingPosition": "Сохранённая позиция чтения",
     "archive.cleanup.reason.openView": "Открыто в читалке, галерее или экспорте",

@@ -3787,6 +3787,7 @@
     "archive.cleanup.reason.mediaRating": "已评分的媒体（包括较早的版本）",
     "archive.cleanup.reason.postBookmark": "帖子书签或备注",
     "archive.cleanup.reason.readerGroup": "阅读组成员",
+    "archive.cleanup.reason.galleryMetadata": "已保存的旋转角度或视频时间标记",
     "archive.cleanup.reason.privateTag": "串或其媒体上的我的标签",
     "archive.cleanup.reason.readingPosition": "已保存的阅读位置",
     "archive.cleanup.reason.openView": "在阅读器、图库或导出中打开着",

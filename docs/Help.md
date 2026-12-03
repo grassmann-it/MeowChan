@@ -3968,7 +3968,8 @@ automatically.
    preview before this confirmation leaves the archive unchanged.
 
 Thread and media favorites, ratings (including older versions), post bookmarks
-or notes, reader groups and saved reading positions protect their threads.
+or notes, saved gallery rotations, named video time marks, reader groups and
+saved reading positions protect their threads.
 Threads open in a reader, gallery or export are protected too, as are unfinished
 download/watch jobs, including paused work or work needing attention. The preview
 explains protected or uncertain entries instead of selecting them. A path reserved
@@ -3997,7 +3998,9 @@ enable them again through board exclusions.
 In 1.0, reader-group memberships and post bookmarks with your notes remain;
 deleted posts become locally unavailable through them. Remove unwanted entries
 under **Reader groups** or **Post bookmarks**. Ratings for deleted media are
-cleaned up; if that fails, the deletion result offers **Retry rating cleanup**.
+cleaned up; if that fails, the deletion result offers **Retry rating cleanup**. Saved
+rotations and named video time marks are also removed for deleted threads. If
+that cleanup fails, use **Retry gallery cleanup** in the deletion result.
 
 Exports and unrelated files remain available. Directories shared with unselected
 archived threads or with unverifiable ownership block deletion. Changed files or
