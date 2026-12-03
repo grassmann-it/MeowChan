@@ -1001,6 +1001,35 @@ class CandidateWorkflowFixtures(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(['attempted'] * suite_count, result.stdout.splitlines())
 
+    def test_required_media_input_runs_both_probes_and_preserves_a_failure(self):
+        body = re.search(r'^        id: media_input\n(.*?)(?=^      - name:)', self.jobs['validate'], re.M | re.S)[1]
+        command = textwrap.dedent(body.split('        run: |\n', 1)[1])
+        stub = '''
+            set -eu
+            python() {
+                case "$*" in
+                    *scripts/gui-ci-safety.py*) return 0 ;;
+                    *scripts/test-media-interaction-smoke.py*) echo input; [[ "$FAIL" != input ]] ;;
+                    *scripts/run-desktop-smoke.py*)
+                        [[ "$MEOWCHAN_MEDIA_ORIGINAL_DROP_ONLY" == 1 && " $* " == *" --expect-scenario media-original-drop "* ]] || return 2
+                        if [[ "$RUNNER_OS" == Linux ]]; then
+                            [[ " $* " != *" --allow-native-desktop "* && " $* " == *" --output artifacts/media-original-drop-xvfb "* ]] || return 2
+                        else
+                            [[ " $* " == *" --allow-native-desktop "* && " $* " == *" --output artifacts/media-original-drop-native "* ]] || return 2
+                        fi
+                        echo drop; [[ "$FAIL" != drop ]] ;;
+                    *) return 2 ;;
+                esac
+            }
+        '''
+        for system in ('Linux', 'Windows', 'macOS'):
+            for fail in ('neither', 'input', 'drop'):
+                with self.subTest(system=system, fail=fail):
+                    result = subprocess.run([workflow_bash(), '-c', textwrap.dedent(stub) + command],
+                                            env=dict(os.environ, RUNNER_OS=system, FAIL=fail), text=True, capture_output=True)
+                    self.assertEqual(['input', 'drop'], result.stdout.splitlines(), result.stderr)
+                    self.assertEqual(0 if fail == 'neither' else 1, result.returncode, result.stderr)
+
     def test_gallery_selectors_isolate_existing_scenes_but_retain_preparation_and_evidence(self):
         steps = dict(re.findall(r'^      - name: ([^\n]+)\n(.*?)(?=^      - |\Z)',
                                 self.jobs['validate'], re.M | re.S))
