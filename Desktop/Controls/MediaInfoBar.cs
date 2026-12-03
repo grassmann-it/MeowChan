@@ -29,6 +29,7 @@ internal sealed class MediaInfoBar : Grid
     private readonly TagLine _chips;
     private readonly Grid _actions;
     private readonly StackPanel _editContent;
+    private readonly MediaColorLabelEditor? _colorLabel;
     private int _tagCount;
     private string? _blocked;
     private bool _expanded = true;
@@ -36,13 +37,14 @@ internal sealed class MediaInfoBar : Grid
     private bool _inline;
     private readonly bool _keyboardActions;
 
-    internal MediaInfoBar(GalleryDecisionRow rating, Button editTags, Action<Control> edit, Action showAllTags, bool keyboardActions = false)
+    internal MediaInfoBar(GalleryDecisionRow rating, Button editTags, Action<Control> edit, Action showAllTags, bool keyboardActions = false, MediaColorLabelEditor? colorLabel = null)
     {
         Name = "ReaderMediaSidebarInfoBar";
         RowDefinitions = new RowDefinitions("Auto,Auto");
         _rating = rating;
         _edit = editTags;
         _keyboardActions = keyboardActions;
+        _colorLabel = colorLabel;
         _rating.FavoriteVisible = false;
         _rating.ClearButton.IsVisible = false;
         _rating.ClearGap = 0;
@@ -79,6 +81,11 @@ internal sealed class MediaInfoBar : Grid
         };
         _empty.Click += (_, _) => edit(_empty);
         _actions = CreateActionGrid(rating, new Grid { Children = { _toggle, _empty } }, Horizontal(_edit, Expand));
+        if (colorLabel != null)
+        {
+            _actions.RowDefinitions = new RowDefinitions("Auto,Auto");
+            _actions.Children.Add(colorLabel);
+        }
         Children.Add(_actions);
         SetRow(_chips, 1);
         Children.Add(_chips);
@@ -185,22 +192,35 @@ internal sealed class MediaInfoBar : Grid
             new Typeface(_editLabel.FontFamily, _editLabel.FontStyle, _editLabel.FontWeight), _editLabel.FontSize, _editLabel.Foreground);
         double editWidth = Math.Ceiling(text.WidthIncludingTrailingWhitespace) + 16 + 8 + 24 + 2;
         double countWidth = Math.Max(64, tagButtonWidth);
-        bool label = width > 288 && width >= stars + countWidth + gap + editWidth + 8;
+        double labelSpace = 0;
+        if (_colorLabel is { IsVisible: true } colorLabel)
+        {
+            colorLabel.Measure(new Size(width, double.PositiveInfinity));
+            double editorWidth = colorLabel.DesiredSize.Width - colorLabel.Margin.Left - colorLabel.Margin.Right;
+            bool besideStars = width >= stars + editorWidth + tagButtonWidth + iconWidth + 3 * gap;
+            SetRow(colorLabel, besideStars ? 0 : 1);
+            SetColumn(colorLabel, besideStars ? 1 : 0);
+            SetColumnSpan(colorLabel, besideStars ? 1 : _actions.ColumnDefinitions.Count);
+            colorLabel.Margin = besideStars ? new Thickness(gap, 0) : new Thickness(0, gap, 0, 0);
+            if (besideStars) labelSpace = editorWidth + 2 * gap;
+        }
+        double starArea = stars + labelSpace;
+        bool label = width > 288 && width >= starArea + countWidth + gap + editWidth + 8;
         _edit.Classes.Set(WorkspaceIcons.SquareClass, !label);
         _editLabel.IsVisible = label;
         _editContent.Spacing = label ? 8 : 0;
         _edit.Width = label ? editWidth : iconWidth;
         // Preserve the count and its pointer target when the icon and digits no longer fit together.
-        double tagSpace = Math.Max(WorkspaceMetrics.RatingStarMinWidth, width - stars - gap - _edit.Width);
+        double tagSpace = Math.Max(WorkspaceMetrics.RatingStarMinWidth, width - starArea - gap - _edit.Width);
         _toggle.MaxWidth = _empty.MaxWidth = tagSpace;
         _tagIcon.IsVisible = _emptyTagIcon.IsVisible = tagSpace >= tagButtonWidth;
         _edit.Padding = new Thickness(label ? 12 : 0, 0);
-        _inline = _tagCount > 0 && width - stars - countWidth - _edit.Width - 2 * gap >= 200;
+        _inline = labelSpace == 0 && _tagCount > 0 && width - starArea - countWidth - _edit.Width - 2 * gap >= 200;
         _toggle.IsVisible = _tagCount > 0 && !_inline;
         _chips.IsVisible = _tagCount > 0 && (_expanded || _inline);
         _actions.Margin = new Thickness(inset, 4);
         SetRow(_chips, _inline ? 0 : 1);
-        _chips.Margin = _inline ? new Thickness(inset + stars + gap, 0, inset + _edit.Width + gap + expandWidth, 0)
+        _chips.Margin = _inline ? new Thickness(inset + starArea + gap, 0, inset + _edit.Width + gap + expandWidth, 0)
             : new Thickness(inset, 0, inset, 4);
         return base.MeasureOverride(availableSize);
     }

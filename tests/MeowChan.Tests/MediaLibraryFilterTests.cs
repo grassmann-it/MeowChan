@@ -105,6 +105,47 @@ public sealed class MediaLibraryFilterTests
     }
 
     [Fact]
+    public void ColourLabelMatchesTheSavedOccurrenceBeforeGroupingAndCombinesWithStars()
+    {
+        MediaLibraryEntry blue = Entry("a", "1", 'a'), red = Entry("b", "1", 'a'),
+            unlabeled = Entry("c", "1", 'c'), missing = Entry("d", "1", 'd', missing: true);
+        MediaLibraryEntry changed = red with { Sha256 = Hash('e'), AssetId = "asset-new" };
+        MediaLibraryEntry[] all = [blue, red, unlabeled, missing, changed];
+        MediaLibraryUserData data = new(null, null,
+            [new(MediaLibraryFilterEngine.AssetKey(blue)!, 5), new(MediaLibraryFilterEngine.AssetKey(red)!, 2)],
+            [new(MediaLibraryFilterEngine.AssetKey(blue)!, MediaLabelColors.Blue), new(MediaLibraryFilterEngine.AssetKey(red)!, MediaLabelColors.Red)]);
+
+        MediaLibraryFilter filter = new(label: MediaLabelColors.Red, nameContains: "f.");
+        MediaLibraryFilterResult result = MediaLibraryFilterEngine.Evaluate(all, filter, data);
+        Assert.Equal(red, Assert.Single(result.Passing));
+        Assert.Equal(red, Assert.Single(result.TextTally!).Entry);
+        MediaLibraryTile tile = Assert.Single(MediaLibraryGrouping.Build(all, result.Passing, MediaLibrarySort.ByThread, includeMissing: true));
+        Assert.Equal(red, tile.Entry);
+        Assert.Equal(2, tile.Occurrences.Count);
+        Assert.Contains(blue, tile.Occurrences);
+        Assert.Empty(MediaLibraryFilterEngine.Apply(all, new(label: MediaLabelColors.Red, minimumRating: 3), data));
+        Assert.Equal(blue, Assert.Single(MediaLibraryFilterEngine.Apply(all, new(label: MediaLabelColors.Blue, minimumRating: 3), data)));
+        Assert.Same(all, MediaLibraryFilterEngine.Apply(all, MediaLibraryFilter.None, data));
+    }
+
+    [Fact]
+    public void ExactColourRequiresAnAvailableLabelStoreAndIsPartOfFilterIdentity()
+    {
+        MediaLibraryEntry entry = Entry("a", "1", 'a');
+        MediaLibraryFilter filter = new(label: MediaLabelColors.Green);
+        Assert.False(filter.IsEmpty);
+        Assert.NotEqual(new MediaLibraryFilter(label: MediaLabelColors.Blue), filter);
+        Assert.Equal(new MediaLibraryFilter(label: MediaLabelColors.Green).GetHashCode(), filter.GetHashCode());
+        Assert.Throws<ArgumentOutOfRangeException>(() => new MediaLibraryFilter(label: "orange"));
+        Assert.Equal(MediaLibraryFilterError.LabelsUnavailable, Assert.Throws<MediaLibraryFilterException>(() =>
+            MediaLibraryFilterEngine.Apply([entry], filter, MediaLibraryUserData.Unavailable)).Error);
+        Assert.Empty(MediaLibraryFilterEngine.Apply([entry], filter, new(null, null, null, [])));
+        MediaLibraryUserData labelsOnly = new(null, null, null, [new(MediaLibraryFilterEngine.AssetKey(entry)!, MediaLabelColors.Green)]);
+        Assert.Equal(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], filter, labelsOnly)));
+        Assert.Equal(entry, Assert.Single(MediaLibraryFilterEngine.Apply([entry], MediaLibraryFilter.None, MediaLibraryUserData.Unavailable)));
+    }
+
+    [Fact]
     public void TypeSourceBoardNameAndThreadFilters()
     {
         MediaLibraryEntry png = Entry("a", "1", 'a', name: "Cat.PNG"), gif = Entry("a", "2", 'b', name: "dance.GIF"),

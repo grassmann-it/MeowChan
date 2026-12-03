@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using MeowChan.Gallery;
+using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
 
@@ -130,7 +131,7 @@ internal sealed record MediaFilterQueryApplication(IReadOnlyList<MediaFilterTerm
 /// <list type="bullet">
 /// <item><c>field:value</c>, <c>-field:value</c> (exclude; tag, type, source and board only) with the fields of
 /// <see cref="MediaFilterTerm.KeyOf"/> in English plus the aliases of the vocabulary: <c>tag:cats</c>, <c>type:video</c>,
-/// <c>sound:with|none</c>, <c>source:4chan</c>, <c>board:g</c> or <c>board:4chan/g</c>, <c>rating:&gt;=3</c>, <c>thread:1234</c>, <c>name:x</c>;</item>
+/// <c>sound:with|none</c>, <c>source:4chan</c>, <c>board:g</c> or <c>board:4chan/g</c>, <c>rating:&gt;=3</c>, <c>color:red</c>, <c>thread:1234</c>, <c>name:x</c>;</item>
 /// <item>the bare flags <c>fav</c>, <c>missing</c>, <c>untagged</c> and <c>queue</c> (their aliases too; only <c>-queue</c> may exclude);
 /// <c>queue:yes|no</c> and the provider's tags <c>booru:name</c>, <c>-booru:name</c>;</item>
 /// <item><c>in:tag,title</c> says where the free text is looked for: the English keys <c>name</c>, <c>title</c>, <c>board</c>, <c>source</c>,
@@ -275,6 +276,9 @@ internal static class MediaFilterQuery
                 return ClassifyBoard(raw.Text, value, exclude, vocabulary, pendingBoards, index);
             case MediaFilterField.Rating:
                 return ParseRating(value) is { } least ? Term(raw.Text, MediaFilterTerm.Rating(least)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
+            case MediaFilterField.Label:
+                string color = value.ToLowerInvariant();
+                return MediaLabelColors.IsValid(color) ? Term(raw.Text, MediaFilterTerm.Label(color)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
             case MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged:
                 return value.Length == 0 || value.ToLowerInvariant() is "yes" or "true" or "on" or "1"
                     ? Term(raw.Text, MediaFilterTerm.Flag(field)) : Problem(raw.Text, MediaFilterQueryProblem.UnknownValue);
@@ -417,7 +421,7 @@ internal static class MediaFilterQuery
                 case MediaFilterField.Sound:
                     parts.Add(key + ":" + (term.Value == "with" ? "with" : "none"));
                     break;
-                case MediaFilterField.Source or MediaFilterField.Type:
+                case MediaFilterField.Source or MediaFilterField.Type or MediaFilterField.Label:
                     parts.Add(minus + key + ":" + Quote(term.Value));
                     break;
                 case MediaFilterField.Board:

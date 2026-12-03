@@ -208,9 +208,10 @@ internal class FilterTermPicker : Button
         MediaFilterField.Source => 3,
         MediaFilterField.Board => 4,
         MediaFilterField.Rating => 5,
-        MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged or MediaFilterField.Queue => 6,
-        MediaFilterField.Thread => 7,
-        _ => 8
+        MediaFilterField.Label => 6,
+        MediaFilterField.Favorite or MediaFilterField.Missing or MediaFilterField.Untagged or MediaFilterField.Queue => 7,
+        MediaFilterField.Thread => 8,
+        _ => 9
     };
 
     /// <summary>The heading of a field's group (the field's own label; the three flags share "Other filters").</summary>
@@ -222,6 +223,7 @@ internal class FilterTermPicker : Button
         MediaFilterField.Source => "media.filter.source",
         MediaFilterField.Board => "media.filter.board",
         MediaFilterField.Rating => "media.filter.rating",
+        MediaFilterField.Label => "media.filter.label",
         MediaFilterField.Thread => "media.filter.onlyThread",
         MediaFilterField.Name or MediaFilterField.In => "media.filter.name", // the picker offers neither: they live in the search field
         _ => "media.filter.group.flags"

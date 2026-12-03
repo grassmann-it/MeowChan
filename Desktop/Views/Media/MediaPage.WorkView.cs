@@ -82,6 +82,7 @@ public sealed partial class MediaPage
         WorkViewElement.SetId(_sourceFilter, "media.filter.source");
         WorkViewElement.SetId(_boardFilter, "media.filter.board");
         WorkViewElement.SetId(_minRating, "media.filter.rating");
+        WorkViewElement.SetId(_labelFilter, "media.filter.label");
         // S7: one picker adds a tag as included or excluded, so the two former include/exclude rows are this one.
         WorkViewElement.SetId(_tagAdd, "media.filter.tags");
         WorkViewElement.SetId(_soundFilter, "media.filter.sound");
@@ -153,6 +154,7 @@ public sealed partial class MediaPage
         "media.filter.source" => HasField(MediaFilterField.Source),
         "media.filter.board" => HasField(MediaFilterField.Board),
         "media.filter.rating" => HasField(MediaFilterField.Rating),
+        "media.filter.label" => HasField(MediaFilterField.Label),
         "media.filter.tags" => HasField(MediaFilterField.Tag),
         "media.filter.sound" => HasField(MediaFilterField.Sound),
         "media.filter.without-media-tags" => HasField(MediaFilterField.Untagged),
@@ -163,7 +165,7 @@ public sealed partial class MediaPage
 
     private IEnumerable<Control> FilterFields() => new Control[]
     {
-        _kindFilter, _favoritesOnly, _sourceFilter, _boardFilter, _minRating, _tagAdd,
+        _kindFilter, _favoritesOnly, _sourceFilter, _boardFilter, _minRating, _labelFilter, _tagAdd,
         _soundFilter, _withoutMediaTags, _tagMode, _missing
     };
 

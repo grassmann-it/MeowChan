@@ -319,6 +319,18 @@ public sealed class MediaFilterQueryTests : IDisposable
         Assert.Equal(MediaFilterField.Favorite, aliases["favorit"]);
     }
 
+    [Fact]
+    public void TheLegacyLabelAliasStillFindsATagWhileColorFindsAColourLabel()
+    {
+        MediaFilterQueryVocabulary vocabulary = new()
+        {
+            Aliases = MediaFilterQueryVocabulary.AliasesFrom(key => Texts.T(key)),
+            FindTag = name => name == "red" ? Cats : null
+        };
+        Assert.Equal(MediaFilterTerm.Tag(Cats), Assert.Single(MediaFilterQuery.Parse("label:red", vocabulary).Terms));
+        Assert.Equal(MediaFilterTerm.Label("red"), Assert.Single(MediaFilterQuery.Parse("color:red", vocabulary).Terms));
+    }
+
     public static TheoryData<string> PackCodes()
     {
         TheoryData<string> data = new() { "en", "de" };
@@ -357,6 +369,9 @@ public sealed class MediaFilterQueryTests : IDisposable
         string typeAlias = Texts.T("media.query.alias.type").Split([' ', ',', ';', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
         Assert.Equal([Type(MediaLibraryKindFilter.Video)], MediaFilterQuery.Parse(typeAlias + ":video", vocabulary).Terms);
         Assert.Equal([Type(MediaLibraryKindFilter.Video)], MediaFilterQuery.Parse("type:video", vocabulary).Terms);
+        string colorAlias = Texts.T("media.query.alias.color").Split([' ', ',', ';', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[0];
+        Assert.Equal(MediaFilterTerm.Label("red"), Assert.Single(MediaFilterQuery.Parse(colorAlias + ":red", vocabulary).Terms));
+        Assert.Equal(MediaFilterTerm.Label("red"), Assert.Single(MediaFilterQuery.Parse("color:red", vocabulary).Terms));
     }
 
     // ---- where the text is looked for (in:) ------------------------------------------------------------------------

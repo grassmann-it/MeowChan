@@ -117,7 +117,7 @@ public sealed partial class MediaPage
     private ReaderMediaSidebar EnsurePanel()
     {
         if (_panel is { } existing) return existing;
-        ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar
+        ReaderMediaSidebar panel = _panel = new ReaderMediaSidebar(colorLabelActions: true)
         {
             Name = "MediaPanel", IsVisible = false, UseGalleryCursor = true, TitleKey = "media.layout.panel", EmptyKey = "media.panel.empty",
             CloseKey = "media.panel.close", ToggleCommandId = "media.panel.toggle", ShowEmptyTitle = true, DecisionKeyContext = "media",
@@ -206,7 +206,12 @@ public sealed partial class MediaPage
     {
         if (_panelObscured == covers) return;
         _panelObscured = covers;
-        if (covers) _panel?.InvalidateTagEditor();
+        if (covers)
+        {
+            _panel?.InvalidateTagEditor();
+            _panel?.ColorLabelEditor?.InvalidateTarget();
+        }
+        else _panel?.ColorLabelEditor?.Refresh();
         if (covers) { _ = PausePanelVideo(); return; }
         if (_panelDirty && _panelShown) { _panelDirty = false; RefreshPanel(); }
     }
@@ -304,6 +309,7 @@ public sealed partial class MediaPage
         if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad();
         if (!SamePanelTagTarget(_panelWanted?.Entry, row?.Entry)) _panel?.InvalidateDecisionTarget();
         _panelWanted = row;
+        _panel?.ColorLabelEditor?.Refresh();
         long now = _panelClock.ElapsedMilliseconds;
         if (_panelThrottle.Request(now)) { RefreshPanel(); return; }
         DispatcherTimer timer = _panelFollowTimer ??= CreatePanelTimer(() =>
@@ -415,6 +421,13 @@ public sealed partial class MediaPage
             : row.IsProviderMedium ? Texts.T("reader.postNumber", entry.BooruPostId!) : string.Empty;
         panel.Describe(postLine, row.Name, _panelDimensions, OpenGallery != null && entry.Presence == MediaLibraryPresence.Present,
             threadPosition: PanelPositionOf(row), savedBytes: entry.Length, mediumKey: PanelVideoKey(entry));
+        bool labelKnown = row.State?.LabelKnown == true;
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
+        bool LabelCurrent() => SingleTagScopeIsCurrent(query, boundary) && _panelShown && !_panelObscured
+            && !_selectionBusy && panel.CanUseMediaActions && labelKnown && ExecuteMediaMenuActionAsync != null
+            && ReferenceEquals(_panelRow, row) && ReferenceEquals(_panelWanted, row);
+        panel.ConfigureColorLabel(entry.Presence == MediaLibraryPresence.Present ? LabelCurrent : null, labelKnown,
+            row.State?.Label, color => ExecuteMediaActionAsync(color == null ? "media.label.clear" : MediaLabelText.CommandId(color), entry, LabelCurrent));
         // Each write freezes the panel row even when the grid refreshes its selection.
         panel.ConfigureFavorite(() => ReferenceEquals(_panelRow, row) && PanelFavoriteAvailable(),
             () => PendingFavorite?.Invoke(entry) ?? row.State?.Favorite == MediaLibraryFlag.Yes,

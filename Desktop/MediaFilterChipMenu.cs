@@ -14,7 +14,7 @@ internal sealed record MediaFilterChipActions(Action<MediaFilterTerm> ShowOnly, 
 /// <list type="bullet">
 /// <item>a tag chip: switch, Show only this (when another tag is in the filter), Edit…, Copy tag name, Copy filters as text, queue, Remove filter, Reset all;</item>
 /// <item>a type, source or board chip: the same without Copy tag name; Show only this when another value of the field is in the set;</item>
-/// <item>every other chip (sound, rating, favourites, missing, without tags, name, thread, the "any tag" mode chip): no switch and no
+/// <item>every other chip (sound, rating, colour label, favourites, missing, without tags, name, thread, the "any tag" mode chip): no switch and no
 /// Show only this; Edit… for the fields the picker shows, then the common entries.</item>
 /// </list>
 /// </summary>

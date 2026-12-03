@@ -101,10 +101,11 @@ internal sealed record MediaLibraryFilter
         string? nameContains = null, ResourceId? thread = null, MediaLibrarySoundFilter sound = MediaLibrarySoundFilter.Any,
         bool withoutMediaTags = false, IEnumerable<MediaLibraryKindFilter>? kinds = null,
         IEnumerable<string>? excludeSources = null, IEnumerable<MediaLibraryBoardKey>? excludeBoards = null,
-        MediaTextFields textFields = MediaTextFields.All, IEnumerable<ResourceId>? threads = null)
+        MediaTextFields textFields = MediaTextFields.All, IEnumerable<ResourceId>? threads = null, string? label = null)
     {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (minimumRating is < 1 or > 5) throw new ArgumentOutOfRangeException(nameof(minimumRating), "Ratings are whole values from 1 to 5.");
+        if (label != null && !MediaLabelColors.IsValid(label)) throw new ArgumentOutOfRangeException(nameof(label));
         if (!Enum.IsDefined(sound)) throw new ArgumentOutOfRangeException(nameof(sound));
         if (textFields == MediaTextFields.None || (textFields & ~MediaTextFields.All) != 0) throw new ArgumentOutOfRangeException(nameof(textFields));
         FrozenSet<MediaLibraryKindFilter> kindSet = CanonicalKinds(kind, kinds);
@@ -121,6 +122,7 @@ internal sealed record MediaLibraryFilter
         Kinds = kindSet;
         FavoritesOnly = favoritesOnly;
         MinimumRating = minimumRating;
+        Label = label;
         Source = string.IsNullOrEmpty(source) ? null : source;
         Board = string.IsNullOrEmpty(board) ? null : board;
         NameContains = name;
@@ -208,6 +210,8 @@ internal sealed record MediaLibraryFilter
     internal IReadOnlySet<MediaLibraryKindFilter> Kinds { get; }
     internal bool FavoritesOnly { get; }
     internal int? MinimumRating { get; }
+    /// <summary>The exact colour label required on a saved occurrence, or null for all labels.</summary>
+    internal string? Label { get; }
     internal string? Source { get; }
     internal string? Board { get; }
     /// <summary>Sources whose media is not shown (empty: none).</summary>
@@ -243,13 +247,13 @@ internal sealed record MediaLibraryFilter
     /// <summary>Only media that could carry media tags but carry none yet (<see cref="MediaLibraryUserData.LacksMediaTags"/>); thread tags do not count.</summary>
     internal bool WithoutMediaTags { get; }
 
-    internal bool IsEmpty => Tags == null && Kinds.Count == 0 && !FavoritesOnly && MinimumRating == null
+    internal bool IsEmpty => Tags == null && Kinds.Count == 0 && !FavoritesOnly && MinimumRating == null && Label == null
         && Source == null && Board == null && ExcludeSources.Count == 0 && ExcludeBoards.Count == 0
         && NameContains == null && Thread == null && Threads == null && Sound == MediaLibrarySoundFilter.Any && !WithoutMediaTags;
 
     // The sets compare by content (the synthesized record equality would compare the set objects).
     public bool Equals(MediaLibraryFilter? other) => other != null && Equals(Tags, other.Tags) && Kinds.SetEquals(other.Kinds)
-        && FavoritesOnly == other.FavoritesOnly && MinimumRating == other.MinimumRating && Source == other.Source && Board == other.Board
+        && FavoritesOnly == other.FavoritesOnly && MinimumRating == other.MinimumRating && Label == other.Label && Source == other.Source && Board == other.Board
         && ExcludeSources.SetEquals(other.ExcludeSources) && ExcludeBoards.SetEquals(other.ExcludeBoards)
         && (Threads == null ? other.Threads == null : other.Threads != null && Threads.SetEquals(other.Threads))
         && NameContains == other.NameContains && TextFields == other.TextFields && Equals(Thread, other.Thread) && Sound == other.Sound && WithoutMediaTags == other.WithoutMediaTags;
@@ -257,7 +261,7 @@ internal sealed record MediaLibraryFilter
     public override int GetHashCode()
     {
         HashCode hash = new();
-        hash.Add(Tags); hash.Add(FavoritesOnly); hash.Add(MinimumRating); hash.Add(Source); hash.Add(Board);
+        hash.Add(Tags); hash.Add(FavoritesOnly); hash.Add(MinimumRating); hash.Add(Label); hash.Add(Source); hash.Add(Board);
         hash.Add(NameContains); hash.Add(TextFields); hash.Add(Thread); hash.Add(Sound); hash.Add(WithoutMediaTags);
         // Order-independent over the sets, so equal sets hash alike whatever their enumeration order.
         int kinds = 0, sources = 0, boards = 0;
@@ -276,7 +280,7 @@ internal sealed record MediaLibraryFilter
 }
 
 /// <summary>Why a filter could not be applied. The page then shows nothing instead of a wider list.</summary>
-internal enum MediaLibraryFilterError { TagsUnavailable, UnknownTag, FavoritesUnavailable, RatingsUnavailable }
+internal enum MediaLibraryFilterError { TagsUnavailable, UnknownTag, FavoritesUnavailable, RatingsUnavailable, LabelsUnavailable }
 
 internal sealed class MediaLibraryFilterException : Exception
 {
@@ -285,6 +289,7 @@ internal sealed class MediaLibraryFilterException : Exception
         MediaLibraryFilterError.UnknownTag => "The filter refers to a tag that no longer exists.",
         MediaLibraryFilterError.TagsUnavailable => "The filter uses tags, but the tag index is unavailable.",
         MediaLibraryFilterError.FavoritesUnavailable => "The filter uses favorites, but favorites are unavailable.",
+        MediaLibraryFilterError.LabelsUnavailable => "The filter uses colour labels, but labels are unavailable.",
         _ => "The filter uses ratings, but ratings are unavailable."
     }) => Error = error;
 
@@ -292,7 +297,7 @@ internal sealed class MediaLibraryFilterException : Exception
 }
 
 /// <summary>
-/// The profile's own data the filter reads: tags, favorites, ratings. Null means unavailable, which is
+/// The profile's own data the filter reads: tags, favorites, ratings and labels. Null means unavailable, which is
 /// different from empty: an unavailable store refuses a filter that needs it.
 /// </summary>
 internal sealed class MediaLibraryUserData
@@ -341,7 +346,7 @@ internal sealed class MediaLibraryUserData
     internal IReadOnlyList<MediaRatingEntry>? RatingSource { get; }
     internal IReadOnlyList<MediaLabelEntry>? LabelSource { get; }
 
-    /// <summary>The colour label of the occurrence, or null (also when labels are unavailable: a label is only shown, never filtered by).</summary>
+    /// <summary>The colour label of the occurrence, or null (also when labels are unavailable).</summary>
     internal string? LabelOf(MediaLibraryEntry entry) =>
         _labels != null && MediaLibraryFilterEngine.AssetKey(entry) is { } key && _labels.TryGetValue(key, out string? value) ? value : null;
 
@@ -519,6 +524,7 @@ internal static class MediaLibraryFilterEngine
             throw new MediaLibraryFilterException(MediaLibraryFilterError.TagsUnavailable);
         if (filter.FavoritesOnly && data.FavoriteSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.FavoritesUnavailable);
         if (filter.MinimumRating != null && data.RatingSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.RatingsUnavailable);
+        if (filter.Label != null && data.LabelSource == null) throw new MediaLibraryFilterException(MediaLibraryFilterError.LabelsUnavailable);
     }
 
     private enum Judgement { Fail, Pass, SoundUnknown }
@@ -568,6 +574,7 @@ internal static class MediaLibraryFilterEngine
         }
         if (filter.FavoritesOnly && !data.IsFavorite(entry)) return false;
         if (filter.MinimumRating is int minimum && !(data.RatingOf(entry) >= minimum)) return false;
+        if (filter.Label is { } label && data.LabelOf(entry) != label) return false;
         if (filter.WithoutMediaTags && !data.LacksMediaTags(entry)) return false;
         if (resolved is { } tags)
         {
@@ -686,7 +693,7 @@ internal static class MediaLibraryFilterEngine
         _ => MediaLibraryKindFilter.Other
     };
 
-    /// <summary>Favorite and rating key of a saved occurrence; null for missing files.</summary>
+    /// <summary>Favorite, rating and label key of a saved occurrence; null for missing files.</summary>
     internal static FavoriteAssetKey? AssetKey(MediaLibraryEntry entry) =>
         entry.Presence == MediaLibraryPresence.Present && entry.MediaId != null && entry.Sha256 != null
             ? new FavoriteAssetKey(entry.Thread, entry.MediaId, entry.Variant, entry.Sha256) : null;

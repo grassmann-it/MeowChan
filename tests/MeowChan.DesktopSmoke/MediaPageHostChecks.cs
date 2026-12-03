@@ -20,10 +20,11 @@ namespace MeowChan.DesktopSmoke;
 // The page's host paths (edit media tags, gallery close) run through the shell's real wiring, not through stubs.
 internal static partial class MediaPageChecks
 {
-    private static async Task HostPathsAsync(MainWindow owner, string profile)
+    private static async Task HostPathsAsync(MainWindow owner, string profile, bool colorLabels = false)
     {
         new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Simple" }.SaveConfig(profile);
-        await SeedAsync(profile);
+        if (colorLabels) await SeedDuplicatesAsync(profile);
+        else await SeedAsync(profile);
         await using DesktopSessionHost session = new(profile, Array.Empty<IImageBoard>());
         await using MainWindow shell = new(session) { Width = 1400, Height = 900 };
         Exception? failureBeforeCleanup = null;
@@ -39,6 +40,11 @@ internal static partial class MediaPageChecks
             MediaPage page = (MediaPage)host.Content!;
             Require(ReferenceEquals(page, shell.MediaPageForTests), "The shell's media page is not the page on screen.");
             await page.BuildTask.WaitAsync(Deadline);
+            if (colorLabels)
+            {
+                await ColorLabelJourneyAsync(shell, page, session);
+                return;
+            }
             // By thread: B's file, A's file with a post, A's loose file.
             Require(page.ShownEntries.Count == 3, "The shell's media page must show the three saved files.");
             MediaLibraryTileRow Row(string? post, bool loose = false) => ((MediaLibraryTileRow[])page.Grid.ItemsSource!)

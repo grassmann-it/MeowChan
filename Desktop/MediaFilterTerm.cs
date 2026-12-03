@@ -4,11 +4,12 @@ using System.Globalization;
 using System.Linq;
 using MeowChan.Archive;
 using MeowChan.Gallery;
+using MeowChan.Ratings;
 
 namespace MeowChan.Desktop;
 
 /// <summary>The fields a media filter term can be about (M2): every filter of the media page is one of these.</summary>
-internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads }
+internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favorite, Missing, Untagged, Thread, Name, Queue, SourceTag, In, Threads, Label }
 
 /// <summary>
 /// One filter of the media page as data: a field, its value and whether it excludes (M2 groundwork). A set of terms is what the chips of
@@ -18,6 +19,7 @@ internal enum MediaFilterField { Tag, Type, Sound, Source, Board, Rating, Favori
 /// <item>Tag: <see cref="Value"/> is the tag id (format D); Type: image, gif, video or other; Sound: with or without;</item>
 /// <item>Source: the source name; Board: the board name with its source in <see cref="Scope"/>;</item>
 /// <item>Rating: the least rating, 1 to 5; Name: the text the file name contains; Thread: <see cref="Resource"/>;</item>
+/// <item>Label: exact stored colour (red, yellow, green or blue);</item>
 /// <item>Favorite, Missing, Untagged: flags, the value is empty;</item>
 /// <item>Queue (MP1): the value is empty; included = in the tagging queue, excluded = not in it;</item>
 /// <item>SourceTag (MP4): the provider's tag name (Danbooru spelling, lower case, no white space);</item>
@@ -62,6 +64,7 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
         MediaFilterField.Source => "source",
         MediaFilterField.Board => "board",
         MediaFilterField.Rating => "rating",
+        MediaFilterField.Label => "color",
         MediaFilterField.Favorite => "fav",
         MediaFilterField.Missing => "missing",
         MediaFilterField.Untagged => "untagged",
@@ -141,6 +144,7 @@ internal sealed record MediaFilterTerm(MediaFilterField Field, string Value = ""
     internal static MediaFilterTerm Source(string source, bool exclude = false) => new(MediaFilterField.Source, source, exclude);
     internal static MediaFilterTerm Board(string source, string board, bool exclude = false) => new(MediaFilterField.Board, board, exclude, source);
     internal static MediaFilterTerm Rating(int least) => new(MediaFilterField.Rating, least.ToString(CultureInfo.InvariantCulture));
+    internal static MediaFilterTerm Label(string color) => new(MediaFilterField.Label, color);
     internal static MediaFilterTerm Name(string text) => new(MediaFilterField.Name, text);
     /// <summary>Where the text is looked for (<see cref="MediaFilterField.In"/>); <see cref="MediaTextFields.All"/> is the default scope.</summary>
     internal static MediaFilterTerm In(MediaTextFields fields) => fields == MediaTextFields.None || (fields & ~MediaTextFields.All) != 0
@@ -174,7 +178,7 @@ internal static class MediaFilterTerms
         HashSet<MediaLibraryKindFilter> includeTypes = [], excludeTypes = [];
         HashSet<string> excludeSources = new(StringComparer.Ordinal);
         HashSet<MediaLibraryBoardKey> excludeBoards = [];
-        string? source = null, board = null, boardSource = null, name = null;
+        string? source = null, board = null, boardSource = null, name = null, label = null;
         MediaTextFields? textFields = null;
         ResourceId? thread = null;
         MediaThreadSet? threadSet = null;
@@ -222,6 +226,11 @@ internal static class MediaFilterTerms
                     if (!int.TryParse(term.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int least) || least is < 1 or > 5)
                         throw new ArgumentException("A rating term needs a whole value from 1 to 5.", nameof(terms));
                     rating = Math.Max(rating ?? 0, least);
+                    break;
+                case MediaFilterField.Label:
+                    if (!MediaLabelColors.IsValid(term.Value)) throw new ArgumentException("A label term needs a colour.", nameof(terms));
+                    if (label != null && label != term.Value) throw new ArgumentException("Only one label can be included.", nameof(terms));
+                    label = term.Value;
                     break;
                 case MediaFilterField.Name:
                     if (string.IsNullOrWhiteSpace(term.Value)) throw new ArgumentException("A name term needs text.", nameof(terms));
@@ -272,7 +281,7 @@ internal static class MediaFilterTerms
         }
         else if (excludeTypes.Count > 0) kinds = MediaLibraryFilter.AllKindsExcept([.. excludeTypes]);
         return new MediaLibraryFilter(ArchiveTagFilter.OrNull(includeTags, excludeTags, tagMatch, ArchiveTagFilter.MaximumConfigurableTagsPerList), MediaLibraryKindFilter.Any, favorites, rating,
-            source, board, name, thread, sound, untagged, kinds, excludeSources, excludeBoards, textFields ?? MediaTextFields.All, threadSet?.Members);
+            source, board, name, thread, sound, untagged, kinds, excludeSources, excludeBoards, textFields ?? MediaTextFields.All, threadSet?.Members, label);
     }
 
     /// <summary>Whether the terms ask to show missing files (a flag of the presentation, not of the filter).</summary>
@@ -309,6 +318,7 @@ internal static class MediaFilterTerms
         terms.AddRange(filter.ExcludeBoards.OrderBy(key => key.Source, StringComparer.Ordinal).ThenBy(key => key.Board, StringComparer.Ordinal)
             .Select(key => MediaFilterTerm.Board(key.Source, key.Board, exclude: true)));
         if (filter.MinimumRating is int rating) terms.Add(MediaFilterTerm.Rating(rating));
+        if (filter.Label is { } label) terms.Add(MediaFilterTerm.Label(label));
         if (filter.FavoritesOnly) terms.Add(MediaFilterTerm.Flag(MediaFilterField.Favorite));
         if (includeMissing) terms.Add(MediaFilterTerm.Flag(MediaFilterField.Missing));
         if (filter.WithoutMediaTags) terms.Add(MediaFilterTerm.Flag(MediaFilterField.Untagged));
@@ -354,7 +364,7 @@ internal static class MediaFilterTermSet
         List<MediaFilterTerm> next = terms.Where(other => Identity(other) != identity).ToList();
         switch (term.Field)
         {
-            case MediaFilterField.Sound or MediaFilterField.Rating or MediaFilterField.Thread or MediaFilterField.Threads or MediaFilterField.Name or MediaFilterField.In:
+            case MediaFilterField.Sound or MediaFilterField.Rating or MediaFilterField.Label or MediaFilterField.Thread or MediaFilterField.Threads or MediaFilterField.Name or MediaFilterField.In:
                 next.RemoveAll(other => other.Field == term.Field);
                 break;
             case MediaFilterField.Source when !term.Exclude:
@@ -446,7 +456,7 @@ internal static class MediaFilterTermSet
 
     /// <summary>
     /// The place of a term's chip in the row (the order the chips had before M2): included tags, excluded tags, [the tag mode chip],
-    /// source tags (2), thread and thread set, without media tags, name, type, sound, source, board, rating, favourites and the tagging queue, missing;
+    /// source tags (2), thread and thread set, without media tags, name, type, sound, source, board, rating, colour label, favourites and the tagging queue, missing;
     /// within a field included before excluded.
     /// </summary>
     internal static int DisplayRank(MediaFilterTerm term) => term.Field switch
@@ -461,8 +471,9 @@ internal static class MediaFilterTermSet
         MediaFilterField.Source => 8,
         MediaFilterField.Board => 9,
         MediaFilterField.Rating => 10,
-        MediaFilterField.Favorite or MediaFilterField.Queue => 11,
-        _ => 12
+        MediaFilterField.Label => 11,
+        MediaFilterField.Favorite or MediaFilterField.Queue => 12,
+        _ => 13
     };
 
     /// <summary>The terms in chip order (stable: within a rank and polarity the set's order).</summary>

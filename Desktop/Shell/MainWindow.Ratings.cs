@@ -42,7 +42,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is not OperationCanceledException and not OutOfMemoryException)
         {
-            if (!_isClosing) ShowNotification(Texts.T("notification.error"), MediaRatingText.FormatError(MediaRatingText.Catalog("media.rating.error.save"), error.Message),
+            if (!_isClosing) ShowNotification(Texts.T("notification.error"), MediaRatingText.FormatError(Texts.T("media.label.error.save"), error.Message),
                 NotificationType.Error, operation: "media.label");
         }
     }

@@ -33,12 +33,13 @@ public sealed partial class MediaPage
 
     private Control BuildFilterFields()
     {
-        // Column by column: down the first column (type, sound), then the next (source, board), then rating and the flags.
+        // Column by column: down the first column (type, sound), then the next (source, board), then rating, colour label and the flags.
         AddFieldCell("media.filter.kind", _kindFilter);
         AddFieldCell("media.filter.sound", _soundFilter);
         AddFieldCell("media.filter.source", _sourceFilter);
         AddFieldCell("media.filter.board", _boardFilter);
         AddFieldCell("media.filter.rating", _minRating);
+        AddFieldCell("media.filter.label", _labelFilter);
         foreach (CheckBox flag in new[] { _favoritesOnly, _withoutMediaTags, _missing }) AddFlagCell(flag);
         _tagAdd.HorizontalAlignment = HorizontalAlignment.Stretch;
         _tagAdd.VerticalAlignment = _tagMode.VerticalAlignment = VerticalAlignment.Center;

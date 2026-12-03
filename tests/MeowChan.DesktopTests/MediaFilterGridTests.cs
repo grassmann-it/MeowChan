@@ -324,7 +324,7 @@ public sealed class MediaFilterGridTests : IDisposable
     {
         Texts.SetLanguage(language);
         foreach (string key in new[] { "media.filter.match.all", "media.filter.match.any", "media.filter.kind", "media.filter.sound", "media.filter.source",
-                     "media.filter.board", "media.filter.rating", "media.filter.group.tag", "tags.filter.matchAll", "tags.filter.matchAny", "tags.filter.matchLabel" })
+                     "media.filter.board", "media.filter.rating", "media.filter.label", "media.filter.anyLabel", "media.filter.group.tag", "tags.filter.matchAll", "tags.filter.matchAny", "tags.filter.matchLabel" })
             Assert.False(string.IsNullOrWhiteSpace(Texts.T(key)) || Texts.T(key) == key, language + ": " + key);
         string all = Texts.T("media.filter.match.all"), any = Texts.T("media.filter.match.any");
         Assert.NotEqual(all, any);
@@ -355,7 +355,7 @@ public sealed class MediaFilterGridTests : IDisposable
         foreach (string file in FilterFiles)
         {
             string text = Source(file);
-            foreach (string control in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating", "_tagMode", "_tagAdd" })
+            foreach (string control in new[] { "_kindFilter", "_soundFilter", "_sourceFilter", "_boardFilter", "_minRating", "_labelFilter", "_tagMode", "_tagAdd" })
                 Assert.DoesNotMatch(@"\b" + control + @"\s*=\s*new[^;\n]*MinWidth\s*=\s*\d", text);
         }
         string filters = Source("Desktop/Views/Media/MediaPage.Filters.cs"), audio = Source("Desktop/Views/Media/MediaPage.Audio.cs");
@@ -372,17 +372,18 @@ public sealed class MediaFilterGridTests : IDisposable
     {
         string grid = Source(Grid_);
         foreach ((string key, string field) in new[] { ("media.filter.kind", "_kindFilter"), ("media.filter.sound", "_soundFilter"), ("media.filter.source", "_sourceFilter"),
-                     ("media.filter.board", "_boardFilter"), ("media.filter.rating", "_minRating") })
+                     ("media.filter.board", "_boardFilter"), ("media.filter.rating", "_minRating"), ("media.filter.label", "_labelFilter") })
             Assert.Contains($"AddFieldCell(\"{key}\", {field});", grid);
         Assert.Contains("Classes = { \"workspace-field-label\" }", grid);
         Assert.Contains("AutomationProperties.SetLabeledBy(field, label);", grid);
         Assert.Contains("foreach (CheckBox flag in new[] { _favoritesOnly, _withoutMediaTags, _missing }) AddFlagCell(flag);", grid);
         Assert.Contains("_tagLabel.Text = Texts.T(\"media.filter.group.tag\");", grid);
-        // The column order is the tab order: type, sound | source, board | rating, the flags.
+        // The column order is the tab order: type, sound, source, board, rating, colour label, flags.
         Assert.True(grid.IndexOf("_kindFilter", StringComparison.Ordinal) < grid.IndexOf("_soundFilter", StringComparison.Ordinal));
         Assert.True(grid.IndexOf("_soundFilter);", StringComparison.Ordinal) < grid.IndexOf("_sourceFilter);", StringComparison.Ordinal));
         Assert.True(grid.IndexOf("_boardFilter);", StringComparison.Ordinal) < grid.IndexOf("_minRating);", StringComparison.Ordinal));
-        Assert.True(grid.IndexOf("_minRating);", StringComparison.Ordinal) < grid.IndexOf("AddFlagCell(flag)", StringComparison.Ordinal));
+        Assert.True(grid.IndexOf("_minRating);", StringComparison.Ordinal) < grid.IndexOf("_labelFilter);", StringComparison.Ordinal));
+        Assert.True(grid.IndexOf("_labelFilter);", StringComparison.Ordinal) < grid.IndexOf("AddFlagCell(flag)", StringComparison.Ordinal));
     }
 
     // F05: the layout contract (chips of one height on one centre line, check boxes level with the dropdowns) is measured in the media-page smoke

@@ -624,6 +624,7 @@ public sealed partial class MediaPage : UserControl
                     MediaLibraryFilterError.UnknownTag => "media.filter.error.unknownTag",
                     MediaLibraryFilterError.TagsUnavailable => "media.filter.error.tags",
                     MediaLibraryFilterError.FavoritesUnavailable => "media.filter.error.favorites",
+                    MediaLibraryFilterError.LabelsUnavailable => "media.filter.error.labels",
                     _ => "media.filter.error.ratings"
                 };
                 passing = Array.Empty<MediaLibraryEntry>();

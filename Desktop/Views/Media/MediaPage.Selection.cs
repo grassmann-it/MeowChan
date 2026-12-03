@@ -163,6 +163,7 @@ public sealed partial class MediaPage
 
     private void UpdateSelectionBar()
     {
+        _panel?.ColorLabelEditor?.Refresh();
         // The status line only needs two numbers: the grid knows the count, and the unsaved ones are one pass over the positions
         // (no tile list is built, which for a selected library of 200,000 tiles would be copied and sorted on every update).
         int count = _grid.Selection.Count, notSaved = count == 0 ? 0 : NotSavedSelected();

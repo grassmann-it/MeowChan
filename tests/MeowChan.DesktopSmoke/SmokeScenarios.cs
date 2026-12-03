@@ -138,7 +138,10 @@ internal static partial class SmokeScenarios
         Root("media-page", "MEOWCHAN_MEDIA_PAGE_ONLY", env => env("MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY") == "1"
             ? "media size overview: filter scope, saved files, folder sources and SHA aliases; "
                 + (string.IsNullOrEmpty(env("MEOWCHAN_MEDIA_SIZE_QA_DIR")) ? "managed input" : "native menu, format selection and return")
+            : env("MEOWCHAN_MEDIA_COLOR_LABELS_ONLY") == "1"
+                ? "media color labels: two exact saved identities with the same bytes, preview edits, filtered counts, logical sizes and persisted ratings"
             : "media page: real host, catalog, bound manifests, verified thumbnails and navigation; managed input only"),
+        Nested("media-color-labels", "MEOWCHAN_MEDIA_COLOR_LABELS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-size-overview", "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Root("media-panel-selection", "MEOWCHAN_MEDIA_PANEL_SELECTION_ONLY", "media sidebar: follows the selected medium and announces each change after the timer; managed input only"),
         Root("focus-click-contracts", "MEOWCHAN_FOCUS_CLICK_CONTRACTS_ONLY", "UX-LEDGER-06: short Media grid/sidebar single/double/right-click and focus contracts over three saved images; managed pointer input only; protected Reader/Tagging/Gallery context gaps are skipped in DesktopTests, not claimed as passed"),

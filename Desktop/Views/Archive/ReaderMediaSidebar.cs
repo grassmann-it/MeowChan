@@ -470,7 +470,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         UpdateInfoLayout();
     }
 
-    internal ReaderMediaSidebar(bool keyboardActions = false)
+    internal MediaColorLabelEditor? ColorLabelEditor { get; }
+
+    internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false)
     {
         _decision = new("ReaderMediaSidebarDecision", compact: true, favorite: false, sidebar: true, keyboardInSidebar: keyboardActions);
         _gif = new(_image, () => !PictureIsStale);
@@ -529,7 +531,12 @@ internal sealed partial class ReaderMediaSidebar : Border
         };
         _info.Children.Add(_facts);
         _extraFacts.Children.Add(_provenanceNote);
-        _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags, keyboardActions) { TagChipCreated = InstallTagMenu };
+        if (colorLabelActions)
+        {
+            ColorLabelEditor = new MediaColorLabelEditor();
+            TrackDecisionPress(ColorLabelEditor);
+        }
+        _infoBar = new MediaInfoBar(_decision, _editTags, OpenTagEditor, ShowAllTags, keyboardActions, ColorLabelEditor) { TagChipCreated = InstallTagMenu };
         AutomationProperties.SetLiveSetting(_decisionError, AutomationLiveSetting.Assertive);
         _headerFavorite.TargetSaving = () => _pendingWrites.Contains(DecisionTarget);
         _decision.RatingRequested += value =>
@@ -701,7 +708,11 @@ internal sealed partial class ReaderMediaSidebar : Border
         SetThreadPosition(threadPosition);
         RefreshFacts();
         Open.IsEnabled = canOpen;
-        if (fileLine.Length == 0) ConfigureRating(null, null, null);
+        if (fileLine.Length == 0)
+        {
+            ConfigureRating(null, null, null);
+            ConfigureColorLabel(null, false, null, null);
+        }
         RefreshTags();
         UpdateInfoLayout();
         AutomationProperties.SetName(_image, fileLine);
@@ -792,6 +803,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void InvalidateDecisionTarget()
     {
         _mediumRevision++;
+        ColorLabelEditor?.InvalidateTarget();
         DecisionTargetChanged?.Invoke();
         _decisionFailure = null;
         InvalidateTagEditor();
@@ -930,6 +942,9 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshFavorite();
     }
 
+    internal void ConfigureColorLabel(Func<bool>? available, bool known, string? color, Func<string?, Task>? write) =>
+        ColorLabelEditor?.Configure(available == null ? null : () => CanUseMediaActions && available(), known, color, write);
+
     internal void ConfigureRating(Func<bool>? available, Func<int?>? read, Func<int?, Task>? write)
     {
         _ratingAvailable = available == null ? null : () => CanUseMediaActions && available();
@@ -1023,6 +1038,7 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private void RefreshDecisions()
     {
+        ColorLabelEditor?.Refresh();
         var favorite = ArchiveFavoriteButton.ReadState(_favoriteAvailable, _isFavorite, _favoriteError);
         bool canRate = !_pendingWrites.Contains(DecisionTarget) && _ratingAvailable?.Invoke() == true;
         GalleryDecisionView updated = new(1, favorite.Marked ? GalleryDecisionCoverage.All : GalleryDecisionCoverage.None,

@@ -120,7 +120,7 @@ public sealed partial class MediaPage
 
     /// <summary>
     /// One chip per term of the filter (the set plus the file name), in the order the chips had before M2: tags, the tag mode, thread,
-    /// without media tags, name, type, sound, source, board, rating, favourites, missing. Labels reuse the field texts, so a chip reads
+    /// without media tags, name, type, sound, source, board, rating, colour label, favourites, missing. Labels reuse the field texts, so a chip reads
     /// like the choice it undoes; an excluded value says "Without …".
     /// </summary>
     private List<FilterChip> ActiveFilterChips()
@@ -183,6 +183,8 @@ public sealed partial class MediaPage
             case MediaFilterField.Board:
                 string board = BoardLabel(term.Scope!, term.Value);
                 return (Texts.T(term.Exclude ? "media.filter.boardExcludeChip" : "archive.boardChip", board), board);
+            case MediaFilterField.Label:
+                return (MediaLabelText.Name(term.Value), null);
             case MediaFilterField.Rating:
                 return (Texts.T("media.filter.ratingChip", int.Parse(term.Value, System.Globalization.CultureInfo.InvariantCulture)), null);
             case MediaFilterField.Favorite:

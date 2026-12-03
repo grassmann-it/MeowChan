@@ -130,10 +130,11 @@ public sealed class MediaFilterChipTests : IDisposable
         [
             MediaFilterTerm.Flag(MediaFilterField.Missing), MediaFilterTerm.Rating(2), MediaFilterTerm.Board("4chan", "g"), MediaFilterTerm.Source("8kun", exclude: true),
             Type(MediaLibraryKindFilter.Image), MediaFilterTerm.Name("r-6"), MediaFilterTerm.Flag(MediaFilterField.Untagged), MediaFilterTerm.Tag(Rpt, exclude: true),
-            MediaFilterTerm.Tag(Guid.NewGuid()), MediaFilterTerm.Flag(MediaFilterField.Favorite), MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound)
+            MediaFilterTerm.Tag(Guid.NewGuid()), MediaFilterTerm.Flag(MediaFilterField.Favorite),
+            MediaFilterTerm.Label("red"), MediaFilterTerm.Sound(MediaLibrarySoundFilter.WithoutSound)
         ];
         Assert.Equal(new[] { MediaFilterField.Tag, MediaFilterField.Tag, MediaFilterField.Untagged, MediaFilterField.Name, MediaFilterField.Type, MediaFilterField.Sound,
-            MediaFilterField.Source, MediaFilterField.Board, MediaFilterField.Rating, MediaFilterField.Favorite, MediaFilterField.Missing },
+            MediaFilterField.Source, MediaFilterField.Board, MediaFilterField.Rating, MediaFilterField.Label, MediaFilterField.Favorite, MediaFilterField.Missing },
             MediaFilterTermSet.Ordered(terms).Select(term => term.Field));
         Assert.False(MediaFilterTermSet.Ordered(terms)[0].Exclude); // included tags first
     }
@@ -267,7 +268,7 @@ public sealed class MediaFilterChipTests : IDisposable
             (Texts.T("archive.sourceChip", "4chan"), true), (Texts.T("media.filter.sourceExcludeChip", "4chan"), true),
             (Texts.T("archive.boardChip", board), true), (Texts.T("media.filter.boardExcludeChip", board), true),
             (Texts.T("media.filter.ratingChip", 5), false), (Texts.T("media.filter.favorites"), false), (Texts.T("media.filter.withoutTags"), false),
-            (Texts.T("media.filter.missingChip"), false), (Texts.T("media.filter.sound.with"), false), (Texts.T("media.filter.sound.without"), false),
+            (MediaLabelText.Name("red"), false), (Texts.T("media.filter.missingChip"), false), (Texts.T("media.filter.sound.with"), false), (Texts.T("media.filter.sound.without"), false),
             (Texts.T("tags.filter.anyChip"), false), (Texts.T("media.filter.nameChip", "r-6"), false),
         ];
         foreach (string kind in new[] { "image", "gif", "video", "other" })

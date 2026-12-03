@@ -352,6 +352,7 @@ public partial class MainWindow
         Func<bool> hostCurrent = taggingCurrent ?? CaptureMediaPageMenuGuard();
         bool Current() => hostCurrent() && presentationCurrent();
         if (!Current()) return;
+        bool labelCommand = id.StartsWith("media.label.", StringComparison.Ordinal);
         Control? origin = FocusManager?.GetFocusedElement() as Control;
         try
         {
@@ -361,7 +362,8 @@ public partial class MainWindow
             GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
                 _session.OpenMediaManifestAsync, Current, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
                 fromTagQueue: taggingCurrent != null,
-                decisionOnly: id.StartsWith("favorites.", StringComparison.Ordinal) || id.StartsWith("media.rating.", StringComparison.Ordinal));
+                decisionOnly: labelCommand || id.StartsWith("favorites.", StringComparison.Ordinal)
+                    || id.StartsWith("media.rating.", StringComparison.Ordinal));
             if (!Current()) return;
             if (entry == null)
             {
@@ -416,7 +418,7 @@ public partial class MainWindow
         }
         finally
         {
-            if (taggingCurrent == null) RefreshMediaPageAfterMenuAction(origin, hostCurrent, presentationCurrent);
+            if (taggingCurrent == null && !labelCommand) RefreshMediaPageAfterMenuAction(origin, hostCurrent, presentationCurrent);
         }
     }
 

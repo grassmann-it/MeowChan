@@ -24,6 +24,7 @@ internal static class MediaRatingCatalog
         ("media.rating.removeThis", "Remove this rating", "Diese Bewertung entfernen"),
         ("media.rating.cancel", "Cancel", "Abbrechen"),
         ("media.rating.error.save", "Could not save the rating.", "Bewertung konnte nicht gespeichert werden."),
+        ("media.label.error.save", "Could not save the color label.", "Farblabel konnte nicht gespeichert werden."),
         ("media.rating.error.remove", "Could not remove the rating.", "Bewertung konnte nicht entfernt werden."),
         ("media.rating.error.load", "Could not load the ratings.", "Bewertungen konnten nicht geladen werden."),
         ("media.rating.error.details", "Details: ", "Details: ")
