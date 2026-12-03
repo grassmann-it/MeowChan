@@ -31,24 +31,39 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
     // Schema page, pointer map, three table roots and two unique index roots,
     // with room for schema records and the initial profile row.
     private const int InitialDatabasePageBudget = 16;
+    private const long JournalSectorAllowance = 64 * 1024;
     private const string Columns = "id,display_name,media_type,original_length,length(payload),sha256,revision,trashed,codec,imported_at,source_reference";
     private sealed record Payload(ManagedMediaEntry Entry, byte[] Bytes);
     private sealed record Compression(ManagedMediaCompressionPreview Preview, byte[]? Bytes);
     private readonly record struct DatabaseAllocation(long PageSize, long ExistingPages)
     {
-        internal long TemporaryBytes(long newPayloadBytes)
+        internal long TemporaryBytes(long oldPayloadBytes, long newPayloadBytes, bool compact = false)
         {
-            // SQLite journals each old page at most once. A FULL auto-vacuum
-            // may move unrelated pages, so the rollback budget covers the
-            // whole old file. Spilling is disabled on this single-DB writer.
-            const long maximumJournalHeader = 64 * 1024;
-            long rollback = checked(maximumJournalHeader + ExistingPages * (PageSize + 8));
-            // Allow byte-encoded labels/provenance, page splits and pointer-map
-            // growth in addition to the replacement or newly inserted BLOB.
-            long overflowCapacity = PageSize - 260;
-            long overflowPages = (newPayloadBytes + 8192 + overflowCapacity - 1) / overflowCapacity;
-            long databaseGrowth = checked((32 + 2 * overflowPages) * PageSize);
+            long oldPages = PayloadPages(oldPayloadBytes);
+            long newPages = PayloadPages(newPayloadBytes);
+            // Reserve for local B-tree changes and the affected overflow chain.
+            // Incremental compaction also touches tail pages and pointer maps.
+            long modifiedPages = 32 + oldPages + (compact ? 4 * oldPages : 0);
+            long rollback = checked(JournalSectorAllowance + Math.Min(ExistingPages, modifiedPages) * (PageSize + 8));
+            long databaseGrowth = checked((16 + 2 * newPages) * PageSize);
             return checked(rollback + databaseGrowth);
+        }
+
+        internal long RemainingCommitBytes(long resultingPages)
+        {
+            long added = Math.Max(0, resultingPages - ExistingPages);
+            long removed = Math.Max(0, ExistingPages - resultingPages);
+            // The current free-space measurement already reflects the journal
+            // written by SQL. Cache spill is disabled, so main-file growth and
+            // any final journal records for truncated pages still need room.
+            return checked(JournalSectorAllowance + (added + 2) * PageSize + removed * (PageSize + 8));
+        }
+
+        private long PayloadPages(long size)
+        {
+            const long metadataBytes = 8192;
+            long overflowCapacity = PageSize - 260;
+            return size == 0 ? 0 : (size + metadataBytes + overflowCapacity - 1) / overflowCapacity;
         }
     }
 
@@ -121,13 +136,16 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
                 var initial = new DatabaseAllocation(ManagedMediaDatabase.NewDatabasePageSize, InitialDatabasePageBudget);
                 // The initial main file and identity already occupy space by
                 // the time the first payload starts its separate transaction.
-                RequireSpace(checked(initial.TemporaryBytes(expectedLength) + (InitialDatabasePageBudget + 1L) * initial.PageSize));
+                RequireSpace(checked(initial.TemporaryBytes(0, expectedLength) + (InitialDatabasePageBudget + 1L) * initial.PageSize));
                 Guid profile = ProfileInstanceIdentity.ReadOrCreateAdmitted(lease, admission).Id;
-                ManagedMediaDatabase.Create(lease, profile);
+                ManagedMediaDatabase.Create(lease, profile,
+                    () => RequireSpace(JournalSectorAllowance + InitialDatabasePageBudget * initial.PageSize));
             }
             using SqliteConnection db = OpenForWrite();
             using SqliteTransaction tx = db.BeginTransaction();
-            RequireSpace(ReadAllocation(db, tx).TemporaryBytes(expectedLength));
+            DatabaseAllocation allocation = ReadAllocation(db, tx);
+            RequireSpace(allocation.TemporaryBytes(0, expectedLength));
+            EnableIncrementalVacuum(db, tx);
             using (SqliteCommand receipt = Command(db, tx, "INSERT INTO managed_imports VALUES($id,$request)",
                 ("$id", Id(id)), ("$request", fingerprint)))
                 receipt.ExecuteNonQuery();
@@ -138,7 +156,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
                 """, ("$id", Id(id)), ("$name", displayName), ("$type", mediaType), ("$source", (object?)sourceReference ?? DBNull.Value),
                 ("$sha", hash), ("$length", expectedLength), ("$bytes", bytes), ("$at", imported.ToUnixTimeMilliseconds())))
                 insert.ExecuteNonQuery();
-            Commit(tx, token);
+            Commit(db, tx, allocation, token);
             return new ManagedMediaEntry(id, displayName, mediaType, expectedLength, expectedLength, hash, 1, false, false, imported, sourceReference);
         }, token).ConfigureAwait(false);
     }
@@ -162,13 +180,15 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         using SqliteConnection db = OpenForWrite();
         using SqliteTransaction tx = db.BeginTransaction();
         ManagedMediaEntry entry = RequireEntry(Find(db, tx, id), revision, trashed: !trashed);
-        RequireSpace(ReadAllocation(db, tx).TemporaryBytes(entry.StoredLength));
+        DatabaseAllocation allocation = ReadAllocation(db, tx);
+        RequireSpace(allocation.TemporaryBytes(entry.StoredLength, entry.StoredLength));
+        EnableIncrementalVacuum(db, tx);
         long next = checked(entry.Revision + 1);
         using SqliteCommand update = Command(db, tx,
             "UPDATE managed_media SET trashed=$next,revision=$nextRevision WHERE id=$id AND revision=$revision AND trashed=$current",
             ("$next", trashed ? 1 : 0), ("$nextRevision", next), ("$id", Id(id)), ("$revision", revision), ("$current", trashed ? 0 : 1));
         RequireOneRow(update);
-        Commit(tx, token);
+        Commit(db, tx, allocation, token);
         return entry with { IsTrashed = trashed, Revision = next };
     }, token);
 
@@ -180,11 +200,15 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         using (SqliteTransaction tx = db.BeginTransaction())
         {
             ManagedMediaEntry entry = RequireEntry(Find(db, tx, id), revision, trashed: true);
-            RequireSpace(ReadAllocation(db, tx).TemporaryBytes(newPayloadBytes: 0));
+            DatabaseAllocation allocation = ReadAllocation(db, tx);
+            RequireSpace(allocation.TemporaryBytes(entry.StoredLength, 0, compact: true));
+            EnableIncrementalVacuum(db, tx);
+            long freePages = ReadPragma(db, tx, "PRAGMA freelist_count");
             using SqliteCommand remove = Command(db, tx, "DELETE FROM managed_media WHERE id=$id AND revision=$revision AND trashed=1",
                 ("$id", Id(id)), ("$revision", revision));
             RequireOneRow(remove);
-            Commit(tx, token);
+            ReclaimNewlyFreedPages(db, tx, freePages, token);
+            Commit(db, tx, allocation, token);
         }
         return new ManagedMediaChange(null, before, MeasureBytes());
     }, token);
@@ -213,14 +237,18 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
                 Payload current = ReadPayload(db, tx, id, revision);
                 if (current.Entry != source.Entry || !current.Bytes.AsSpan().SequenceEqual(source.Bytes))
                     throw new ManagedMediaRevisionException();
-                RequireSpace(ReadAllocation(db, tx).TemporaryBytes(compressed.LongLength));
+                DatabaseAllocation atCommit = ReadAllocation(db, tx);
+                RequireSpace(atCommit.TemporaryBytes(current.Entry.StoredLength, compressed.LongLength, compact: true));
+                EnableIncrementalVacuum(db, tx);
+                long freePages = ReadPragma(db, tx, "PRAGMA freelist_count");
                 changed = current.Entry with { IsCompressed = true, StoredLength = compressed.LongLength, Revision = checked(revision + 1) };
                 using SqliteCommand update = Command(db, tx, """
                     UPDATE managed_media SET payload=$payload,codec=1,revision=$next
                     WHERE id=$id AND revision=$revision AND trashed=0 AND codec=0
                     """, ("$payload", compressed), ("$next", changed.Revision), ("$id", Id(id)), ("$revision", revision));
                 RequireOneRow(update);
-                Commit(tx, token);
+                ReclaimNewlyFreedPages(db, tx, freePages, token);
+                Commit(db, tx, atCommit, token);
             }
             return new ManagedMediaChange(changed, before, MeasureBytes());
         }, token).ConfigureAwait(false);
@@ -236,7 +264,7 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
         bool worthwhile = ManagedMediaBmpCodec.MeetsSavings(originalLength, compressed.LongLength, PageAllowance);
         long saving = Math.Max(0, originalLength - compressed.LongLength - PageAllowance);
         var preview = new ManagedMediaCompressionPreview(originalLength, compressed.LongLength, saving,
-            allocation.TemporaryBytes(compressed.LongLength), worthwhile);
+            allocation.TemporaryBytes(payload.Entry.StoredLength, compressed.LongLength, compact: true), worthwhile);
         if (worthwhile)
         {
             byte[] restored = ManagedMediaBmpCodec.Decode(compressed, (int)originalLength, token);
@@ -257,12 +285,47 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
 
     private static DatabaseAllocation ReadAllocation(SqliteConnection db, SqliteTransaction? transaction)
     {
-        using SqliteCommand size = Command(db, transaction, "PRAGMA page_size");
-        using SqliteCommand count = Command(db, transaction, "PRAGMA page_count");
-        if (size.ExecuteScalar() is not long pageSize || pageSize is < 512 or > 65_536
-            || count.ExecuteScalar() is not long existingPages || existingPages < 1)
+        long pageSize = ReadPragma(db, transaction, "PRAGMA page_size");
+        long existingPages = ReadPragma(db, transaction, "PRAGMA page_count");
+        if (pageSize is < 512 or > 65_536 || existingPages < 1)
             throw new InvalidDataException("The managed media database uses an invalid page allocation.");
         return new(pageSize, existingPages);
+    }
+
+    private static long ReadPragma(SqliteConnection db, SqliteTransaction? transaction, string sql)
+    {
+        using SqliteCommand command = Command(db, transaction, sql);
+        return command.ExecuteScalar() is long result && result >= 0 ? result
+            : throw new InvalidDataException("The managed media database uses an invalid page allocation.");
+    }
+
+    private static void EnableIncrementalVacuum(SqliteConnection db, SqliteTransaction transaction)
+    {
+        // Existing FULL databases already contain pointer maps. SQLite can
+        // change their mode without rewriting the file, in the same commit.
+        if (ReadPragma(db, transaction, "PRAGMA auto_vacuum") == 2) return;
+        using SqliteCommand command = Command(db, transaction, "PRAGMA auto_vacuum=INCREMENTAL");
+        command.ExecuteNonQuery();
+        if (ReadPragma(db, transaction, "PRAGMA auto_vacuum") != 2)
+            throw new InvalidDataException("The managed media database could not enable incremental reclamation.");
+    }
+
+    private void ReclaimNewlyFreedPages(SqliteConnection db, SqliteTransaction transaction, long freeBefore,
+        CancellationToken token)
+    {
+        long free = ReadPragma(db, transaction, "PRAGMA freelist_count");
+        while (free > freeBefore)
+        {
+            token.ThrowIfCancellationRequested();
+            RequireSpace(JournalSectorAllowance);
+            long batch = Math.Min(128, free - freeBefore);
+            string sql = FormattableString.Invariant($"PRAGMA incremental_vacuum({batch})");
+            using SqliteCommand command = Command(db, transaction, sql);
+            command.ExecuteNonQuery();
+            long next = ReadPragma(db, transaction, "PRAGMA freelist_count");
+            if (next >= free) break;
+            free = next;
+        }
     }
 
     private static Payload ReadPayload(SqliteConnection db, SqliteTransaction? tx, Guid id, long revision)
@@ -335,11 +398,12 @@ internal sealed class ManagedMediaStore(ProfileLease lease, Func<long>? reserveB
     private SqliteConnection OpenForWrite() => ManagedMediaDatabase.Open(lease.ProfileDirectory, write: true)
         ?? throw new ManagedMediaRevisionException();
 
-    private void Commit(SqliteTransaction tx, CancellationToken token)
+    private void Commit(SqliteConnection db, SqliteTransaction tx, DatabaseAllocation before, CancellationToken token)
     {
         BeforeCommitForTests?.Invoke();
         token.ThrowIfCancellationRequested();
         lease.EnsureDirectoryIdentity();
+        RequireSpace(before.RemainingCommitBytes(ReadPragma(db, tx, "PRAGMA page_count")));
         tx.Commit();
     }
 

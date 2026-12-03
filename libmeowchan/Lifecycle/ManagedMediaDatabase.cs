@@ -66,7 +66,7 @@ internal static class ManagedMediaDatabase
         try
         {
             if (Number(db, "PRAGMA application_id") != ApplicationId || Number(db, "PRAGMA user_version") != Version
-                || Number(db, "PRAGMA auto_vacuum") != 1
+                || Number(db, "PRAGMA auto_vacuum") is not (1 or 2)
                 || !string.Equals(Scalar(db, "PRAGMA journal_mode") as string, "delete", StringComparison.OrdinalIgnoreCase))
                 throw Invalid();
             RequireSchema(db);
@@ -78,7 +78,7 @@ internal static class ManagedMediaDatabase
         catch { db.Dispose(); throw; }
     }
 
-    internal static void Create(ProfileLease lease, Guid owner)
+    internal static void Create(ProfileLease lease, Guid owner, Action? checkSpaceBeforeCommit = null)
     {
         string path = Path.Combine(lease.ProfileDirectory, FileName);
         if (CheckSidecars(path)) throw Invalid();
@@ -92,7 +92,7 @@ internal static class ManagedMediaDatabase
             using (SqliteConnection db = OpenFile(staging, SqliteOpenMode.ReadWrite))
             {
                 using SqliteCommand setup = db.CreateCommand();
-                setup.CommandText = FormattableString.Invariant($"PRAGMA page_size={NewDatabasePageSize}; PRAGMA auto_vacuum=FULL;");
+                setup.CommandText = FormattableString.Invariant($"PRAGMA page_size={NewDatabasePageSize}; PRAGMA auto_vacuum=INCREMENTAL;");
                 setup.ExecuteNonQuery();
                 using SqliteTransaction tx = db.BeginTransaction();
                 using SqliteCommand command = db.CreateCommand();
@@ -107,6 +107,7 @@ internal static class ManagedMediaDatabase
                     """);
                 command.Parameters.AddWithValue("$owner", owner.ToString("N"));
                 command.ExecuteNonQuery();
+                checkSpaceBeforeCommit?.Invoke();
                 tx.Commit();
             }
             lease.EnsureDirectoryIdentity();

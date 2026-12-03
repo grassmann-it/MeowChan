@@ -112,6 +112,72 @@ public sealed class ManagedMediaStoreTests
     }
 
     [Fact]
+    public async Task SmallWritesAndReclamationFitTheReserveInAnEstablishedSqliteContainer()
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = Ready(folder.Path);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        const long reserve = 5 * 1024 * 1024;
+        const long usable = 2 * 1024 * 1024;
+        ManagedMediaStore store = new(lease, () => reserve);
+        byte[] backing = new byte[4 * 1024 * 1024];
+        backing[^1] = 123;
+        ManagedMediaEntry retained = await Add(store, backing, writer);
+        await Add(store, backing, writer);
+        await Add(store, backing, writer);
+        // Simulate an existing profile written by the former FULL implementation.
+        using (SqliteConnection db = ManagedMediaDatabase.Open(folder.Path, write: true)!)
+        using (SqliteCommand pragma = db.CreateCommand())
+        {
+            pragma.CommandText = "PRAGMA auto_vacuum=FULL";
+            pragma.ExecuteNonQuery();
+        }
+        string path = Path.Combine(folder.Path, ManagedMediaDatabase.FileName);
+        Assert.True(new FileInfo(path).Length >= 12 * 1024 * 1024);
+        store.FreeBytesForTests = () => reserve + usable;
+
+        byte[] small = ManagedMediaBmpCodecTests.Bmp();
+        ManagedMediaEntry original = await Add(store, small, writer);
+        ManagedMediaEntry parked = await store.ParkAsync(original.Id, original.Revision, writer);
+        ManagedMediaEntry restored = await store.RestoreAsync(parked.Id, parked.Revision, writer);
+        ManagedMediaCompressionPreview preview = await store.PreviewCompressionAsync(restored.Id, restored.Revision);
+        Assert.True(preview.CanCompress);
+        Assert.True(preview.TemporaryBytes < usable);
+        ManagedMediaChange compressed = await store.CompressAsync(restored.Id, restored.Revision, writer);
+        ManagedMediaEntry packed = Assert.IsType<ManagedMediaEntry>(compressed.Entry);
+        Assert.True(compressed.DatabaseBytesAfter < compressed.DatabaseBytesBefore);
+        Assert.Equal(small, await Original(store, packed));
+        parked = await store.ParkAsync(packed.Id, packed.Revision, writer);
+        await store.PurgeAsync(parked.Id, parked.Revision, writer);
+        Assert.Empty(await store.ListAsync(trashed: true));
+        Assert.Equal(backing, await Original(store, retained));
+        Assert.True(new FileInfo(path).Length >= 12 * 1024 * 1024);
+
+        using SqliteConnection reopened = ManagedMediaDatabase.Open(folder.Path, write: false)!;
+        using SqliteCommand mode = reopened.CreateCommand();
+        mode.CommandText = "PRAGMA auto_vacuum";
+        Assert.Equal(2L, Assert.IsType<long>(mode.ExecuteScalar()));
+    }
+
+    [Fact]
+    public async Task FreeSpaceIsRecheckedBeforeCommitAfterSqlHasChangedTheRow()
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = Ready(folder.Path);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        const long reserve = 5 * 1024 * 1024;
+        ManagedMediaStore store = new(lease, () => reserve);
+        byte[] bytes = ManagedMediaBmpCodecTests.Bmp();
+        ManagedMediaEntry original = await Add(store, bytes, writer);
+        store.FreeBytesForTests = () => reserve + 1024 * 1024;
+        store.BeforeCommitForTests = () => store.FreeBytesForTests = () => reserve;
+        await Assert.ThrowsAsync<ProfileCopySpaceException>(() => store.ParkAsync(original.Id, original.Revision, writer));
+        Assert.Equal(original, Assert.Single(await store.ListAsync(trashed: false)));
+        Assert.Empty(await store.ListAsync(trashed: true));
+        Assert.Equal(bytes, await Original(store, original));
+    }
+
+    [Fact]
     public async Task TrashAndPurgeKeepThePreviousRevisionIfRollbackSpaceIsUnavailable()
     {
         using TempDirectory folder = new();
