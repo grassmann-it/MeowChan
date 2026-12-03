@@ -130,8 +130,10 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _restore.IsVisible = entry?.Phase == LegacyTrashPhase.Parked;
         _restore.IsEnabled = !_busy && entry?.Phase == LegacyTrashPhase.Parked;
         _recheck.IsVisible = entry is { Phase: LegacyTrashPhase.Preparing or LegacyTrashPhase.Parking
-            or LegacyTrashPhase.Restoring or LegacyTrashPhase.Purging or LegacyTrashPhase.Returning };
-        _recheck.IsEnabled = !_busy;
+            or LegacyTrashPhase.Restoring or LegacyTrashPhase.Purging or LegacyTrashPhase.Returning }
+            or { Phase: LegacyTrashPhase.RecoveryRequired,
+                RecoveryReason: LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict };
+        _recheck.IsEnabled = !_busy && _recheck.IsVisible;
         _return.IsVisible = entry is { CanReturn: true };
         _return.IsEnabled = !_busy;
         _emptyBin.IsVisible = _actions.CanPurge;

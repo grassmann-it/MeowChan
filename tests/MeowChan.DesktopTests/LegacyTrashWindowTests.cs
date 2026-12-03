@@ -6,6 +6,8 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Desktop.Updates;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.DesktopTests;
@@ -201,6 +203,68 @@ public sealed class LegacyTrashWindowTests
         }
         finally { owner.Close(); }
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecheckFindsTheAlreadyReturnedFileThroughTheRealJournal(bool returnConflict)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS()) return;
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using var temp = new TempDirectory();
+            string directory = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+            string profile = Path.Combine(directory, "profile");
+            string root = Path.Combine(directory, "legacy-downloads");
+            string originalDirectory = Directory.CreateDirectory(Path.Combine(root, "thread")).FullName;
+            new Config { DownloadPath = root, FirstRunSetupVersion = 1, Language = "en", SaveUrlsOnExit = false }.SaveConfig(profile);
+
+            var original = new LegacyTrashLocation(originalDirectory, LegacyMediaPosixFile.CaptureDirectoryToken(originalDirectory), "photo.png");
+            string originalPath = Path.Combine(originalDirectory, original.Name);
+            byte[] contents = [24, 72, 114];
+            File.WriteAllBytes(originalPath, contents);
+            LegacyTrashEntryObservation displaced = LegacyMediaPosixFile.Inspect(original);
+            LegacyTrashObjectId archivedIdentity = Assert.IsType<LegacyTrashObjectId>(displaced.Identity) with { FileId = "previous-original" };
+            string rootIdentity = LegacyMediaPosixFile.CaptureDirectoryToken(root);
+            Guid id = Guid.NewGuid();
+            string stageName = LegacyTrashEntry.StageNamePrefix + id.ToString("N");
+            string stageIdentity = LegacyMediaPosixFile.CreateStageDirectory(root, rootIdentity, stageName);
+            var snapshot = new LegacyTrashSnapshot(root, rootIdentity, original, new(archivedIdentity, 2, new string('a', 64), 1));
+            var staged = new LegacyTrashLocation(Path.Combine(root, stageName), stageIdentity, "payload");
+            string stagePath = Path.Combine(staged.AbsoluteDirectory, staged.Name);
+            LegacyTrashRecoveryReason interrupted = returnConflict ? LegacyTrashRecoveryReason.ReturnConflict : LegacyTrashRecoveryReason.Displacement;
+            var interruptedRow = new LegacyTrashEntry(id, snapshot, stageIdentity, "archive fixture", [], DateTimeOffset.UtcNow,
+                LegacyTrashPhase.RecoveryRequired, interrupted, displaced, staged, RecoveryRevision: 1, DisplacedFrom: original);
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+                new LegacyTrashStore(lease).Insert(interruptedRow);
+
+            await using DesktopSessionHost host = new(profile, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            await using var main = new MainWindow(host) { Classes = { MotionPolicy.OffClass } };
+            main.Show();
+            main.PlatformImpl!.Activated?.Invoke();
+            await main.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10));
+            Task shown = main.OpenLegacyTrashAsync();
+            var dialog = (LegacyTrashWindow)await PromptAsync(main, "LegacyTrashWindow");
+            Button recheck = Find<Button>(dialog, "LegacyTrashRecheck");
+            await BooruTestSupport.WaitAsync(() => recheck.IsVisible && recheck.IsEffectivelyEnabled, "recheck available on the interrupted row");
+            Assert.Equal(interrupted, LegacyTrashStore.FindByOriginalPath(profile, originalPath)?.RecoveryReason);
+            Assert.Equal(stagePath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
+
+            Click(recheck);
+            await BooruTestSupport.WaitAsync(() => !recheck.IsVisible, "already-returned journal row shown after recheck");
+            Assert.Equal(originalPath, Find<SelectableTextBlock>(dialog, "LegacyTrashCandidatePath").Text);
+            Assert.False(Find<Button>(dialog, "LegacyTrashReturn").IsVisible);
+            Assert.False(Find<TextBlock>(dialog, "LegacyTrashError").IsVisible);
+            Assert.Equal(LegacyTrashRecoveryReason.MismatchReturned, LegacyTrashStore.FindByOriginalPath(profile, originalPath)?.RecoveryReason);
+            Assert.Equal(displaced, LegacyMediaPosixFile.Inspect(original));
+            Assert.Equal(contents, File.ReadAllBytes(originalPath));
+            Assert.False(File.Exists(stagePath));
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        });
+    }
 
     private static LegacyTrashEntry Entry(string name, LegacyTrashPhase phase)
     {
