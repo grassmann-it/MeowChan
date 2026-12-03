@@ -2762,6 +2762,21 @@ the post's commands. There is no extra modifier key for this.
 
 ### Gallery Fit enlargement
 
+Open **More gallery actions (⋯) → Fill gallery area** to center an image and
+fill the viewport. The edges may be cropped. To keep the whole picture in
+view, choose **Fit**. For **Fit**, **Fit to width** and **Fit to height**, the
+same menu offers **Limit enlargement** and **Maximum enlargement (%)**.
+Changes apply to the current fitted image immediately. The fit limit is unavailable in Fill mode
+and during video playback.
+
+Unter **Weitere Galerieaktionen (⋯) → Galeriefläche füllen** füllt das Bild
+die Fläche bis zum Rand. Dabei können Bildränder abgeschnitten werden. Mit
+**Einpassen** siehst du wieder das ganze Bild. Bei **Einpassen**, **An Breite
+anpassen** und **An Höhe anpassen** kannst du im gleichen Menü **Vergrößerung
+begrenzen** einschalten und **Höchstens vergrößern auf (%)** einstellen
+(100–1600 %). Die Änderung wirkt sofort auf das eingepasste Bild. Bei
+**Galeriefläche füllen** und bei Videos ist die Vergrößerungsgrenze inaktiv.
+
 Under Settings → **Reading & media → Gallery & playback**, **Enlarge small images
 when fitting** offers **No limit** (default) or **Up to a limit**. With no limit,
 Fit may enlarge a small image to fill the available viewport. With a limit, Fit
