@@ -141,7 +141,6 @@ internal static partial class SmokeScenarios
             : env("MEOWCHAN_MEDIA_COLOR_LABELS_ONLY") == "1"
                 ? "media color labels: two exact saved identities with the same bytes, preview edits, filtered counts, logical sizes and persisted ratings"
             : "media page: real host, catalog, bound manifests, verified thumbnails and navigation; managed input only"),
-        Nested("media-collections", "MEOWCHAN_MEDIA_COLLECTIONS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-color-labels", "MEOWCHAN_MEDIA_COLOR_LABELS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-collections", "MEOWCHAN_MEDIA_COLLECTIONS_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
         Nested("media-size-overview", "MEOWCHAN_MEDIA_SIZE_OVERVIEW_ONLY", "MEOWCHAN_MEDIA_PAGE_ONLY"),
