@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Archive;
 using MeowChan.Downloader;
+using MeowChan.Interfaces;
 
 public abstract partial class BaseThread
 {

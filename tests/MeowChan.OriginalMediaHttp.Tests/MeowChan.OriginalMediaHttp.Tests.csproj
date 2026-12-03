@@ -13,6 +13,7 @@
     <ProjectReference Include="../../MeowChan.PluginSdk/MeowChan.PluginSdk.csproj" />
     <Compile Include="../../MeowChan.PluginHost/Http/PluginOriginalMediaHttp.cs" Link="PluginOriginalMediaHttp.cs" />
     <Compile Include="../../MeowChan.PluginHost/Http/BooruUserAgent.cs" Link="BooruUserAgent.cs" />
+    <Compile Include="../../libmeowchan/Http/OriginalMediaUri.cs" Link="OriginalMediaUri.cs" />
     <Compile Include="../../libmeowchan/Http/RequestPolicyHandler.cs" Link="RequestPolicyHandler.cs" />
     <Compile Include="../../libmeowchan/Http/ProviderHttpClientFactory.cs" Link="ProviderHttpClientFactory.cs" />
     <Compile Include="../../libmeowchan/Http/MeteringHandler.cs" Link="MeteringHandler.cs" />

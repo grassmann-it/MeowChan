@@ -47,8 +47,7 @@ public abstract class BaseImageBoard : IImageBoard
     // acquisition. Arbitrary transport handlers may impose additional restrictions.
     internal virtual bool AllowsLocalOriginal(Uri uri) => false;
 
-    internal static bool IsOriginalMediaUri(Uri uri) => uri.IsAbsoluteUri && uri.Scheme is ("http" or "https")
-        && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0 && uri.IsDefaultPort;
+    internal static bool IsOriginalMediaUri(Uri uri) => OriginalMediaUri.IsAllowed(uri);
 
     public abstract bool CanHandle(Uri uri);
     public abstract bool IsThreadUri(Uri uri);
