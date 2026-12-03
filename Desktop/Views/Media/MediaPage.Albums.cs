@@ -81,7 +81,7 @@ public sealed partial class MediaPage
             {
                 if (dialog.IsVisible) dialog.Close();
             }, DispatcherPriority.Send));
-            MediaAlbumGalleryRequest? request = await dialog.ShowDialog<MediaAlbumGalleryRequest?>(owner);
+            MediaAlbumGalleryRequest? request = await DialogWindow.ShowActiveDialogAsync<MediaAlbumGalleryRequest?>(dialog, owner);
             if (request is not null && Current() && _openAlbumGallery is { } open)
             {
                 // Recheck local availability and content policy after the dialog, before handing anything to the gallery.
