@@ -138,26 +138,30 @@ public sealed class MediaPersonHostTests
                 }
                 using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
                 MediaPersonStore store = new(profile, lease);
-                MediaPersonCommit seeded = store.SetAdmitted(person.PersonId, person, [currentSubject, oldSubject], true, 0, admission);
-                store.SetAdmitted(other.PersonId, other, [currentSubject], true, seeded.Snapshot.Revision, admission);
+                store.SetAdmitted(person.PersonId, person, [currentSubject, oldSubject], true, 0, admission);
             }
 
             await using DesktopSessionHost host = new(profile, Array.Empty<IImageBoard>());
             await host.StartAsync();
+            await host.MediaTagReconcileForTests;
             MediaPersonOccurrence selected = new(currentSubject, first, media.Asset.AssetId);
             MediaPersonSnapshot before = Assert.IsType<MediaPersonSnapshot>(host.GetPublishedMediaPersonSnapshot());
             Directory.Move(second, missing);
             var unproven = await Assert.ThrowsAsync<PrivateTagStoreException>(() =>
                 host.SetMediaPersonAsync(person.PersonId, null, [selected], false, before.Revision, () => true, default));
             Assert.Equal(PrivateTagStoreError.TargetUnavailable, unproven.Error);
-            MediaPersonCommit otherRemoved = await host.SetMediaPersonAsync(other.PersonId, null, [selected], false,
+            MediaPersonCommit otherAssigned = await host.SetMediaPersonAsync(other.PersonId, other, [selected], true,
                 before.Revision, () => true, default);
+            MediaPersonCommit otherRemoved = await host.SetMediaPersonAsync(other.PersonId, null, [selected], false,
+                otherAssigned.Snapshot.Revision, () => true, default);
             Assert.Single(otherRemoved.Removed);
             Directory.Move(missing, second);
 
             MediaPersonCommit removed = await host.SetMediaPersonAsync(person.PersonId, null, [selected], false,
                 otherRemoved.Snapshot.Revision, () => true, default);
             Assert.True(removed.Removed.Select(item => item.Bound).ToHashSet().SetEquals([oldSubject.Target, currentSubject.Target]));
+            await host.ReconcileMediaTagKeysAsync(default);
+            Assert.Empty(host.GetPublishedMediaPersonSnapshot()!.Assignments);
             MediaPersonUndo undo = Assert.IsType<MediaPersonUndo>(MediaPersonUndo.For(removed, [selected]));
 
             string copy = Path.Combine(second, media.Asset.RequestedFileName);
