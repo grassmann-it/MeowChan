@@ -274,6 +274,119 @@ public sealed class HeaderTaglineLayoutTests
             }
         });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void MixedTaglineResumesAtItsOriginalDeadlineAfterTheTitleReturns(bool detach, bool overdue) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "Downloads"), FirstRunSetupVersion = 1, Language = "en",
+            HeaderTagline = TaglinePicker.ModeMixed, HeaderTaglineIntervalMinutes = 15, LastTaglineVersion = "999.0.0"
+        }.SaveConfig(profile.Path);
+        BooruComponentDispatcher.Wait(Exercise());
+
+        async Task Exercise()
+        {
+            await using DesktopSessionHost session = new(profile.Path, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            var clock = new ManualTaglineClock();
+            await using MainWindow window = new(session) { TaglineClock = clock, Height = 600, Classes = { MotionPolicy.OffClass } };
+            window.Show();
+            await window.StartupTimingRestoreTask;
+            BooruReviewTestPlatform.Resize(window, 1800);
+            ContextGestures.Settle(window);
+
+            Panel host = window.FindControl<Panel>("WorkspaceTaglineHost")!;
+            Border frame = window.FindControl<Border>("WorkspaceTitleBarFrame")!;
+            TextBlock subtitle = window.FindControl<TextBlock>("WorkspaceSubtitle")!;
+            var historyField = typeof(MainWindow).GetField("_taglineHistory", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var timerField = typeof(MainWindow).GetField("_taglineRotationTimer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var rotationTick = typeof(MainWindow).GetMethod("OnTaglineRotationTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            TaglineHistory History() => (TaglineHistory)historyField.GetValue(window)!;
+            DispatcherTimer? Timer() => (DispatcherTimer?)timerField.GetValue(window);
+            void Tick() => rotationTick.Invoke(window, [null, EventArgs.Empty]);
+
+            Assert.True(subtitle.IsEffectivelyVisible);
+            string original = Assert.IsType<string>(subtitle.Text);
+            string initialId = Assert.Single(History().Recent);
+            AssertArmedFor(TimeSpan.FromMinutes(15));
+
+            clock.Advance(TimeSpan.FromMinutes(5));
+            if (detach) host.Children.Remove(subtitle);
+            else frame.IsVisible = false;
+            ContextGestures.Settle(window);
+            Assert.Equal(!detach, subtitle.IsAttachedToVisualTree());
+            if (!detach) Assert.False(subtitle.IsEffectivelyVisible);
+            Assert.False(Timer()?.IsEnabled ?? false);
+            // In the overdue case pass two deadlines while hidden, including a stale dispatcher tick.
+            clock.Advance(TimeSpan.FromMinutes(overdue ? 31 : 4));
+            Tick();
+            ContextGestures.Settle(window);
+            Assert.Equal(original, subtitle.Text);
+            Assert.Equal(initialId, Assert.Single(History().Recent));
+            Assert.False(Timer()?.IsEnabled ?? false);
+
+            if (detach) host.Children.Add(subtitle);
+            else frame.IsVisible = true;
+            ContextGestures.Settle(window);
+            Assert.True(subtitle.IsEffectivelyVisible);
+            if (!overdue)
+            {
+                Assert.Equal(original, subtitle.Text);
+                Assert.Equal(initialId, Assert.Single(History().Recent));
+                AssertArmedFor(TimeSpan.FromMinutes(6));
+
+                clock.Advance(TimeSpan.FromMinutes(6) - TimeSpan.FromSeconds(1));
+                Tick();
+                Assert.Equal(initialId, Assert.Single(History().Recent));
+                AssertArmedFor(TimeSpan.FromSeconds(1));
+                clock.Advance(TimeSpan.FromSeconds(1));
+                Tick();
+                ContextGestures.Settle(window);
+            }
+
+            string next = Assert.IsType<string>(subtitle.Text);
+            Assert.NotEqual(original, next);
+            Assert.Equal(2, History().Recent.Count);
+            Assert.Contains(initialId, History().Recent);
+            AssertArmedFor(TimeSpan.FromMinutes(15));
+
+            // Refit through a hidden layout and exercise the deactivate/activate route used by Alt+Tab.
+            clock.Advance(TimeSpan.FromMinutes(3));
+            host.Width = 0;
+            ContextGestures.Settle(window);
+            Assert.Equal(HeaderTaglineStage.None, window.TaglineStage);
+            Assert.False(Timer()?.IsEnabled ?? false);
+            host.ClearValue(Layoutable.WidthProperty);
+            ContextGestures.Settle(window);
+            Window other = new();
+            try
+            {
+                other.Show();
+                other.Activate();
+                window.Activate();
+                ContextGestures.Settle(window);
+            }
+            finally { other.Close(); }
+            Assert.True(subtitle.IsEffectivelyVisible);
+            Assert.Equal(next, subtitle.Text);
+            Assert.Equal(2, History().Recent.Count);
+            AssertArmedFor(TimeSpan.FromMinutes(12));
+
+            void AssertArmedFor(TimeSpan remaining)
+            {
+                DispatcherTimer timer = Assert.IsType<DispatcherTimer>(Timer());
+                Assert.True(timer.IsEnabled);
+                Assert.Equal(remaining, timer.Interval);
+            }
+        }
+    });
+
     private sealed class ManualTaglineClock : TimeProvider
     {
         private long _timestamp;
