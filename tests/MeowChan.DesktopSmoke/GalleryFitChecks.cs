@@ -373,8 +373,17 @@ internal static class GalleryFitChecks
         double afterWheel = viewer.CaptureState().PanY;
         Press(Key.Down);
         Require(viewer.CaptureState().PanY < afterWheel, "Down did not continue scrolling the tall image.");
-        int pages = (int)Math.Ceiling(displayedHeight / viewport.Bounds.Height);
-        for (int page = 0; page < pages; page++) Press(Key.PageDown);
+        double pageHeight = viewport.Bounds.Height;
+        double bottomPan = (pageHeight - displayedHeight) / 2;
+        int pages = (int)Math.Ceiling((viewer.CaptureState().PanY - bottomPan) / pageHeight);
+        for (int page = 0; page < pages && viewer.CaptureState().PanY > bottomPan + 0.01; page++)
+        {
+            double beforePage = viewer.CaptureState().PanY;
+            Press(Key.PageDown);
+            double expected = Math.Max(bottomPan, beforePage - pageHeight);
+            Require(Math.Abs(viewer.CaptureState().PanY - expected) < 0.01,
+                "Page Down did not scroll by one viewport or stop at the bottom edge.");
+        }
         Require(image.TranslatePoint(new Point(0, displayedHeight), viewport) is { } bottom
             && Math.Abs(bottom.Y - viewport.Bounds.Height) < 1, "Page Down could not reach the bottom of the image.");
         AssertPosition(1);
