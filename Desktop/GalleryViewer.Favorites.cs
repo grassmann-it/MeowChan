@@ -97,7 +97,7 @@ internal sealed partial class GalleryViewer
             ShowFavoriteBadgeState(badge, _favoriteSelected, _favoritePending, label, tip);
         }
         // Never imply "not saved" while a new selection's persisted status is unknown.
-        bool visible = _entry != null && _favoriteKnown && !_terminalRetirement;
+        bool visible = !IsPictureOnlySlideshow && _entry != null && _favoriteKnown && !_terminalRetirement;
         _favoriteIndicator.IsVisible = visible && !_nativeOverlayActive;
         _nativeFavoriteIndicator.IsVisible = visible && _nativeOverlayActive;
         // Tom's rule of 14.11.: the way back stands first at the top left edge and the star sits directly right of it. The post

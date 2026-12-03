@@ -22,7 +22,9 @@ public sealed class GalleryPlaybackLanguageRefreshTests : IDisposable
     {
         // FIX-112-MENU, design brief §3: „drei neue kurze Texte und zwei Überschriften („Playback“, „View“) in allen gebündelten Sprachen“.
         string[] groupKeys = ["viewer.playback.group.playback", "viewer.playback.group.view",
-            "viewer.playback.menu.mode", "viewer.playback.menu.seconds", "viewer.playback.menu.videos"];
+            "viewer.playback.menu.mode", "viewer.playback.menu.seconds", "viewer.playback.menu.videos",
+            "viewer.playback.pictureOnly", "viewer.playback.pictureOnlyHelp", "viewer.playback.order",
+            "viewer.playback.order.view", "viewer.playback.order.reverse", "viewer.playback.order.shuffle", "viewer.playback.orderHelp"];
         int expectedCount = 42 + groupKeys.Length;
         string[] keys = GalleryPlaybackCatalog.Entries.Select(entry => entry.Key).ToArray();
         Assert.Equal(expectedCount, keys.Length);

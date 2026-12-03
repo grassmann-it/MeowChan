@@ -282,6 +282,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             .Concat(_slideshowHome?.GetVisualDescendants() ?? []).Distinct(); // G2: the slideshow settings also while the flyout borrows them
     internal bool TryDismissOverlay()
     {
+        if (TryExitPictureOnlySlideshow()) return true;
         if (IsFavoriteConfirmOpen) { CloseFavoriteConfirm(); return true; }
         if (_helpOpen) { SetHelp(false); return true; }
         if (TryDismissThreadTagSection()) return true;
@@ -515,7 +516,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         _status.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBlock.TextProperty || e.Property == IsVisibleProperty)
-                _statusPlate.IsVisible = _status.IsVisible && !string.IsNullOrWhiteSpace(_status.Text);
+                RefreshMediaStatusPlate();
         };
         _body.Children.Add(_viewport);
         // Inherit native control states from the host, including popups and focus.
@@ -537,6 +538,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         root.Children.Add(_dockStack); Grid.SetRow(_dockStack, 1);
         root.Children.Add(_helpPanel);
         root.Children.Add(_modeAnnouncement); // the mode's live region, at no size (GalleryViewer.Chrome.cs)
+        AutomationProperties.SetLiveSetting(_pictureOnlyAnnouncement, AutomationLiveSetting.Polite);
+        root.Children.Add(_pictureOnlyAnnouncement);
         Content = root;
         InitializeOverlayInteraction();
         InitializeFavoriteIndicators();
@@ -842,6 +845,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
     {
         if (_close == null) return;
         bool autoHidden = OverlayControlsEffective && _overlayHidden;
+        _close.IsVisible = !IsPictureOnlySlideshow;
         bool pointer = HasCurrentGalleryPointer && (_close.IsPointerOver || _favoriteIndicator.IsPointerOver || _nativeFavoriteIndicator.IsPointerOver
             || RatingBadgePointerOver);
         bool focus = _close.IsKeyboardFocusWithin || _favoriteIndicator.IsKeyboardFocusWithin || _nativeFavoriteIndicator.IsKeyboardFocusWithin;
@@ -955,7 +959,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         ToolTip.SetTip(_compactPosition, ThreadPositions is { Unavailable: > 0 } media
             ? Texts.T("thread.media.unavailable", media.Unavailable) : null);
         RefreshPanelCounter();
-        UpdateSlideshowAvailability(next);
+        UpdateSlideshowAvailability();
+        if (IsPictureOnlySlideshow) AnnouncePictureOnlySlideshow();
     }
     internal void SetScope(string message) => _scope.Text = message;
     internal void SetWarnings(string message)
@@ -1254,6 +1259,12 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void OnViewportPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        if (IsPictureOnlySlideshow)
+        {
+            if (sender is Control surface && e.GetCurrentPoint(surface).Properties.IsLeftButtonPressed)
+                e.Handled = TryExitPictureOnlySlideshow();
+            return;
+        }
         // VideoView forwards unhandled overlay presses to its owner. In particular,
         // ComboBox opens on release: image panning must not capture that press or
         // steal focus from a native video control before it receives the release.
@@ -1755,6 +1766,14 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
 
     private void RouteAdmittedKey(Control routingOwner, KeyEventArgs e)
     {
+        if (IsPictureOnlySlideshow)
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None || CommandBindings.Matches(e, "gallery.slideshow-toggle"))
+                e.Handled = TryExitPictureOnlySlideshow();
+            else if (e.Key == Key.Tab)
+                e.Handled = true;
+            return;
+        }
         if (QuickTagFieldOwnsKey(e)) return;
         if (RevealForKeyboard(e)) return;
         if (CommandBindings.Matches(e, "window.fullscreen")) { FullscreenRequested?.Invoke(); e.Handled = true; return; }

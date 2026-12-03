@@ -136,6 +136,7 @@ internal sealed partial class GalleryViewer
     private void FilmstripShown(GalleryEntry entry, IReadOnlyList<GalleryEntry> list, TimeSpan? duration = null)
     {
         int index = IndexInList(list, entry);
+        _slideshowEntries = list;
         _filmstrip.SetEntries(list, list.Count, ThreadPositions);
         _filmstrip.SetCurrent(index);
         // A newly selected video reports its duration asynchronously. A refreshed list can keep the current one.
@@ -181,7 +182,7 @@ internal sealed partial class GalleryViewer
     // G1/GL0: the chrome plan decides: the view's default, the person's choice (the setting, L, later GL4's layout choice), the state.
     private bool FilmstripEffective => FilmstripEffectiveFor(BuildChromePlan());
 
-    private bool FilmstripEffectiveFor(GalleryChromePlan plan) => plan.Filmstrip && _filmstrip.Count > 0 && !_terminalRetirement
+    private bool FilmstripEffectiveFor(GalleryChromePlan plan) => !IsPictureOnlySlideshow && plan.Filmstrip && _filmstrip.Count > 0 && !_terminalRetirement
         && !_viewerInteractionStopped && FilmstripFits;
 
     private bool FilmstripHolds => _pointerInFilmstrip || _keyboardInteraction && _filmstrip.IsKeyboardFocusWithin;

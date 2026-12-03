@@ -1526,7 +1526,7 @@ namespace MeowChan
             var video = CaptureGalleryVideoDraft();
             return new(mode, seconds, GalleryMediaFocus, GalleryOverlayControls, GalleryAutoHideControls, GalleryOverlayPostContext,
                 video.Repeat, video.Rule, video.Seconds, video.Repeats,
-                _initialGalleryPlayback.PauseOnFocusLoss); // the choice lives in the gallery's slideshow menu, not on this page
+                _initialGalleryPlayback.PauseOnFocusLoss, _initialGalleryPlayback.PictureOnly, _initialGalleryPlayback.Order);
         }
 
         private static int GetInteger(decimal? value, string label, int minimum, int maximum)

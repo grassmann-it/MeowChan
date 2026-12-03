@@ -1428,6 +1428,15 @@ namespace MeowChan
         /// On: it waits until MeowChan is back and then shows the current medium for a full period.</summary>
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryPauseOnFocusLoss { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
+        public bool GallerySlideshowPictureOnly { get; set; }
+        private string _gallerySlideshowOrder = nameof(Desktop.GallerySlideshowOrder.View);
+        [JsonConverter(typeof(DesktopPreferenceStringConverter))]
+        public string GallerySlideshowOrder
+        {
+            get => _gallerySlideshowOrder;
+            set => _gallerySlideshowOrder = GalleryPlaybackPreferences.ParseOrder(value).ToString();
+        }
         /// <summary>Idle time without pointer movement before the gallery's overlay controls and the reader's navigation bar hide.</summary>
         [JsonConverter(typeof(DesktopPreferenceControlsIdleHideMsConverter))]
         public int ControlsIdleHideMs { get; set; } = ControlsIdleHideMsDefault;
@@ -2516,6 +2525,8 @@ namespace MeowChan
                 GallerySlideshowVideoSeconds = GallerySlideshowVideoSeconds,
                 GallerySlideshowVideoRepeats = GallerySlideshowVideoRepeats,
                 GalleryPauseOnFocusLoss = GalleryPauseOnFocusLoss,
+                GallerySlideshowPictureOnly = GallerySlideshowPictureOnly,
+                GallerySlideshowOrder = GallerySlideshowOrder,
                 GalleryMediaFocus = GalleryMediaFocus,
                 GalleryOverlayControls = GalleryOverlayControls,
                 GalleryAutoHideControls = GalleryOverlayControls,

@@ -23,7 +23,8 @@ public sealed class GalleryPlaybackPreferenceTests
     {
         using Profile profile = new();
         Config config = Config.LoadConfig(profile.Path);
-        var preferences = new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow, 17, true, true, false, true);
+        var preferences = new GalleryPlaybackPreferences(GalleryPlaybackMode.Slideshow, 17, true, true, false, true,
+            PictureOnly: true, Order: GallerySlideshowOrder.Shuffle);
         preferences.ApplyTo(config);
         Config copy = new();
         copy.CopyFrom(config.Clone());
@@ -97,10 +98,13 @@ public sealed class GalleryPlaybackPreferenceTests
     public void DirectModeChangeDoesNotOverwriteUnrelatedNewerSettings()
     {
         var shown = new GalleryPlaybackPreferences();
-        var edited = shown with { Mode = GalleryPlaybackMode.Slideshow, VideoRepeat = true };
+        var edited = shown with { Mode = GalleryPlaybackMode.Slideshow, VideoRepeat = true,
+            PictureOnly = true, Order = GallerySlideshowOrder.Reverse };
         Config current = new() { GallerySlideshowSeconds = 19, GalleryOverlayControls = true };
         edited.ApplyChangesTo(current, shown);
         Assert.Equal("Slideshow", current.GalleryPlaybackMode);
+        Assert.True(current.GallerySlideshowPictureOnly);
+        Assert.Equal("Reverse", current.GallerySlideshowOrder);
         Assert.True(current.GalleryVideoRepeat);
         Assert.Equal(19, current.GallerySlideshowSeconds);
         Assert.True(current.GalleryOverlayControls);
@@ -117,12 +121,14 @@ public sealed class GalleryPlaybackPreferenceTests
             Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Config draft = host.Config.Clone();
             draft.GallerySlideshowSeconds = 21;
-            var direct = new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 8, true, true, true, false, VideoRepeat: true);
+            var direct = new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 8, true, true, true, false,
+                VideoRepeat: true, PictureOnly: true, Order: GallerySlideshowOrder.Reverse);
             await host.SaveViewPreferencesAsync(direct.ApplyTo).WaitAsync(TimeSpan.FromSeconds(15));
             await host.ApplySettingsAsync(draft).WaitAsync(TimeSpan.FromSeconds(15));
             Assert.Equal(direct with { ImageSeconds = 21 }, GalleryPlaybackPreferences.FromConfig(host.Config));
         }
-        Assert.Equal(new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 21, true, true, true, false, VideoRepeat: true),
+        Assert.Equal(new GalleryPlaybackPreferences(GalleryPlaybackMode.Manual, 21, true, true, true, false,
+            VideoRepeat: true, PictureOnly: true, Order: GallerySlideshowOrder.Reverse),
             GalleryPlaybackPreferences.FromConfig(Config.LoadConfig(profile.Path)));
     }
 

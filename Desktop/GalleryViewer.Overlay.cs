@@ -137,7 +137,7 @@ internal sealed partial class GalleryViewer
     }
 
     private bool CanRunSlideshow => !_viewerInteractionStopped && SlideshowWindowAllows && !HasGalleryDialog && !HasGalleryPopup
-        && !_videoSuspended && !SlideshowBlockedByPanel && !_helpOpen && !IsFavoriteConfirmOpen && !_mediaFailed && !_sessionCancellation.IsCancellationRequested
+        && !_videoSuspended && (_playbackPreferences.PictureOnly || !SlideshowBlockedByPanel) && !_helpOpen && !IsFavoriteConfirmOpen && !_mediaFailed && !_sessionCancellation.IsCancellationRequested
         && _entry != null && _entry.Kind != SavedMediaKind.Other;
 
     private readonly Button _controlsEdgeIndicator = CreateEdgeIndicator(post: false);
@@ -275,7 +275,7 @@ internal sealed partial class GalleryViewer
         MoveOverlayControl(_close, OverlayHost);
         Grid.SetRow(_close, _nativeOverlayFallback && !_nativeOverlayActive ? 1 : 0); Grid.SetRowSpan(_close, 1);
         UpdateCornerChrome();
-        bool post = PostOverlayEffective && (!_contextOpen || _pointerOnPostIndicator) && _entry != null;
+        bool post = !IsPictureOnlySlideshow && PostOverlayEffective && (!_contextOpen || _pointerOnPostIndicator) && _entry != null;
         bool postHadFocus = _postEdgeIndicator.IsKeyboardFocusWithin;
         _postEdgeIndicator.IsVisible = post;
         UpdateEdgeIndicatorArtwork();
@@ -302,7 +302,7 @@ internal sealed partial class GalleryViewer
         // The pressed button and its captured pointer identify a gesture on this handle.
         bool pressPending = _interactionAvailable && IsGalleryWindowActive && _controlsEdgeIndicator.IsPressed
             && _pressedPointers.Any(pointer => IsControlsHandleTarget(pointer.Captured));
-        var controls = _overlayHidden || pressPending
+        var controls = !IsPictureOnlySlideshow && (_overlayHidden || pressPending)
             ? GalleryControlsHandle.Resolve(OverlayControlsEffective, _overlayHidden, pressPending,
                 EdgeIndicatorArtworkVisible(_controlsEdgeIndicator))
             : default;
@@ -402,7 +402,8 @@ internal sealed partial class GalleryViewer
                 // Keep the hidden footer parented. Removing it here would detach the
                 // source ancestor while its chrome/transport transfers are still queued.
             }
-            _overlayFooter.IsVisible = overlay && !_overlayHidden;
+            _overlayFooter.IsVisible = overlay && !_overlayHidden && !IsPictureOnlySlideshow;
+            if (_video != null) _video.TransportControl.IsVisible = !IsPictureOnlySlideshow;
             _overlayFooter.IsHitTestVisible = !_overlayHidden;
             _overlayTransportHost.IsVisible = overlay && _entry?.Kind == SavedMediaKind.Video && _video?.IsVisible == true;
             _overlayFallbackNotice.IsVisible = _nativeOverlayFallback
@@ -463,7 +464,7 @@ internal sealed partial class GalleryViewer
         bool overlayOption = PostOverlayEffective;
         if (overlay != _contextOverPicture) { _contextOverPicture = overlay; ApplyOverlayBackgrounds(); }
         MoveOverlayControl(_contextPanel, overlay ? OverlayHost : _body);
-        _contextPanel.IsVisible = _contextOpen;
+        _contextPanel.IsVisible = _contextOpen && !IsPictureOnlySlideshow;
         if (overlay)
         {
             _contextPanel.Width = ContextOverlayWidth;
@@ -545,6 +546,7 @@ internal sealed partial class GalleryViewer
 
     private void RevealOverlayControls()
     {
+        if (IsPictureOnlySlideshow) return;
         _lastOverlayActivity = Stopwatch.GetTimestamp();
         if (_overlayHidden)
         {
@@ -702,7 +704,7 @@ internal sealed partial class GalleryViewer
 
     private void RevealPanelsAtPointer(bool allowControlsContact)
     {
-        if (_terminalRetirement || _viewerInteractionStopped) return;
+        if (_terminalRetirement || _viewerInteractionStopped || IsPictureOnlySlideshow) return;
         // Ordinary motion should neither reveal chrome nor scan every popup in the shell.
         // An actionable handle takes its own click. The idle handle still extends the bottom reveal zone.
         bool controls = _controlsHot || _pointerOnControlsIndicator && !_controlsEdgeIndicator.IsHitTestVisible && !_pointerInPost;
@@ -866,7 +868,7 @@ internal sealed partial class GalleryViewer
             _interactionAvailable, active, controlHasFocus, captured, footerPopup, _helpOpen || IsFavoriteConfirmOpen || selectedPostText || HasSelectedControlsText || _tagging != null,
             Hovered: _overlayFooter.IsPointerOver || _controlsHot || _pointerInControls || _pointerOnControlsIndicator || FilmstripHolds
                 || _close.IsPointerOver || _favoriteIndicator.IsPointerOver || _nativeFavoriteIndicator.IsPointerOver || RatingBadgePointerOver);
-        if (!_overlayHidden && activity.CanHideAfterHold(Stopwatch.GetTimestamp(), _controlsIdleHideMs,
+        if (!IsPictureOnlySlideshow && !_overlayHidden && activity.CanHideAfterHold(Stopwatch.GetTimestamp(), _controlsIdleHideMs,
             ref _lastOverlayActivity, ref _overlayActivityHeld))
         {
             _overlayHidden = true;

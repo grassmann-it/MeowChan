@@ -272,6 +272,8 @@ public partial class MainWindow
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryThreadDock(expanded); };
         _gallery.VideoVolumeChanged += volume =>
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryPreference(null, volume); };
+        _gallery.SlideshowPresentationChanged += () =>
+        { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) UpdateMediaFocusChrome(); };
         _gallery.PlaybackPreferencesChanged += preferences =>
         { if (ReferenceEquals(_gallery, preferenceOwner) && !_isClosing) QueueGalleryPlaybackPreference(preferences); };
         _gallery.FitModeChanged += mode =>

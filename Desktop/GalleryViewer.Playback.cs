@@ -90,7 +90,9 @@ internal sealed partial class GalleryViewer
         if (modeChanged) { PauseSlideshow(pauseVideo: false); _slideshowStarted = false; } // Switching automation mode is not a native Pause command.
         bool enablingEdgeControls = prefs.OverlayControls && prefs.AutoHideControls
             && (!_playbackPreferences.OverlayControls || !_playbackPreferences.AutoHideControls);
+        bool orderChanged = _playbackPreferences.Order != prefs.Order;
         _playbackPreferences = prefs;
+        if (orderChanged || modeChanged) RestartSlideshowOrder();
         if (enablingEdgeControls) _overlayHidden = true;
         if (modeChanged) _slideshow.SetMode(prefs.Mode);
         if (durationChanged) _slideshow.SetImageDuration(TimeSpan.FromSeconds(prefs.ImageSeconds));
@@ -131,6 +133,7 @@ internal sealed partial class GalleryViewer
     {
         _slideshow = new GallerySlideshowController(RequestSlideshowNext, requestReplay: RequestSlideshowReplay);
         _slideshow.StateChanged += ApplyEffectiveVideoLoop; // Running or not decides who repeats a video.
+        _slideshow.StateChanged += RefreshSlideshowPictureOnly;
         _slideshow.SetMode(_playbackPreferences.Mode);
         _slideshow.SetImageDuration(TimeSpan.FromSeconds(_playbackPreferences.ImageSeconds));
         ApplySlideshowVideoRule();
@@ -145,6 +148,7 @@ internal sealed partial class GalleryViewer
             ChangePlaybackPreferences(_playbackPreferences with { VideoRepeat = enabled });
         };
         _modeSetting = AddPlaybackSetting(_playbackMode, _modeCaption, "play");
+        InitializeSlideshowPresentationSettings();
         _secondsSetting = AddPlaybackSetting(_slideshowSeconds, _secondsCaption);
         _videoRuleSetting = AddPlaybackSetting(_videoRule, _videoRuleCaption);
         _videoSecondsSetting = AddPlaybackSetting(_videoSeconds, _videoSecondsCaption);
@@ -161,7 +165,7 @@ internal sealed partial class GalleryViewer
         Number(_slideshowSeconds, seconds => _playbackPreferences with { ImageSeconds = seconds });
         Number(_videoSeconds, seconds => _playbackPreferences with { VideoSeconds = seconds });
         Number(_videoRepeats, repeats => _playbackPreferences with { VideoRepeats = repeats });
-        foreach (ComboBox choice in new[] { _playbackMode, _videoRule })
+        foreach (ComboBox choice in new[] { _playbackMode, _videoRule, _slideshowOrderInput })
         {
             choice.DropDownOpened += (_, _) => { HoldSlideshowAdvance(); RefreshPlaybackControls(); };
             choice.DropDownClosed += (_, _) =>
@@ -328,6 +332,7 @@ internal sealed partial class GalleryViewer
     private void RefreshPlaybackControls()
     {
         if (_slideshow == null) return;
+        RefreshSlideshowPictureOnly();
         _updatingPlaybackControls = true;
         try
         {
@@ -335,6 +340,7 @@ internal sealed partial class GalleryViewer
             AutomationProperties.SetName(_playbackMode, GalleryPlaybackCatalog.Get("viewer.playback.mode"));
             ToolTip.SetTip(_playbackMode, GalleryPlaybackCatalog.Get("viewer.playback.modeHelp"));
             RefreshSlideshowNumbers();
+            RefreshSlideshowPresentationSettings();
             string slideshowLabel = GalleryPlaybackCatalog.Get(_slideshow.IsRunning ? "viewer.playback.pause" : "viewer.playback.start");
             // The split button owns its icon and label. Replacing it with plain text on every refresh
             // rebuilds the hovered content even when the visible state has not changed.
@@ -568,7 +574,8 @@ internal sealed partial class GalleryViewer
         _imageReadyRequest = _videoReadyRequest = -1;
         ScheduleQueuedBrowse(); // Browse wheel turns of the navigation just landed
         ApplySlideshowVideoRule(); // The reduced-motion answer may have changed since the last medium.
-        _slideshow.BeginMedia(++_slideshowGeneration, entry.Kind == SavedMediaKind.Video, _next.IsEnabled);
+        if (_playbackPreferences.Order == GallerySlideshowOrder.Shuffle) _slideshowShuffle.Show(entry);
+        _slideshow.BeginMedia(++_slideshowGeneration, entry.Kind == SavedMediaKind.Video, SlideshowStep() != 0);
         // Readiness may arrive before the next interaction tick while a panel is open.
         // Start held so no hidden/loading interval is charged to the next image.
         _slideshow.SetAdvanceHeld(_slideshowGeneration, true);
@@ -585,11 +592,11 @@ internal sealed partial class GalleryViewer
         RefreshPlaybackControls();
     }
 
-    private void UpdateSlideshowAvailability(bool hasNext)
+    private void UpdateSlideshowAvailability()
     {
         if (_slideshow == null || _navigationPending || _entry == null) return;
         // Availability changes do not re-arm an ended medium or restart its image clock.
-        _slideshow.UpdateHasNext(_slideshowGeneration, hasNext);
+        _slideshow.UpdateHasNext(_slideshowGeneration, SlideshowStep() != 0);
     }
 
     private void BindVideoPlaybackSignals(int request)
@@ -655,13 +662,15 @@ internal sealed partial class GalleryViewer
     private void StartSlideshowNavigation()
     {
         _selectionVideoPaused = false;
+        if (_playbackPreferences.Order == GallerySlideshowOrder.Shuffle && (!_slideshowStarted || _slideshow.IsTerminal))
+            RestartSlideshowOrder();
         _slideshowStarted = true;
         _slideshow.SetAdvanceHeld(_slideshowGeneration, IsSlideshowAdvanceBlocked);
         _slideshow.Start();
         if (_slideshow.IsRunning || _entry == null || _navigationPending) return;
         // A completed/consumed medium may be replayed only by this explicit user
         // request. Re-arm with a new identity, not a duplicate old Ended callback.
-        _slideshow.BeginMedia(++_slideshowGeneration, _entry.Kind == SavedMediaKind.Video, _next.IsEnabled);
+        _slideshow.BeginMedia(++_slideshowGeneration, _entry.Kind == SavedMediaKind.Video, SlideshowStep() != 0);
         if (_imageReadyRequest == _request) _slideshow.ImageReady(_slideshowGeneration);
         if (_entry.Kind == SavedMediaKind.Video && _videoReadyRequest == _request) _slideshow.VideoReady(_slideshowGeneration);
         if (_entry.Kind == SavedMediaKind.Video) BindVideoPlaybackSignals(_request);
@@ -671,8 +680,9 @@ internal sealed partial class GalleryViewer
 
     private void RequestSlideshowNext()
     {
-        if (!CanRunSlideshow || _navigationPending || !_next.IsEnabled) { StopSlideshow(); return; }
-        Move(1);
+        int step = SlideshowStep();
+        if (!CanRunSlideshow || _navigationPending || step == 0) { StopSlideshow(); return; }
+        Move(step);
     }
 
     // UI interruption API shared with the overlay partial. These methods never issue a native

@@ -24,6 +24,7 @@ public partial class MainWindow
     private bool _mediaFocusFooterHidden, _mediaFocusHeaderHidden, _titleBarRevealed;
     private Control? _titleBarReturnFocus;
     private MediaFocusChromeTextBinding? _mediaFocusChromeTexts;
+    private bool GalleryPictureOnly => _gallery?.IsPictureOnlySlideshow == true && !_gallerySuspended;
     private bool TitleBarFloats => _mediaFocusHeaderHidden || WindowState == WindowState.FullScreen;
 
     /// <summary>The footer (status strip and navigation) is hidden by the media focus mode (smokes).</summary>
@@ -107,8 +108,8 @@ public partial class MainWindow
     {
         if (!IsInitialized) return;
         bool hide = _mediaFocusActive && !_isClosing && _selectedPage == WorkspacePage.Media && !_largeReaderOpen && _gallery == null;
-        _mediaFocusFooterHidden = hide;
-        _mediaFocusHeaderHidden = hide && _config.MediaFocusHidesHeader;
+        _mediaFocusFooterHidden = hide || GalleryPictureOnly;
+        _mediaFocusHeaderHidden = hide && _config.MediaFocusHidesHeader || GalleryPictureOnly;
         ApplyShellChromePresentation();
     }
 
@@ -136,7 +137,7 @@ public partial class MainWindow
     {
         bool floating = TitleBarFloats;
         Border frame = WorkspaceTitleBarFrame;
-        bool visible = !floating || _titleBarRevealed;
+        bool visible = !GalleryPictureOnly && (!floating || _titleBarRevealed);
         bool returnFocus = frame.IsKeyboardFocusWithin && (!visible || !floating && _titleBarRevealed);
         if (!floating) _titleBarRevealed = false;
         WorkspaceRoot.RowDefinitions[0].Height = floating ? new GridLength(0) : WorkspaceMetrics.TitleBarRow;
@@ -147,12 +148,12 @@ public partial class MainWindow
         if (returnFocus) RestoreTitleBarReturnFocus();
         if (!_titleBarRevealed) _titleBarReturnFocus = null;
         frame.IsVisible = frame.IsHitTestVisible = visible;
-        MediaFocusHeaderStrip.IsVisible = !visible;
+        MediaFocusHeaderStrip.IsVisible = !visible && !GalleryPictureOnly;
     }
 
     private void RevealTitleBar()
     {
-        if (!TitleBarFloats || _titleBarRevealed) return;
+        if (!TitleBarFloats || _titleBarRevealed || GalleryPictureOnly) return;
         _titleBarReturnFocus = FocusManager?.GetFocusedElement() as Control;
         _titleBarRevealed = true;
         ApplyTitleBarPresentation();
@@ -168,7 +169,7 @@ public partial class MainWindow
 
     private bool ToggleTitleBarFocus()
     {
-        if (!TitleBarFloats) return false;
+        if (!TitleBarFloats || GalleryPictureOnly) return false;
         if (WorkspaceTitleBarFrame.IsKeyboardFocusWithin)
         {
             RestoreTitleBarReturnFocus();

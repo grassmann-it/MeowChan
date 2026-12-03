@@ -67,6 +67,13 @@ internal static class GalleryPlaybackCatalog
         ("viewer.playback.numberHelp", "{0} + arrow keys ±1, Page Up/Page Down ±10", "{0} + Pfeiltasten ±1, Bild auf/Bild ab ±10"),
         ("viewer.playback.pauseOnFocusLoss", "Pause when MeowChan loses focus", "Bei Fokusverlust pausieren"),
         ("viewer.playback.pauseOnFocusLossHelp", "Off: the slideshow keeps running while another window has the focus, while MeowChan is minimised or in the tray. On: it waits until you are back, then shows the current medium for a full period.", "Aus: Die Diashow läuft weiter, während ein anderes Fenster den Fokus hat, MeowChan minimiert oder im Tray ist. An: Sie wartet, bis du zurück bist, und zeigt das aktuelle Medium dann wieder die volle Zeit."),
+        ("viewer.playback.pictureOnly", "Picture only", "Nur Bild"),
+        ("viewer.playback.pictureOnlyHelp", "Press Esc or click the picture to pause and restore the gallery controls.", "Esc oder ein Klick aufs Bild pausiert die Diashow und holt die Bedienelemente zurück."),
+        ("viewer.playback.order", "Order", "Reihenfolge"),
+        ("viewer.playback.order.view", "As in the view", "Wie in der Ansicht"),
+        ("viewer.playback.order.reverse", "Reverse", "Rückwärts"),
+        ("viewer.playback.order.shuffle", "Shuffle", "Zufällig"),
+        ("viewer.playback.orderHelp", "Shuffle plays each loaded item once.", "Zufällig spielt jedes geladene Medium einmal."),
         ("viewer.playback.reducedMotion", "Reduced motion is on: videos play once in the slideshow.", "Reduzierte Bewegung ist an: Videos laufen in der Diashow einmal."),
     };
 

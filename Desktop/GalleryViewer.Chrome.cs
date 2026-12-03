@@ -383,10 +383,10 @@ internal sealed partial class GalleryViewer
     // ---- the slideshow in the tagging mode (Tom's E3 addition) -------------------------------------------------------------
 
     /// <summary>The side panel stops the slideshow: the post always does; the tag panel only outside the tagging mode.</summary>
-    private bool SlideshowBlockedByPanel => TaggingSlideshowHold.PanelBlocks(_contextOpen, _tagPanelOpen, IsTagMode);
+    private bool SlideshowBlockedByPanel => !IsPictureOnlySlideshow && TaggingSlideshowHold.PanelBlocks(_contextOpen, _tagPanelOpen, IsTagMode);
 
     /// <summary>The tag panel is being worked in: the focus is in it, the field has text or its suggestion list is open.</summary>
-    private bool TagPanelBusy => _tagSurface is { } surface && TaggingSlideshowHold.Holds(IsTagMode, _tagPanelOpen,
+    private bool TagPanelBusy => !IsPictureOnlySlideshow && _tagSurface is { } surface && TaggingSlideshowHold.Holds(IsTagMode, _tagPanelOpen,
         _contextPanel.IsKeyboardFocusWithin, !string.IsNullOrEmpty(surface.Input.Text), surface.Input.IsDropDownOpen);
 
     /// <summary>Whether the tag panel holds a running slideshow now (tests and smokes).</summary>

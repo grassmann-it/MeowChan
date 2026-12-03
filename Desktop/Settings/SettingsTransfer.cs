@@ -340,6 +340,8 @@ public static class SettingsTransfer
             GallerySlideshowVideoSeconds = source.GallerySlideshowVideoSeconds,
             GallerySlideshowVideoRepeats = source.GallerySlideshowVideoRepeats,
             GalleryPauseOnFocusLoss = source.GalleryPauseOnFocusLoss,
+            GallerySlideshowPictureOnly = source.GallerySlideshowPictureOnly,
+            GallerySlideshowOrder = source.GallerySlideshowOrder,
             GalleryMediaFocus = source.GalleryMediaFocus,
             GalleryOverlayControls = source.GalleryOverlayControls,
             GalleryAutoHideControls = source.GalleryAutoHideControls,
