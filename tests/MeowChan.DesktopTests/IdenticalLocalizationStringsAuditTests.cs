@@ -44,7 +44,7 @@ public sealed class IdenticalLocalizationStringsAuditTests
     [Fact]
     public void EnglishSourceCatalogHasTheAuditedUniqueInventory()
     {
-        Assert.Equal(6736, BuiltInCatalog.English.Count);
+        Assert.Equal(6738, BuiltInCatalog.English.Count);
         Assert.Equal(BuiltInCatalog.English.Count, BuiltInCatalog.English.Keys.Distinct(StringComparer.Ordinal).Count());
     }
 
