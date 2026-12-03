@@ -16,6 +16,11 @@ public sealed class LegacyMediaWindowsFileTests
     {
         if (!OperatingSystem.IsWindows()) return;
         using TempDirectory folder = new();
+        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+        {
+            DriveInfo volume = new(Path.GetPathRoot(folder.Path)!);
+            Assert.Equal("NTFS", volume.DriveFormat, StringComparer.OrdinalIgnoreCase);
+        }
         string existing = Path.Combine(folder.Path, new string('a', 100), new string('b', 100), new string('c', 80));
         Directory.CreateDirectory(existing);
         LegacyTrashLocation source = Location(existing, "image.png");

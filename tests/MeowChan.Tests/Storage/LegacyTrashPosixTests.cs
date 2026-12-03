@@ -422,7 +422,8 @@ public sealed class LegacyTrashPosixCrashTheoryAttribute : TheoryAttribute
     {
         if (!LegacyTrashPosixFactAttribute.IsSupported)
             Skip = "The native POSIX backend supports Linux and macOS on x64 and arm64.";
-        else if (Environment.GetEnvironmentVariable("MEOWCHAN_CRASH_RUN") != "1")
-            Skip = "Real SIGKILL runs spawn test hosts; opt in with MEOWCHAN_CRASH_RUN=1.";
+        else if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true" &&
+                 Environment.GetEnvironmentVariable("MEOWCHAN_CRASH_RUN") != "1")
+            Skip = "Real SIGKILL tests run in GitHub Actions. To run locally, set MEOWCHAN_CRASH_RUN=1.";
     }
 }
