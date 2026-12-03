@@ -412,7 +412,7 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                 _watchers.Values
                     .OrderBy(item => item.CreatedAtUtc)
                     .ThenBy(item => item.WatcherId, StringComparer.Ordinal)
-                    .Select(item => StatusLocked(item, now))
+                    .Select(item => StatusLocked(item, now, cooldown))
                     .ToArray());
         }
     }
@@ -1352,9 +1352,11 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
         return true;
     }
 
-    private DanbooruWatcherStatus StatusLocked(DanbooruWatcher watcher, DateTimeOffset now)
+    private DanbooruWatcherStatus StatusLocked(DanbooruWatcher watcher, DateTimeOffset now) =>
+        StatusLocked(watcher, now, ProviderCooldownLocked(now));
+
+    private DanbooruWatcherStatus StatusLocked(DanbooruWatcher watcher, DateTimeOffset now, DateTimeOffset? providerCooldown)
     {
-        DateTimeOffset? providerCooldown = ProviderCooldownLocked(now);
         DateTimeOffset? next = DanbooruWatcherSchedule.NextCheckAtUtc(watcher, _options.Interval, now);
         if (next is { } due && providerCooldown is { } cooling && cooling > due) next = cooling;
         // A local write backoff only moves the next automatic check; it is not shown as a provider cooldown.

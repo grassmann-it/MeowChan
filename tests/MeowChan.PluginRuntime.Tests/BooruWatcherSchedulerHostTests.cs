@@ -188,6 +188,7 @@ public sealed class BooruWatcherSchedulerHostTests
             {
                 string watcherId = first.Scheduler.AddWatcher("cat").Watcher!.WatcherId;
                 first.Catalog.UpsertWatcher(new(siblingWatcherId, siblingId, "dog", "Active", clock.GetUtcNow()));
+                first.Catalog.UpsertWatcher(new(siblingWatcherId + "-second", siblingId, "fox", "Active", clock.GetUtcNow()));
                 first.Provider.Respond = (_, _) => providerThrottle
                     ? Status(HttpStatusCode.TooManyRequests, retryAfterSeconds: 120)
                     : throw new HttpRequestException("synthetic local network failure");
@@ -204,9 +205,15 @@ public sealed class BooruWatcherSchedulerHostTests
             await using Harness restarted = new(profileDirectory: directory.FullName, clock: clock,
                 source: BooruFamilyBudgetTests.Source(siblingId, siblingId + ".net"));
             Assert.False(restarted.Services.TryGetCooldown(siblingId, out _));
+            BooruCatalogStoreCounters before = restarted.Catalog.Counters;
+            DanbooruWatcherSchedulerSnapshot snapshot = restarted.Scheduler.GetSnapshot();
+            BooruCatalogStoreCounters after = restarted.Catalog.Counters;
+            Assert.Equal(2, snapshot.Watchers.Count);
+            Assert.Equal(1L, after.FullReads + after.CachedReads - before.FullReads - before.CachedReads);
             if (providerThrottle)
             {
-                Assert.Equal(until, restarted.Scheduler.GetSnapshot().ProviderCooldownUntilUtc);
+                Assert.Equal(until, snapshot.ProviderCooldownUntilUtc);
+                Assert.All(snapshot.Watchers, watcher => Assert.Equal(DanbooruWatcherActivity.Cooldown, watcher.Activity));
                 Assert.Null(await restarted.RunNextAsync());
                 Assert.Equal("provider_cooldown", (await restarted.Scheduler.CheckNowAsync(siblingWatcherId)).Code);
                 using (BooruHostHttp.CooldownReset reset = Assert.IsType<BooruHostHttp.CooldownReset>(
