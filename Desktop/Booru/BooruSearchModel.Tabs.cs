@@ -138,6 +138,41 @@ internal sealed partial class BooruSearchModel
         catch (InvalidDataException) { return false; }
     }
 
+    internal ClosedBooruSearchTab.Entry CaptureClosedTab(BooruSearchView view, string? title, bool safebooru, BooruTabPosition? position)
+    {
+        Binding? binding = BindingFor(view);
+        bool hasResults = view.Status is BooruSearchStatus.Results or BooruSearchStatus.Empty;
+        // Account-backed searches need a fresh provider response. Philomena also applies HTTP freshness rules.
+        if (binding is null || binding.Source?.Account is { Access: BooruAccountAccess.Optional or BooruAccountAccess.Required }
+            || view.ProviderId == DerpibooruRules.SourceId)
+            view = WithoutClosedResults(view);
+        return new(view, binding?.Search, _content?.Snapshot, title, safebooru, position, hasResults);
+    }
+
+    internal (BooruSearchView View, bool Refresh) RevalidateClosedTab(ClosedBooruSearchTab.Entry closed)
+    {
+        BooruSearchView view = closed.View;
+        Binding? binding = BindingFor(view);
+        bool sameSource = binding is not null && ReferenceEquals(binding.Search, closed.Source);
+        if (sameSource && ReferenceEquals(closed.Content, _content?.Snapshot)) return (view,
+            closed.HadResults && view.Status == BooruSearchStatus.Idle);
+
+        view = WithoutClosedResults(view);
+        if (binding is null) return (view, false);
+        return (view with
+        {
+            ProviderName = binding.Search.ProviderName,
+            Parsed = ParseInput(view.Mode, view.Input, view.ProviderId, binding.Source)
+        }, sameSource && closed.HadResults);
+    }
+
+    private static BooruSearchView WithoutClosedResults(BooruSearchView view) => view with
+    {
+        Rows = [], HiddenPosts = [], LoadFilter = BooruLoadFilter.All, Status = BooruSearchStatus.Idle,
+        Code = null, Notice = null, RetryAt = null, LastResultPage = null, IsEnd = true,
+        NeedsLoad = view.ExecutedQuery is not null || view.ExecutedPostId is not null
+    };
+
     /// <summary>
     /// Shows <paramref name="snapshot"/> (null: a blank search) as the current state. A request that is still running is cancelled
     /// (the tab left behind shows "search again"). Restored rows start with unknown local state until the queue is read again.

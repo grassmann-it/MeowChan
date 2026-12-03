@@ -3,6 +3,7 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.WorkViews;
 
@@ -16,6 +17,11 @@ public partial class MainWindow
     private void InitializeShortcutRouting()
     {
         _shortcutRouter ??= new CommandRouter(this);
+        _shortcutRouter.RegisterOwned(new CommandRegistration(BooruWorkbenchView.ReopenSearchTabCommand, BooruPageHost,
+            () => !_isClosing && _selectedPage == WorkspacePage.Booru && _gallery == null && !_largeReaderOpen && CanOpenBooru
+                && _booruPage?.HasSources(_session.ActiveBooruServices) == true,
+            () => _booruPage?.View.CanReopenSearchTab == true, () => _booruPage?.View.ReopenSearchTab(),
+            Priority: 100, AllowInTextInput: true));
         ShortcutService.Changed += OnShortcutsChanged;
     }
     // Settings and Plugins are built after the first frame, so their registrations are installed with them.

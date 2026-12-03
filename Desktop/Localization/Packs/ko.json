@@ -518,6 +518,7 @@
     "booru.tabs.moreActions": "추가 작업",
     "booru.tabs.command.watch": "Booru 검색 모니터링",
     "booru.tabs.command.downloadAll": "Booru 일괄 다운로드 시작 또는 중지",
+    "booru.tabs.reopen": "마지막으로 닫은 Booru 탭 다시 열기",
     "booru.tabs.closeOthers": "다른 탭 닫기",
     "tagging.page.suggestions.open": "모델 제안 보기…",
     "tagging.page.suggestions.title": "모델 제안",

@@ -101,6 +101,7 @@ public partial class MainWindow
         {
             if (_selectedPage == WorkspacePage.Booru) OpenBooruAccount(scope, stillRequested);
         };
+        page.View.SearchTabs.ClosedTab = session.ClosedBooruSearchTab;
         page.View.AttachSearchMemory(session.GetBooruSearchMemoryStore());
         ConfigureBooruMediaLinks(page);
         ConfigureBooruViewPreferences(page);

@@ -540,6 +540,7 @@
     "booru.tabs.moreActions": "Другие действия",
     "booru.tabs.command.watch": "Отслеживать поисковый запрос в Booru",
     "booru.tabs.command.downloadAll": "Начать или остановить массовую загрузку из Booru",
+    "booru.tabs.reopen": "Снова открыть последнюю закрытую вкладку Booru",
     "booru.tabs.closeOthers": "Закрыть остальные вкладки",
     "tagging.page.suggestions.open": "Показать предложения модели…",
     "tagging.page.suggestions.title": "Предложения модели",

@@ -464,7 +464,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             await SubmitSearchAsync();
         };
         _cancel.Click += (_, _) => _model.Search.Cancel();
-        _retry.Click += async (_, _) => await _model.Search.RetryAsync();
+        _retry.Click += async (_, _) => await RetrySearchAsync();
         _previous.Click += async (_, _) => await ChangePageAsync(-1, fromPagerButton: true);
         _next.Click += async (_, _) => await ChangePageAsync(1, fromPagerButton: true);
         _createWatcher.Click += async (_, _) => await _model.CreateWatcherAsync();
@@ -787,6 +787,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             RenderSearch(search, force);
             RenderWatchers(watcherBinding, watchers, force);
             RenderSearchTabs(search, watchers);
+            QueueTabScroll(search);
             RefreshWorkViewPresentation();
         }
         finally { _applying = false; }
@@ -899,6 +900,9 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         AutomationProperties.SetLiveSetting(_statusText, tone == BooruNoticeKind.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
         _statusText.Text = repairShown ? BooruText.RepairStatus(_repair, _model.Search.View.ProviderName) : BooruText.SearchStatus(view, paused);
         ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
+        if (_pendingTabScroll is { Position.Cursor: { } cursor } pending && pending.Revision == view.ResultRevision
+            && shown.Any(row => row.Post.PostId == cursor))
+            _cursorPostId = cursor;
         // Marks belong to the content-authorized page, even while the local filter hides their cards.
         _selectedResults.IntersectWith(view.Rows.Select(row => row.Post.PostId));
         if (view.HiddenCount > 0)

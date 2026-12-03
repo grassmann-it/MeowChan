@@ -518,6 +518,7 @@
     "booru.tabs.moreActions": "更多操作",
     "booru.tabs.command.watch": "监视 Booru 搜索",
     "booru.tabs.command.downloadAll": "开始或停止 Booru 批量下载",
+    "booru.tabs.reopen": "重新打开上一个关闭的 Booru 标签页",
     "booru.tabs.closeOthers": "关闭其他标签页",
     "tagging.page.suggestions.open": "查看模型建议…",
     "tagging.page.suggestions.title": "模型建议",

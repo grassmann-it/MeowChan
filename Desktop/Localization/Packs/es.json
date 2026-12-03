@@ -530,6 +530,7 @@
     "booru.tabs.moreActions": "Más acciones",
     "booru.tabs.command.watch": "Seguir una búsqueda de Booru",
     "booru.tabs.command.downloadAll": "Iniciar o detener la descarga masiva de Booru",
+    "booru.tabs.reopen": "Reabrir la última pestaña de Booru cerrada",
     "booru.tabs.closeOthers": "Cerrar las demás pestañas",
     "tagging.page.suggestions.open": "Ver sugerencias del modelo…",
     "tagging.page.suggestions.title": "Sugerencias del modelo",

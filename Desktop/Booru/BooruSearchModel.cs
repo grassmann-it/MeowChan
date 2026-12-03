@@ -285,7 +285,7 @@ internal sealed partial class BooruSearchModel : IDisposable
     }
 
     /// <summary>Explicit "Search again" after an offline, failed or cancelled request: repeats exactly what was shown.</summary>
-    internal Task RetryAsync()
+    internal Task RetryAsync(bool rememberSearch = true)
     {
         string? query, postId;
         int page;
@@ -298,7 +298,7 @@ internal sealed partial class BooruSearchModel : IDisposable
             limits = _view.PagerLimits;
         }
         if (postId is not null) return RunPostAsync(postId);
-        return query is null ? Task.CompletedTask : RunSearchAsync(query, page, limits, remember: page == 1);
+        return query is null ? Task.CompletedTask : RunSearchAsync(query, page, limits, remember: rememberSearch && page == 1);
     }
 
     internal void Cancel()

@@ -540,6 +540,7 @@
     "booru.tabs.moreActions": "Další akce",
     "booru.tabs.command.watch": "Sledovat dotaz v Booru",
     "booru.tabs.command.downloadAll": "Spustit nebo zastavit hromadné stahování z Booru",
+    "booru.tabs.reopen": "Znovu otevřít naposledy zavřenou kartu Booru",
     "booru.tabs.closeOthers": "Zavřít ostatní karty",
     "tagging.page.suggestions.open": "Zobrazit návrhy modelu…",
     "tagging.page.suggestions.title": "Návrhy modelu",

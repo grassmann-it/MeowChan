@@ -26,6 +26,7 @@ internal sealed partial class BooruWorkbenchView
     internal static readonly string DownloadAllName = "BooruDownloadAll";
     internal static readonly string BulkStatusName = "BooruBulkStatus";
 
+    internal const string ReopenSearchTabCommand = "booru.tabs.reopen";
     internal static readonly string SubmitCommand = "booru.search.submit";
     internal static readonly string AlternateSubmitCommand = "booru.search.alternate";
     internal static readonly string OpenWatchersName = "BooruOpenWatchers";
@@ -37,7 +38,8 @@ internal sealed partial class BooruWorkbenchView
     internal const string PortabilityNoticeName = "BooruQueryPortabilityNotice";
 
     private sealed record TabHeader(TextBlock Title, Button Close, ContentControl Draft);
-    private sealed record TabResults(string? Cursor, HashSet<string> Selected);
+    private sealed record TabResults(BooruTabPosition Position, long ResultId, HashSet<string> Selected);
+    private sealed record TabScroll(BooruResultRevision Revision, BooruTabPosition Position);
     private sealed class SearchTabControl(TabItem item, TabHeader header, Func<ContextMenuBuilder> compose, Action fallbackFocus) : IDisposable
     {
         private readonly ContextMenuHost _menu = new(item, compose, fallbackFocus);
@@ -71,6 +73,7 @@ internal sealed partial class BooruWorkbenchView
     private readonly Dictionary<int, TabResults> _tabResults = new();
     private BooruSearchTabs? _searchTabs;
     private int? _renderedSearchTab;
+    private TabScroll? _pendingTabScroll;
     private bool _watchersOpen;
     private bool _syncingTabs;
     private bool _selectNewTab;
@@ -361,7 +364,7 @@ internal sealed partial class BooruWorkbenchView
         if (_closed || _searchTabs is not { } tabs) return false;
         string? copiedCursor = copyFrom is not { } source ? null
             : source == tabs.ActiveId ? _resultViewer?.CurrentPostId ?? _cursorPostId
-            : _tabResults.GetValueOrDefault(source)?.Cursor;
+            : _tabResults.GetValueOrDefault(source)?.Position.Cursor;
         int id;
         _selectNewTab = true;
         try { id = tabs.Add(copyFrom); }
@@ -376,6 +379,38 @@ internal sealed partial class BooruWorkbenchView
         SetCursor(copiedCursor);
         QueueSearchInputFocus(id);
         return true;
+    }
+
+    internal bool CanReopenSearchTab => !_closed && Body.IsEnabled && _searchTabs?.HasClosedTab == true;
+
+    internal void ReopenSearchTab()
+    {
+        if (!CanReopenSearchTab) return;
+        _selectNewTab = true;
+        (int Id, BooruTabPosition? Position, bool Refresh)? reopened;
+        try { reopened = SearchTabs.ReopenLast(); }
+        finally { _selectNewTab = false; }
+        if (reopened is not { } tab)
+        {
+            _refusedTabLimit = SearchTabs.Limit;
+            RenderTabLimitNotice();
+            return;
+        }
+
+        ClearTabLimitNotice();
+        if (tab.Position is { } position) _pendingTabScroll = new(_model.Search.View.ResultRevision, position);
+        if (tab.Refresh)
+            OpenActions.Start(() => RetrySearchAsync(rememberSearch: false), "booru.tabs.reopen");
+        QueueSearchInputFocus(tab.Id);
+    }
+
+    private Task RetrySearchAsync(bool rememberSearch = true)
+    {
+        BooruSearchView before = _model.Search.View;
+        Task retry = _model.Search.RetryAsync(rememberSearch);
+        if (_pendingTabScroll is { } scroll && scroll.Revision == before.ResultRevision)
+            _pendingTabScroll = scroll with { Revision = _model.Search.View.ResultRevision };
+        return retry;
     }
 
     private void QueueSearchInputFocus(int? id) => Dispatcher.UIThread.Post(() =>
@@ -492,7 +527,30 @@ internal sealed partial class BooruWorkbenchView
         _searchOverflow.Flyout?.Hide();
     }
 
-    private TabResults CurrentTabResults() => new(_resultViewer?.CurrentPostId ?? _cursorPostId, _selectedResults);
+    private BooruTabPosition? CurrentTabPosition(BooruSearchView view)
+    {
+        if (_pendingTabScroll is { } pending && pending.Revision == view.ResultRevision) return pending.Position;
+        if (_renderedResultRevision != view.ResultRevision) return null;
+        return new(_resultScroll.Offset.Y, _resultViewer?.CurrentPostId ?? _cursorPostId);
+    }
+
+    private void QueueTabScroll(BooruSearchView view)
+    {
+        if (_pendingTabScroll is not { } pending) return;
+        if (pending.Revision != view.ResultRevision)
+        {
+            _pendingTabScroll = null;
+            return;
+        }
+        if (view.Status != BooruSearchStatus.Results || view.VisibleRows.IsEmpty) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_closed || !IsEffectivelyVisible || _pendingTabScroll != pending || _model.Search.View.ResultRevision != pending.Revision
+                || !IsSearchItem(_tabs.SelectedItem)) return;
+            _pendingTabScroll = null;
+            _resultScroll.Offset = new Vector(_resultScroll.Offset.X, pending.Position.Offset);
+        }, DispatcherPriority.Loaded);
+    }
 
     /// <summary>Brings the strip and shared search surface in line with the tab model.</summary>
     private void SyncSearchTabs()
@@ -501,12 +559,20 @@ internal sealed partial class BooruWorkbenchView
         if (_renderedSearchTab != tabs.ActiveId)
         {
             DismissSearchPopups();
-            if (_renderedSearchTab is { } previous) _tabResults[previous] = CurrentTabResults();
+            if (_renderedSearchTab is { } previous && tabs.ViewOf(previous) is { } previousView)
+            {
+                BooruTabPosition position = CurrentTabPosition(previousView)
+                    ?? new(0, _resultViewer?.CurrentPostId ?? _cursorPostId);
+                _tabResults[previous] = new(position, previousView.ResultId, _selectedResults);
+            }
+            _pendingTabScroll = null;
             _renderedSearchTab = tabs.ActiveId;
             DismissResultViewer();
             ReleaseGallery();
             TabResults? restored = tabs.ActiveId is { } active ? _tabResults.GetValueOrDefault(active) : null;
-            _cursorPostId = restored?.Cursor;
+            _cursorPostId = restored?.Position.Cursor;
+            if (restored is not null && restored.ResultId == _model.Search.View.ResultId)
+                _pendingTabScroll = new(_model.Search.View.ResultRevision, restored.Position);
             _selectedResults = restored?.Selected ?? new HashSet<string>(StringComparer.Ordinal);
             _resultsLayout = null;
         }
@@ -615,7 +681,10 @@ internal sealed partial class BooruWorkbenchView
     {
         if (_closed || _searchTabs is not { } tabs) return;
         bool wasActive = tabs.ActiveId == id;
-        if (!tabs.Close(id)) return;
+        BooruTabPosition? position = tabs.ViewOf(id) is not { } view ? null
+            : wasActive ? CurrentTabPosition(view)
+            : _tabResults.GetValueOrDefault(id) is { } results && results.ResultId == view.ResultId ? results.Position : null;
+        if (!tabs.Close(id, position)) return;
         ClearTabLimitNotice();
         if (wasActive && IsSearchItem(_tabs.SelectedItem)) QueueSearchInputFocus(tabs.ActiveId);
     }

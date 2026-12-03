@@ -8,6 +8,17 @@ using MeowChan.PluginSdk;
 
 namespace MeowChan.Desktop.Booru;
 
+internal sealed record BooruTabPosition(double Offset, string? Cursor);
+
+/// <summary>One closed search in the current desktop session.</summary>
+internal sealed class ClosedBooruSearchTab
+{
+    internal sealed record Entry(BooruSearchView View, IBooruSearchPort? Source, BooruContentProfileSnapshot? Content,
+        string? CustomTitle, bool IsSafebooru, BooruTabPosition? Position, bool HadResults);
+
+    internal Entry? Last { get; set; }
+}
+
 /// <summary>Search tabs share one model. Leaving a tab stores its view and entering it restores it without sending a request.</summary>
 internal sealed class BooruSearchTabs
 {
@@ -38,7 +49,9 @@ internal sealed class BooruSearchTabs
         _limit = limit ?? (() => Config.BooruSearchTabsDefault);
     }
 
+    internal ClosedBooruSearchTab ClosedTab { get; set; } = new();
     internal event Action? Changed;
+    internal bool HasClosedTab => ClosedTab.Last is not null;
     internal int? ActiveId => _activeId;
     internal IReadOnlyList<int> Ids => _slots.Where(slot => !slot.IsDeferred).Select(slot => slot.Id).ToArray();
     internal int Limit => Math.Clamp(_limit(), Config.BooruSearchTabsMinimum, Config.BooruSearchTabsMaximum);
@@ -100,12 +113,7 @@ internal sealed class BooruSearchTabs
     {
         if (!CanAdd) return -1;
         BooruSearchView current = _search.View;
-        if (_activeId is null && HasStartDraft(current))
-            _slots.Add(new Slot(_nextId++) { Snapshot = current });
-        else
-            Store();
-        // The first implicit or restored search can use ID zero. Explicit opens return a positive ID.
-        if (_nextId == PrimaryId) _nextId++;
+        StoreBeforeAdd(current);
         Slot? original = Find(copyFrom);
         Slot slot = new(_nextId++)
         {
@@ -117,6 +125,31 @@ internal sealed class BooruSearchTabs
         _slots.Add(slot);
         Activate(slot);
         return slot.Id;
+    }
+
+    internal (int Id, BooruTabPosition? Position, bool Refresh)? ReopenLast()
+    {
+        if (!CanAdd || ClosedTab.Last is not { } closed) return null;
+        (BooruSearchView view, bool refresh) = _search.RevalidateClosedTab(closed);
+        ClosedTab.Last = null;
+        StoreBeforeAdd(_search.View);
+        Slot slot = new(_nextId++)
+        {
+            Snapshot = view, CustomTitle = closed.CustomTitle, IsSafebooru = closed.IsSafebooru
+        };
+        _slots.Add(slot);
+        Activate(slot);
+        return (slot.Id, closed.Position, refresh);
+    }
+
+    private void StoreBeforeAdd(BooruSearchView current)
+    {
+        if (_activeId is null && HasStartDraft(current))
+            _slots.Add(new Slot(_nextId++) { Snapshot = current });
+        else
+            Store();
+        // The first implicit or restored search can use ID zero. Explicit opens return a positive ID.
+        if (_nextId == PrimaryId) _nextId++;
     }
 
     private void EnsureActive()
@@ -170,10 +203,13 @@ internal sealed class BooruSearchTabs
         return true;
     }
 
-    internal bool Close(int id)
+    internal bool Close(int id, BooruTabPosition? position = null)
     {
         int index = _slots.FindIndex(slot => slot.Id == id && !slot.IsDeferred);
         if (index < 0) return false;
+        Slot slot = _slots[index];
+        BooruSearchView view = ViewOf(id) ?? _search.NewDefaultSourceView();
+        ClosedTab.Last = _search.CaptureClosedTab(view, slot.CustomTitle, slot.IsSafebooru, position);
         _search.CancelBulk(id);
         _slots.RemoveAt(index);
         if (id == _activeId)

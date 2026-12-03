@@ -990,6 +990,19 @@ unavailable. Provider size/hash verification still applies. Already queued or
 saved posts are not admitted as a second active download; additional search,
 one-shot and watcher findings retain their provenance.
 
+#### Reopen a closed Booru tab
+
+On the **Booru** page, press **Ctrl+Shift+T** (**Command+Shift+T** on macOS) to
+bring back the last search tab you closed in this session. The tab keeps its
+source, instance and search text. Its scroll position returns when the results
+are available. Reopening applies the current content rules and account access.
+
+Auf der Seite **Booru** öffnet **Strg+Umschalt+T** (**Befehlstaste+Umschalt+T**
+unter macOS) den zuletzt in dieser Sitzung geschlossenen Such-Tab. Quelle,
+Instanz und Suchtext bleiben erhalten. Sobald Ergebnisse verfügbar sind,
+kehrt die Scrollposition zurück. Beim Wiederöffnen gelten die aktuellen
+Inhaltsregeln und Kontofreigaben.
+
 #### Browse result previews
 
 In **Settings → Reading & media**, enable **Enlarge Media and Booru tiles on

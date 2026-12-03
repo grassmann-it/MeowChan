@@ -539,6 +539,7 @@
     "booru.tabs.moreActions": "Więcej akcji",
     "booru.tabs.command.watch": "Obserwuj wyszukiwanie w Booru",
     "booru.tabs.command.downloadAll": "Rozpocznij lub zatrzymaj zbiorcze pobieranie z Booru",
+    "booru.tabs.reopen": "Otwórz ponownie ostatnio zamkniętą kartę Booru",
     "booru.tabs.closeOthers": "Zamknij pozostałe karty",
     "tagging.page.suggestions.open": "Zobacz sugestie modelu…",
     "tagging.page.suggestions.title": "Sugestie modelu",

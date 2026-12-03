@@ -59,6 +59,7 @@ internal static class BooruSearchTabsCatalog
         ("booru.tabs.searchOtherSource", "Search in another source", "In anderer Quelle suchen"),
         ("booru.tabs.searchOtherSource.removed", "Removed source-specific search terms ({0}).", "Quellenspezifische Suchbegriffe wurden entfernt ({0})."),
         ("booru.tabs.openCurrentHint", "Copies the shown search and its results into a new tab. Nothing is sent.", "Kopiert die angezeigte Suche samt Ergebnissen in einen neuen Tab. Es wird nichts gesendet."),
+        ("booru.tabs.reopen", "Reopen last closed Booru tab", "Letzten geschlossenen Booru-Tab wieder öffnen"),
         ("booru.tabs.close", "Close tab", "Tab schließen"),
         ("booru.tabs.closeOthers", "Close other tabs", "Andere Tabs schließen"),
         ("booru.tabs.closeFor", "Close tab “{0}”", "Tab „{0}“ schließen"),

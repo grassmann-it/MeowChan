@@ -518,6 +518,7 @@
     "booru.tabs.moreActions": "その他の操作",
     "booru.tabs.command.watch": "Booru の検索を監視",
     "booru.tabs.command.downloadAll": "Booru の一括ダウンロードを開始または停止",
+    "booru.tabs.reopen": "最後に閉じた Booru タブを開き直す",
     "booru.tabs.closeOthers": "他のタブを閉じる",
     "tagging.page.suggestions.open": "モデルの提案を表示…",
     "tagging.page.suggestions.title": "モデルの提案",
