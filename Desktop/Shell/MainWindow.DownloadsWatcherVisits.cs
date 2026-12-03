@@ -8,6 +8,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -40,12 +42,21 @@ public partial class MainWindow
             Baseline is { HasVisited: true } baseline && !baseline.PostIds.Contains(finding.Post.PostId);
     }
 
+    private sealed record DownloadsWatcherArrival(WatcherRow Target, IInputElement Fallback);
+
     private DownloadsWatcherFindingsVisit? _downloadsWatcherFindingsVisit;
+    private DownloadsWatcherArrival? _downloadsWatcherArrival;
     private Task _downloadsWatcherVisitWrite = Task.CompletedTask;
     private bool _downloadsWatcherVisitCheckQueued;
 
     private void InitializeDownloadsWatcherFindingsVisit()
     {
+        AddHandler(PointerPressedEvent, (_, _) => _downloadsWatcherArrival = null,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerWheelChangedEvent, (_, _) => _downloadsWatcherArrival = null,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(KeyDownEvent, (_, _) => _downloadsWatcherArrival = null,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         DownloadsWatcherVisitSummary.EffectiveViewportChanged += (_, _) => QueueDownloadsWatcherVisitCheck();
         Activated += (_, _) => QueueDownloadsWatcherVisitCheck();
         DownloadsWatcherNewFindings.Click += (_, _) =>
@@ -61,6 +72,7 @@ public partial class MainWindow
 
     private void ResetDownloadsWatcherFindingsVisit()
     {
+        _downloadsWatcherArrival = null;
         _downloadsWatcherFindingsVisit = null;
         DownloadsWatcherVisitSummary.IsVisible = false;
         DownloadsWatcherNoNewFindings.IsVisible = false;
@@ -109,6 +121,45 @@ public partial class MainWindow
         }
         QueueDownloadsWatcherVisitCheck();
         return visit.OnlyNew ? visit.NewRows : visit.OrderedRows;
+    }
+
+    private void FocusDownloadsWatcherArrival(WatcherRow target)
+    {
+        DownloadsWatcherQuery.BringIntoView();
+        if (!DownloadsWatcherQuery.Focus()) FocusDownloadsWatcherList();
+        if ((DownloadsWatcherQuery.IsFocused || DownloadsWatcherList.IsKeyboardFocusWithin)
+            && FocusManager?.GetFocusedElement() is { } fallback)
+        {
+            _downloadsWatcherArrival = new(target, fallback);
+            QueueDownloadsWatcherArrivalFocus(target);
+        }
+    }
+
+    private void QueueDownloadsWatcherArrivalFocus(WatcherRow target)
+    {
+        if (_downloadsWatcherArrival is not { } arrival || arrival.Target.Key != target.Key
+            || !ReferenceEquals(arrival.Target.Owner, target.Owner) || !HasDownloadsWatcherDetails(target)) return;
+
+        if (_downloadsWatcherFindingsVisit is { Baseline: null, Unavailable: false }) return;
+        if (_downloadsWatcherFindingsVisit is not { NewRows.Length: > 0 } visit)
+        {
+            _downloadsWatcherArrival = null;
+            return;
+        }
+
+        // Wait for the newly visible toggle to be laid out and leave any focus the user moved intact.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_downloadsWatcherArrival, arrival)) return;
+            _downloadsWatcherArrival = null;
+            if (ReferenceEquals(FocusManager?.GetFocusedElement(), arrival.Fallback) && CanUseDownloadsWatchers
+                && SelectedDownloadsWatcher is { } selected && IsDownloadsWatcherCurrent(selected)
+                && MatchesDownloadsWatcherVisit(visit, selected)
+                && ReferenceEquals(_downloadsWatcherFindingsVisit, visit) && visit.NewRows.Length > 0
+                && HasDownloadsWatcherDetails(selected) && DownloadsWatcherNewFindings.IsEffectivelyVisible
+                && DownloadsWatcherNewFindings.IsEffectivelyEnabled && DownloadsWatcherNewFindings.Focus())
+                DownloadsWatcherNewFindings.BringIntoView();
+        }, DispatcherPriority.Loaded);
     }
 
     private bool MatchesDownloadsWatcherVisit(DownloadsWatcherFindingsVisit visit, WatcherRow target) =>

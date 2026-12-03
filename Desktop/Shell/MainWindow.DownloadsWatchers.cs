@@ -677,6 +677,7 @@ public partial class MainWindow
         DownloadsWatcherFindingsPrevious.IsEnabled = CanUseDownloadsWatchers && _downloadsWatcherFindingsPage > 0;
         DownloadsWatcherFindingsNext.IsEnabled = CanUseDownloadsWatchers && _downloadsWatcherFindingsPage < lastPage;
         UpdateDownloadsWatcherFindingActions();
+        QueueDownloadsWatcherArrivalFocus(target);
     }
 
     private string DownloadsWatcherFindingText(DownloadsWatcherFinding finding)
@@ -903,8 +904,7 @@ public partial class MainWindow
         _downloadsWatcherFindingsPage = 0;
         DownloadsWatcherList.SelectedItem = target;
         ShowDownloadsWatcherDetails();
-        DownloadsWatcherQuery.BringIntoView();
-        if (!DownloadsWatcherQuery.Focus()) FocusDownloadsWatcherList();
+        FocusDownloadsWatcherArrival(target);
         return true;
     }
 
