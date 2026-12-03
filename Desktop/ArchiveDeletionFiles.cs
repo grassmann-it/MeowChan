@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using MeowChan.Downloader;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 
 namespace MeowChan.Desktop;
@@ -25,18 +27,26 @@ internal sealed class ArchiveFilesPlan
 internal sealed class ArchiveDirectoryPlan
 {
     internal ArchiveDirectoryPlan(string directory, string? generation, IReadOnlyList<ArchiveOwnedFile> files,
-        IReadOnlyList<string> leftovers, string? blocker, IReadOnlyList<string>? assetSha256 = null)
-        => (Directory, Generation, Files, Leftovers, Blocker, AssetSha256) =
-            (directory, generation, files, leftovers, blocker, assetSha256 ?? Array.Empty<string>());
+        IReadOnlyList<string> leftovers, string? blocker, IReadOnlyList<string>? assetSha256 = null,
+        ArchiveDeletionLocation? location = null)
+        => (Directory, Generation, Files, Leftovers, Blocker, AssetSha256, Location) =
+            (directory, generation, files, leftovers, blocker, assetSha256 ?? Array.Empty<string>(), location);
     public string Directory { get; }
     internal string? Generation { get; }
     internal IReadOnlyList<ArchiveOwnedFile> Files { get; }
     public IReadOnlyList<string> Leftovers { get; }
     public string? Blocker { get; }
     public IReadOnlyList<string> AssetSha256 { get; }
+    internal ArchiveDeletionLocation? Location { get; }
     public int OwnedFileCount => Files.Count;
     public long OwnedBytes => Files.Sum(file => file.Length);
 }
+
+internal sealed record ArchiveDeletionLocation(string Anchor, string Identity, string? RootIdentity, bool Missing);
+
+internal sealed record ArchiveDeletionStorage(string ConfiguredRoot, DownloadRootBinding? Root,
+    IReadOnlyDictionary<string, string> RegisteredDirectories, IReadOnlySet<string> PreviouslyMaterialized,
+    IReadOnlyDictionary<string, HashSet<string>> ExpectedVolumes);
 
 internal sealed record ArchiveOwnedFile(string Name, long Length, DateTime LastWriteUtc);
 
@@ -65,7 +75,7 @@ internal static class ArchiveDeletionFiles
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     public static async Task<ArchiveFilesPlan> PrepareAsync(IEnumerable<string> mediaDirectories,
-        string profileDirectory, CancellationToken cancellationToken = default)
+        string profileDirectory, CancellationToken cancellationToken = default, ArchiveDeletionStorage? storage = null)
     {
         ArgumentNullException.ThrowIfNull(mediaDirectories);
         ArgumentException.ThrowIfNullOrWhiteSpace(profileDirectory);
@@ -85,13 +95,13 @@ internal static class ArchiveDeletionFiles
                 continue;
             }
             if (seen.Add(directory))
-                plans.Add(await PrepareDirectoryAsync(directory, profile, cancellationToken, reservations).ConfigureAwait(false));
+                plans.Add(await PrepareDirectoryAsync(directory, profile, cancellationToken, storage, reservations).ConfigureAwait(false));
         }
         return new ArchiveFilesPlan(profile, new ReadOnlyCollection<ArchiveDirectoryPlan>(plans));
     }
 
     public static async Task<ArchiveFilesResult> DeleteAsync(ArchiveFilesPlan plan,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, ArchiveDeletionStorage? storage = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         List<ArchiveDirectoryResult> results = new();
@@ -104,19 +114,15 @@ internal static class ArchiveDeletionFiles
                 results.Add(new(directory, 0, 0, directoryPlan.Leftovers, directoryPlan.Blocker));
                 continue;
             }
-            if (!Directory.Exists(directory))
-            {
-                results.Add(new(directory, 0, 0, Array.Empty<string>(), null));
-                continue;
-            }
             try
             {
-                EnsureSafeDirectory(directory, plan.ProfileDirectory);
-                using FileStream lease = await AcquireLeaseAsync(directory, cancellationToken).ConfigureAwait(false);
+                VerifyLocation(directoryPlan, plan.ProfileDirectory, storage);
+                using FileStream? lease = directoryPlan.Location!.Missing ? null
+                    : await AcquireLeaseAsync(directory, cancellationToken).ConfigureAwait(false);
                 ArchiveDirectoryPlan fresh = await PrepareDirectoryAsync(directory, plan.ProfileDirectory,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken, storage).ConfigureAwait(false);
                 if (fresh.Blocker != null || fresh.Generation != directoryPlan.Generation ||
-                    !fresh.Files.SequenceEqual(directoryPlan.Files))
+                    fresh.Location != directoryPlan.Location || !fresh.Files.SequenceEqual(directoryPlan.Files))
                 {
                     results.Add(new(directory, 0, 0, fresh.Leftovers,
                         fresh.Blocker ?? "The media manifest or owned files changed after confirmation."));
@@ -131,6 +137,7 @@ internal static class ArchiveDeletionFiles
                     cancellationToken.ThrowIfCancellationRequested();
                     try
                     {
+                        VerifyLocation(directoryPlan, plan.ProfileDirectory, storage);
                         DeleteChecked(directory, file);
                         count++; bytes += file.Length;
                     }
@@ -142,7 +149,12 @@ internal static class ArchiveDeletionFiles
                     foreach (ArchiveOwnedFile file in directoryPlan.Files.Where(file => IsHousekeeping(file.Name)))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
-                        try { DeleteChecked(directory, file); count++; bytes += file.Length; }
+                        try
+                        {
+                            VerifyLocation(directoryPlan, plan.ProfileDirectory, storage);
+                            DeleteChecked(directory, file);
+                            count++; bytes += file.Length;
+                        }
                         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                         { error = exception.Message; break; }
                     }
@@ -161,16 +173,16 @@ internal static class ArchiveDeletionFiles
     }
 
     private static async Task<ArchiveDirectoryPlan> PrepareDirectoryAsync(string directory, string profile,
-        CancellationToken cancellationToken, LegacyTrashDirectoryReservations? reservations = null)
+        CancellationToken cancellationToken, ArchiveDeletionStorage? storage, LegacyTrashDirectoryReservations? reservations = null)
     {
         try
         {
             reservations ??= LegacyTrashStore.ReadDirectoryReservations(profile);
             if (reservations.ContainsActive(directory))
                 return new(directory, null, [], [], Localization.Texts.T("archive.delete.recycleReservation"));
-            EnsureSafeDirectory(directory, profile);
-            if (!Directory.Exists(directory))
-                return new(directory, null, Array.Empty<ArchiveOwnedFile>(), Array.Empty<string>(), null);
+            ArchiveDeletionLocation location = ReadLocation(directory, profile, storage);
+            if (location.Missing)
+                return new(directory, null, [], [], null, location: location);
             string[] paths = Directory.EnumerateFileSystemEntries(directory).ToArray();
             foreach (string path in paths)
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
@@ -186,7 +198,7 @@ internal static class ArchiveDeletionFiles
             {
                 string? blocker = paths.Any(path => !IsLease(Path.GetFileName(path)))
                     ? "The media manifest is missing or invalid; directory ownership cannot be verified." : null;
-                return new(directory, null, Array.Empty<ArchiveOwnedFile>(), names, blocker);
+                return new(directory, null, Array.Empty<ArchiveOwnedFile>(), names, blocker, location: location);
             }
             HashSet<string> owned = new(PathComparer);
             HashSet<string> hashes = new(StringComparer.Ordinal);
@@ -215,7 +227,7 @@ internal static class ArchiveDeletionFiles
             }
             return new(directory, snapshot.Generation, new ReadOnlyCollection<ArchiveOwnedFile>(files),
                 new ReadOnlyCollection<string>(leftovers), null,
-                new ReadOnlyCollection<string>(hashes.OrderBy(hash => hash, StringComparer.Ordinal).ToArray()));
+                new ReadOnlyCollection<string>(hashes.OrderBy(hash => hash, StringComparer.Ordinal).ToArray()), location);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
             or InvalidDataException or ArgumentException)
@@ -232,7 +244,14 @@ internal static class ArchiveDeletionFiles
         File.Delete(path);
     }
 
-    private static void EnsureSafeDirectory(string directory, string profile)
+    internal static void VerifyLocation(ArchiveDirectoryPlan plan, string profile, ArchiveDeletionStorage? storage)
+    {
+        if (plan.Blocker != null) throw new InvalidDataException(plan.Blocker);
+        if (plan.Location == null || plan.Location != ReadLocation(plan.Directory, profile, storage))
+            throw StorageUnavailable();
+    }
+
+    private static ArchiveDeletionLocation ReadLocation(string directory, string profile, ArchiveDeletionStorage? storage)
     {
         string full = Path.GetFullPath(directory);
         string root = Path.GetPathRoot(full)!;
@@ -240,16 +259,57 @@ internal static class ArchiveDeletionFiles
             || string.Equals(full, profile, PathComparison)
             || profile.StartsWith(full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, PathComparison))
             throw new InvalidDataException("A media directory cannot be a filesystem root, profile, or profile ancestor.");
-        string? cursor = full;
-        while (cursor != null)
+        // Check parents before their children, so a detached or dangling mount
+        // alias never turns into apparent absence on a reachable parent volume.
+        var components = new Stack<string>();
+        for (string? cursor = full; cursor != null; cursor = Path.GetDirectoryName(cursor)) components.Push(cursor);
+        string? anchor = null;
+        while (components.TryPop(out string? cursor))
         {
-            if (Directory.Exists(cursor) && (File.GetAttributes(cursor) & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("A media directory path contains a symbolic link or reparse point.");
-            string? parent = Path.GetDirectoryName(cursor);
-            if (parent == cursor) break;
-            cursor = parent;
+            FileAttributes attributes;
+            try { attributes = RegularProfileFile.GetEntryAttributes(cursor); }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { break; }
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                throw new InvalidDataException("A media directory path contains a file, symbolic link or reparse point.");
+            anchor = cursor;
         }
+        if (anchor == null) throw StorageUnavailable();
+        bool missing = !PathComparer.Equals(anchor, full);
+        ProfileDirectoryIdentity identity = ProfileDirectoryIdentity.Capture(anchor);
+        string? configuredRoot = storage != null && AtOrBelow(full, storage.ConfiguredRoot) ? storage.ConfiguredRoot : null;
+        DownloadRootBinding? binding = storage?.Root is { } stored && AtOrBelow(full, stored.Path) ? stored : null;
+        string? rootIdentity = null;
+        if (configuredRoot != null)
+        {
+            if (!AtOrBelow(anchor, configuredRoot)) throw StorageUnavailable();
+            rootIdentity = ProfileDirectoryIdentity.Capture(configuredRoot).RelocationToken;
+        }
+        bool knownTargetVolume = false;
+        if (binding != null && DownloadVolumeIdentity.Read(binding.Path, requireExistingDirectory: true) != binding.Volume)
+            throw StorageUnavailable();
+        if (storage?.ExpectedVolumes.TryGetValue(full, out HashSet<string>? expected) == true)
+        {
+            if (expected.Count != 1 || !expected.Contains(DownloadVolumeIdentity.Read(anchor, requireExistingDirectory: true) ?? ""))
+                throw StorageUnavailable();
+            knownTargetVolume = true;
+        }
+        else if (binding != null && DownloadVolumeIdentity.Read(anchor, requireExistingDirectory: true) != binding.Volume)
+            throw StorageUnavailable();
+
+        if (storage?.RegisteredDirectories.TryGetValue(full, out string? registered) == true
+            && (missing || string.IsNullOrEmpty(registered) || !identity.MatchesRelocationToken(registered, knownTargetVolume)))
+            throw StorageUnavailable();
+        if (missing && (storage?.PreviouslyMaterialized.Contains(full) == true || (binding == null && !knownTargetVolume
+            && (!AtOrBelow(anchor, profile) || identity.Key.Device != ProfileDirectoryIdentity.Capture(profile).Key.Device))))
+            throw StorageUnavailable();
+        return new(anchor, identity.RelocationToken, rootIdentity, missing);
     }
+
+    private static bool AtOrBelow(string path, string parent) => PathComparer.Equals(path, parent)
+        || path.StartsWith(Path.EndsInDirectorySeparator(parent) ? parent : parent + Path.DirectorySeparatorChar, PathComparison);
+
+    private static InvalidDataException StorageUnavailable() => new(
+        "The original media storage is unavailable or changed. Reconnect the original storage and review the deletion again.");
 
     private static bool IsLease(string name) => name == LeaseName || name == LegacyLeaseName;
     private static bool IsHousekeeping(string name) => name is CurrentManifest or LegacyManifest || IsKnownTemporary(name);

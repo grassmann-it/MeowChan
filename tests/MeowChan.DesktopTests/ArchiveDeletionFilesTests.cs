@@ -90,6 +90,21 @@ public sealed class ArchiveDeletionFilesTests
     }
 
     [Fact]
+    public async Task ReachableEmptyDirectoryOnAReplacementVolumeDoesNotEstablishAbsence()
+    {
+        using TempDirectory folder = new();
+        string profile = Directory.CreateDirectory(Path.Combine(folder.Path, "profile")).FullName;
+        string root = Directory.CreateDirectory(Path.Combine(folder.Path, "root")).FullName;
+        string media = Directory.CreateDirectory(Path.Combine(root, "thread")).FullName;
+        ArchiveDeletionStorage storage = new(root, new(root, "fixture:original-volume"),
+            new Dictionary<string, string>(), new HashSet<string>(), new Dictionary<string, HashSet<string>>());
+        ArchiveFilesPlan plan = await ArchiveDeletionFiles.PrepareAsync([media], profile, storage: storage);
+        Assert.True(plan.HasBlockers);
+        Assert.True((await ArchiveDeletionFiles.DeleteAsync(plan, storage: storage)).HasErrors);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(media));
+    }
+
+    [Fact]
     public async Task CorruptOrMissingManifestBlocksNonemptyDirectory()
     {
         using TempDirectory temp = new();

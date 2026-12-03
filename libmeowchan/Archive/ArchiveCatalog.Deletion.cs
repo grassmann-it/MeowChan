@@ -45,6 +45,28 @@ public sealed partial class ArchiveCatalog
         }, cancellationToken);
     }
 
+    internal Task<IReadOnlyDictionary<string, string>> ReadDeletionDirectoryRegistrationsAsync(
+        IReadOnlyCollection<ResourceId> ids, CancellationToken token)
+    {
+        ResourceId[] selected = CopySelection(ids);
+        return ReadAsync<IReadOnlyDictionary<string, string>>(connection =>
+        {
+            using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+            var directories = new Dictionary<string, string>(OperatingSystem.IsWindows()
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            if (ArchiveSql.HasExportMediaRegistrationSchema(connection, transaction))
+                foreach (ResourceId id in selected)
+                    foreach (var registration in ArchiveSql.ReadExportMediaRegistrations(connection, transaction, id, token))
+                    {
+                        string directory = CanonicalDeletionDirectory(registration.Key);
+                        string identity = registration.Value.DirectoryIdentity;
+                        if (!directories.TryAdd(directory, identity) && directories[directory] != identity)
+                            directories[directory] = string.Empty;
+                    }
+            return directories;
+        }, token);
+    }
+
     /// <summary>
     /// Removes the selected thread identities and all of their catalog-owned data in one transaction.
     /// Returns the existing threads and their historical media directories for caller-owned file cleanup.

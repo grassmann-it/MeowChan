@@ -4,6 +4,7 @@ using System.Text.Json;
 using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
+using MeowChan.Downloader;
 using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -113,6 +114,113 @@ public sealed class ArchiveDeletionHostTests
         Assert.Equal(new[] { shared }, host.GetFavorites().Select(entry => entry.Key.Thread));
         Assert.Equal(new[] { exclusive }, host.GetThreadFavorites());
     }
+
+    [Fact]
+    public async Task DeletesTextOnlyArchiveAndExistingEmptyDirectoryOnAConfirmedOnlineRoot()
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string root = Directory.CreateDirectory(Path.Combine(folder.Path, "downloads")).FullName;
+        ConfigureDownloadRoot(profile, root);
+        ResourceId textOnly = new("4chan", "g", "711");
+        ResourceId empty = new("4chan", "g", "712");
+        string missing = Path.Combine(root, "board", "711");
+        string emptyDirectory = Directory.CreateDirectory(Path.Combine(root, "board", "712")).FullName;
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+        {
+            await catalog.RegisterThreadAsync(Registration(textOnly, missing));
+            await catalog.RegisterThreadAsync(Registration(empty, emptyDirectory));
+        }
+
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>()));
+        await host.StartAsync().WaitAsync(Timeout);
+        ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([textOnly, empty]);
+        Assert.False(plan.Files.HasBlockers);
+        Assert.Equal(0, plan.Files.OwnedFileCount);
+        ArchivePermanentDeletionResult deleted = await host.DeleteArchivePermanentlyAsync(plan);
+        Assert.Empty(deleted.Errors);
+        Assert.Equal(new[] { textOnly, empty }, deleted.DeletedThreads);
+        Assert.False(Directory.Exists(missing));
+        Assert.True(Directory.Exists(emptyDirectory));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task DetachedOrReplacedMediaRootKeepsArchiveMetadataUntilTheOriginalReturns(bool beforePreview, bool replacement)
+    {
+        using TempDirectory folder = new();
+        string profile = Path.Combine(folder.Path, "profile");
+        string root = Directory.CreateDirectory(Path.Combine(folder.Path, "downloads")).FullName;
+        string away = Path.Combine(folder.Path, "disconnected");
+        string relative = Path.Combine("board", "713");
+        string media = Directory.CreateDirectory(Path.Combine(root, relative)).FullName;
+        string name = "clip.webm";
+        ResourceId id = new("4chan", "g", "713");
+        byte[] bytes = [11, 22, 33];
+        ConfigureDownloadRoot(profile, root);
+        // A registered manifest is persisted by the catalog in the pre-preview
+        // cases. The post-preview cases exercise the frozen physical plan alone.
+        if (beforePreview) await WriteManifestAsync(media, bytes);
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+        {
+            await catalog.RegisterThreadAsync(Registration(id, media));
+            Assert.True(new FavoriteStore(profile, lease).SetFavorite(Favorite(id), true));
+        }
+        if (!beforePreview) await WriteManifestAsync(media, bytes);
+        await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>()));
+        await host.StartAsync().WaitAsync(Timeout);
+
+        if (beforePreview) Detach();
+        ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([id]);
+        Assert.Equal(beforePreview, plan.Files.HasBlockers);
+        if (!beforePreview) Detach();
+
+        ArchivePermanentDeletionResult blocked = await host.DeleteArchivePermanentlyAsync(plan);
+        Assert.Empty(blocked.DeletedThreads);
+        Assert.Contains(blocked.Errors, error => error.Contains("Reconnect the original storage", StringComparison.Ordinal));
+        Assert.Equal(id, Assert.Single(host.GetFavorites()).Key.Thread);
+        await using ArchiveReader reader = await host.OpenArchiveReaderAsync();
+        Assert.NotNull(await reader.ReadThreadAsync(id));
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(away, relative, name)));
+        if (replacement)
+        {
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(media, name)));
+            Directory.Move(root, Path.Combine(folder.Path, "replacement"));
+        }
+        Directory.Move(away, root);
+
+        ArchivePermanentDeletionPlan retry = await host.PrepareArchiveDeletionAsync([id]);
+        Assert.False(retry.Files.HasBlockers);
+        ArchivePermanentDeletionResult deleted = await host.DeleteArchivePermanentlyAsync(retry);
+        Assert.Empty(deleted.Errors);
+        Assert.Equal(id, Assert.Single(deleted.DeletedThreads));
+        Assert.Null(await reader.ReadThreadAsync(id));
+        Assert.Empty(host.GetFavorites());
+
+        void Detach()
+        {
+            Directory.Move(root, away);
+            if (!replacement) return;
+            Directory.CreateDirectory(media);
+            foreach (string file in Directory.EnumerateFiles(Path.Combine(away, relative)))
+            {
+                string copy = Path.Combine(media, Path.GetFileName(file));
+                File.Copy(file, copy);
+                File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(file));
+            }
+        }
+    }
+
+    private static void ConfigureDownloadRoot(string profile, string root) => new Config
+    {
+        DownloadsPaused = true, AutomaticUpdateChecks = false, DownloadPath = root,
+        StoredDownloadRoot = Assert.IsType<DownloadRootBinding>(DownloadRootBinding.Capture(root))
+    }.SaveConfig(profile);
 
     [Fact]
     public async Task ChangedCatalogPlanIsRejectedBeforeDeletion()

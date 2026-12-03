@@ -29,6 +29,16 @@ internal sealed class ProfileDirectoryIdentity
     internal string RelocationToken => FormattableString.Invariant(
         $"{_volume:x16}-{_file:x16}-{_birthTime:x16}-{_birthFraction:x16}");
 
+    // A caller can ignore the boot-local Linux device number only after
+    // matching independent, durable filesystem evidence.
+    internal bool MatchesRelocationToken(string recorded, bool confirmedVolume)
+    {
+        string actual = RelocationToken;
+        const int devicePrefixLength = 17;
+        return actual == recorded || confirmedVolume && OperatingSystem.IsLinux() && actual.Length == recorded.Length
+            && actual.AsSpan(devicePrefixLength).SequenceEqual(recorded.AsSpan(devicePrefixLength));
+    }
+
     private ProfileDirectoryIdentity(ulong volume, ulong file, ulong birthTime, ulong birthFraction)
     { _volume = volume; _file = file; _birthTime = birthTime; _birthFraction = birthFraction; }
 

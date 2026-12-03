@@ -40,8 +40,9 @@ internal sealed partial class DesktopSessionHost
             EnsureReady();
             ArchiveDeletionPlan catalog = await _content.Catalog.PrepareDeletionAsync(ids, token).ConfigureAwait(false);
             int ratingCount = ValidateMediaRatingsForDeletion(catalog.Threads.Select(thread => thread.Summary.Id).ToArray());
+            ArchiveDeletionStorage storage = await ReadArchiveDeletionStorageAsync(catalog, token).ConfigureAwait(false);
             ArchiveFilesPlan files = await ArchiveDeletionFiles.PrepareAsync(
-                catalog.Threads.SelectMany(thread => thread.MediaDirectories), ProfileDirectory, token)
+                catalog.Threads.SelectMany(thread => thread.MediaDirectories), ProfileDirectory, token, storage)
                 .ConfigureAwait(false);
             return new ArchivePermanentDeletionPlan(catalog, files, ratingCount);
         }
@@ -88,6 +89,18 @@ internal sealed partial class DesktopSessionHost
                     return new ArchivePermanentDeletionResult(Array.Empty<ResourceId>(),
                         new[] { "The archive changed after confirmation. Review the deletion again." }, null);
 
+                ArchiveDeletionStorage storage = await ReadArchiveDeletionStorageAsync(fresh, token).ConfigureAwait(false);
+                var plannedFiles = plan.Files.Directories.ToDictionary(directory => DeletionPath(directory.Directory), DeletionPathComparer);
+                void VerifyLocations(ArchiveDeletedThread thread)
+                {
+                    foreach (string directory in thread.MediaDirectories)
+                    {
+                        if (!plannedFiles.TryGetValue(DeletionPath(directory), out ArchiveDirectoryPlan? directoryPlan))
+                            throw new InvalidDataException("A media directory was not in the confirmed plan.");
+                        ArchiveDeletionFiles.VerifyLocation(directoryPlan, ProfileDirectory, storage);
+                    }
+                }
+
                 HashSet<string> shared = fresh.SharedMediaDirectories.Select(DeletionPath).ToHashSet(DeletionPathComparer);
                 ArchiveDeletedThread[] eligible = fresh.Threads.Where(thread =>
                     !thread.MediaDirectories.Any(directory => shared.Contains(DeletionPath(directory)))).ToArray();
@@ -99,6 +112,12 @@ internal sealed partial class DesktopSessionHost
                 {
                     token.ThrowIfCancellationRequested();
                     ResourceId id = thread.Summary.Id;
+                    try { VerifyLocations(thread); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+                    {
+                        errors.Add($"{thread.Summary.Title}: {error.Message}");
+                        continue;
+                    }
                     try
                     {
                         await _registry.SuppressArchivedThreadAdmittedAsync(id, thread.Summary.Url, admission, token).ConfigureAwait(false);
@@ -138,7 +157,7 @@ internal sealed partial class DesktopSessionHost
                 ArchiveFilesPlan eligibleFiles = new(plan.Files.ProfileDirectory,
                     Array.AsReadOnly(plan.Files.Directories.Where(directory =>
                         eligibleDirectories.Contains(DeletionPath(directory.Directory), DeletionPathComparer)).ToArray()));
-                files = await ArchiveDeletionFiles.DeleteAsync(eligibleFiles, token).ConfigureAwait(false);
+                files = await ArchiveDeletionFiles.DeleteAsync(eligibleFiles, token, storage).ConfigureAwait(false);
                 AfterArchiveDeletionFilesForTests?.Invoke(admission);
                 Dictionary<string, ArchiveDirectoryResult> fileResults = files.Directories.ToDictionary(
                     directory => DeletionPath(directory.Directory), DeletionPathComparer);
@@ -164,6 +183,7 @@ internal sealed partial class DesktopSessionHost
                     }
                     try
                     {
+                        VerifyLocations(thread);
                         IReadOnlyList<ArchiveDeletedThread> removed = await _content.Catalog.DeleteThreadsAdmittedAsync(
                             admission, new[] { thread.Summary.Id }, token).ConfigureAwait(false);
                         if (removed.Count == 1)
@@ -236,6 +256,41 @@ internal sealed partial class DesktopSessionHost
             }
         }
         finally { _commands.Release(); }
+    }
+
+    private async Task<ArchiveDeletionStorage> ReadArchiveDeletionStorageAsync(ArchiveDeletionPlan catalog, CancellationToken token)
+    {
+        var registered = await _content.Catalog.ReadDeletionDirectoryRegistrationsAsync(
+            catalog.Threads.Select(thread => thread.Summary.Id).ToArray(), token).ConfigureAwait(false);
+        HashSet<string> materialized = new(DeletionPathComparer);
+        Dictionary<string, HashSet<string>> volumes = new(DeletionPathComparer);
+        if (_registry.StorageRelocationWorkStore is { } work)
+        {
+            WorkStateAccess access = WorkStateAccess.For(work);
+            foreach (ArchiveDeletedThread thread in catalog.Threads)
+            {
+                token.ThrowIfCancellationRequested();
+                if (access.FindResource(thread.Summary.Url) is not { } resource) continue;
+                foreach (MediaWork media in work.LoadMedia(resource.Url, resource.Generation))
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (Path.GetDirectoryName(media.DestinationPath) is not { } parent) continue;
+                    string target = DeletionPath(parent);
+                    if (media.Status == MediaWorkStatus.Succeeded || media.CommittedAssetId != null)
+                    {
+                        materialized.Add(target);
+                        if (media.LegacyPath is { } legacy && Path.GetDirectoryName(legacy) is { } legacyParent)
+                            materialized.Add(DeletionPath(legacyParent));
+                    }
+                    if (media.TargetVolume is not { Length: > 0 } volume) continue;
+                    if (!volumes.TryGetValue(target, out HashSet<string>? known))
+                        volumes.Add(target, known = new(StringComparer.Ordinal));
+                    known.Add(volume);
+                }
+            }
+        }
+        Config settings = Volatile.Read(ref _confirmedConfig) ?? Config;
+        return new(settings.CanonicalDownloadPath, settings.ConfirmedDownloadRoot, registered, materialized, volumes);
     }
 
     private static readonly StringComparer DeletionPathComparer = OperatingSystem.IsWindows()
