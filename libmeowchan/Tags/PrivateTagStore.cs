@@ -1202,7 +1202,8 @@ internal sealed partial class PrivateTagStore
         if (upgradesV1) KeepV1Backup(prior, token);
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.BeforeReplace);
         // One atomic replace publishes registrations together with the assignments that name them.
-        AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(next), backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(next), backupCurrentFile: true, token,
+            allowEquivalentWindowsAcl: true);
         // The replaced primary, parsed in full above, is what ".bak" now holds for the next write's check.
         if (prior.Length > 0) _validatedDigest = SHA256.HashData(prior);
         WritePhaseForTests?.Invoke(PrivateTagWritePhase.AfterReplace);

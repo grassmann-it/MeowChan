@@ -82,7 +82,7 @@ public sealed class BoardAdmissionStore
             };
             string json = JsonSerializer.Serialize(document, BoardAdmissionJsonContext.Default.BoardAdmissionDocument);
             if (Encoding.UTF8.GetByteCount(json) > maximumBytes) throw SizeFailure();
-            AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: loaded.PrimaryValid);
+            AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: loaded.PrimaryValid, allowEquivalentWindowsAcl: true);
             Volatile.Write(ref _policies, next);
             return true;
         });

@@ -247,7 +247,7 @@ internal sealed class PostFilterStore
         if (File.Exists(_path) && !BackupMayBeRotated())
             throw new InvalidOperationException("The post filters backup is damaged or unsupported. No files were changed.");
         BeforeAdmittedMutationForTests?.Invoke(admission);
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         _current = new(next, incoming.HiddenPostsAction,
             Array.AsReadOnly(incoming.Rules.ToArray()), Array.AsReadOnly(incoming.HiddenPosts.ToArray()),
             PostFilterStoreState.Ready);
@@ -341,7 +341,7 @@ internal sealed class PostFilterStore
         if (File.Exists(_path) && !BackupMayBeRotated())
             throw new InvalidOperationException("The post filters backup is damaged or unsupported. No files were changed.");
         BeforeAdmittedMutationForTests?.Invoke(admission);
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         _current = new(next, work.Action, Array.AsReadOnly(work.Rules.ToArray()), Array.AsReadOnly(work.Hidden.ToArray()), PostFilterStoreState.Ready);
         AfterAdmittedMutationForTests?.Invoke(admission);
         return _current;

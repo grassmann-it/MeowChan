@@ -440,7 +440,7 @@ internal sealed class TagQueueStore
         }
         else
         {
-            AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+            AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
             _backupBytes = previous;
         }
         _primaryVersion = Version;

@@ -1,5 +1,6 @@
 using System.Security.AccessControl;
 using System.Security.Principal;
+using MeowChan.Favorites;
 using MeowChan.Persistence;
 
 namespace MeowChan.DesktopTests;
@@ -165,6 +166,98 @@ public sealed class ProfileSnapshotCopyAccessTests
         Assert.Equal(security, ReadSecurity(backup));
         Assert.Equal(creation, File.GetCreationTimeUtc(primary));
         Assert.Equal("metadata", File.ReadAllText(stream));
+    }
+
+    [WindowsProfileAclFact]
+    public async Task UpgradedProfileRotatesWatchAndFavoriteBackups()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        string source = Path.Combine(temp.Path, "legacy");
+        using (ProfileLease old = ProfileLease.Acquire(source))
+            await SeedStoresAsync(old);
+
+        using ProfileLease working = ProfileUpgrade.Open(source, temp.Path);
+        Assert.NotEqual(source, working.ProfileDirectory);
+        ProfileUpgrade.Complete(working, []);
+        await AssertStoreRotationAsync(working);
+    }
+
+    [WindowsProfileAclFact]
+    public async Task RestoredManualSnapshotRotatesWatchAndFavoriteBackups()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory temp = new();
+        string source = Path.Combine(temp.Path, "source");
+        using (ProfileLease original = ProfileLease.Acquire(source))
+        {
+            await SeedStoresAsync(original);
+            ProfileUpgrade.Complete(original, []);
+            using ProfileAdmissionToken startup = original.Admission.EnterStartupWriter();
+            ProfileSnapshotRequest.Schedule(original, startup);
+        }
+
+        string backup;
+        using (ProfileLease restarted = ProfileUpgrade.Open(source, temp.Path))
+            backup = Assert.Single(ProfileSnapshotRequest.ReadStatus(restarted.ProfileDirectory).Entries,
+                entry => !entry.BeforeUpgrade).Path;
+        string target = Path.Combine(temp.Path, "restored");
+        ProfileSnapshot.Read(backup).Restore(backup, target);
+
+        using ProfileLease restored = ProfileLease.Acquire(target);
+        await AssertStoreRotationAsync(restored);
+    }
+
+    private const string FirstWatch = "https://boards.4chan.org/g/thread/123";
+    private const string SecondWatch = "https://boards.4chan.org/g/thread/124";
+    private const string ThirdWatch = "https://boards.4chan.org/g/thread/125";
+    private static readonly FavoriteEntry Favorite = new(new(new ResourceId("4chan", "g", "123"), "123", "original",
+        new string('a', 64)), 42, "fixture.png");
+
+    private static async Task SeedStoresAsync(ProfileLease lease)
+    {
+        await new SessionStore(lease.ProfileDirectory, lease).SaveAsync(new SessionSnapshot { ThreadUrls = [FirstWatch] });
+        Assert.True(new FavoriteStore(lease.ProfileDirectory, lease).SetFavorite(Favorite, favorite: true));
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static async Task AssertStoreRotationAsync(ProfileLease lease)
+    {
+        string profile = lease.ProfileDirectory;
+        ProfileDirectoryAccess access = WindowsProfileCopyAccess.Instance.Inspect(profile);
+        Assert.True(access.ProtectedOwnerOnly);
+        Assert.Equal(0u, access.EffectiveRights & (uint)FileSystemRights.ChangePermissions);
+
+        SessionStore session = new(profile, lease);
+        FavoriteStore favorites = new(profile, lease);
+        Assert.Equal(new[] { FirstWatch }, (await session.LoadAsync()).Snapshot.ThreadUrls);
+        Assert.Equal(Favorite, Assert.Single(favorites.List()));
+        string watch = Path.Combine(profile, "saved_urls.json");
+        string favorite = Path.Combine(profile, "media-favorites.json");
+        byte[] watchAcl = ReadSecurity(watch);
+        byte[] favoriteAcl = ReadSecurity(favorite);
+        byte[] oldWatch = File.ReadAllBytes(watch);
+        byte[] oldFavorite = File.ReadAllBytes(favorite);
+
+        await session.SaveAsync(new SessionSnapshot { ThreadUrls = [SecondWatch] });
+        Assert.True(favorites.SetFavorite(Favorite, favorite: false));
+        Assert.Equal(oldWatch, File.ReadAllBytes(watch + ".bak"));
+        Assert.Equal(oldFavorite, File.ReadAllBytes(favorite + ".bak"));
+        Assert.Equal(new[] { SecondWatch }, (await session.LoadAsync()).Snapshot.ThreadUrls);
+        Assert.Empty(favorites.List());
+
+        byte[] previousWatch = File.ReadAllBytes(watch);
+        byte[] previousFavorite = File.ReadAllBytes(favorite);
+        await session.SaveAsync(new SessionSnapshot { ThreadUrls = [ThirdWatch] });
+        Assert.True(favorites.SetFavorite(Favorite, favorite: true));
+        Assert.Equal(previousWatch, File.ReadAllBytes(watch + ".bak"));
+        Assert.Equal(previousFavorite, File.ReadAllBytes(favorite + ".bak"));
+        Assert.Equal(new[] { ThirdWatch }, (await session.LoadAsync()).Snapshot.ThreadUrls);
+        Assert.Equal(Favorite, Assert.Single(favorites.List()));
+        Assert.Equal(watchAcl, ReadSecurity(watch));
+        Assert.Equal(watchAcl, ReadSecurity(watch + ".bak"));
+        Assert.Equal(favoriteAcl, ReadSecurity(favorite));
+        Assert.Equal(favoriteAcl, ReadSecurity(favorite + ".bak"));
     }
 
     [WindowsProfileAclFact]

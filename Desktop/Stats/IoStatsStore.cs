@@ -198,7 +198,11 @@ internal sealed class IoStatsStore
         error = null;
         try
         {
-            _lease.RunExclusive(() => { AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true); return true; });
+            _lease.RunExclusive(() =>
+            {
+                AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, allowEquivalentWindowsAcl: true);
+                return true;
+            });
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException or NotSupportedException)

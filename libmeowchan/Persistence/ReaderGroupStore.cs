@@ -116,7 +116,7 @@ internal sealed class ReaderGroupStore
         }
         if (backup) BeforeAdmittedSaveMutationForTests?.Invoke(admission);
         else BeforeAdmittedRestoreMutationForTests?.Invoke(admission);
-        try { AtomicJsonFile.WriteAllText(_path, json, backup, cancellationToken); }
+        try { AtomicJsonFile.WriteAllText(_path, json, backup, cancellationToken, allowEquivalentWindowsAcl: true); }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // Distinguish an already published write from a pre-commit failure; never apply twice.

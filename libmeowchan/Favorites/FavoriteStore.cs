@@ -205,7 +205,7 @@ public sealed partial class FavoriteStore
             throw new IOException("The favorites backup destination is not a file.");
         try { PrivateStoreBatchFiles.EnsureUnmarked(ReadDocument(_path + ".bak").Document.OperationMarker); }
         catch (FileNotFoundException) { }
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, cancellationToken);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, cancellationToken, allowEquivalentWindowsAcl: true);
     }
 
     private (Document Document, string Fingerprint) Read()

@@ -104,7 +104,7 @@ public sealed partial class ThreadFavoriteStore
             throw PrivateStoreLimit.Refusal(PrivateStoreLimitKind.FavoriteFile, _lease.StoreLimits.FavoriteFileBytes,
                 "The thread favorites index has reached its size limit.");
         // A future or malformed backup must never be rotated away by an older writer.
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         return new ThreadFavoriteCommit(thread, favorite, true, Snapshot(document, bytes));
     }
 

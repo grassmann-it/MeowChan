@@ -66,7 +66,7 @@ public sealed class RuleTemplateStore
         bool preserveBackup = primary.Catalog != null && Read(_path + ".bak").Invalid;
         BeforeAdmittedSaveMutationForTests?.Invoke(admission);
         if (preserveBackup) AtomicJsonFile.PreserveFile(_path + ".bak");
-        AtomicJsonFile.WriteAllText(_path, json, primary.Catalog != null, cancellationToken);
+        AtomicJsonFile.WriteAllText(_path, json, primary.Catalog != null, cancellationToken, allowEquivalentWindowsAcl: true);
         // Publication is durable; do not observe cancellation after replacement.
         Volatile.Write(ref _current, captured);
         return captured;

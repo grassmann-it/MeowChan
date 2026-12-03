@@ -233,7 +233,7 @@ public sealed partial class FavoriteStore
         try
         {
             AtomicJsonFile.WriteAllText(_path, StrictUtf8.GetString(batch.CopyAfterBytes()),
-                backupCurrentFile: true, token);
+                backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {

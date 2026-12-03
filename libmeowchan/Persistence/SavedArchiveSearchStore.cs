@@ -166,7 +166,7 @@ internal sealed class SavedArchiveSearchStore
         string json = SerializeForCommit(next, candidate);
         if (File.Exists(_path)) PrepareBackupForRotation();
         BeforeAdmittedMutationForTests?.Invoke(admission);
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
         _current = new(next, Array.AsReadOnly(candidate.ToArray()), SavedSearchStoreState.Ready);
         AfterAdmittedMutationForTests?.Invoke(admission);
         return _current;

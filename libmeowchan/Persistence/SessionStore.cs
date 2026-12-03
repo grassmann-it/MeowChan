@@ -130,7 +130,8 @@ public sealed class SessionStore : ISessionStore, IAdmittedSessionStore
         if (currentStatus == LoadStatus.Valid && backupStatus == LoadStatus.Invalid)
             AtomicJsonFile.PreserveFile(backupPath);
 
-        AtomicJsonFile.WriteAllText(_filePath, json, currentStatus == LoadStatus.Valid, cancellationToken);
+        AtomicJsonFile.WriteAllText(_filePath, json, currentStatus == LoadStatus.Valid, cancellationToken,
+            allowEquivalentWindowsAcl: true);
     }
 
     private static SessionSnapshot ValidateAndCopy(SessionSnapshot snapshot)

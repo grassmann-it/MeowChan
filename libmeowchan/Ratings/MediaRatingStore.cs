@@ -150,7 +150,7 @@ public sealed class MediaRatingStore
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { throw new ProfileBackupBlockedException(backupPath, ProfileBackupBlockReason.Unreadable); }
-        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token);
+        AtomicJsonFile.WriteAllText(_path, json, backupCurrentFile: true, token, allowEquivalentWindowsAcl: true);
     }
     private static void RejectLink(string path)
     {
