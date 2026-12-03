@@ -56,7 +56,7 @@ internal static class MediaTagKeyCarryOver
         return Array.AsReadOnly(result.ToArray());
     }
 
-    private static bool SameAttachmentAndBytes(MediaAttachmentBinding earlier, MediaAttachmentBinding current)
+    internal static bool SameAttachmentAndBytes(MediaAttachmentBinding earlier, MediaAttachmentBinding current)
         => earlier.Reference.Resource == current.Reference.Resource && earlier.Reference.PostId == current.Reference.PostId
             && earlier.Reference.Position == current.Reference.Position
             && earlier.Provider.MediaId == current.Provider.MediaId && earlier.Provider.Variant == current.Provider.Variant
