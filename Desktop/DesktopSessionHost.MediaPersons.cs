@@ -21,13 +21,16 @@ internal sealed record MediaPersonOccurrence(MediaTagSubject Subject, string? Di
     internal bool Matches(GalleryEntry entry) => Directory == entry.Manifest.Directory && AssetId == entry.Asset.AssetId
         && MediaTagSubjects.Of(entry) == Subject;
 
-    internal bool Matches(MediaPersonAssignment assignment, MediaPersonSnapshot snapshot) => Subject switch
+    internal IEnumerable<PrivateMediaTagTarget> BoundTargets(ILookup<AttachmentRevisionReference, MediaTagKeyHandover> handovers)
     {
-        MediaTagSubject.Bound bound => bound.Target == assignment.Bound,
-        MediaTagSubject.Local local => assignment.Local != null &&
-            snapshot.LocalRegistry.Resolve(local.Observation).Target == assignment.Local,
-        _ => false
-    };
+        if (Subject is not MediaTagSubject.Bound bound) yield break;
+        yield return bound.Target;
+        foreach (MediaTagKeyHandover handover in handovers[bound.Target.Reference])
+            if (handover.PredecessorOf(bound.Target) is { } predecessor) yield return predecessor;
+    }
+
+    internal LocalMediaTagTarget? LocalTarget(MediaPersonSnapshot snapshot) =>
+        Subject is MediaTagSubject.Local local ? snapshot.LocalRegistry.Resolve(local.Observation).Target : null;
 }
 
 internal sealed record MediaPersonUndo(MediaPersonCommit Commit, IReadOnlyList<MediaPersonOccurrence> Occurrences)
@@ -36,7 +39,20 @@ internal sealed record MediaPersonUndo(MediaPersonCommit Commit, IReadOnlyList<M
     {
         MediaPersonAssignment[] delta = commit.Added.Concat(commit.Removed).ToArray();
         if (delta.Length == 0) return null;
-        return new(commit, occurrences.Where(item => delta.Any(assignment => item.Matches(assignment, commit.Snapshot))).ToArray());
+        HashSet<PrivateMediaTagTarget> bound = delta.Select(item => item.Bound).OfType<PrivateMediaTagTarget>().ToHashSet();
+        HashSet<LocalMediaTagTarget?> local = delta.Where(item => item.Local != null).Select(item => item.Local).ToHashSet();
+        var handovers = commit.Handovers.ToLookup(item => item.To);
+        return new(commit, occurrences.Where(item => local.Contains(item.LocalTarget(commit.Snapshot))
+            || item.BoundTargets(handovers).Any(bound.Contains)).ToArray());
+    }
+
+    internal bool CoversDelta(IReadOnlyCollection<MediaTagKeyHandover> freshHandovers)
+    {
+        var handovers = freshHandovers.ToLookup(item => item.To);
+        var bound = Occurrences.SelectMany(item => item.BoundTargets(handovers)).ToHashSet();
+        var local = Occurrences.Select(item => item.LocalTarget(Commit.Snapshot)).ToHashSet();
+        return Commit.Added.Concat(Commit.Removed).All(item => item.Bound is { } target ? bound.Contains(target)
+            : item.Local != null && local.Contains(item.Local));
     }
 }
 
@@ -86,20 +102,23 @@ internal sealed partial class DesktopSessionHost
     {
         MediaPersonOccurrence[] confirmed = occurrences.Distinct().ToArray();
         return RunInteractiveWithAdmissionAsync(nameof(SetMediaPersonAsync), "performer",
-            admission => MutateMediaPersonsAsync(confirmed, current, store => store.SetAdmitted(id, create,
-                confirmed.Select(item => item.Subject).Distinct().ToArray(), assigned, revision, admission, token), token));
+            admission => MutateMediaPersonsAsync(confirmed, current, (store, handovers) => store.SetAdmitted(id, create,
+                confirmed.Select(item => item.Subject).Distinct().ToArray(), assigned, revision, admission, token, handovers), token,
+                collectHandovers: !assigned));
     }
 
     internal Task<MediaPersonCommit> UndoMediaPersonAsync(MediaPersonUndo undo, Func<bool> current, CancellationToken token) =>
         RunInteractiveWithAdmissionAsync(nameof(UndoMediaPersonAsync), "performer",
-            admission => MutateMediaPersonsAsync(undo.Occurrences, current, store => store.UndoAdmitted(undo.Commit, admission, token), token));
+            admission => MutateMediaPersonsAsync(undo.Occurrences, current, (store, _) => store.UndoAdmitted(undo.Commit, admission, token),
+                token, collectHandovers: undo.Commit.Handovers.Count > 0, undo: undo));
 
     internal Task<MediaPersonCommit> UpdateMediaPersonAsync(MediaPerson person, long revision, Func<bool> current, CancellationToken token) =>
         RunInteractiveWithAdmissionAsync(nameof(UpdateMediaPersonAsync), "performer",
-            admission => MutateMediaPersonsAsync(null, current, store => store.UpdateAdmitted(person, revision, admission, token), token));
+            admission => MutateMediaPersonsAsync(null, current, (store, _) => store.UpdateAdmitted(person, revision, admission, token), token));
 
     private async Task<MediaPersonCommit> MutateMediaPersonsAsync(IReadOnlyList<MediaPersonOccurrence>? occurrences,
-        Func<bool> current, Func<MediaPersonStore, MediaPersonCommit> change, CancellationToken token)
+        Func<bool> current, Func<MediaPersonStore, IReadOnlyCollection<MediaTagKeyHandover>, MediaPersonCommit> change,
+        CancellationToken token, bool collectHandovers = false, MediaPersonUndo? undo = null)
     {
         await _commands.WaitAsync(token).ConfigureAwait(false);
         try
@@ -108,6 +127,7 @@ internal sealed partial class DesktopSessionHost
             if (!await Dispatcher.UIThread.InvokeAsync(current, DispatcherPriority.Normal, token))
                 throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
             MediaTagSubject[] subjects = occurrences?.Select(item => item.Subject).Distinct().ToArray() ?? [];
+            List<MediaTagKeyHandover> handovers = new();
             if (occurrences != null)
             {
                 if (subjects.Length == 0 || !AllowsLocalMediaSubjects(subjects))
@@ -115,14 +135,15 @@ internal sealed partial class DesktopSessionHost
                 try
                 {
                     await RevalidateLocalSubjectsAsync(subjects, token).ConfigureAwait(false);
-                    await RevalidateBoundPersonOccurrencesAsync(occurrences, token).ConfigureAwait(false);
+                    await RevalidateBoundPersonOccurrencesAsync(occurrences, collectHandovers ? handovers : null, token).ConfigureAwait(false);
                 }
                 catch (Exception error) when (MetadataReadError(error) || error is Microsoft.Data.Sqlite.SqliteException)
                 {
                     throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
                 }
             }
-            if (!await Dispatcher.UIThread.InvokeAsync(current, DispatcherPriority.Normal, token))
+            if (undo?.CoversDelta(handovers) == false ||
+                !await Dispatcher.UIThread.InvokeAsync(current, DispatcherPriority.Normal, token))
                 throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
 
             MediaPersonCommit commit = _profileLease.RunExclusive(() =>
@@ -132,7 +153,7 @@ internal sealed partial class DesktopSessionHost
                     throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
                 try
                 {
-                    MediaPersonCommit result = change(EnsureMediaPersonStore());
+                    MediaPersonCommit result = change(EnsureMediaPersonStore(), handovers);
                     if (result.Changed || _publishedMediaPersons?.Revision != result.Snapshot.Revision)
                         Volatile.Write(ref _publishedMediaPersons, result.Snapshot);
                     return result;
@@ -153,7 +174,8 @@ internal sealed partial class DesktopSessionHost
         finally { _commands.Release(); }
     }
 
-    private async Task RevalidateBoundPersonOccurrencesAsync(IReadOnlyList<MediaPersonOccurrence> occurrences, CancellationToken token)
+    private async Task RevalidateBoundPersonOccurrencesAsync(IReadOnlyList<MediaPersonOccurrence> occurrences,
+        List<MediaTagKeyHandover>? handovers, CancellationToken token)
     {
         MediaPersonOccurrence[] bound = occurrences.Where(item => item.Subject is MediaTagSubject.Bound).ToArray();
         if (bound.Length == 0) return;
@@ -173,7 +195,10 @@ internal sealed partial class DesktopSessionHost
             {
                 GalleryEntry[] matches = gallery.Entries.Where(occurrence.Matches).Take(2).ToArray();
                 if (matches.Length != 1) throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
-                await using Stream verified = await matches[0].Manifest.OpenVerifiedReadAsync(matches[0].Asset.AssetId, token).ConfigureAwait(false);
+                GalleryEntry match = matches[0];
+                await using Stream verified = await match.Manifest.OpenVerifiedReadAsync(match.Asset.AssetId, token).ConfigureAwait(false);
+                if (handovers != null && occurrence.Subject is MediaTagSubject.Bound target)
+                    handovers.AddRange(MediaTagKeyCarryOver.Handovers(match.Manifest, [target.Target.Reference]));
             }
         }
     }

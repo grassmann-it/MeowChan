@@ -97,6 +97,8 @@ public partial class MainWindow
         if (!Current() || _mediaTagDialogOpen) return;
         // Sidebar requests can be replaced while resolving. Only the one that reaches the UI owns the open flag.
         bool sidebar = request.SidebarToken.CanBeCanceled;
+        Func<bool> personScope = _mediaPage!.CaptureMediaPersonScope(trackSelection: !sidebar);
+        bool PersonCurrent() => hostCurrent() && personScope() && (!sidebar || Current());
         using CancellationTokenSource? popoverWrites = sidebar ? new() : null;
         using CancellationTokenSource labelLifetime = CancellationTokenSource.CreateLinkedTokenSource(request.SidebarToken);
         bool ownsDialog = !sidebar;
@@ -196,8 +198,9 @@ public partial class MainWindow
         if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_isClosing && match != null)
         {
             bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
-            await EditMediaLibraryTagsForMenuAsync(indexed, sidebar || performersOnly ? Current : () => true, match, origin,
-                request.SidebarToken, performersOnly);
+            if (performersOnly && !Current()) return;
+            await EditMediaLibraryTagsForMenuAsync(indexed, sidebar ? Current : performersOnly ? PersonCurrent : () => true,
+                match, origin, request.SidebarToken, performersOnly, PersonCurrent);
         }
     }
 

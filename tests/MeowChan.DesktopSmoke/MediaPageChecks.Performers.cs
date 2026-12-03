@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -43,6 +44,7 @@ internal static partial class MediaPageChecks
                 RequirePerformerFile(catalogFile);
 
                 await OpenPerformerMediaAsync(shell);
+                await CheckDirectPerformerUndoAfterProjectionAsync(shell, page, catalogFile);
                 await FilterPerformersByAliasAsync(page, catalogFile);
                 page.ResetFilters();
                 Guid personId = ReadPerformerId(catalogFile, "Photo");
@@ -68,7 +70,7 @@ internal static partial class MediaPageChecks
                 RequirePerformerFile(catalogFile);
             });
             Require(written.SequenceEqual(await File.ReadAllBytesAsync(catalogFile)), "Read-only reopen changed the performer catalog.");
-            Console.WriteLine("SMOKE performer tags: Media selection and single-file dialog, Tagging batch, partial coverage and undo, alias collision, exact occurrence filtering, and ID query after reopen.");
+            Console.WriteLine("SMOKE performer tags: Media selection, single-file dialog and direct context action after re-projection, Tagging batch, partial coverage and undo, alias collision, exact occurrence filtering, and ID query after reopen.");
         }
         finally { Texts.SetLanguage(language); }
     }
@@ -148,7 +150,9 @@ internal static partial class MediaPageChecks
         await CreatePerformerAsync(editor, "Photo");
         await RequirePerformerCoverageAsync(editor, "all");
         RequireBoundPerformerThreads(catalogFile, "Photo", "600", "800");
+        await CheckPerformerUndoAfterMetadataSaveAsync(editor, catalogFile);
 
+        occurrences.IsExpanded = true;
         sibling.IsChecked = true;
         await RequirePerformerCoverageAsync(editor, "some");
         Program.CaptureWindow(editor, "smoke-performers-partial.png");
@@ -174,6 +178,39 @@ internal static partial class MediaPageChecks
         await ClosePerformerEditorAsync(tags, editor, "MediaSelectionTagPerformers");
         tags.Close();
         await UntilAsync(() => page.SelectionTagWindow == null);
+    }
+
+    private static async Task CheckPerformerUndoAfterMetadataSaveAsync(Window editor, string catalogFile)
+    {
+        Button undo = C<Button>(editor, "MediaPersonUndo");
+        Require(undo.IsEffectivelyEnabled && undo.IsEffectivelyVisible, "The new assignment must offer Undo before editing the person.");
+        byte[] before = await File.ReadAllBytesAsync(catalogFile);
+        Guid personId = ReadPerformerId(catalogFile, "Photo");
+
+        await SavePerformerDetailsAsync(editor);
+        Require(undo.IsEffectivelyEnabled && undo.IsEffectivelyVisible, "Saving unchanged details must keep the assignment Undo available.");
+        Require(before.SequenceEqual(await File.ReadAllBytesAsync(catalogFile)), "An unchanged details save must leave the catalog byte-identical.");
+
+        await SavePerformerDetailsAsync(editor, "Alex Temporary");
+        Require(C<ListBox>(editor, "MediaPersonResults").SelectedItem?.ToString()?.Contains("Alex Temporary", StringComparison.Ordinal) == true,
+            "The editor must show the saved new name on the selected person.");
+        Require(!undo.IsEffectivelyEnabled, "A committed rename must retire the previous assignment Undo.");
+        Require(C<Button>(editor, "MediaPersonRemove").IsEffectivelyEnabled, "The selected person must still offer assignment changes after renaming.");
+        Require(ReadPerformerId(catalogFile, "Photo") == personId, "The metadata save must preserve the person ID.");
+        RequireBoundPerformerThreads(catalogFile, "Photo", "600", "800");
+
+        await SavePerformerDetailsAsync(editor, "Alex");
+        await RequirePerformerCoverageAsync(editor, "all");
+    }
+
+    private static async Task SavePerformerDetailsAsync(Window editor, string? name = null)
+    {
+        ClickPerformerButton(editor, "MediaPersonEdit");
+        TextBox field = C<TextBox>(editor, "MediaPersonName");
+        await UntilAsync(() => field.IsEffectivelyVisible);
+        if (name != null) field.Text = name;
+        ClickPerformerButton(editor, "MediaPersonSave");
+        await UntilAsync(() => !field.IsEffectivelyVisible && C<Button>(editor, "MediaPersonEdit").IsEffectivelyEnabled);
     }
 
     private static async Task RefuseReplacedPerformerOccurrenceAsync(Window editor, string profile, string catalogFile)
@@ -217,6 +254,67 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => tagging.TagDialog == null);
     }
 
+    private static async Task CheckDirectPerformerUndoAfterProjectionAsync(MainWindow shell, MediaPage page, string catalogFile)
+    {
+        await page.AudioScanTask.WaitAsync(Deadline);
+        await page.PresentTask.WaitAsync(Deadline);
+        var image = page.Tiles.Select((tile, index) => (tile, index)).Single(item => item.tile.Entry.Name == PerformerImage);
+        Require(!image.tile.IsGroup, "The direct context-menu case must target an ungrouped tile.");
+        await RightContractClickAsync(await ClickContractTileAsync(page, image.index), shell);
+        await UntilAsync(() => page.MediaMenu is { IsOpen: true });
+        ContextMenu menu = page.MediaMenu!;
+        Require(page.SelectedTiles.Single().Entry.Name == PerformerImage, "The right-click must target the exact image tile.");
+        MenuItem rateAndTag = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == "media.rating.edit");
+        Require(rateAndTag.IsEffectivelyEnabled, "The image must offer Rate and tag in its context menu.");
+        await UntilAsync(() => rateAndTag.IsEffectivelyVisible && rateAndTag.Bounds.Width > 0 && TopLevel.GetTopLevel(rateAndTag) != null);
+        TopLevel popup = TopLevel.GetTopLevel(rateAndTag)!;
+        Point point = rateAndTag.TranslatePoint(new Point(rateAndTag.Bounds.Width / 2, rateAndTag.Bounds.Height / 2), popup)
+            ?? throw new InvalidOperationException("The Rate and tag entry detached before the click.");
+        using (Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true))
+        {
+            rateAndTag.RaiseEvent(new PointerPressedEventArgs(rateAndTag, pointer, popup, point, 0,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
+            rateAndTag.RaiseEvent(new PointerReleasedEventArgs(rateAndTag, pointer, popup, point, 1,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+            pointer.Capture(null);
+        }
+        await UntilAsync(() => shell.MediaPageTagPopover is { IsOpen: true, Surface: not null });
+        var popover = shell.MediaPageTagPopover!;
+        Require(popover.Surface!.TargetLabel == PerformerImage, "Rate and tag must open on the right-clicked image.");
+        ClickPerformerButton(popover.Surface!, "MediaTagPopoverPerformers");
+        Window editor = await WaitForPerformerEditorAsync(shell);
+        Require(shell.MediaPageTagWindow == null, "The direct quick action must open the performer editor without the Advanced dialog.");
+        ListBox people = C<ListBox>(editor, "MediaPersonResults");
+        people.SelectedIndex = PersonChoiceIndex(people, "Clip and local");
+        await RequirePerformerCoverageAsync(editor, "none");
+        JsonElement[] original = PerformerAssignments(catalogFile);
+        Guid personId = ReadPerformerId(catalogFile, "Clip and local");
+        JsonElement exactImage = original.Select(assignment => assignment.GetProperty("Target")).Single(target =>
+            target.GetProperty("Kind").GetString() == "bound" && target.GetProperty("Thread").GetString() == "600");
+
+        int presentations = page.PresentCount;
+        object? rows = page.Grid.ItemsSource;
+        ClickPerformerButton(editor, "MediaPersonAddMissing");
+        await RequirePerformerCoverageAsync(editor, "all");
+        await UntilAsync(() => page.PresentCount > presentations && !ReferenceEquals(rows, page.Grid.ItemsSource));
+        JsonElement[] assigned = PerformerAssignments(catalogFile);
+        Require(assigned.Length == original.Length + 1, "The direct action must add exactly one relationship.");
+        JsonElement relation = assigned.Single(assignment => assignment.GetProperty("PersonId").GetGuid() == personId
+            && assignment.GetProperty("Target").GetRawText() == exactImage.GetRawText());
+        Require(relation.GetProperty("Origin").GetString() == "manual", "The exact target must carry a manual relationship.");
+
+        presentations = page.PresentCount;
+        rows = page.Grid.ItemsSource;
+        ClickPerformerButton(editor, "MediaPersonUndo");
+        await RequirePerformerCoverageAsync(editor, "none");
+        await UntilAsync(() => page.PresentCount > presentations && !ReferenceEquals(rows, page.Grid.ItemsSource));
+        Require(PerformerAssignments(catalogFile).Select(assignment => assignment.GetRawText()).Order(StringComparer.Ordinal)
+            .SequenceEqual(original.Select(assignment => assignment.GetRawText()).Order(StringComparer.Ordinal)),
+            "Undo after re-projection must restore exactly the starting relationships.");
+        ClickPerformerButton(editor, "MediaPersonClose");
+        await UntilAsync(() => !editor.IsVisible);
+    }
+
     private static async Task CheckSingleMediaPerformerAsync(MainWindow shell, MediaPage page, bool rename = false)
     {
         await ClickPerformerTileAsync(page, shell, PerformerImage);
@@ -243,9 +341,7 @@ internal static partial class MediaPageChecks
         if (rename)
         {
             people.SelectedIndex = PersonChoiceIndex(people, "Photo");
-            ClickPerformerButton(editor, "MediaPersonEdit");
-            C<TextBox>(editor, "MediaPersonName").Text = "Alex Renamed";
-            ClickPerformerButton(editor, "MediaPersonSave");
+            await SavePerformerDetailsAsync(editor, "Alex Renamed");
             await UntilAsync(() => people.SelectedItem?.ToString()?.Contains("Alex Renamed", StringComparison.Ordinal) == true);
             await RequirePerformerCoverageAsync(editor, "all");
         }
@@ -304,8 +400,13 @@ internal static partial class MediaPageChecks
     private static async Task<Window> OpenPerformerEditorAsync(Window tags, string buttonName)
     {
         ClickPerformerButton(tags, buttonName);
-        await UntilAsync(() => tags.OwnedWindows.Any(window => window.IsVisible && window.Name == "MediaPersonEditor"));
-        return tags.OwnedWindows.Single(window => window.IsVisible && window.Name == "MediaPersonEditor");
+        return await WaitForPerformerEditorAsync(tags);
+    }
+
+    private static async Task<Window> WaitForPerformerEditorAsync(Window owner)
+    {
+        await UntilAsync(() => owner.OwnedWindows.Any(window => window.IsVisible && window.Name == "MediaPersonEditor"));
+        return owner.OwnedWindows.Single(window => window.IsVisible && window.Name == "MediaPersonEditor");
     }
 
     private static async Task ClosePerformerEditorAsync(Window tags, Window editor, string buttonName)
