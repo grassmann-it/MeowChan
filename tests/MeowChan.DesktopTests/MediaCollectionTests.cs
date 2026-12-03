@@ -14,7 +14,8 @@ public sealed class MediaCollectionTests
         using TempDirectory profile = new();
         MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([
             MediaFilterTerm.Rating(3), MediaFilterTerm.Label("blue"), MediaFilterTerm.In(MediaTextFields.Title),
-            MediaFilterTerm.Name("woodland"), MediaFilterTerm.Tag(Guid.Parse("7e460f96-8ed6-41f0-8049-435c3069ff04"))
+            MediaFilterTerm.Name("woodland"), MediaFilterTerm.Tag(Guid.Parse("7e460f96-8ed6-41f0-8049-435c3069ff04")),
+            MediaFilterTerm.Tag(Guid.Parse("8134ed5f-3eaf-457c-aa43-00ddafe65c24"))
         ], ArchiveTagMatch.Any);
         using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
         {
@@ -37,7 +38,9 @@ public sealed class MediaCollectionTests
                 Assert.Equal("blue", current.Label);
                 Assert.Equal("woodland", current.NameContains);
                 Assert.Equal(MediaTextFields.Title, current.TextFields);
-                Assert.Equal(ArchiveTagMatch.Any, current.Tags!.Match);
+                ArchiveTagFilter tags = Assert.IsType<ArchiveTagFilter>(current.Tags);
+                Assert.Equal(ArchiveTagMatch.Any, tags.Match);
+                Assert.Equal(2, tags.Include.Count);
                 Assert.Contains(MediaFilterTerm.Label("blue"), page.CaptureCollection().FilterTerms());
             }
             finally { page.EndLifetime(); }

@@ -53,6 +53,7 @@ public sealed class CommandPaletteTests
             try
             {
                 Task<string?> returned = dialog.ShowDialog<string?>(owner);
+                owner.PlatformImpl!.Deactivated?.Invoke();
                 dialog.PlatformImpl!.Activated?.Invoke();
                 var search = Assert.Single(dialog.GetVisualDescendants().OfType<TextBox>(), control => control.Name == "CommandPaletteSearch");
                 Assert.True(search.Focus());
