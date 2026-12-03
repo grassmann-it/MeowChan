@@ -274,12 +274,14 @@ internal static class ArchiveCleanupChecks
         string loss = C<TextBlock>(dialog, "LossSummary").Text ?? "";
         Require(loss.Split('\n').Where(line => line.StartsWith("4chan /g/ ", StringComparison.Ordinal))
             .SequenceEqual(new[] { Id("100"), Id("102") }.Select(ArchiveCleanupText.Identity)), "The loss preview showed different IDs.");
-        Require(File.Exists(Path.Combine(Media(profile, "102"), "asset0.bin")), "Inspection or loss preview deleted real media.");
+        string[] selectedFiles = ["asset0.bin", "asset1.bin", ".meowchan-manifest.json"];
+        foreach (string name in selectedFiles)
+            Require(File.Exists(Path.Combine(Media(profile, "102"), name)), "Inspection or loss preview removed " + name);
         await CheckFocusAsync(dialog, "Back", "real-review"); Capture(dialog, "real-confirmation");
         C<CheckBox>(dialog, "ConfirmAcknowledgement").IsChecked = true; Click(dialog, "Confirm"); await Ready(dialog);
         Require(dialog.ArchiveChanged && string.IsNullOrEmpty(C<TextBlock>(dialog, "Error").Text), "Real cleanup did not complete cleanly.");
-        Require(!File.Exists(Path.Combine(Media(profile, "102"), "asset0.bin"))
-            && !File.Exists(Path.Combine(Media(profile, "102"), ".meowchan-manifest.json")), "Real owned files remain.");
+        foreach (string name in selectedFiles)
+            Require(!File.Exists(Path.Combine(Media(profile, "102"), name)), "Real cleanup left " + name);
         Require(File.Exists(Path.Combine(Media(profile, "101"), "asset0.bin")) && File.Exists(Path.Combine(Media(profile, "103"), "asset2.bin")), "Unselected sibling media was deleted.");
         byte[] retainedBytes = await File.ReadAllBytesAsync(keep);
         Require(keepBytes.SequenceEqual(retainedBytes), "Protected media changed.");
