@@ -83,9 +83,38 @@ internal static partial class MediaPageChecks
         await UntilAsync(() => FocusedTile() == next && page.Grid.SelectedItem is MediaLibraryTileRow { Index: 2 });
         Program.CaptureWindow(window, "smoke-media-workspace-focus-right.png");
 
-        Control splitter = C<Control>(page, "MediaPanelHandle");
-        for (int step = 0; step < 16 && !splitter.IsFocused; step++) await native.KeyAsync(MediaNativeInput.Tab);
-        Require(splitter.IsFocused, "Tab from the media grid must still reach the inspector splitter.");
+        GridSplitter splitter = C<GridSplitter>(page, "MediaPanelHandle");
+        Require(splitter.IsEffectivelyVisible && splitter.IsEffectivelyEnabled && splitter.Focusable,
+            "The right-hand inspector fixture needs a visible, keyboard-focusable splitter.");
+        // The selection toolbar grows when more commands fit inline. Follow native Tab until the
+        // splitter or a repeated focus stop rather than assuming a fixed number of toolbar items.
+        List<string> tabPath = [];
+        HashSet<IInputElement> visited = new(ReferenceEqualityComparer.Instance);
+        for (int step = 0; step < 64 && !splitter.IsFocused; step++)
+        {
+            IInputElement? focused = window.FocusManager?.GetFocusedElement();
+            tabPath.Add(focused is Control { Name: { Length: > 0 } name } ? name : focused?.GetType().Name ?? "<no focus>");
+            if (focused == null || !visited.Add(focused)) break;
+            await native.KeyAsync(MediaNativeInput.Tab);
+        }
+        Require(splitter.IsFocused, "Tab from the media grid must still reach the inspector splitter. Focus path: " + string.Join(" → ", tabPath));
+
+        Control inspector = page.Panel!;
+        int originalWidth = page.PageLayout.PanelWidth;
+        double initialWidth = inspector.Bounds.Width;
+        bool TargetStillSelected() => page.Grid.Selection.Count == 1 && page.Grid.SelectedItem is MediaLibraryTileRow row
+            && MediaLibraryTileKey.Of(row.Tile) == next;
+        await native.KeyAsync(MediaNativeInput.Left);
+        await UntilAsync(() => page.PageLayout.PanelWidth > originalWidth && inspector.Bounds.Width > initialWidth + 0.5);
+        double widenedWidth = inspector.Bounds.Width;
+        Require(splitter.IsFocused && TargetStillSelected(),
+            "Resize Left must keep keyboard focus on the splitter and preserve the selected tile.");
+        await native.KeyAsync(MediaNativeInput.Right);
+        await UntilAsync(() => page.PageLayout.PanelWidth == originalWidth && Math.Abs(inspector.Bounds.Width - initialWidth) <= 0.5);
+        Require(splitter.IsFocused && TargetStillSelected(),
+            "Resize Right must restore the inspector width without moving focus or selection.");
+        Console.WriteLine($"SMOKE media inspector splitter: {native.Backend}, Tab reached {splitter.Name} in {tabPath.Count} presses, "
+            + $"Left/Right measured {F(initialWidth)} → {F(widenedWidth)} → {F(inspector.Bounds.Width)} DIP; selection and splitter focus preserved.");
 
         Control frame = page.Panel!.Frame;
         await ReturnToMediaAsync(next, selected: 1, takeFocus: frame);
