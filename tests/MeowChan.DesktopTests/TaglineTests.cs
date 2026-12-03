@@ -176,6 +176,31 @@ public sealed class TaglineTests : IDisposable
         Assert.False(TaglinePicker.CanRotate([season], season.Id, date));
     }
 
+    [Theory]
+    [InlineData("adventthreads", 12, 1, 12, 24)]
+    [InlineData("fairylightfolders", 12, 1, 12, 31)]
+    [InlineData("shortdays", 12, 1, 2, 29)]
+    [InlineData("localsnow", 12, 1, 2, 29)]
+    [InlineData("springcleaning", 3, 1, 5, 31)]
+    [InlineData("opentabhorror", 10, 24, 11, 1)]
+    [InlineData("thumbnailcostume", 10, 24, 11, 1)]
+    [InlineData("yearinreview", 12, 30, 1, 2)]
+    public void VoteSeasonQuipsRespectTheirWindowsExceptInFixedMode(string id, int startMonth, int startDay, int endMonth, int endDay)
+    {
+        TaglineEntry entry = TaglineCatalog.Available().Single(quip => quip.Id == id);
+        Assert.Equal(TaglineCategory.Seasonal, entry.Category);
+        Assert.Equal(new Version(1, 2, 0), entry.Since);
+        DateOnly start = new(2027, startMonth, startDay);
+        DateOnly end = new(endMonth < startMonth ? 2028 : 2027, endMonth, endDay);
+        Random random = new(1);
+
+        Assert.Equal(entry, TaglinePicker.Rotate([entry], "", start, random));
+        Assert.Equal(entry, TaglinePicker.Rotate([entry], "", end, random));
+        Assert.Null(TaglinePicker.Rotate([entry], "", start.AddDays(-1), random));
+        Assert.Null(TaglinePicker.Rotate([entry], "", end.AddDays(1), random));
+        Assert.Equal(entry, TaglinePicker.Pick("Fixed", id, [entry], start.AddDays(-1), null, null, true, random).Entry);
+    }
+
     [Fact]
     public void SmallPoolsCanAlternateAndSingleChoicesStayAvailable()
     {
@@ -250,7 +275,6 @@ public sealed class TaglineTests : IDisposable
     public void OnlyReleaseQuipsCanHighlightAnUpdateInAnyLanguage()
     {
         Version baseline = new(1, 0, 0), previous = new(1, 1, 1), current = new(1, 1, 2);
-        // TAGEDIT keeps 14 Release and 30 Seasonal quips across the catalog.
         string[] currentRelease = ["favefinal", "firstclick", "fivestars", "heartsandstars", "polishontop"];
         string[] seasonal = ["archivebewithyou", "baselwheels", "bikeride", "blackcat", "breathingthumbs", "catday",
             "catsnacks", "catsvote", "cloudindependence", "dontpanic", "eighthours", "fireworksgif", "giftbox", "goodfolder",
@@ -266,8 +290,8 @@ public sealed class TaglineTests : IDisposable
             Assert.Equal(["boorutabs", "downloadall", "taglinesfeature"],
                 TaglinePicker.ReleaseCandidates(pool, previous, baseline).Select(entry => entry.Id));
             Assert.Equal(currentRelease, TaglinePicker.ReleaseCandidates(pool, current, previous).Select(entry => entry.Id));
-            // TAGEDIT removes all Release quips introduced in 1.1.3.
             Assert.Empty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 1, 3), current));
+            Assert.Empty(TaglinePicker.ReleaseCandidates(pool, new Version(1, 2, 0), new Version(1, 1, 3)));
             foreach (string mode in new[] { TaglinePicker.ModeDaily, TaglinePicker.ModePerStart, TaglinePicker.ModeInterval })
             {
                 TaglinePick first = TaglinePicker.Pick(mode, "cats", pool, Day, current, previous, true, new Random(3));
@@ -280,7 +304,7 @@ public sealed class TaglineTests : IDisposable
             }
             Assert.Empty(TaglinePicker.ReleaseCandidates(pool, baseline, null));
             Assert.Equal(TaglineCategory.General, pool.Single(entry => entry.Id == "tabsbreed").Category);
-            TaglineEntry[] seasonEntries = pool.Where(entry => entry.Category == TaglineCategory.Seasonal).ToArray();
+            TaglineEntry[] seasonEntries = pool.Where(entry => entry.Category == TaglineCategory.Seasonal && entry.Since < new Version(1, 2, 0)).ToArray();
             Assert.Equal(seasonal, seasonEntries.Select(entry => entry.Id));
             Assert.All(seasonEntries, entry => Assert.Equal(current, entry.Since));
         }
@@ -444,9 +468,9 @@ public sealed class TaglineTests : IDisposable
     {
         Texts.SetLanguage("en");
         IReadOnlyList<TaglineEntry> pool = TaglineCatalog.Available();
-        Assert.Equal(97, pool.Count);
-        Assert.Equal(53, pool.Count(entry => entry.Category == TaglineCategory.General));
-        Assert.Equal(30, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
+        Assert.Equal(121, pool.Count);
+        Assert.Equal(69, pool.Count(entry => entry.Category == TaglineCategory.General));
+        Assert.Equal(38, pool.Count(entry => entry.Category == TaglineCategory.Seasonal));
         Assert.Equal(14, pool.Count(entry => entry.Category == TaglineCategory.Release));
         Version roundFour = new(1, 1, 3);
         Assert.Equal(10, pool.Count(entry => entry.Since == roundFour && entry.Category == TaglineCategory.General));
