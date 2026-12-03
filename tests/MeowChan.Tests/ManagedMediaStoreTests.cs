@@ -347,7 +347,7 @@ public sealed class ManagedMediaStoreTests
     {
         using TempDirectory temp = new();
         string profile = Path.Combine(temp.Path, "profile");
-        string backup = Path.Combine(temp.Path, "backup");
+        string backup = Path.Combine(profile + ".backups", "backup");
         string restored = Path.Combine(temp.Path, "restored");
         string foreign = Path.Combine(temp.Path, "foreign");
         byte[] bytes = ManagedMediaBmpCodecTests.Bmp();
