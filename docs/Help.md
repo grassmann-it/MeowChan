@@ -3373,6 +3373,9 @@ Open **Media → Managed images** and choose **Import as managed…** to store i
 copies inside the profile. For an eligible image from **Own imports**, open the
 tile’s context menu in Media and choose **Copy to managed images…**. The existing
 file and its references stay in place. The managed copy takes additional space.
+Using the same tile again does not create another copy: if the copy is in
+**Trash**, restore it there. After permanent deletion, the tile action reports
+an error. To make a new copy, select the same source file with **Import as managed…**.
 
 - In **Managed images**, select an image and choose **Move to trash**. In the
   **Trash** tab, choose **Restore** to return it to the list, or confirm
@@ -3389,19 +3392,26 @@ eligible file in **Media**, choose **Move existing file to trash…**, review
 the path and references, and confirm **Move to recycle bin**. MeowChan moves
 the file to a private folder on the same drive, so it still uses disk space.
 A file shared by multiple recorded occurrences stays in place. Use
-**Managed images → Recycle bin for downloads and imports**, select the file and
-choose **Restore** to return it to its original path. An occupied path is kept.
+**Media → Managed images → Trash → Recycle bin for downloads and imports**,
+select the file and choose **Restore**. If its original path is occupied, the
+file stays in the recycle bin and nothing is overwritten.
 
 On Linux and macOS, if a file is replaced during the move and the replacement
 cannot be returned safely, MeowChan preserves both files and shows the original
 and parking paths in the conflict details. Use **Check again** if offered.
 If **Choose return name…** appears, enter an unused name in the original folder,
-choose **Review destination** and confirm **Return verified file**. Once the
-original is back in place, **Check and release original path…**, when offered,
-verifies the file and the empty parking folder before releasing the reservation.
-On Windows, **Empty recycle bin…** permanently deletes the confirmed list of
-parked files and keeps their former download paths reserved. Permanent deletion
-in this bin is unavailable on Linux and macOS.
+choose **Review destination** and confirm **Return verified file**. This returns
+the replacement detected during the move; it is not a way to restore a parked
+file to a different name. Once the original is back in place, **Check and
+release original path…**, when offered, verifies the file and the empty parking
+folder before releasing the reservation.
+
+On Windows, **Empty recycle bin…** tries to permanently delete the parked files
+on the confirmed list. If a file’s original path is now occupied, that file stays
+in the bin, but others on the same list can still be deleted. Each successfully
+deleted file’s former path stays reserved. See [what that means for deleting
+archived threads](#permanently-deleting-archived-threads). Permanent deletion in
+this bin is unavailable on Linux and macOS.
 
 **Settings → Storage and limits → Profile backups → Create a backup on next
 startup** includes managed images, including their Trash. Back up downloads and
@@ -3415,7 +3425,10 @@ move can defer the scheduled backup.
 Bildkopien im Profil zu speichern. Bei einem geeigneten Bild aus **Eigene
 Importe** bietet das Kontextmenü der Kachel **In verwaltete Bilder kopieren…**.
 Die vorhandene Datei und ihre Verweise bleiben erhalten. Die Kopie belegt
-zusätzlichen Speicher.
+zusätzlichen Speicher. Dieselbe Kachel legt beim nächsten Mal keine weitere
+Kopie an: Liegt die Kopie im **Papierkorb**, stelle sie dort wieder her. Nach
+endgültiger Löschung meldet die Kachelaktion einen Fehler. Für eine neue Kopie
+wähle dieselbe Quelldatei mit **Verwaltet importieren…** aus.
 
 - Wähle unter **Verwaltete Bilder** ein Bild und **In den Papierkorb**. Im Tab
   **Papierkorb** holst du es mit **Wiederherstellen** zurück in die Liste. Du
@@ -3432,21 +3445,28 @@ in **Medien** im Kontextmenü **Vorhandene Datei in den Papierkorb…**. Prüfe 
 Pfad und die Verweise und bestätige **In den Papierkorb verschieben**. Die Datei
 belegt im privaten Ordner auf demselben Datenträger weiterhin Speicherplatz.
 Eine Datei mit weiteren erfassten Fundstellen bleibt am bisherigen Ort.
-Unter **Verwaltete Bilder → Papierkorb für Downloads und Importe** bringt
-**Wiederherstellen** die ausgewählte Datei an ihren ursprünglichen Pfad zurück.
-Ein belegter Pfad bleibt unangetastet.
+Öffne **Medien → Verwaltete Bilder → Papierkorb → Papierkorb für Downloads und
+Importe**, wähle die Datei und dann **Wiederherstellen**. Ist ihr ursprünglicher
+Pfad belegt, bleibt die Datei im Papierkorb und nichts wird überschrieben.
 
 Wird die Datei unter Linux oder macOS während des Verschiebens ausgetauscht und
 lässt sich die Ersatzdatei nicht sicher zurückgeben, bleiben beide Dateien
 erhalten. Die Konfliktdetails zeigen Original- und Ablagepfad. Nutze **Erneut
 prüfen**, sofern angeboten. Wenn **Rückgabenamen wählen…** erscheint, gib einen
 freien Namen im ursprünglichen Ordner ein, wähle **Ziel prüfen** und bestätige
-**Geprüfte Datei zurückgeben**. Sobald das Original wieder am alten Pfad liegt,
-kann **Ursprünglichen Pfad prüfen und freigeben…** angeboten werden. Die Aktion
-prüft die Originaldatei und den leeren Ablageordner vor der Freigabe. Unter
-Windows löscht **Papierkorb leeren…** die bestätigte Liste geparkter Dateien
-endgültig. Ihre früheren Downloadpfade bleiben reserviert. Unter Linux und
-macOS ist das endgültige Löschen in diesem Papierkorb gesperrt.
+**Geprüfte Datei zurückgeben**. Das gibt die beim Verschieben erkannte
+Ersatzdatei zurück; eine geparkte Datei lässt sich damit nicht unter anderem
+Namen wiederherstellen. Sobald das Original wieder am alten Pfad liegt, kann
+**Ursprünglichen Pfad prüfen und freigeben…** angeboten werden. Die Aktion prüft
+die Originaldatei und den leeren Ablageordner vor der Freigabe.
+
+Unter Windows versucht **Papierkorb leeren…**, die geparkten Dateien auf der
+bestätigten Liste endgültig zu löschen. Ist der ursprüngliche Pfad einer Datei
+inzwischen belegt, bleibt sie im Papierkorb, andere Dateien derselben Liste
+können aber gelöscht werden. Der frühere Pfad jeder erfolgreich gelöschten
+Datei bleibt reserviert. Siehe [Auswirkungen auf das Löschen von
+Archivthreads](#permanently-deleting-archived-threads). Unter Linux und macOS
+ist das endgültige Löschen in diesem Papierkorb nicht verfügbar.
 
 **Einstellungen → Speicher und Grenzen → Profilsicherungen → Sicherung beim
 nächsten Start anlegen** sichert verwaltete Bilder samt ihrem Papierkorb.
@@ -3509,10 +3529,24 @@ under **Reader groups** or **Post bookmarks**. Ratings for deleted media are
 cleaned up; if that fails, the deletion result offers **Retry rating cleanup**.
 
 Exports and unrelated files remain available. Directories shared with unselected
-archived threads, with unverifiable ownership or with a path reserved by the
-recycle bin block deletion. Changed files or other failures are reported; affected
-archive records remain for another attempt.
+archived threads or with unverifiable ownership block deletion. Changed files or
+other failures are reported; affected archive records remain for another attempt.
+
+A file still parked in the recycle bin blocks **Delete from archive…** for its
+thread. Once **Empty recycle bin…** on Windows has permanently deleted the file,
+only its former name in that folder stays reserved: archive deletion skips that
+name. Unless something else blocks deletion, confirming **Delete from archive…**
+can permanently remove the thread, its posts and its other archive files.
+**Clean up archive…** still protects the thread in this case.
+
 **Stop watching** (ordinary **Delete**) removes watches and keeps the archive and media.
+
+Eine noch geparkte Datei blockiert **Aus Archiv löschen…** für ihren Thread.
+Hat **Papierkorb leeren…** unter Windows die Datei endgültig gelöscht, bleibt
+nur ihr früherer Name in diesem Ordner reserviert: Die Archivlöschung lässt
+diesen Dateinamen aus. Ohne weitere Sperre kann **Aus Archiv löschen…** nach
+Bestätigung den Thread, seine Posts und seine übrigen Archivdateien endgültig
+löschen. **Archiv aufräumen…** schützt den Thread auch dann.
 
 ## Portable HTML export
 
