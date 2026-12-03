@@ -165,7 +165,8 @@ public sealed class TileHoverPreviewTests
                 Border frame = Assert.Single(view.GetVisualDescendants().OfType<Border>().Where(control =>
                     control.Name == "BooruPreviewFrame:101"));
                 BooruPreviewPresentation presentation = Assert.IsType<BooruPreviewPresentation>(frame.Child);
-                Image picture = Assert.IsType<Image>(presentation.Children[0]);
+                Border protectedPicture = Assert.IsType<Border>(presentation.Children[0]);
+                Image picture = Assert.IsType<Image>(protectedPicture.Child);
                 OverlayLayer layer = Assert.IsType<OverlayLayer>(OverlayLayer.GetOverlayLayer(frame));
                 Assert.Equal(BooruPreviewTreatment.Show, presentation.Treatment);
                 int requests = harness.Previews.Requests;
@@ -177,12 +178,17 @@ public sealed class TileHoverPreviewTests
 
                 privacy.SetPreviewPrivacy(true);
                 Assert.Equal(BooruPreviewTreatment.Blur, presentation.Treatment);
+                Assert.IsType<BlurEffect>(protectedPicture.Effect);
                 Assert.Null(Overlay());
                 Assert.Null(borrowed.Source);
 
+                Assert.True(presentation.Focus());
+                window.KeyPressQwerty(PhysicalKey.Space, RawInputModifiers.None);
+                Assert.Null(protectedPicture.Effect); // A held reveal changes the tile, not its hover permission.
                 MoveOnPicture(2);
                 await Task.Delay(TileHoverPreview.DelayMilliseconds + 100, BooruComponentDispatcher.Cancellation);
                 Assert.Null(Overlay());
+                window.KeyReleaseQwerty(PhysicalKey.Space, RawInputModifiers.None);
 
                 privacy.SetPreviewPrivacy(false);
                 MoveOnPicture(4);
