@@ -4,11 +4,13 @@ using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
 using MeowChan.Transfer;
+using SkiaSharp;
+using Xunit.Abstractions;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Delivered plugin hosts")]
-public sealed class MediaPersonProfileReturnTests
+public sealed class MediaPersonProfileReturnTests(ITestOutputHelper output)
 {
     [Legacy113WriterFact]
     public async Task ReleasedHostWritesFreeTagInSameProfileThenBothSnapshotsRestorePersonsAndOriginal()
@@ -20,11 +22,12 @@ public sealed class MediaPersonProfileReturnTests
         new Config { DownloadPath = media, AutomaticUpdateChecks = false, DownloadsPaused = true }.SaveConfig(profile);
         Guid personId = Guid.NewGuid();
         const string filename = "performer.png";
-        byte[] content = [31, 47, 59];
+        byte[] content = BooruUiFixtures.Png(42);
         string digest = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
-        await File.WriteAllBytesAsync(Path.Combine(media, filename), content);
+        await ArchiveCleanupFixtures.AssetsAsync(media, new ArchiveCleanupFixtures.Asset("image-42", "original", filename, filename, content));
+        var asset = Assert.Single((await MediaAssetReader.OpenAsync(media)).GetPage());
         ResourceId owner = new("4chan", "g", "42");
-        Assert.True(LocalMediaObservation.TryCreate(owner, media, filename, digest, content.Length, digest, out var observation));
+        Assert.True(LocalMediaObservation.TryCreate(owner, media, filename, asset.AssetId, content.Length, digest, out var observation));
         Assert.True(PrivateMediaTagTarget.TryCreate(new AttachmentRevisionReference(owner, "42", 0, "att-v2:" + new string('a', 64)),
             "image-42", "original", TransferMediaRole.Original, digest, out var bound, out _));
         using (ProfileLease lease = ProfileLease.Acquire(profile))
@@ -32,9 +35,17 @@ public sealed class MediaPersonProfileReturnTests
             new MediaPersonStore(profile, lease).SetAdmitted(personId, new(personId, "Alex", "film", ["A"]),
                 [new MediaTagSubject.Local(observation!, null), new MediaTagSubject.Bound(bound!)], true, 0, admission);
         byte[] before = SHA256.HashData(await File.ReadAllBytesAsync(personFile));
+        output.WriteLine("1.1.3 DesktopSessionHost opens {0} with person catalog SHA256 {1}", profile, Convert.ToHexString(before));
         using (Legacy113ProfileWriter old = new())
             await old.DefineFreeTagWithDesktopHostAsync(profile, "written-by-113");
         Assert.Equal(before, SHA256.HashData(await File.ReadAllBytesAsync(personFile)));
+        output.WriteLine("1.2 DesktopSessionHost reopens {0}", profile);
+        await using (DesktopSessionHost current = new(profile, providers: []))
+        {
+            await current.StartAsync();
+            Assert.Equal(DesktopSessionState.Ready, current.State);
+            VerifyPerson(Assert.IsType<MediaPersonSnapshot>(current.GetMediaPersonSnapshot()));
+        }
         using (ProfileLease lease = ProfileLease.Acquire(profile))
         {
             VerifyAssignments(lease);
@@ -49,6 +60,7 @@ public sealed class MediaPersonProfileReturnTests
                     : ProfileSnapshot.CaptureUpgrade(lease, backup, manifest, media, null, new());
                 snapshot.Write(backup);
                 string restored = Path.Combine(temp.Path, "restored-" + name);
+                output.WriteLine("{0} capture from {1} restored through {2} to {3}, external media {4}", name, profile, backup, restored, media);
                 Assert.Equal(0, Program.Main(["--restore-profile", backup, restored]));
                 using ProfileLease copy = ProfileLease.Acquire(restored);
                 VerifyAssignments(copy);
@@ -58,14 +70,29 @@ public sealed class MediaPersonProfileReturnTests
         void VerifyAssignments(ProfileLease lease)
         {
             var snapshot = new MediaPersonStore(lease.ProfileDirectory, lease).ReadSnapshot();
+            VerifyPerson(snapshot);
+            Assert.Contains(new PrivateTagStore(lease.ProfileDirectory, lease).ReadSnapshot().Tags,
+                t => t.Name.Display == "written-by-113");
+        }
+
+        void VerifyPerson(MediaPersonSnapshot snapshot)
+        {
+            MediaPerson person = Assert.Single(snapshot.Persons);
+            Assert.Equal(personId, person.PersonId);
+            Assert.Equal("Alex", person.DisplayName);
+            Assert.Equal("film", person.Qualifier);
+            Assert.Equal("A", Assert.Single(person.Aliases));
             Assert.Equal(2, snapshot.Assignments.Count);
             Assert.All(snapshot.Assignments, a => Assert.Equal(personId, a.PersonId));
             Assert.True(snapshot.Carries(personId, new MediaTagSubject.Bound(bound!)));
             Assert.True(snapshot.Carries(personId, new MediaTagSubject.Local(observation!, null)));
             var locator = Assert.Single(snapshot.LocalRegistry.Occurrences).Locator;
-            Assert.Equal(content, File.ReadAllBytes(Path.Combine(locator.Directory, locator.RequestedFileName)));
-            Assert.Contains(new PrivateTagStore(lease.ProfileDirectory, lease).ReadSnapshot().Tags,
-                t => t.Name.Display == "written-by-113");
+            string imagePath = Path.Combine(locator.Directory, locator.RequestedFileName);
+            Assert.Equal(content, File.ReadAllBytes(imagePath));
+            using SKBitmap image = SKBitmap.Decode(imagePath);
+            Assert.NotNull(image);
+            Assert.Equal(96, image.Width);
+            Assert.Equal(96, image.Height);
         }
     }
     [Fact]
