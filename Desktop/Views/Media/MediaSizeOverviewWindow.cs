@@ -88,14 +88,14 @@ internal sealed class MediaSizeOverviewWindow : Window
 
     private void BeginRead(MediaLibrarySizeOverview? existing)
     {
-        if (_matches == null) return;
+        if (_matches is not { } matches) return;
         CancelRead();
         _ranked = [];
         _largest.ItemsSource = null;
         _details.IsVisible = _empty.IsVisible = false;
         _status.IsVisible = true;
         _status.Text = Texts.T("media.sizes.wait");
-        _ = ReadAsync(_matches, _includeMissing, existing, _formatKey);
+        OpenActions.Start(() => ReadAsync(matches, _includeMissing, existing, _formatKey), "media.sizes");
     }
 
     private async Task ReadAsync(IReadOnlyList<MediaLibraryEntry> matches, bool includeMissing,
