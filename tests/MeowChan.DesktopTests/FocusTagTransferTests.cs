@@ -23,11 +23,12 @@ public sealed class FocusTagTransferTests
         store.SetMediaSubjects(existing, [current.Subject], true);
         string[] checklist = ["portrait", "animal"];
 
-        Assert.False(GalleryViewer.ChecklistMatches(store.ReadSnapshot(), current.Subject, checklist));
+        Assert.False(TagQueueActions.ChecklistSatisfied(null, current.Subject, checklist));
+        Assert.False(TagQueueActions.ChecklistSatisfied(store.ReadSnapshot(), current.Subject, checklist));
         store.SetMediaSubjects(suggestion, [current.Subject], true);
-        Assert.True(GalleryViewer.ChecklistMatches(store.ReadSnapshot(), current.Subject, checklist));
+        Assert.True(TagQueueActions.ChecklistSatisfied(store.ReadSnapshot(), current.Subject, checklist));
         store.SetMediaSubjects(suggestion, [current.Subject], false);
-        Assert.False(GalleryViewer.ChecklistMatches(store.ReadSnapshot(), current.Subject, checklist));
+        Assert.False(TagQueueActions.ChecklistSatisfied(store.ReadSnapshot(), current.Subject, checklist));
         Assert.Equal(existing, Assert.Single(store.ReadSnapshot().TagsOf(current.Subject)).Id);
     }
 

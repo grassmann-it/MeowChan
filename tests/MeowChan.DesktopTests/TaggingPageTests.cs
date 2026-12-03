@@ -423,6 +423,61 @@ public sealed class TaggingPageTests : IDisposable
         }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MarkDoneRequiresExplicitChecklistBypassForSingleOrMixedGroupSelection(bool multiple) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruComponentDispatcher.Wait(ExerciseAsync());
+
+        async Task ExerciseAsync()
+        {
+            using TempDirectory temp = new();
+            await using DesktopSessionHost host = await StartAsync(temp.Path);
+            TagQueueItem first = Item(1), second = Item(2);
+            await host.EnqueueTagQueueAsync([first, second]);
+            TagQueueGroup group = Assert.Single((await host.CreateTagQueueGroupAsync("Review", [first.Key])).Groups);
+            await host.SetTagQueueChecklistAsync(group.Id, ["portrait"]);
+            TaggingPage page = new(host);
+            Window owner = new() { Content = page, Width = 760, Height = 640 };
+            try
+            {
+                owner.Show();
+                owner.PlatformImpl!.Activated?.Invoke();
+                await page.ActivateAsync();
+                ListBox list = page.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "TaggingList");
+                list.Selection.Select(0);
+                if (multiple) list.Selection.Select(1);
+                Assert.Equal(multiple ? 2 : 1, page.SelectedCount);
+
+                Task cancelled = page.ExecuteRowCommandAsync(TaggingCommands.MarkDone);
+                await BooruTestSupport.WaitAsync(() => Prompt()?.IsVisible == true, "the checklist prompt");
+                Prompt()!.Close(false);
+                await cancelled;
+                Assert.All(host.GetTagQueue()!.Items, item => Assert.Equal(TagQueueState.Open, item.State));
+                Assert.Equal(multiple ? 2 : 1, page.SelectedCount);
+
+                Task accepted = page.ExecuteRowCommandAsync(TaggingCommands.MarkDone);
+                await BooruTestSupport.WaitAsync(() => Prompt()?.IsVisible == true, "the checklist prompt");
+                Prompt()!.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "tagging.checklist.batch.accept")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await accepted;
+                Assert.Equal(multiple ? 2 : 1, host.GetTagQueue()!.Done);
+                Assert.Equal(group.Id, host.GetTagQueue()!.Items.Single(item => item.Key == first.Key).GroupId);
+            }
+            finally
+            {
+                page.End();
+                owner.Close();
+            }
+
+            Window? Prompt() => owner.OwnedWindows.SingleOrDefault(window =>
+                AutomationProperties.GetAutomationId(window) == "tagging.checklist.batch");
+        }
+    });
+
     [Fact]
     public void DeletingAGroupConfirmsStampLossAndOnlyUngroupsItsOwnEntries() => BooruComponentDispatcher.Run(() =>
     {

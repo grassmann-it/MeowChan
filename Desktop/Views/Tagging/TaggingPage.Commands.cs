@@ -356,7 +356,7 @@ public sealed partial class TaggingPage
             TaggingCommands.ContinueHere => StartAsync(lead.Key),
             TaggingCommands.Tag or TaggingCommands.TagTogether => TagSelectionAsync(),
             TaggingCommands.ApplyStamp => ApplyStampToSelectionAsync(),
-            TaggingCommands.MarkDone => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Done)),
+            TaggingCommands.MarkDone => MarkSelectionDoneAsync(keys),
             TaggingCommands.MarkOpen => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Open)),
             TaggingCommands.MarkSkipped => AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Skipped)),
             TaggingCommands.OpenGallery => OpenGalleryAsync(selected, lead),
@@ -372,6 +372,58 @@ public sealed partial class TaggingPage
             TaggingCommands.Remove => AfterAsync(_queueWork.RemoveAsync(keys), select: RowAfter(selected)?.Key),
             _ => Task.CompletedTask
         };
+    }
+
+    private bool _selectionChecklistOpen;
+
+    private async Task MarkSelectionDoneAsync(TagQueueKey[] keys)
+    {
+        if (_selectionChecklistOpen) return;
+
+        TagQueueSnapshot queue = Queue;
+        TagQueueItem[] toCheck = keys.Select(queue.IndexOf)
+            .Where(index => index >= 0)
+            .Select(index => queue.Items[index])
+            .Where(item => item.State != TagQueueState.Done && queue.ChecklistFor(item.GroupId).Count > 0)
+            .ToArray();
+
+        int needsConfirmation = 0;
+        if (toCheck.Length > 0)
+        {
+            PrivateTagLoadSnapshot? loaded = TagServices?.Load();
+            PrivateTagStoreSnapshot? snapshot = loaded is { State: PrivateTagLoadState.Ready } ? loaded.Snapshot : null;
+            needsConfirmation = toCheck.Count(item => !TagQueueActions.ChecklistSatisfied(
+                snapshot, MediaTagSubjects.Of(EntryOf(item)), queue.ChecklistFor(item.GroupId)));
+        }
+
+        if (needsConfirmation > 0)
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner)
+            {
+                ShowStatus(Texts.T("tagging.checklist.batch", needsConfirmation));
+                return;
+            }
+
+            var scope = (_selectedGroupId, _ungroupedSelected, Filter, Scope);
+            _selectionChecklistOpen = true;
+            try
+            {
+                bool accepted = await DialogPrompt.ConfirmAsync(owner, Texts.T("tagging.checklist.title"),
+                    Texts.T("tagging.checklist.batch", needsConfirmation), Texts.T("tagging.checklist.bypass"),
+                    Texts.T("queue.ask.no"), danger: false, automationId: "tagging.checklist.batch");
+                if (!accepted || !CanChange) return;
+                if (_queueWork.Refresh())
+                {
+                    Show();
+                    return;
+                }
+                if (scope != (_selectedGroupId, _ungroupedSelected, Filter, Scope)
+                    || Queue.Revision != queue.Revision || !keys.SequenceEqual(Selected.Select(row => row.Key))) return;
+            }
+            finally { _selectionChecklistOpen = false; }
+        }
+
+        await AfterAsync(_queueWork.SetStatesAsync(keys, TagQueueState.Done));
     }
 
     private static Task Leaving(Func<TagQueueItem, Task>? action, TagQueueItem item) => action == null ? Task.CompletedTask : action(item);

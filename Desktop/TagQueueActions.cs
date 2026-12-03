@@ -18,6 +18,16 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal static class TagQueueActions
 {
+    internal static bool ChecklistSatisfied(PrivateTagStoreSnapshot? snapshot, MediaTagSubject? subject, IReadOnlyList<string> names)
+    {
+        if (names.Count == 0) return true;
+        if (snapshot == null || subject == null) return false;
+        if (subject is MediaTagSubject.Local { Expected: { } expected } local
+            && snapshot.ResolveLocal(local.Observation).Target != expected) return false;
+        HashSet<TagId> applied = snapshot.TagsOf(subject).Select(tag => tag.Id).ToHashSet();
+        return names.Any(name => snapshot.Resolve(name, out _) is { } tag && applied.Contains(tag.Id));
+    }
+
     /// <summary>Queue entries of media index entries; the second value counts the ones that cannot take part (no saved file, provider medium).</summary>
     internal static (IReadOnlyList<TagQueueItem> Items, int Skipped) ItemsOf(IEnumerable<MediaLibraryEntry> entries, DateTimeOffset now)
     {

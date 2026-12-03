@@ -78,17 +78,8 @@ internal sealed partial class GalleryViewer
 
     private bool ChecklistSatisfied(GalleryEntry entry, IReadOnlyList<string> names)
     {
-        if (_taggingOwner is not { } owner || owner.ReadOwnTags() is not { } snapshot
-            || owner.SubjectOf(entry, out _) is not { } subject) return false;
-        if (subject is MediaTagSubject.Local { Expected: { } expected } local
-            && snapshot.ResolveLocal(local.Observation).Target != expected) return false;
-        return ChecklistMatches(snapshot, subject, names);
-    }
-
-    internal static bool ChecklistMatches(PrivateTagStoreSnapshot snapshot, MediaTagSubject subject, IReadOnlyList<string> names)
-    {
-        HashSet<TagId> applied = snapshot.TagsOf(subject).Select(tag => tag.Id).ToHashSet();
-        return names.Any(name => snapshot.Resolve(name, out _) is { } tag && applied.Contains(tag.Id));
+        return _taggingOwner is { } owner
+            && TagQueueActions.ChecklistSatisfied(owner.ReadOwnTags(), owner.SubjectOf(entry, out _), names);
     }
 
     private sealed record ChecklistChoice(string? Tag);
