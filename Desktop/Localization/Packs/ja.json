@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "このフィルターが参照する出演者の情報を利用できません。",
     "media.query.reason.personAmbiguous": "複数の出演者が一致します。1 人選んでください。",
     "media.query.alias.person": "出演者",
+    "media.query.personApply": "出演者フィルターを適用",
     "media.query.tip.person": "person:名前 で出演者を絞り込めます。",
     "media.persons.edit": "出演者を編集…",
     "media.persons.title": "出演者",

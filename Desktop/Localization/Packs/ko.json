@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "이 필터에 지정된 출연자 정보를 사용할 수 없습니다.",
     "media.query.reason.personAmbiguous": "일치하는 출연자가 여러 명입니다. 한 명을 선택하세요.",
     "media.query.alias.person": "출연자",
+    "media.query.personApply": "출연자 필터 적용",
     "media.query.tip.person": "person:이름으로 출연자를 필터링합니다.",
     "media.persons.edit": "출연자 편집…",
     "media.persons.title": "출연자",

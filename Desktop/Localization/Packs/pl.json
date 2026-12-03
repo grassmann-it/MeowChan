@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "Wykonawca wskazany w filtrze jest niedostępny.",
     "media.query.reason.personAmbiguous": "Pasuje kilku wykonawców. Wybierz jednego.",
     "media.query.alias.person": "wykonawca",
+    "media.query.personApply": "Zastosuj filtr wykonawcy",
     "media.query.tip.person": "person:nazwa filtruje według wykonawcy.",
     "media.persons.edit": "Edytuj wykonawców…",
     "media.persons.title": "Wykonawcy",

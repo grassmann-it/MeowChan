@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "El intérprete de este filtro no está disponible.",
     "media.query.reason.personAmbiguous": "Hay varios intérpretes coincidentes. Elige uno.",
     "media.query.alias.person": "intérprete",
+    "media.query.personApply": "Aplicar filtro de intérprete",
     "media.query.tip.person": "person:nombre filtra por intérprete.",
     "media.persons.edit": "Editar intérpretes…",
     "media.persons.title": "Intérpretes",

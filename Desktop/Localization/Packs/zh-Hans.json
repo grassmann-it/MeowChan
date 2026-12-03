@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "此筛选器指定的出演者不可用。",
     "media.query.reason.personAmbiguous": "匹配到多位出演者。请选择一位。",
     "media.query.alias.person": "出演者",
+    "media.query.personApply": "应用出演者筛选条件",
     "media.query.tip.person": "使用 person:姓名 按出演者筛选。",
     "media.persons.edit": "编辑出演者…",
     "media.persons.title": "出演者",

@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "Данные об исполнителе, указанном в фильтре, недоступны.",
     "media.query.reason.personAmbiguous": "Найдено несколько исполнителей. Выберите одного.",
     "media.query.alias.person": "исполнитель",
+    "media.query.personApply": "Применить фильтр по исполнителю",
     "media.query.tip.person": "person:имя фильтрует по исполнителю.",
     "media.persons.edit": "Изменить исполнителей…",
     "media.persons.title": "Исполнители",

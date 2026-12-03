@@ -9,6 +9,7 @@
     "media.filter.error.unknownPerson": "Účinkující použitý ve filtru není dostupný.",
     "media.query.reason.personAmbiguous": "Odpovídá více účinkujících. Vyberte jednoho.",
     "media.query.alias.person": "účinkující",
+    "media.query.personApply": "Použít filtr účinkujícího",
     "media.query.tip.person": "person:jméno filtruje podle účinkujícího.",
     "media.persons.edit": "Upravit účinkující…",
     "media.persons.title": "Účinkující",
