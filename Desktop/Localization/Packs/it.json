@@ -3,6 +3,11 @@
   "code": "it",
   "nativeName": "Italiano (Untested)",
   "strings": {
+    "existingMediaTrash.action": "Sposta nel cestino",
+    "existingMediaTrash.preview": "Spostare il file dal percorso attuale a una cartella privata in {2}?\n\nOriginale: {0}\nDimensione: {1:N0} byte\nSHA-256: {4}\n\nRiferimenti registrati:\n{3}",
+    "existingMediaTrash.shared": "Un altro riferimento registrato usa questo file. Il file rimarrà nel percorso attuale.",
+    "existingMediaTrash.parked": "Il file è stato spostato nel cestino.",
+    "existingMediaTrash.failed": "Impossibile completare l’operazione. {0}",
     "booru.accounts.uaTitle": "ID Danbooru nello User-Agent",
     "booru.accounts.uaHint": "Puoi condividere il tuo ID utente numerico con {0} per le ricerche, i singoli post e il monitoraggio delle ricerche su Danbooru.",
     "booru.accounts.uaEnable": "Consenti l’ID nello User-Agent",

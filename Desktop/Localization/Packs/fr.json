@@ -3,6 +3,11 @@
   "code": "fr",
   "nativeName": "Français (Untested)",
   "strings": {
+    "existingMediaTrash.action": "Mettre à la corbeille",
+    "existingMediaTrash.preview": "Déplacer ce fichier de son emplacement actuel vers un dossier privé sous {2} ?\n\nOriginal : {0}\nTaille : {1:N0} octets\nSHA-256 : {4}\n\nRéférences enregistrées :\n{3}",
+    "existingMediaTrash.shared": "Une autre référence enregistrée utilise ce fichier. Il reste à son emplacement actuel.",
+    "existingMediaTrash.parked": "Le fichier a été mis à la corbeille.",
+    "existingMediaTrash.failed": "Impossible de terminer l’opération. {0}",
     "booru.accounts.uaTitle": "Identifiant Danbooru dans le User-Agent",
     "booru.accounts.uaHint": "Vous pouvez transmettre votre identifiant numérique à {0} pour les recherches, les publications individuelles et les suivis Danbooru.",
     "booru.accounts.uaEnable": "Autoriser l’identifiant dans le User-Agent",

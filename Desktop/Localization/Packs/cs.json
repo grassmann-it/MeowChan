@@ -3,6 +3,11 @@
   "code": "cs",
   "nativeName": "Čeština (Untested)",
   "strings": {
+    "existingMediaTrash.action": "Přesunout do koše",
+    "existingMediaTrash.preview": "Přesunout soubor z aktuálního umístění do soukromé složky v {2}?\n\nOriginál: {0}\nVelikost: {1:N0} bajtů\nSHA-256: {4}\n\nUložené odkazy:\n{3}",
+    "existingMediaTrash.shared": "Soubor používá také jiný uložený odkaz. Zůstane na svém místě.",
+    "existingMediaTrash.parked": "Soubor byl přesunut do koše.",
+    "existingMediaTrash.failed": "Operaci se nepodařilo dokončit. {0}",
     "booru.accounts.uaTitle": "ID Danbooru v hlavičce User-Agent",
     "booru.accounts.uaHint": "Své číselné ID uživatele můžete posílat na {0} při vyhledávání na Danbooru, načítání jednotlivých příspěvků a sledování hledání.",
     "booru.accounts.uaEnable": "Povolit ID v hlavičce User-Agent",

@@ -1,0 +1,192 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Archive;
+using MeowChan.Gallery;
+using MeowChan.Downloader;
+using MeowChan.Import;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.Desktop;
+
+// The journal keeps a recoverable selector because its original name is absent during restore.
+// ImportItemId and BooruPostId are internal properties that ordinary JSON serialization omits.
+internal sealed record LegacyTrashOwner(MediaLibraryEntry Entry, string? ImportItemId, string? BooruPostId,
+    string ManifestGeneration, long ImportRevision)
+{
+    internal MediaLibraryEntry Occurrence => Entry with { ImportItemId = ImportItemId, BooruPostId = BooruPostId };
+}
+
+internal sealed record LegacyTrashSelection(string Root, string Path, string OwnerRevision,
+    IReadOnlyList<string> References, bool IsShared)
+{
+    internal static bool CanOffer(MediaLibraryEntry entry) => entry.Presence == MediaLibraryPresence.Present
+        && entry.Directory is { Length: > 0 } directory && System.IO.Path.IsPathFullyQualified(directory)
+        && !VirtualMediaManifests.OwnsDirectory(directory) && entry.FolderItemId == null
+        && entry.AssetId is { Length: > 0 } && entry.Sha256 is { Length: 64 } hash && hash.All(Uri.IsHexDigit)
+        && entry.Length >= 0 && (entry.IsCatalogMedium
+            ? entry.BooruIdentity != null || ManualImportIdentity.IsImportThread(entry.Thread)
+                && ManualImportIdentity.TryParseId(entry.ImportItemId, out _)
+            : entry.ThreadRevision > 0 && entry.PostId != null && entry.Position >= 0 && !entry.Unassigned);
+
+    internal static async Task<LegacyTrashSelection> ResolveAsync(MediaLibraryEntry entry, RelocationReferences registry,
+        ManualImportCatalogSnapshot imports, string profile, Func<ResourceId, CancellationToken, Task<ArchivedThreadView?>> readThread,
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>> readManifest, CancellationToken token)
+    {
+        if (!CanOffer(entry)) throw Unavailable();
+        string directory = StorageRelocationPaths.Normalize(entry.Directory!);
+        var physical = new Dictionary<string, (string Path, ProfileDirectoryIdentity Identity)?>(StorageRelocationPaths.Comparer);
+        (string Path, ProfileDirectoryIdentity Identity)? Locate(string path)
+        {
+            if (physical.TryGetValue(path, out var saved)) return saved;
+            try
+            {
+                _ = File.GetAttributes(path);
+                return physical[path] = ProfileDirectoryIdentity.ResolvePhysicalDirectory(path);
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+            { return physical[path] = null; }
+        }
+        var actualDirectory = Locate(directory) ?? throw Unavailable();
+        bool SameDirectory(string path) => Same(path, directory) || Locate(path) is { } location
+            && actualDirectory.Identity.SameDirectory(location.Identity);
+
+        // A read-only folder can name the same location through another registered root or a bind mount.
+        // Compare both the actual paths and directory identities along the selected path.
+        foreach (string protectedRoot in registry.ExternalRoots.Concat(registry.ProfileRoots).Append(profile))
+        {
+            if (StorageRelocationReferences.Overlap(protectedRoot, directory)) throw Unavailable();
+            if (Locate(protectedRoot) is not { } other) continue;
+            if (StorageRelocationReferences.Overlap(other.Path, actualDirectory.Path)) throw Unavailable();
+            for (string? ancestor = directory; ancestor != null; ancestor = System.IO.Path.GetDirectoryName(ancestor))
+                if (Locate(ancestor) is { } seen && seen.Identity.SameDirectory(other.Identity)) throw Unavailable();
+        }
+
+        BooruCatalogSnapshot booru = new(BooruCatalogSnapshot.ScopedIdentitySchemaVersion, registry.Booru, []);
+        GalleryEntry? resolved;
+        GalleryEntry[] archiveEntries = [];
+        long importRevision = 0;
+        if (entry.ImportItemId != null)
+        {
+            if (imports.Revision <= 0) throw Unavailable();
+            importRevision = imports.Revision;
+            resolved = await ManualImportMediaGallery.ResolveAsync(entry, imports, readManifest, token).ConfigureAwait(false);
+        }
+        else if (entry.BooruPostId != null)
+        {
+            resolved = await BooruMediaGallery.ResolveAsync(entry, booru, readManifest, token).ConfigureAwait(false);
+        }
+        else
+        {
+            ArchivedThreadView? thread = await readThread(entry.Thread, token).ConfigureAwait(false);
+            if (thread == null || thread.Summary.Revision != entry.ThreadRevision
+                || !registry.Archives.Any(owner => owner.Id == entry.Thread && Same(owner.Directory, directory))) throw Unavailable();
+            List<MediaAssetSnapshot> manifests = new();
+            foreach (string path in thread.MediaDirectories.Distinct(StorageRelocationPaths.Comparer))
+            {
+                var manifest = await readManifest(path, token).ConfigureAwait(false);
+                if (manifest.Status == MediaManifestStatus.Corrupt) throw Unavailable();
+                manifests.Add(manifest);
+            }
+            archiveEntries = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true, token: token).Entries.ToArray();
+            resolved = archiveEntries.SingleOrDefault(view => MediaMenuIdentity.Matches(entry, view));
+            // A legacy digested file with the same name elsewhere cannot supply this occurrence's missing planned path.
+            if (resolved?.Attachment is not { IsDeleted: false, PlannedPath: { Length: > 0 } planned }
+                || !Same(planned, System.IO.Path.Combine(directory, resolved.Asset.RequestedFileName))) throw Unavailable();
+        }
+        if (resolved == null || !MediaMenuIdentity.Matches(entry, resolved)
+            || resolved.Manifest.Generation is not { Length: 64 } generation || !generation.All(Uri.IsHexDigit)
+            || !Same(directory, resolved.Manifest.Directory) || !Same(directory, System.IO.Path.GetDirectoryName(resolved.Asset.Path)))
+            throw Unavailable();
+        string pathOnDisk = StorageRelocationPaths.Normalize(resolved.Asset.Path);
+        bool SameFileLocation(string? path) => path != null && System.IO.Path.GetDirectoryName(path) is { } parent
+            && StorageRelocationPaths.Equal(System.IO.Path.GetFileName(path), System.IO.Path.GetFileName(pathOnDisk))
+            && SameDirectory(parent);
+        // Only this one parent is proposed as the staging root, explicitly shown in the confirmation. It is
+        // attested by the native backend together with the original directory and the actual file on that volume.
+        string? root = System.IO.Path.GetDirectoryName(directory);
+        if (root == null || System.IO.Path.GetDirectoryName(root) == null
+            || registry.ExternalRoots.Concat(registry.ProfileRoots).Append(profile)
+                .Any(other => StorageRelocationPaths.Inside(other, root))) throw Unavailable();
+
+        string? actualVolume = null;
+        void RequireRecordedVolume(string? recorded)
+        {
+            if (recorded == null) return;
+            actualVolume ??= DownloadVolumeIdentity.Read(directory, requireExistingDirectory: true);
+            if (actualVolume != recorded) throw Unavailable();
+        }
+        SortedSet<string> refs = new(StringComparer.Ordinal);
+        bool shared = false;
+        foreach (var post in registry.Booru.Where(p => SameFileLocation(p.LocalPath)))
+        {
+            RequireRecordedVolume(post.OriginalOutputVolume);
+            refs.Add($"{post.Identity.SourceId}/{post.Identity.InstanceId} · #{post.PostId}");
+            shared |= post.Identity != entry.BooruIdentity || post.LocalAssetId != entry.AssetId;
+        }
+        if (entry.BooruIdentity is { } identity && !Same(booru.TryGetPost(identity)?.LocalPath, pathOnDisk)) throw Unavailable();
+        foreach (var batch in registry.Imports.Where(b => SameDirectory(b.Directory)))
+        {
+            RequireRecordedVolume(batch.TargetVolume);
+            if (batch.State != ManualImportBatchState.Completed) throw Unavailable();
+            foreach (var item in batch.Items.Where(i => i.AssetId == entry.AssetId))
+            {
+                refs.Add($"{batch.Name} · {ManualImportIdentity.Format(batch.Id)}/{ManualImportIdentity.Format(item.Id)}");
+                shared |= batch.Thread != entry.Thread || ManualImportIdentity.Format(item.Id) != entry.ImportItemId;
+            }
+        }
+        foreach (var owner in registry.Archives.Where(o => SameDirectory(o.Directory)))
+        {
+            refs.Add($"{owner.Id.Source}/{owner.Id.Board}/{owner.Id.Thread}");
+            shared |= owner.Id != entry.Thread;
+        }
+        foreach (GalleryEntry occurrence in archiveEntries.Where(e => Same(e.Asset.Path, pathOnDisk)))
+        {
+            refs.Add($"{occurrence.Key.Thread.Source}/{occurrence.Key.Thread.Board}/{occurrence.Key.Thread.Thread} · #{occurrence.Post?.PostId} [{occurrence.Attachment?.Position}]");
+            shared |= !MediaMenuIdentity.Matches(entry, occurrence);
+        }
+        foreach (var binding in resolved.Manifest.AttachmentBindings.Values.Where(b => b.AssetId == entry.AssetId))
+        {
+            var reference = binding.Reference;
+            refs.Add($"{reference.Resource.Source}/{reference.Resource.Board}/{reference.Resource.Thread} · #{reference.PostId} [{reference.Position}] · {reference.RevisionKey}");
+            shared |= reference.Resource != entry.Thread || reference.PostId != entry.PostId || reference.Position != entry.Position
+                || reference.RevisionKey != entry.AttachmentRevisionKey;
+        }
+        for (int i = 0; i < resolved.Manifest.Count; i += 500)
+            foreach (var asset in resolved.Manifest.GetPage(i, 500))
+                if (asset.AssetId != entry.AssetId && Same(asset.Path, pathOnDisk))
+                {
+                    refs.Add(asset.AssetId);
+                    shared = true;
+                }
+        foreach (var work in registry.Work)
+        {
+            foreach (MediaWork item in work.Media.Where(m => SameFileLocation(m.DestinationPath) || SameFileLocation(m.LegacyPath)
+                || m.CommittedAssetId == entry.AssetId && Same(System.IO.Path.GetDirectoryName(m.DestinationPath), directory)
+                    && System.IO.Path.GetFileName(m.DestinationPath) == resolved.Asset.RequestedFileName))
+            {
+                RequireRecordedVolume(item.TargetVolume);
+                if (item.ManualAttempt || item.Status is MediaWorkStatus.Ready or MediaWorkStatus.Waiting || work.Resource.CapturePending)
+                    throw Unavailable();
+                refs.Add($"{work.Resource.Url} · {item.MediaIdentifier} ({item.Variant})");
+                shared |= !entry.IsCatalogMedium && !registry.Archives.Any(o => o.Id == entry.Thread && o.Url == work.Resource.Url)
+                    || item.CommittedAssetId != null && item.CommittedAssetId != entry.AssetId
+                    || item.AttachmentReferences.Any(r => r.Resource != entry.Thread || r.PostId != entry.PostId
+                        || r.Position != entry.Position || r.RevisionKey != entry.AttachmentRevisionKey);
+            }
+        }
+        if (refs.Count == 0) throw Unavailable();
+        LegacyTrashOwner ownerRevision = new(entry, entry.ImportItemId, entry.BooruPostId, generation, importRevision);
+        return new(root, pathOnDisk, JsonSerializer.Serialize(ownerRevision), refs.ToArray(), shared);
+    }
+
+    private static bool Same(string? left, string? right) => left != null && right != null
+        && StorageRelocationPaths.Equal(StorageRelocationPaths.Normalize(left), StorageRelocationPaths.Normalize(right));
+
+    internal static InvalidDataException Unavailable() => new("The selected media occurrence is no longer uniquely authorized.");
+}

@@ -3,6 +3,11 @@
   "code": "ja",
   "nativeName": "日本語 (Untested)",
   "strings": {
+    "existingMediaTrash.action": "ごみ箱に移動",
+    "existingMediaTrash.preview": "このファイルを現在の場所から {2} 内の専用フォルダーに移動しますか？\n\n元のファイル: {0}\nサイズ: {1:N0} バイト\nSHA-256: {4}\n\n登録済みの参照:\n{3}",
+    "existingMediaTrash.shared": "別の登録済み項目がこのファイルを使用しています。ファイルは現在の場所に残ります。",
+    "existingMediaTrash.parked": "ファイルをごみ箱に移動しました。",
+    "existingMediaTrash.failed": "操作を完了できませんでした。{0}",
     "booru.accounts.uaTitle": "User-Agent に含める Danbooru ID",
     "booru.accounts.uaHint": "Danbooru での検索、個別の投稿の取得、検索の監視に使う数値のユーザー ID を {0} に送信できます。",
     "booru.accounts.uaEnable": "User-Agent への ID の追加を許可",

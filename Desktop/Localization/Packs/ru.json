@@ -3,6 +3,11 @@
   "code": "ru",
   "nativeName": "Русский (Untested)",
   "strings": {
+    "existingMediaTrash.action": "Переместить в корзину",
+    "existingMediaTrash.preview": "Переместить файл из текущего расположения в личную папку в {2}?\n\nОригинал: {0}\nРазмер: {1:N0} байт\nSHA-256: {4}\n\nСохранённые ссылки:\n{3}",
+    "existingMediaTrash.shared": "На файл есть другая сохранённая ссылка. Он останется на месте.",
+    "existingMediaTrash.parked": "Файл перемещён в корзину.",
+    "existingMediaTrash.failed": "Не удалось завершить операцию. {0}",
     "booru.accounts.uaTitle": "Идентификатор Danbooru в заголовке User-Agent",
     "booru.accounts.uaHint": "Вы можете передавать свой числовой идентификатор пользователя на {0} для поиска, загрузки отдельных публикаций и отслеживания поисков на Danbooru.",
     "booru.accounts.uaEnable": "Разрешить идентификатор в заголовке User-Agent",

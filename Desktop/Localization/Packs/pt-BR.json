@@ -3,6 +3,11 @@
   "code": "pt-BR",
   "nativeName": "Português (Brasil) (Untested)",
   "strings": {
+    "existingMediaTrash.action": "Mover para a lixeira",
+    "existingMediaTrash.preview": "Mover este arquivo do caminho atual para uma pasta privada em {2}?\n\nOriginal: {0}\nTamanho: {1:N0} bytes\nSHA-256: {4}\n\nReferências registradas:\n{3}",
+    "existingMediaTrash.shared": "Outra referência registrada usa este arquivo. Ele será mantido no caminho atual.",
+    "existingMediaTrash.parked": "O arquivo foi movido para a lixeira.",
+    "existingMediaTrash.failed": "Não foi possível concluir a operação. {0}",
     "booru.accounts.uaTitle": "ID do Danbooru no User-Agent",
     "booru.accounts.uaHint": "Você pode compartilhar seu ID numérico de usuário com {0} para pesquisas, publicações individuais e monitoramento de pesquisas no Danbooru.",
     "booru.accounts.uaEnable": "Permitir ID no User-Agent",

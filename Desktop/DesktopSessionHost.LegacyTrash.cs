@@ -1,0 +1,136 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using MeowChan.Archive;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+
+namespace MeowChan.Desktop;
+
+internal sealed record LegacyTrashPreview(DesktopSessionHost Host, MediaLibraryEntry Occurrence,
+    LegacyTrashSelection Selection, LegacyTrashSnapshot Snapshot);
+
+internal sealed partial class DesktopSessionHost
+{
+    private LegacyTrashService? _legacyTrash;
+    private LegacyTrashService LegacyTrash => LazyInitializer.EnsureInitialized(ref _legacyTrash, () => new(_profileLease));
+    internal bool CanPurgeLegacyTrash => LegacyTrash.CanPurge;
+
+    internal Task<LegacyTrashPreview> PrepareLegacyTrashAsync(MediaLibraryEntry occurrence, CancellationToken token = default)
+        => Task.Run(() =>
+        {
+            EnsureReady();
+            LegacyTrashSelection selection = ReadLegacyTrashSelection(occurrence, token);
+            LegacyTrashSnapshot snapshot = LegacyTrash.Prepare(selection.Root, selection.Path, occurrence.Sha256!, occurrence.Length!.Value, token);
+            return new LegacyTrashPreview(this, occurrence, selection, snapshot);
+        }, token);
+
+    internal Task ParkLegacyTrashAsync(LegacyTrashPreview approved, CancellationToken token = default)
+    {
+        if (!ReferenceEquals(approved.Host, this) || approved.Selection.IsShared) throw LegacyTrashSelection.Unavailable();
+        return RunInteractiveWithAdmissionAsync(nameof(ParkLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
+        {
+            EnsureReady();
+            LegacyTrash.Park(approved.Snapshot, approved.Selection.OwnerRevision, approved.Selection.References, () =>
+            {
+                var current = ReadLegacyTrashSelection(approved.Occurrence, token);
+                if (current.IsShared || current.OwnerRevision != approved.Selection.OwnerRevision
+                    || current.Root != approved.Snapshot.Root || current.Path != approved.Snapshot.OriginalPath
+                    || !current.References.SequenceEqual(approved.Selection.References)) throw LegacyTrashSelection.Unavailable();
+            }, admission, token);
+        }, token));
+    }
+
+    internal Task<IReadOnlyList<LegacyTrashEntry>> ReadLegacyTrashAsync(CancellationToken token = default)
+        => Task.Run(() => { EnsureReady(); return LegacyTrash.Read(); }, token);
+
+    internal Task<IReadOnlyList<LegacyTrashEntry>> RecoverLegacyTrashAsync(CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(RecoverLegacyTrashAsync), "existing-media",
+            admission => Task.Run(() => LegacyTrash.Recover(admission, token), token));
+
+    internal Task RestoreLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(RestoreLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
+            LegacyTrash.Restore(approved.Id, current => AuthorizeLegacyTrashEntry(approved, current, token), admission, token), token));
+
+    internal Task PurgeLegacyTrashAsync(LegacyTrashEntry approved, CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(PurgeLegacyTrashAsync), "existing-media", admission => Task.Run(() =>
+            LegacyTrash.Purge(approved.Id, current => AuthorizeLegacyTrashEntry(approved, current, token), admission, token), token));
+
+    internal Task<LegacyTrashReturnPreview> PrepareLegacyTrashReturnAsync(LegacyTrashEntry approved, string newName,
+        CancellationToken token = default) => Task.Run(() =>
+    {
+        EnsureReady();
+        var current = LegacyTrash.Read().SingleOrDefault(e => e.Id == approved.Id);
+        if (current == null || !current.CanReturn || !MatchesLegacyTrashRow(approved, current))
+            throw LegacyTrashSelection.Unavailable();
+        return LegacyTrash.PrepareReturn(current.Id, current.RecoveryRevision, newName, token);
+    }, token);
+
+    internal Task ReturnLegacyTrashConflictAsync(LegacyTrashReturnPreview approved, CancellationToken token = default)
+        => RunInteractiveWithAdmissionAsync(nameof(ReturnLegacyTrashConflictAsync), "existing-media", admission => Task.Run(() =>
+            LegacyTrash.Return(approved, current =>
+            {
+                if (!current.CanReturn || approved.Id != current.Id || current.RecoveryRevision != approved.RecoveryRevision)
+                    throw LegacyTrashSelection.Unavailable();
+                AuthorizeLegacyTrashLocation(current, token);
+            }, admission, token), token));
+
+    private void AuthorizeLegacyTrashEntry(LegacyTrashEntry approved, LegacyTrashEntry current, CancellationToken token)
+    {
+        EnsureReady();
+        if (!MatchesLegacyTrashRow(approved, current) || current.Phase != LegacyTrashPhase.Parked)
+            throw LegacyTrashSelection.Unavailable();
+        AuthorizeLegacyTrashLocation(current, token);
+    }
+
+    private void AuthorizeLegacyTrashLocation(LegacyTrashEntry current, CancellationToken token)
+    {
+        LegacyTrashOwner owner = JsonSerializer.Deserialize<LegacyTrashOwner>(current.OwnerRevision) ?? throw LegacyTrashSelection.Unavailable();
+        LegacyTrashSelection now = ReadLegacyTrashSelection(owner.Occurrence, token, refreshRevision: true);
+        if (now.IsShared || now.Path != current.OriginalPath || now.Root != current.Snapshot.Root
+            || owner.Entry.Length != current.Snapshot.Evidence.Length
+            || !string.Equals(owner.Entry.Sha256, current.Snapshot.Evidence.Sha256, StringComparison.OrdinalIgnoreCase)
+            || !now.References.SequenceEqual(current.References)) throw LegacyTrashSelection.Unavailable();
+    }
+
+    internal static bool MatchesLegacyTrashRow(LegacyTrashEntry approved, LegacyTrashEntry current) =>
+        approved.Id == current.Id && approved.Snapshot == current.Snapshot && approved.StageIdentity == current.StageIdentity
+        && approved.RecoveryRevision == current.RecoveryRevision && approved.Phase == current.Phase && approved.RecoveryReason == current.RecoveryReason && approved.Displaced == current.Displaced
+        && approved.OwnerRevision == current.OwnerRevision && approved.DeletedAt == current.DeletedAt
+        && approved.References.SequenceEqual(current.References);
+
+    // The native service invokes authorization on the profile lease's writer thread. Read lease-protected
+    // stores on that same thread. All asynchronous work afterwards sees frozen catalogs and read-only files.
+    private LegacyTrashSelection ReadLegacyTrashSelection(MediaLibraryEntry occurrence, CancellationToken token, bool refreshRevision = false)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_registry.StorageRelocationWorkStore is not { } work || _registry.BooruCatalog is not { } booru
+            || occurrence.Directory == null || _downloadQueue.HasStorageRelocationTransfer(occurrence.Directory))
+            throw LegacyTrashSelection.Unavailable();
+        StorageRelocationReferences references = new(_profileLease, _content.Catalog, work, booru, ManualImportStore);
+        var registry = references.Read(token);
+        var imports = ManualImportStore.Read(token);
+        return Task.Run(async () =>
+        {
+            // A later capture or different import batch may advance the global revision while the file is parked.
+            // Retain every selected occurrence field; re-resolve it at the current revision for a new management action.
+            async Task<ArchivedThreadView?> Thread(ResourceId id, CancellationToken ct)
+            {
+                await using var reader = await ArchiveReader.OpenAsync(ProfileDirectory, ct).ConfigureAwait(false);
+                return await reader.ReadThreadAsync(id, ct).ConfigureAwait(false);
+            }
+            if (refreshRevision && !occurrence.IsCatalogMedium)
+            {
+                var thread = await Thread(occurrence.Thread, token).ConfigureAwait(false) ?? throw LegacyTrashSelection.Unavailable();
+                occurrence = occurrence with { ThreadRevision = thread.Summary.Revision };
+            }
+            return await LegacyTrashSelection.ResolveAsync(occurrence, registry, imports, ProfileDirectory,
+                Thread, MediaAssetReader.OpenAsync, token).ConfigureAwait(false);
+        }, token).GetAwaiter().GetResult();
+    }
+}
