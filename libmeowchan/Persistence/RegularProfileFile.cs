@@ -304,19 +304,19 @@ internal static partial class RegularProfileFile
     }
 
     [DllImport("kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern SafeFileHandle WindowsCreateFile(string path, uint access, uint share,
+    internal static extern SafeFileHandle WindowsCreateFile(string path, uint access, uint share,
         IntPtr security, uint disposition, uint flags, IntPtr template);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileType", SetLastError = true)]
-    private static extern uint WindowsGetFileType(SafeFileHandle handle);
+    internal static extern uint WindowsGetFileType(SafeFileHandle handle);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetAttributeTag(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetAttributeTag(SafeFileHandle handle, int informationClass,
         out WindowsAttributeTag information, uint size);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct WindowsAttributeTag
+    internal struct WindowsAttributeTag
     {
         internal FileAttributes Attributes;
         internal uint ReparseTag;

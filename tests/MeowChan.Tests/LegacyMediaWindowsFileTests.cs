@@ -1,0 +1,269 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using Microsoft.Win32.SafeHandles;
+
+namespace MeowChan.Tests;
+
+public sealed class LegacyMediaWindowsFileTests
+{
+    [WindowsLegacyTrashFact]
+    public void ExistingBytesKeepTheirPhysicalIdentityAcrossTrashRestoreAndPurge()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string existing = Path.Combine(folder.Path, new string('a', 100), new string('b', 100), new string('c', 80));
+        Directory.CreateDirectory(existing);
+        LegacyTrashLocation source = Location(existing, "image.png");
+        LegacyTrashLocation trash = Stage(folder.Path);
+        byte[] bytes = [1, 21, 86, 255];
+        File.WriteAllBytes(PathOf(source), bytes);
+        LegacyTrashFileEvidence consent = Capture(source);
+        Assert.Equal(bytes.Length, consent.Length);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(bytes)), consent.Sha256);
+        Assert.Equal(1u, consent.LinkCount);
+
+        DirectorySecurity acl = new DirectoryInfo(trash.AbsoluteDirectory).GetAccessControl();
+        Assert.True(acl.AreAccessRulesProtected);
+        using WindowsIdentity current = WindowsIdentity.GetCurrent();
+        Assert.Equal(current.User, acl.GetOwner(typeof(SecurityIdentifier)));
+        FileSystemAccessRule ownerRule = Assert.Single(acl.GetAccessRules(true, true, typeof(SecurityIdentifier))
+            .Cast<FileSystemAccessRule>());
+        Assert.Equal(current.User, ownerRule.IdentityReference);
+        Assert.Equal(FileSystemRights.FullControl, ownerRule.FileSystemRights);
+
+        using (ILegacyTrashFile file = Confirmed(source, consent))
+            Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, Move(file, trash));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(source).Kind);
+        Assert.Equal(consent, Capture(trash));
+        Assert.Equal(bytes, File.ReadAllBytes(PathOf(trash)));
+
+        using (ILegacyTrashFile file = Confirmed(trash, consent))
+            Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, Move(file, source));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(trash).Kind);
+        Assert.Equal(consent, Capture(source));
+        Assert.Equal(bytes, File.ReadAllBytes(PathOf(source)));
+
+        using (ILegacyTrashFile file = Confirmed(source, consent))
+            Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, Move(file, trash));
+        using (ILegacyTrashFile file = Confirmed(trash, consent)) file.Purge();
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(trash).Kind);
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(source).Kind);
+    }
+
+    [WindowsLegacyTrashFact]
+    public void RestoreRetainsBothObjectsWhenAnUnrelatedFileUsesTheOriginalName()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        LegacyTrashLocation source = Location(folder.Path, "image.png");
+        LegacyTrashLocation trash = Stage(folder.Path);
+        byte[] original = [1, 2, 3];
+        byte[] replacement = [4, 5, 6];
+        File.WriteAllBytes(PathOf(source), original);
+        LegacyTrashFileEvidence consent = Capture(source);
+        using (ILegacyTrashFile file = Confirmed(source, consent))
+            Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, Move(file, trash));
+        File.WriteAllBytes(PathOf(source), replacement);
+        LegacyTrashFileEvidence replacementIdentity = Capture(source);
+
+        using (ILegacyTrashFile file = Confirmed(trash, consent))
+            Assert.Equal(LegacyTrashNativeOutcome.NotMoved, Move(file, source));
+
+        Assert.Equal(consent, Capture(trash));
+        Assert.Equal(replacementIdentity, Capture(source));
+        Assert.Equal(original, File.ReadAllBytes(PathOf(trash)));
+        Assert.Equal(replacement, File.ReadAllBytes(PathOf(source)));
+    }
+
+    [WindowsLegacyTrashFact]
+    public void SameBytesAtAReusedNameDoNotQualifyForThePriorConfirmation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        LegacyTrashLocation trash = Stage(folder.Path);
+        byte[] bytes = [5, 8, 41];
+        File.WriteAllBytes(PathOf(trash), bytes);
+        LegacyTrashFileEvidence consent = Capture(trash);
+        string former = Path.Combine(trash.AbsoluteDirectory, "same-object-different-name");
+        File.Move(PathOf(trash), former);
+        File.WriteAllBytes(PathOf(trash), bytes);
+        Assert.NotEqual(consent.Identity, Capture(trash).Identity);
+
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            using ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(trash, consent, default);
+            file?.Purge();
+        });
+        Assert.Equal(bytes, File.ReadAllBytes(PathOf(trash)));
+        Assert.Equal(bytes, File.ReadAllBytes(former));
+    }
+
+    [WindowsLegacyTrashFact]
+    public void DirectoryReplacementFailsThePinnedLocationEvenWithIdenticalNamesAndBytes()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        string copiedDirectory = Path.Combine(folder.Path, "download");
+        Directory.CreateDirectory(copiedDirectory);
+        LegacyTrashLocation source = Location(copiedDirectory, "image.png");
+        byte[] bytes = [4, 123, 200];
+        File.WriteAllBytes(PathOf(source), bytes);
+        LegacyTrashFileEvidence consent = Capture(source);
+        string savedDirectory = Path.Combine(folder.Path, "previous-download");
+        Directory.Move(copiedDirectory, savedDirectory);
+        Directory.CreateDirectory(copiedDirectory);
+        File.WriteAllBytes(PathOf(source), bytes);
+
+        Assert.Throws<InvalidDataException>(() => LegacyMediaWindowsFile.Inspect(source));
+        Assert.Throws<InvalidDataException>(() =>
+        {
+            using ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(source, consent, default);
+            file?.Purge();
+        });
+        Assert.Equal(bytes, File.ReadAllBytes(PathOf(source)));
+        Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(savedDirectory, source.Name)));
+    }
+
+    [WindowsLegacyTrashFact]
+    public void SharedFilesystemLinksRemainAtBothNames()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        LegacyTrashLocation source = Location(folder.Path, "image.png");
+        LegacyTrashLocation trash = Stage(folder.Path);
+        File.WriteAllBytes(PathOf(source), [21]);
+        string other = Path.Combine(folder.Path, "second-link.png");
+        Assert.True(CreateHardLink(other, PathOf(source), IntPtr.Zero), Marshal.GetLastPInvokeError().ToString());
+        LegacyTrashFileEvidence evidence = Capture(source);
+        Assert.Equal(2u, evidence.LinkCount);
+
+        using (ILegacyTrashFile file = Confirmed(source, evidence))
+        {
+            Assert.Throws<InvalidDataException>(() => Move(file, trash));
+            Assert.Throws<InvalidDataException>(file.Purge);
+        }
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(trash).Kind);
+        Assert.Equal(evidence, Capture(source));
+        Assert.Equal(evidence, Capture(Location(folder.Path, "second-link.png")));
+    }
+
+    [WindowsLegacyTrashFact]
+    public void ExistingDataHandlePreventsExclusiveConfirmation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        LegacyTrashLocation source = Location(folder.Path, "image.png");
+        File.WriteAllBytes(PathOf(source), [21]);
+        LegacyTrashFileEvidence evidence = Capture(source);
+        using (FileStream reader = new(PathOf(source), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.Throws<IOException>(() =>
+            {
+                using ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(source, evidence, default);
+                file?.Purge();
+            });
+            Assert.Equal(21, reader.ReadByte());
+        }
+        Assert.Equal(evidence, Capture(source));
+    }
+
+    [WindowsLegacyTrashFact]
+    public void DataHandleThroughAnotherHardLinkAlsoBlocksExclusiveConfirmation()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        LegacyTrashLocation source = Location(folder.Path, "image.png");
+        File.WriteAllBytes(PathOf(source), [21]);
+        string alias = Path.Combine(folder.Path, "second-link");
+        Assert.True(CreateHardLink(alias, PathOf(source), IntPtr.Zero), Marshal.GetLastPInvokeError().ToString());
+        LegacyTrashFileEvidence evidence = Capture(source);
+        using (FileStream reader = new(alias, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.Throws<IOException>(() =>
+            {
+                using ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(source, evidence, default);
+                file?.Purge();
+            });
+            Assert.Equal(21, reader.ReadByte());
+        }
+        Assert.Equal(evidence, Capture(source));
+        Assert.Equal(evidence, Capture(Location(folder.Path, "second-link")));
+    }
+
+    [WindowsLegacyTrashFact]
+    public void AttributeOnlyWriterInvalidatesProofHeldByTheDataHandle()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using TempDirectory folder = new();
+        LegacyTrashLocation source = Location(folder.Path, "image.png");
+        LegacyTrashLocation trash = Stage(folder.Path);
+        File.WriteAllBytes(PathOf(source), [21]);
+        LegacyTrashFileEvidence evidence = Capture(source);
+        using SafeFileHandle metadata = RegularProfileFile.WindowsCreateFile(PathOf(source), 0x100 /* FILE_WRITE_ATTRIBUTES */,
+            7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        Assert.False(metadata.IsInvalid);
+
+        using (ILegacyTrashFile file = Confirmed(source, evidence))
+        {
+            long differentWriteTime = new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc).ToFileTimeUtc();
+            Assert.True(SetWriteTime(metadata, IntPtr.Zero, IntPtr.Zero, ref differentWriteTime), Marshal.GetLastPInvokeError().ToString());
+            Assert.Throws<InvalidDataException>(() => Move(file, trash));
+            Assert.Throws<InvalidDataException>(file.Purge);
+        }
+        Assert.Equal(evidence, Capture(source));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaWindowsFile.Inspect(trash).Kind);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static LegacyTrashLocation Stage(string parent)
+    {
+        string name = $"trash-{Guid.NewGuid():N}";
+        string token = LegacyMediaWindowsFile.CreateStageDirectory(parent, LegacyMediaWindowsFile.CaptureDirectoryToken(parent), name);
+        return new(Path.Combine(parent, name), token, "payload");
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static LegacyTrashLocation Location(string directory, string name)
+        => new(directory, LegacyMediaWindowsFile.CaptureDirectoryToken(directory), name);
+
+    private static string PathOf(LegacyTrashLocation location) => Path.Combine(location.AbsoluteDirectory, location.Name);
+
+    [SupportedOSPlatform("windows")]
+    private static LegacyTrashFileEvidence Capture(LegacyTrashLocation location)
+    {
+        using ILegacyTrashFile? file = LegacyMediaWindowsFile.OpenVerified(location, null, default);
+        Assert.NotNull(file);
+        return file.Evidence;
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static ILegacyTrashFile Confirmed(LegacyTrashLocation location, LegacyTrashFileEvidence evidence)
+        => LegacyMediaWindowsFile.OpenVerified(location, evidence, default)
+            ?? throw new InvalidOperationException("The synthetic file was missing.");
+
+    private static LegacyTrashNativeOutcome Move(ILegacyTrashFile file, LegacyTrashLocation target)
+        => file.RenameNoReplace(target, _ => Assert.Fail("Windows file rename cannot displace a source entry."), default).Outcome;
+
+    private sealed class WindowsLegacyTrashFactAttribute : FactAttribute
+    {
+        public WindowsLegacyTrashFactAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires native Windows file identity and namespace operations.";
+        }
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string newPath, string existingPath, IntPtr reserved);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetFileTime", ExactSpelling = true, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWriteTime(SafeFileHandle file, IntPtr creation, IntPtr access, ref long write);
+}

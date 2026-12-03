@@ -76,17 +76,17 @@ internal static partial class RegularProfileFile
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetBasicInfo(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetBasicInfo(SafeFileHandle handle, int informationClass,
         out WindowsFileBasicInfo information, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetStandardInfo(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetStandardInfo(SafeFileHandle handle, int informationClass,
         out WindowsFileStandardInfo information, uint size);
 
     [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool WindowsGetIdInfo(SafeFileHandle handle, int informationClass,
+    internal static extern bool WindowsGetIdInfo(SafeFileHandle handle, int informationClass,
         out WindowsFileIdInfo information, uint size);
 
     /// <summary>FILE_BASIC_INFO (40 bytes): LARGE_INTEGER times, DWORD attributes, padded to 8.</summary>
