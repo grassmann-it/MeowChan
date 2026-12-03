@@ -744,6 +744,7 @@ public sealed partial class MediaPage : UserControl
         // A presentation the data asked for keeps the view: where the grid stands is taken before anything of the old rows changes
         // (MediaPage.ViewKeep.cs); the previews they show are taken right before the swap.
         ViewKeep? keep = input.KeepView ? CaptureView() : null;
+        MediaLibraryTileKey? focusedTile = input.KeepView ? CaptureTileFocus() : null;
         PresentCount++;
         InvalidateSharedMediaMenu();
         DismissMatchAsks();
@@ -799,6 +800,8 @@ public sealed partial class MediaPage : UserControl
         // No results: nothing to choose, so the panel gives its place to the empty state (the choice stays); results again bring it back.
         if (_panelHasItems != _tiles.Count > 0) ApplyLayoutPlan();
         SyncPanelToRows(); // the media panel keeps its medium (by its key) or follows the restored selection
+        // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
+        if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
 
     private void UpdateStatus()

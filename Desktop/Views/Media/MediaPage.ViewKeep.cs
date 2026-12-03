@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Desktop;
@@ -29,6 +30,58 @@ public sealed partial class MediaPage
 
     private Dictionary<MediaLibraryTileKey, Bitmap>? _handover;
     private bool _handoverReleasePosted;
+    private MediaLibraryTileKey? _workspaceTileFocus;
+    private int _workspaceFocusVisit;
+
+    private MediaLibraryTileKey? CaptureTileFocus() =>
+        _grid.IsKeyboardFocusWithin && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control { DataContext: MediaLibraryTileRow row }
+            ? MediaLibraryTileKey.Of(row.Tile) : null;
+
+    internal void RememberWorkspaceTileFocus()
+    {
+        _workspaceTileFocus = CaptureTileFocus();
+        _workspaceFocusVisit++;
+    }
+
+    internal void RestoreWorkspaceTileFocus(Func<bool> current) =>
+        QueueVisibleTileFocus(_workspaceTileFocus, NavigationMethod.Tab, current);
+
+    private void QueueVisibleTileFocus(MediaLibraryTileKey? preferred, NavigationMethod method, Func<bool>? visitCurrent = null)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window window || window.FocusManager is not { } focus) return;
+        IInputElement? previousFocus = focus.GetFocusedElement();
+        int visit = _workspaceFocusVisit;
+        long selection = _selectionStamp;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_lifetime.IsCancellationRequested || visit != _workspaceFocusVisit || selection != _selectionStamp || !_grid.IsEffectivelyVisible
+                || !window.IsActive || visitCurrent?.Invoke() == false) return;
+            if (focus.GetFocusedElement() is { } current && !ReferenceEquals(current, previousFocus)) return;
+
+            // Return to the previewed selection if the user left from a toolbar or panel control.
+            MediaLibraryTileKey? previewKey = (_panelWanted ?? _panelRow) is { } panelRow ? MediaLibraryTileKey.Of(panelRow.Tile) : null;
+            Control? preview = null, selected = null, first = null;
+            int anchor = _grid.Selection.AnchorIndex, firstIndex = int.MaxValue;
+            foreach (Control tile in _grid.GetRealizedContainers())
+            {
+                // Only use a tile already in view so keyboard entry keeps the user's scroll position.
+                if (tile.DataContext is not MediaLibraryTileRow row || row.Index >= _tiles.Count || !ReferenceEquals(row.Tile, _tiles[row.Index])
+                    || !tile.IsEffectivelyVisible ||
+                    tile.TranslatePoint(default, _grid) is not { } point || point.Y + tile.Bounds.Height <= 0 || point.Y >= _grid.Bounds.Height) continue;
+                MediaLibraryTileKey key = MediaLibraryTileKey.Of(row.Tile);
+                if (preferred == key && tile.Focus(method)) return;
+                if (_grid.Selection.IsSelected(row.Index))
+                {
+                    if (previewKey == key) preview = tile;
+                    if (selected == null || row.Index == anchor) selected = tile;
+                }
+                if (row.Index >= firstIndex) continue;
+                first = tile;
+                firstIndex = row.Index;
+            }
+            (preview ?? selected ?? first)?.Focus(method);
+        }, DispatcherPriority.Loaded);
+    }
 
     /// <summary>Where the grid stands before a data presentation; null when it shows no rows or is not laid out.</summary>
     private ViewKeep? CaptureView()

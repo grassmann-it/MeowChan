@@ -927,7 +927,13 @@ public partial class MainWindow
             if (TryOpenCommandPaletteByKey(e)) return;
             if (ShellPageCommand(e, CanOpenBooru) is { } pageCommand)
             {
+                bool enteringMedia = pageCommand == "navigation.media" && _selectedPage != WorkspacePage.Media;
                 e.Handled = NavigateByShellCommand(pageCommand);
+                if (e.Handled && enteringMedia && _mediaPage is { } media)
+                {
+                    Func<bool> current = CaptureMediaPageMenuGuard();
+                    media.RestoreWorkspaceTileFocus(() => current() && !_largeReaderOpen);
+                }
                 return;
             }
             // Compatibility route: saved plugin shortcuts open the merged page's All plugins mode, not a hidden footer button.
