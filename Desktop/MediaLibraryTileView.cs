@@ -14,6 +14,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
@@ -125,6 +126,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
     internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? ThumbnailLoader { get; set; }
     /// <summary>Null means the live permission is busy when the dispatcher asks without waiting.</summary>
     internal Func<MediaLibraryTile, bool, bool?>? ThumbnailAllowed { get; set; }
+    internal Func<MediaLibraryTile, BooruPreviewTreatment>? ThumbnailTreatment { get; set; }
+    internal BooruPreviewTreatment CurrentThumbnailTreatment => DataContext is MediaLibraryTileRow row
+        ? ThumbnailTreatment?.Invoke(row.Tile) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide;
     /// <summary>Set by the page: a kept image preview leased to this tile, or null. Videos always use the verified asynchronous loader.</summary>
     internal Func<MediaLibraryTile, Bitmap?>? ThumbnailCached { get; set; }
     /// <summary>Set by the page: takes back a bitmap that came from the page's cache instead of disposing it (other tiles may show it).</summary>
@@ -199,7 +203,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
         _favoriteToggle.IsTabStop = false;
         // The toggle shares the favourite badge's top-left corner in Media.
         MediaTileView grid = _tile = new(_placeholder, _favoriteToggle, _badges, "MediaTileSelected",
-            favoriteAtTopLeft: true)
+            favoriteAtTopLeft: true, canRevealBooruPreview: () =>
+                DataContext is MediaLibraryTileRow row && _bitmap is not null && CurrentThumbnailTreatment == BooruPreviewTreatment.Blur
+                && (ThumbnailAllowed is not { } allowed || allowed(row.Tile, false) == true))
         {
             Margin = new Thickness(WorkspaceMetrics.Space8), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"), RowSpacing = 2
         };
@@ -270,7 +276,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
                     .Any(node => node is Button || ReferenceEquals(node, _badges)))
                 this.FindAncestorOfType<ListBoxItem>()?.Focus(NavigationMethod.Pointer);
         }, RoutingStrategies.Tunnel);
-        DataContextChanged += (_, _) => { Reset(); Present(); if (_visible) _ = LoadAsync(); };
+        DataContextChanged += (_, _) => { Reset(); RefreshThumbnailTreatment(); Present(); if (_visible) _ = LoadAsync(); };
         EffectiveViewportChanged += (_, e) =>
         {
             bool visible = IsEffectivelyVisible && new Rect(Bounds.Size).Intersects(e.EffectiveViewport);
@@ -437,6 +443,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             || ThumbnailLoader is not { } loader || _loading != null || _bitmap != null) return;
         bool? allowed = Permission(waitForProfile: false);
         if (allowed == false) return;
+        RefreshThumbnailTreatment(resetReveal: false);
         int request = _request;
         if (allowed == true && (ThumbnailHandover?.Invoke(row.Tile) ?? ThumbnailCached?.Invoke(row.Tile)) is { } cached)
         {
@@ -475,6 +482,7 @@ internal sealed partial class MediaLibraryTileView : UserControl
             _bitmap = bitmap;
             bitmap = null;
             ThumbnailWasCached = false;
+            RefreshThumbnailTreatment(resetReveal: false);
             _tile.Thumbnail = _bitmap;
             _placeholder.Text = _bitmap == null ? Texts.T("archive.previewUnavailable") : string.Empty;
         }
@@ -501,6 +509,9 @@ internal sealed partial class MediaLibraryTileView : UserControl
         if (bitmap == null) return;
         if (ThumbnailRelease is { } release) release(bitmap); else bitmap.Dispose();
     }
+
+    internal void RefreshThumbnailTreatment(bool resetReveal = true) =>
+        _tile.SetPreviewTreatment(CurrentThumbnailTreatment, resetReveal);
 
     /// <summary>
     /// Gives up the preview this tile shows, with its lease, for the page to hand to whichever tile shows the same bytes after a row swap

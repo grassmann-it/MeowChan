@@ -181,6 +181,7 @@ internal sealed class LetterboxPanel : Panel
     /// are arranged on the whole panel, the tile's slot, instead of on the picture's band: a row of tiles then carries them at one height.
     /// </summary>
     internal bool MarksOnSlot { get; set; }
+    internal Control? PictureHost { get; set; }
 
     /// <summary>The band the corner marks are arranged on at its current size: the whole slot with <see cref="MarksOnSlot"/>, otherwise the picture, at least <see cref="MediaSlotGeometry.MinimumMarkExtent"/> each way.</summary>
     internal Rect MarksBounds => MarksOnSlot ? new Rect(default, Bounds.Size) : MediaSlotGeometry.Marks(Bounds.Size, _aspect);
@@ -201,7 +202,7 @@ internal sealed class LetterboxPanel : Panel
         Rect picture = MediaSlotGeometry.Letterbox(availableSize, _aspect), marks = MarksOnSlot ? new Rect(default, availableSize) : MediaSlotGeometry.Marks(availableSize, _aspect);
         foreach (Control child in Children)
         {
-            Size size = child is Image ? picture.Size : marks.Size;
+            Size size = child is Image || ReferenceEquals(child, PictureHost) ? picture.Size : marks.Size;
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
                 badges.Apply(badges.State, picture.Size, availableSize);
@@ -217,7 +218,7 @@ internal sealed class LetterboxPanel : Panel
         Rect picture = MediaSlotGeometry.Letterbox(finalSize, _aspect), marks = MarksOnSlot ? new Rect(default, finalSize) : MediaSlotGeometry.Marks(finalSize, _aspect);
         foreach (Control child in Children)
         {
-            Rect place = child is Image ? picture : marks;
+            Rect place = child is Image || ReferenceEquals(child, PictureHost) ? picture : marks;
             if (child is MeowChan.Desktop.Controls.MediaBadgeView badges)
             {
                 badges.Apply(badges.State, picture.Size, finalSize);

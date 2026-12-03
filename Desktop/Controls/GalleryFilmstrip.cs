@@ -16,6 +16,8 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 
@@ -545,6 +547,9 @@ internal sealed class GalleryFilmstrip : Border
     private void Realize(int index)
     {
         FilmstripTile tile = _pool.Count > 0 ? _pool.Pop() : new FilmstripTile();
+        tile.CanReveal = () => !_retired && _live.TryGetValue(index, out FilmstripTile? current) && ReferenceEquals(current, tile)
+            && EntryAt(index) is { } entry && AllowsMedia?.Invoke(entry) != false
+            && PreviewTreatment?.Invoke(entry) == BooruPreviewTreatment.Blur;
         _live[index] = tile;
         int end = _strip.Children.IndexOf(_loadMore);
         _strip.Children.Insert(end >= 0 ? end : _strip.Children.Count, tile);
@@ -574,10 +579,17 @@ internal sealed class GalleryFilmstrip : Border
         MediaBadgeOptions options = _flags.Options;
         string label = _threadPositions is not { } positions ? TileName(index + 1, _count, name, badges, options)
             : TileName(positions.NumberAt(index), positions.Count, name, badges, options);
+        bool allowed = AllowsMedia?.Invoke(entry) != false;
+        tile.SetPreviewTreatment(allowed ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide,
+            resetReveal: true);
         Bitmap? bitmap = _thumbnails.TryGet(index);
         tile.Bind(index, name, label, badges, options, new Size(_tile, _tile), index + 1, _count,
-            bitmap != null && AllowsMedia?.Invoke(entry) != false ? bitmap : null, index == _current);
+            allowed ? bitmap : null, index == _current);
     }
+
+    internal Func<GalleryEntry, BooruPreviewTreatment>? PreviewTreatment { get; set; }
+
+    internal void RefreshPreviewTreatment() => UpdateTileNames();
 
     private void UpdateTileNames()
     {
@@ -604,7 +616,10 @@ internal sealed class GalleryFilmstrip : Border
     {
         if (_retired || !_live.TryGetValue(index, out FilmstripTile? tile)) return;
         GalleryEntry? entry = EntryAt(index);
-        tile.SetPicture(entry == null || AllowsMedia?.Invoke(entry) == false ? null : _thumbnails.TryGet(index));
+        bool allowed = entry is not null && AllowsMedia?.Invoke(entry) != false;
+        tile.SetPreviewTreatment(allowed && entry is not null
+            ? PreviewTreatment?.Invoke(entry) ?? BooruPreviewTreatment.Show : BooruPreviewTreatment.Hide, resetReveal: false);
+        tile.SetPicture(allowed ? _thumbnails.TryGet(index) : null);
     }
 
     // ---- texts and visuals ----
@@ -737,6 +752,7 @@ internal sealed class GalleryFilmstrip : Border
         };
         private readonly Border _frameInner = new() { CornerRadius = new CornerRadius(2), IsHitTestVisible = false, BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1) };
         private readonly Image _image = new() { Stretch = Stretch.UniformToFill, IsHitTestVisible = false };
+        private readonly BooruPreviewPresentation _booruPreview;
         private readonly TextBlock _extension = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis }.MetaText();
         // MB1b: the play mark (dense, 32 percent of the tile), the length and the GIF chip come from the shared badge view; it is drawn
@@ -747,6 +763,7 @@ internal sealed class GalleryFilmstrip : Border
         internal int Index { get; set; }
         internal bool HasPicture => _image.Source != null;
         internal bool IsCurrent => _current;
+        internal Func<bool>? CanReveal { get; set; }
 
         internal FilmstripTile()
         {
@@ -757,7 +774,8 @@ internal sealed class GalleryFilmstrip : Border
             _extension[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted");
             Grid content = new();
             content.Children.Add(_extension);
-            content.Children.Add(_image);
+            _booruPreview = new(_image, () => HasPicture && CanReveal?.Invoke() == true);
+            content.Children.Add(_booruPreview);
             content.Children.Add(_badges);
             content.Children.Add(_frame);
             _inner.Child = content;
@@ -798,6 +816,8 @@ internal sealed class GalleryFilmstrip : Border
         {
             // Never hold a preview the window may have given back.
             _image.Source = null;
+            CanReveal = null;
+            _booruPreview.SetTreatment(BooruPreviewTreatment.Show, resetReveal: true);
             _badges.Clear();
             _current = _hover = false;
             ApplyBorders();
@@ -808,6 +828,9 @@ internal sealed class GalleryFilmstrip : Border
             _image.Source = picture;
             _extension.IsVisible = picture == null;
         }
+
+        internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal) =>
+            _booruPreview.SetTreatment(treatment, resetReveal);
 
         internal void SetCurrent(bool current) { if (_current == current) return; _current = current; ApplyBorders(); }
         internal void SetHover(bool hover) { if (_hover == hover) return; _hover = hover; ApplyBorders(); }

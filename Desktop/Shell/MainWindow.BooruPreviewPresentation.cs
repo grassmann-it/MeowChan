@@ -1,0 +1,48 @@
+using Avalonia.Threading;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
+using MeowChan.Gallery;
+
+namespace MeowChan;
+
+public partial class MainWindow
+{
+    private void InitializeLocalBooruPreviewPresentation()
+    {
+        BooruWorkspaceContent content = _session.LocalMediaContent;
+        var catalog = _session.LocalMediaCatalog;
+        content.Changed += OnLocalMediaContentChanged;
+        content.PreviewPresentationChanged += OnLocalBooruPreviewPresentationChanged;
+        if (catalog is not null) catalog.LocalRatingChanged += OnLocalMediaRatingChanged;
+        Closed += (_, _) =>
+        {
+            content.Changed -= OnLocalMediaContentChanged;
+            content.PreviewPresentationChanged -= OnLocalBooruPreviewPresentationChanged;
+            if (catalog is not null) catalog.LocalRatingChanged -= OnLocalMediaRatingChanged;
+        };
+        RefreshLocalBooruPreviews();
+    }
+
+    private void OnLocalBooruPreviewPresentationChanged()
+    {
+        if (Dispatcher.UIThread.CheckAccess()) RefreshLocalBooruPreviews();
+        else Dispatcher.UIThread.Post(RefreshLocalBooruPreviews, DispatcherPriority.Send);
+    }
+
+    private void RefreshLocalBooruPreviews()
+    {
+        if (_isClosing) return;
+        LocalBooruPreviewPolicy policy = _session.CreateLocalBooruPreviewPolicy();
+        _mediaPage?.SetBooruPreviewPolicy(policy);
+        SetBooruFilmstripPreviewPolicy(policy);
+    }
+
+    private void SetBooruFilmstripPreviewPolicy(LocalBooruPreviewPolicy policy)
+    {
+        if (_gallery is not { } gallery) return;
+        gallery.Filmstrip.PreviewTreatment = entry =>
+            BooruMediaIdentity.TryGetPostKey(entry.Key.Thread, out BooruPostKey post)
+                ? policy.For(post) : BooruPreviewTreatment.Show;
+        gallery.Filmstrip.RefreshPreviewTreatment();
+    }
+}

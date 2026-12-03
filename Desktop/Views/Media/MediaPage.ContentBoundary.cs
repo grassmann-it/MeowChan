@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Booru;
 using MeowChan.Gallery;
 using MeowChan.Tags;
 
@@ -17,10 +18,23 @@ namespace MeowChan
         private BooruContentProfileSnapshot? _contentProfile;
         private int _boundaryHidden;
         private long _stampBoundaryVersion;
+        private LocalBooruPreviewPolicy? _booruPreviewPolicy;
 
         internal Func<BooruContentProfileSnapshot>? ReadContentProfile { get; set; }
         internal Func<Func<bool>, bool?>? TryReadThumbnailBoundary { get; set; }
         internal Func<MediaLibraryTile, CancellationToken, Task<Bitmap?>>? TileThumbnailDecoder { get; set; }
+
+        private BooruPreviewTreatment BooruPreviewTreatmentForTile(MediaLibraryTile tile) =>
+            _booruPreviewPolicy?.ForTile(tile) ?? BooruPreviewTreatment.Show;
+
+        internal void SetBooruPreviewPolicy(LocalBooruPreviewPolicy policy)
+        {
+            _booruPreviewPolicy = policy;
+            foreach (Avalonia.Controls.Control container in _grid.GetRealizedContainers())
+                if (container is Avalonia.Controls.ContentControl { Presenter.Child: Desktop.MediaLibraryTileView tile })
+                    tile.RefreshThumbnailTreatment();
+            RefreshPanelBooruTreatment();
+        }
 
         internal void RefreshContentBoundary(bool localRatingsChanged = false)
         {
@@ -69,6 +83,7 @@ namespace MeowChan.Desktop
     {
         internal Booru.BooruWorkspaceContent LocalMediaContent => Booru.BooruWorkspaceContent.ForProfile(_profileLease);
         internal BooruCatalogStore? LocalMediaCatalog => _registry.BooruCatalog;
+        internal Booru.LocalBooruPreviewPolicy CreateLocalBooruPreviewPolicy() => new(LocalMediaContent, ReadBooruCatalog);
         internal BooruContentProfileSnapshot ReadLocalMediaContentProfile() => new BooruContentProfileStore(_profileLease).Load();
 
         internal bool? TryReadLocalThumbnailBoundary(Func<bool> read) =>

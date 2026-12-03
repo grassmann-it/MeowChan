@@ -243,6 +243,7 @@ public partial class MainWindow
             StampScopeTotal = stampScopeTotal
         };
         _gallery.Filmstrip.AllowsMedia = _gallery.AllowsMedia;
+        SetBooruFilmstripPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         ConfigureGalleryScrubPreview();
         _gallery.ApplyWorkView(ConfiguredWorkView); // WV4: the toolbar and "More" of the gallery follow the window's work view
         UpdateMediaReturn(); // the gallery owns the way back while it is open

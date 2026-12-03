@@ -84,6 +84,7 @@ public partial class MainWindow
         if (!Current() || snapshot is null) return true;
         if (_galleryContent?.Generation == snapshot.Generation) return false;
         Volatile.Write(ref _galleryContent, snapshot);
+        viewer.Filmstrip.RefreshPreviewTreatment();
         if (snapshot.Boundary is not { } boundary) return false;
         if (_galleryEntries.All(entry => boundary.Allows(entry.Key.Thread))) return false;
 

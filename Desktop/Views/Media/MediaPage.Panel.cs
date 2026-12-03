@@ -13,6 +13,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
+using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -366,11 +367,13 @@ public sealed partial class MediaPage
         if (row == null)
         {
             OfferPanelVideo(null);
+            panel.SetBooruPictureTreatment(BooruPreviewTreatment.Show, resetReveal: true);
             panel.ShowEmpty();
             ScheduleAnnouncement(Texts.T("media.panel.regionEmpty"));
             return;
         }
         MediaLibraryEntry entry = row.Entry;
+        SetPanelBooruPictureTreatment(panel, row, resetReveal: !same);
         // Tom (16.11.2026): the medium already shown (a larger frame, a changed fit limit, a rebuilt grid) keeps its picture: no load while it covers the
         // frame, otherwise a larger decode that swaps in place (ReaderMediaSidebarLoadState).
         string mediumKey = PanelVideoKey(entry);
@@ -521,13 +524,41 @@ public sealed partial class MediaPage
     {
         if (_panelVideo is not { } slot) return;
         MediaLibraryEntry? entry = row?.Entry;
-        bool offered = _panelShown && entry != null && MediaPanelKeys.CanOfferVideo(_panelVideoController.Options.Enabled,
+        bool showPreview = row is not null && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show;
+        bool offered = _panelShown && entry != null && showPreview
+            && MediaPanelKeys.CanOfferVideo(_panelVideoController.Options.Enabled,
             entry.Presence == MediaLibraryPresence.Present && entry.Directory != null && entry.AssetId != null, entry.Kind == SavedMediaKind.Video);
+        if (!showPreview && slot.Player is { } protectedPlayer)
+            protectedPlayer.IsVisible = false;
         slot.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
-            offered ? token => ResolvePanelEntryAsync(entry!, token) : null, row?.Name ?? string.Empty, offered ? StartOpenPanelMedia : null);
+            offered ? token => ResolvePanelBooruVideoAsync(row!, token) : null, row?.Name ?? string.Empty, offered ? StartOpenPanelMedia : null);
         if (_panel is { } panel) panel.SingleClickActs = slot.IsOffered;
         SchedulePanelVideoAutoplay(offered ? PanelVideoKey(entry!) : null);
     }
+
+    private async Task<GalleryEntry?> ResolvePanelBooruVideoAsync(MediaLibraryTileRow row, CancellationToken token)
+    {
+        bool Current() => ReferenceEquals(_panelRow, row) && _panelShown
+            && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show
+            && AllowsThumbnail(row.Tile, waitForProfile: false) == true;
+        if (!Current()) return null;
+        GalleryEntry? entry = await ResolvePanelEntryAsync(row.Entry, token);
+        return Current() ? entry : null;
+    }
+
+    private void RefreshPanelBooruTreatment()
+    {
+        if (_panel is not { } panel || _panelRow is not { } row || row.Tile.Occurrences.All(entry => entry.BooruPostId is null))
+            return;
+        SetPanelBooruPictureTreatment(panel, row, resetReveal: true);
+        OfferPanelVideo(row);
+    }
+
+    private void SetPanelBooruPictureTreatment(ReaderMediaSidebar panel, MediaLibraryTileRow row, bool resetReveal) =>
+        panel.SetBooruPictureTreatment(BooruPreviewTreatmentForTile(row.Tile), resetReveal,
+            () => !_lifetime.IsCancellationRequested && ReferenceEquals(_panelRow, row)
+                && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Blur
+                && AllowsThumbnail(row.Tile, waitForProfile: false) == true);
 
     // The panel is a viewer like the reader's sidebar: its video starts by itself (the shared "Autoplay videos in the media sidebar", default on)
     // once the selection rested, and only for a medium that was not started this way before (a refresh of the same tile starts nothing).

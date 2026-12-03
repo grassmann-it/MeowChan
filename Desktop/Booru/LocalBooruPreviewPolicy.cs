@@ -1,0 +1,47 @@
+using System;
+using MeowChan.Archive;
+using MeowChan.Booru;
+using MeowChan.Gallery;
+
+namespace MeowChan.Desktop.Booru;
+
+/// <summary>Presentation of local Booru previews through the existing local rating ceiling.</summary>
+internal sealed class LocalBooruPreviewPolicy
+{
+    private readonly BooruWorkspaceContent _content;
+    private readonly BooruContentProfileSnapshot _snapshot;
+    private readonly BooruContentFilter? _ratingFilter;
+    private readonly Lazy<BooruCatalogSnapshot?> _catalog;
+
+    internal LocalBooruPreviewPolicy(BooruWorkspaceContent content, Func<BooruCatalogSnapshot?> readCatalog)
+    {
+        _content = content;
+        _snapshot = content.Snapshot;
+        _ratingFilter = MediaContentBoundary.RatingFilter(_snapshot);
+        _catalog = new(readCatalog);
+    }
+
+    internal BooruPreviewTreatment For(BooruPostKey? identity)
+    {
+        if (identity is not { } key) return BooruPreviewTreatment.Show;
+        if (!key.IsValid || !ReferenceEquals(_snapshot, _content.Snapshot)) return BooruPreviewTreatment.Hide;
+        if (_ratingFilter is null) return _content.PreviewTreatmentForAllowed(sensitive: true);
+
+        BooruPostClaim? claim = _catalog.Value?.TryGetPost(key)?.Post;
+        if (claim is null || !_ratingFilter.Evaluate(claim).IsAllowed) return BooruPreviewTreatment.Hide;
+        return _content.PreviewTreatmentForAllowed(claim.Rating != BooruPostClaimRating.General);
+    }
+
+    internal BooruPreviewTreatment ForTile(MediaLibraryTile tile)
+    {
+        BooruPreviewTreatment treatment = BooruPreviewTreatment.Show;
+        foreach (MediaLibraryEntry occurrence in tile.Occurrences)
+        {
+            if (occurrence.BooruPostId is null) continue;
+            BooruPreviewTreatment next = occurrence.BooruIdentity is { } identity ? For(identity) : BooruPreviewTreatment.Hide;
+            if (next == BooruPreviewTreatment.Hide) return next;
+            if (next == BooruPreviewTreatment.Blur) treatment = next;
+        }
+        return treatment;
+    }
+}

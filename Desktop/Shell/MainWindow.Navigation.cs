@@ -233,6 +233,7 @@ public partial class MainWindow
         InitializeTaggingPage();
         InitializePostFilters();
         InitializeGalleryFilmstripFlags();
+        InitializeLocalBooruPreviewPresentation();
         InitializeFolderSources();
         InitializeBooru();
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "resume-bookmarks-booru-done");

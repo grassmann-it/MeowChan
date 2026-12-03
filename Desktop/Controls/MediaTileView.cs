@@ -5,6 +5,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using MeowChan.Booru;
+using MeowChan.Desktop.Booru;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -17,13 +19,14 @@ internal sealed class MediaTileView : Grid
 
     private readonly LetterboxPanel _preview = new() { MarksOnSlot = true };
     private readonly Image _image = new() { Stretch = Stretch.Uniform };
+    private readonly BooruPreviewPresentation? _booruPreview;
     private readonly Border _selectionCheck;
     private IDisposable? _selection;
 
     protected override Type StyleKeyOverride => typeof(Grid);
 
     internal MediaTileView(Control placeholder, ToggleButton favorite, MediaBadgeView badges, string selectionName,
-        bool favoriteAtTopLeft = false)
+        bool favoriteAtTopLeft = false, Func<bool>? canRevealBooruPreview = null)
     {
         Badges = badges;
         _selectionCheck = WorkspaceChips.CreateSelectionCheck(selectionName);
@@ -35,7 +38,13 @@ internal sealed class MediaTileView : Grid
         favorite.VerticalAlignment = favoriteAtTopLeft ? VerticalAlignment.Top : VerticalAlignment.Bottom;
         favorite.Margin = favoriteAtTopLeft ? new Thickness(CornerInset, CornerInset, 0, 0) : new Thickness(0, 0, CornerInset, CornerInset);
 
-        _preview.Children.Add(_image);
+        if (canRevealBooruPreview is not null)
+        {
+            _booruPreview = new(_image, canRevealBooruPreview);
+            _preview.PictureHost = _booruPreview;
+            _preview.Children.Add(_booruPreview);
+        }
+        else _preview.Children.Add(_image);
         _preview.Children.Add(placeholder);
         _preview.Children.Add(Badges);
         _preview.Children.Add(_selectionCheck);
@@ -48,6 +57,8 @@ internal sealed class MediaTileView : Grid
     internal TextBlock Title { get; } = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
     internal MediaBadgeView Badges { get; }
     internal Rect PictureBounds => _preview.PictureBounds;
+    internal void SetPreviewTreatment(BooruPreviewTreatment treatment, bool resetReveal) =>
+        _booruPreview?.SetTreatment(treatment, resetReveal);
 
     // The host keeps the lease, including when the visual is detached or reused.
     internal Bitmap? Thumbnail

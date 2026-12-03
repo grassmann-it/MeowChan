@@ -145,6 +145,7 @@ public partial class MainWindow
         };
         _mediaPage.AttachCollections(_session.MediaCollections);
         _mediaPage.AttachManagedImages(() => OpenManagedImagesAsync(), CopyExistingManagedImageAsync, TrashExistingMediaAsync);
+        _mediaPage.SetBooruPreviewPolicy(_session.CreateLocalBooruPreviewPolicy());
         _mediaPage.PlaybackGate = _playbackGate;
         // The order the user chose last visit; the random order is not kept, the last other choice stays (MediaSortPreference.Remember).
         // Every later choice is saved as a direct preference.
@@ -171,13 +172,6 @@ public partial class MainWindow
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });
         _session.StateChanged += OnMediaSessionChanged;
         Closed += (_, _) => _session.StateChanged -= OnMediaSessionChanged;
-        _session.LocalMediaContent.Changed += OnLocalMediaContentChanged;
-        if (_session.LocalMediaCatalog is { } catalog) catalog.LocalRatingChanged += OnLocalMediaRatingChanged;
-        Closed += (_, _) =>
-        {
-            _session.LocalMediaContent.Changed -= OnLocalMediaContentChanged;
-            if (_session.LocalMediaCatalog is { } localCatalog) localCatalog.LocalRatingChanged -= OnLocalMediaRatingChanged;
-        };
         if (_archivePage is { } archive)
             archive.GetFavorites = ReadVisibleLocalFavorites;
         _mediaPage.InitializeSharedMediaMenus();
@@ -205,7 +199,11 @@ public partial class MainWindow
 
     private void OnLocalMediaContentChanged() => PostLocalMediaBoundaryRefresh(localRatingsChanged: false);
 
-    private void OnLocalMediaRatingChanged() => PostLocalMediaBoundaryRefresh(localRatingsChanged: true);
+    private void OnLocalMediaRatingChanged()
+    {
+        PostLocalMediaBoundaryRefresh(localRatingsChanged: true);
+        OnLocalBooruPreviewPresentationChanged();
+    }
 
     private void PostLocalMediaBoundaryRefresh(bool localRatingsChanged)
     {
