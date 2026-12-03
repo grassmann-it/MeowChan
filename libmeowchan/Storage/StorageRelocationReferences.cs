@@ -91,7 +91,10 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         if (switchedThreads.Count != 0)
         {
             publishTags = _privateTags.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
-            publishPersons = _persons.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
+            // Replay may find that the file was committed just before a previous failure
+            // skipped publication. Re-adopt that durable snapshot even when no path changes.
+            publishPersons = _persons.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed)
+                ?? _persons.ReadSnapshot;
             publishQueue = _tagQueue.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
         }
         beforeWrite();
