@@ -56,7 +56,7 @@ public partial class MainWindow : IAsyncDisposable
         _admissionStatusTimeout?.Dispose();
         _inspectorMediaRead?.Dispose();
         _inspectorPostRead?.Dispose();
-        _inspectorOpeningMediaRead?.Dispose();
+        CancelInspectorPostMediaRead();
         _inspectorOpeningGalleryRequest?.Dispose();
         _readingHistoryFlyout?.Dispose();
         _booruPage?.Dispose();
