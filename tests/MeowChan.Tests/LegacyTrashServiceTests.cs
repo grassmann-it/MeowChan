@@ -345,6 +345,9 @@ public sealed class LegacyTrashServiceTests
         string profile = Path.Combine(Path.GetDirectoryName(backend.Root)!, "profile");
         Assert.True(LegacyTrashService.ReadReservedPaths(profile).Contains(backend.OriginalPath));
         Assert.True(LegacyTrashService.ReadReservedPaths(profile, Path.GetDirectoryName(backend.OriginalPath)!).Contains(backend.OriginalPath));
+        // The fake backend keeps its directories in memory. Give the read-only physical lookup
+        // a real, independent parent so it can also prove this other directory is available.
+        Directory.CreateDirectory(backend.Root);
         Assert.Empty(LegacyTrashService.ReadReservedPaths(profile, backend.Root));
     });
 

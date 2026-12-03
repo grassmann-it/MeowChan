@@ -151,7 +151,7 @@ internal static class ManualImportPlanner
         ArgumentNullException.ThrowIfNull(knownMedia);
         limits.Validate();
         string? library = downloadRoot == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(downloadRoot));
-        var reserved = profileDirectory == null ? null : LegacyTrashService.ReadReservedPaths(profileDirectory);
+        var reserved = profileDirectory == null ? null : LegacyTrashStore.ReadReservations(profileDirectory);
         List<ManualImportCandidate> items = new();
         // Windows and macOS file systems ignore case by default, so "~/downloads" is the download folder "~/Downloads" there.
         bool ignoreCase = caseInsensitivePaths ?? CaseInsensitiveFileSystem;

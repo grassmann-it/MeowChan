@@ -79,7 +79,7 @@ internal static class DownloadsWatcherProjection
     }
 
     internal static DownloadsWatcherFindings? Findings(BooruCatalogSnapshot? catalog, DownloadsWatcherKey watcher,
-        BooruContentFilter? filter = null, CancellationToken token = default, IReadOnlySet<string>? reserved = null)
+        BooruContentFilter? filter = null, CancellationToken token = default, Storage.LegacyTrashReservations? reserved = null)
     {
         if (catalog is null) return null;
         int pending = 0, cancelled = 0, local = 0;
@@ -107,7 +107,7 @@ internal static class DownloadsWatcherProjection
 
     // The catalog link is a committed receipt. Its path must still exist to offer local media navigation,
     // which checks the exact original again against the media index.
-    private static DownloadsWatcherFindingState FindingState(BooruPostRecord post, IReadOnlySet<string>? reserved) => post switch
+    private static DownloadsWatcherFindingState FindingState(BooruPostRecord post, Storage.LegacyTrashReservations? reserved) => post switch
     {
         { LocalAssetId.Length: > 0 } => post.LocalPath is { } path && Path.IsPathFullyQualified(path) && reserved?.Contains(path) != true && File.Exists(path)
             ? DownloadsWatcherFindingState.Local : DownloadsWatcherFindingState.LocalUnavailable,

@@ -32,30 +32,28 @@ internal sealed class MediaManifestCache
     private readonly Func<string, CancellationToken, Task<MediaAssetSnapshot>> _open;
     private readonly bool _identity;
     private readonly string? _profileDirectory;
-    private Lazy<(IReadOnlySet<string> Paths, HashSet<string> Directories)>? _reservations;
+    private Lazy<LegacyTrashReservations>? _reservations;
 
     internal bool MayReuseDirectory(string? directory) => string.IsNullOrEmpty(directory)
-        || _reservations?.Value.Directories.Contains(Path.TrimEndingDirectorySeparator(directory)) != true;
+        || _reservations?.Value.ContainsDirectory(directory) != true;
 
     internal MediaLibrarySnapshot ForCachedDisplay(MediaLibrarySnapshot cached)
     {
-        if (_reservations?.Value.Paths.Count is not > 0 || !cached.Entries.Any(entry => !MayReuseDirectory(entry.Directory)))
-            return cached;
-        return new(cached.Entries.Where(entry => MayReuseDirectory(entry.Directory)), cached.Threads, cached.Warnings,
-            complete: false, cached.ProviderManifests);
+        if (_reservations?.Value.IsEmpty != false) return cached;
+        var heldDirectories = cached.Entries.Select(entry => entry.Directory).OfType<string>()
+            .Distinct(LegacyTrashReservations.Paths).Where(directory => !MayReuseDirectory(directory))
+            .ToHashSet(LegacyTrashReservations.Paths);
+        if (heldDirectories.Count == 0) return cached;
+        return new(cached.Entries.Where(entry => entry.Directory is not { } dir || !heldDirectories.Contains(dir)),
+            cached.Threads, cached.Warnings, complete: false, cached.ProviderManifests);
     }
 
     internal MediaManifestCache NewRound(CancellationToken lifetime = default) =>
         new(_open, lifetime, _identity, _profileDirectory);
 
-    private Lazy<(IReadOnlySet<string>, HashSet<string>)>? NewReservations() =>
-        _profileDirectory is not { } profile ? null : new(() =>
-        {
-            var paths = LegacyTrashService.ReadReservedPaths(profile);
-            var directories = paths.Select(path => Path.GetDirectoryName(path)!).ToHashSet(
-                OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-            return (paths, directories);
-        });
+    private Lazy<LegacyTrashReservations>? NewReservations() =>
+        _profileDirectory is not { } profile ? null : new(() => LegacyTrashStore.ReadReservations(profile));
+
     private readonly CancellationToken _lifetime;
     private readonly Dictionary<string, Slot> _slots = new(StringComparer.Ordinal);
     private long _round;
@@ -145,9 +143,7 @@ internal sealed class MediaManifestCache
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // the stat and the read stay off the UI thread
         RegularProfileFileIdentity? before = Probe(directory);
         MediaAssetSnapshot snapshot = await _open(directory, cancellationToken).ConfigureAwait(false);
-        var reservations = _reservations?.Value;
-        snapshot = snapshot.ForProfile(_profileDirectory, reservations is { } held && held.Directories.Contains(Path.TrimEndingDirectorySeparator(snapshot.Directory))
-            ? held.Paths : null);
+        snapshot = snapshot.ForProfile(_profileDirectory, _reservations?.Value.PathsIn(snapshot.OriginalDirectory));
         RegularProfileFileIdentity? identity = before is { } stable && snapshot is { Status: MediaManifestStatus.Available, Generation: not null }
             && Probe(directory) == stable ? stable : null;
         return new(snapshot, identity);

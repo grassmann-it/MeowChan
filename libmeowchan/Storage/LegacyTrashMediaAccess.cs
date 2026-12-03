@@ -15,7 +15,7 @@ internal static class LegacyTrashMediaAccess
         string original = Path.GetFullPath(path);
         // A copied profile cannot operate the original owner's trash. Its readers and writers still
         // honor every reserved filename recorded in its journal, including a previous owner's rows.
-        return LegacyTrashService.ReadReservedPaths(profileDirectory, Path.GetDirectoryName(original)!).Contains(original);
+        return LegacyTrashStore.IsOriginalReserved(profileDirectory, original);
     }
 
     internal static void RequireAvailable(string? profileDirectory, string path)

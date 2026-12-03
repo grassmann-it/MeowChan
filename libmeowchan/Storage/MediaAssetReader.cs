@@ -38,6 +38,8 @@ public sealed class MediaAssetSnapshot
     private MediaAssetReference[] _assets;
     private string? _trashProfileDirectory;
     internal bool HasReservedAssets { get; private set; }
+    // A folder-source item has one real file outside its virtual manifest directory.
+    internal string OriginalDirectory => _assets.Length == 0 ? Directory : Path.GetDirectoryName(_assets[0].Path)!;
     private Dictionary<string, MediaAssetReference> _byId;
     private readonly IReadOnlyDictionary<string, MediaAttachmentBinding> _attachmentBindings;
 
@@ -236,7 +238,7 @@ public static class MediaAssetReader
     {
         MediaAssetSnapshot snapshot = await OpenAsync(directory, token).ConfigureAwait(false);
         var reserved = presentation && profileDirectory != null
-            ? LegacyTrashService.ReadReservedPaths(profileDirectory, directory) : null;
+            ? LegacyTrashService.ReadReservedPaths(profileDirectory, snapshot.OriginalDirectory) : null;
         return snapshot.ForProfile(profileDirectory, reserved);
     }
 

@@ -3,6 +3,7 @@ using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.Tests;
 
@@ -15,7 +16,9 @@ public sealed class LegacyTrashMediaAccessTests
         string directory = Path.GetDirectoryName(path)!;
         LegacyTrashFileEvidence evidence = new(new("volume", "original", null), bytes.Length,
             Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), 1);
-        LegacyTrashSnapshot snapshot = new(Path.GetDirectoryName(directory)!, "root", new(directory, "parent", Path.GetFileName(path)), evidence);
+        string root = Path.GetDirectoryName(directory)!;
+        LegacyTrashSnapshot snapshot = new(root, LegacyTrashReservations.TryDirectoryToken(root) ?? "root",
+            new(directory, LegacyTrashReservations.TryDirectoryToken(directory) ?? "parent", Path.GetFileName(path)), evidence);
         LegacyTrashEntry reservation = new(Guid.NewGuid(), snapshot, "stage", "registered revision", ["registered occurrence"],
             DateTimeOffset.UtcNow, phase);
         new LegacyTrashStore(lease).Insert(reservation);
@@ -204,6 +207,105 @@ public sealed class LegacyTrashMediaAccessTests
         var other = await media.CommitAsync(Item("two"), second, CancellationToken.None);
         Assert.Equal(other.Path, index.Find(directory, different, Item("two")));
         Assert.Equal(3, reads);
+    }
+
+    [Fact]
+    public async Task OriginalNameStaysReservedThroughARenamedParentAndAReplacementVolumeWhileOtherNamesRemainAvailable()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        string parent = Directory.CreateDirectory(Path.Combine(temp.Path, "original-media")).FullName;
+        string original = Path.Combine(parent, "image.png");
+        using StubImageBoard board = new();
+        var item = new DownloadItem(new Uri("https://stub.test/media/123"), original, board,
+            board.GetThread(new Uri("https://stub.test/g/thread/123")), "123") { ContentProfileLease = owner };
+        using MemoryStream data = new(Bytes);
+        var saved = await new MediaStore().CommitAsync(item, data, CancellationToken.None);
+        var reservation = Reserve(owner, original, Bytes, LegacyTrashPhase.Parked);
+        File.Move(original, Path.Combine(temp.Path, "held-original"));
+        string alias = Path.Combine(temp.Path, "renamed-media");
+        Directory.Move(parent, alias);
+        Directory.CreateDirectory(parent);
+        string other = Directory.CreateDirectory(Path.Combine(temp.Path, "independent-media")).FullName;
+        string aliasPath = Path.Combine(alias, "image.png");
+        await File.WriteAllBytesAsync(aliasPath, Bytes);
+
+        Assert.True(LegacyTrashStore.IsOriginalReserved(profile, aliasPath));
+        Assert.True(LegacyTrashStore.IsOriginalReserved(profile, original));
+        Assert.False(LegacyTrashStore.IsOriginalReserved(profile, Path.Combine(other, "image.png")));
+        Assert.False(LegacyTrashStore.IsOriginalReserved(profile, Path.Combine(alias, "different.png")));
+        var round = LegacyTrashStore.ReadReservations(profile);
+        Assert.True(round.Contains(aliasPath));
+        Assert.True(round.ContainsDirectory(alias));
+        Assert.False(round.ContainsDirectory(other));
+        Assert.True(LegacyTrashStore.HasReservedDirectory(profile, alias, LegacyTrashReservations.TryDirectoryToken(alias)));
+        Assert.False(LegacyTrashStore.HasReservedDirectory(profile, other, LegacyTrashReservations.TryDirectoryToken(other)));
+        Assert.Contains(aliasPath, round.PathsIn(alias));
+        Assert.Contains(aliasPath, LegacyTrashService.ReadReservedPaths(profile, alias));
+        Assert.Null(new LegacyTrashStore(owner).FindByOriginalPath(aliasPath)); // Read blocking grants no alternate mutation authority.
+
+        var manifest = await MediaAssetReader.OpenAsync(alias, profile, CancellationToken.None, presentation: false);
+        await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => manifest.OpenVerifiedReadAsync(saved.AssetId!));
+        if (!OperatingSystem.IsWindows())
+        {
+            string symbolicAlias = Path.Combine(temp.Path, "linked-media");
+            Directory.CreateSymbolicLink(symbolicAlias, alias);
+            Assert.True(LegacyTrashStore.IsOriginalReserved(profile, Path.Combine(symbolicAlias, "image.png")));
+        }
+        string offline = Path.Combine(temp.Path, "currently-offline");
+        Assert.True(LegacyTrashStore.IsOriginalReserved(profile, Path.Combine(offline, "image.png")));
+        Assert.False(LegacyTrashStore.IsOriginalReserved(profile, Path.Combine(offline, "different.png")));
+
+        new LegacyTrashStore(owner).Remove(reservation);
+        Assert.False(LegacyTrashStore.IsOriginalReserved(profile, aliasPath));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void EarlierJournalProtectsItsRenamedOriginalBeforeAndAfterAnOrdinaryWrite(int version)
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using ProfileLease owner = ProfileLease.Acquire(profile);
+        string parent = Directory.CreateDirectory(Path.Combine(temp.Path, "media")).FullName;
+        string original = Path.Combine(parent, "image.png");
+        var parked = Reserve(owner, original, Bytes, LegacyTrashPhase.Parked);
+        string database = Path.Combine(profile, LegacyTrashStore.FileName);
+        object? Sql(string sql)
+        {
+            using SqliteConnection connection = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = database, Mode = SqliteOpenMode.ReadWrite, Pooling = false
+            }.ToString());
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            return command.ExecuteScalar();
+        }
+        // The v1 schema had no profile owner. Both previous schemas contained the full native
+        // directory evidence in the JSON record and used only an index on the lexical directory.
+        Sql("DROP INDEX legacy_trash_name; DROP INDEX legacy_trash_parent;");
+        if (version == 1) Sql("ALTER TABLE legacy_trash DROP COLUMN owner_profile");
+        Sql(version == 1 ? "PRAGMA user_version=1" : "PRAGMA user_version=2");
+        string renamed = Path.Combine(temp.Path, "moved-media");
+        Directory.Move(parent, renamed);
+        string alias = Path.Combine(renamed, "image.png");
+        Assert.True(LegacyTrashStore.IsOriginalReserved(profile, alias));
+        Assert.True(LegacyTrashStore.ReadReservations(profile).Contains(alias));
+        Assert.Equal((long)version, Sql("PRAGMA user_version"));
+        var journal = new LegacyTrashStore(owner);
+        Assert.Equal(version == 2 ? parked.Id : (Guid?)null, journal.FindByOriginalPath(original)?.Id);
+
+        var newer = Reserve(owner, Path.Combine(renamed, "other.png"), Bytes, LegacyTrashPhase.Parked);
+        Assert.Equal(3L, Sql("PRAGMA user_version"));
+        Assert.Equal(2L, Sql("SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('legacy_trash_name','legacy_trash_parent')"));
+        Assert.Equal(newer.Id, journal.FindByOriginalPath(newer.OriginalPath)?.Id);
+        Assert.Equal(version == 2 ? parked.Id : (Guid?)null, journal.FindByOriginalPath(original)?.Id);
+        Assert.Null(journal.FindByOriginalPath(alias));
+        Assert.True(LegacyTrashStore.IsOriginalReserved(profile, alias));
+        Assert.True(LegacyTrashStore.IsOriginalReserved(profile, original));
     }
 
     private static async Task<byte[]> ReadAsync(Stream source)

@@ -14,7 +14,13 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
 {
     internal const string FileName = "legacy-media-trash.db";
     private const int ApplicationId = 0x4D434C54;
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 3;
+    // The full path and directory were already canonicalized (including platform casing) in v1.
+    // These expressions also work read-only on a v1/v2 journal before its first ordinary write.
+    private const string Leaf = "substr(original_path,length(original_directory)+2)";
+    private const string ParentToken = "coalesce(json_extract(entry_json,'$.Snapshot.Original.DirectoryIdentity'),'')";
+    private const string ReservationIndexes = "CREATE INDEX legacy_trash_name ON legacy_trash(" + Leaf + "," + ParentToken + "); "
+        + "CREATE INDEX legacy_trash_parent ON legacy_trash(" + ParentToken + "," + Leaf + ");";
 
     private string DatabasePath => Path.Combine(lease.ProfileDirectory, FileName);
 
@@ -54,40 +60,90 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
         return row.Read() ? ReadEntry(row) : null;
     }
 
-    internal void RequireUnreserved(string absolutePath) => lease.RunExclusive(() =>
+    internal void RequireUnreserved(string absolutePath, string directoryToken) => lease.RunExclusive(() =>
     {
-        using SqliteConnection? db = Open(DatabasePath, migrate: false, readOnly: true, out _);
-        if (db != null)
-        {
-            using SqliteCommand command = db.CreateCommand();
-            command.CommandText = "SELECT 1 FROM legacy_trash WHERE original_path=$path";
-            command.Parameters.AddWithValue("$path", Key(absolutePath));
-            if (command.ExecuteScalar() != null) throw new LegacyTrashRecoveryRequiredException();
-        }
+        if (IsOriginalReserved(lease.ProfileDirectory, absolutePath, directoryToken)) throw new LegacyTrashRecoveryRequiredException();
         return true;
     });
 
+    internal static bool IsOriginalReserved(string profileDirectory, string absolutePath, string? directoryToken = null)
+    {
+        using SqliteConnection? db = OpenReservations(profileDirectory);
+        if (db == null) return false;
+        string original = Path.GetFullPath(absolutePath);
+        using var command = db.CreateCommand();
+        command.CommandText = $"SELECT 1 FROM legacy_trash WHERE {Leaf}=$name LIMIT 1";
+        command.Parameters.AddWithValue("$name", Key(Path.GetFileName(original)));
+        if (command.ExecuteScalar() == null) return false;
+        string? token = directoryToken ?? LegacyTrashReservations.TryDirectoryToken(Path.GetDirectoryName(original)!);
+        if (token == null) return true;
+        command.CommandText = $"SELECT 1 FROM legacy_trash WHERE original_path=$path OR ({Leaf}=$name AND {ParentToken} IN ($token,'')) LIMIT 1";
+        command.Parameters.AddWithValue("$path", Key(original));
+        command.Parameters.AddWithValue("$token", token);
+        return command.ExecuteScalar() != null;
+    }
+
+    internal static bool HasReservedDirectory(string profileDirectory, string canonicalDirectory, string? nativeDirectoryToken)
+    {
+        using SqliteConnection? db = OpenReservations(profileDirectory);
+        if (db == null) return false;
+        using var command = db.CreateCommand();
+        command.CommandText = nativeDirectoryToken == null ? "SELECT 1 FROM legacy_trash LIMIT 1"
+            : $"SELECT 1 FROM legacy_trash WHERE original_directory=$directory OR {ParentToken} IN ($token,'') LIMIT 1";
+        if (nativeDirectoryToken != null)
+        {
+            command.Parameters.AddWithValue("$directory", Key(ProfileLease.NormalizeDirectory(canonicalDirectory)));
+            command.Parameters.AddWithValue("$token", nativeDirectoryToken);
+        }
+        return command.ExecuteScalar() != null;
+    }
+
     internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory, string? directory = null)
     {
-        string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
-        // Reservations carry over to copies so their producers leave the original names alone.
-        // They confer no access to the staged file.
-        using SqliteConnection? db = Open(path, migrate: false, readOnly: true, out _);
+        using SqliteConnection? db = OpenReservations(profileDirectory);
         if (db == null) return FrozenSet<string>.Empty;
-        using SqliteCommand command = db.CreateCommand();
-        command.CommandText = directory == null ? "SELECT original_path FROM legacy_trash"
-            : "SELECT original_path FROM legacy_trash WHERE original_directory=$directory";
-        if (directory != null) command.Parameters.AddWithValue("$directory", Key(ProfileLease.NormalizeDirectory(directory)));
-        using SqliteDataReader rows = command.ExecuteReader();
-        var paths = new List<string>();
+        using var command = db.CreateCommand();
+        if (directory == null) command.CommandText = "SELECT original_path FROM legacy_trash";
+        else
+        {
+            command.CommandText = "SELECT 1 FROM legacy_trash LIMIT 1";
+            if (command.ExecuteScalar() == null) return FrozenSet<string>.Empty;
+            directory = ProfileLease.NormalizeDirectory(directory);
+            string? token = LegacyTrashReservations.TryDirectoryToken(directory);
+            command.CommandText = token == null ? $"SELECT DISTINCT {Leaf} FROM legacy_trash"
+                : $"SELECT {Leaf} FROM legacy_trash WHERE original_directory=$directory OR {ParentToken} IN ($token,'')";
+            if (token != null)
+            {
+                command.Parameters.AddWithValue("$directory", Key(directory));
+                command.Parameters.AddWithValue("$token", token);
+            }
+        }
+        using var rows = command.ExecuteReader();
+        var paths = new HashSet<string>(LegacyTrashReservations.Paths);
         while (rows.Read())
         {
-            string originalPath = rows.GetString(0);
-            if (!Path.IsPathFullyQualified(originalPath)) throw new InvalidDataException("Invalid reserved legacy path.");
-            paths.Add(originalPath);
+            string value = rows.GetString(0);
+            if (directory == null && !Path.IsPathFullyQualified(value) || directory != null && !LegacyTrashService.ValidLeaf(value))
+                throw new InvalidDataException("Invalid reserved legacy path.");
+            paths.Add(directory == null ? value : Path.Combine(directory, value));
         }
-        return paths.ToFrozenSet(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        return paths.ToFrozenSet(LegacyTrashReservations.Paths);
     }
+
+    internal static LegacyTrashReservations ReadReservations(string profileDirectory)
+    {
+        using SqliteConnection? db = OpenReservations(profileDirectory);
+        var result = new LegacyTrashReservations();
+        if (db == null) return result;
+        using var command = db.CreateCommand();
+        command.CommandText = $"SELECT original_directory,{Leaf},{ParentToken} FROM legacy_trash";
+        using var rows = command.ExecuteReader();
+        while (rows.Read()) result.Add(rows.GetString(0), rows.GetString(1), rows.GetString(2));
+        return result;
+    }
+
+    private static SqliteConnection? OpenReservations(string profileDirectory) =>
+        Open(Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName), migrate: false, readOnly: true, out _);
 
     internal static void PrepareProfileCopy(string profile)
     {
@@ -193,6 +249,7 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
                         owner_profile TEXT NOT NULL
                     );
                     CREATE INDEX legacy_trash_directory ON legacy_trash(original_directory);
+                    {ReservationIndexes}
                     """);
                 command.ExecuteNonQuery();
                 transaction.Commit();
@@ -244,22 +301,17 @@ internal sealed partial class LegacyTrashStore(ProfileLease lease)
             int application = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
             command.CommandText = "PRAGMA user_version";
             int version = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
-            if (application != ApplicationId || version is not (1 or SchemaVersion))
+            if (application != ApplicationId || version is < 1 or > SchemaVersion)
                 throw new InvalidDataException("Unknown legacy trash journal version.");
-            if (version == SchemaVersion)
-            {
-                bound = true;
-                return db;
-            }
+            bound = version >= 2;
+            if (version == SchemaVersion || !migrate) return db;
 
-            if (!migrate) return db;
-            // Earlier rows retain their reservations without acquiring a physical owner.
+            // V1 rows are still unowned. Building the expression indexes needs no inferred
+            // identity: each original native parent token is already part of the journaled snapshot.
             using SqliteTransaction migration = db.BeginTransaction();
             command.Transaction = migration;
-            command.CommandText = FormattableString.Invariant($"""
-                ALTER TABLE legacy_trash ADD COLUMN owner_profile TEXT;
-                PRAGMA user_version={SchemaVersion};
-                """);
+            command.CommandText = (version == 1 ? "ALTER TABLE legacy_trash ADD COLUMN owner_profile TEXT; " : "")
+                + ReservationIndexes + FormattableString.Invariant($" PRAGMA user_version={SchemaVersion};");
             command.ExecuteNonQuery();
             migration.Commit();
             bound = true;

@@ -264,7 +264,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             HashSet<string> wanted = new(postIds, StringComparer.Ordinal);
             BooruCatalogSnapshot catalog = _catalog.Read();
-            var reserved = Storage.LegacyTrashService.ReadReservedPaths(_catalog.ProfileLease.ProfileDirectory);
+            var reserved = Storage.LegacyTrashStore.ReadReservations(_catalog.ProfileLease.ProfileDirectory);
             IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> outcomes = _originals.Snapshot(wanted);
             Dictionary<string, BooruResultLocalState> states = new(StringComparer.Ordinal);
             foreach (string postId in wanted)

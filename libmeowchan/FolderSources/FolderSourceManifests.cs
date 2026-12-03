@@ -55,6 +55,8 @@ internal sealed class FolderSourceManifests
         found = await Task.Run(() => _catalog.Find(itemId), cancellationToken).ConfigureAwait(false);
         if (found is not { } pair || pair.Root.Id != root || pair.Item.State == FolderSourceItemState.Missing) return Missing(directory);
         FolderSourceItem item = pair.Item;
+        if (LegacyTrashMediaAccess.IsReserved(_catalog.ProfileDirectory, FolderSourceIdentity.AbsolutePath(pair.Root.Path, item.RelativePath)))
+            return Missing(directory);
         if (item.State != FolderSourceItemState.Hashed)
         {
             if (_hasher == null || preview) return Missing(directory);
@@ -63,7 +65,7 @@ internal sealed class FolderSourceManifests
                 return Missing(directory);
             item = current;
         }
-        return Of(directory, pair.Root, item);
+        return Of(directory, pair.Root, item).ForProfile(_catalog.ProfileDirectory);
     }
 
     /// <summary>The manifest view of a hashed item.</summary>

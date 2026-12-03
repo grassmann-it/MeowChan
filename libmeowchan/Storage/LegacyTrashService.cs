@@ -28,7 +28,8 @@ internal sealed class LegacyTrashService
     internal IReadOnlyList<LegacyTrashEntry> Read() => _store.Read();
     internal LegacyTrashEntry? FindByOriginalPath(string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? _store.FindByOriginalPath(Path.GetFullPath(absolutePath)) : null;
-    internal bool ContainsOriginalPath(string absolutePath) => FindByOriginalPath(absolutePath) != null;
+    internal bool ContainsOriginalPath(string absolutePath) => Path.IsPathFullyQualified(absolutePath)
+        && LegacyTrashStore.IsOriginalReserved(_lease.ProfileDirectory, absolutePath);
     internal static LegacyTrashEntry? FindByOriginalPath(string profileDirectory, string absolutePath) => Path.IsPathFullyQualified(absolutePath)
         ? LegacyTrashStore.FindByOriginalPath(profileDirectory, Path.GetFullPath(absolutePath)) : null;
     internal static IReadOnlySet<string> ReadReservedPaths(string profileDirectory) => LegacyTrashStore.ReadReservedPaths(profileDirectory);
@@ -47,9 +48,9 @@ internal sealed class LegacyTrashService
         string name = Path.GetFileName(path);
         ValidatePaths(root, directory, name);
         token.ThrowIfCancellationRequested();
-        _store.RequireUnreserved(path);
         string rootToken = _backend.CaptureDirectoryToken(root);
         LegacyTrashLocation original = new(directory, _backend.CaptureDirectoryToken(directory), name);
+        _store.RequireUnreserved(path, original.DirectoryIdentity);
         using ILegacyTrashFile opened = _backend.OpenVerified(original, expected: null, token)
             ?? throw new FileNotFoundException("The selected original no longer exists.");
         if (opened.Evidence.Length != expectedLength || !string.Equals(opened.Evidence.Sha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
@@ -66,7 +67,7 @@ internal sealed class LegacyTrashService
         ValidateSnapshot(approved);
         token.ThrowIfCancellationRequested();
         _lease.EnsureDirectoryIdentity();
-        _store.RequireUnreserved(approved.OriginalPath);
+        _store.RequireUnreserved(approved.OriginalPath, approved.Original.DirectoryIdentity);
         LegacyTrashStore.RequireDirectoryAvailable(_lease, approved.Original.AbsoluteDirectory);
         RequireRoot(approved);
         using ILegacyTrashFile original = OpenExact(approved.Original, approved.Evidence, token);
@@ -465,7 +466,7 @@ internal sealed class LegacyTrashService
         && IsSha256(evidence.Sha256) && !string.IsNullOrWhiteSpace(evidence.Identity.VolumeId)
         && !string.IsNullOrWhiteSpace(evidence.Identity.FileId);
 
-    private static bool ValidLeaf(string? name) => !string.IsNullOrWhiteSpace(name) && name is not ("." or "..")
+    internal static bool ValidLeaf(string? name) => !string.IsNullOrWhiteSpace(name) && name is not ("." or "..")
         && name.AsSpan().IndexOfAny('/', '\\', ':') < 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
 
     private static bool IsWindowsDeviceName(string name)
