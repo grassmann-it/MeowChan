@@ -160,6 +160,46 @@ public sealed class ManagedMediaStoreTests
     }
 
     [Fact]
+    public async Task ReclamationChecksAvailableSpaceBeforeEachMultiPageBatch()
+    {
+        using TempDirectory folder = new();
+        using ProfileLease lease = Ready(folder.Path);
+        using ProfileAdmissionToken writer = lease.Admission.EnterOrdinaryWriter();
+        const long reserve = 5 * 1024 * 1024;
+        const long usable = 6 * 1024 * 1024;
+        ManagedMediaStore store = new(lease, () => reserve);
+        byte[] backing = new byte[8 * 1024 * 1024];
+        backing[^1] = 123;
+        ManagedMediaEntry other = await Add(store, backing, writer);
+        byte[] payload = new byte[512 * 1024];
+        ManagedMediaEntry pending = await Add(store, payload, writer);
+        ManagedMediaEntry parked = await store.ParkAsync(pending.Id, pending.Revision, writer);
+        string path = Path.Combine(folder.Path, ManagedMediaDatabase.FileName);
+        long length = new FileInfo(path).Length;
+
+        int checks = 0;
+        const long tight = 128 * 1024;
+        store.FreeBytesForTests = () => reserve + (++checks == 1 ? usable : tight);
+        ProfileCopySpaceException refusal = await Assert.ThrowsAsync<ProfileCopySpaceException>(() =>
+            store.PurgeAsync(parked.Id, parked.Revision, writer));
+        Assert.Equal(2, checks);
+        Assert.Equal(tight, refusal.AvailableBytes);
+        Assert.True(refusal.RequiredBytes > tight);
+        Assert.Equal(parked, Assert.Single(await store.ListAsync(trashed: true)));
+        Assert.Equal(length, new FileInfo(path).Length);
+
+        checks = 0;
+        store.FreeBytesForTests = () => { checks++; return reserve + usable; };
+        ManagedMediaChange result = await store.PurgeAsync(parked.Id, parked.Revision, writer);
+        // The payload occupied about 128 pages. Batches must drain multiple
+        // pragma steps, with a space probe before starting each batch.
+        Assert.InRange(checks, 5, 8);
+        Assert.True(result.DatabaseBytesBefore - result.DatabaseBytesAfter >= payload.Length / 2);
+        Assert.Empty(await store.ListAsync(trashed: true));
+        Assert.Equal(backing, await Original(store, other));
+    }
+
+    [Fact]
     public async Task FreeSpaceIsRecheckedBeforeCommitAfterSqlHasChangedTheRow()
     {
         using TempDirectory folder = new();
