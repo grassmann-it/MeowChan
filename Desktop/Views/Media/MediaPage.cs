@@ -214,7 +214,10 @@ public sealed partial class MediaPage : UserControl
         Border filterSurface = BuildFilterSurface(BuildFilterRow());
         _headerBody.Children.Add(BuildFilterChipRow()); _headerBody.Children.Add(_filterError); _headerBody.Children.Add(_filterRetry); _headerBody.Children.Add(BuildQueryHint()); _headerBody.Children.Add(BuildStatusRow(_status));
         _headerBody.Children.Add(filterSurface);
-        _headerBody.Children.Add(BuildExportAllAsk()); _headerBody.Children.Add(BuildSelectionBar());
+        _headerBody.Children.Add(BuildExportAllAsk());
+        StackPanel selectionBar = BuildSelectionBar();
+        TrackHeaderGroupVisibility(selectionBar);
+        _headerBody.Children.Add(selectionBar);
         header.Children.Add(BuildMediaStampFeedback());
         _grid.ItemsPanel = new FuncTemplate<Panel?>(() => new MediaTilePanel
         {

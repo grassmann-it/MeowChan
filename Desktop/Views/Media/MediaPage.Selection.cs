@@ -61,7 +61,7 @@ public sealed partial class MediaPage
     /// <summary>The selected tiles in page order. Selected tiles are always among the shown ones.</summary>
     internal IReadOnlyList<MediaLibraryTile> SelectedTiles => MediaLibrarySelection.Pick(_tiles, _grid.Selection.SelectedIndexes);
 
-    private Control BuildSelectionBar()
+    private StackPanel BuildSelectionBar()
     {
         AutomationProperties.SetLiveSetting(_selectionText, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_selectionReason, AutomationLiveSetting.Polite);

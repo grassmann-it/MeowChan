@@ -170,12 +170,15 @@ public sealed class MediaFocusModeTests : IDisposable
         Assert.Contains("Control[] top = { _toolbar!, _searchCarryOffer, (Control)_filterChips.Parent! };", focus);
         Assert.Contains("Control[] bottom = { _queryHint, _statusContext, _filterSurface! };", focus);
         // The two groups are the only things hidden; the filter error stays between them, the selection bar and the grid are not in them.
-        Assert.Contains("_topRows!.IsVisible = _bottomRows!.IsVisible = !on;", focus);
+        Assert.Contains("_topRows!.IsVisible = !on;", focus);
+        Assert.Contains("TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);", focus);
+        Assert.Contains("_refreshBottomRowsVisibility();", focus);
         Assert.DoesNotContain("_filterError.IsVisible", focus);
         Assert.DoesNotContain("BuildSelectionBar", focus);
         Assert.DoesNotContain("_grid.IsVisible", focus);
         Assert.DoesNotContain("_selectionRow", focus);
-        Assert.Contains("_headerBody.Children.Add(BuildExportAllAsk()); _headerBody.Children.Add(BuildSelectionBar());", page);
+        Assert.Contains("StackPanel selectionBar = BuildSelectionBar();", page);
+        Assert.Contains("_headerBody.Children.Add(selectionBar);", page);
         // The groups wrap the rows in their old order and spacing, so the header looks as before while the mode is off.
         Assert.Contains("Spacing = _headerBody.Spacing", focus);
         // The filter model, the chips and the term set are not touched by the mode.

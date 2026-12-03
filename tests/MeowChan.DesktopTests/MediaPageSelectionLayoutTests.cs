@@ -104,6 +104,28 @@ public sealed class MediaPageSelectionLayoutTests
             Layout();
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
             Assert.Contains(statusRow, matchScope.GetVisualAncestors());
+
+            Control queryHint = page.GetLogicalDescendants().OfType<Control>().Single(control => control.Name == "MediaQueryHint");
+            TextBlock queryNote = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaQueryNote");
+            queryNote.Text = "55 in file names";
+            queryNote.IsVisible = queryHint.IsVisible = true;
+            Layout();
+            double withQueryHint = fixture.Grid.TranslatePoint(default, page)!.Value.Y;
+            Assert.True(withQueryHint > before);
+            fixture.Grid.SelectedIndex = 0;
+            Layout();
+            Assert.Equal(withQueryHint, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
+            fixture.Grid.Selection.Clear();
+            Layout();
+            Assert.Equal(withQueryHint, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
+
+            TextBlock selectionNote = page.GetLogicalDescendants().OfType<TextBlock>().Single(control => control.Name == "MediaSelectionNote");
+            selectionNote.Text = "Queue operation finished";
+            selectionNote.IsVisible = true;
+            Layout();
+            Assert.True(selectionNote.IsEffectivelyVisible);
+            selectionNote.IsVisible = false;
+            queryNote.IsVisible = queryHint.IsVisible = false;
             page.ApplyLayout(page.PageLayout with { StatusLine = false }, save: false);
             Layout();
             Assert.False(matchScope.IsEffectivelyVisible);

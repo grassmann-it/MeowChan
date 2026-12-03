@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -44,6 +45,7 @@ public sealed partial class MediaPage
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
     };
     private StackPanel? _topRows, _bottomRows;
+    private Action _refreshBottomRowsVisibility = null!;
     private bool _focusMode;
 
     /// <summary>Whether the page is in focus mode (a working state, never saved).</summary>
@@ -80,6 +82,7 @@ public sealed partial class MediaPage
         _bottomRows = new StackPanel { Name = "MediaHeaderStatus", Spacing = _headerBody.Spacing };
         foreach (Control row in top) _topRows.Children.Add(row);
         foreach (Control row in bottom) _bottomRows.Children.Add(row);
+        _refreshBottomRowsVisibility = TrackHeaderGroupVisibility(_bottomRows, () => !_focusMode);
         _headerBody.Children.Insert(at, BuildFocusRow());
         _headerBody.Children.Insert(at + 1, _topRows);
         _headerBody.Children.Insert(_headerBody.Children.IndexOf(_filterError) + 1, _bottomRows);
@@ -91,6 +94,16 @@ public sealed partial class MediaPage
         _focusFilters.LostFocus += (_, _) => ToolTip.SetIsOpen(_focusFilters, false);
         // Escape anywhere on the page ends the mode (the grid's own handler does it first when the grid has the focus, MediaPage.Selection.cs).
         AddHandler(KeyDownEvent, (_, e) => { if (!e.Handled) OnFocusEscape(e); }, RoutingStrategies.Bubble);
+    }
+
+    // A visible empty panel still takes an item gap in the surrounding header stack.
+    private static Action TrackHeaderGroupVisibility(StackPanel group, Func<bool>? allowed = null)
+    {
+        void Update() => group.IsVisible = (allowed?.Invoke() ?? true) && group.Children.Any(row => row.IsVisible);
+        foreach (Control row in group.Children)
+            row.PropertyChanged += (_, change) => { if (change.Property == IsVisibleProperty) Update(); };
+        Update();
+        return Update;
     }
 
     private Control BuildFocusRow()
@@ -130,7 +143,8 @@ public sealed partial class MediaPage
         _focusMode = on;
         if (on) DismissStampAsk();
         _focusRow.IsVisible = on;
-        _topRows!.IsVisible = _bottomRows!.IsVisible = !on;
+        _topRows!.IsVisible = !on;
+        _refreshBottomRowsVisibility();
         // The title bar (including Managed images) and subtitle go too. The counter lives on in the focus row. MP5: the rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
         _mediaTitleBar.IsVisible = !on;
