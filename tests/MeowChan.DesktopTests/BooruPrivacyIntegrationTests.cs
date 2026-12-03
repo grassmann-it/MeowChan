@@ -171,8 +171,11 @@ public sealed class BooruPrivacyIntegrationTests
             int inactiveId = Assert.IsType<int>(page.View.SearchTabs.ActiveId);
             await SubmitSearchAsync(page, inactive);
             Image cached = await ReadDecodedPreviewAsync(page, SensitivePost);
-            Assert.True(page.View.SearchTabs.Select(BooruSearchTabs.PrimaryId));
+            Assert.True(page.View.TryShowQueryInNewTab("fixture_other_tab"));
+            int otherId = Assert.IsType<int>(page.View.SearchTabs.ActiveId);
+            Assert.NotEqual(inactiveId, otherId);
             await SwitchProfile(window, page, content, NarrowProfile);
+            Assert.Equal(otherId, page.View.SearchTabs.ActiveId);
             Assert.True(page.View.SearchTabs.Select(inactiveId));
             await BooruTestSupport.WaitAsync(() => page.Model.Search.View.ExecutedQuery == inactive,
                 "the earlier result returns on the inactive tab");
