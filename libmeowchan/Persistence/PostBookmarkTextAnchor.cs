@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 
 namespace MeowChan.Persistence;
 
@@ -13,6 +14,10 @@ internal sealed record PostBookmarkTextAnchor(int Start, int Length, string Body
     private const int MaximumSelectionLength = 4_096;
     private const int ContextLength = 24;
     private const ulong FingerprintBase = 257;
+    // Older unmarked and marked documents omit this proof. Their repeated
+    // selections still resolve in the exact original body.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ContextWasUnique { get; init; }
 
     internal static PostBookmarkTextAnchor? Create(string body, int start, int end)
     {
@@ -22,10 +27,13 @@ internal sealed record PostBookmarkTextAnchor(int Start, int Length, string Body
         ReadOnlySpan<char> quote = body.AsSpan(start, end - start);
         int before = Math.Min(start, ContextLength);
         int after = Math.Min(body.Length - end, ContextLength);
-        bool repeated = body.AsSpan(0, end - 1).IndexOf(quote, StringComparison.Ordinal) >= 0
-            || body.AsSpan(start + 1).IndexOf(quote, StringComparison.Ordinal) >= 0;
+        int contextStart = start - before;
+        int contextLength = before + quote.Length + after;
         return new(start, quote.Length, Digest(body), Digest(quote), Fingerprint(quote), before, after,
-            Digest(body.AsSpan(start - before, before + quote.Length + after)), repeated);
+            Digest(body.AsSpan(contextStart, contextLength)), HasAnotherOccurrence(body, start, quote.Length))
+        {
+            ContextWasUnique = !HasAnotherOccurrence(body, contextStart, contextLength)
+        };
     }
 
     internal int? Locate(string body)
@@ -49,7 +57,7 @@ internal sealed record PostBookmarkTextAnchor(int Start, int Length, string Body
             {
                 quote = start;
                 matches++;
-                if (start >= Before && last - start >= After
+                if (ContextWasUnique && start >= Before && last - start >= After
                     && Digest(body.AsSpan(start - Before, Before + Length + After)) == ContextSha256)
                 {
                     if (context.HasValue) multipleContexts = true;
@@ -71,6 +79,13 @@ internal sealed record PostBookmarkTextAnchor(int Start, int Length, string Body
             || After > MaximumBodyLength - Start - Length || !IsDigest(BodySha256)
             || !IsDigest(QuoteSha256) || !IsDigest(ContextSha256))
             throw new InvalidDataException("Invalid bookmark text anchor.");
+    }
+
+    private static bool HasAnotherOccurrence(string body, int start, int length)
+    {
+        ReadOnlySpan<char> selected = body.AsSpan(start, length);
+        return body.AsSpan(0, start + length - 1).IndexOf(selected, StringComparison.Ordinal) >= 0
+            || body.AsSpan(start + 1).IndexOf(selected, StringComparison.Ordinal) >= 0;
     }
 
     private static bool IsCharacterBoundary(string text, int offset)

@@ -440,11 +440,16 @@ internal sealed partial class PostBookmarkStore
     private static PostBookmarkTextAnchor? ReadTextAnchor(JsonElement item)
     {
         if (item.ValueKind == JsonValueKind.Null) return null;
-        RequireFields(item, nameof(PostBookmarkTextAnchor.Start), nameof(PostBookmarkTextAnchor.Length),
+        string[] fields =
+        [
+            nameof(PostBookmarkTextAnchor.Start), nameof(PostBookmarkTextAnchor.Length),
             nameof(PostBookmarkTextAnchor.BodySha256), nameof(PostBookmarkTextAnchor.QuoteSha256),
             nameof(PostBookmarkTextAnchor.QuoteFingerprint), nameof(PostBookmarkTextAnchor.Before),
             nameof(PostBookmarkTextAnchor.After), nameof(PostBookmarkTextAnchor.ContextSha256),
-            nameof(PostBookmarkTextAnchor.Repeated));
+            nameof(PostBookmarkTextAnchor.Repeated)
+        ];
+        string contextProof = nameof(PostBookmarkTextAnchor.ContextWasUnique);
+        RequireFields(item, item.TryGetProperty(contextProof, out _) ? [.. fields, contextProof] : fields);
         PostBookmarkTextAnchor anchor = item.Deserialize<PostBookmarkTextAnchor>()
             ?? throw new InvalidDataException("Invalid bookmark text anchor.");
         anchor.Validate();

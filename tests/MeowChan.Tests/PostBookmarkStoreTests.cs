@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using MeowChan.Archive;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -52,6 +53,42 @@ public sealed class PostBookmarkStoreTests
         Assert.Equal(5, unique.Locate("Edit " + sentence));
         Assert.Null(unique.Locate(sentence.Replace("selected", "changed")));
         Assert.Null(PostBookmarkTextAnchor.Create("🙂", 0, 1));
+    }
+
+    [Fact]
+    public void RemovingOneOfTwoIdenticalContextsCannotRedirectItsAnchor()
+    {
+        const string prefix = "A repeated paragraph begins with enough shared text: ";
+        const string quote = "This is the saved sentence.";
+        const string suffix = " An identical ending leaves the same nearby context.";
+        string paragraph = prefix + quote + suffix;
+        string original = paragraph + "\n\n" + paragraph;
+        int chosen = paragraph.Length + 2 + prefix.Length;
+        PostBookmarkTextAnchor anchor = PostBookmarkTextAnchor.Create(original, chosen, chosen + quote.Length)!;
+        Assert.False(anchor.ContextWasUnique);
+        Assert.Equal(chosen, anchor.Locate(original));
+        Assert.Null(anchor.Locate(paragraph));
+    }
+
+    [Fact]
+    public void AFormerLocalAnchorWithoutContextProofOnlyRelocatesAnOriginallyUniqueQuote()
+    {
+        using TempDirectory temp = new();
+        using ProfileLease lease = ProfileLease.Acquire(temp.Path);
+        PostBookmarkStore store = new(temp.Path, lease);
+        const string body = "The first sentence. A different section holds the same sentence.";
+        int chosen = body.LastIndexOf("sentence", StringComparison.Ordinal);
+        PostBookmarkTextAnchor original = PostBookmarkTextAnchor.Create(body, chosen, chosen + "sentence".Length)!;
+        Assert.True(original.ContextWasUnique);
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+            store.SaveTextAnchorAdmitted(Key(), original, admission);
+
+        JsonNode json = JsonNode.Parse(File.ReadAllText(store.Path))!;
+        json["bookmarks"]![0]!["textAnchor"]!.AsObject().Remove(nameof(PostBookmarkTextAnchor.ContextWasUnique));
+        File.WriteAllText(store.Path, json.ToJsonString());
+        PostBookmarkTextAnchor legacy = Assert.IsType<PostBookmarkTextAnchor>(Assert.Single(store.Read().Bookmarks).TextAnchor);
+        Assert.Equal(chosen, legacy.Locate(body));
+        Assert.Null(legacy.Locate("Edit " + body));
     }
 
     [Fact]
