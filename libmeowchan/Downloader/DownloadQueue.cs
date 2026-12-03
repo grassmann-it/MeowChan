@@ -299,7 +299,8 @@ public partial class DownloadQueue
         }
     }
 
-    private async Task<DownloadItem?> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken, bool parkBlocked)
+    private async Task<DownloadItem?> WaitForTargetAsync(DownloadItem item, CancellationToken cancellationToken, bool parkBlocked,
+        MediaWork? expected)
     {
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
         while (true)
@@ -317,7 +318,7 @@ public partial class DownloadQueue
                 DownloadTargetGate.ProbeResult target;
                 using (Transition execution = BeginTransition(item))
                 {
-                    if (!PrepareQueueProfile(ref item, execution.Admission, out _)) return null;
+                    if (!PrepareQueueProfile(ref item, execution.Admission, out _, scheduled: expected != null)) return null;
                     if (item.QueueProfileFailure != null) return item;
                     RequireCurrentAdmissionTarget(item);
                     target = await _targets.ProbeTargetAsync(TargetPath(item), item.ExpectedSize, linked.Token,
@@ -327,7 +328,7 @@ public partial class DownloadQueue
                     return item.IsAdmissionTargetCurrent != null ? item.WithTargetVolume(target.Volume!) : item;
                 if (parkBlocked)
                 {
-                    return TryParkBlockedAdmission(ref item) ? null : item;
+                    return TryParkBlockedAdmission(ref item, expected) ? null : item;
                 }
             }
             catch (ProducerSuspendedException) { continue; }
@@ -335,10 +336,10 @@ public partial class DownloadQueue
         }
     }
 
-    private bool TryParkBlockedAdmission(ref DownloadItem item)
+    private bool TryParkBlockedAdmission(ref DownloadItem item, MediaWork? expected)
     {
         using Transition transition = EnterDurable(item);
-        if (!PrepareQueueProfile(ref item, transition.Admission, out _)) return true;
+        if (!PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: expected != null)) return true;
         if (item.QueueProfileFailure != null) return false;
         IWorkStateStore store = JournalFor(item)!;
         WorkResource owner;
@@ -348,7 +349,7 @@ public partial class DownloadQueue
             owner = found;
         }
         MediaWork? work = FindMedia(store, owner, item);
-        if (work != null && SameRetrieval(work, item))
+        if (work != null && (expected == null || WorkStateComparison.Equal(work, expected)) && SameRetrieval(work, item))
             lock (_stateLock) ScheduleBlockedWorkLocked(item, work);
         return true;
     }
@@ -494,7 +495,7 @@ public partial class DownloadQueue
         using (Transition transition = EnterDurable(item))
         {
             if (!PrepareDurableAdmission(ref item, prepared, admission: transition.Admission)) return;
-            TryEnqueuePrepared(item, prepared, out bool full, fromWaiter: false);
+            TryEnqueuePrepared(item, prepared, out bool full, fromWaiter: false, admission: transition.Admission);
             if (full) throw new InvalidOperationException("Download capacity is full; use EnqueueAsync to wait without losing work.");
         }
     }
@@ -562,6 +563,7 @@ public partial class DownloadQueue
         if (store == null) return 0;
         using Transition retryTransition = BeginTransition(admission: admission);
         admission = retryTransition.Admission;
+        if (GetQueueProfileError(null, admission, out _, requireToken: true) != null) return 0;
         WorkResource owner;
         lock (_stateLock)
         {
@@ -575,7 +577,8 @@ public partial class DownloadQueue
             {
                 if (media.MediaIdentifier != mediaIdentifier) continue;
                 DownloadItem selected = RestoreItem(thread, media);
-                if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(selected)?.ProfileDirectory, selected) is { } reserved)
+                if (GetQueueProfileError(selected, admission, out ProfileLease? lease, requireToken: true) != null) continue;
+                if (_mediaStore.ReservedDownloadPath(lease?.ProfileDirectory, selected) is { } reserved)
                     throw new LegacyTrashMediaUnavailableException(reserved);
             }
             if (media.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded
@@ -596,7 +599,8 @@ public partial class DownloadQueue
         if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt && !current.RequiresTargetConfirmation
             || current.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) return false;
         DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
-        if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+        if (GetQueueProfileError(item, admission, out ProfileLease? lease, requireToken: true) != null
+            || _mediaStore.ReservedDownloadPath(lease?.ProfileDirectory, item) != null)
             return false;
         using Transition retryItemTransition = BeginTransition(item, admission);
         PreparedDownload prepared = Prepare(item);
@@ -645,8 +649,9 @@ public partial class DownloadQueue
             _scheduleTask = Task.Run(() => SuperviseLoopAsync(RunScheduleAsync, schedule: true));
     }
 
-    // Deterministic schedule fault injection for tests; never invoked under the queue state lock.
+    // Deterministic schedule interleavings for tests; never invoked under the queue state lock.
     internal Action? BeforeSchedulePass { get; set; }
+    internal Func<DownloadItem, Task>? BeforeScheduledAdmission { get; set; }
 
     private async Task RunScheduleAsync()
     {
@@ -660,6 +665,7 @@ public partial class DownloadQueue
             Task changed;
             TimeSpan? delay = null;
             List<ScheduledWork> expired = new();
+            bool profileBlocked = false;
             try
             {
                 lock (_stateLock)
@@ -668,7 +674,6 @@ public partial class DownloadQueue
                     if (_producerSuspended) continue;
                     pass = BeginTransition();
                     DateTimeOffset now = _timeProvider.GetUtcNow();
-                    List<JobIdentity> expiredKeys = new();
                     foreach (KeyValuePair<JobIdentity, ScheduledWork> entry in _scheduled)
                     {
                         ScheduledWork candidate = entry.Value;
@@ -679,7 +684,7 @@ public partial class DownloadQueue
                         if (!candidate.Work.ManualAttempt && owner.EndObservedAt is DateTimeOffset end && candidate.Work.HttpStatus == 404)
                         {
                             DateTimeOffset deadline = end.AddHours(12);
-                            if (now >= deadline) { expiredKeys.Add(entry.Key); expired.Add(candidate); continue; }
+                            if (now >= deadline) { expired.Add(candidate); continue; }
                             TimeSpan untilDeadline = deadline - now;
                             if (delay == null || untilDeadline < delay) delay = untilDeadline;
                             if (at >= deadline) continue;
@@ -689,12 +694,7 @@ public partial class DownloadQueue
                         else if (at > now && (delay == null || at - now < delay)) delay = at - now;
                     }
                     foreach (ScheduledWork item in expired) _cleanupTransits.Add(item.Item);
-                    foreach (JobIdentity key in expiredKeys) _scheduled.Remove(key);
-                    if (due != null)
-                    {
-                        _cleanupTransits.Add(due.Item);
-                        _scheduled.Remove(Prepare(due.Item).Job);
-                    }
+                    if (due != null) _cleanupTransits.Add(due.Item);
                     changed = _scheduleChanged.Task;
                 }
                 foreach (ScheduledWork item in expired)
@@ -702,8 +702,10 @@ public partial class DownloadQueue
                     try
                     {
                         ExpireScheduledWork(item, pass.Admission);
+                        ReleaseScheduledWork(item);
                     }
-                    catch (Exception error) { Quarantine(item.Item, error); }
+                    catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
+                    catch (Exception error) { Quarantine(item.Item, error, item); }
                     finally { lock (_stateLock) _cleanupTransits.Remove(item.Item); }
                 }
                 if (expired.Count > 0) _changes.Signal();
@@ -711,22 +713,26 @@ public partial class DownloadQueue
                 {
                     try
                     {
-                        // Keep the durable descriptor observable until final admission.
-                        lock (_stateLock) _scheduled.TryAdd(Prepare(due.Item).Job, due);
                         pass.Dispose();
                         pass = null;
+                        if (BeforeScheduledAdmission is { } beforeAdmission)
+                            await beforeAdmission(due.Item).ConfigureAwait(false);
                         // Admission rechecks the exact scheduled row under its own resource fence.
                         await EnqueueCoreAsync(due.Item, _lifetime.Token, due.Work, parkBlocked: true).ConfigureAwait(false);
+                        ReleaseScheduledWork(due);
                     }
                     catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-                    catch (Exception error) { Quarantine(due.Item, error); }
+                    catch (ScheduledProfileAdmissionException) { profileBlocked = true; }
+                    catch (Exception error) { Quarantine(due.Item, error, due); }
                     finally { lock (_stateLock) _cleanupTransits.Remove(due.Item); }
-                    continue;
+                    if (!profileBlocked) continue;
                 }
                 pass?.Dispose();
                 pass = null;
                 lock (_stateLock) _scheduleFailures = 0;
-                if (delay == null) await changed.ConfigureAwait(false);
+                // A profile rejection is not a storage failure. Leave the exact
+                // entry in place and wait for a change (including epoch replacement).
+                if (profileBlocked || delay == null) await changed.ConfigureAwait(false);
                 else
                 {
                     using CancellationTokenSource timer = new();
@@ -738,11 +744,20 @@ public partial class DownloadQueue
         }
     }
 
+    private void ReleaseScheduledWork(ScheduledWork scheduled)
+    {
+        JobIdentity key = Prepare(scheduled.Item).Job;
+        lock (_stateLock)
+            if (ReferenceEquals(_scheduled.GetValueOrDefault(key), scheduled)) _scheduled.Remove(key);
+    }
+
     private void ExpireScheduledWork(ScheduledWork item, ProfileAdmissionToken? admission)
     {
         Cleanup cleanup = new();
         using (EnterDurable(item.Item, admission, continuation: true))
         {
+            if (GetQueueProfileError(item.Item, admission, out _, requireToken: true) != null)
+                throw new ScheduledProfileAdmissionException();
             lock (_stateLock)
                 if (!_workOwners.TryGetValue(item.Item.Thread, out WorkResource? owner)
                     || !ItemOwnerCurrentLocked(item.Item, owner)) return;
@@ -753,7 +768,7 @@ public partial class DownloadQueue
                 lock (_stateLock)
                 {
                     JobIdentity identity = Prepare(item.Item).Job;
-                    if (_jobs.TryGetValue(identity, out QueuedDownload? job) && !job.IsActive
+                    if (_jobs.TryGetValue(identity, out QueuedDownload? job) && !job.IsActive && job.Item.QueueProfileFailure == null
                         && ReferenceEquals(job.Item.Thread, item.Item.Thread) && SameRetrieval(job.Item, item.Item))
                     {
                         _pendingDownloads.Remove(job);
@@ -908,7 +923,7 @@ public partial class DownloadQueue
         try
         {
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, waiter.Closed.Token);
-            DownloadItem? ready = await WaitForTargetAsync(item, linked.Token, parkBlocked).ConfigureAwait(false);
+            DownloadItem? ready = await WaitForTargetAsync(item, linked.Token, parkBlocked, expected).ConfigureAwait(false);
             if (ready == null) return false;
             item = ready;
             if (BeforeFinalAdmission != null) await BeforeFinalAdmission(item).ConfigureAwait(false);
@@ -932,7 +947,7 @@ public partial class DownloadQueue
                 {
                     try
                     {
-                        if (TryParkBlockedAdmission(ref item)) return false;
+                        if (TryParkBlockedAdmission(ref item, expected)) return false;
                         lock (_stateLock) { waiter.Item = item; PulseCapacityLocked(); }
                         continue;
                     }
@@ -944,7 +959,7 @@ public partial class DownloadQueue
                     // waiter cannot overwrite a newer admitted descriptor while awaiting target/capacity.
                     try
                     {
-                        bool accepted = TryAdmitWaiter(ref item, prepared, waiter, out bool full, ref changed);
+                        bool accepted = TryAdmitWaiter(ref item, prepared, waiter, expected, out bool full, ref changed);
                         if (!full) return accepted;
                     }
                     catch (ProducerSuspendedException) { continue; }
@@ -961,13 +976,13 @@ public partial class DownloadQueue
         }
     }
 
-    private bool TryAdmitWaiter(ref DownloadItem item, PreparedDownload prepared, AdmissionWaiter waiter,
+    private bool TryAdmitWaiter(ref DownloadItem item, PreparedDownload prepared, AdmissionWaiter waiter, MediaWork? expected,
         out bool full, ref Task changed)
     {
         full = false;
         using Transition transition = EnterDurable(item);
-        if (!PrepareQueueProfile(ref item, transition.Admission, out _)) return false;
-        if (item.QueueProfileFailure == null && !CanRunDurableLocked(item, transition.Admission)) return false;
+        if (!PrepareQueueProfile(ref item, transition.Admission, out _, scheduled: expected != null)) return false;
+        if (item.QueueProfileFailure == null && !CanRunDurableLocked(item, transition.Admission, expected)) return false;
         lock (_stateLock)
         {
             if (!ReferenceEquals(waiter.Item, item)) { waiter.Item = item; PulseCapacityLocked(); }
@@ -996,16 +1011,10 @@ public partial class DownloadQueue
     private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
         ProfileAdmissionToken? admission = null, BaseThread? route = null)
     {
-        if (!PrepareQueueProfile(ref item, admission, out ProfileLease? lease)) return false;
+        if (!PrepareQueueProfile(ref item, admission, out ProfileLease? lease, scheduled: expected != null)) return false;
         // Keep a profile mismatch as a deferred failure, without consulting the
         // recycle bin, binding a volume or letting the descriptor own a journal row.
-        if (item.QueueProfileFailure is { } failure)
-        {
-            // The scheduler already owns a saved row; use its quarantine path
-            // rather than repeatedly admitting a failure-only job for that row.
-            if (expected != null) throw new InvalidOperationException(failure);
-            return true;
-        }
+        if (item.QueueProfileFailure != null) return true;
         if (_mediaStore.ReservedDownloadPath(lease?.ProfileDirectory, item) != null)
             return false;
         IWorkStateStore? store = JournalFor(item);
@@ -1020,7 +1029,9 @@ public partial class DownloadQueue
         }
         item = item.WithWorkAuthority(owner.Url, owner.Generation);
         MediaWork? previous = FindMedia(store, owner, item);
-        if (expected != null && !WorkStateComparison.Equal(previous, expected)) return false;
+        // A scheduler retry already has an admitted row. It neither rewrites that
+        // row nor releases its schedule while waiting for target/capacity.
+        if (expected != null) return WorkStateComparison.Equal(previous, expected);
         // Only a first acceptance may capture a volume implicitly. Reobservations (including a
         // provider revision at the same path) inherit the existing binding, even if it is absent.
         string? volume = previous == null ? FirstChanVolume(item) : previous.TargetVolume;
@@ -1144,9 +1155,9 @@ public partial class DownloadQueue
                 if (item.QueueProfileFailure != null) return false;
                 DownloadItem latest = existing.Replacement ?? existing.Item;
                 if (latest.QueueProfileFailure == null && SameRetrieval(latest, item)) return false;
-                // Keep the active bytes owned by their original worker. The latest observed revision
-                // runs after it even if this was the source's final poll. At most one successor exists.
-                if (existing.IsActive)
+                // Active bytes and accepted failure notices cannot be overwritten.
+                // Only their executable successor can coalesce with a later observation.
+                if (existing.IsActive || existing.Item.QueueProfileFailure != null)
                 {
                     bool needsSuccessor = existing.Item.QueueProfileFailure != null || !SameRetrieval(existing.Item, item);
                     if (needsSuccessor && existing.Replacement == null)
@@ -1415,6 +1426,7 @@ public partial class DownloadQueue
             {
                 _interruptedDownloads.RemoveFirst();
                 _jobs.Remove(interrupted.Value.Identity);
+                if (interrupted.Value.Replacement != null) _reservedSuccessors--;
                 DetachFilter(interrupted.Value);
                 interrupted.Value.ThreadState.OutstandingJobs--;
                 if (interrupted.Value.Item.Thread is IExternalMediaWorkOwner) stoppedExternal.Add(interrupted.Value.Item);
@@ -1425,6 +1437,7 @@ public partial class DownloadQueue
                 QueuedDownload job = node.Value;
                 _pendingDownloads.RemoveFirst();
                 _jobs.Remove(job.Identity);
+                if (job.Replacement != null) _reservedSuccessors--;
                 DetachFilter(job);
                 job.ThreadState.OutstandingJobs--;
                 if (job.Item.Thread is IExternalMediaWorkOwner) stoppedExternal.Add(job.Item);
@@ -1637,8 +1650,9 @@ public partial class DownloadQueue
             cancellation.Token.ThrowIfCancellationRequested();
             // Freeze the consumer identity alongside the already-owned job Use,
             // before durable eligibility can itself finalize expired work.
-            string? profileError = GetQueueProfileError(job.Item, producerAdmission, out ProfileLease? expectedLease, requireToken: true);
-            if ((job.Item.QueueProfileFailure ?? profileError) is { } failure)
+            ProfileLease? expectedLease = null;
+            if ((job.Item.QueueProfileFailure ??
+                GetQueueProfileError(job.Item, producerAdmission, out expectedLease, requireToken: true)) is { } failure)
             {
                 externalReported = true;
                 ReportDownloadFailure(job.Item, new InvalidOperationException(failure));
@@ -1755,7 +1769,7 @@ public partial class DownloadQueue
                     && !_cancelledThreads.TryGetValue(job.Item.Thread, out _))
                 {
                     job.IsActive = false;
-                    if (job.Replacement != null)
+                    if (job.Replacement != null && job.Item.QueueProfileFailure == null)
                     {
                         DetachFilter(job);
                         job.Item = job.Replacement;
@@ -1888,13 +1902,15 @@ public partial class DownloadQueue
         return true;
     }
 
-    private void Quarantine(DownloadItem item, Exception failure)
+    private void Quarantine(DownloadItem item, Exception failure, ScheduledWork? scheduled = null)
     {
         lock (_stateLock)
         {
             if (JournalFor(item) != null && (!_workOwners.TryGetValue(item.Thread, out WorkResource? owner) || !ItemOwnerCurrentLocked(item, owner))) return;
-            if (_jobs.TryGetValue(Prepare(item).Job, out QueuedDownload? job) && job.Replacement != null && !SameRetrieval(job.Replacement, item)) return;
-            _quarantined.Add(Prepare(item).Job); _scheduled.Remove(Prepare(item).Job);
+            JobIdentity key = Prepare(item).Job;
+            if (scheduled != null && !ReferenceEquals(_scheduled.GetValueOrDefault(key), scheduled)) return;
+            if (_jobs.TryGetValue(key, out QueuedDownload? job) && job.Replacement != null && !SameRetrieval(job.Replacement, item)) return;
+            _quarantined.Add(key); _scheduled.Remove(key);
         }
         string warning = PersistenceWarning(item.MediaIdentifier, failure);
         _logger.Error(failure, "{Warning}", warning);
@@ -1927,7 +1943,7 @@ public partial class DownloadQueue
         using (EnterDurable(item, admission, continuation: true)) return CanRunDurableLocked(item, admission);
     }
 
-    private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null)
+    private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null, MediaWork? expected = null)
     {
         if (_mediaStore.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
             return false;
@@ -1944,6 +1960,7 @@ public partial class DownloadQueue
         if (current == null || current.Generation != owner.Generation || current.Intent == WorkIntent.Suppressed) return false;
         MediaWork? media = FindMedia(store, owner, item);
         if (media == null || string.IsNullOrWhiteSpace(media.TargetVolume) || !SameRetrieval(media, item)) return false;
+        if (expected != null && !WorkStateComparison.Equal(media, expected)) return false;
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (!media.ManualAttempt && media.HttpStatus == 404 && current.EndObservedAt is DateTimeOffset end
             && now >= end.AddHours(12))
@@ -2028,6 +2045,7 @@ public partial class DownloadQueue
         {
             _interruptedDownloads.Remove(interrupted);
             _jobs.Remove(interrupted.Identity);
+            if (interrupted.Replacement != null) _reservedSuccessors--;
             DetachFilter(interrupted);
             threadState.OutstandingJobs--;
             if (interrupted.Item.Thread is IExternalMediaWorkOwner) cancelledExternal.Add(interrupted.Item);
@@ -2041,6 +2059,7 @@ public partial class DownloadQueue
             {
                 _pendingDownloads.Remove(node);
                 _jobs.Remove(job.Identity);
+                if (job.Replacement != null) _reservedSuccessors--;
                 DetachFilter(job);
                 threadState.OutstandingJobs--;
                 if (job.Item.Thread is IExternalMediaWorkOwner) cancelledExternal.Add(job.Item);

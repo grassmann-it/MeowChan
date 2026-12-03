@@ -104,15 +104,6 @@ internal sealed class ProfileAdmission : IDisposable
         finally { EndUse(admission); }
     }
 
-    // Observational preflight, not a pin. The queue holds its epoch Use; writers
-    // still validate and pin the token at their own boundaries.
-    internal bool IsActiveOrdinary(ProfileAdmissionToken admission)
-    {
-        lock (_sync)
-            return admission.Kind == ProfileAdmissionKind.Ordinary
-                && _uses.TryGetValue(admission, out TokenUse? use) && !use.ReleaseRequested;
-    }
-
     /// <summary>
     /// Reserves the only exclusive slot. The caller must observe the returned
     /// ValueTask exactly once and dispose every granted token, even after shutdown
