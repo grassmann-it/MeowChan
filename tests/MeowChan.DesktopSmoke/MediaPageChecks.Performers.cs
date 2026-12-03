@@ -148,7 +148,9 @@ internal static partial class MediaPageChecks
         await CreatePerformerAsync(editor, "Photo");
         await RequirePerformerCoverageAsync(editor, "all");
         RequireBoundPerformerThreads(catalogFile, "Photo", "600", "800");
+        await CheckPerformerUndoAfterMetadataSaveAsync(editor, catalogFile);
 
+        occurrences.IsExpanded = true;
         sibling.IsChecked = true;
         await RequirePerformerCoverageAsync(editor, "some");
         Program.CaptureWindow(editor, "smoke-performers-partial.png");
@@ -174,6 +176,39 @@ internal static partial class MediaPageChecks
         await ClosePerformerEditorAsync(tags, editor, "MediaSelectionTagPerformers");
         tags.Close();
         await UntilAsync(() => page.SelectionTagWindow == null);
+    }
+
+    private static async Task CheckPerformerUndoAfterMetadataSaveAsync(Window editor, string catalogFile)
+    {
+        Button undo = C<Button>(editor, "MediaPersonUndo");
+        Require(undo.IsEffectivelyEnabled && undo.IsEffectivelyVisible, "The new assignment must offer Undo before editing the person.");
+        byte[] before = await File.ReadAllBytesAsync(catalogFile);
+        Guid personId = ReadPerformerId(catalogFile, "Photo");
+
+        await SavePerformerDetailsAsync(editor);
+        Require(undo.IsEffectivelyEnabled && undo.IsEffectivelyVisible, "Saving unchanged details must keep the assignment Undo available.");
+        Require(before.SequenceEqual(await File.ReadAllBytesAsync(catalogFile)), "An unchanged details save must leave the catalog byte-identical.");
+
+        await SavePerformerDetailsAsync(editor, "Alex Temporary");
+        Require(C<ListBox>(editor, "MediaPersonResults").SelectedItem?.ToString()?.Contains("Alex Temporary", StringComparison.Ordinal) == true,
+            "The editor must show the saved new name on the selected person.");
+        Require(!undo.IsEffectivelyEnabled, "A committed rename must retire the previous assignment Undo.");
+        Require(C<Button>(editor, "MediaPersonRemove").IsEffectivelyEnabled, "The selected person must still offer assignment changes after renaming.");
+        Require(ReadPerformerId(catalogFile, "Photo") == personId, "The metadata save must preserve the person ID.");
+        RequireBoundPerformerThreads(catalogFile, "Photo", "600", "800");
+
+        await SavePerformerDetailsAsync(editor, "Alex");
+        await RequirePerformerCoverageAsync(editor, "all");
+    }
+
+    private static async Task SavePerformerDetailsAsync(Window editor, string? name = null)
+    {
+        ClickPerformerButton(editor, "MediaPersonEdit");
+        TextBox field = C<TextBox>(editor, "MediaPersonName");
+        await UntilAsync(() => field.IsEffectivelyVisible);
+        if (name != null) field.Text = name;
+        ClickPerformerButton(editor, "MediaPersonSave");
+        await UntilAsync(() => !field.IsEffectivelyVisible && C<Button>(editor, "MediaPersonEdit").IsEffectivelyEnabled);
     }
 
     private static async Task RefuseReplacedPerformerOccurrenceAsync(Window editor, string profile, string catalogFile)
@@ -243,9 +278,7 @@ internal static partial class MediaPageChecks
         if (rename)
         {
             people.SelectedIndex = PersonChoiceIndex(people, "Photo");
-            ClickPerformerButton(editor, "MediaPersonEdit");
-            C<TextBox>(editor, "MediaPersonName").Text = "Alex Renamed";
-            ClickPerformerButton(editor, "MediaPersonSave");
+            await SavePerformerDetailsAsync(editor, "Alex Renamed");
             await UntilAsync(() => people.SelectedItem?.ToString()?.Contains("Alex Renamed", StringComparison.Ordinal) == true);
             await RequirePerformerCoverageAsync(editor, "all");
         }
