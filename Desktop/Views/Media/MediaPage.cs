@@ -206,7 +206,7 @@ public sealed partial class MediaPage : UserControl
             Margin = new Thickness(MediaToolbarLayout.HorizontalMargin, PageHeader.PageTopOffset, MediaToolbarLayout.HorizontalMargin, 8),
             Classes = { "workspace-page-header" }
         };
-        header.Children.Add(_title); header.Children.Add(_headerBody);
+        header.Children.Add(BuildMediaTitleBar()); header.Children.Add(_headerBody);
         _headerBody.Children.Add(_subtitle); _headerBody.Children.Add(tools); _headerBody.Children.Add(_searchCarryOffer);
         // The filter fields open as an inline section under the status line that pushes the grid down (S1, MediaPage.FilterSurface.cs);
         // what is applied stays in the header above it.
@@ -274,7 +274,13 @@ public sealed partial class MediaPage : UserControl
 
     internal bool IsAvailable
     {
-        set { _available = value; if (!value) DismissStampAsk(); UpdateStatus(); }
+        set
+        {
+            _available = value;
+            _managedImages.IsEnabled = value;
+            if (!value) DismissStampAsk();
+            UpdateStatus();
+        }
     }
 
     internal MediaLibrarySort Sort => SelectedSort;
@@ -1518,6 +1524,7 @@ public sealed partial class MediaPage : UserControl
         IReadOnlyList<MediaLibraryEntry> queueEntries = queueTiles is { Count: > 1 }
             ? queueTiles.Select(tileEntry => tileEntry.Entry).ToArray() : new[] { entry };
         if (QueueGroupMenu(session, queueEntries, Run) is { } groups) context.Add(groups);
+        AddOwnedMediaMenuItems(context, session, entry, several, Run);
         AddMd5BatchItems(context, session, queueEntries, Run);
         // The media panel's menu of a video starts with the playback group (play / pause, mute, repeat), as the reader's menu of a video does.
         // While the index is being built every action of the menu refuses (the guard above), like the selection bar's: the menu says why, on top.
@@ -1626,6 +1633,7 @@ public sealed partial class MediaPage : UserControl
         }
         finally { _localizing = false; }
         _title.Text = Texts.T("media.title");
+        LocalizeManagedImages();
         _subtitle.Text = Texts.T("media.subtitle");
         // The tools of the row beside the order are icons (M1); the name is the tooltip and the accessible name.
         IconButtons.Apply(_shuffle, "shuffle", Texts.T("media.shuffle"));

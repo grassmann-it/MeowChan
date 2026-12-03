@@ -60,7 +60,7 @@ public sealed partial class MediaPage
     /// <summary>The text the screen reader got last for the mode ("Focus mode on" / "Focus mode off"; null: never changed), for tests and smokes.</summary>
     internal string? FocusAnnouncement => _focusAnnouncement.Text;
     /// <summary>The rows above the grid that the mode hides: the toolbar with the chips, and the hint, status and filter section.</summary>
-    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _title, _subtitle };
+    internal Control[] FocusHiddenRows => new Control[] { _topRows!, _bottomRows!, _mediaTitleBar, _subtitle };
     /// <summary>Raised after the mode started or ended; the shell hides or restores the chrome around the page (the footer, the header).</summary>
     internal event Action<bool>? FocusModeChanged;
     /// <summary>The mode can start while the header is shown (an empty library has no header to hide).</summary>
@@ -126,14 +126,14 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || on == _focusMode || on && !CanToggleFocusMode) return;
         // The control that has the keyboard focus may be hidden by the change: the focus goes on where the user's attention is.
-        bool inHeader = FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
+        bool inHeader = FocusWithin(_mediaTitleBar) || FocusWithin(_topRows!) || FocusWithin(_bottomRows!), inRow = FocusWithin(_focusRow);
         _focusMode = on;
         if (on) DismissStampAsk();
         _focusRow.IsVisible = on;
         _topRows!.IsVisible = _bottomRows!.IsVisible = !on;
         // The page title and the subtitle go too: the grid gets the whole page. The counter lives on in the focus row. MP5: the rows the layout left
         // out stay out when the mode ends (the layout plan owns the subtitle, the chips and the status line).
-        _title.IsVisible = !on;
+        _mediaTitleBar.IsVisible = !on;
         ApplyLayoutPlan();
         if (!on) ToolTip.SetIsOpen(_focusFilters, false);
         RefreshFocusRow();
