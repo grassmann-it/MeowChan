@@ -86,10 +86,13 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     private readonly List<Job> _queue = new();
     private readonly Dictionary<Guid, PendingDigest> _pending = new();
     private readonly HashSet<Guid> _committing = new();
-    private readonly SemaphoreSlim _commitGate = new(1, 1);
+    private Task _commitTail = Task.CompletedTask;
     private readonly Timer _commitTimer;
     private bool _commitArmed;
     private readonly CancellationTokenSource _lifetime = new();
+    private bool _stopping;
+    private int _workerCount;
+    private TaskCompletionSource? _jobsDrained;
     private int _parallelism = DefaultParallelism;
     private int _viewQueueLimit = DefaultViewQueueLimit;
     private int _active;
@@ -167,15 +170,13 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         Job job;
         lock (_sync)
         {
-            ObjectDisposedException.ThrowIf(_lifetime.IsCancellationRequested, this);
+            ObjectDisposedException.ThrowIf(_stopping, this);
             // A user action may read above the size limit, so it never joins a job that will refuse to; any other request joins.
             if (!_running.TryGetValue(item, out Job? running) || running.Cancel.IsCancellationRequested
                 || priority == FolderSourceHashPriority.UserAction && running.Priority != FolderSourceHashPriority.UserAction)
             {
-                job = new Job(item, priority, CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token));
+                job = QueueJob(item, priority);
                 _running[item] = job;
-                // A real thread pool start: the catalog lookup, the stat and the open never run on the caller's (UI) thread.
-                _ = Task.Run(() => RunJobAsync(job));
             }
             else
             {
@@ -185,6 +186,22 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             job.Waiters++;
         }
         return WaitForAsync(job, token);
+    }
+
+    // Called with _sync held. The worker takes that lock before reading or retiring the job.
+    private Job QueueJob(Guid item, FolderSourceHashPriority priority)
+    {
+        CancellationTokenSource? cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        try
+        {
+            Job job = new(item, priority, cancellation);
+            // Dispatch must run even after cancellation, so the worker can complete Done and dispose the linked source.
+            _ = Task.Run(() => RunJobAsync(job), CancellationToken.None);
+            _workerCount++;
+            cancellation = null; // RunJobAsync now owns the linked source.
+            return job;
+        }
+        finally { cancellation?.Dispose(); }
     }
 
     private async Task<FolderSourceHashResult> WaitForAsync(Job job, CancellationToken token)
@@ -226,6 +243,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             lock (_sync)
                 if (_running.TryGetValue(job.Item, out Job? current) && ReferenceEquals(current, job)) _running.Remove(job.Item);
             job.Cancel.Dispose();
+            lock (_sync)
+                if (--_workerCount == 0) _jobsDrained?.TrySetResult();
         }
     }
 
@@ -444,7 +463,15 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 
     private async Task CommitPendingAsync()
     {
-        await _commitGate.WaitAsync().ConfigureAwait(false);
+        // The timer hands work off asynchronously. Follow it through the same commit queue as any foreground flush.
+        Task previous;
+        TaskCompletionSource finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_sync)
+        {
+            previous = _commitTail;
+            _commitTail = finished.Task;
+        }
+        await previous.ConfigureAwait(false);
         PendingDigest[] batch = Array.Empty<PendingDigest>();
         try
         {
@@ -475,7 +502,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         finally
         {
             lock (_sync) foreach (PendingDigest pending in batch) _committing.Remove(pending.Digest.Item);
-            _commitGate.Release();
+            finished.SetResult();
         }
     }
 
@@ -486,7 +513,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     {
         lock (_sync)
         {
-            if (_lifetime.IsCancellationRequested || _background is { IsCompleted: false }) { Wake(); return; }
+            if (_stopping || _background is { IsCompleted: false }) { Wake(); return; }
+            _backgroundStop?.Dispose();
             _backgroundStop = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             CancellationToken token = _backgroundStop.Token;
             _background = Task.Run(() => RunBackgroundAsync(token));
@@ -563,17 +591,33 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await StopBackgroundAsync().ConfigureAwait(false);
-        Task[] running;
+        Task jobsDrained;
+        Task? background;
         lock (_sync)
         {
-            if (_lifetime.IsCancellationRequested) return;
+            if (_stopping) return;
+            _stopping = true;
             _lifetime.Cancel(); // Cancels every job: waiting ones leave the queue, reading ones stop between two blocks.
-            running = _running.Values.Select(job => (Task)job.Done.Task).ToArray();
+            // A newer request can replace an in-flight job in _running. Drain the older workers too.
+            jobsDrained = _workerCount == 0 ? Task.CompletedTask : (_jobsDrained = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+            background = _background;
         }
-        try { await Task.WhenAll(running).ConfigureAwait(false); }
-        catch (Exception) { /* Cancelled or failed requests end here; their callers already observed them. */ }
-        // What the background pass hashed is kept: the profile is still leased while the session stops.
-        await CommitPendingAsync().ConfigureAwait(false);
-        await _commitTimer.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            await jobsDrained.ConfigureAwait(false);
+            if (background != null) { try { await background.ConfigureAwait(false); } catch (OperationCanceledException) { } }
+            await _commitTimer.DisposeAsync().ConfigureAwait(false);
+            // What the background pass hashed is kept: the profile is still leased while the session stops.
+            await CommitPendingAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_sync)
+            {
+                _backgroundStop?.Dispose();
+                _backgroundStop = null;
+                _lifetime.Dispose();
+            }
+        }
     }
 }

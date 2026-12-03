@@ -120,6 +120,50 @@ public sealed class FolderSourceReviewTests
     }
 
     [Fact]
+    public async Task DisposalWaitsForAViewReadSupersededByAUserAction()
+    {
+        using Fixture fixture = new();
+        (_, FolderSourceItem[] items) = fixture.Synthetic(1);
+        await using FolderSourceHasher hasher = new(fixture.Catalog) { Parallelism = 2 };
+        TimeSpan limit = TimeSpan.FromSeconds(10);
+        TaskCompletionSource viewEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource viewCancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseView = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int reads = 0;
+        hasher.HashFileForTests = async (_, item, token) =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+            {
+                using CancellationTokenRegistration cancellation = token.Register(() => viewCancelled.TrySetResult());
+                viewEntered.SetResult();
+                await releaseView.Task.WaitAsync(limit, CancellationToken.None);
+                token.ThrowIfCancellationRequested();
+            }
+            return (FolderSourceHashOutcome.Hashed, Digest(item.RelativePath));
+        };
+        Guid itemId = items[0].Id;
+        Task<FolderSourceHashResult> view = hasher.HashAsync(itemId, FolderSourceHashPriority.View);
+        Task? shutdown = null;
+        try
+        {
+            await viewEntered.Task.WaitAsync(limit);
+            Assert.Equal(FolderSourceHashOutcome.Hashed,
+                (await hasher.HashAsync(itemId, FolderSourceHashPriority.UserAction).WaitAsync(limit)).Outcome);
+            await hasher.FlushAsync();
+            shutdown = hasher.DisposeAsync().AsTask();
+            await viewCancelled.Task.WaitAsync(limit);
+            Assert.False(shutdown.IsCompleted);
+        }
+        finally
+        {
+            releaseView.TrySetResult();
+            if (shutdown != null) await shutdown.WaitAsync(limit);
+        }
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => view.WaitAsync(limit));
+        Assert.Equal(2, reads);
+    }
+
+    [Fact]
     public async Task WaitingViewsAreBoundedAndTheOldestGiveWayToTheNewest()
     {
         using Fixture fixture = new();
