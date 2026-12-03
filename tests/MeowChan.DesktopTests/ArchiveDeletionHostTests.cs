@@ -374,7 +374,7 @@ public sealed class ArchiveDeletionHostTests
     private static FavoriteEntry Favorite(ResourceId id) =>
         new(new FavoriteAssetKey(id, "media", "original", new string('a', 64)), 12, "file.jpg");
 
-    private static async Task WriteManifestAsync(string media, byte[] bytes)
+    internal static async Task WriteManifestAsync(string media, byte[] bytes)
     {
         await File.WriteAllBytesAsync(Path.Combine(media, "clip.webm"), bytes);
         await File.WriteAllTextAsync(Path.Combine(media, ".meowchan-manifest.json"), JsonSerializer.Serialize(new

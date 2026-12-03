@@ -18,7 +18,10 @@ public sealed class ArchiveDeletionCancellationTests
     public async Task CancellationAfterConfirmedDeleteReturnsActualIdsAndCleansOnlyThoseIds(int threadCount)
     {
         using TempDirectory temp = new();
-        new Config().SaveConfig(temp.Path); // Establish valid settings before any other profile evidence.
+        string downloads = Path.Combine(temp.Path, "downloads");
+        new Config { DownloadPath = downloads }.SaveConfig(temp.Path);
+        string MediaDirectory(ResourceId id) => StorageLayout.GetThreadDirectory(downloads, id.Source, id.Board, id.Thread!);
+        byte[] original = [1, 2, 3];
         ResourceId[] ids = Enumerable.Range(0, threadCount).Select(index => new ResourceId("4chan", "g", (900 + index).ToString())).ToArray();
         using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
         await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
@@ -28,11 +31,13 @@ public sealed class ArchiveDeletionCancellationTests
             GalleryFileMetadataStore metadata = new(lease);
             foreach (ResourceId id in ids)
             {
+                string directory = Directory.CreateDirectory(MediaDirectory(id)).FullName;
+                await ArchiveDeletionHostTests.WriteManifestAsync(directory, original);
+                await File.WriteAllTextAsync(Path.Combine(directory, "unowned.txt"), "keep");
                 await catalog.RegisterThreadAsync(new(id, $"https://boards.4chan.org/g/thread/{id.Thread}", id.Thread!,
-                    Path.Combine(temp.Path, "missing-media-" + id.Thread), true));
+                    directory, true));
                 ratings.Set(Key(id), 4);
                 favorites.SetFavorite(new(Key(id), 12, "image.png"), true);
-                string directory = Path.Combine(temp.Path, "missing-media-" + id.Thread);
                 await metadata.SetRotationAsync(GalleryFile(temp.Path, id, directory, "image.png"), 90, CancellationToken.None);
                 await metadata.AddVideoMarkAsync(GalleryFile(temp.Path, id, directory, "clip.webm"), 84_001, "Scene name", CancellationToken.None);
             }
@@ -40,32 +45,42 @@ public sealed class ArchiveDeletionCancellationTests
         await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
         await host.StartAsync();
         ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync(ids);
-        Assert.All(plan.Files.Directories, directory => Assert.Empty(directory.AssetSha256));
-        using CancellationTokenSource cancellation = new();
-        CancelOnEnumeration cancellationPoint = new(cancellation);
-        // Hashes are first enumerated after Catalog.DeleteThreadsAsync returned and
-        // the confirmed ID was recorded. This is a synchronous boundary, not a timer.
-        ArchiveDirectoryPlan[] directories = plan.Files.Directories.Select(directory => new ArchiveDirectoryPlan(
-            directory.Directory, directory.Generation, directory.Files, directory.Leftovers, directory.Blocker,
-            cancellationPoint)).ToArray();
-        plan = plan with { Files = new ArchiveFilesPlan(plan.Files.ProfileDirectory, directories) };
-
-        ArchivePermanentDeletionResult? result = null;
-        Exception? failure = await Record.ExceptionAsync(async () =>
+        Assert.False(plan.Files.HasBlockers, string.Join("; ", plan.Files.Directories.Select(item => item.Blocker)));
+        Assert.Equal(threadCount, plan.Files.Directories.Count);
+        Assert.All(plan.Files.Directories, item =>
         {
-            result = await host.DeleteArchivePermanentlyAsync(plan, cancellation.Token);
+            Assert.NotNull(item.Location);
+            Assert.Single(item.AssetSha256);
         });
-        Assert.True(cancellation.IsCancellationRequested);
-        Assert.Equal(1, cancellationPoint.Enumerations);
-        Assert.Null(failure);
-        Assert.NotNull(result);
+        using CancellationTokenSource cancellation = new();
+        List<ResourceId> committed = new();
+        ArchiveDirectoryPlan[] observed = plan.Files.Directories.Select(item =>
+        {
+            ResourceId id = ids.Single(id => MediaDirectory(id) == item.Directory);
+            // Poster hashes are consumed only after this thread's catalog deletion commits.
+            var hashes = new ObservedHashes(item.AssetSha256, () =>
+            {
+                committed.Add(id);
+                cancellation.Cancel();
+            });
+            return new ArchiveDirectoryPlan(item.Directory, item.Generation, item.Files, item.Leftovers,
+                item.Blocker, hashes, item.Location);
+        }).ToArray();
+        plan = plan with { Files = new ArchiveFilesPlan(plan.Files.ProfileDirectory, observed) };
+
+        ArchivePermanentDeletionResult result = await host.DeleteArchivePermanentlyAsync(plan, cancellation.Token);
+        Assert.True(cancellation.IsCancellationRequested, string.Join("; ", result.Errors));
         ResourceId deleted = Assert.Single(result.DeletedThreads);
+        Assert.Equal(deleted, Assert.Single(committed));
         Assert.Contains(deleted, ids);
         Assert.Null(result.RatingCleanupThreads);
         await using ArchiveReader reader = await ArchiveReader.OpenAsync(temp.Path);
         foreach (ResourceId id in ids)
         {
-            string directory = Path.Combine(temp.Path, "missing-media-" + id.Thread);
+            string directory = MediaDirectory(id);
+            // The physical phase finishes for the confirmed selection before the first catalog commit.
+            Assert.False(File.Exists(Path.Combine(directory, "clip.webm")));
+            Assert.Equal("keep", await File.ReadAllTextAsync(Path.Combine(directory, "unowned.txt")));
             GalleryEntry image = GalleryFile(temp.Path, id, directory, "image.png");
             GalleryEntry video = GalleryFile(temp.Path, id, directory, "clip.webm");
             if (id == deleted)
@@ -93,12 +108,12 @@ public sealed class ArchiveDeletionCancellationTests
         await host.DisposeAsync();
         using ProfileLease reopened = ProfileLease.Acquire(temp.Path);
         GalleryFileMetadataStore saved = new(reopened);
-        string deletedDirectory = Path.Combine(temp.Path, "missing-media-" + deleted.Thread);
+        string deletedDirectory = MediaDirectory(deleted);
         using TempDirectory backups = new();
         string destination = Path.Combine(backups.Path, "snapshot");
         ProfileManifest manifest = ProfileManifest.New(Guid.NewGuid(), ProfileManifest.Ready, new(), []);
         ProfileSnapshot.CaptureManual(reopened, destination, manifest,
-            Path.Combine(backups.Path, "downloads"), _ => long.MaxValue, default);
+            downloads, _ => long.MaxValue, default);
         string document = Path.Combine(destination, ProfileSnapshot.DataName, ProfileSnapshot.GalleryFileMetadataName);
         using var snapshotMetadata = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(document));
         var entries = snapshotMetadata.RootElement.GetProperty("entries");
@@ -214,16 +229,14 @@ public sealed class ArchiveDeletionCancellationTests
 
     private static FavoriteAssetKey Key(ResourceId id) => new(id, "image", "original", new string('a', 64));
 
-    private sealed class CancelOnEnumeration(CancellationTokenSource cancellation) : IReadOnlyList<string>
+    private sealed class ObservedHashes(IReadOnlyList<string> hashes, Action onEnumeration) : IReadOnlyList<string>
     {
-        internal int Enumerations { get; private set; }
-        public int Count => 0;
-        public string this[int index] => throw new ArgumentOutOfRangeException(nameof(index));
+        public int Count => hashes.Count;
+        public string this[int index] => hashes[index];
         public IEnumerator<string> GetEnumerator()
         {
-            Enumerations++;
-            cancellation.Cancel();
-            return Enumerable.Empty<string>().GetEnumerator();
+            onEnumeration();
+            return hashes.GetEnumerator();
         }
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
