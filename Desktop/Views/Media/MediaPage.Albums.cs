@@ -114,8 +114,8 @@ public sealed partial class MediaPage
 
     private void RequestAlbums(bool fromSelection)
     {
-        Button origin = fromSelection ? _selMore : _more;
-        origin.Flyout?.Hide();
+        Button origin = fromSelection && _selAddToAlbum.IsEffectivelyVisible ? _selAddToAlbum : fromSelection ? _selMore : _more;
+        (fromSelection ? _selMore : _more).Flyout?.Hide();
         OpenActions.Start(() => OpenAlbumsAsync(origin, fromSelection), "media.albums.open");
     }
 

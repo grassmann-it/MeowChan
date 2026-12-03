@@ -22,7 +22,7 @@ public sealed partial class MediaPage
 
     internal async Task CopySelectionTableAsync()
     {
-        if (!MatchProjectionReady || _lifetime.IsCancellationRequested || _selectionTableDialog != null
+        if (!MatchProjectionReady || _selectionBusy || _lifetime.IsCancellationRequested || _selectionTableDialog != null
             || (_owner ?? TopLevel.GetTopLevel(this) as Window) is not { } owner) return;
 
         MediaLibraryTileRow[] rows = _grid.Selection.SelectedItems.OfType<MediaLibraryTileRow>().OrderBy(row => row.Index).ToArray();

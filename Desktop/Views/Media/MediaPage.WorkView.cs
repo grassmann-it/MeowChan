@@ -224,25 +224,16 @@ public sealed partial class MediaPage
         AutomationProperties.SetName(_moreFilters, Texts.T("workview.moreFilters"));
         // UpdateUntaggedLink owns the link's state; the view only re-applies what the page last asked for.
         WorkViewGate.Apply(_untaggedLink, view, WorkViewElement.GetStateVisible(_untaggedLink));
-        // Selection bar: the row itself is state (something is selected), so its More needs no state of its own.
-        Control? previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
-        WorkViewGate.Apply(_selTag, view);
-        WorkViewGate.Apply(_selExport, view);
-        WorkViewGate.Apply(_selCopyTable, view);
-        _selCopyTable.IsEnabled = MatchProjectionReady;
-        WorkViewGate.Apply(_selQueue, view);
-        WorkViewGate.Apply(_selGallery, view);
-        WorkViewGate.Apply(_selStamp, view, stateVisible: TagServices != null);
-        if (!_stampHasTags) _selStamp.IsVisible = false;
-        WorkViewGate.Apply(_selAddToAlbum, view, stateVisible: _albumStore is not null && _grid.Selection.Count > 0);
+        // An available selection command may stay inline in any work view when the whole row fits.
+        SetSelectionAvailability(_selTag, TagServices != null);
+        SetSelectionAvailability(_selExport, ExportOriginals != null);
+        SetSelectionAvailability(_selCopyTable, true);
+        SetSelectionAvailability(_selQueue, AddToTagQueue != null);
+        SetSelectionAvailability(_selGallery, OpenGallery != null);
+        SetSelectionAvailability(_selStamp, TagServices != null && _stampHasTags);
+        SetSelectionAvailability(_selAddToAlbum, _albumStore != null);
         _selAddToAlbum.IsEnabled = CanCaptureAlbumSelection;
-        _selectionViewOverflow = Overflowed(_selTag, _selQueue, _selStamp, _selExport, _selAddToAlbum, _selCopyTable); // taken before the width hides more
-        ApplySelectionLevel(); // what the selection line's width moves under its More as well (MediaPage.Selection.cs)
-        UpdateMore(_selMore, SelectionOverflow());
-        if (previousFocus != null && _selectionActions.Children.Contains(previousFocus) && !previousFocus.IsEffectivelyVisible)
-        {
-            if (!_selMore.IsEffectivelyVisible || !_selMore.Focus()) FocusGrid();
-        }
+        FitSelectionLine();
     }
 
     // The tools of the header a view moved under More, in policy order, with their own state still wanting them (R6 raised the rest).
@@ -250,13 +241,9 @@ public sealed partial class MediaPage
     private List<Control> HeaderOverflow() => Overflowed(_layoutButton, _focus, _refresh, _shuffle, _exportAll, _manageRatings, _sizeOverviewTool, _booruOpen, _queueWalk, _taggingPageOpen, _queueAll, _tagAllMatches, _stampAllMatches, _mediaFolders, _collections, _albums)
         .Where(control => (ReferenceEquals(control, _collections) && CollectionsMovedUnderMore) || MediaToolbarLayout.IsUnderMore(_toolbarLevel, WorkViewElement.GetId(control), WorkViewPolicy.Resolve(WorkViewElement.GetId(control)!, _workView))).ToList();
 
-    // The selection line's More: what the view moved there and what the line's width moved there (FitSelectionLine), in policy order.
-    private List<Control> SelectionOverflow() => _selectionViewOverflow.Union(SelectionMovedByWidth(_selectionLevel))
-        .Where(WorkViewElement.GetStateVisible)
+    // The selection line's More contains exactly the actions that did not fit, in policy order.
+    private List<Control> SelectionOverflow() => _selectionOverflow
         .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();
-
-    // What the view itself moved under the selection line's More, as RefreshWorkView found it before the line's width hid more.
-    private List<Control> _selectionViewOverflow = new();
 
     private static List<Control> Overflowed(params Control[] controls) => controls.Where(WorkViewGate.HiddenByView)
         .OrderBy(control => WorkViewPolicy.Get(WorkViewElement.GetId(control)!).OverflowOrder).ToList();

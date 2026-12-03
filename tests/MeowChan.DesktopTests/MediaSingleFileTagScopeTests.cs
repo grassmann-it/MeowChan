@@ -91,7 +91,17 @@ public sealed class MediaSingleFileTagScopeTests
                 if (action == "selection-overflow")
                 {
                     Assert.Equal(WorkView.Barebones, page.CurrentWorkView);
-                    Assert.False(toolbarTag.IsEffectivelyVisible);
+                    // The view can show all actions on a wide row. Leave only the narrow center by using both sidebars in focus mode.
+                    page.SetFocusMode(true);
+                    page.ApplyLayout(page.PageLayout with
+                    {
+                        TagList = true, Panel = true, TagListWidth = Config.MediaTagListWidthMaximum, PanelWidth = Config.MediaPanelWidthMaximum
+                    }, save: false);
+                    await BooruTestSupport.WaitAsync(() =>
+                    {
+                        window.UpdateLayout();
+                        return !toolbarTag.IsEffectivelyVisible && page.SelectionMoreIds.Contains(selectionTagId);
+                    }, "the narrow media center to move Edit tags under More");
                     Button more = SidePanelDesignTests.ById<Button>(page, "MediaSelectionMore");
                     Assert.True(more.IsEffectivelyVisible && more.Focus());
                     MenuFlyout flyout = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);

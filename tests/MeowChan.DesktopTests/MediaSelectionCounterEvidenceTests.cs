@@ -55,16 +55,10 @@ public sealed class MediaSelectionCounterEvidenceTests
                 Assert.Equal(Texts.T("media.selection.count", 8888.ToString("N0", Texts.Culture)), counter.ReserveText);
                 Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, counter.TextWrapping);
                 Assert.Equal(Orientation.Horizontal, Get<StackPanel>("_selectionActions").Orientation);
-                // Exercise every pressure level, not just whichever label happened to fit this machine's fonts.
-                for (int level = 0; level <= 5; level++)
-                {
-                    Set("_selectionLevel", level);
-                    Invoke("ApplyClearLabel");
-                    Button clear = Get<Button>("_selClear");
-                    Assert.Equal(Texts.T(level == 0 ? "media.selection.clear" : "media.selection.clear.short"), clear.Content);
-                    Assert.Equal(Texts.T("media.selection.clear"), AutomationProperties.GetName(clear));
-                    Assert.Equal(Texts.T("media.selection.clear"), ToolTip.GetTip(clear));
-                }
+                Button clear = Get<Button>("_selClear");
+                Assert.Equal(Texts.T("media.selection.clear.short"), clear.Content);
+                Assert.Equal(Texts.T("media.selection.clear"), AutomationProperties.GetName(clear));
+                Assert.Equal(Texts.T("media.selection.clear"), ToolTip.GetTip(clear));
             }
             void Set(string name, object value) => typeof(MediaPage).GetField(name, Private)!.SetValue(page, value);
             T Get<T>(string name) => (T)typeof(MediaPage).GetField(name, Private)!.GetValue(page)!;

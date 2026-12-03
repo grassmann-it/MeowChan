@@ -74,7 +74,8 @@ internal static partial class MediaPageChecks
         await native.ChordAsync('a', MediaNativeInput.ControlLeft);
         await UntilAsync(() => page.Grid.Selection.Count == 3 && page.PanelRow?.Index == 1);
         Button selectionMore = C<Button>(page, "MediaSelectionMore");
-        Require(selectionMore.Focus(NavigationMethod.Tab) && !page.Grid.IsKeyboardFocusWithin,
+        Button selectionAction = selectionMore.IsEffectivelyVisible ? selectionMore : C<Button>(page, "MediaSelectionQueue");
+        Require(selectionAction.Focus(NavigationMethod.Tab) && !page.Grid.IsKeyboardFocusWithin,
             "The multiple-selection return must start with focus on the selection toolbar.");
         await ReturnToMediaAsync(preview, selected: 3);
         Program.CaptureWindow(window, "smoke-media-workspace-focus-return.png");

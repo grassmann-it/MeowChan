@@ -72,7 +72,7 @@ public static partial class WorkViewPolicy
         // The "N without media tags" count is derived information; Barebones leaves it out (its filter is under More filters).
         new("media.status.untagged", WorkViewPage.Media, WorkViewKind.Element, Hidden, Direct, Direct,
             Alternative: "media.filter.without-media-tags"),
-        // Selection bar: the count, the gallery and "Clear selection" are the selection itself (state, never reduced).
+        // The selection layout always shows the count and Clear. Action presence guides which commands yield first at a narrow width.
         Same("media.selection.status", WorkViewPage.Media, WorkViewKind.Element, Required),
         Same("media.selection.gallery", WorkViewPage.Media, WorkViewKind.Action, Required),
         Same("media.selection.clear", WorkViewPage.Media, WorkViewKind.Action, Required),

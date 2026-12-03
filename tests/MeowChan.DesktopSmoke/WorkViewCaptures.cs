@@ -597,7 +597,7 @@ internal static class WorkViewCaptures
         foreach (Control control in controls)
         {
             string id = WorkViewElement.GetId(control)!;
-            if (derived.Contains(id)) continue;
+            if (derived.Contains(id) || control is Button && id.StartsWith("media.selection.", StringComparison.Ordinal) && id != "media.selection.clear") continue;
             // S3: a narrow page also moves "Refresh" and "Shuffle again" under More (MediaToolbarLayout), whatever the view says.
             bool expected = WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve(id, workView)) && !MediaToolbarLayout.IsMovedUnderMore(page.ToolbarLevel, id)
                 && !page.SelectionActionsMovedByWidth.Contains(control)
