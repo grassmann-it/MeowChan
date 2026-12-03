@@ -140,6 +140,64 @@ public sealed class LocalOriginalCopyTests
     }
 
     [Theory]
+    [InlineData("replace-stage")]
+    [InlineData("rewrite-stage")]
+    [InlineData("rewrite-reuse")]
+    public async Task PublicationFenceChangesCannotBindUnverifiedTargetBytes(string change)
+    {
+        await using Fixture fixture = new();
+        var original = fixture.Item(1001, Bytes, strong: false);
+        fixture.Bind(original);
+        await fixture.DownloadAsync(original);
+
+        var target = fixture.Item(1002, Bytes, strong: true);
+        string directory = Directory.CreateDirectory(Path.GetDirectoryName(target.DestinationPath)!).FullName;
+        string? volume = DownloadVolumeIdentity.Read(directory);
+        Assert.NotNull(volume);
+        target = target.WithTargetVolume(volume).WithWorkAuthority(target.Thread.Url, 1);
+        bool reused = change == "rewrite-reuse";
+        if (reused) await File.WriteAllBytesAsync(target.DestinationPath, Bytes);
+
+        string? changedPath = null;
+        int fences = 0;
+        fixture.BeforeRequest = uri =>
+        {
+            if (uri != target.DownloadUri) return;
+            Assert.NotNull(changedPath);
+            Assert.Equal(Changed, File.ReadAllBytes(changedPath!));
+            Assert.False(File.Exists(Path.Combine(directory, MediaStore.ManifestFileName)));
+        };
+        DownloadWorker worker = new(target, new BandwidthLimiter(1L << 30), new MediaStore())
+        {
+            LocalOriginalWorkStore = fixture.Work,
+            AcquirePublicationFence = _ =>
+            {
+                if (Interlocked.Increment(ref fences) == 1)
+                {
+                    Assert.Equal(1, fixture.Requests);
+                    changedPath = reused ? target.DestinationPath : Assert.Single(Directory.GetFiles(directory, ".meowchan-media-*.part"));
+                    DateTime previousWriteTime = File.GetLastWriteTimeUtc(changedPath);
+                    if (change == "replace-stage") File.Move(changedPath, Path.Combine(fixture.Root, "retained-own-stage"));
+                    File.WriteAllBytes(changedPath, Changed);
+                    File.SetLastWriteTimeUtc(changedPath, previousWriteTime);
+                }
+                return ValueTask.FromResult<IDisposable>(new EmptyFence());
+            }
+        };
+        await worker.ExecuteAsync(CancellationToken.None).WaitAsync(TestWait.Timeout);
+
+        Assert.Equal(2, fences);
+        Assert.Equal(2, fixture.Requests);
+        var saved = Assert.IsType<MediaCommitResult>(worker.CompletedResult);
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(saved.Path));
+        Assert.NotEqual(changedPath, saved.Path);
+        Assert.Equal(Changed, await File.ReadAllBytesAsync(changedPath!));
+        Assert.Equal(Bytes, await File.ReadAllBytesAsync(original.DestinationPath));
+        var manifest = await MediaAssetReader.OpenAsync(directory);
+        Assert.Equal(saved.AssetId, manifest.FindAttachmentBinding(Assert.Single(target.AttachmentReferences).RevisionKey)!.AssetId);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ATargetAliasUsesTheRegularDownloadEvenWhenItStillNamesTheOriginalDirectory(bool redirectAtPublication)

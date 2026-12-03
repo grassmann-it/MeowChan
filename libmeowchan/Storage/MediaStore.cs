@@ -278,6 +278,7 @@ public sealed partial class MediaStore
         string temporaryPath = Path.Combine(directory, ".meowchan-media-" + Guid.NewGuid().ToString("N") + ".part");
         bool ownsTemporary = false;
         RegularProfileFileIdentity? localTemporaryIdentity = null;
+        RegularProfileFileIdentity? localFlushedIdentity = null;
 
         try
         {
@@ -305,6 +306,13 @@ public sealed partial class MediaStore
                 temporaryStream.Flush(flushToDisk: true);
                 if (policy == null && recordLocalOriginal)
                     localOriginalWritten = RegularProfileFile.TryGetIdentity(temporaryStream);
+            }
+            if (localSource != null)
+            {
+                if (localOriginalWritten is not { } flushed || RegularProfileFile.TryGetIdentity(temporaryPath) is not { } named
+                    || !NamesSameLocalFile(flushed, named) || named.Size != digest.Length)
+                    throw new LocalOriginalUnavailableException(preserveTemporary: true, targetChanged: true);
+                localFlushedIdentity = named;
             }
 
             SemaphoreSlim directoryLock = _directoryLocks.GetOrAdd(directory, _ => new SemaphoreSlim(1, 1));
@@ -394,6 +402,10 @@ public sealed partial class MediaStore
                 RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
                 authorizeCommit?.Invoke();
+                localSource?.EnsureStagingDirectory();
+                using LocalOriginalPublication? localPublication = localSource == null ? null
+                    : await LocalOriginalPublication.OpenAsync(reused ? publishedPath : temporaryPath, localSource.StagedTargetIdentity,
+                        localFlushedIdentity, digest, reused, cancellationToken).ConfigureAwait(false);
                 // Park authorizes and journals its move under the same profile lease. Keep the final name
                 // check and no-replace publish together, including files with a conflict suffix.
                 LocalOriginalReceipt? localOriginal = null;
@@ -408,15 +420,31 @@ public sealed partial class MediaStore
                         if (!AllowsLocalOriginal(item)) throw new LocalOriginalUnavailableException();
                         localSource.EnsureCurrent(publishing: true);
                     }
+                    localPublication?.EnsureCurrent();
                     if (!reused)
                     {
                         RequireTargetVolume(directory, item);
-                        _moveFile(temporaryPath, publishedPath, false);
+                        if (localPublication == null) _moveFile(temporaryPath, publishedPath, false);
+                        else localPublication.RenameTo(publishedPath);
                         ownsTemporary = false;
-                        if (localOriginalWritten is { } written && item.ContentProfileLease is { } owner)
+                        if (localPublication == null && localOriginalWritten is { } written && item.ContentProfileLease is { } owner)
                             localOriginal = CaptureLocalOriginal(owner, directory, publishedPath, digest, written);
                     }
                     return true;
+                }
+
+                Action? verifyLocalManifest = null;
+                if (localPublication != null)
+                {
+                    await localPublication.VerifyPublicationAsync(digest, reused, CancellationToken.None).ConfigureAwait(false);
+                    ProfileLease localOwner = item.ContentProfileLease!;
+                    verifyLocalManifest = () =>
+                    {
+                        localSource!.EnsureStagingDirectory();
+                        LegacyTrashMediaAccess.RequireAvailable(localOwner.ProfileDirectory, publishedPath);
+                        RegularProfileFileIdentity verified = localPublication.EnsureCurrent();
+                        if (!reused) localOriginal = CaptureLocalOriginal(localOwner, directory, publishedPath, digest, verified);
+                    };
                 }
 
                 AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,
@@ -426,7 +454,8 @@ public sealed partial class MediaStore
                 IReadOnlyList<MeowChan.Tags.MediaTagKeyHandover> handovers = fresh.Length == 0 || manifestRead.Manifest.AttachmentBindings.Count < 2
                     ? Array.Empty<MeowChan.Tags.MediaTagKeyHandover>()
                     : MeowChan.Tags.MediaTagKeyCarryOver.Handovers(manifestRead.Manifest.AttachmentBindings, fresh);
-                await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item).ConfigureAwait(false);
+                await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item,
+                    verifyLocalPublication: verifyLocalManifest).ConfigureAwait(false);
                 return ToResult(item, publishedPath, digest, reused) with
                 { AssetId = assetId, TagHandovers = handovers, LocalOriginal = localOriginal };
             }
@@ -435,13 +464,19 @@ public sealed partial class MediaStore
                 directoryLock.Release();
             }
         }
+        catch (LocalOriginalUnavailableException error) when (error.PreserveTemporary)
+        {
+            ownsTemporary = false;
+            throw;
+        }
         finally
         {
             // A refused local attempt may have found that this spelling now reaches another
             // directory. It only owns the staging name if it still identifies its own file.
             if (ownsTemporary && MatchesTargetVolume(directory, item)
                 && (localSource == null || localTemporaryIdentity is { } written
-                    && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current && NamesSameLocalFile(written, current)))
+                    && RegularProfileFile.TryGetIdentity(temporaryPath) is { } current && NamesSameLocalFile(written, current)
+                    && (localFlushedIdentity == null || current == localFlushedIdentity)))
                 DeleteOwnTemporaryFile(temporaryPath);
         }
     }
@@ -1150,7 +1185,7 @@ public sealed partial class MediaStore
     }
 
     private async Task SaveManifestAsync(string directory, ManifestRead manifestRead, CancellationToken cancellationToken,
-        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null)
+        LocalImportTargetVolume? localImportTarget = null, DownloadItem? item = null, Action? verifyLocalPublication = null)
     {
         // Old active-only writers retain their original v4 contract. A passive binding must
         // never be published under a schema whose readers could misinterpret its provenance.
@@ -1185,7 +1220,13 @@ public sealed partial class MediaStore
             }
 
             RequireTargetVolume(directory, item, localImportTarget);
-            _moveFile(temporaryPath, destination, true);
+            if (verifyLocalPublication == null) _moveFile(temporaryPath, destination, true);
+            else item!.ContentProfileLease!.RunExclusive(() =>
+            {
+                verifyLocalPublication();
+                _moveFile(temporaryPath, destination, true);
+                return true;
+            });
             ownsTemporary = false;
         }
         finally

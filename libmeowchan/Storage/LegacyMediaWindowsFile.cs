@@ -9,6 +9,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Threading;
+using MeowChan.Persistence;
 using Microsoft.Win32.SafeHandles;
 using static MeowChan.Persistence.RegularProfileFile;
 
@@ -367,6 +368,14 @@ internal sealed class LegacyMediaWindowsFile : ILegacyTrashFile
             Marshal.FreeHGlobal(nameBuffer);
             Marshal.FreeHGlobal(text);
         }
+    }
+
+    internal static bool RenameLocalOriginal(SafeFileHandle file, string path, string directoryIdentity, string name)
+    {
+        using SafeFileHandle target = OpenDirectory(path, AddFile, expectedToken: null, captureIdentity: true);
+        if (ProfileDirectoryIdentity.Capture(target).RelocationToken != directoryIdentity)
+            throw new InvalidDataException("The download directory changed.");
+        return Rename(file, target, name);
     }
 
     private static bool Rename(SafeFileHandle file, SafeFileHandle targetDirectory, string targetName)

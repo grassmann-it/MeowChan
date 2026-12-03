@@ -53,7 +53,10 @@ public sealed partial class MediaStore
             {
                 return await CommitCoreAsync(item, origin, token, null, null, null, null, localSource: origin).ConfigureAwait(false);
             }
-            catch (LocalOriginalUnavailableException) { }
+            catch (LocalOriginalUnavailableException error)
+            {
+                if (error.TargetChanged) return null;
+            }
         }
         return null;
     }
@@ -196,7 +199,12 @@ public sealed partial class MediaStore
     private static bool IsMissingLocalEvidence(Exception error) => error is IOException or InvalidDataException
         or UnauthorizedAccessException or SqliteException or JsonException or ArgumentException or NotSupportedException;
 
-    private sealed class LocalOriginalUnavailableException() : IOException("The local original could not be verified.");
+    private sealed class LocalOriginalUnavailableException(bool preserveTemporary = false, bool targetChanged = false)
+        : IOException("The local original could not be verified.")
+    {
+        internal bool PreserveTemporary { get; } = preserveTemporary;
+        internal bool TargetChanged { get; } = targetChanged;
+    }
 
     private sealed class LocalOriginalSource(MediaStore store, WorkStateStore work, MediaWork row, FileStream input,
         SafeFileHandle directoryHandle, RegularProfileFileIdentity manifestIdentity, string targetDirectory,
@@ -212,16 +220,25 @@ public sealed partial class MediaStore
         {
             try { _stagedTargetIdentity = RequireTargetDirectory(initialTargetIdentity); }
             catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
-            { throw new LocalOriginalUnavailableException(); }
+            { throw new LocalOriginalUnavailableException(targetChanged: true); }
+        }
+
+        internal string StagedTargetIdentity => _stagedTargetIdentity ?? throw new LocalOriginalUnavailableException(targetChanged: true);
+
+        internal void EnsureStagingDirectory()
+        {
+            try { RequireTargetDirectory(StagedTargetIdentity); }
+            catch (Exception error) when (error is not LocalOriginalUnavailableException && IsMissingLocalEvidence(error))
+            { throw new LocalOriginalUnavailableException(targetChanged: true); }
         }
 
         private string RequireTargetDirectory(string? expectedIdentity)
         {
-            string targetIdentity = ReadLocalDestinationIdentity(targetDirectory) ?? throw new LocalOriginalUnavailableException();
+            string targetIdentity = ReadLocalDestinationIdentity(targetDirectory) ?? throw new LocalOriginalUnavailableException(targetChanged: true);
             if (targetIdentity == _receipt.DirectoryIdentity || expectedIdentity != null && targetIdentity != expectedIdentity
                 || targetProof is { } proof && (targetIdentity != proof.DirectoryIdentity
                     || RegularProfileFile.TryGetIdentity(Path.Combine(targetDirectory, ManifestFileName)) != proof.ManifestIdentity))
-                throw new LocalOriginalUnavailableException();
+                throw new LocalOriginalUnavailableException(targetChanged: true);
             return targetIdentity;
         }
 
