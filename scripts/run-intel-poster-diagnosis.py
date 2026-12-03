@@ -17,6 +17,13 @@ CASES = (
 )
 
 
+def is_xunit_case_failure(info, method):
+    # xUnit also logs the failed case as a VSTest Error message. Only
+    # accept that companion message for the exact failed result below.
+    prefix, end, message = info.findtext('./{*}Text', '').strip().partition(']')
+    return bool(end) and prefix.startswith('[xUnit.net ') and message.strip() == f'{method} [FAIL]'
+
+
 def outcome(target, method, process):
     """A missing match, a test result, and a broken invocation are not equivalent."""
     if process['timeout'] or not process['cleanup']['complete'] or process['exit_code'] not in (0, 1):
@@ -37,12 +44,14 @@ def outcome(target, method, process):
     counters = summary.find('./{*}Counters')
     rows = root.findall('./{*}Results/{*}UnitTestResult')
     if (counters is None or int(counters.get('total', '-1')) != len(rows)
-            or any(info.get('outcome') == 'Error' for info in summary.findall('./{*}RunInfos/{*}RunInfo'))
             or any(int(counters.get(key, '0')) for key in
                    ('error', 'timeout', 'aborted', 'notRunnable', 'disconnected', 'inProgress', 'pending'))):
         raise ValueError('Invalid or infrastructure-failure TRX counters')
+    run_errors = [info for info in summary.findall('./{*}RunInfos/{*}RunInfo') if info.get('outcome') == 'Error']
     definitions = root.findall('./{*}TestDefinitions/{*}UnitTest')
     if not rows and not definitions and code == 0 and summary.get('outcome') != 'Failed':
+        if run_errors:
+            raise ValueError('TRX reports a run-level error without a case')
         return 'Missing', 'Completed TRX has no test results'
     if len(rows) != 1 or len(definitions) != 1:
         raise ValueError('Expected exactly one case result and definition')
@@ -55,6 +64,8 @@ def outcome(target, method, process):
     if any(int(counters.get(key, '-1')) != expected
            for key, expected in (('passed', int(raw == 'Passed')), ('failed', int(raw == 'Failed')))):
         raise ValueError('TRX result and counters disagree')
+    if run_errors and (raw != 'Failed' or not all(is_xunit_case_failure(info, method) for info in run_errors)):
+        raise ValueError('TRX reports a run-level error outside the expected case failure')
     if raw == 'Failed':
         return 'Failed', raw
     if code == 0 and summary.get('outcome') != 'Failed':

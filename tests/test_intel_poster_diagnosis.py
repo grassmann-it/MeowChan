@@ -65,6 +65,28 @@ class IntelPosterDiagnosisTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 classify(target, READER[1], process(1))
 
+    def test_exact_xunit_failure_log_is_not_a_runner_error(self):
+        classify = RUNNER['outcome']
+        raw = trx(READER[1], 'Failed', 'Failed')
+        expected = f'[xUnit.net 00:00:24.50]     {READER[1]} [FAIL]'
+        other_case = f'[xUnit.net 00:00:24.50]     {CONTROL[1]} [FAIL]'
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp)
+            results = target / 'results'
+            results.mkdir()
+            report = results / 'original.trx'
+            def write_run_errors(*messages):
+                entries = ''.join(f'<RunInfo outcome="Error"><Text>{text}</Text></RunInfo>' for text in messages)
+                report.write_bytes(raw.replace(b'</ResultSummary>', f'<RunInfos>{entries}</RunInfos></ResultSummary>'.encode()))
+
+            write_run_errors(expected)
+            self.assertEqual(('Failed', 'Failed'), classify(target, READER[1], process(1)))
+            for messages in ((other_case,), (expected, 'The test host exited unexpectedly')):
+                with self.subTest(messages=messages):
+                    write_run_errors(*messages)
+                    with self.assertRaises(ValueError):
+                        classify(target, READER[1], process(1))
+
     def test_control_runs_after_failed_reader_and_raw_evidence_is_unchanged(self):
         calls = []
 
