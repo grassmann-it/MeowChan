@@ -99,7 +99,7 @@ internal static class MediaTileThumbnails
         ByteKey(asset, $"@poster{width}x{height}");
 
     /// <summary>Every local video surface checks the original before leasing a decoded poster, even on a memory-cache hit.</summary>
-    internal static Task<Bitmap?> LoadPosterAsync(MediaAssetSnapshot manifest, MediaAssetReference asset, string posterCacheDirectory,
+    internal static Task<Bitmap?> LoadPosterAsync(MediaAssetSnapshot manifest, MediaAssetReference asset, string? posterCacheDirectory,
         int maximumWidth, int maximumHeight, string? key, CancellationToken token, ThumbnailDecodeGate? gate = null,
         bool useFailureBackoff = true, Func<bool>? allowsMedia = null) =>
         KeepVerifiedPosterAsync(Cache, key,
@@ -144,7 +144,7 @@ internal static class MediaTileThumbnails
             .Take(MaximumPosterCandidates).ToArray();
 
     /// <summary>Loads and leases a preview. The caller releases it once; do not add an already leased result to the cache again.</summary>
-    internal static async Task<Bitmap?> LoadAsync(MediaLibraryTile tile, ManifestOpener openManifest, string posterCacheDirectory, CancellationToken token)
+    internal static async Task<Bitmap?> LoadAsync(MediaLibraryTile tile, ManifestOpener openManifest, string? posterCacheDirectory, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         MediaLibraryEntry entry = tile.Entry;
@@ -162,7 +162,7 @@ internal static class MediaTileThumbnails
     }
 
     private static async Task<Bitmap?> LoadLibraryPosterAsync(MediaLibraryTile tile, ManifestOpener openManifest,
-        string posterCacheDirectory, CancellationToken token)
+        string? posterCacheDirectory, CancellationToken token)
     {
         string? key = MediaLibraryGrouping.ByteKey(tile.Entry) is { } bytes ? bytes + $"@poster{PosterWidth * 2}x{PosterHeight * 2}" : null;
         string assetId = tile.Entry.AssetId ?? string.Empty;
@@ -177,7 +177,7 @@ internal static class MediaTileThumbnails
 
     /// <summary>The verified local poster of the first occurrence that can supply one, or null.</summary>
     internal static async Task<(byte[] Png, string AssetId)?> PosterPngAsync(MediaLibraryTile tile, ManifestOpener openManifest,
-        string posterCacheDirectory, CancellationToken token)
+        string? posterCacheDirectory, CancellationToken token)
     {
         foreach (MediaLibraryEntry entry in Candidates(tile))
         {

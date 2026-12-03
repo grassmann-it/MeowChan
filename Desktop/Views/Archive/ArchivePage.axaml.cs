@@ -859,7 +859,7 @@ public partial class ArchivePage : UserControl
             loading.Token.ThrowIfCancellationRequested(); // Coverage can change while waiting for the manifests.
             if (video)
                 return await MediaTileThumbnails.LoadPosterAsync(match.Manifest, match.Asset,
-                    Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"),
+                    posterCacheDirectory: null,
                     maximumWidth, maximumHeight, key, loading.Token, _thumbnailGate, useFailureBackoff: false).ConfigureAwait(false);
             return await MediaTileThumbnails.KeepGatedAsync(_thumbnailGate, priority, key,
                 () => Task.Run(() => DecodeThumbnailAsync(match, loading.Token,
@@ -946,7 +946,7 @@ public partial class ArchivePage : UserControl
         ResolvedMediaAttachment resolved = selected.Resolved;
         loading.Token.ThrowIfCancellationRequested();
         return await ArchiveListThumbnails.LoadAsync(new(resolved.Snapshot, resolved.Asset),
-            Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"), loading.Token, _thumbnailGate);
+            posterCacheDirectory: null, loading.Token, _thumbnailGate);
     }, cancellationToken);
 
     internal static async Task<(CapturedAttachment Attachment, ResolvedMediaAttachment Resolved)?> ReadListPreviewAsync(

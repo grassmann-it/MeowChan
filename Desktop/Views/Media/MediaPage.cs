@@ -842,7 +842,7 @@ public sealed partial class MediaPage : UserControl
         };
     }
 
-    internal string PosterCacheDirectory { get; set; } = System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1");
+    internal string? PosterCacheDirectory { get; set; }
 
     // A decoded preview is kept by its bytes (the tile view gets a lease and gives it back), so scrolling back does not decode it again.
     private Task<Bitmap?> LoadThumbnailAsync(MediaLibraryTile tile, CancellationToken token) =>

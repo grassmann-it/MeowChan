@@ -24,7 +24,7 @@ internal static class ArchiveListThumbnails
         _ => null
     };
 
-    internal static async Task<Bitmap?> LoadAsync(ArchiveAssetRow row, string posterCacheDirectory, CancellationToken token,
+    internal static async Task<Bitmap?> LoadAsync(ArchiveAssetRow row, string? posterCacheDirectory, CancellationToken token,
         ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false)
     {
         token.ThrowIfCancellationRequested();
@@ -45,6 +45,6 @@ internal static class ArchiveListThumbnails
     }
 
     // The byte path is also testable without Avalonia or a native decoder: a verified cached poster is enough.
-    internal static Task<byte[]?> PosterPngAsync(ArchiveAssetRow row, string posterCacheDirectory, CancellationToken token) =>
+    internal static Task<byte[]?> PosterPngAsync(ArchiveAssetRow row, string? posterCacheDirectory, CancellationToken token) =>
         VideoPosterCache.GetPngAsync(row.Manifest, row.Asset, posterCacheDirectory, token, MediaTileThumbnails.Verified);
 }

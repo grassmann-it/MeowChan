@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using MeowChan.Gallery;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using SkiaSharp;
 using Serilog;
@@ -146,7 +147,7 @@ internal static class VideoPosterCache
 
     // Kept independent of Avalonia initialization so native decoder/cache acceptance can run without any display.
     internal static async Task<byte[]?> GetPngAsync(MediaAssetSnapshot manifest, MediaAssetReference asset,
-        string cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
+        string? cacheDirectory, CancellationToken token, VerifiedFileMemo? verifiedFiles = null,
         VideoPosterCacheTestSeam? testSeam = null, bool useFailureBackoff = true)
     {
         token.ThrowIfCancellationRequested();
@@ -155,6 +156,10 @@ internal static class VideoPosterCache
         if (SavedMediaTypes.Classify(asset.OriginalFileName ?? asset.Path) != SavedMediaKind.Video
             || asset.Length <= 0 || asset.Length > MaximumVideoBytes || asset.Sha256.Length != 64
             || asset.Sha256.Any(character => !char.IsAsciiHexDigit(character))) return null;
+        // Prefer the actual owner of this manifest, including an upgraded working copy or a folder session.
+        cacheDirectory ??= Path.Combine(
+            manifest.ProfileDirectory ?? ProfileUpgrade.WorkingDirectoryFor(Config.GetConfigDirectory()),
+            "cache", "video-posters-v1");
         string directory = Path.GetFullPath(cacheDirectory);
         string path = Path.Combine(directory, asset.Sha256.ToLowerInvariant() + ".png");
         // A failure belongs to one saved file: another occurrence of the same bytes may still verify and decode.

@@ -236,7 +236,7 @@ internal sealed class InspectorMediaGrid : ListBox
             {
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(
                     new ArchiveAssetRow(entry.Manifest, entry.Asset),
-                    Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"), token, gate, lowPriority: true), token);
+                    posterCacheDirectory: null, token, gate, lowPriority: true), token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested) { MediaTileThumbnails.Release(bitmap); return; }
                 _lease = bitmap;

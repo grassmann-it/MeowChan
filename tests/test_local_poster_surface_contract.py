@@ -51,7 +51,7 @@ class LocalPosterSurfaceContractTests(unittest.TestCase):
             "MediaTileThumbnails.KeepAsync(CacheKey(row), decode)")
 
     def test_archive_tile_default_video_decoder_uses_the_shared_local_poster(self):
-        self.assertIn('DecodeAsync(row, token, System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"))',
+        self.assertIn('DecodeAsync(row, token, posterCacheDirectory: null)',
                       self.archive_tile)
         decode = section(self.archive_tile, "internal static Task<Bitmap?> DecodeAsync(",
                          "public ArchiveMediaTileView()")

@@ -154,7 +154,7 @@ internal sealed class GalleryFilmstrip : Border
     internal Func<GalleryEntry, bool>? AllowsMedia { get; set; }
 
     /// <summary>The cache of video posters (the profile's cache directory unless a test supplies another).</summary>
-    internal string PosterCacheDirectory { get; set; } = System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1");
+    internal string? PosterCacheDirectory { get; set; }
 
     /// <summary>
     /// Where the flags of a tile come from (the owner reads the favourite list, the rating list and the tag index it already holds; the strip never

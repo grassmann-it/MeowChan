@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Desktop;
+using MeowChan.Persistence;
 using MeowChan.Storage;
 using SkiaSharp;
 
@@ -27,6 +28,34 @@ public sealed class VideoPosterCacheTests
         await File.WriteAllBytesAsync(asset.Path, new byte[] { 5, 6, 7, 8 });
         Assert.Null(await VideoPosterCache.GetPngAsync(manifest, asset, cache, CancellationToken.None));
         Assert.Equal(png, await File.ReadAllBytesAsync(path));
+    }
+
+    [Fact]
+    public async Task DefaultPosterCacheUsesTheMigratedWorkingProfile()
+    {
+        using TempDirectory temp = new();
+        string legacy = Directory.CreateDirectory(Path.Combine(temp.Path, "legacy")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(legacy, "user-note.txt"), "keep this source unchanged");
+        string media = Directory.CreateDirectory(Path.Combine(temp.Path, "downloads")).FullName;
+        var (_, asset) = await ManifestAsync(media);
+        using ProfileLease working = ProfileUpgrade.Open(legacy, media);
+        Assert.NotEqual(legacy, working.ProfileDirectory);
+        MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(media, working.ProfileDirectory, CancellationToken.None);
+        byte[] png = Png(80, 60);
+        VideoPosterCacheTestSeam seam = new()
+        {
+            Decoder = (verified, _) =>
+            {
+                verified.Dispose();
+                return Task.FromResult(png);
+            }
+        };
+
+        Assert.Equal(png, await VideoPosterCache.GetPngAsync(manifest, asset, cacheDirectory: null,
+            CancellationToken.None, testSeam: seam));
+        string cached = Path.Combine(working.ProfileDirectory, "cache", "video-posters-v1", asset.Sha256.ToLowerInvariant() + ".png");
+        Assert.Equal(png, await File.ReadAllBytesAsync(cached));
+        Assert.False(Directory.Exists(Path.Combine(legacy, "cache")));
     }
 
     [Fact]

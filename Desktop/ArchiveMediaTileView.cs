@@ -34,7 +34,7 @@ public sealed class ArchiveMediaTileView : UserControl
     private Rect _viewport;
     private readonly List<Visual> _visibilityAncestors = new();
     private static readonly Func<ArchiveAssetRow, CancellationToken, Task<Bitmap?>> DefaultThumbnailDecoder =
-        static (row, token) => DecodeAsync(row, token, System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"));
+        static (row, token) => DecodeAsync(row, token, posterCacheDirectory: null);
     internal Func<ArchiveAssetRow, CancellationToken, Task<Bitmap?>> ThumbnailDecoder { get; set; } = DefaultThumbnailDecoder;
 
     // Saved-media tiles show the same local video poster as the reader's post
@@ -82,7 +82,7 @@ public sealed class ArchiveMediaTileView : UserControl
     }
     internal static string UnavailableKey(ArchiveAssetRow row) =>
         UsesVideoPoster(row) ? "archive.tileVideoPosterUnavailable" : "archive.tilePreviewUnavailable";
-    internal static Task<Bitmap?> DecodeAsync(ArchiveAssetRow row, CancellationToken token, string posterCacheDirectory) =>
+    internal static Task<Bitmap?> DecodeAsync(ArchiveAssetRow row, CancellationToken token, string? posterCacheDirectory) =>
         UsesVideoPoster(row)
             ? MediaTileThumbnails.LoadPosterAsync(row.Manifest, row.Asset, posterCacheDirectory, PosterWidth, PosterHeight,
                 MediaTileThumbnails.PosterKey(row.Asset, PosterWidth, PosterHeight), token)

@@ -34,7 +34,7 @@ internal sealed class TaggingThumbnails
     internal BooruPreviewTreatment TreatmentFor(TagQueueItem item) => PreviewTreatment?.Invoke(item.ToLibraryEntry()) ?? BooruPreviewTreatment.Show;
 
     /// <summary>Where the derived video posters are kept (the same folder every surface uses).</summary>
-    internal string PosterCacheDirectory { get; set; } = System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1");
+    internal string? PosterCacheDirectory { get; set; }
 
     internal static MediaLibraryTile TileOf(TagQueueItem item)
     {

@@ -36,7 +36,7 @@ public sealed record MediaAssetReference(string AssetId, string MediaIdentifier,
 public sealed class MediaAssetSnapshot
 {
     private MediaAssetReference[] _assets;
-    private string? _trashProfileDirectory;
+    internal string? ProfileDirectory { get; private set; }
     internal bool HasReservedAssets { get; private set; }
     // A folder-source item has one real file outside its virtual manifest directory.
     internal string OriginalDirectory => _assets.Length == 0 ? Directory : Path.GetDirectoryName(_assets[0].Path)!;
@@ -73,7 +73,7 @@ public sealed class MediaAssetSnapshot
     {
         if (profileDirectory == null) return this;
         var view = (MediaAssetSnapshot)MemberwiseClone();
-        view._trashProfileDirectory = profileDirectory;
+        view.ProfileDirectory = profileDirectory;
         if (reserved is { Count: > 0 } && _assets.Any(asset => reserved.Contains(asset.Path)))
         {
             view.HasReservedAssets = true;
@@ -84,7 +84,7 @@ public sealed class MediaAssetSnapshot
     }
 
     internal void RequireReadableOriginal(string path) =>
-        LegacyTrashMediaAccess.RequireAvailable(_trashProfileDirectory, path);
+        LegacyTrashMediaAccess.RequireAvailable(ProfileDirectory, path);
 
     public string Directory { get; }
     public MediaManifestStatus Status { get; }
@@ -199,7 +199,7 @@ public sealed class MediaAssetSnapshot
                 RequireReadableOriginal(asset.Path);
                 // A park and restore may both finish while bytes are being verified. The handle must
                 // still name the restored original, including when a displaced file had identical bytes.
-                if (_trashProfileDirectory != null && RegularProfileFile.TryGetIdentity(ownedStream) is { } opened
+                if (ProfileDirectory != null && RegularProfileFile.TryGetIdentity(ownedStream) is { } opened
                     && RegularProfileFile.TryGetIdentity(asset.Path) != opened)
                     throw new IOException("The recorded media file changed while it was being opened.");
                 verifiedStream = ownedStream;
@@ -216,7 +216,7 @@ public sealed class MediaAssetSnapshot
     private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)
     {
         if (directoryIdentity != null) return directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(path));
-        if (_trashProfileDirectory != null) return RegularProfileFile.OpenRead(path);
+        if (ProfileDirectory != null) return RegularProfileFile.OpenRead(path);
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }

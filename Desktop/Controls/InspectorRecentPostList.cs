@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -320,7 +319,7 @@ internal sealed class InspectorRecentPostList : ListBox
             try
             {
                 Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
-                    Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1"), token, gate, lowPriority: true), token);
+                    posterCacheDirectory: null, token, gate, lowPriority: true), token);
                 if (bitmap == null) return;
                 if (token.IsCancellationRequested) { MediaTileThumbnails.Release(bitmap); return; }
                 _lease = bitmap;
