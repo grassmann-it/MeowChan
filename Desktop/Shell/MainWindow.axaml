@@ -456,7 +456,7 @@
                                 <WrapPanel>
                                     <Button x:Name="DownloadsWatcherReload" Classes="localized" Tag="booru.ui.watchers.retry" IsVisible="False" />
                                     <Button x:Name="DownloadsWatcherContentRules" AutomationProperties.AutomationId="DownloadsWatcherContentRules" Classes="localized primary" Tag="booru.content.title" IsVisible="False" />
-                                    <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.openBooru" IsVisible="False" />
+                                    <Button x:Name="DownloadsWatcherBrowse" Classes="localized" Tag="downloads.watcher.setup" IsVisible="False" />
                                 </WrapPanel>
                             </StackPanel>
                             <ListBox x:Name="DownloadsWatcherList" Grid.Row="1" SelectionMode="Single"
@@ -656,7 +656,7 @@
                                 <StackPanel Spacing="{StaticResource Workspace.Space.4}">
                                     <Button x:Name="DownloadsWatcherCheck" Classes="primary" />
                                     <Button x:Name="DownloadsWatcherPause" />
-                                    <Button x:Name="DownloadsWatcherOpenBooru" Classes="localized" Tag="downloads.watcher.openBooru" />
+                                    <Button x:Name="DownloadsWatcherOpenBooru" Classes="localized" Tag="downloads.watcher.returnToCard" />
                                     <Button x:Name="DownloadsWatcherOpenLatestLocal" />
                                     <Button x:Name="DownloadsWatcherAccount" Classes="localized" Tag="booru.accounts.title" IsVisible="False" />
                                 </StackPanel>
@@ -674,7 +674,7 @@
                                         <Button x:Name="DownloadsWatcherFindingsNext" Classes="localized" Tag="booru.ui.page.next" />
                                     </WrapPanel>
                                     <WrapPanel ItemSpacing="4" LineSpacing="4">
-                                        <Button x:Name="DownloadsWatcherOpenPost" Classes="localized" Tag="downloads.watcher.openPost" />
+                                        <Button x:Name="DownloadsWatcherOpenPost" Classes="localized" Tag="downloads.watcher.fetchPost" />
                                         <Button x:Name="DownloadsWatcherOpenMedia" Classes="localized" Tag="booru.ui.result.showInMedia" IsVisible="False" />
                                     </WrapPanel>
                                 </StackPanel>
