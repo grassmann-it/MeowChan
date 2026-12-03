@@ -393,7 +393,8 @@ public sealed partial class MediaPage
     internal Func<bool> CaptureMediaPersonScope(bool trackSelection = true)
     {
         long query = _queryVersion, boundary = _stampBoundaryVersion, selection = _selectionStamp;
-        return () => SingleTagScopeIsCurrent(query, boundary) && (!trackSelection || selection == _selectionStamp);
+        return () => !_lifetime.IsCancellationRequested && IsEffectivelyVisible && query == _queryVersion
+            && boundary == _stampBoundaryVersion && (!trackSelection || selection == _selectionStamp);
     }
 
     private static MediaSelectionTagServices GuardTagWrites(MediaSelectionTagServices services, Func<bool> current, CancellationToken scopeToken)
