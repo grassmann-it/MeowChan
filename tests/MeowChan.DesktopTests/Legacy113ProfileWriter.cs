@@ -132,6 +132,24 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
         Assert.True(File.Exists(file));
     }
 
+    internal async Task CheckMigratedTabsResistLegacySaveAsync(string originalProfile, string restoredProfile)
+    {
+        Type storeType = _desktop.GetType("MeowChan.Desktop.Booru.BooruSearchTabStore", true)!;
+        using var sourceLease = (IDisposable)Call(_lease, null, "Acquire", originalProfile)!;
+        object sourceAdmission = Get(sourceLease, "Admission")!;
+        Call(sourceAdmission.GetType(), sourceAdmission, "CompleteStartup");
+        object populated = LoadTabs(storeType, New(storeType, sourceLease));
+        Assert.Equal(33, Assert.IsAssignableFrom<Array>(Get(populated, "Tabs")).Length);
+
+        using var restoredLease = (IDisposable)Call(_lease, null, "Acquire", restoredProfile)!;
+        object admission = Get(restoredLease, "Admission")!;
+        Call(admission.GetType(), admission, "CompleteStartup");
+        object store = New(storeType, restoredLease);
+        Assert.Null(ReadTabs(storeType, store));
+        Call(storeType, store, "Save", populated, 30);
+        Assert.False(await (Task<bool>)Get(store, "PendingSave")!);
+    }
+
     internal static void CheckMigratedBooruTabs(string profile)
     {
         using ProfileLease lease = ProfileLease.Acquire(profile);
@@ -265,15 +283,20 @@ internal sealed class Legacy113ProfileWriter : AssemblyLoadContext, IDisposable
 
     private object LoadTabs(Type storeType, object store)
     {
+        object? snapshot = ReadTabs(storeType, store);
+        Assert.NotNull(snapshot);
+        Assert.IsType(_desktop.GetType("MeowChan.Desktop.Booru.BooruTabSnapshot", true)!, snapshot);
+        return snapshot;
+    }
+
+    private object? ReadTabs(Type storeType, object store)
+    {
         Type viewType = _desktop.GetType("MeowChan.Desktop.Booru.BooruSearchView", true)!;
         ConstructorInfo constructor = viewType.GetConstructors().Single(item => item.GetParameters().Length == 16);
         object blank = constructor.Invoke(constructor.GetParameters().Select(parameter =>
             parameter.ParameterType == typeof(string) ? "danbooru"
             : parameter.ParameterType.IsValueType ? Activator.CreateInstance(parameter.ParameterType) : null).ToArray());
-        object? snapshot = Call(storeType, store, "Load", blank, 30, null);
-        Assert.NotNull(snapshot);
-        Assert.IsType(_desktop.GetType("MeowChan.Desktop.Booru.BooruTabSnapshot", true)!, snapshot);
-        return snapshot;
+        return Call(storeType, store, "Load", blank, 30, null);
     }
 
     private const BindingFlags Members = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
