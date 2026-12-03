@@ -62,8 +62,7 @@ internal sealed partial class LegacyTrashStore
     internal static LegacyTrashDirectoryReservations ReadDirectoryReservations(string profileDirectory)
     {
         var result = new LegacyTrashDirectoryReservations();
-        string path = Path.Combine(ProfileLease.NormalizeDirectory(profileDirectory), FileName);
-        using SqliteConnection? db = Open(path, create: false, readOnly: true, out _);
+        using SqliteConnection? db = OpenReservations(profileDirectory);
         if (db == null) return result;
         using var command = db.CreateCommand();
         // A copy of the profile cannot act on another owner's parked object, but must protect its name.
