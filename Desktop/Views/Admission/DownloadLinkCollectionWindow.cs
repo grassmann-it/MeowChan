@@ -1,0 +1,261 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+
+namespace MeowChan;
+
+internal sealed class DownloadLinkCollectionWindow : Window, IDisposable
+{
+    private readonly DownloadLinkCollection _collection = new();
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkTarget?[]>> _classify;
+    private readonly Func<Task<string?>> _readClipboard;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly TextBox _draft = new() { AcceptsReturn = true, MinHeight = 66, MaxHeight = 120, TextWrapping = TextWrapping.Wrap };
+    private readonly ListBox _list = new();
+    private readonly CheckBox _group = new();
+    private readonly Button _review = new();
+    private readonly Button _paste = new();
+    private readonly Button _submit = new() { Classes = { "primary" } };
+    private readonly Button _cancel = new();
+    private readonly TextBlock _hint = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _error = new();
+    private bool _busy, _closed, _disposed;
+    private string? _errorKey;
+    private object? _errorArgument;
+    private IDataTransfer? _dragTransfer;
+    private DroppedContent? _dragContent;
+
+    internal DownloadLinkCollectionWindow(string? draft,
+        Func<IReadOnlyList<string>, CancellationToken, Task<DownloadLinkTarget?[]>> classify,
+        Func<Task<string?>> readClipboard)
+    {
+        _classify = classify;
+        _readClipboard = readClipboard;
+        _draft.Text = draft;
+        DialogWindow.Configure(this, DialogSize.L, modal: true);
+        AutomationProperties.SetAutomationId(this, "DownloadsLinkCollection");
+        AutomationProperties.SetAutomationId(_draft, "DownloadsLinkCollectionDraft");
+        AutomationProperties.SetAutomationId(_list, "DownloadsLinkCollectionRows");
+        AutomationProperties.SetAutomationId(_review, "DownloadsLinkCollectionReview");
+        AutomationProperties.SetAutomationId(_paste, "DownloadsLinkCollectionClipboard");
+        AutomationProperties.SetAutomationId(_submit, "DownloadsLinkCollectionSubmit");
+        AutomationProperties.SetLiveSetting(_summary, AutomationLiveSetting.Polite);
+        _list.ItemTemplate = new FuncDataTemplate<DownloadLinkReviewRow>((row, _) => row == null ? null : PresentRow(row));
+        var input = new StackPanel
+        {
+            Spacing = 8,
+            Children = { _hint, _draft, new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Children = { _review, _paste, _group } } }
+        };
+        var body = new Border { Padding = new Thickness(16, 0, 16, 8), Child = _list };
+        DialogWindow.Frame(this, DialogFrame.Build(input, body,
+            DialogFooter.Build(_submit, [_cancel], _summary, statusAbove: true), DialogFrame.ErrorStrip(_error), fillBody: true), modal: true);
+        DialogEscape.Attach(this);
+        DragDrop.SetAllowDrop(_list, true);
+        DragDrop.AddDragOverHandler(_list, OnDragOver);
+        DragDrop.AddDropHandler(_list, OnDrop);
+        DragDrop.AddDragLeaveHandler(_list, (_, _) => EndDrag());
+        _draft.TextChanged += (_, _) => RefreshActions();
+        _group.IsCheckedChanged += (_, _) => RefreshRows();
+        _review.Click += async (_, _) => await CollectAsync(() => Task.FromResult(_draft.Text), DownloadLinkOrigin.Editor);
+        _paste.Click += async (_, _) => await CollectAsync(_readClipboard, DownloadLinkOrigin.Clipboard);
+        _cancel.Click += (_, _) => Close();
+        _submit.Click += (_, _) =>
+        {
+            if (_busy || !string.IsNullOrWhiteSpace(_draft.Text)) return;
+            string[] selected = _collection.SelectedEntries();
+            if (selected.Length > 0) Close(selected);
+        };
+        Opened += async (_, _) =>
+        {
+            _draft.Focus();
+            if (!string.IsNullOrWhiteSpace(_draft.Text))
+                await CollectAsync(() => Task.FromResult(_draft.Text), DownloadLinkOrigin.Editor);
+        };
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            if (!_disposed) _lifetime.Cancel();
+            EndDrag();
+        };
+        Texts.Changed += OnLanguageChanged;
+        Localize();
+    }
+
+    private async Task CollectAsync(Func<Task<string?>> read, DownloadLinkOrigin origin)
+    {
+        if (_busy || _closed) return;
+        _busy = true;
+        SetError(null);
+        RefreshActions();
+        bool readingClipboard = origin == DownloadLinkOrigin.Clipboard;
+        try
+        {
+            string? text = await read();
+            if (_closed) return;
+            readingClipboard = false;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                if (origin == DownloadLinkOrigin.Clipboard) SetError("clipboard.empty");
+                return;
+            }
+            await _collection.CollectAsync(text, origin, _classify, _lifetime.Token);
+            if (_closed) return;
+            if (origin == DownloadLinkOrigin.Editor && _draft.Text == text) _draft.Text = string.Empty;
+            RefreshRows();
+        }
+        catch (OperationCanceledException) when (_closed) { }
+        catch (Exception error)
+        {
+            if (!_closed)
+            {
+                if (readingClipboard) SetError("clipboard.readFailed");
+                else SetError("downloads.collectLinks.failed", error.Message);
+            }
+        }
+        finally
+        {
+            _busy = false;
+            if (!_closed) RefreshActions();
+        }
+    }
+
+    private void OnDragOver(object? sender, DragEventArgs e)
+    {
+        if (!_busy && !ReferenceEquals(_dragTransfer, e.DataTransfer))
+        {
+            _dragTransfer = e.DataTransfer;
+            try { _dragContent = DroppedLinks.Read(e.DataTransfer); }
+            catch (Exception) { _dragContent = null; }
+        }
+        e.DragEffects = !_busy && _dragContent?.Kind == DroppedContentKind.Links
+            ? DroppedLinks.AcceptedEffect(e.DragEffects) : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnDrop(object? sender, DragEventArgs e)
+    {
+        // Read while the platform still owns the transfer.
+        OnDragOver(sender, e);
+        string? text = _dragContent?.Text;
+        EndDrag();
+        if (e.DragEffects != DragDropEffects.None && text != null)
+            await CollectAsync(() => Task.FromResult<string?>(text), DownloadLinkOrigin.Drop);
+    }
+
+    private void EndDrag()
+    {
+        _dragTransfer = null;
+        _dragContent = null;
+    }
+
+    private Control PresentRow(DownloadLinkReviewRow row)
+    {
+        string origin = Texts.T(row.Origin switch
+        {
+            DownloadLinkOrigin.Clipboard => "clipboard.title",
+            DownloadLinkOrigin.Drop => "downloads.collectLinks.drop",
+            _ => "downloads.collectLinks.editor"
+        });
+        string location = Texts.T("downloads.collectLinks.line", row.Number, origin, row.Line);
+        string? status = row.State switch
+        {
+            DownloadLinkState.Invalid => Texts.T("downloads.collectLinks.invalid"),
+            DownloadLinkState.Unsupported => Texts.T("downloads.collectLinks.unsupported"),
+            DownloadLinkState.Duplicate => Texts.T("downloads.collectLinks.duplicate", row.FirstOccurrence),
+            _ => null
+        };
+        DownloadLinkTarget? target = row.Target;
+        string? destination = target == null ? null : target.Source + (target.Board == null ? string.Empty : $" /{target.Board}/");
+        var address = new SelectableTextBlock { Text = row.Entry, TextWrapping = TextWrapping.Wrap };
+        var rowBody = new StackPanel { Spacing = 4, Children = { address } };
+        if (target?.Title is { Length: > 0 } title) rowBody.Children.Add(Wrap(title));
+        rowBody.Children.Add(Wrap(string.Join(" · ", new[] { location, status, destination,
+            target?.SourceDisabled == true ? Texts.T("downloads.collectLinks.disabledSource") : null }.Where(value => value != null))));
+
+        if (row.State != DownloadLinkState.Ready) return rowBody;
+        var choose = new CheckBox { IsChecked = row.Selected, VerticalAlignment = VerticalAlignment.Top };
+        AutomationProperties.SetName(choose, row.Entry);
+        AutomationProperties.SetHelpText(choose, location);
+        choose.IsCheckedChanged += (_, _) =>
+        {
+            row.Selected = choose.IsChecked == true;
+            RefreshActions();
+        };
+        var controls = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 8,
+            Children = { choose, rowBody } };
+        Grid.SetColumn(rowBody, 1);
+        return controls;
+    }
+
+    private static TextBlock Wrap(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+
+    private void RefreshRows()
+    {
+        IEnumerable<DownloadLinkReviewRow> rows = _collection.Rows;
+        if (_group.IsChecked == true)
+            rows = rows.GroupBy(row => (row.Target?.Source, row.Target?.Board)).SelectMany(group => group);
+        _list.ItemsSource = rows.ToArray();
+    }
+
+    private void RefreshActions()
+    {
+        bool hasDraft = !string.IsNullOrWhiteSpace(_draft.Text);
+        int selected = _collection.Rows.Count(row => row.Selected);
+        _draft.IsReadOnly = _busy;
+        _review.IsEnabled = !_busy && hasDraft;
+        _paste.IsEnabled = !_busy;
+        _submit.IsEnabled = !_busy && !hasDraft && selected != 0;
+        _summary.Text = _busy ? Texts.T("downloads.collectLinks.checking")
+            : Texts.T("downloads.collectLinks.count", selected, _collection.Rows.Count);
+    }
+
+    private void SetError(string? key, object? argument = null)
+    {
+        _errorKey = key;
+        _errorArgument = argument;
+        _error.Text = key == null ? null : argument == null ? Texts.T(key) : Texts.T(key, argument);
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed) Localize();
+    });
+
+    private void Localize()
+    {
+        Title = Texts.T("downloads.collectLinks.menu");
+        _hint.Text = Texts.T("downloads.collectLinks.hint");
+        _group.Content = Texts.T("downloads.collectLinks.group");
+        _review.Content = Texts.T("downloads.collectLinks.review");
+        _paste.Content = Texts.T("downloads.collectLinks.clipboard");
+        _submit.Content = Texts.T("downloads.collectLinks.submit");
+        _cancel.Content = Texts.T("action.cancel");
+        AutomationProperties.SetName(_draft, Texts.T("downloads.collectLinks.editor"));
+        AutomationProperties.SetName(_list, Title);
+        SetError(_errorKey, _errorArgument);
+        RefreshRows();
+        RefreshActions();
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        Texts.Changed -= OnLanguageChanged;
+        _lifetime.Dispose();
+    }
+}

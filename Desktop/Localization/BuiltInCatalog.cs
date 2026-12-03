@@ -433,6 +433,7 @@ internal static class BuiltInCatalog
             .Concat(DownloadsWatcherCatalog.Entries)
             .Concat(BooruPreviewPrivacyCatalog.Entries)
             .Concat(DownloadsArchiveOnceCatalog.Entries)
+            .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
             .Concat(MarketplaceTextCatalog.Entries).Concat(SourcesPluginsCatalog.Entries).Concat(SourceOnboardingCatalog.Entries).ToDictionary(entry => entry.Key, entry => entry.English, StringComparer.Ordinal));
@@ -442,6 +443,7 @@ internal static class BuiltInCatalog
             .Concat(DownloadsWatcherCatalog.Entries)
             .Concat(BooruPreviewPrivacyCatalog.Entries)
             .Concat(DownloadsArchiveOnceCatalog.Entries)
+            .Concat(DownloadsLinkCollectionCatalog.Entries)
             .Concat(DownloadStorageCatalog.Entries)
             .Concat(LegacyTrashCatalog.Entries)
             .Concat(MarketplaceTextCatalog.Entries).Concat(SourcesPluginsCatalog.Entries).Concat(SourceOnboardingCatalog.Entries).ToDictionary(entry => entry.Key, entry => entry.German, StringComparer.Ordinal));

@@ -23,6 +23,7 @@ public partial class MainWindow
     private readonly MenuItem _monitorClipboardItem = new() { ToggleType = MenuItemToggleType.CheckBox };
     private readonly MenuItem _importClipboardItem = new();
     private readonly MenuItem _archiveThreadOnceItem = new();
+    private readonly MenuItem _collectDownloadLinksItem = new();
     private readonly MenuItem _importVideoLinkItem = new();
     private readonly MenuItem _lastAdmissionItem = new();
     private readonly MenuItem _downloadStorageItem = new();
@@ -58,7 +59,7 @@ public partial class MainWindow
             ItemsSource = new Control[]
             {
                 _submitOnPasteItem, _monitorClipboardItem, new Separator(),
-                _importClipboardItem, _archiveThreadOnceItem, _importVideoLinkItem, _lastAdmissionItem,
+                _importClipboardItem, _collectDownloadLinksItem, _archiveThreadOnceItem, _importVideoLinkItem, _lastAdmissionItem,
                 new Separator(), _downloadRecheckSettingsItem, _downloadStorageItem
             }
         };
@@ -68,6 +69,7 @@ public partial class MainWindow
         _monitorClipboardItem.Click += OnIntakeSettingClick;
         _importClipboardItem.Click += OnEmptyStateImportClick;
         _archiveThreadOnceItem.Click += (_, _) => OpenActions.Start(ArchiveThreadOnceAsync, "downloads.archive-once");
+        _collectDownloadLinksItem.Click += (_, _) => OpenActions.Start(OpenDownloadLinkCollectionAsync, "downloads.collect-links");
         _importVideoLinkItem.Click += (_, _) => OpenActions.Start(OpenVideoImportAsync, "downloads.video-import");
         _downloadStorageItem.Click += OnDownloadStorageMenuClick;
         _downloadRecheckSettingsItem.Click += OnDownloadRecheckSettingsClick;
@@ -93,6 +95,8 @@ public partial class MainWindow
         WorkspaceIcons.MakeSquare(DownloadsIntakeMenuButton, WorkspaceIcons.More, Texts.T("downloads.intakeMenu"));
         _monitorClipboardItem.Header = Texts.T("settings.monitorClipboard");
         CommandBindings.Apply(_importClipboardItem, "watch.import-clipboard");
+        _collectDownloadLinksItem.Header = Texts.T("downloads.collectLinks.menu");
+        AutomationProperties.SetAutomationId(_collectDownloadLinksItem, "DownloadsCollectLinks");
         _archiveThreadOnceItem.Header = Texts.T("downloads.archiveOnce.menu");
         AutomationProperties.SetAutomationId(_archiveThreadOnceItem, "DownloadsArchiveThreadOnce");
         AutomationProperties.SetHelpText(_archiveThreadOnceItem, Texts.T("downloads.archiveOnce.hint"));
@@ -156,7 +160,7 @@ public partial class MainWindow
         _monitorClipboardItem.IsChecked = _config.MonitorClipboardUrls;
         UpdateIntakeSettingsAvailability();
         _importClipboardItem.IsEnabled = AddUrlButton.IsEnabled && !WorkspaceCommandBusy;
-        _archiveThreadOnceItem.IsEnabled = CanUseDownloadsIntakeAction;
+        _archiveThreadOnceItem.IsEnabled = _collectDownloadLinksItem.IsEnabled = CanUseDownloadsIntakeAction;
         _importVideoLinkItem.IsEnabled = CanOpenManualImport;
         _lastAdmissionItem.IsEnabled = !_admissionPending && _admissionResults.Count > 0;
         _downloadStorageItem.IsEnabled = _restoreCompleted && !_isClosing && !WorkspaceCommandBusy;
