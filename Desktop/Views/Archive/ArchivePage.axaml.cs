@@ -132,7 +132,7 @@ public partial class ArchivePage : UserControl
 
     public ArchivePage()
     {
-        InitializeComponent(); InitializeThreadFind(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeTransferPreview(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle();
+        InitializeComponent(); InitializeThreadFind(); InitializeReaderThreadInfo(); InitializeUnifiedSearch(); InitializeReferencePageKeys(); InitializeTransferPreview(); InitializeArchiveResultActions(); InitializeSuggestions(); InitializeSearchEditors(); InitializeArchiveSelection(); InitializeArchiveMediaCommands(); InitializeRatingCommands(); InitializeMediaPositionInput(); InitializeMediaSelection(); InitializeThreadFavoriteCommands(); InitializePrivateTags(); InitializeArchiveColumnMenus(); InitializeStatusOverlay(); InitializeReaderToolbarIcons(); InitializeThreadListToggle();
         // GridSplitter handles the pointer release internally and raises DragCompleted at the end of a drag.
         ArchiveSplitter.DragCompleted += async (_, _) => await SaveArchiveSplitAsync();
         // Navigation scrolls explicitly; selection must not re-anchor while media is loading.
@@ -662,7 +662,7 @@ public partial class ArchivePage : UserControl
         bool stub = verdict.Visibility == ReaderPostVisibility.Stub;
         (string text, IReadOnlyList<ArchiveTextMark> marks) = stub ? (string.Empty, Array.Empty<ArchiveTextMark>())
             : ArchiveText.PlainTextWithMarks(post.Html);
-        if (text.Length > 65536) text = text[..65536] + "\n\n" + Texts.T("archive.displayLimit");
+        if (text.Length > ReaderBodyFormatting.DisplayTextLimit) text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + Texts.T("archive.displayLimit");
         // A post without text of its own (after trimming) shows its images larger (R6); hidden media and stubs keep the ordinary width.
         int textlessWidth = !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
             ? ReaderDisplayPreferences.EffectiveTextlessWidth(ReaderThumbnailWidth, _readerDisplayPreferences.Media, _largeReader)
@@ -1199,6 +1199,7 @@ public partial class ArchivePage : UserControl
 
     private void Localize()
     {
+        DismissReaderThreadInfo();
         foreach (Control control in this.GetLogicalDescendants().Concat(ArchiveReaderPane.GetLogicalDescendants()).OfType<Control>().Distinct())
         {
             if (control.Tag is not string key || !control.Classes.Contains("localized")
@@ -1277,6 +1278,7 @@ public partial class ArchivePage : UserControl
         CloseQuotePreview();
         CloseQuickSettings();
         _ended = true;
+        DismissReaderThreadInfo();
         ClearReplyDrafts();
         _pageKeyContext.Dispose();
         _sidebarKeyContext?.Dispose();

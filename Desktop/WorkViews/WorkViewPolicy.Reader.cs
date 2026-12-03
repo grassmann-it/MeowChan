@@ -19,7 +19,8 @@ public static partial class WorkViewPolicy
     private static string[] ReaderKeepVisible() =>
     [
         "reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags", "reader.toolbar.export",
-        "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"
+        "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+        "reader.toolbar.thread-info", "reader.toolbar.thread-day"
     ];
 
     private static int ReaderOrder(string id) => 10 * (System.Array.IndexOf(ReaderKeepVisible(), id) + 1);
@@ -50,6 +51,8 @@ public static partial class WorkViewPolicy
         ReaderTool("reader.toolbar.gallery", Direct, Direct, Direct, "gallery.open"),
         ReaderTool("reader.toolbar.read", Direct, Direct, Direct, "reader.expand"),
         ReaderTool("reader.toolbar.find", Overflow, Direct, Direct, "reader.find"),
+        ReaderTool("reader.toolbar.thread-info", Overflow, Overflow, Overflow, null),
+        ReaderTool("reader.toolbar.thread-day", Overflow, Overflow, Overflow, null),
         ReaderTool("reader.toolbar.tags", Overflow, Direct, Direct, "thread.tags"),
         ReaderTool("reader.toolbar.export", Overflow, Direct, Direct, "export.open-html-dialog"),
         // R2: the thread's downloader-side actions (capture, check now, retry media, media rules, details, folder, source, link, watch);

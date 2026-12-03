@@ -39,6 +39,7 @@ internal sealed record ReaderBodyDocument(string Text, IReadOnlyList<ReaderBodyS
 
 internal static class ReaderBodyFormatting
 {
+    internal const int DisplayTextLimit = 65536;
     // Shared with the HTML export: ">>123" and ">>>/board/" start a reference, not greentext.
     internal static bool IsGreentextLine(ReadOnlySpan<char> line) => MeowChan.Archive.ArchiveText.IsGreentextLine(line);
 
@@ -117,6 +118,16 @@ internal static class ReaderBodyFormatting
             else merged.Add(segment);
         }
         return new ReaderBodyDocument(shown.ToString(), merged.AsReadOnly(), labels.Any(pair => !placed.Contains(pair.Label)));
+    }
+
+    internal static IEnumerable<Uri> VisibleLinks(string text, IReadOnlyList<ArchiveTextMark> marks, bool spoilersShown, bool textClipped)
+    {
+        // Use the reader's accepted ranges, including the whole-link check for partially concealed URLs.
+        return ResolveLinks(text, marks, ArchiveBodyRuns.Split(text, marks))
+            .Where(link => (!link.SpansSpoiler || spoilersShown)
+                && !(textClipped && link.End == text.Length))
+            .Select(link => link.Uri)
+            .DistinctBy(uri => uri.AbsoluteUri, StringComparer.Ordinal);
     }
 
     private readonly record struct ResolvedLink(int Start, int End, Uri Uri, bool SpansSpoiler);

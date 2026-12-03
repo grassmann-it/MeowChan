@@ -46,6 +46,7 @@ public partial class ArchivePage
 
     private ReaderPostProjection? _projection;
     private ReaderPostProjection? _announcedProjection;
+    private ReaderPostProjection? _announcedVisibleThreadProjection;
     private ReaderQuoteGraph? _quoteGraph;
     private int _projectionRequest;
     private CancellationTokenSource? _projectionCancellation;
@@ -68,6 +69,28 @@ public partial class ArchivePage
     /// <summary>Raised after the shown order of the open thread changed (a new thread, a view switch, a reveal).</summary>
     internal event EventHandler? ProjectionChanged;
     internal bool IsProjectionPending => _projectionReady != null || _projectionRebuildQueued;
+
+    // Derived lists must wait for classification, including when the reader keeps old rows while rebuilding.
+    internal ReaderPostProjection? VisibleThreadProjection
+    {
+        get
+        {
+            if (_ended || IsProjectionPending || Projection is not { } projection) return null;
+            return projection.IsIdentity && _postClassifiers.Any(classifier => classifier.IsActive(projection.Thread.Summary.Id))
+                ? null : projection;
+        }
+    }
+
+    internal event EventHandler? VisibleThreadProjectionChanged;
+
+    private void AnnounceVisibleThreadProjection()
+    {
+        ReaderPostProjection? visible = VisibleThreadProjection;
+        if (ReferenceEquals(visible, _announcedVisibleThreadProjection)) return;
+        _announcedVisibleThreadProjection = visible;
+        VisibleThreadProjectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>The anchor restoration after the latest view change (smoke seam).</summary>
     internal Task ReaderViewTask { get; private set; } = Task.CompletedTask;
 
@@ -193,6 +216,7 @@ public partial class ArchivePage
         }
         if (_projectionRebuildQueued) return;
         _projectionRebuildQueued = true;
+        AnnounceVisibleThreadProjection();
         Dispatcher.UIThread.Post(() =>
         {
             _projectionRebuildQueued = false;
@@ -329,6 +353,7 @@ public partial class ArchivePage
         _projectionCancellation = cancellation;
         _pendingProjectionInputs = inputs;
         _projectionReady ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        AnnounceVisibleThreadProjection();
         HashSet<string> revealed = new(_revealedPosts, StringComparer.Ordinal);
         ReaderQuoteGraph? graph = _quoteGraph?.Matches(thread) == true ? _quoteGraph : null;
         bool needsGraph = ordering != null || classifiers.Any(classifier => classifier.UsesQuoteGraph);
@@ -445,6 +470,7 @@ public partial class ArchivePage
     private void AnnounceProjection()
     {
         DiscardStaleReaderSettingsApply();
+        AnnounceVisibleThreadProjection();
         ReaderPostProjection? shown = Projection;
         if (ReferenceEquals(shown, _announcedProjection)) return;
         _announcedProjection = shown;

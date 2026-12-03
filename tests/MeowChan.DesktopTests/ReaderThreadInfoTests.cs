@@ -1,0 +1,83 @@
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Gallery;
+using MeowChan.Interfaces;
+
+namespace MeowChan.DesktopTests;
+
+public sealed class ReaderThreadInfoTests
+{
+    private static readonly ResourceId Thread = new("4chan", "g", "100");
+    private static readonly DateTimeOffset Day = new(new DateTime(2026, 12, 3, 10, 0, 0), TimeZoneInfo.Local.GetUtcOffset(new DateTime(2026, 12, 3)));
+
+    [Fact]
+    public void UsesTheVisibleProjectionOrderAndKeepsUnknownDates()
+    {
+        ArchivedThreadView view = View(
+            new("100", 100, PostFieldPresence.All, Day, Html: "https://example.org/stub", Attachments: [new(0, "stub.jpg")]),
+            new("101", 101, PostFieldPresence.All, Day, Html: "https://example.org/hidden", Attachments: [new(0, "hidden.jpg")]),
+            new("102", 102, PostFieldPresence.All, Day, Attachments: [new(0, "shown.webp")]),
+            new("103", 103, PostFieldPresence.All, Day, Attachments: [new(0, "shown.webm")]),
+            new("104", 104, PostFieldPresence.All, Attachments: [new(0, "shown.pdf")]));
+        ReaderQuoteGraph graph = ReaderQuoteGraph.Build(view, CancellationToken.None);
+        ReaderPostProjection projection = ReaderPostProjection.Build(view, graph,
+            [new ConcealedFirstTwo()], new ReverseOrder(), new HashSet<string>(), CancellationToken.None);
+
+        ReaderThreadInfo info = Create(projection);
+
+        Assert.Collection(info.Days,
+            day => Assert.Equal(new ReaderThreadDay(new DateOnly(2026, 12, 3), 2, "103"), day),
+            day => Assert.Equal(new ReaderThreadDay(null, 1, "104"), day));
+        Assert.Equal(new[] { SavedMediaKind.Other, SavedMediaKind.Video, SavedMediaKind.Image }, info.Media.Select(item => item.Kind));
+        Assert.Empty(info.Links);
+        Assert.Empty(Create(projection, hideMedia: true).Media);
+    }
+
+    [Fact]
+    public void GroupsReaderLinksByUrlAndDoesNotExposeHiddenSpoilers()
+    {
+        ReaderPostProjection projection = ReaderPostProjection.Identity(View(
+            new("100", 100, PostFieldPresence.All, Html:
+                "https://z.example/pub https://a.example/common https://a.example/common " +
+                "<s>https://a.example/masked</s> https://a.example/<s>partial</s> " +
+                "<a href='https://a.example/hidden'>unlinked label</a>"),
+            new("101", 101, PostFieldPresence.All, Html: "https://a.example/common")));
+
+        ReaderThreadInfo hidden = Create(projection);
+        Assert.Equal(new[] { "https://a.example/common", "https://z.example/pub" },
+            hidden.Links.Select(item => item.Address.AbsoluteUri));
+        Assert.Equal(new[] { "100", "101" }, hidden.Links[0].PostIds);
+        Assert.Equal(4, Create(projection, ReaderSpoilerMode.Always).Links.Count);
+        Assert.Equal(4, Create(projection, ReaderSpoilerMode.Hide, revealed: ["100"]).Links.Count);
+        Assert.Equal(2, Create(projection, ReaderSpoilerMode.Hover).Links.Count);
+    }
+
+    private static ReaderThreadInfo Create(ReaderPostProjection projection, ReaderSpoilerMode spoilers = ReaderSpoilerMode.Hide,
+        bool hideMedia = false, string[]? revealed = null) =>
+        ReaderThreadInfo.Create(projection, hideMedia, spoilers, new HashSet<string>(revealed ?? [], StringComparer.Ordinal),
+            CancellationToken.None);
+
+    private static ArchivedThreadView View(params CapturedPost[] posts) =>
+        new(new ArchiveThreadSummary(Thread, "https://boards.4chan.org/g/thread/100", "", "",
+            ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, posts.Length, 7), posts, decimalPostOrder: true);
+
+    private sealed class ConcealedFirstTwo : IReaderPostClassifier
+    {
+        public long Revision => 1;
+        public bool UsesQuoteGraph => false;
+        public bool IsActive(ResourceId thread) => true;
+        public void Classify(ArchivedThreadView thread, ReaderQuoteGraph? graph, ReaderPostVerdict[] verdicts, CancellationToken token)
+        {
+            verdicts[0] = new(ReaderPostVisibility.Stub, ReaderPostMarks.None, null);
+            verdicts[1] = new(ReaderPostVisibility.Hidden, ReaderPostMarks.None, null);
+        }
+    }
+
+    private sealed class ReverseOrder : IReaderPostOrdering
+    {
+        public long Revision => 1;
+        public bool IsActive(ResourceId thread) => true;
+        public ReaderOrderEntry[] Order(ArchivedThreadView thread, ReaderQuoteGraph graph, CancellationToken token) =>
+            Enumerable.Range(0, thread.PostCount).Reverse().Select(index => new ReaderOrderEntry(index, 0, -1)).ToArray();
+    }
+}

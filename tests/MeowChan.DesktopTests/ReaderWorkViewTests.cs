@@ -199,6 +199,8 @@ public sealed class ReaderWorkViewTests
             ("reader.toolbar.thread-list", Presence.Required, Presence.Required, Presence.Required),
             ("reader.toolbar.find", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.toolbar.tags", Presence.Overflow, Presence.Direct, Presence.Direct),
+            ("reader.toolbar.thread-info", Presence.Overflow, Presence.Overflow, Presence.Overflow),
+            ("reader.toolbar.thread-day", Presence.Overflow, Presence.Overflow, Presence.Overflow),
             ("reader.toolbar.settings", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.toolbar.export", Presence.Overflow, Presence.Direct, Presence.Direct),
             ("reader.toolbar.fullscreen", Presence.Required, Presence.Required, Presence.Required),
@@ -248,7 +250,7 @@ public sealed class ReaderWorkViewTests
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
         int Rank(string id) => order.ToList().IndexOf(id);
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.tags"], order.Take(4));
-        Assert.Equal(["reader.toolbar.export", "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward"], order.Skip(4));
+        Assert.Equal(["reader.toolbar.export", "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward", "reader.toolbar.thread-info", "reader.toolbar.thread-day"], order.Skip(4));
         foreach (string later in new[] { "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward" })
             Assert.True(Rank("reader.toolbar.export") < Rank(later), later);
         Assert.True(Rank("reader.toolbar.thread") < Rank("reader.toolbar.settings"));
