@@ -7,6 +7,7 @@ namespace MeowChan;
 public partial class MainWindow
 {
     private LegacyTrashWindow? _legacyTrashDialog;
+    private bool _legacyMediaRebuildPending;
 
     internal async Task OpenLegacyTrashAsync(Window? owner = null)
     {
@@ -17,14 +18,46 @@ public partial class MainWindow
 
         await OpenActions.RunAsync(async () =>
         {
-            using var dialog = new LegacyTrashWindow(new LegacyTrashWindow.Actions(_session.ReadLegacyTrashAsync,
-                _session.RecoverLegacyTrashAsync, _session.RestoreLegacyTrashAsync, _session.PurgeLegacyTrashAsync,
+            using var dialog = new LegacyTrashWindow(new LegacyTrashWindow.Actions(
+                _session.ReadLegacyTrashAsync, _session.RecoverLegacyTrashAsync,
+                (entry, token) => RefreshAfterReturnAsync(_session.RestoreLegacyTrashAsync(entry, token)),
+                _session.PurgeLegacyTrashAsync,
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
-                _session.PrepareLegacyTrashReleaseOriginalAsync, _session.ReleaseLegacyTrashOriginalAsync,
+                _session.PrepareLegacyTrashReleaseOriginalAsync,
+                (preview, token) => RefreshAfterReturnAsync(_session.ReleaseLegacyTrashOriginalAsync(preview, token)),
                 _session.CanPurgeLegacyTrash));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }
-            finally { _legacyTrashDialog = null; }
+            finally
+            {
+                _legacyTrashDialog = null;
+                RebuildMediaAfterLegacyReturn();
+            }
         }, "legacy-trash.open");
+    }
+
+    private async Task RefreshAfterReturnAsync(Task mutation)
+    {
+        // A failed command may still update the journal. Only a completed restore or verified
+        // release of the original path makes the indexed original available again.
+        await mutation;
+        if (_isClosing) return;
+        _legacyMediaRebuildPending = true;
+        RebuildMediaAfterLegacyReturn();
+    }
+
+    private void RebuildMediaAfterLegacyReturn()
+    {
+        // Batch returns while the bin is open. Also try on completion if the owner closed first.
+        if (_legacyTrashDialog == null && _selectedPage == WorkspacePage.Media && _mediaPage is { } page
+            && TakePendingLegacyMediaRebuild())
+            OpenActions.Start(page.RebuildAsync, "legacy-trash.media-refresh");
+    }
+
+    private bool TakePendingLegacyMediaRebuild()
+    {
+        if (!_legacyMediaRebuildPending || _isClosing || _session.State != DesktopSessionState.Ready) return false;
+        _legacyMediaRebuildPending = false;
+        return true;
     }
 }

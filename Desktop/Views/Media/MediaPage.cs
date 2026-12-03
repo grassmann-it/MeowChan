@@ -289,14 +289,15 @@ public sealed partial class MediaPage : UserControl
     /// Shows the saved index as soon as it is read (in the background; the page stays responsive and says that it is
     /// loading), then brings it up to date in the background.
     /// </summary>
-    internal Task ActivateAsync()
+    internal Task ActivateAsync(bool rebuild = false)
     {
         RefreshContentBoundary();
         RefreshUserData();
         UpdateSearchTip();
         WarmBooruCatalog();
         RefreshTagQueue(load: true);
-        if (_building != null) return BuildTask;
+        // A known change may have happened after the in-flight build read its inputs.
+        if (_building != null && !rebuild) return BuildTask;
         return BuildTask = BuildAsync(force: false);
     }
 

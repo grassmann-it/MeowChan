@@ -1,20 +1,178 @@
+using System.Security.Cryptography;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
+using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Localization")]
 public sealed class LegacyTrashWindowTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestoreThroughManagedRecycleBinRefreshesTheCurrentMediaView(bool keepSelection)
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using var temp = new TempDirectory();
+            string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+            string profile = Path.Combine(root, "profile"), downloads = Path.Combine(root, "downloads");
+            new Config
+            {
+                DownloadPath = downloads, DownloadsPaused = true, FirstRunSetupVersion = 1, Language = "en",
+                SaveUrlsOnExit = false, WorkspaceMode = "Advanced", AutomaticUpdateChecks = false
+            }.SaveConfig(profile);
+
+            const string restoredName = "match-returned.bmp", keptName = "match-kept.bmp", hiddenName = "hidden.bmp";
+            ResourceId restoredThread = ArchiveCleanupFixtures.Id("123"), keptThread = ArchiveCleanupFixtures.Id("456");
+            string original = Path.Combine(ArchiveCleanupFixtures.DirectoryFor(downloads, restoredThread), restoredName);
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+            await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+            {
+                await SaveBmpAsync(catalog, restoredThread, restoredName, 0);
+                if (keepSelection)
+                {
+                    await SaveBmpAsync(catalog, keptThread, keptName, 1);
+                    await SaveBmpAsync(catalog, ArchiveCleanupFixtures.Id("789"), hiddenName, 2);
+                }
+            }
+
+            await using DesktopSessionHost host = new(profile, [],
+                updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+            await using var main = new MainWindow(host)
+            {
+                Width = 1440, Height = 900, Classes = { MotionPolicy.OffClass },
+                ProfileRegistryPath = Path.Combine(root, "profiles.json")
+            };
+            main.Show();
+            main.PlatformImpl!.Activated?.Invoke();
+            await main.StartupTimingRestoreTask.WaitAsync(TimeSpan.FromSeconds(10));
+            var library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, MediaAssetReader.OpenAsync);
+            var occurrence = Assert.Single(library.Entries, entry => entry.Name == restoredName);
+            var approval = await host.PrepareLegacyTrashAsync(occurrence);
+            await host.ParkLegacyTrashAsync(approval);
+            Assert.False(File.Exists(original));
+
+            Click(main.FindControl<Button>("MediaNavigationButton")!);
+            MediaPage page = Assert.IsType<MediaPage>(main.MediaPageForTests);
+            await page.BuildTask;
+            await page.PresentTask;
+            Assert.Equal(MainWindow.WorkspacePage.Media, main.SelectedPage);
+            TextBlock empty = Find<TextBlock>(page, "MediaEmpty");
+            Task originalBuild = page.BuildTask;
+            if (keepSelection)
+            {
+                page.NameFilter.Text = "match";
+                await BooruTestSupport.WaitAsync(() => page.ShownEntries.Count == 1, "the current name filter");
+                Assert.Equal(keptName, Assert.Single(page.ShownEntries).Name);
+                page.Grid.SelectedIndex = 0;
+            }
+            else
+            {
+                Assert.Empty(page.ShownEntries);
+                Assert.True(empty.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("media.empty"), empty.Text);
+
+                var (managed, bin, restore) = await OpenBinAsync();
+                Click(Find<Button>(bin, "LegacyTrashRefresh"));
+                await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled, "the refreshed recycle bin");
+                Click(restore);
+                Escape(await PromptAsync(bin, "LegacyTrashRestoreConfirm"));
+                await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled, "cancelled restore");
+                Assert.False(File.Exists(original));
+
+                File.WriteAllBytes(original, [99]);
+                Click(restore);
+                Window conflict = await PromptAsync(bin, "LegacyTrashRestoreConfirm");
+                Click(Find<Button>(conflict, "LegacyTrashRestoreConfirm.accept"));
+                await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyEnabled, "refused restore and its journal refresh");
+                Assert.Equal(Texts.T("legacyTrash.nameConflict"), Find<TextBlock>(bin, "LegacyTrashError").Text);
+                Assert.Equal(new byte[] { 99 }, File.ReadAllBytes(original));
+                File.Delete(original);
+                await CloseBinAsync(managed, bin);
+                Assert.Same(originalBuild, page.BuildTask);
+                Assert.Empty(page.ShownEntries);
+            }
+
+            var (owner, legacy, restoreButton) = await OpenBinAsync();
+            Click(restoreButton);
+            Window confirmation = await PromptAsync(legacy, "LegacyTrashRestoreConfirm");
+            Click(Find<Button>(confirmation, "LegacyTrashRestoreConfirm.accept"));
+            await BooruTestSupport.WaitAsync(() => Find<TextBlock>(legacy, "LegacyTrashEmpty").IsVisible
+                && Find<Button>(legacy, "LegacyTrashClose").IsEffectivelyEnabled, "the restored file leaving the recycle bin");
+            Assert.Equal(approval.Snapshot.Evidence.Identity, LegacyMediaPosixFile.Inspect(approval.Snapshot.Original).Identity);
+            Assert.Equal(occurrence.Sha256, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(original))).ToLowerInvariant());
+            await CloseBinAsync(owner, legacy);
+
+            Assert.NotSame(originalBuild, page.BuildTask);
+            await page.BuildTask;
+            await page.PresentTask;
+            Assert.Equal(MainWindow.WorkspacePage.Media, main.SelectedPage);
+            Assert.Same(page, main.MediaPageForTests);
+            Assert.False(empty.IsEffectivelyVisible);
+            string[] expected = keepSelection ? [keptName, restoredName] : [restoredName];
+            Assert.Equal(expected, page.ShownEntries.Select(entry => entry.Name).Order().ToArray());
+            Assert.Equal(expected.Length, page.Grid.ItemCount);
+            Assert.Equal(occurrence.Sha256, Assert.Single(page.ShownEntries, entry => entry.Name == restoredName).Sha256);
+            if (keepSelection)
+            {
+                Assert.Equal("match", page.NameFilter.Text);
+                Assert.Equal(keptName, Assert.Single(page.SelectedTiles).Entry.Name);
+            }
+
+            async Task<(Window Managed, Window Bin, Button Restore)> OpenBinAsync()
+            {
+                Click(Find<Button>(page, "MediaManagedImages"));
+                Window managed = await PromptAsync(main, "ManagedMediaDialog");
+                Find<TabControl>(managed, "ManagedMediaTabs").SelectedIndex = 1;
+                Button open = Find<Button>(managed, "OpenLegacyTrash");
+                await BooruTestSupport.WaitAsync(() => open.IsEffectivelyVisible && open.IsEffectivelyEnabled, "the managed recycle bin entry");
+                Click(open);
+                Window bin = await PromptAsync(managed, "LegacyTrashWindow");
+                Button restore = Find<Button>(bin, "LegacyTrashRestore");
+                await BooruTestSupport.WaitAsync(() => restore.IsEffectivelyVisible && restore.IsEffectivelyEnabled, "the parked BMP");
+                return (managed, bin, restore);
+            }
+
+            static async Task CloseBinAsync(Window managed, Window bin)
+            {
+                Click(Find<Button>(bin, "LegacyTrashClose"));
+                Button close = Find<Button>(managed, "ManagedMediaClose");
+                await BooruTestSupport.WaitAsync(() => close.IsEffectivelyEnabled, "closing the managed dialog after its child");
+                Click(close);
+                await BooruTestSupport.WaitAsync(() => !managed.IsVisible && !bin.IsVisible, "both recycle bin dialogs closed");
+            }
+
+            async Task SaveBmpAsync(ArchiveCatalog catalog, ResourceId thread, string name, byte blue)
+            {
+                string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
+                // A 1 x 1, 24-bit BMP with a distinct pixel per file so their tiles cannot group.
+                byte[] bmp = Convert.FromHexString("424D3A00000000000000360000002800000001000000010000000100180000000000040000000000000000000000000000000000000000000000");
+                bmp[54] = blue;
+                await ArchiveCleanupFixtures.AssetsAsync(directory, new ArchiveCleanupFixtures.Asset("17", "original", name, name, bmp));
+                CapturedPost post = new(thread.Thread!, 1, PostFieldPresence.Attachments, Attachments:
+                    [new(0, "17", Url: "https://offline.invalid/" + name, OriginalFileName: name,
+                        PlannedPath: Path.Combine(directory, name), ExpectedSize: bmp.Length)]);
+                await catalog.CapturePreservingRevisionsAsync(new(thread, "https://offline.invalid/" + thread.Thread, "Saved thread",
+                    ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, [post]));
+            }
+        });
+    }
+
     [Fact]
     public void EmptyBinOpensWithoutRecoveryOrMutationAndEscCloses() => BooruComponentDispatcher.Run(async () =>
     {

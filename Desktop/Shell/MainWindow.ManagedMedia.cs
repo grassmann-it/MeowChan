@@ -23,13 +23,14 @@ public partial class MainWindow
     {
         if (_managedMediaDialogOpen || !ManagedMediaAvailable) return;
         DesktopSessionHost host = _session;
+        int navigation = _mediaPageNavigationRevision;
         Control? previous = FocusManager?.GetFocusedElement() as Control;
         _managedMediaDialogOpen = true;
         try { await new ManagedMediaDialog(host, OpenLegacyTrashAsync, selection).ShowDialog(this); }
         finally
         {
             _managedMediaDialogOpen = false;
-            if (ManagedMediaAvailable && ReferenceEquals(host, _session)
+            if (ManagedMediaAvailable && ReferenceEquals(host, _session) && navigation == _mediaPageNavigationRevision
                 && !(previous is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
                     && previous.IsAttachedToVisualTree() && previous.Focus(NavigationMethod.Tab))) _mediaPage?.FocusGrid();
         }
