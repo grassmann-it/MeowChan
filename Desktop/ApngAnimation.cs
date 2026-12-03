@@ -153,7 +153,7 @@ internal sealed class ApngAnimation : IDisposable
     }
 
     private static bool UsesImageProperty(ReadOnlySpan<byte> type) =>
-        type.SequenceEqual("PLTE"u8) || type.SequenceEqual("tRNS"u8) || type.SequenceEqual("sBIT"u8") ||
+        type.SequenceEqual("PLTE"u8) || type.SequenceEqual("tRNS"u8) || type.SequenceEqual("sBIT"u8) ||
         type.SequenceEqual("sRGB"u8) || type.SequenceEqual("iCCP"u8) || type.SequenceEqual("cHRM"u8) ||
         type.SequenceEqual("gAMA"u8) || type.SequenceEqual("cICP"u8);
 
