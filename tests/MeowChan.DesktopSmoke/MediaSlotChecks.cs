@@ -375,7 +375,11 @@ internal static class MediaSlotChecks
             {
                 string file = (tile.DataContext as MediaLibraryTileRow)!.Entry.Name ?? "?", label = "media tile #" + ((tile.DataContext as MediaLibraryTileRow)!.Index + 1) + " " + name;
                 Image image = tile.GetVisualDescendants().OfType<Image>().First();
-                Rect picture = RectIn(image, host), slot = RectIn(image.GetVisualParent<Control>()!, host);
+                // The content-boundary presentation lies on the drawn picture inside the slot.
+                LetterboxPanel slotPanel = image.FindAncestorOfType<LetterboxPanel>()
+                    ?? throw new InvalidOperationException($"{label}: no letterbox slot contains the picture.");
+                Rect picture = RectIn(image, host), slot = RectIn(slotPanel, host);
+                Expect(Inside(slot, picture), $"{label}: the picture {picture} leaves the tile's slot {slot}.");
                 Rect drawn = Drawn(picture, image.Source!.Size.Width / image.Source.Size.Height);
                 Console.WriteLine("SMOKE media-slot media-tile: " + JsonSerializer.Serialize(new { label, control = picture.ToString(), drawn = drawn.ToString(), slot = slot.ToString() }));
                 Rect badgeView = RectIn(tile.Badges, host);

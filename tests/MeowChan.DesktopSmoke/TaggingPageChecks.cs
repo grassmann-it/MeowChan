@@ -569,7 +569,7 @@ internal static class TaggingPageChecks
         Require(Math.Abs(groups[^1].Bounds.Right - header.Bounds.Width) <= 1, $"{stage}: view controls are not docked at the right edge.");
         ToggleButton more = tagging.Actions.More ?? throw new InvalidOperationException("The page has no More button.");
         Control[] stops = [tagging.StartButton, tagging.AddButton, tagging.HelpButton, tagging.StampButton,
-            tagging.GroupBox, tagging.FilterBox, more, tagging.ColumnsButton, tagging.ViewToggle.First, tagging.ViewToggle.Second];
+            tagging.GroupBox, tagging.FilterBox, more, tagging.ColumnsButton, tagging.ViewToggle.First, tagging.ViewToggle.Second, tagging.PanelToggle];
         for (int i = 0; i < stops.Length; i++)
         {
             Control stop = stops[i];
@@ -586,9 +586,11 @@ internal static class TaggingPageChecks
         }
         Require(!string.IsNullOrEmpty(AutomationProperties.GetName(more))
             && ToolTip.GetTip(more) is string { Length: > 0 }, $"{stage}: More lost its accessible name or tooltip.");
-        Point secondSegment = tagging.ViewToggle.Second.TranslatePoint(default, header)!.Value;
-        Require(Math.Abs(secondSegment.X + tagging.ViewToggle.Second.Bounds.Width - header.Bounds.Width) <= 1,
-            $"{stage}: List/Grid leaves a gap at the right edge.");
+        Point panelToggle = tagging.PanelToggle.TranslatePoint(default, header)!.Value;
+        Require(tagging.PanelToggle.TabIndex > tagging.ViewToggle.Second.TabIndex,
+            $"{stage}: the Inspector toggle is not after List/Grid in the tab order.");
+        Require(Math.Abs(panelToggle.X + tagging.PanelToggle.Bounds.Width - header.Bounds.Width) <= 1,
+            $"{stage}: the Inspector toggle at {panelToggle} ({tagging.PanelToggle.Bounds.Width} DIP wide) leaves a gap at the right edge of the {header.Bounds.Width}-DIP header.");
         foreach (ComboBox box in new[] { tagging.GroupBox, tagging.FilterBox })
         {
             PathIcon chevron = box.GetVisualDescendants().OfType<PathIcon>().Single(icon => icon.Name == "DropDownGlyph");
