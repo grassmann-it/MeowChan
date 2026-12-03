@@ -39,13 +39,14 @@ internal sealed class StorageRelocationService : IAsyncDisposable
         BooruCatalogStore booru, ManualImportCatalogStore imports, DownloadQueue queue, Func<string> currentRoot,
         Func<long> reserveBytes, Func<string, long>? freeBytes = null, PrivateTagStore? privateTags = null,
         TagQueueStore? tagQueue = null, Action<PrivateTagStoreSnapshot>? onPrivateTagsSwitched = null,
-        Action<TagQueueSnapshot>? onTagQueueSwitched = null, Func<DownloadRootBinding?>? confirmedRoot = null)
+        Action<TagQueueSnapshot>? onTagQueueSwitched = null, Func<DownloadRootBinding?>? confirmedRoot = null,
+        Func<string, string?>? readTargetVolume = null)
     {
         _lease = lease;
         _queue = queue;
         _journal = new(lease);
         _ownership = new(lease);
-        _references = new(lease, archive, work, booru, imports, privateTags, tagQueue);
+        _references = new(lease, archive, work, booru, imports, privateTags, tagQueue, readTargetVolume);
         _inventory = new(lease, queue, _references, _ownership);
         _currentRoot = currentRoot;
         _confirmedRoot = confirmedRoot;

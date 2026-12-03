@@ -573,7 +573,8 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
     }
 
     internal void SwitchCompletedStoragePaths(ProfileAdmissionToken admission, IReadOnlySet<string> urls,
-        string source, string destination, IReadOnlySet<string> names)
+        string source, string destination, IReadOnlySet<string> names, string? newVolume = null,
+        IReadOnlyDictionary<string, RelocatedWorkOriginal>? copiedOriginals = null)
     {
         if (urls.Count == 0) return;
         _lease.RunStoreWrite(admission, () =>
@@ -589,19 +590,38 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 return StorageRelocationPaths.Equal(Path.GetDirectoryName(full), source) && names.Contains(name)
                     ? Path.Combine(destination, name) : path;
             });
+            db.CreateFunction("relocated_work_original", (string target, string payload) =>
+            {
+                if (newVolume == null || copiedOriginals is not { Count: > 0 }) return false;
+                try
+                {
+                    MediaWork item = Read<MediaWork>(payload);
+                    return item.DestinationPath == target && item.CommittedAssetId is { } id
+                        && copiedOriginals.TryGetValue(id, out var copied)
+                        && copied.Asset.RequestedFileName == Path.GetFileName(target)
+                        && copied.Asset.Variant == item.Variant && copied.Asset.MediaIdentifier == item.MediaIdentifier
+                        && (item.AttachmentReferences.Count == 0 ? copied.Bindings.Count == 0
+                            : item.AttachmentReferences.Any(copied.Bindings.Contains));
+                }
+                catch (Exception error) when (error is JsonException or InvalidDataException or ArgumentException)
+                { return false; }
+            });
             using SqliteTransaction transaction = db.BeginTransaction();
             using SqliteCommand command = db.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 UPDATE work_media
                 SET target=relocated_work_path(target),
-                    payload=json_set(payload,'$.destinationPath',relocated_work_path(target),
-                        '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath')))
+                    payload=json_patch(json_set(payload,'$.destinationPath',relocated_work_path(target),
+                        '$.legacyPath',relocated_work_path(json_extract(payload,'$.legacyPath'))),
+                        CASE WHEN target IS NOT relocated_work_path(target) AND relocated_work_original(target,payload)
+                            THEN json_object('targetVolume',$volume) ELSE '{}' END)
                 WHERE resource_url=$url AND json_extract(payload,'$.status')=$succeeded
                     AND (target IS NOT relocated_work_path(target)
                     OR json_extract(payload,'$.legacyPath') IS NOT relocated_work_path(json_extract(payload,'$.legacyPath')));
                 """;
             command.Parameters.AddWithValue("$succeeded", (int)MediaWorkStatus.Succeeded);
+            command.Parameters.AddWithValue("$volume", (object?)newVolume ?? DBNull.Value);
             SqliteParameter urlParameter = command.Parameters.Add("$url", SqliteType.Text);
             foreach (string url in urls)
             {

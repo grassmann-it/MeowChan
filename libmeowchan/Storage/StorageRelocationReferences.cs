@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Downloader;
 using MeowChan.FolderSources;
 using MeowChan.Gallery;
 using MeowChan.Import;
@@ -20,9 +21,11 @@ internal sealed record RelocationWorkEntry(WorkResource Resource, IReadOnlyList<
 internal sealed record RelocationReferences(RelocationArchiveOwner[] Archives, RelocationWorkEntry[] Work,
     BooruPostRecord[] Booru, ManualImportBatch[] Imports, string[] ExternalRoots, string[] ProfileRoots);
 internal sealed record RelocationSwitchUpdates(PrivateTagStoreSnapshot? PrivateTags, TagQueueSnapshot? TagQueue);
+internal sealed record RelocatedWorkOriginal(MediaAssetReference Asset, IReadOnlySet<AttachmentRevisionReference> Bindings);
 
 internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCatalog archive, WorkStateStore work,
-    BooruCatalogStore booru, ManualImportCatalogStore imports, PrivateTagStore? privateTags = null, TagQueueStore? tagQueue = null)
+    BooruCatalogStore booru, ManualImportCatalogStore imports, PrivateTagStore? privateTags = null, TagQueueStore? tagQueue = null,
+    Func<string, string?>? readTargetVolume = null)
 {
     private readonly PrivateTagStore _privateTags = privateTags ?? new(lease.ProfileDirectory, lease);
     private readonly TagQueueStore _tagQueue = tagQueue ?? new(lease.ProfileDirectory, lease);
@@ -89,6 +92,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
             publishQueue = _tagQueue.PrepareStorageDirectorySwitch(switchedThreads, stage.Source, target, allowed);
         }
         beforeWrite();
+        var (targetVolume, copiedWorkOriginals) = ReadCopiedWorkOriginals(stage, target);
         // Each store commits separately after the durable marker. Repeating any
         // prefix converges to the same paths.
         using (SqliteConnection connection = OpenArchive(SqliteOpenMode.ReadWrite))
@@ -100,7 +104,7 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
         }
         if (stage.Threads.Length != 0) archive.NotifyStorageRelocation();
         work.SwitchCompletedStoragePaths(admission, stage.WorkUrls.ToHashSet(StringComparer.Ordinal),
-            stage.Source, target, allowed);
+            stage.Source, target, allowed, targetVolume, copiedWorkOriginals);
         if (stage.Booru.Length != 0) booru.SwitchStoragePaths(admission, files, stage.Booru.ToHashSet(), Path.GetDirectoryName(target));
         foreach (Guid batchId in stage.Imports)
         {
@@ -110,6 +114,45 @@ internal sealed class StorageRelocationReferences(ProfileLease lease, ArchiveCat
                 imports.PutBatchAdmitted(batch with { Directory = target }, current.Revision, admission);
         }
         return new(publishTags?.Invoke(), publishQueue?.Invoke());
+    }
+
+    private (string? Volume, IReadOnlyDictionary<string, RelocatedWorkOriginal> Originals) ReadCopiedWorkOriginals(
+        RelocationStage stage, string target)
+    {
+        Dictionary<string, RelocatedWorkOriginal> originals = new(StringComparer.Ordinal);
+        if (stage.WorkUrls.Length == 0) return (null, originals);
+
+        // The Stage was already checked byte for byte before the reference switch. Read its
+        // exact manifest from the pinned target to distinguish requested names from published files.
+        ProfileDirectoryIdentity identity = StorageRelocationPaths.DirectoryIdentity(target);
+        if (identity.RelocationToken != stage.TargetIdentity)
+            throw new IOException("The verified relocation directory changed.");
+        using var root = identity.OpenMatchingDirectory(target);
+        string? volume = readTargetVolume == null
+            ? DownloadVolumeIdentity.Read(target, requireExistingDirectory: true) : readTargetVolume(target);
+        if (volume == null) return (null, originals);
+
+        RelocationFile? copiedManifest = stage.Files.FirstOrDefault(file => file.Name == MediaStore.ManifestFileName)
+            ?? stage.Files.FirstOrDefault(file => file.Name == MediaStore.LegacyManifestFileName);
+        if (copiedManifest == null) return (null, originals);
+        var snapshot = MediaAssetReader.OpenInDirectoryAsync(target, root, CancellationToken.None).GetAwaiter().GetResult();
+        if (snapshot.Status != MediaManifestStatus.Available
+            || !string.Equals(snapshot.Generation, copiedManifest.Sha256, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("The copied manifest changed before the download references could be switched.");
+
+        var files = stage.Files.ToDictionary(file => file.Name, StorageRelocationPaths.Comparer);
+        var bindings = snapshot.AttachmentBindings.Values.ToLookup(binding => binding.AssetId, StringComparer.Ordinal);
+        for (int offset = 0; offset < snapshot.Count; offset += 500)
+            foreach (MediaAssetReference asset in snapshot.GetPage(offset, 500))
+            {
+                if (files.TryGetValue(Path.GetFileName(asset.Path), out var copied)
+                    && copied.Length == asset.Length
+                    && string.Equals(copied.Sha256, asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                    originals.Add(asset.AssetId, new(asset, bindings[asset.AssetId].Select(item => item.Reference).ToHashSet()));
+            }
+
+        StorageRelocationPaths.VerifyDirectory(target, stage.TargetIdentity);
+        return (volume, originals);
     }
 
     internal string? FindProtection(RelocationStage stage, CancellationToken token)

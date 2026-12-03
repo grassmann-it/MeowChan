@@ -64,6 +64,58 @@ public sealed class StorageRelocationServiceTests
         Assert.Equal("keep", File.ReadAllText(foreign));
     }
 
+    [Fact]
+    public async Task VerifiedRelocationMovesOnlyTheMatchingCompletedReceiptsVolumeProof()
+    {
+        const string oldVolume = "fixture:old-volume", newVolume = "fixture:new-volume";
+        using TempDirectory temp = new();
+        string destinationDisk = Path.Combine(temp.Path, "B");
+        await using Fixture f = await Fixture.OpenAsync(temp.Path, readTargetVolume: path =>
+            Path.GetDirectoryName(path) == destinationDisk ? newVolume : null);
+        string source = StorageLayout.GetThreadDirectory(f.Source, First.Source, First.Board, First.Thread!);
+        // A live watch registers its future media directory before its first download.
+        await f.RegisterAsync(First, source);
+        string original = await f.SeedAsync(First);
+        var other = await f.CommitAtAsync(First, Path.Combine(source, "unproved.bin"), "42");
+        var manifest = await MediaAssetReader.OpenAsync(source);
+        var saved = Assert.Single(manifest.GetPage().Where(asset => asset.Path == original));
+        f.PutWork(First, original, MediaWorkStatus.Succeeded);
+        var work = Assert.Single(f.Work.LoadMedia(Url(First), 1));
+        Assert.True(f.Work.CommitMedia(work with { CommittedAssetId = saved.AssetId, TargetVolume = oldVolume }));
+        Assert.True(f.Work.CommitMedia(work with
+        {
+            DestinationPath = other.Path, MediaIdentifier = "42",
+            CommittedAssetId = new string('a', 64), TargetVolume = oldVolume
+        }));
+
+        f.CurrentRoot = f.Target;
+        Assert.Equal(StorageRelocationState.Completed, (await f.Service.StartAsync(f.Select(First))).State);
+        string moved = await f.DirectoryOfAsync(First);
+        var completed = f.Work.ReadCompletedArchiveReceipts(Url(First), default);
+        Assert.Equal(2, completed.Count);
+        var matched = Assert.Single(completed.Where(item => item.MediaIdentifier == "41"));
+        Assert.Equal(Path.Combine(moved, "image.bin"), matched.DestinationPath);
+        Assert.Equal(newVolume, matched.TargetVolume);
+        var unmatched = Assert.Single(completed.Where(item => item.MediaIdentifier == "42"));
+        Assert.Equal(Path.Combine(moved, "unproved.bin"), unmatched.DestinationPath);
+        Assert.Equal(oldVolume, unmatched.TargetVolume);
+
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(f.Profile);
+        Task<ArchiveLocalFileCheckResult> Check(string observed) => ArchiveLocalFileCheck.RunAsync(reader, First, [], null,
+            default, readVolume: _ => observed, readReceipts: f.Work.ReadCompletedArchiveReceipts);
+        var checkedCopy = await Check(newVolume);
+        Assert.Equal(1L, checkedCopy.Verified);
+        Assert.Equal(0L, checkedCopy.Missing + checkedCopy.Damaged);
+
+        File.WriteAllBytes(Path.Combine(moved, "image.bin"), [99]);
+        var replacedVolume = await Check("fixture:replacement-volume");
+        Assert.Equal((0L, 0L, 0L, 1L), (replacedVolume.Verified, replacedVolume.Missing,
+            replacedVolume.Damaged, replacedVolume.Unverifiable));
+        Assert.Null(Assert.Single(replacedVolume.Issues).Name);
+        var stillConfirmed = await Check(newVolume);
+        Assert.Equal(1L, stillConfirmed.Damaged);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -985,7 +1037,8 @@ public sealed class StorageRelocationServiceTests
         internal DownloadRootBinding? ConfirmedRoot { get; set; }
         internal long FreeBytes { get; set; } = 1L << 30;
 
-        private Fixture(ProfileLease lease, ArchiveCatalog archive, string root, bool configuredTarget)
+        private Fixture(ProfileLease lease, ArchiveCatalog archive, string root, bool configuredTarget,
+            Func<string, string?>? readTargetVolume)
         {
             _lease = lease;
             _archive = archive;
@@ -996,10 +1049,11 @@ public sealed class StorageRelocationServiceTests
             Booru = new(lease.ProfileDirectory, lease);
             Imports = new(lease.ProfileDirectory, lease);
             Service = new(lease, archive, Work, Booru, Imports, _queue, () => CurrentRoot, () => 0, _ => FreeBytes,
-                confirmedRoot: () => ConfirmedRoot);
+                confirmedRoot: () => ConfirmedRoot, readTargetVolume: readTargetVolume);
         }
 
-        internal static async Task<Fixture> OpenAsync(string root, bool configuredTarget = false)
+        internal static async Task<Fixture> OpenAsync(string root, bool configuredTarget = false,
+            Func<string, string?>? readTargetVolume = null)
         {
             string profile = Path.Combine(root, "profile");
             ProfileLease lease = ProfileLease.Acquire(profile);
@@ -1008,7 +1062,7 @@ public sealed class StorageRelocationServiceTests
             try
             {
                 archive = await ArchiveCatalog.OpenAsync(profile, lease);
-                fixture = new Fixture(lease, archive, root, configuredTarget);
+                fixture = new Fixture(lease, archive, root, configuredTarget, readTargetVolume);
                 using (ProfileAdmissionToken startup = lease.Admission.EnterStartupWriter())
                     await fixture.Service.RecoverAtStartupAsync(startup, CancellationToken.None);
                 lease.Admission.CompleteStartup();
