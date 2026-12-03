@@ -1,4 +1,5 @@
 #nullable enable
+MeowChan.Archive.ArchiveReader.OpenMediaManifestAsync(string! mediaDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<MeowChan.Storage.MediaAssetSnapshot!>!
 MeowChan.Admission.BoardAdmissionPolicy.BoardAdmissionPolicy(System.Collections.Generic.IEnumerable<MeowChan.Admission.ThreadTextRule!>! rules, System.Collections.Generic.IReadOnlyDictionary<string!, MeowChan.Admission.ThreadAdmissionException>? exceptions, string? watcherName, int? watcherIntervalMinutes) -> void
 MeowChan.Admission.BoardAdmissionPolicy.WatcherInterval.get -> System.TimeSpan?
 MeowChan.Admission.BoardAdmissionPolicy.WatcherIntervalMinutes.get -> int?

@@ -21,7 +21,8 @@ internal sealed class TaggingThumbnails
 {
     private readonly MediaManifestCache _manifests;
 
-    internal TaggingThumbnails(CancellationToken lifetime = default) => _manifests = new MediaManifestCache(null, lifetime);
+    internal TaggingThumbnails(CancellationToken lifetime = default, string? profileDirectory = null) =>
+        _manifests = new MediaManifestCache(null, lifetime, profileDirectory: profileDirectory);
 
     /// <summary>Where the derived video posters are kept (the same folder every surface uses).</summary>
     internal string PosterCacheDirectory { get; set; } = System.IO.Path.Combine(Config.GetConfigDirectory(), "cache", "video-posters-v1");

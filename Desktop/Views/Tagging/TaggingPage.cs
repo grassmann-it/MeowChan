@@ -82,7 +82,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _queueWork = new TaggingQueueController(host);
-        _thumbnails = new TaggingThumbnails(_lifetime.Token)
+        _thumbnails = new TaggingThumbnails(_lifetime.Token, host.ProfileDirectory)
         {
             PosterCacheDirectory = System.IO.Path.Combine(host.ProfileDirectory, "cache", "video-posters-v1")
         };

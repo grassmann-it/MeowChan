@@ -838,6 +838,9 @@ internal sealed partial class DesktopSessionHost : IAsyncDisposable
 
     internal MediaRuleSet MediaRules => _content.Rules.Current;
     internal EffectiveMediaRule ResolveRules(MediaRuleScope scope) => _content.Rules.Resolve(scope);
+    internal Task<Storage.MediaAssetSnapshot> OpenMediaManifestAsync(string directory, CancellationToken token) =>
+        Storage.MediaAssetReader.OpenAsync(directory, ProfileDirectory, token);
+
     internal Task<ArchiveReader> OpenArchiveReaderAsync(CancellationToken cancellationToken = default) =>
         Task.Run(() => _content.OpenReaderAsync(cancellationToken), cancellationToken);
 

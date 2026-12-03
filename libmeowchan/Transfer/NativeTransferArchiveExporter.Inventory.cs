@@ -69,7 +69,7 @@ internal static partial class NativeTransferArchiveExporter
             foreach (string directory in directories)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                MediaAssetSnapshot manifest = await ReadManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                MediaAssetSnapshot manifest = await ReadManifestAsync(reader, directory, cancellationToken).ConfigureAwait(false);
                 if (manifest.Status == MediaManifestStatus.Corrupt) return FreezeFail(TransferArchiveError.InvalidMedia);
                 inventoryVisits = checked(inventoryVisits + InventoryCount(manifest));
                 if (inventoryVisits > 100_000) return FreezeFail(TransferArchiveError.SelectionLimit);

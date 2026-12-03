@@ -67,7 +67,7 @@ public partial class MainWindow
         }
         try
         {
-            match = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync, Storage.MediaAssetReader.OpenAsync, Current,
+            match = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, Current,
                 request.SidebarToken, _session.ReadBooruCatalog, _session.ReadManualImportCatalog);
             if (AfterMediaTagResolutionForTests is { } afterResolve) await afterResolve(match);
             if (!Current() || sidebar && _mediaTagDialogOpen) return;

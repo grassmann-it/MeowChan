@@ -35,8 +35,10 @@ public sealed record MediaAssetReference(string AssetId, string MediaIdentifier,
 /// </summary>
 public sealed class MediaAssetSnapshot
 {
-    private readonly MediaAssetReference[] _assets;
-    private readonly Dictionary<string, MediaAssetReference> _byId;
+    private MediaAssetReference[] _assets;
+    private string? _trashProfileDirectory;
+    internal bool HasReservedAssets { get; private set; }
+    private Dictionary<string, MediaAssetReference> _byId;
     private readonly IReadOnlyDictionary<string, MediaAttachmentBinding> _attachmentBindings;
 
     internal MediaAssetSnapshot(string directory, MediaManifestStatus status, int? manifestVersion,
@@ -62,6 +64,25 @@ public sealed class MediaAssetSnapshot
             ? new Dictionary<string, MediaAttachmentBinding>(StringComparer.Ordinal)
             : attachmentBindings.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
     }
+
+    // Metadata-only inventory and mutation proofs retain all declared assets. Presentation also omits
+    // reserved originals. Both profile-aware views consult the current journal before handing out bytes.
+    internal MediaAssetSnapshot ForProfile(string? profileDirectory, IReadOnlySet<string>? reserved = null)
+    {
+        if (profileDirectory == null) return this;
+        var view = (MediaAssetSnapshot)MemberwiseClone();
+        view._trashProfileDirectory = profileDirectory;
+        if (reserved is { Count: > 0 } && _assets.Any(asset => reserved.Contains(asset.Path)))
+        {
+            view.HasReservedAssets = true;
+            view._assets = _assets.Where(asset => !reserved.Contains(asset.Path)).ToArray();
+            view._byId = view._assets.ToDictionary(asset => asset.AssetId, StringComparer.Ordinal);
+        }
+        return view;
+    }
+
+    internal void RequireReadableOriginal(string path) =>
+        LegacyTrashMediaAccess.RequireAvailable(_trashProfileDirectory, path);
 
     public string Directory { get; }
     public MediaManifestStatus Status { get; }
@@ -144,6 +165,7 @@ public sealed class MediaAssetSnapshot
             {
                 MediaAssetReference asset = FindById(assetId)
                     ?? throw new ArgumentException("The asset does not belong to this manifest snapshot.", nameof(assetId));
+                RequireReadableOriginal(asset.Path);
                 if (directoryIdentity == null && (File.GetAttributes(asset.Path) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidDataException("A recorded media asset must not be a symbolic link.");
                 // The identity is read before the bytes and again after them: a file that changes while it is hashed is not remembered, and a file
@@ -153,6 +175,7 @@ public sealed class MediaAssetSnapshot
                 bool useIdentityMemo = memo != null && !OperatingSystem.IsWindows();
                 RegularProfileFileIdentity? identity = useIdentityMemo ? RegularProfileFile.TryGetIdentity(asset.Path) : null;
                 ownedStream = OpenAssetStream(asset.Path, directoryIdentity);
+                RequireReadableOriginal(asset.Path);
                 if (ownedStream.Length != asset.Length)
                     throw new InvalidDataException("The recorded media asset has changed length.");
                 // The identity is confirmed once more after the open, so a file swapped in between is hashed like any other.
@@ -171,6 +194,12 @@ public sealed class MediaAssetSnapshot
                     ownedStream.Position = 0;
                     Diagnostics.PerformanceDiagnostics.Record("media.original.verify", "verified", asset: assetId, value: asset.Length);
                 }
+                RequireReadableOriginal(asset.Path);
+                // A park and restore may both finish while bytes are being verified. The handle must
+                // still name the restored original, including when a displaced file had identical bytes.
+                if (_trashProfileDirectory != null && RegularProfileFile.TryGetIdentity(ownedStream) is { } opened
+                    && RegularProfileFile.TryGetIdentity(asset.Path) != opened)
+                    throw new IOException("The recorded media file changed while it was being opened.");
                 verifiedStream = ownedStream;
             }
             ownedStream = null; // The caller owns the stream only once verification and its scope have completed.
@@ -185,6 +214,7 @@ public sealed class MediaAssetSnapshot
     private FileStream OpenAssetStream(string path, ProfileDirectoryIdentity? directoryIdentity)
     {
         if (directoryIdentity != null) return directoryIdentity.OpenRegularFile(Directory, Path.GetFileName(path));
+        if (_trashProfileDirectory != null) return RegularProfileFile.OpenRead(path);
         return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
     }
@@ -201,14 +231,23 @@ public static class MediaAssetReader
     public static Task<MediaAssetSnapshot> OpenAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: false, cancellationToken);
 
+    internal static async Task<MediaAssetSnapshot> OpenAsync(string directory, string? profileDirectory,
+        CancellationToken token, bool presentation = true)
+    {
+        MediaAssetSnapshot snapshot = await OpenAsync(directory, token).ConfigureAwait(false);
+        var reserved = presentation && profileDirectory != null
+            ? LegacyTrashService.ReadReservedPaths(profileDirectory, directory) : null;
+        return snapshot.ForProfile(profileDirectory, reserved);
+    }
+
     // The exclusive export fallback is evidence about physical files, never a virtual provider.
     internal static Task<MediaAssetSnapshot> OpenInDirectoryAsync(string threadDirectory, SafeFileHandle directory,
         CancellationToken token) => MediaStore.ReadAssetSnapshotAsync(Path.GetFullPath(threadDirectory), token, directory);
 
     /// <summary>
-    /// <see cref="OpenAsync"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
+    /// <see cref="OpenAsync(string, CancellationToken)"/> for a preview (media tiles, the sound check): a folder source file whose bytes were not read yet is
     /// missing here instead of being read in full to learn its identity, so scrolling past a folder of videos reads none of them.
-    /// Every other manifest reads exactly as with <see cref="OpenAsync"/>.
+    /// Every other manifest reads exactly as with <see cref="OpenAsync(string, CancellationToken)"/>.
     /// </summary>
     internal static Task<MediaAssetSnapshot> OpenForPreviewAsync(string threadDirectory, CancellationToken cancellationToken = default) =>
         Open(threadDirectory, preview: true, cancellationToken);

@@ -568,7 +568,13 @@ public partial class DownloadQueue
         int count = 0;
         foreach (MediaWork media in store.LoadMedia(owner.Url, owner.Generation))
         {
-            if (mediaIdentifier != null && media.MediaIdentifier != mediaIdentifier) continue;
+            if (mediaIdentifier != null)
+            {
+                if (media.MediaIdentifier != mediaIdentifier) continue;
+                DownloadItem selected = RestoreItem(thread, media);
+                if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(selected)?.ProfileDirectory, selected) is { } reserved)
+                    throw new LegacyTrashMediaUnavailableException(reserved);
+            }
             if (media.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded
                 || media.ManualAttempt && !media.RequiresTargetConfirmation) continue;
             string? confirmedVolume = confirmedTargets?.GetValueOrDefault(media);
@@ -587,6 +593,8 @@ public partial class DownloadQueue
         if (current == null || !WorkStateComparison.Equal(current, media) || current.ManualAttempt && !current.RequiresTargetConfirmation
             || current.Status is MediaWorkStatus.Succeeded or MediaWorkStatus.Excluded) return false;
         DownloadItem item = RestoreItem(thread, current, explicitRetry: true);
+        if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+            return false;
         using Transition retryItemTransition = BeginTransition(item, admission);
         PreparedDownload prepared = Prepare(item);
         lock (_stateLock)
@@ -975,6 +983,8 @@ public partial class DownloadQueue
     private bool PrepareDurableAdmission(ref DownloadItem item, PreparedDownload prepared, MediaWork? expected = null,
         ProfileAdmissionToken? admission = null, BaseThread? route = null)
     {
+        if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+            return false;
         IWorkStateStore? store = JournalFor(item);
         if (store == null) return true;
         WorkResource owner;
@@ -1625,6 +1635,10 @@ public partial class DownloadQueue
             committed = worker.CompletedResult ?? throw new InvalidDataException("Media worker returned without a committed asset receipt.");
             succeeded = true;
         }
+        catch (LegacyTrashMediaUnavailableException)
+        {
+            // A park after admission ends this job without spending a retry or changing the saved acquisition.
+        }
         catch (StaleMediaWorkException)
         {
             PerformanceDiagnostics.Record("queue.worker.result", "superseded", request: job.Item.WorkOperationId,
@@ -1881,6 +1895,8 @@ public partial class DownloadQueue
 
     private bool CanRunDurableLocked(DownloadItem item, ProfileAdmissionToken? admission = null)
     {
+        if (LegacyTrashMediaAccess.ReservedDownloadPath(ResolveExecutionProfileLease(item)?.ProfileDirectory, item) != null)
+            return false;
         IWorkStateStore? store = JournalFor(item);
         if (store == null) return true;
         WorkResource owner;

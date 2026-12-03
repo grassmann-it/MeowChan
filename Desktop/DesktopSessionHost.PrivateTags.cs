@@ -233,7 +233,7 @@ internal sealed partial class DesktopSessionHost
         LocalMediaObservation[] local = subjects.OfType<MediaTagSubject.Local>().Select(item => item.Observation).Distinct().ToArray();
         if (local.Length == 0) return;
         IReadOnlyList<LocalMediaCheck> checks = LocalMediaChecksForTests is { } seam ? await seam(local, token).ConfigureAwait(false)
-            : await LocalMediaTagRevalidation.CheckAsync(local, OpenArchiveReaderAsync, MediaAssetReader.OpenAsync,
+            : await LocalMediaTagRevalidation.CheckAsync(local, OpenArchiveReaderAsync, OpenMediaManifestAsync,
                 verifyBytes: true, token, ReadManualImportCatalog, ReadBooruCatalog).ConfigureAwait(false);
         if (checks.Count != local.Length || checks.Any(check => check != LocalMediaCheck.Verified))
             throw new PrivateTagStoreException(PrivateTagStoreError.TargetUnavailable);
@@ -259,7 +259,7 @@ internal sealed partial class DesktopSessionHost
     {
         PrivateTagStoreSnapshot? snapshot = await Task.Run(() => GetPrivateTagSnapshot().Snapshot, token).ConfigureAwait(false);
         if (snapshot == null) return null;
-        return await LocalMediaTagRevalidation.InspectAsync(snapshot, OpenArchiveReaderAsync, MediaAssetReader.OpenAsync, token,
+        return await LocalMediaTagRevalidation.InspectAsync(snapshot, OpenArchiveReaderAsync, OpenMediaManifestAsync, token,
                 ReadManualImportCatalog, ReadBooruCatalog)
             .ConfigureAwait(false);
     }

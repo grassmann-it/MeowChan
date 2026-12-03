@@ -280,7 +280,8 @@ internal static partial class ArchiveSql
         }
         cancellationToken.ThrowIfCancellationRequested();
         return new ArchivedThreadView(summary, posts, ReadMediaDirectories(connection, transaction, id),
-            ReadPostOrder(connection, transaction, id));
+            ReadPostOrder(connection, transaction, id),
+            Path.IsPathFullyQualified(connection.DataSource) ? Path.GetDirectoryName(connection.DataSource) : null);
     }
 
     internal static IReadOnlyList<string> ReadMediaDirectories(SqliteConnection connection, SqliteTransaction transaction, ResourceId id)

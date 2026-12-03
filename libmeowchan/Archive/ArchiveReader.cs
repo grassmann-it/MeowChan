@@ -26,6 +26,12 @@ public sealed partial class ArchiveReader : IAsyncDisposable
         HasIndexedBacklinks = hasIndexedBacklinks;
     }
     public string DatabasePath { get; }
+    internal string ProfileDirectory => Path.GetDirectoryName(DatabasePath)!;
+
+    /// <summary>Reads the manifest of a media directory in this profile. Opening an original respects the profile's media trash.</summary>
+    public Task<MediaAssetSnapshot> OpenMediaManifestAsync(string mediaDirectory, CancellationToken cancellationToken = default) =>
+        MediaAssetReader.OpenAsync(mediaDirectory, ProfileDirectory, cancellationToken, presentation: false);
+
     internal bool HasIndexedBacklinks { get; }
 
     public static Task<ArchiveReader> OpenAsync(string profileDirectory, CancellationToken cancellationToken = default)

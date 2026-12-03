@@ -280,12 +280,12 @@ last observed references; an observed HTML change replaces that post's old
 references transactionally. Resolution never fetches a remote target.
 `ArchiveText.PlainText` provides the same inert readable text used by indexing.
 
-Post attachments describe what the provider reported. To read actually saved bytes, obtain the thread's `MediaDirectories` and open each with `MediaAssetReader.OpenAsync`. This yields an immutable manifest view, including retained previous media versions, without scanning unrecorded files into the archive. `MediaManifestStatus` distinguishes missing, available and corrupt manifests; unsupported versions and I/O errors throw. Media paths may be temporarily unavailable even while local posts remain readable. Here `threadDirectory` is one of those recorded directories:
+Post attachments describe what the provider reported. To read actually saved bytes, obtain the thread's `MediaDirectories` and open each with `reader.OpenMediaManifestAsync` on its archive reader. This yields an immutable manifest view, including retained previous media versions, without scanning unrecorded files into the archive. A parked original stays in the manifest. A verified read reports its unavailability until a successful restore. A purge keeps the old download name reserved. `MediaManifestStatus` distinguishes missing, available and corrupt manifests; unsupported versions and I/O errors throw. Media paths may be temporarily unavailable even while local posts remain readable. Here `threadDirectory` is one of those recorded directories:
 
 ```csharp
 using MeowChan.Storage;
 
-MediaAssetSnapshot assets = await MediaAssetReader.OpenAsync(threadDirectory);
+MediaAssetSnapshot assets = await reader.OpenMediaManifestAsync(threadDirectory);
 foreach (MediaAssetReference asset in assets.GetPage(offset: 0, limit: 100))
 {
     Console.WriteLine($"{asset.AssetId}: {asset.OriginalFileName} ({asset.Length} bytes)");

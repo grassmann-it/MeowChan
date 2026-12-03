@@ -97,13 +97,15 @@ public sealed class ArchivedThreadView
 {
     private readonly CapturedPost[] _posts;
     internal ArchivedThreadView(ArchiveThreadSummary summary, IEnumerable<CapturedPost> posts, IEnumerable<string>? mediaDirectories = null,
-        bool? decimalPostOrder = null)
+        bool? decimalPostOrder = null, string? profileDirectory = null)
     {
+        ProfileDirectory = profileDirectory;
         Summary = summary;
         DecimalPostOrder = decimalPostOrder;
         MediaDirectories = Array.AsReadOnly((mediaDirectories ?? Array.Empty<string>()).ToArray());
         _posts = ArchivePostOrder.Sort(summary.Id, posts.Select(ArchiveCaptureMerge.CopyPost), decimalPostOrder);
     }
+    internal string? ProfileDirectory { get; }
     public ArchiveThreadSummary Summary { get; }
     // Preserve the stored nullable contract for passive native export; sorting's legacy
     // fallback is an interpretation, not a reason to rewrite the captured contract.

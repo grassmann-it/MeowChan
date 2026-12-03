@@ -86,7 +86,7 @@ public partial class MainWindow
         }
         AutomationProperties.SetAutomationId(GalleryHost, "GalleryHost");
         AutomationProperties.SetAutomationId(MediaNavigationButton, "MediaNavigationButton");
-        _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, cachePath: Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName))
+        _mediaPage = new MediaPage(_session.OpenArchiveReaderAsync, cachePath: Path.Combine(_session.ProfileDirectory, "cache", MediaLibraryIndexCache.FileName), profileDirectory: _session.ProfileDirectory)
         {
             SidebarVideoSettings = CreateQuickSettingsHost(),
             OpenGallery = (window, start) => OpenMediaLibraryGalleryAsync(window, start),
@@ -282,7 +282,7 @@ public partial class MainWindow
         try
         {
             IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(window, _session.OpenArchiveReaderAsync,
-                Storage.MediaAssetReader.OpenAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
+                _session.OpenMediaManifestAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog,
                 folderStart: start, folderHashWindow: _session.Config.FolderSourceGalleryHashWindow);
             GalleryEntry? first = entries.FirstOrDefault(entry => MediaMenuIdentity.Matches(chosen, entry));
             if (!Current()) return;
@@ -353,7 +353,7 @@ public partial class MainWindow
             await HashFolderItemForActionAsync(indexed);
             if (!Current()) return;
             GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
-                Storage.MediaAssetReader.OpenAsync, Current, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+                _session.OpenMediaManifestAsync, Current, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
                 fromTagQueue: taggingCurrent != null,
                 decisionOnly: id.StartsWith("favorites.", StringComparison.Ordinal) || id.StartsWith("media.rating.", StringComparison.Ordinal));
             if (!Current()) return;
@@ -433,7 +433,7 @@ public partial class MainWindow
             if (alreadyResolved == null) await HashFolderItemForActionAsync(indexed);
             if (!Current()) return;
             GalleryEntry? match = alreadyResolved ?? await MediaMenuIdentity.ResolveAsync(indexed,
-                _session.OpenArchiveReaderAsync, Storage.MediaAssetReader.OpenAsync, Current, CancellationToken.None, _session.ReadBooruCatalog,
+                _session.OpenArchiveReaderAsync, _session.OpenMediaManifestAsync, Current, CancellationToken.None, _session.ReadBooruCatalog,
                 _session.ReadManualImportCatalog);
             if (!Current()) return;
             MediaTagSubject? target = MediaTagSubjects.Of(match, out GalleryMediaTagUnavailable reason);

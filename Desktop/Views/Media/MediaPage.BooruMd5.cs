@@ -23,12 +23,12 @@ public sealed partial class MediaPage
             ? MediaSourceMenu.Md5(null, await ReadMediaAttachmentAsync(entry, _lifetime)) : null;
     }
 
-    private static async Task<string?> ReadBatchMd5Async(MediaLibraryEntry entry, CancellationToken token)
+    private async Task<string?> ReadBatchMd5Async(MediaLibraryEntry entry, CancellationToken token)
     {
         if (entry is not { Directory: { } directory, AssetId: not null }) return null;
         try
         {
-            MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot manifest = await _openManifest(directory, token).ConfigureAwait(false);
             if (MediaTileThumbnails.Matching(manifest, entry) is not { } asset) return null;
             await using Stream stream = await manifest.OpenVerifiedReadAsync(asset.AssetId, token).ConfigureAwait(false);
             if (MediaSourceMenu.Md5(asset) is { } md5) return md5;

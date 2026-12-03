@@ -306,7 +306,7 @@ internal sealed partial class DesktopSessionHost
                 foreach (string root in roots)
                 {
                     if (!folders.TryGetValue(root, out var cost))
-                        folders[root] = cost = await EstimateFolderAsync(root, media, token).ConfigureAwait(false);
+                        folders[root] = cost = await EstimateFolderAsync(reader, root, media, token).ConfigureAwait(false);
                     threadBytes += cost.Bytes; threadFiles += cost.Files;
                 }
             long threadPosts = Math.Max(0, summary?.PostCount ?? 0);
@@ -325,10 +325,10 @@ internal sealed partial class DesktopSessionHost
         return groups;
     }
 
-    private static async Task<(long Bytes, int Files)> EstimateFolderAsync(string directory, ArchiveTransferExportMedia media,
+    private static async Task<(long Bytes, int Files)> EstimateFolderAsync(ArchiveReader reader, string directory, ArchiveTransferExportMedia media,
         CancellationToken token)
     {
-        (long? bytes, int? files) = await EstimateMediaAsync(new[] { directory }, media, token).ConfigureAwait(false);
+        (long? bytes, int? files) = await EstimateMediaAsync(reader, new[] { directory }, media, token).ConfigureAwait(false);
         return (bytes ?? 0, files ?? 0);
     }
 
@@ -390,7 +390,7 @@ internal sealed partial class DesktopSessionHost
         ArchiveTransferExportCount count = new(summaries.Count, posts, directoryCount, truncated, null, missing);
         if (estimate && media != ArchiveTransferExportMedia.MetadataOnly && directoryCount != null && !truncated)
         {
-            (long? bytes, int? files) = await EstimateMediaAsync(directories, media, token).ConfigureAwait(false);
+            (long? bytes, int? files) = await EstimateMediaAsync(reader, directories, media, token).ConfigureAwait(false);
             count = count with { EstimatedMediaBytes = bytes, EstimatedMediaFiles = files };
         }
         return (summaries.Select(summary => summary.Id).ToArray(), count);
@@ -399,7 +399,7 @@ internal sealed partial class DesktopSessionHost
     // Reads at most 1000 manifests (the folder ceiling), one at a time, and sums the distinct payloads they record, the way the
     // package deduplicates payloads by SHA-256. It is an estimate: the exporter later verifies each file and leaves
     // unavailable ones out.
-    private static async Task<(long? Bytes, int? Files)> EstimateMediaAsync(IEnumerable<string> directories,
+    private static async Task<(long? Bytes, int? Files)> EstimateMediaAsync(ArchiveReader reader, IEnumerable<string> directories,
         ArchiveTransferExportMedia media, CancellationToken token)
     {
         Dictionary<string, long> payloads = new(StringComparer.Ordinal);
@@ -408,7 +408,7 @@ internal sealed partial class DesktopSessionHost
             foreach (string directory in directories)
             {
                 token.ThrowIfCancellationRequested();
-                MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+                MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, reader.ProfileDirectory, token).ConfigureAwait(false);
                 if (manifest.Status == MediaManifestStatus.Corrupt) return (null, null);
                 for (int offset = 0; offset < manifest.Count; offset += 500)
                     foreach (MediaAssetReference asset in manifest.GetPage(offset, 500))

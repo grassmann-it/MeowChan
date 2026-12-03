@@ -23,8 +23,7 @@ public partial class MainWindow
     private TaggingPage? _taggingPage;
     private int _taggingPageVisit;
 
-    internal Func<string, CancellationToken, Task<Storage.MediaAssetSnapshot>> TaggingGalleryOpenManifest { get; set; } =
-        Storage.MediaAssetReader.OpenAsync;
+    internal Func<string, CancellationToken, Task<Storage.MediaAssetSnapshot>> TaggingGalleryOpenManifest { get; set; } = null!;
 
     /// <summary>The tagging page once it has been opened; null before.</summary>
     internal TaggingPage? TaggingPage => _taggingPage;
@@ -33,6 +32,7 @@ public partial class MainWindow
 
     private void InitializeTaggingPage()
     {
+        TaggingGalleryOpenManifest = _session.OpenMediaManifestAsync;
         // The More entry follows the old gating of the ⋯ entry: no tagging page while a reader or the gallery covers the workspace.
         if (ToolsNavigationButton.Flyout is { } moreFlyout)
             moreFlyout.Opened += (_, _) => SetMoreMenuItemEnabled("nav.tagging", TaggingNavigationButton.IsEnabled && CanShowTaggingPage);
@@ -55,6 +55,7 @@ public partial class MainWindow
         if (_taggingPage != null || _isClosing) return;
         _taggingPage = new TaggingPage(_session)
         {
+            OpenPanelManifestAsync = _session.OpenMediaManifestAsync,
             StartTagging = OpenTagQueueGalleryAsync, AddRequested = AddToTaggingQueueFromPage, Stamp = QuickTagStampSet,
             // TG1: the same tag services, ranking and stamp as the media page's selection, and the passive profile data for the tag counts.
             TagServices = new(_session.GetPublishedPrivateTagSnapshot,
@@ -189,7 +190,7 @@ public partial class MainWindow
     private async Task<GalleryEntry?> ResolveTaggingEntryAsync(TagQueueItem item)
     {
         GalleryEntry? entry = await MediaMenuIdentity.ResolveAsync(item.ToLibraryEntry(), _session.OpenArchiveReaderAsync,
-            Storage.MediaAssetReader.OpenAsync, TaggingEntryCurrent, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
+            _session.OpenMediaManifestAsync, TaggingEntryCurrent, CancellationToken.None, _session.ReadBooruCatalog, _session.ReadManualImportCatalog,
             fromTagQueue: true);
         if (entry == null && TaggingEntryCurrent())
             ShowNotification(Texts.T("notification.error"), Texts.T("media.galleryFailed"), NotificationType.Warning, operation: "tagging.menu");

@@ -185,7 +185,7 @@ public partial class MainWindow
         {
             List<MediaAssetSnapshot> manifests = new();
             foreach (string directory in thread.MediaDirectories)
-                manifests.Add(await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false));
+                manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false));
             foreach (CapturedAttachment attachment in opening.Attachments!.Where(ThreadMediaPositions.Includes).OrderBy(item => item.Position))
             {
                 token.ThrowIfCancellationRequested();

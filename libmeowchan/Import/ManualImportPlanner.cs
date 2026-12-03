@@ -144,13 +144,14 @@ internal static class ManualImportPlanner
 
     internal static async Task<ManualImportPlan> PlanAsync(ManualImportRequest request, ManualImportLimits limits, string? downloadRoot,
         Func<CancellationToken, Task<ManualImportKnownMedia>> knownMedia, IProgress<ManualImportCheckProgress>? progress,
-        CancellationToken token, bool? caseInsensitivePaths = null)
+        CancellationToken token, bool? caseInsensitivePaths = null, string? profileDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(limits);
         ArgumentNullException.ThrowIfNull(knownMedia);
         limits.Validate();
         string? library = downloadRoot == null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(downloadRoot));
+        var reserved = profileDirectory == null ? null : LegacyTrashService.ReadReservedPaths(profileDirectory);
         List<ManualImportCandidate> items = new();
         // Windows and macOS file systems ignore case by default, so "~/downloads" is the download folder "~/Downloads" there.
         bool ignoreCase = caseInsensitivePaths ?? CaseInsensitiveFileSystem;
@@ -167,7 +168,7 @@ internal static class ManualImportPlanner
             string name = DisplayName(file.Name);
             string extension = Path.GetExtension(file.Name).ToLowerInvariant();
             SavedMediaKind kind = SavedMediaTypes.Classify(extension);
-            if (Inside(library, path, comparison) || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (reserved?.Contains(path) == true || Inside(library, path, comparison) || (file.Attributes & FileAttributes.ReparsePoint) != 0)
             { items.Add(new(path, name, 0, kind, extension, ManualImportDisposition.Skipped)); return; }
             // Only regular files are media: a pipe, socket or device must never be opened (a pipe's open waits for a writer).
             if (RegularProfileFile.IsUnixSpecialFile(path))
@@ -273,7 +274,7 @@ internal static class ManualImportPlanner
             try
             {
                 (string sha, long length) = await HashAsync(item.SourcePath, buffer, limits.MaximumFileBytes,
-                    read => progress?.Report(new(done, total, before + read, bytesTotal)), token).ConfigureAwait(false);
+                    read => progress?.Report(new(done, total, before + read, bytesTotal)), token, profileDirectory).ConfigureAwait(false);
                 result[index] = length > limits.MaximumFileBytes ? item with { Length = length, Disposition = ManualImportDisposition.TooLarge }
                     : item with { Length = length, Sha256 = sha };
             }
@@ -302,7 +303,7 @@ internal static class ManualImportPlanner
             if (existing > 0 && known.Files(item.Sha256) is { Count: > 0 } files)
             {
                 if (!verified.TryGetValue(item.Sha256, out bool proven))
-                    verified[item.Sha256] = proven = await VerifyAnyAsync(files, item.Sha256, item.Length, token).ConfigureAwait(false);
+                    verified[item.Sha256] = proven = await VerifyAnyAsync(files, item.Sha256, item.Length, token, profileDirectory).ConfigureAwait(false);
                 if (!proven) existing = 0;
             }
             else unproven = existing > 0;
@@ -317,14 +318,14 @@ internal static class ManualImportPlanner
     private const int MaximumVerifiedCandidates = 16;
 
     private static async Task<bool> VerifyAnyAsync(IReadOnlyList<(string Directory, string AssetId)> files, string sha256, long length,
-        CancellationToken token)
+        CancellationToken token, string? profileDirectory)
     {
         foreach ((string directory, string assetId) in files.Take(MaximumVerifiedCandidates))
         {
             token.ThrowIfCancellationRequested();
             try
             {
-                MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false);
+                MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(directory, profileDirectory, token).ConfigureAwait(false);
                 if (manifest.Status != MediaManifestStatus.Available || manifest.FindById(assetId) is not { } asset
                     || asset.Length != length || !string.Equals(asset.Sha256, sha256, StringComparison.OrdinalIgnoreCase)) continue;
                 await using Stream stream = await manifest.OpenVerifiedReadAsync(assetId, token).ConfigureAwait(false);
@@ -337,9 +338,11 @@ internal static class ManualImportPlanner
     }
 
     private static async Task<(string Sha256, long Length)> HashAsync(string path, byte[] buffer, long maximum, Action<long> report,
-        CancellationToken token)
+        CancellationToken token, string? profileDirectory)
     {
+        LegacyTrashMediaAccess.RequireAvailable(profileDirectory, path);
         await using FileStream stream = OpenSource(path);
+        LegacyTrashMediaAccess.RequireAvailable(profileDirectory, path);
         using IncrementalHash sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         long length = 0, reported = 0;
         int read;

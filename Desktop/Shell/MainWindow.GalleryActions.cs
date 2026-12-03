@@ -225,7 +225,12 @@ public partial class MainWindow
             ShowNotification(Texts.T("notification.error"), reason, NotificationType.Warning, operation: "media.open-external");
             return;
         }
-        try { await (OpenFileForTests?.Invoke(path) ?? ExternalLauncher.OpenAsync(path)); }
+        try
+        {
+            await using var original = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId);
+            Storage.LegacyTrashMediaAccess.RequireAvailable(_session.ProfileDirectory, path);
+            await (OpenFileForTests?.Invoke(path) ?? ExternalLauncher.OpenAsync(path));
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
         { ShowNotification(Texts.T("notification.error"), Texts.T("location.openFailed"), NotificationType.Warning, operation: "media.open-external"); }
     }

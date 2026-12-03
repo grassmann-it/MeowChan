@@ -8,7 +8,7 @@ namespace MeowChan.Storage;
 
 /// <summary>
 /// Media folders whose manifest is not a file but answered by a catalog: the items of a read-only folder source
-/// (<see cref="FolderSources.FolderSourceManifests"/>). A provider owns every folder below its root; <see cref="MediaAssetReader.OpenAsync"/>
+/// (<see cref="FolderSources.FolderSourceManifests"/>). A provider owns every folder below its root; <see cref="MediaAssetReader.OpenAsync(string, CancellationToken)"/>
 /// asks it before reading anything from disk, so every view (thumbnails, gallery, export, revalidation) reads such a file
 /// through the ordinary verified path. Other folders are read as before. One registration per profile and process.
 /// A preview (<see cref="MediaAssetReader.OpenForPreviewAsync"/>: tiles, the sound check) asks the provider not to read a

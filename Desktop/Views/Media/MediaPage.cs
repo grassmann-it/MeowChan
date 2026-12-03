@@ -169,7 +169,7 @@ public sealed partial class MediaPage : UserControl
     /// belongs to the caller. A caller that builds an index on the side (the import check) must not use or invalidate the page's
     /// views: its reuse comes from the identities recorded in <see cref="Snapshot"/>.
     /// </summary>
-    internal MediaManifestCache CreateManifestCache() => new(_manifests.UsesIdentity ? null : _openManifest);
+    internal MediaManifestCache CreateManifestCache() => _manifests.NewRound();
     internal bool LoadingCache => _loadingCache;
     /// <summary>One entry per tile: the occurrence each tile shows. Gallery windows are made from this list.</summary>
     internal IReadOnlyList<MediaLibraryEntry> ShownEntries => _shown;
@@ -180,19 +180,19 @@ public sealed partial class MediaPage : UserControl
     internal ListBox Grid => _grid;
 
     internal MediaPage(Func<CancellationToken, Task<ArchiveReader>> openReader,
-        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, string? cachePath = null)
+        Func<string, CancellationToken, Task<MediaAssetSnapshot>>? openManifest = null, string? cachePath = null, string? profileDirectory = null)
     {
         _openReader = openReader ?? throw new ArgumentNullException(nameof(openReader));
         _lifetime = _lifetimeSource.Token;
         // Every key of the page runs in the "media" context, as the gallery's keys do in theirs: a default that a saved binding took away only elsewhere
         // (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _pageKeyContext = KeyContextHost.Install(this, _ => "media");
-        _openManifest = openManifest ?? MediaAssetReader.OpenAsync;
+        _openManifest = openManifest ?? ((directory, token) => MediaAssetReader.OpenAsync(directory, profileDirectory, token));
         AutomationProperties.SetAutomationId(_grid, "MediaGrid");
         AutomationProperties.SetAutomationId(_status, "MediaStatus");
         AutomationProperties.SetAutomationId(_empty, "MediaEmpty");
         // Only the real manifest reader is checked by file identity; a supplied opener keeps the per-build behavior.
-        _manifests = new MediaManifestCache(openManifest, _lifetime);
+        _manifests = new MediaManifestCache(openManifest, _lifetime, profileDirectory: profileDirectory);
         _cacheFile = cachePath == null ? null : new MediaLibraryIndexCacheFile(cachePath);
         Name = "MediaPage";
         InitializeLayoutButton(); // MP5: the "Layout" button of the toolbar (MediaPage.Layout.cs)
@@ -324,6 +324,7 @@ public sealed partial class MediaPage : UserControl
         UpdateStatus();
         try
         {
+            MediaLibrarySnapshot? loaded = null;
             if (!force && _snapshot == null && _cacheFile is { } cacheFile && !_cacheTried)
             {
                 _cacheTried = true;
@@ -334,19 +335,22 @@ public sealed partial class MediaPage : UserControl
                 try { cached = await Task.Run(() => load(cacheFile, building.Token), building.Token); }
                 finally { _loadingCache = false; }
                 if (!ReferenceEquals(_building, building)) return;
+                loaded = cached;
                 if (cached != null && _snapshot == null)
                 {
-                    SetSnapshot(cached);
+                    var visible = await Task.Run(() => _manifests.ForCachedDisplay(cached), building.Token);
+                    if (!ReferenceEquals(_building, building)) return;
+                    SetSnapshot(visible);
                     Present(keepView: true);
                 }
                 else UpdateStatus();
             }
-            MediaLibrarySnapshot? previous = force ? null : _snapshot;
+            MediaLibrarySnapshot? previous = force ? null : loaded ?? _snapshot;
             Func<BooruCatalogSnapshot?>? readBooru = ReadBooruCatalog;
             Func<Import.ManualImportCatalogSnapshot?>? readImports = ReadImportCatalog;
             Func<FolderSources.FolderSourceCatalogSnapshot?>? readFolders = ReadFolderSources;
             // A refresh reads every manifest again (no reuse of kept views); identities are still recorded for the next open.
-            MediaManifestCache manifests = force ? new MediaManifestCache(_manifests.UsesIdentity ? null : _openManifest, building.Token) : _manifests;
+            MediaManifestCache manifests = force ? _manifests.NewRound(building.Token) : _manifests;
             MediaLibrarySnapshot built = await Task.Run(() => MediaLibraryIndexBuilder.BuildAsync(_openReader, manifests,
                 previous, progress, building.Token, readBooru, readImports, readFolders), building.Token);
             if (!ReferenceEquals(_building, building)) return;

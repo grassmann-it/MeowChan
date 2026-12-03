@@ -27,13 +27,17 @@ internal static class GallerySidebarOriginal
     {
         string path = entry.Asset.Path;
         // This regular-file handle denies writers and renames until the returned read handle is open.
+        entry.Manifest.RequireReadableOriginal(path);
         using FileStream observation = RegularProfileFile.OpenRead(path);
         if (observation.Length != entry.Asset.Length) throw new InvalidDataException("The original changed length.");
         RegularProfileFileIdentity? identity = RegularProfileFile.TryGetIdentity(observation);
         // On Windows timestamps alone can survive a same-length rewrite. Use the file's last journal record as well.
         long? sequence = identity.HasValue ? ReadChangeSequence(observation.SafeFileHandle) : null;
         if (sequence.HasValue && memo.IsVerified(path, identity, entry.Asset.Sha256, sequence))
+        {
+            entry.Manifest.RequireReadableOriginal(path);
             return RegularProfileFile.OpenRead(path);
+        }
         Stream verified = await entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token).ConfigureAwait(false);
         if (sequence.HasValue) memo.Remember(path, identity, entry.Asset.Sha256, sequence);
         return verified;

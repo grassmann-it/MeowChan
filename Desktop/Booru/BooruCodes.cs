@@ -64,6 +64,7 @@ namespace MeowChan.Desktop.Booru
         internal const string WatcherQueryOutOfPolicy = "watcher_query_out_of_policy";
         internal const string MalformedPost = "malformed_post";
         internal const string NotAdmitted = "not_admitted";
+        internal const string InMediaTrash = "original_in_media_trash";
         internal const string TargetUnconfirmed = "target_unconfirmed";
         internal const string BooruSource = "booru-source";
 
@@ -98,7 +99,7 @@ namespace MeowChan.Desktop.Booru
             SearchResultUnknown, AdmissionFailed, ProviderCooldown, ProviderCooldownUnavailable, TransportResetFailed,
             TransportResetUnavailable, WatcherError, CheckFaulted, CheckAlreadyRunning, CooldownActive,
             WatcherNotResumable, CooldownNotActive, MissingReason, MissingError, InvalidReason, InvalidError,
-            WorkerUnavailable, WatcherQueryOutOfPolicy, MalformedPost, NotAdmitted, TargetUnconfirmed, BooruSource,
+            WorkerUnavailable, WatcherQueryOutOfPolicy, MalformedPost, NotAdmitted, TargetUnconfirmed, InMediaTrash, BooruSource,
             BooruCooldown, ProviderThrottled, ProviderUnavailable,
             ContentBlocked, Busy, Canceled, Closed, Exception, Error, NoWorker, UnknownResult, PageBinding, WrongPost, CancelNotPending, CancelFailed,
             PluginSdkMismatch,
@@ -181,6 +182,7 @@ namespace MeowChan.Desktop.Localization
                 "Die beobachtete Suche ist für diese Quelle ungültig. Lege eine neue Suchbeobachtung mit unterstützten Suchbegriffen an."),
             (P + "malformed_post", "The provider's answer contained a post MeowChan cannot store.", "Die Antwort des Anbieters enthielt einen Post, den MeowChan nicht speichern kann."),
             (P + "not_admitted", "The download queue did not accept the original (it may be stopping). Try again.", "Die Downloadwarteschlange hat das Original nicht angenommen (sie wird eventuell beendet). Versuche es erneut."),
+            (P + Booru.BooruCodes.InMediaTrash, "The original belongs to the media trash. A parked file can be restored there. Emptying the trash keeps its old download location reserved.", "Dieses Original gehört zum Medienpapierkorb. Eine geparkte Datei lässt sich dort wiederherstellen. Nach dem Leeren bleibt ihr alter Downloadpfad reserviert."),
             (P + Booru.BooruCodes.TargetUnconfirmed, "Select the download folder again in Settings and save to confirm its volume.", "Wähle den Downloadordner in den Einstellungen erneut aus und speichere, um den Datenträger zu bestätigen."),
             (P + "booru-source", "This post belongs to another source.", "Dieser Post gehört zu einer anderen Quelle."),
             (P + "booru-cooldown", "The provider limited requests (HTTP 429). MeowChan waits before asking again.", "Der Anbieter hat Anfragen begrenzt (HTTP 429). MeowChan wartet, bevor es erneut anfragt."),

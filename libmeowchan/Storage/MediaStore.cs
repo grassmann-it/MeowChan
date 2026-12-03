@@ -96,6 +96,8 @@ public sealed partial class MediaStore
     public async Task<MediaCommitResult?> TryRestoreAsync(DownloadItem item, CancellationToken cancellationToken)
     {
         string destination = GetDestination(item);
+        if (LegacyTrashMediaAccess.ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
+            throw new LegacyTrashMediaUnavailableException(reserved);
         MediaIntegrityValidation.ValidateItem(item);
         byte[]? expectedMd5 = ValidateExpectedMetadata(item);
         cancellationToken.ThrowIfCancellationRequested();
@@ -125,6 +127,7 @@ public sealed partial class MediaStore
                 cancellationToken.ThrowIfCancellationRequested();
                 RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
+                LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, bound.Path);
                 return bound;
             }
             // New observed references require their own acquisition, never legacy size/mediaId inference.
@@ -138,6 +141,7 @@ public sealed partial class MediaStore
                 cancellationToken.ThrowIfCancellationRequested();
                 RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
+                LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, strict.Path);
                 return strict;
             }
             if (ambiguous) return null;
@@ -155,6 +159,7 @@ public sealed partial class MediaStore
                     cancellationToken.ThrowIfCancellationRequested();
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, destination);
                     AddManifestEntry(manifestRead.Manifest, item, destination, digest);
                     await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item).ConfigureAwait(false);
                     return ToResult(item, destination, digest, true);
@@ -165,6 +170,7 @@ public sealed partial class MediaStore
                 foreach ((string candidatePath, string candidateSha256) in EnumerateConflictCandidates(destination))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
                     FileDigest? candidateDigest = await TryHashFileAsync(candidatePath, cancellationToken,
                         item.ExpectedSize.Value, CountersFor(item)).ConfigureAwait(false);
                     if (candidateDigest == null || candidateDigest.Sha256 != candidateSha256
@@ -180,6 +186,7 @@ public sealed partial class MediaStore
                     cancellationToken.ThrowIfCancellationRequested();
                     RequireTargetVolume(directory, item);
                     item.AuthorizePublication?.Invoke();
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, candidatePath);
                     AddManifestEntry(manifestRead.Manifest, item, candidatePath, candidateDigest);
                     await SaveManifestAsync(directory, manifestRead, CancellationToken.None, item: item).ConfigureAwait(false);
                     return ToResult(item, candidatePath, candidateDigest, true);
@@ -199,6 +206,7 @@ public sealed partial class MediaStore
         if (item.ExpectedSize.HasValue && expectedMd5 != null && !string.IsNullOrWhiteSpace(item.LegacyPath))
         {
             string legacyPath = Path.GetFullPath(item.LegacyPath);
+            LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, legacyPath);
             if (!PathsEqual(legacyPath, destination) && File.Exists(legacyPath))
             {
                 try
@@ -251,6 +259,8 @@ public sealed partial class MediaStore
         ArgumentNullException.ThrowIfNull(source);
         SourceMediaIntegrityPolicySnapshot? startedPolicy = item.MediaIntegrityPolicy?.GetSnapshot();
         string destination = GetDestination(item);
+        if (LegacyTrashMediaAccess.ReservedDownloadPath(item.ContentProfileLease?.ProfileDirectory, item) is { } reserved)
+            throw new LegacyTrashMediaUnavailableException(reserved);
         MediaIntegrityValidation.ValidateItem(item);
         byte[]? expectedMd5 = ValidateExpectedMetadata(item);
         SourceCounters counters = CountersFor(item);
@@ -299,6 +309,7 @@ public sealed partial class MediaStore
                 string? boundPath = BoundPathForCommit(manifestRead.Manifest, item, digest, directory);
                 if (boundPath != null)
                 {
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, boundPath);
                     publishedPath = boundPath;
                     reused = await HasSameContentAsync(boundPath, digest, cancellationToken, counters).ConfigureAwait(false);
                     if (!reused && (File.Exists(boundPath) || Directory.Exists(boundPath)))
@@ -362,12 +373,21 @@ public sealed partial class MediaStore
                 RequireTargetVolume(directory, item);
                 item.AuthorizePublication?.Invoke();
                 authorizeCommit?.Invoke();
-                if (!reused)
+                // Park authorizes and journals its move under the same profile lease. Keep the final name
+                // check and no-replace publish together, including files with a conflict suffix.
+                if (item.ContentProfileLease is { } lease) lease.RunExclusive(Publish);
+                else Publish();
+
+                bool Publish()
                 {
-                    // No overwrite: a competing or foreign destination is never truncated.
-                    RequireTargetVolume(directory, item);
-                    _moveFile(temporaryPath, publishedPath, false);
-                    ownsTemporary = false;
+                    LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, publishedPath);
+                    if (!reused)
+                    {
+                        RequireTargetVolume(directory, item);
+                        _moveFile(temporaryPath, publishedPath, false);
+                        ownsTemporary = false;
+                    }
+                    return true;
                 }
 
                 AttachmentRevisionReference[] fresh = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(item.AttachmentReferences,

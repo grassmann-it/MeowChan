@@ -76,7 +76,7 @@ public partial class MainWindow
             }
             MediaLibraryEntry[] indexed = walk.Select(item => item.ToLibraryEntry()).ToArray();
             IReadOnlyList<GalleryEntry> entries = await MediaLibraryGallery.ResolveAsync(indexed, _session.OpenArchiveReaderAsync,
-                Storage.MediaAssetReader.OpenAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog);
+                _session.OpenMediaManifestAsync, readBooruCatalog: _session.ReadBooruCatalog, readImportCatalog: _session.ReadManualImportCatalog);
             if (_isClosing || _gallery != null) return;
             GalleryEntry? first = entries.FirstOrDefault(entry => MatchesSavedTaggingEntry(indexed[0], entry))
                 ?? entries.FirstOrDefault();

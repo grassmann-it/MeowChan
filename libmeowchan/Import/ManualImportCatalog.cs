@@ -163,6 +163,7 @@ internal sealed class ManualImportCatalogStore
 
     private readonly object _sync = new();
     private readonly ProfileLease _lease;
+    internal string ProfileDirectory => _lease.ProfileDirectory;
     private readonly string _path;
     private long _documentLimitBytes = DefaultDocumentLimitBytes;
     private int _maximumTotalItems = DefaultMaximumTotalItems;

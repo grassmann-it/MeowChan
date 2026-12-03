@@ -374,7 +374,7 @@ public partial class MainWindow
                     foreach (string directory in thread.MediaDirectories)
                     {
                         token.ThrowIfCancellationRequested();
-                        try { manifests.Add(await MediaAssetReader.OpenAsync(directory, token)); }
+                        try { manifests.Add(await _session.OpenMediaManifestAsync(directory, token)); }
                         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                         catch (Exception exception)
                         {

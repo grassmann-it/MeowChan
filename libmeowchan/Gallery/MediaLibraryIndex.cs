@@ -229,7 +229,7 @@ internal static class MediaLibraryIndexBuilder
                         MediaManifestRead read = await manifests.ReadAsync(directory, cancellationToken).ConfigureAwait(false);
                         MediaAssetSnapshot manifest = read.Snapshot;
                         threadManifests.Add(manifest);
-                        manifestStates.Add(new(directory, manifest.Generation) { Identity = read.Identity });
+                        manifestStates.Add(new(directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
                         if (manifest.Status == MediaManifestStatus.Corrupt) { threadComplete = false; warnings.Add(Describe(summary.Id) + ": media manifest is damaged."); }
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -287,7 +287,7 @@ internal static class MediaLibraryIndexBuilder
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ObjectDisposedException) { }
             if (booru == null)
             {
-                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.BooruPostId != null));
+                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.BooruPostId != null && manifests.MayReuseDirectory(entry.Directory)));
                 providerManifests = previous?.ProviderManifests ?? providerManifests;
                 complete = false;
                 warnings.Add("Danbooru: the local catalog could not be read.");
@@ -311,7 +311,7 @@ internal static class MediaLibraryIndexBuilder
                 or Import.ManualImportException) { }
             if (imports == null)
             {
-                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.ImportItemId != null));
+                entries.AddRange((previous?.Entries ?? Array.Empty<MediaLibraryEntry>()).Where(entry => entry.ImportItemId != null && manifests.MayReuseDirectory(entry.Directory)));
                 complete = false;
                 warnings.Add("Imports: the import catalog could not be read.");
             }

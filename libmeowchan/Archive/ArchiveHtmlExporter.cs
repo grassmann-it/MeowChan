@@ -297,12 +297,12 @@ public static class ArchiveHtmlExporter
                     using var root = proof.Directory.OpenMatchingDirectory(path);
                     MediaAssetSnapshot physical = await MediaAssetReader.OpenInDirectoryAsync(path, root, token).ConfigureAwait(false);
                     // A matching directory key alone cannot authorize later manifest contents.
-                    return (physical, physical.Generation == proof.Generation ? proof.Directory : null);
+                    return (physical.ForProfile(snapshot.View.ProfileDirectory), physical.Generation == proof.Generation ? proof.Directory : null);
                 }
                 catch (Exception error) when (ArchiveReader.IsExportDirectoryProofFailure(error))
                 { /* Losing the optional proof does not disqualify an explicit attachment binding. */ }
             }
-            return (await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false), null);
+            return (await MediaAssetReader.OpenAsync(directory, snapshot.View.ProfileDirectory, token, presentation: false).ConfigureAwait(false), null);
         }
 
         async Task AttachmentAsync(string? postId, CapturedAttachment attachment,

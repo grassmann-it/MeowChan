@@ -84,7 +84,7 @@ internal sealed partial class DesktopSessionHost
         ObjectDisposedException.ThrowIf(_disposed, this);
         ManualImportLimits limits = Config.ImportLimits;
         string root = ManualImportDownloadRoot;
-        return Task.Run(() => ManualImportPlanner.PlanAsync(request, limits, root, knownMedia, progress, token), token);
+        return Task.Run(() => ManualImportPlanner.PlanAsync(request, limits, root, knownMedia, progress, token, profileDirectory: ProfileDirectory), token);
     }
 
     /// <summary>Test seam: replaces the volume free-space probe of the import.</summary>

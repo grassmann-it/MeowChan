@@ -200,7 +200,12 @@ internal sealed class ManualImportExecutor
         FileStream? stream = null;
         try
         {
-            try { stream = ManualImportPlanner.OpenSource(source.SourcePath); }
+            try
+            {
+                LegacyTrashMediaAccess.RequireAvailable(_catalog.ProfileDirectory, source.SourcePath);
+                stream = ManualImportPlanner.OpenSource(source.SourcePath);
+                LegacyTrashMediaAccess.RequireAvailable(_catalog.ProfileDirectory, source.SourcePath);
+            }
             // Replaced by a link, folder, pipe or device since the check: changed, and nothing was opened blocking.
             catch (InvalidDataException)
             { return item with { State = ManualImportItemState.Failed, Failure = ManualImportFailure.Changed }; }

@@ -953,7 +953,7 @@ public partial class ArchivePage : UserControl
         List<MediaAssetSnapshot> manifests = new();
         foreach (string directory in thread.MediaDirectories)
         {
-            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false)); }
+            try { manifests.Add(await MediaAssetReader.OpenAsync(directory, thread.ProfileDirectory, token).ConfigureAwait(false)); }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException) { }
         }
         token.ThrowIfCancellationRequested();

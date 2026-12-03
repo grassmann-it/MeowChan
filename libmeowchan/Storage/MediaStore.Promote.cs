@@ -19,7 +19,7 @@ public sealed partial class MediaStore
     // explicit provider mismatch, and names the bytes it replaces in `Supersedes`.
     internal async Task<PromotedMediaRoot> CreatePromoteRootAsync(string sourceRoot, string targetDirectory,
         string candidateSha256, IReadOnlyCollection<MediaAttachmentBinding> replaced,
-        CancellationToken token = default)
+        CancellationToken token = default, string? profileDirectory = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(sourceRoot);
         ArgumentException.ThrowIfNullOrEmpty(targetDirectory);
@@ -87,7 +87,7 @@ public sealed partial class MediaStore
             foreach (string name in files)
             {
                 await CopyVerifiedAsync(Path.Combine(sourceRoot, name), Path.Combine(part, name),
-                    heldEntry.Length, candidateSha256, token).ConfigureAwait(false);
+                    heldEntry.Length, candidateSha256, token, profileDirectory).ConfigureAwait(false);
             }
             // Every registered root carries the lease file that merge, inventory and cleanup open without creating.
             await using (new FileStream(Path.Combine(part, DirectoryLeaseFileName), FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
@@ -104,8 +104,9 @@ public sealed partial class MediaStore
         return new(target, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), manifest.AttachmentBindings.Count);
     }
 
-    private static async Task CopyVerifiedAsync(string source, string destination, long length, string sha256, CancellationToken token)
+    private static async Task CopyVerifiedAsync(string source, string destination, long length, string sha256, CancellationToken token, string? profileDirectory)
     {
+        LegacyTrashMediaAccess.RequireAvailable(profileDirectory, source);
         FileInfo info = new(source);
         if (!info.Exists || info.LinkTarget != null || info.Length != length)
             throw new InvalidDataException("The alternative's payload is missing or has an unexpected length.");
@@ -113,6 +114,7 @@ public sealed partial class MediaStore
         await using (FileStream input = new(source, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
         await using (FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
         {
+            LegacyTrashMediaAccess.RequireAvailable(profileDirectory, source);
             byte[] buffer = new byte[81920];
             long total = 0;
             int read;

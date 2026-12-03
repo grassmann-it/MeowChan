@@ -139,7 +139,7 @@ public partial class MainWindow
         // keeps its own manifest cache: invalidating the page's shared one would make its thumbnail and sound-check views prove
         // their file identity again after every check, and the reuse does not depend on kept views.
         MediaPage? page = _mediaPage;
-        MediaManifestCache manifests = state.Manifests ??= page?.CreateManifestCache() ?? new MediaManifestCache();
+        MediaManifestCache manifests = state.Manifests ??= page?.CreateManifestCache() ?? new MediaManifestCache(profileDirectory: _session.ProfileDirectory);
         manifests.Invalidate(); // Files may have changed since the views were read: they prove their identity first.
         MediaLibrarySnapshot? previous = page?.Snapshot ?? state.Last;
         if (previous == null && !state.CacheTried)

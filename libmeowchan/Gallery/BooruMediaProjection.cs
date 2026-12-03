@@ -247,7 +247,7 @@ internal static class BooruMediaProjection
                 {
                     MediaManifestRead read = await manifests.ReadAsync(directory, cancellationToken).ConfigureAwait(false);
                     manifest = read.Snapshot;
-                    states.TryAdd(directory, new MediaLibraryManifestState(directory, manifest.Generation) { Identity = read.Identity });
+                    states.TryAdd(directory, new MediaLibraryManifestState(directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { unreadable++; }

@@ -233,6 +233,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
         BooruOriginalAdmissionStatus.AlreadyQueued => new BooruLoadResult(BooruLoadStatus.AlreadyQueued),
         BooruOriginalAdmissionStatus.AlreadyLinked => new BooruLoadResult(BooruLoadStatus.AlreadyLoaded),
         BooruOriginalAdmissionStatus.SourceUnavailable => Unavailable(),
+        BooruOriginalAdmissionStatus.InMediaTrash => new(BooruLoadStatus.Failed, BooruCodes.InMediaTrash),
         BooruOriginalAdmissionStatus.TargetUnconfirmed => new(BooruLoadStatus.Failed, BooruCodes.TargetUnconfirmed),
         BooruOriginalAdmissionStatus.RefusalPending => new BooruLoadResult(BooruLoadStatus.RefusalPending),
         BooruOriginalAdmissionStatus.Unavailable when admission.SelectionError == BooruOriginalSelectionError.MissingOriginal
@@ -263,6 +264,7 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             HashSet<string> wanted = new(postIds, StringComparer.Ordinal);
             BooruCatalogSnapshot catalog = _catalog.Read();
+            var reserved = Storage.LegacyTrashService.ReadReservedPaths(_catalog.ProfileLease.ProfileDirectory);
             IReadOnlyDictionary<string, BooruOriginalDownloadOutcome> outcomes = _originals.Snapshot(wanted);
             Dictionary<string, BooruResultLocalState> states = new(StringComparer.Ordinal);
             foreach (string postId in wanted)
@@ -271,6 +273,11 @@ internal sealed class BooruOriginalQueuePort : IBooruQueuePort, IDisposable
                 if (posts is null && record is null) continue;
                 outcomes.TryGetValue(postId, out BooruOriginalDownloadOutcome? outcome);
                 // A successful catalog read also confirms absence. Search results need not have a catalog record yet.
+                if (record?.LocalPath is { } localPath && reserved.Contains(localPath))
+                {
+                    states[postId] = new(BooruLocalState.Unavailable, null);
+                    continue;
+                }
                 BooruLocalState state = LocalState(record, outcome);
                 // An in-process withdrawal also applies to results not yet stored in the catalog.
                 bool knownUnavailable = state == BooruLocalState.Unavailable;

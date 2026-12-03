@@ -79,7 +79,9 @@ public partial class MainWindow
         MeowChan.Diagnostics.PerformanceDiagnostics.Record("startup.pages", "begin");
         InitializeUpdates();
         InitializeMediaFocusChrome();
-        _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()));
+        _archivePage = new ArchivePage(_session.OpenArchiveReaderAsync, _session.SetCaptureEnabledAsync, directory => OpenDirectory(directory, _archivePage?.CaptureActionErrorReporter()), _session.OpenMediaManifestAsync);
+        _archivePage.ReadArchiveMediaInventoryAsync = (directories, token) =>
+            ArchiveThreadMediaInventory.ReadAsync(directories, token, _session.OpenMediaManifestAsync);
         _archivePage.PlaybackGate = _playbackGate;
         _archivePage.AttachTransferImport(_session);
         _archivePage.AttachTransferExport(_session);

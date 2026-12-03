@@ -67,7 +67,7 @@ internal static class ManualImportMediaProjection
             {
                 MediaManifestRead read = await manifests.ReadAsync(batch.Directory, cancellationToken).ConfigureAwait(false);
                 manifest = read.Snapshot;
-                states.TryAdd(batch.Directory, new MediaLibraryManifestState(batch.Directory, manifest.Generation) { Identity = read.Identity });
+                states.TryAdd(batch.Directory, new MediaLibraryManifestState(batch.Directory, manifest.HasReservedAssets ? null : manifest.Generation) { Identity = read.Identity });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { unreadable++; }

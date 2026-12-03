@@ -30,14 +30,9 @@ public sealed partial class MediaStore
     private async Task<(MediaCommitResult? Result, bool Ambiguous)> TryRestoreStrictAsync(MediaManifest manifest,
         DownloadItem item, string destination, string directory, byte[]? expectedMd5, CancellationToken token)
     {
-        bool hasExpected = item.ExpectedSize != null || item.ExpectedMd5 != null || item.ExpectedSha256 != null || item.ExpectedSha1 != null;
         MediaManifestEntry[] candidates = manifest.Assets.Values.Where(asset => asset.RequestedFileName == Path.GetFileName(item.DestinationPath))
-            .Select(asset => asset.Entry).Where(entry => EntryMatchesItem(entry, item)
-                && (item.ExpectedSize == null || item.ExpectedSize == entry.Length)
-                && (item.ExpectedSha256 == null || string.Equals(item.ExpectedSha256, entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                && (item.ExpectedMd5 == null || string.IsNullOrEmpty(entry.Md5) || SameBase64Digest(item.ExpectedMd5, entry.Md5))
-                && (item.ExpectedSha1 == null || entry.Sha1 == null || SameBase64Digest(item.ExpectedSha1, entry.Sha1))
-                && (hasExpected || entry.SourceUrl == item.DownloadUri.AbsoluteUri)).ToArray();
+            .Select(asset => asset.Entry).Where(entry => EntryMatchesItem(entry, item) && MatchesLegacyExpectations(item,
+                entry.Length, entry.Sha256, entry.Md5, entry.Sha1, entry.SourceUrl)).ToArray();
         // History can retain an earlier path that was subsequently damaged and repaired elsewhere.
         // Count actual verified copies, not stale manifest claims; never select latest/current.
         bool conflictingClaims = candidates.GroupBy(entry => entry.FileName,
@@ -48,6 +43,7 @@ public sealed partial class MediaStore
         foreach (MediaManifestEntry entry in candidates)
         {
             if (!TryGetEntryPath(directory, entry.FileName, out string? path)) continue;
+            LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
             FileDigest? digest = await VerifyManifestFileAsync(item, destination, path!, entry, expectedMd5, token).ConfigureAwait(false);
             if (digest == null) continue;
             verified++;
@@ -55,6 +51,20 @@ public sealed partial class MediaStore
         }
         if (conflictingClaims || verified > 1) return (null, true);
         return (result, false);
+    }
+
+    internal static bool MatchesLegacyRestore(DownloadItem item, MediaAssetReference asset) =>
+        asset.MediaIdentifier == item.MediaIdentifier && asset.Variant == item.Variant
+        && MatchesLegacyExpectations(item, asset.Length, asset.Sha256, asset.Md5, asset.Sha1, asset.SourceUrl);
+
+    private static bool MatchesLegacyExpectations(DownloadItem item, long length, string sha256, string? md5, string? sha1, string url)
+    {
+        bool expected = item.ExpectedSize != null || item.ExpectedMd5 != null || item.ExpectedSha256 != null || item.ExpectedSha1 != null;
+        return (item.ExpectedSize == null || item.ExpectedSize == length)
+            && (item.ExpectedSha256 == null || string.Equals(item.ExpectedSha256, sha256, StringComparison.OrdinalIgnoreCase))
+            && (item.ExpectedMd5 == null || string.IsNullOrEmpty(md5) || SameBase64Digest(item.ExpectedMd5, md5))
+            && (item.ExpectedSha1 == null || sha1 == null || SameBase64Digest(item.ExpectedSha1, sha1))
+            && (expected || url == item.DownloadUri.AbsoluteUri);
     }
 
     private static bool SameBase64Digest(string first, string second)
@@ -182,6 +192,7 @@ public sealed partial class MediaStore
         if (first == null) return null;
         MediaManifestAsset asset = manifest.Assets[first.AssetId];
         if (!TryGetEntryPath(directory, asset.Entry.FileName, out string? path)) throw new InvalidDataException("Invalid bound asset path.");
+        LegacyTrashMediaAccess.RequireAvailable(item.ContentProfileLease?.ProfileDirectory, path!);
         FileDigest? digest = await TryHashFileAsync(path!, token, first.Actual.Length, CountersFor(item)).ConfigureAwait(false);
         if (digest == null || !MediaIntegrityValidation.MatchesMeasured(first.Actual, Actual(digest))) return null;
         // A historic binding may omit SHA-1, while passive evidence knows it. Once

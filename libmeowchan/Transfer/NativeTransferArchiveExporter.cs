@@ -151,7 +151,7 @@ internal static partial class NativeTransferArchiveExporter
                 foreach (string directory in directories)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    MediaAssetSnapshot manifest = await ReadManifestAsync(directory, cancellationToken).ConfigureAwait(false);
+                    MediaAssetSnapshot manifest = await ReadManifestAsync(reader, directory, cancellationToken).ConfigureAwait(false);
                     // Until the representation-aware projection is integrated, never silently drop
                     // passive absence/derived inventory through the original-only exporter.
                     if (manifest.Status == MediaManifestStatus.Corrupt || manifest.ManifestVersion == 6)
@@ -353,7 +353,7 @@ internal static partial class NativeTransferArchiveExporter
         foreach (MediaAssetSnapshot manifest in snapshot.Manifests)
         {
             token.ThrowIfCancellationRequested();
-            MediaAssetSnapshot latest = await ReadManifestAsync(manifest.Directory, token).ConfigureAwait(false);
+            MediaAssetSnapshot latest = await ReadManifestAsync(snapshot.Reader, manifest.Directory, token).ConfigureAwait(false);
             if (latest.Status != manifest.Status || latest.Generation != manifest.Generation) return false;
         }
         if (!await VerifyInventoryOriginsAsync(snapshot.InventoryOrigins, token).ConfigureAwait(false)) return false;
@@ -521,7 +521,7 @@ internal static partial class NativeTransferArchiveExporter
         };
     }
     private sealed class FreezeException(TransferArchiveError error) : Exception { internal TransferArchiveError Error => error; }
-    private static Task<MediaAssetSnapshot> ReadManifestAsync(string directory, CancellationToken token)
+    private static Task<MediaAssetSnapshot> ReadManifestAsync(ArchiveReader reader, string directory, CancellationToken token)
     {
         try
         {
@@ -533,7 +533,7 @@ internal static partial class NativeTransferArchiveExporter
         ArchiveExportMetadataFile.RejectLinks(directory);
         ArchiveExportMetadataFile.RejectLinks(Path.Combine(directory, ".meowchan-manifest.json"));
         ArchiveExportMetadataFile.RejectLinks(Path.Combine(directory, ".ochan-manifest.json"));
-        return MediaAssetReader.OpenAsync(directory, token);
+        return reader.OpenMediaManifestAsync(directory, token);
     }
     private static TransferArchiveFreezeResult FreezeFail(TransferArchiveError error) => new(null, error);
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();

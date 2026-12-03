@@ -268,7 +268,7 @@ internal sealed partial class DesktopSessionHost
                     if (wanted.All(found.ContainsKey)) break;
                     token.ThrowIfCancellationRequested();
                     MediaAssetSnapshot manifest;
-                    try { manifest = await MediaAssetReader.OpenAsync(directory, token).ConfigureAwait(false); }
+                    try { manifest = await OpenMediaManifestAsync(directory, token).ConfigureAwait(false); }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                     { continue; }
                     if (manifest.Status != MediaManifestStatus.Available) continue;

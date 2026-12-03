@@ -55,6 +55,35 @@ public sealed class ArchiveHtmlExportTests
     }
 
     [Fact]
+    public async Task ParkedArchiveOriginalIsOmittedEvenWhenAnIdenticalFileOccupiesItsOldName()
+    {
+        using TempDirectory temp = new();
+        string profile = Path.Combine(temp.Path, "profile");
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        string directory = await SaveAsync(temp.Path);
+        await catalog.CaptureAsync(Snapshot(directory));
+        await using ArchiveReader reader = await ArchiveReader.OpenAsync(profile);
+        var before = await reader.OpenMediaManifestAsync(directory);
+        var asset = Assert.Single(before.GetPage());
+        var reservation = LegacyTrashMediaAccessTests.Reserve(lease, asset.Path, Bytes, LegacyTrashPhase.Parked);
+        string stage = Path.Combine(temp.Path, "held-original");
+        File.Move(asset.Path, stage);
+        await File.WriteAllBytesAsync(asset.Path, Bytes);
+
+        var parked = await ArchiveHtmlExporter.ExportAsync(reader, Id, Path.Combine(temp.Path, "parked-export"));
+        Assert.Equal(0, parked.FileCount);
+        Assert.Contains(parked.Omissions, omission => omission.Reason == ArchiveExportOmissionReason.Unavailable);
+        await Assert.ThrowsAsync<LegacyTrashMediaUnavailableException>(() => before.OpenVerifiedReadAsync(asset.AssetId));
+
+        File.Delete(asset.Path);
+        File.Move(stage, asset.Path);
+        new LegacyTrashStore(lease).Remove(reservation);
+        var restored = await ArchiveHtmlExporter.ExportAsync(reader, Id, Path.Combine(temp.Path, "restored-export"));
+        Assert.Equal(1, restored.FileCount);
+    }
+
+    [Fact]
     public async Task PreservedRulesAndTextOnlyChoiceExplainIntentWithoutReevaluation()
     {
         using TempDirectory directory = new();

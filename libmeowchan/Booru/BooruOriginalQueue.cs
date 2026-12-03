@@ -31,6 +31,7 @@ internal enum BooruOriginalAdmissionStatus
     SourceUnavailable,
     ContentBlocked,
     TargetUnconfirmed,
+    InMediaTrash,
     /// <summary>The refusal could not be saved; the original remains requested for recovery.</summary>
     RefusalPending
 }
@@ -693,6 +694,12 @@ internal sealed class BooruOriginalQueue
                         switch (step)
                         {
                             case AdmissionStep.AlreadyLinked:
+                                if (record.LocalPath is { } localPath
+                                    && LegacyTrashService.FindByOriginalPath(_catalog.ProfileLease.ProfileDirectory, localPath) != null)
+                                {
+                                    var parked = new BooruOriginalDownloadOutcome(BooruOriginalDownloadState.Unavailable, identity);
+                                    return new(BooruOriginalAdmissionStatus.InMediaTrash, identity, Task.FromResult(parked));
+                                }
                                 BooruOriginalDownloadOutcome linked = new(BooruOriginalDownloadState.Linked, identity,
                                     AssetId: record.LocalAssetId, LocalPath: record.LocalPath);
                                 return new(BooruOriginalAdmissionStatus.AlreadyLinked, identity, Task.FromResult(linked));
