@@ -163,6 +163,92 @@ public sealed class FolderSourceReviewTests
         Assert.Equal(2, reads);
     }
 
+    public enum PendingCommit { SameDigest, DifferentDigest, WriteError }
+
+    [Theory]
+    [InlineData(PendingCommit.SameDigest, false)]
+    [InlineData(PendingCommit.WriteError, false)]
+    [InlineData(PendingCommit.DifferentDigest, false)]
+    [InlineData(PendingCommit.SameDigest, true)]
+    [InlineData(PendingCommit.WriteError, true)]
+    [InlineData(PendingCommit.DifferentDigest, true)]
+    public async Task PendingDigestWaitersReceiveOnlyTheirOwnCommitAndDrainOnShutdown(PendingCommit commit, bool backgroundLast)
+    {
+        using Fixture fixture = new();
+        (_, FolderSourceItem[] items) = fixture.Synthetic(2);
+        TimeSpan limit = TimeSpan.FromSeconds(10);
+        using ManualResetEventSlim releaseWrite = new();
+        using SemaphoreSlim queued = new(0);
+        TaskCompletionSource writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        string firstSha = Digest("first"), lastSha = commit == PendingCommit.DifferentDigest ? Digest("replacement") : firstSha;
+        Task<FolderSourceHashResult> first, last;
+        FolderSourceHasher hasher = new(fixture.Catalog);
+        try
+        {
+            // Hold another file's background batch in the real store. Flush starts the timer's work on demand.
+            fixture.Catalog.BeforeFileAccessForTests = () =>
+            {
+                if (writing.TrySetResult()) releaseWrite.Wait();
+                else if (commit == PendingCommit.WriteError) throw new IOException("Digest write failed.");
+            };
+            hasher.HashFileForTests = (_, item, _) => Task.FromResult<(FolderSourceHashOutcome, string?)>((FolderSourceHashOutcome.Hashed, Digest(item.RelativePath)));
+            await hasher.HashAsync(items[0].Id, FolderSourceHashPriority.Background).WaitAsync(limit);
+            _ = hasher.FlushAsync();
+            await writing.Task.WaitAsync(limit);
+
+            // Both jobs have started reading the same row before either can queue its digest.
+            var older = await StartRead(backgroundLast ? FolderSourceHashPriority.Background : FolderSourceHashPriority.View);
+            var action = await StartRead(FolderSourceHashPriority.UserAction);
+            var (early, late) = backgroundLast ? (action, older) : (older, action);
+            (first, last) = (early.Request, late.Request);
+            hasher.DigestQueuedForTests = () => queued.Release();
+            early.Read.SetResult(firstSha);
+            Assert.True(await queued.WaitAsync(limit));
+            late.Read.SetResult(lastSha);
+            Assert.True(await queued.WaitAsync(limit));
+
+            if (commit == PendingCommit.DifferentDigest)
+                Assert.Equal(FolderSourceHashOutcome.Changed, (await first.WaitAsync(limit)).Outcome);
+            else Assert.False(first.IsCompleted);
+            if (backgroundLast) Assert.Equal(FolderSourceHashOutcome.Hashed, (await last.WaitAsync(limit)).Outcome);
+            else Assert.False(last.IsCompleted);
+        }
+        finally
+        {
+            Task shutdown = hasher.DisposeAsync().AsTask();
+            releaseWrite.Set();
+            await shutdown.WaitAsync(limit); // An orphaned Recorded task would strand its worker here.
+        }
+
+        if (commit == PendingCommit.WriteError)
+        {
+            await Assert.ThrowsAsync<IOException>(() => first.WaitAsync(limit));
+            if (!backgroundLast) await Assert.ThrowsAsync<IOException>(() => last.WaitAsync(limit));
+        }
+        else
+        {
+            if (commit == PendingCommit.SameDigest) Assert.Equal(FolderSourceHashOutcome.Hashed, (await first.WaitAsync(limit)).Outcome);
+            FolderSourceHashResult stored = await last.WaitAsync(limit);
+            Assert.Equal((FolderSourceHashOutcome.Hashed, lastSha), (stored.Outcome, stored.Item!.Sha256));
+        }
+        var reopened = new FolderSourceCatalog(fixture.Profile, fixture.Lease);
+        Assert.Equal(commit == PendingCommit.WriteError ? null : lastSha, reopened.Find(items[1].Id)!.Value.Item.Sha256);
+
+        async Task<(Task<FolderSourceHashResult> Request, TaskCompletionSource<string> Read)> StartRead(FolderSourceHashPriority priority)
+        {
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource<string> read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            hasher.HashFileForTests = async (_, _, token) =>
+            {
+                started.SetResult();
+                return (FolderSourceHashOutcome.Hashed, await read.Task.WaitAsync(token));
+            };
+            Task<FolderSourceHashResult> request = hasher.HashAsync(items[1].Id, priority);
+            await started.Task.WaitAsync(limit);
+            return (request, read);
+        }
+    }
+
     [Fact]
     public async Task WaitingViewsAreBoundedAndTheOldestGiveWayToTheNewest()
     {

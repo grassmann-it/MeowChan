@@ -77,7 +77,11 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         internal TaskCompletionSource<FolderSourceHashResult> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private sealed record PendingDigest(FolderSourceDigest Digest, TaskCompletionSource<bool>? Recorded);
+    private sealed class PendingDigest(FolderSourceDigest digest)
+    {
+        internal FolderSourceDigest Digest { get; } = digest;
+        internal TaskCompletionSource<bool>? Recorded; // Attached under _sync, only by a foreground request.
+    }
 
     private readonly FolderSourceCatalog _catalog;
     private readonly Func<DateTimeOffset> _clock;
@@ -141,6 +145,9 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 
     /// <summary>Test seam: replaces how a file's bytes are read and hashed.</summary>
     internal Func<string, FolderSourceItem, CancellationToken, Task<(FolderSourceHashOutcome, string?)>>? HashFileForTests { get; set; }
+
+    /// <summary>Test seam: signals that a digest has been queued, outside the queue lock.</summary>
+    internal Action? DigestQueuedForTests { get; set; }
 
     internal FolderSourceHashStatus Status
     {
@@ -282,7 +289,7 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
         if (!await RecordAsync(new(itemId, pair.Item.Length, pair.Item.ModifiedTicks, result.sha), PriorityOf(job) != FolderSourceHashPriority.Background)
                 .ConfigureAwait(false))
         {
-            // A scan changed the row meanwhile: report what the catalog says now.
+            // This digest was superseded or the row changed: report what the catalog says now.
             (FolderSourceItem Item, FolderSourceRoot Root)? now = _catalog.Find(itemId);
             return now is { Item.State: FolderSourceItemState.Hashed } current ? new(FolderSourceHashOutcome.AlreadyHashed, current.Item)
                 : new(FolderSourceHashOutcome.Changed, now?.Item ?? pair.Item);
@@ -439,14 +446,21 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
 
     // ---- Batched commits ----
 
-    // True when the digest was recorded. A view or a user action (urgent) waits for its commit; the background pass only queues it.
-    private async Task<bool> RecordAsync(FolderSourceDigest digest, bool urgent)
+    // A view or a user action (urgent) needs this digest's commit result. Background success acknowledges queueing only.
+    private Task<bool> RecordAsync(FolderSourceDigest digest, bool urgent)
     {
-        PendingDigest pending = new(digest, urgent ? new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously) : null);
+        Task<bool>? recorded = null;
         bool commitNow;
         lock (_sync)
         {
-            _pending[digest.Item] = pending;
+            if (!_pending.TryGetValue(digest.Item, out PendingDigest? pending) || pending.Digest != digest)
+            {
+                // Only the latest digest will be written. Its commit cannot confirm different bytes or metadata.
+                pending?.Recorded?.TrySetResult(false);
+                pending = new(digest);
+                _pending[digest.Item] = pending;
+            }
+            if (urgent) recorded = (pending.Recorded ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
             commitNow = urgent || _pending.Count >= CommitBatch;
             if (!commitNow && !_commitArmed)
             {
@@ -455,7 +469,8 @@ internal sealed class FolderSourceHasher : IAsyncDisposable
             }
         }
         if (commitNow) _ = CommitPendingAsync(); // Never throws: failures reach the waiting digests.
-        return pending.Recorded == null || await pending.Recorded.Task.ConfigureAwait(false);
+        DigestQueuedForTests?.Invoke();
+        return recorded ?? Task.FromResult(true);
     }
 
     /// <summary>Commits every digest not committed yet (the background pass's batch); returns once they are written or failed.</summary>
