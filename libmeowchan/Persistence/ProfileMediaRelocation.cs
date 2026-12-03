@@ -450,7 +450,9 @@ internal sealed class ProfileMediaRelocation(Dictionary<string, string> paths, D
         try
         {
             string? text = RegularProfileFile.ReadBoundedText(path, ProfileSnapshot.GalleryFileMetadataMaximumBytes);
-            metadata = text is null ? null : JsonNode.Parse(text);
+            if (text is null) return;
+            using JsonDocument parsed = JsonDocument.Parse(text, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            metadata = JsonNode.Parse(parsed.RootElement.GetRawText());
         }
         catch (JsonException) { return; } // The gallery store reports invalid metadata when opened.
         catch (Exception error) when (error is InvalidDataException or ProfileDocumentTooLargeException) { return; }

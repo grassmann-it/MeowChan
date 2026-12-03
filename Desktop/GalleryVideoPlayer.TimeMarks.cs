@@ -120,8 +120,11 @@ internal sealed partial class GalleryVideoPlayer
             remove.IsEnabled = jump.IsEnabled = !busy && Selected() != null;
         }
 
-        async Task ApplyAsync(Func<Task<IReadOnlyList<GalleryVideoMark>>> operation, string errorKey)
+        async Task ApplyAsync(Func<Task<IReadOnlyList<GalleryVideoMark>>> operation, string errorKey, bool selectAdded = false)
         {
+            Guid? selectedId = Selected()?.Id;
+            int previousIndex = Math.Max(0, list.SelectedIndex);
+            HashSet<Guid>? previousIds = selectAdded ? marks.Select(mark => mark.Id).ToHashSet() : null;
             busy = true;
             RefreshActions();
             error.Text = string.Empty;
@@ -131,6 +134,13 @@ internal sealed partial class GalleryVideoPlayer
                 if (token.IsCancellationRequested) return;
                 list.ItemsSource = marks.Select(mark => $"{FormatVideoMarkTime(mark.PositionMs)}  {mark.Name}").ToArray();
                 empty.IsVisible = marks.Count == 0;
+                for (int index = 0; index < marks.Count; index++)
+                {
+                    if (previousIds is not null ? previousIds.Contains(marks[index].Id) : marks[index].Id != selectedId) continue;
+                    list.SelectedIndex = index;
+                    return;
+                }
+                list.SelectedIndex = Math.Min(previousIndex, marks.Count - 1);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -152,7 +162,8 @@ internal sealed partial class GalleryVideoPlayer
         {
             if (!add.IsEnabled || addPosition is not { } position || token.IsCancellationRequested
                 || name.Text?.Trim() is not { Length: > 0 } label) return;
-            await ApplyAsync(() => store.AddVideoMarkAsync(entry, position, label, token), "gallery.video.timeMarks.writeError");
+            await ApplyAsync(() => store.AddVideoMarkAsync(entry, position, label, token),
+                "gallery.video.timeMarks.writeError", selectAdded: true);
             if (!token.IsCancellationRequested && string.IsNullOrEmpty(error.Text)) name.Text = string.Empty;
         }
 
@@ -178,9 +189,10 @@ internal sealed partial class GalleryVideoPlayer
         dialog.Closed += (_, _) => lifetime.Cancel();
         dialog.Opened += async (_, _) =>
         {
-            if (addPosition.HasValue) name.Focus();
-            else list.Focus();
+            list.Focus();
             await ApplyAsync(() => store.ReadVideoMarksAsync(entry, token), "gallery.video.timeMarks.readError");
+            if (!token.IsCancellationRequested && marks.Count == 0 && addPosition.HasValue && list.IsKeyboardFocusWithin)
+                name.Focus();
         };
 
         // Native playback can be retired independently of the dialog, including on profile close.
