@@ -103,6 +103,7 @@ public partial class MainWindow
             BuildPanelTagMenu = BuildSidebarTagMenu,
             DecisionForEntries = DecisionForMediaEntries,
             ExecuteMediaMenuActionAsync = ExecuteMediaLibraryMenuActionAsync,
+            DragOriginalAsync = StartMediaOriginalDragAsync,
             PendingFavorite = PendingMediaFavorite,
             ReadUserData = ReadMediaLibraryUserData,
             ReadBooruCatalog = _session.ReadBooruCatalog,
@@ -530,13 +531,26 @@ internal static class MediaMenuIdentity
         Func<CancellationToken, Task<ArchiveReader>> openReader,
         Func<string, CancellationToken, Task<MediaAssetSnapshot>> openManifest,
         Func<bool> isCurrent, CancellationToken token, Func<BooruCatalogSnapshot?>? readBooruCatalog = null,
-        Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog = null, bool fromTagQueue = false, bool decisionOnly = false)
+        Func<Import.ManualImportCatalogSnapshot?>? readImportCatalog = null, bool fromTagQueue = false, bool decisionOnly = false,
+        Func<GalleryEntry, CancellationToken, Task<bool>>? verifyOriginal = null)
     {
         if (!isCurrent() || token.IsCancellationRequested || indexed.Presence != MediaLibraryPresence.Present
             || indexed.Directory == null) return null;
         Task<Stream> OpenOriginalAsync(GalleryEntry entry) => decisionOnly
             ? Task.Run(() => GallerySidebarOriginal.OpenAsync(entry, token), token)
             : entry.Manifest.OpenVerifiedReadAsync(entry.Asset.AssetId, token);
+        async Task<GalleryEntry?> VerifyAsync(GalleryEntry entry)
+        {
+            if (verifyOriginal != null)
+            {
+                if (!await verifyOriginal(entry, token)) return null;
+            }
+            else
+            {
+                await using Stream verified = await OpenOriginalAsync(entry);
+            }
+            return isCurrent() && !token.IsCancellationRequested ? entry : null;
+        }
         GalleryEntry? resolved;
         if (indexed.FolderItemId != null)
         {
@@ -545,8 +559,7 @@ internal static class MediaMenuIdentity
             if (resolved == null || !Matches(indexed, resolved) || !isCurrent() || token.IsCancellationRequested) return null;
             try
             {
-                await using Stream verified = await OpenOriginalAsync(resolved);
-                return isCurrent() && !token.IsCancellationRequested ? resolved : null;
+                return await VerifyAsync(resolved);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         }
@@ -561,8 +574,7 @@ internal static class MediaMenuIdentity
             if (resolved == null || !Matches(indexed, resolved) || !isCurrent() || token.IsCancellationRequested) return null;
             try
             {
-                await using Stream verified = await OpenOriginalAsync(resolved);
-                return isCurrent() && !token.IsCancellationRequested ? resolved : null;
+                return await VerifyAsync(resolved);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         }
@@ -576,8 +588,7 @@ internal static class MediaMenuIdentity
             if (resolved == null || !Matches(indexed, resolved) || !isCurrent() || token.IsCancellationRequested) return null;
             try
             {
-                await using Stream verified = await OpenOriginalAsync(resolved);
-                return isCurrent() && !token.IsCancellationRequested ? resolved : null;
+                return await VerifyAsync(resolved);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException) { return null; }
         }
@@ -605,8 +616,7 @@ internal static class MediaMenuIdentity
         if (resolved == null || !isCurrent() || token.IsCancellationRequested) return null;
         try
         {
-            await using Stream verified = await OpenOriginalAsync(resolved);
-            return isCurrent() && !token.IsCancellationRequested ? resolved : null;
+            return await VerifyAsync(resolved);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
     }

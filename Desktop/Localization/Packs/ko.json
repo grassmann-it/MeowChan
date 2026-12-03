@@ -3442,6 +3442,7 @@
     "media.open": "갤러리에서 열기",
     "media.showInThread": "스레드에서 보기",
     "media.galleryFailed": "이 미디어를 열 수 없습니다. 새로 고침한 후 다시 시도하세요.",
+    "media.drag.originalUnavailable": "이 원본은 끌어낼 수 없습니다. 미디어를 새로 고치거나 가능한 경우 원본 내보내기를 사용하세요.",
     "media.tile.inThreads": "스레드 {0}개에 있음",
     "media.tile.sameThread": "이 스레드의 {0}곳",
     "media.tile.duplicatesHint": "같은 파일이 {0}번 발견되었습니다. 클릭하면 모든 위치가 표시됩니다.",

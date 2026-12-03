@@ -1251,6 +1251,7 @@ public sealed partial class MediaPage : UserControl
     {
         if (_sharedMediaMenusInitialized) return;
         _sharedMediaMenusInitialized = true;
+        InitializeOriginalDrag();
         _grid.AddHandler(PointerPressedEvent, OnSharedPointerPressed, RoutingStrategies.Tunnel);
         _grid.AddHandler(PointerReleasedEvent, OnSharedPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         _grid.AddHandler(ContextRequestedEvent, OnSharedContextRequested, RoutingStrategies.Bubble);
@@ -1269,6 +1270,7 @@ public sealed partial class MediaPage : UserControl
     internal void InvalidateSharedMediaMenu()
     {
         ++_mediaMenuRevision;
+        CancelOriginalDrag();
         ++_mediaMenuSerial;
         _sharedPointerContext.Reset();
         _mediaMenuPresenter.Invalidate();

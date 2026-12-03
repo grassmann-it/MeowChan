@@ -3639,6 +3639,7 @@
     "media.open": "Abrir en la galería",
     "media.showInThread": "Mostrar en el hilo",
     "media.galleryFailed": "No se pudieron abrir estos medios. Actualice e inténtelo de nuevo.",
+    "media.drag.originalUnavailable": "No se puede arrastrar este original. Actualice Multimedia o use Exportar original si está disponible.",
     "media.tile.inThreads": "en {0} hilos",
     "media.tile.sameThread": "{0} lugares en este hilo",
     "media.tile.duplicatesHint": "El mismo archivo se encontró {0} veces. Haga clic para listar todas las apariciones.",

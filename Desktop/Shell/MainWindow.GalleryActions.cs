@@ -203,7 +203,7 @@ public partial class MainWindow
 
     private Task CopyMediaPathAsync(GalleryEntry entry) => CopyFilePathAsync(entry.Asset.Path);
 
-    // The saved file's path as plain text: the way to chat or an editor until drag-out exists. Local only.
+    // Copy the saved local file's path as plain text.
     private async Task CopyFilePathAsync(string path)
     {
         try

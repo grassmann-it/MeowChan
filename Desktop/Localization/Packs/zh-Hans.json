@@ -3442,6 +3442,7 @@
     "media.open": "在图库中打开",
     "media.showInThread": "在串中显示",
     "media.galleryFailed": "无法打开这些媒体。请使用“刷新”后重试。",
+    "media.drag.originalUnavailable": "无法拖出此原文件。请刷新媒体，或在可以使用时选择“导出原文件”。",
     "media.tile.inThreads": "在 {0} 个串中",
     "media.tile.sameThread": "此串中的 {0} 处",
     "media.tile.duplicatesHint": "同一文件被找到 {0} 次。点击即可列出所有出现位置。",

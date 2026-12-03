@@ -3407,6 +3407,7 @@
     "media.open": "Otwórz w galerii",
     "media.showInThread": "Pokaż w wątku",
     "media.galleryFailed": "Nie udało się otworzyć tych mediów. Użyj „Odśwież” i spróbuj ponownie.",
+    "media.drag.originalUnavailable": "Nie można przeciągnąć tego oryginału. Odśwież multimedia lub wybierz Eksportuj oryginał, jeśli ta opcja jest dostępna.",
     "media.tile.inThreads": "w wątkach: {0}",
     "media.tile.sameThread": "Miejsca w tym wątku: {0}",
     "media.tile.duplicatesHint": "Ten sam plik znaleziono {0} razy. Kliknij, aby wyświetlić wszystkie wystąpienia.",

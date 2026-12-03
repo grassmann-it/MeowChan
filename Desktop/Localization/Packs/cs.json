@@ -3407,6 +3407,7 @@
     "media.open": "Otevřít v galerii",
     "media.showInThread": "Zobrazit ve vlákně",
     "media.galleryFailed": "Tato média se nepodařilo otevřít. Použijte Obnovit a zkuste to znovu.",
+    "media.drag.originalUnavailable": "Tento originál nelze přetáhnout. Obnovte Média nebo použijte možnost Exportovat originál, pokud je dostupná.",
     "media.tile.inThreads": "ve vláknech: {0}",
     "media.tile.sameThread": "míst v tomto vlákně: {0}",
     "media.tile.duplicatesHint": "Stejný soubor byl nalezen {0}×. Kliknutím zobrazíte všechny výskyty.",

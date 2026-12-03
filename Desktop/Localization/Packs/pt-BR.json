@@ -3385,6 +3385,7 @@
     "media.open": "Abrir na galeria",
     "media.showInThread": "Mostrar no tópico",
     "media.galleryFailed": "Não foi possível abrir estas mídias. Use Atualizar e tente de novo.",
+    "media.drag.originalUnavailable": "Não é possível arrastar este original. Atualize a mídia ou use Exportar original, se disponível.",
     "media.tile.inThreads": "em {0} tópicos",
     "media.tile.sameThread": "{0} lugares neste tópico",
     "media.tile.duplicatesHint": "O mesmo arquivo foi encontrado {0} vezes. Clique para listar todas as ocorrências.",

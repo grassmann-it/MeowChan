@@ -72,6 +72,7 @@ internal static class MediaLibraryCatalog
         ("media.open", "Open in gallery", "In der Galerie öffnen"),
         ("media.showInThread", "Show in thread", "Im Thread anzeigen"),
         ("media.galleryFailed", "These media could not be opened. Use Refresh and try again.", "Diese Medien konnten nicht geöffnet werden. Aktualisieren und erneut versuchen."),
+        ("media.drag.originalUnavailable", "This original cannot be dragged out. Refresh Media or use Export original if available.", "Dieses Original kann nicht herausgezogen werden. Aktualisiere Medien oder wähle, falls verfügbar, Original exportieren."),
         ("media.tile.inThreads", "in {0} threads", "in {0} Threads"),
         ("media.tile.sameThread", "{0} places in this thread", "{0} Fundstellen in diesem Thread"),
         ("media.tile.duplicatesHint", "The same file was found {0} times. Click to list all occurrences.", "Dieselbe Datei wurde {0}-mal gefunden. Klicken, um alle Fundstellen aufzulisten."),

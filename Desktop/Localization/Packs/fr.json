@@ -3639,6 +3639,7 @@
     "media.open": "Ouvrir dans la galerie",
     "media.showInThread": "Afficher dans le fil",
     "media.galleryFailed": "Ces médias n’ont pas pu être ouverts. Actualisez et réessayez.",
+    "media.drag.originalUnavailable": "Impossible de faire glisser cet original. Actualisez les médias ou utilisez Exporter l’original si cette action est disponible.",
     "media.tile.inThreads": "dans {0} fils",
     "media.tile.sameThread": "{0} emplacements dans ce fil",
     "media.tile.duplicatesHint": "Le même fichier a été trouvé {0} fois. Cliquez pour lister toutes les occurrences.",

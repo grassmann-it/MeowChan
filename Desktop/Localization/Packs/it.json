@@ -3385,6 +3385,7 @@
     "media.open": "Apri nella galleria",
     "media.showInThread": "Mostra nel thread",
     "media.galleryFailed": "Impossibile aprire questi media. Usa Aggiorna e riprova.",
+    "media.drag.originalUnavailable": "Impossibile trascinare questo originale. Aggiorna i media oppure scegli Esporta originale, se disponibile.",
     "media.tile.inThreads": "in {0} thread",
     "media.tile.sameThread": "{0} posizioni in questo thread",
     "media.tile.duplicatesHint": "Lo stesso file è stato trovato {0} volte. Fai clic per elencare tutte le occorrenze.",

@@ -26,7 +26,7 @@ public partial class MainWindow
     private int _dropGeneration;
 
     // Same availability as a clipboard suggestion: no drop under dialogs, gallery, readers or busy work.
-    private bool CanAcceptDrop => CanShowClipboardSuggestion && !ShellHelpOverlay.IsVisible;
+    private bool CanAcceptDrop => !_outgoingMediaDrag && CanShowClipboardSuggestion && !ShellHelpOverlay.IsVisible;
 
     // Smoke diagnostics: which availability condition refuses a drop right now.
     internal string DropAvailabilityForTests => string.Join(",", new (string Name, bool Ok)[]

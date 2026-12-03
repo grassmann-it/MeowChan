@@ -3442,6 +3442,7 @@
     "media.open": "ギャラリーで開く",
     "media.showInThread": "スレッドで表示",
     "media.galleryFailed": "これらのメディアを開けませんでした。「更新」してからもう一度お試しください。",
+    "media.drag.originalUnavailable": "このオリジナルはドラッグできません。メディアを更新するか、利用できる場合は「オリジナルをエクスポート」を選んでください。",
     "media.tile.inThreads": "{0}件のスレッドに",
     "media.tile.sameThread": "このスレッド内の{0}か所",
     "media.tile.duplicatesHint": "同じファイルが{0}回見つかりました。クリックするとすべての出現箇所を一覧表示します。",
