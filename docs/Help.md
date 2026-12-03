@@ -17,6 +17,9 @@ is not the same as [importing your own files](#importing-your-own-files).
 Moving from MeowChan 1.1.3? See [First steps in 1.2.0](#first-steps-in-120) for
 Booru setup and the profile restore procedure. · [Erste Schritte auf Deutsch](#erste-schritte-mit-120)
 
+For local images and downloaded originals, see
+[Managed images and recycle bins](#managed-images-and-recycle-bins).
+
 The supplied payload contains **22 plugins**, including **17 source-plugin entries**
 and **5 image filters**. It includes
 **15 editable example/filter source files** and the
@@ -204,6 +207,9 @@ next profile start. Generating tag suggestions for real images requires a
 separately approved model and CPU inference adapter.
 
 ## Erste Schritte mit 1.2.0
+
+Zum Importieren, Verschieben und Sichern von Dateien siehe
+[Verwaltete Bilder und Papierkörbe](#verwaltete-bilder-und-papierkörbe).
 
 ### Profil aus 1.1.3 übernehmen
 
@@ -3361,6 +3367,94 @@ setting under **Storage and limits** that you can raise.
 For backups, keep the profile (including `local-imports.json`), the
 `meowchan-import/` folder, and any existing media to which the catalog links.
 
+## Managed images and recycle bins
+
+Open **Media → Managed images** and choose **Import as managed…** to store image
+copies inside the profile. For an eligible image from **Own imports**, open the
+tile’s context menu in Media and choose **Copy to managed images…**. The existing
+file and its references stay in place. The managed copy takes additional space.
+
+- In **Managed images**, select an image and choose **Move to trash**. In the
+  **Trash** tab, choose **Restore** to return it to the list, or confirm
+  **Delete permanently…** or **Empty trash…**. Moving an image to Trash keeps
+  its bytes in the profile database.
+- For a suitable 24-bit BMP, select **Compress losslessly…** and review the
+  estimated net savings and temporary space before choosing **Compress**.
+  **Export original…** delivers the original bytes. After compression or
+  permanent deletion the dialog reports the measured change in database size
+  when available.
+
+To move a saved original instead of making a copy, open the context menu of an
+eligible file in **Media**, choose **Move existing file to trash…**, review
+the path and references, and confirm **Move to recycle bin**. MeowChan moves
+the file to a private folder on the same drive, so it still uses disk space.
+A file shared by multiple recorded occurrences stays in place. Use
+**Managed images → Recycle bin for downloads and imports**, select the file and
+choose **Restore** to return it to its original path. An occupied path is kept.
+
+On Linux and macOS, if a file is replaced during the move and the replacement
+cannot be returned safely, MeowChan preserves both files and shows the original
+and parking paths in the conflict details. Use **Check again** if offered.
+If **Choose return name…** appears, enter an unused name in the original folder,
+choose **Review destination** and confirm **Return verified file**. Once the
+original is back in place, **Check and release original path…**, when offered,
+verifies the file and the empty parking folder before releasing the reservation.
+On Windows, **Empty recycle bin…** permanently deletes the confirmed list of
+parked files and keeps their former download paths reserved. Permanent deletion
+in this bin is unavailable on Linux and macOS.
+
+**Settings → Storage and limits → Profile backups → Create a backup on next
+startup** includes managed images, including their Trash. Back up downloads and
+files parked on the original drive separately. The original profile retains
+control of its downloads-and-imports recycle bin after a restore. An unfinished
+move can defer the scheduled backup.
+
+### Verwaltete Bilder und Papierkörbe
+
+Öffne **Medien → Verwaltete Bilder** und wähle **Verwaltet importieren…**, um
+Bildkopien im Profil zu speichern. Bei einem geeigneten Bild aus **Eigene
+Importe** bietet das Kontextmenü der Kachel **In verwaltete Bilder kopieren…**.
+Die vorhandene Datei und ihre Verweise bleiben erhalten. Die Kopie belegt
+zusätzlichen Speicher.
+
+- Wähle unter **Verwaltete Bilder** ein Bild und **In den Papierkorb**. Im Tab
+  **Papierkorb** holst du es mit **Wiederherstellen** zurück in die Liste. Du
+  kannst dort auch **Endgültig löschen…** oder **Papierkorb leeren…** bestätigen.
+  Im Papierkorb bleiben die Bilddaten in der Profildatenbank.
+- Wähle bei einem geeigneten 24-Bit-BMP **Verlustfrei komprimieren…**. Prüfe die
+  geschätzte Nettoersparnis und den vorübergehend benötigten Speicherplatz,
+  bevor du **Komprimieren** wählst. **Original exportieren…** liefert die
+  unveränderten Originalbytes. Nach Kompression oder endgültiger Löschung
+  meldet der Dialog die gemessene Änderung der Datenbankgröße, sofern verfügbar.
+
+Um eine vorhandene Datei zu verschieben, wähle bei einer geeigneten Fundstelle
+in **Medien** im Kontextmenü **Vorhandene Datei in den Papierkorb…**. Prüfe den
+Pfad und die Verweise und bestätige **In den Papierkorb verschieben**. Die Datei
+belegt im privaten Ordner auf demselben Datenträger weiterhin Speicherplatz.
+Eine Datei mit weiteren erfassten Fundstellen bleibt am bisherigen Ort.
+Unter **Verwaltete Bilder → Papierkorb für Downloads und Importe** bringt
+**Wiederherstellen** die ausgewählte Datei an ihren ursprünglichen Pfad zurück.
+Ein belegter Pfad bleibt unangetastet.
+
+Wird die Datei unter Linux oder macOS während des Verschiebens ausgetauscht und
+lässt sich die Ersatzdatei nicht sicher zurückgeben, bleiben beide Dateien
+erhalten. Die Konfliktdetails zeigen Original- und Ablagepfad. Nutze **Erneut
+prüfen**, sofern angeboten. Wenn **Rückgabenamen wählen…** erscheint, gib einen
+freien Namen im ursprünglichen Ordner ein, wähle **Ziel prüfen** und bestätige
+**Geprüfte Datei zurückgeben**. Sobald das Original wieder am alten Pfad liegt,
+kann **Ursprünglichen Pfad prüfen und freigeben…** angeboten werden. Die Aktion
+prüft die Originaldatei und den leeren Ablageordner vor der Freigabe. Unter
+Windows löscht **Papierkorb leeren…** die bestätigte Liste geparkter Dateien
+endgültig. Ihre früheren Downloadpfade bleiben reserviert. Unter Linux und
+macOS ist das endgültige Löschen in diesem Papierkorb gesperrt.
+
+**Einstellungen → Speicher und Grenzen → Profilsicherungen → Sicherung beim
+nächsten Start anlegen** sichert verwaltete Bilder samt ihrem Papierkorb.
+Sichere Downloads und geparkte Dateien auf dem ursprünglichen Datenträger
+separat. Das ursprüngliche Profil behält auch nach einer Wiederherstellung
+die Kontrolle über seinen Papierkorb für Downloads und Importe. Ein noch
+ungeklärter Verschiebevorgang kann die Sicherung aufschieben.
+
 ## Clean up small archive threads
 
 In 1.0, open **Archive** → **Clean up archive…** (German:
@@ -3379,14 +3473,15 @@ automatically.
 3. Choose **Review deletion…**. Check the selected threads, captured posts,
    saved versions and size. Use **Back to selection** to change your choices.
 4. Acknowledge that deletion is permanent and choose **Permanently delete
-   locally**. There is **no recycle bin**. Closing the preview before this
-   confirmation leaves the archive unchanged.
+   locally**. This archive cleanup bypasses the media recycle bins. Closing the
+   preview before this confirmation leaves the archive unchanged.
 
 Thread and media favorites, ratings (including older versions), post bookmarks
 or notes, reader groups and saved reading positions protect their threads.
 Threads open in a reader, gallery or export are protected too, as are unfinished
 download/watch jobs, including paused work or work needing attention. The preview
-explains protected or uncertain entries instead of selecting them.
+explains protected or uncertain entries instead of selecting them. A path reserved
+by the recycle bin also protects its archived thread.
 
 Cleanup removes selected local archive content. Download and watch jobs remain
 unchanged; cleanup does not pause or stop them. Existing rules for adding or
@@ -3414,8 +3509,9 @@ under **Reader groups** or **Post bookmarks**. Ratings for deleted media are
 cleaned up; if that fails, the deletion result offers **Retry rating cleanup**.
 
 Exports and unrelated files remain available. Directories shared with unselected
-archived threads or with unverifiable ownership block deletion. Changed files or
-other failures are reported; affected archive records remain for another attempt.
+archived threads, with unverifiable ownership or with a path reserved by the
+recycle bin block deletion. Changed files or other failures are reported; affected
+archive records remain for another attempt.
 **Stop watching** (ordinary **Delete**) removes watches and keeps the archive and media.
 
 ## Portable HTML export
