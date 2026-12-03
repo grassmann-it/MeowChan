@@ -56,7 +56,7 @@ public partial class MainWindow
         _taggingPage = new TaggingPage(_session)
         {
             OpenPanelManifestAsync = _session.OpenMediaManifestAsync,
-            StartTagging = OpenTagQueueGalleryAsync, AddRequested = AddToTaggingQueueFromPage, Stamp = QuickTagStampSet,
+            StartTagging = OpenFocusTaggingWalkAsync, AddRequested = AddToTaggingQueueFromPage, Stamp = QuickTagStampSet,
             // TG1: the same tag services, ranking and stamp as the media page's selection, and the passive profile data for the tag counts.
             TagServices = new(_session.GetPublishedPrivateTagSnapshot,
                 (name, subjects, expectedRevision, token) => _session.DefineAndSetMediaSubjectTagsAsync(name, subjects, expectedRevision, token),

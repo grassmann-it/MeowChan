@@ -12,6 +12,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -374,7 +375,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     /// <summary>Shows the host's last committed queue when it differs from the shown one (another surface added or decided).</summary>
     internal void Refresh()
     {
-        if (_queueWork.Refresh()) Show();
+        int cursor = Queue.Cursor;
+        if (_queueWork.Refresh()) Show(keepScroll: Queue.Cursor != cursor);
         else UpdateStampUndo();
     }
 
@@ -418,23 +420,59 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         (ActiveList.ContainerFromItem(row) ?? ActiveList).Focus();
     }
 
+    internal Action CaptureFocusWalkReturn(Func<bool> isCurrent)
+    {
+        ListBox list = ActiveList;
+        Vector? offset = QueueOffset;
+        Control? origin = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        TagQueueKey? focusedKey = FocusedResultKey();
+        return () =>
+        {
+            if (!isCurrent() || _queueWork.Ended || !IsEffectivelyVisible) return;
+            Refresh(); // apply queue decisions and retain the surviving selection by key
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!isCurrent() || _queueWork.Ended || !IsEffectivelyVisible) return;
+                if (ReferenceEquals(list, ActiveList)) RestoreQueueOffset(offset);
+                if (focusedKey is { } key && _rows.FirstOrDefault(row => row.Key == key) is { } result
+                    && ActiveList.ContainerFromItem(result) is { } container && container.Focus()) return;
+                if (focusedKey == null && origin is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }
+                    && origin.FindAncestorOfType<TaggingPage>() == this && origin.Focus()) return;
+                if (ActiveList.IsEffectivelyVisible && ActiveList.Focus()) return;
+                FocusOnOpen();
+            }, DispatcherPriority.Background);
+        };
+    }
+
+    private Vector? QueueOffset => (ActiveList.Scroll as ScrollViewer)?.Offset;
+
+    private void RestoreQueueOffset(Vector? offset)
+    {
+        if (offset is not { } saved || !IsEffectivelyVisible) return;
+        ActiveList.UpdateLayout(); // realize the current extent before restoring a possibly far-away offset
+        if (ActiveList.Scroll is not ScrollViewer scroll) return;
+        scroll.Offset = saved;
+        ActiveList.UpdateLayout(); // materialize the row in the restored viewport before looking up its container
+    }
+
     private TagQueueKey? FocusedResultKey() =>
         ResultItem(TopLevel.GetTopLevel(ActiveList)?.FocusManager?.GetFocusedElement())?.DataContext is TaggingQueueRow row ? row.Key : null;
 
     // The queue changed (loaded, refreshed or written): the list, the progress, the stamp and the view placement follow it.
-    private void Show()
+    private void Show(bool keepScroll = false)
     {
         _userData = ReadUserData?.Invoke();
         ApplyTileAppearance();
         ApplyDensity();
-        Render();
+        Render(keepScroll: keepScroll);
         RefreshWorkView();
         ApplyPendingSelect();
     }
 
     // The selection that stays over a new set of rows is the shown list's (by key); a change of view hands the old list's keys over.
-    private void Render(TagQueueKey[]? carry = null, TagQueueKey? carryLead = null)
+    private void Render(TagQueueKey[]? carry = null, TagQueueKey? carryLead = null, bool keepScroll = false)
     {
+        Vector? offset = keepScroll ? QueueOffset : null;
         TagQueueSnapshot queue = _queueWork.Queue;
         bool hadResultFocus = ActiveList.IsKeyboardFocusWithin;
         bool hadSelectionFocus = _selectionBar.IsKeyboardFocusWithin || OpenSelectionMenu != null;
@@ -465,7 +503,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 TaggingQueueRow? leadRow = lead is { } stands ? _rows.FirstOrDefault(row => row.Key == stands) : null;
                 if (leadRow != null && keep.Contains(leadRow.Key)) ActiveList.SelectedItems?.Add(leadRow);
                 foreach (TaggingQueueRow row in _rows.Where(row => keep.Contains(row.Key) && !ReferenceEquals(row, leadRow))) ActiveList.SelectedItems?.Add(row);
-                if (leadRow != null) ActiveList.ScrollIntoView(leadRow);
+                if (leadRow != null && !keepScroll) ActiveList.ScrollIntoView(leadRow);
             }
         }
         finally { _rendering = false; }
@@ -506,6 +544,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         RefreshWorkView();
         UpdateSelectionBar();
         if (hadResultFocus || hadSelectionFocus && SelectedCount == 0) FocusContent(focused);
+        RestoreQueueOffset(offset);
         RebindPanel();
     }
 

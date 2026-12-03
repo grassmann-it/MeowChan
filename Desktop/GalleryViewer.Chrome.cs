@@ -268,6 +268,7 @@ internal sealed partial class GalleryViewer
             SlideshowRunning = _slideshow?.IsRunning == true,
             PanelDecisions = DecisionRowVisible,
             TagAvailable = _taggingAvailable,
+            FocusWalk = _focusWalk,
             Walk = IsTaggingMode
         };
     }

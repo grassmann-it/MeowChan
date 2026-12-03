@@ -835,13 +835,14 @@ internal static class TaggingPageChecks
             await session.SetTagQueueCursorAsync(1);
             await Program.WaitUntilAsync(() => tagging.Queue.Count == 201 && tagging.Queue.Cursor == 1 && tagging.StartButton.IsEffectivelyEnabled);
             CheckProgress(tagging, open: 201, finished: 0);
+            tagging.ShownList.SelectedItem = tagging.Rows.Single(row => row.Key == a.Key);
             GalleryViewer viewer = await StartWalkAsync();
             CheckPosition(viewer, a, 2, 201);
             Program.CaptureWindow(window, "smoke-tagging-queue-position.png");
             GalleryViewerChecksAccess.Click(viewer, "GalleryNext");
             await Program.WaitUntilAsync(() => viewer.TagPanelController?.Entry.Post?.PostId == b.PostId);
             CheckPosition(viewer, b, 3, 201);
-            await ReturnAsync(viewer, b);
+            await ReturnAsync(viewer, a.Key);
             await Program.WaitUntilAsync(() => tagging.Queue.Cursor == 2);
             CheckProgress(tagging, open: 201, finished: 0);
             Require(AutomationProperties.GetName(tagging.StartButton) == "Continue tagging (no. 3)", "Resume did not follow the browsed medium.");
@@ -854,6 +855,7 @@ internal static class TaggingPageChecks
                 "The resume tooltip did not use the group ordinal.");
             CheckProgress(tagging, open: 2, finished: 0);
 
+            tagging.ShownList.SelectedItem = tagging.Rows.Single(row => row.Key == a.Key);
             viewer = await StartWalkAsync();
             CheckPosition(viewer, b, 2, 2);
             // Resume rotates the walk: finishing its first medium advances to the earlier open group entry.
@@ -868,7 +870,7 @@ internal static class TaggingPageChecks
             viewer.Focus();
             Press(viewer, Key.Back);
             await Program.WaitUntilAsync(() => State(a) == TagQueueState.Open && window.GalleryTagging is { Busy: false, Steps: 1 });
-            await ReturnAsync(viewer, a);
+            await ReturnAsync(viewer, a.Key);
             Require(tagging.SelectedGroupId == groupId && tagging.Filter == TaggingQueueFilter.Open && tagging.Rows.Count == 1,
                 "The group or status filter was lost on return.");
             CheckProgress(tagging, open: 1, finished: 1);
@@ -878,7 +880,7 @@ internal static class TaggingPageChecks
             viewer.Focus();
             Press(viewer, Key.S);
             await Program.WaitUntilAsync(() => State(a) == TagQueueState.Skipped && window.GalleryTagging is { Busy: false, Steps: 1 });
-            await ReturnAsync(viewer, a);
+            await ReturnAsync(viewer, null);
             tagging.Filter = TaggingQueueFilter.Open;
             Require(tagging.Rows.Count == 0 && !tagging.StartButton.IsEffectivelyEnabled, "No open entries should remain in the group.");
             CheckProgress(tagging, open: 0, finished: 1, skipped: 1);
@@ -920,11 +922,14 @@ internal static class TaggingPageChecks
             return (GalleryViewer)host.Content!;
         }
 
-        async Task ReturnAsync(GalleryViewer viewer, TagQueueItem item)
+        async Task ReturnAsync(GalleryViewer viewer, TagQueueKey? selected)
         {
             GalleryViewerChecksAccess.Click(viewer, "GalleryClose");
             await Program.WaitUntilAsync(() => !host.IsVisible && window.SelectedPage == MainWindow.WorkspacePage.Tagging
-                && tagging.SelectedCount == 1 && tagging.ShownList.SelectedItem is TaggingQueueRow row && row.Key == item.Key);
+                && (selected is { } key
+                    ? tagging.StartButton.IsFocused && tagging.SelectedCount == 1
+                        && tagging.ShownList.SelectedItem is TaggingQueueRow row && row.Key == key
+                    : tagging.SelectedCount == 0));
             await window.GalleryCleanupTask;
         }
 

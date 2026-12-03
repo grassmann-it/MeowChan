@@ -18,6 +18,26 @@ public sealed class GalleryChromePlanTests
 
     private static GalleryChromePlan Plan(GalleryChromeInput input) => GalleryChromePlan.Resolve(input);
 
+    [Theory]
+    [InlineData(1440, 900, true)]
+    [InlineData(760, 680, true)]
+    [InlineData(760, 400, false)]
+    public void FocusWalkKeepsDecisionsWhenTheCompactFilmstripNoLongerFits(double width, double height, bool filmstrip)
+    {
+        GalleryChromeInput input = Input(GalleryChromeMode.Tag, WorkView.Barebones, width: width, height: height)
+            with { Walk = true, FocusWalk = true };
+        GalleryChromePlan walk = Plan(input);
+        Assert.Equal(filmstrip, walk.Filmstrip);
+        Assert.True(walk.DecisionRow);
+        Assert.False(walk.Info);
+        Assert.False(walk.Hints);
+        Assert.False(Plan(input with { Choice = new(Filmstrip: false) }).Filmstrip);
+        GalleryChromePlan view = Plan(input with { Mode = GalleryChromeMode.View, Walk = false });
+        Assert.False(view.Filmstrip);
+        Assert.True(view.Info);
+        Assert.False(view.DecisionRow);
+    }
+
     // ---- GL0: mode × view × choice/state (36 cases) ---------------------------------------------------------------------------
 
     public static IEnumerable<object[]> Gl0Matrix()

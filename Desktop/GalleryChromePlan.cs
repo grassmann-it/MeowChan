@@ -72,6 +72,7 @@ internal sealed record GalleryChromeInput(GalleryChromeMode Mode, WorkView View,
     public bool TagAvailable { get; init; }
     /// <summary>The Tag mode walks the tagging queue: only then is there a decision strip (Back, Skip, Done &amp; next, Stamp &amp; next) and a progress.</summary>
     public bool Walk { get; init; }
+    public bool FocusWalk { get; init; }
 }
 
 /// <summary>The answer (GL0 members first, G1's single tools as init members). A record: an equal plan needs no new layout pass.</summary>
@@ -201,6 +202,12 @@ internal sealed record GalleryChromePlan(bool Filmstrip, GalleryFilmstripDock Fi
         bool hints = choice.Hints ?? fallback.Hints!.Value;
         bool tag = input.Mode == GalleryChromeMode.Tag;
         bool bar = !input.ControlsHidden;
+        if (tag && input.Walk && input.FocusWalk)
+        {
+            filmstrip = choice.Filmstrip != false;
+            info = choice.Info == true;
+            hints = choice.Hints == true;
+        }
 
         // (3) The state. Hidden tools take every layout block away (the choice stays; "show" restores exactly it); auto-hidden controls
         // take everything but the video bar; a low viewer has no room for the filmstrip; the tagging mode's strip replaces the tools.

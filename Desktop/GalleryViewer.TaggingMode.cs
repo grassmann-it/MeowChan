@@ -41,6 +41,7 @@ internal sealed partial class GalleryViewer
     private static readonly TaggingCardAction StampAndNext = TaggingCardActions.Find("stamp")!;
     private TaggingWalk? _tagging;
     private IGalleryTagPanelOwner? _taggingOwner;
+    private bool _focusWalk;
     private TaggingUndo? _taggingUndo;
     private QuickTagSurface? _taggingSurface;
     private bool _taggingBackRunning;
@@ -99,7 +100,7 @@ internal sealed partial class GalleryViewer
     /// panel opens on the shown medium and one undo key covers tags, favorite, rating and the queue decisions. The window keeps the
     /// header position ("Queue 12 of 200") current.
     /// </summary>
-    internal void StartTaggingMode(TaggingWalk walk, IGalleryTagPanelOwner owner)
+    internal void StartTaggingMode(TaggingWalk walk, IGalleryTagPanelOwner owner, bool focusWalk = false)
     {
         ArgumentNullException.ThrowIfNull(walk);
         ArgumentNullException.ThrowIfNull(owner);
@@ -109,6 +110,7 @@ internal sealed partial class GalleryViewer
         if (_tagController is { } controller && owner.Stamp is { } stamp && !ReferenceEquals(controller.Session.Stamp, stamp))
             CloseTagPanel();
         _tagging = walk;
+        _focusWalk = focusWalk;
         _taggingOwner = owner;
         walk.Changed += OnTaggingChanged;
         ApplyTaggingLabels();
@@ -139,6 +141,7 @@ internal sealed partial class GalleryViewer
         walk.Changed -= OnTaggingChanged;
         EndCards();
         _tagging = null;
+        _focusWalk = false;
         _taggingOwner = null;
         CloseTagPanel();
         _taggingStatus.Text = string.Empty;

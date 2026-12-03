@@ -160,7 +160,7 @@ public sealed class TaggingModeKeyRouteTests : IDisposable
     public void TheWindowStartsTheModeFromTheQueueShowsTheQueuePositionAndKeepsTheResumePoint()
     {
         string queue = Source("Desktop", "Shell", "MainWindow.TagQueue.cs");
-        Assert.Contains("await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey);", queue);
+        Assert.Contains("await OpenTaggingWalkAsync(queue, walk, entries, first.EntryKey, group?.Name, groupId, ungrouped, isCurrent, returnToQueue);", queue);
         Assert.Contains("TaggingWalk.Pair(walk, entries)", queue);
         Assert.Contains("StartGalleryTagging(tagging, entries);", queue);
         Assert.Contains("_session.SetTagQueueCursorAsync(position)", queue);

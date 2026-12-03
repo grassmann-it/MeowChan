@@ -60,6 +60,34 @@ public sealed class TaggingPageShellTests
     });
 
     [Theory]
+    [InlineData(1440)]
+    [InlineData(760)]
+    public void StartingTheFocusWalkFromTheQueueReturnsToTheStartButtonAndKeepsSelection(int width) =>
+        WithTaggingPage(false, async (window, _, _) =>
+        {
+            BooruReviewTestPlatform.Resize(window, width);
+            TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
+            ListBox list = page.ShownList;
+            list.SelectedIndex = 0;
+            TaggingQueueRow selected = Assert.IsType<TaggingQueueRow>(list.SelectedItem);
+            Button start = Find<Button>(window, "TaggingStart");
+            Assert.True(start.Focus());
+            Press(window, PhysicalKey.Space);
+
+            ContentControl host = window.FindControl<ContentControl>("GalleryHost")!;
+            await WaitAsync(window, () => host.IsVisible && host.Content is GalleryViewer { IsTaggingMode: true }, "the focus queue walk");
+            GalleryViewer viewer = Assert.IsType<GalleryViewer>(host.Content);
+            Assert.True(viewer.ShownChromePlan.DecisionRow);
+            Assert.False(viewer.ShownChromePlan.Info);
+
+            Button close = Find<Button>(viewer, "GalleryClose");
+            Assert.True(close.Focus());
+            Press(window, PhysicalKey.Enter);
+            await WaitAsync(window, () => !host.IsVisible && start.IsFocused, "keyboard focus on the original start button");
+            Assert.Equal(selected.Key, Assert.IsType<TaggingQueueRow>(list.SelectedItem).Key);
+        });
+
+    [Theory]
     [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 886)] // 640 DIP for the list, 6 for the splitter, 240 for the sidebar.
     [InlineData(Config.MediaPanelMinimumPageWidthDefault, Config.MediaPanelMinimumPageWidthDefault)]
     public void SidebarShortcutsWorkWhileTheTaggingSidebarIsClosed(int minimumPageWidth, int effectiveMinimumWidth) => WithTaggingPage(false, async (window, session, _) =>

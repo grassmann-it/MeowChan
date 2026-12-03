@@ -168,7 +168,7 @@ internal sealed partial class GalleryViewer
     // ---- visibility ----
 
     // The user turned the filmstrip on in a view that leaves it away: it stays (R6, the choice beats the view). Saved in the layout choice (GL4).
-    private bool FilmstripForced => EffectiveLayoutChoice(ShownChromeMode).Filmstrip == true
+    private bool FilmstripForced => (_focusWalk || EffectiveLayoutChoice(ShownChromeMode).Filmstrip == true)
         && !WorkViewPolicy.OnSurface(WorkViewPolicy.Resolve("gallery.filmstrip", _workView));
 
     private bool FilmstripPolicyVisible =>
@@ -202,7 +202,7 @@ internal sealed partial class GalleryViewer
         // A band that moved to the bottom (or lost its overlay) leaves no peek behind: the bottom strip comes with the controls.
         if (_filmstripPeek && !plan.FilmstripPeek) _filmstripPeek = false;
         bool show = FilmstripShownFor(plan);
-        int tile = Bounds.Height > 0 && Bounds.Height < FilmstripCompactHeight
+        int tile = _focusWalk || Bounds.Height > 0 && Bounds.Height < FilmstripCompactHeight
             ? Math.Min(_filmstripHeight, Config.GalleryFilmstripHeightMinimum) : _filmstripHeight;
         // The band ends before an open post panel (which starts below the same top row) and starts after the page margin. Only the top
         // band shares a row with the panel; the bottom band lies below it (docked) or in the footer the panel is lifted over (overlay).

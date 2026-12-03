@@ -662,6 +662,8 @@ public partial class MainWindow
     private void CloseGalleryCore(bool restoreOrigin, bool cancelPendingOpen)
     {
         GalleryReturnTarget closingTarget = _gallery?.ReturnTarget ?? GalleryReturnTarget.None;
+        Action? focusWalkReturn = _galleryFocusWalkReturn;
+        _galleryFocusWalkReturn = null;
         TagQueueKey? lastTagged = EndGalleryTagging(persist: true); // the tagging mode ends with its gallery and keeps the resume point (PT3)
         if (cancelPendingOpen) _archivePage?.CancelPendingGalleryOpen();
         TrackGalleryCleanup(FlushGalleryPreferencesAsync());
@@ -719,7 +721,11 @@ public partial class MainWindow
         }
         if (restoreOrigin && !_isClosing) completed?.Invoke();
         UpdateMediaReturn();
-        if (restoreOrigin && closingTarget == GalleryReturnTarget.Tagging) ReturnToTaggingPage(lastTagged);
+        if (restoreOrigin && closingTarget == GalleryReturnTarget.Tagging)
+        {
+            if (focusWalkReturn != null) focusWalkReturn();
+            else ReturnToTaggingPage(lastTagged);
+        }
     }
 
     private MediaLibraryReturnPoint? CaptureGalleryMediaReturn(GalleryReturnTarget target)

@@ -228,6 +228,44 @@ public sealed class TaggingPageSelectionTests
         Assert.Equal(AutomationProperties.GetName(tile), AutomationProperties.GetName(item));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FocusWalkReturnKeepsTheFilteredViewportAndOnlySurvivingSelections(bool decideFocusedRow) =>
+        WithPage((page, window, host) =>
+        {
+            page.Filter = TaggingQueueFilter.Open;
+            ListBox list = page.ShownList;
+            TaggingQueueRow origin = page.Rows[35];
+            TaggingQueueRow other = page.Rows[36];
+            list.SelectedItems!.Add(origin);
+            list.SelectedItems!.Add(other);
+            list.ScrollIntoView(origin);
+            window.UpdateLayout();
+            ScrollViewer scroll = Assert.IsType<ScrollViewer>(list.Scroll);
+            scroll.Offset = new Vector(scroll.Offset.X, scroll.Offset.Y + 56);
+            window.UpdateLayout();
+            ListBoxItem focused = Assert.IsType<ListBoxItem>(list.ContainerFromItem(origin));
+            Assert.True(focused.Focus(NavigationMethod.Tab));
+            Vector offset = scroll.Offset;
+            Assert.True(offset.Y > 0);
+            Action restore = page.CaptureFocusWalkReturn(() => true);
+            Assert.True(page.StartButton.Focus());
+
+            TagQueueKey decided = decideFocusedRow ? origin.Key : other.Key;
+            BooruComponentDispatcher.Wait(host.SetTagQueueStatesAsync([KeyValuePair.Create(decided, TagQueueState.Done)]));
+            restore();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            TagQueueKey kept = decideFocusedRow ? other.Key : origin.Key;
+            Assert.Equal(kept, Assert.IsType<TaggingQueueRow>(Assert.Single(list.SelectedItems!.Cast<object>())).Key);
+            Assert.Equal(TaggingQueueFilter.Open, page.Filter);
+            Assert.Equal(offset.Y, scroll.Offset.Y, precision: 1);
+            if (decideFocusedRow) Assert.True(list.IsFocused);
+            else Assert.True(Assert.IsType<ListBoxItem>(list.ContainerFromItem(list.SelectedItem!)).IsFocused);
+        }, itemCount: 70, width: 760);
+
     [Fact]
     public void TheNewTextsExistInEveryLanguage() => BooruComponentDispatcher.Run(() =>
     {
@@ -247,7 +285,10 @@ public sealed class TaggingPageSelectionTests
     private static T Find<T>(Control root, string automationId) where T : Control =>
         Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == automationId);
 
-    private static void WithPage(Action<TaggingPage, Window> check) => BooruComponentDispatcher.Run(() =>
+    private static void WithPage(Action<TaggingPage, Window> check) => WithPage((page, window, _) => check(page, window));
+
+    private static void WithPage(Action<TaggingPage, Window, DesktopSessionHost> check, int itemCount = 3, int width = 1100) =>
+        BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -255,11 +296,11 @@ public sealed class TaggingPageSelectionTests
             DownloadPath = Path.Combine(profile.Path, "media") }.SaveConfig(profile.Path);
         DesktopSessionHost host = new(profile.Path, []);
         TaggingPage? page = null;
-        Window window = new() { Width = 1100, Height = 640 };
+        Window window = new() { Width = width, Height = 640 };
         try
         {
             BooruComponentDispatcher.Wait(host.StartAsync());
-            TagQueueItem[] items = Enumerable.Range(1, 3).Select(index => TaggingLayoutRhythmTests.Item() with
+            TagQueueItem[] items = Enumerable.Range(1, itemCount).Select(index => TaggingLayoutRhythmTests.Item() with
             {
                 AssetId = "asset-" + index, MediaId = "media-" + index
             }).ToArray();
@@ -273,8 +314,8 @@ public sealed class TaggingPageSelectionTests
             page.Filter = TaggingQueueFilter.All;
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.Equal(3, page.Rows.Count);
-            check(page, window);
+            Assert.Equal(itemCount, page.Rows.Count);
+            check(page, window, host);
         }
         finally
         {

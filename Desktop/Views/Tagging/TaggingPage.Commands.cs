@@ -592,7 +592,7 @@ public sealed partial class TaggingPage
             Task<bool> moved = _queueWork.SetCursorAsync(at);
             UpdateActions();
             bool done = await moved;
-            Show();
+            Show(keepScroll: true);
             if (!done) { ShowStatus(_queueWork.Status); return; }
         }
         else if (!CanStart) return;
