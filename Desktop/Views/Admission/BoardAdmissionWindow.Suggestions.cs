@@ -87,7 +87,7 @@ internal sealed partial class BoardAdmissionWindow
     {
         var rule = Wrapped(pattern.RuleText);
         rule.Classes.Add("workspace-field-label");
-        var example = Wrapped(pattern.ExampleTitle);
+        var example = Wrapped(BoardSuggestionExamplePreview.Create(pattern.ExampleTitle));
         example.MaxLines = 2;
         example.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTip.SetTip(example, pattern.ExampleTitle);

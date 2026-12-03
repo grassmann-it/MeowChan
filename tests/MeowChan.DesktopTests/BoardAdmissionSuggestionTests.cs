@@ -424,6 +424,51 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         finally { dialog.Close(); }
     });
 
+    [Theory]
+    [InlineData("e\u0301")]
+    [InlineData("👩‍💻")]
+    [InlineData("🇩🇪")]
+    public void ExamplePreviewKeepsCompleteGraphemesAtItsBoundary(string grapheme)
+    {
+        string shortTitle = "Example " + grapheme;
+        string exactLength = new string('a', 255) + grapheme;
+        Assert.Same(shortTitle, BoardSuggestionExamplePreview.Create(shortTitle));
+        Assert.Same(exactLength, BoardSuggestionExamplePreview.Create(exactLength));
+        Assert.Equal(exactLength + "…", BoardSuggestionExamplePreview.Create(exactLength + " continuation"));
+    }
+
+    [Fact]
+    public void ExamplePreviewDropsAWholeGraphemeThatWouldExceedTheShapingBudget()
+    {
+        string oversizedGrapheme = "e" + new string('\u0301', 512);
+
+        Assert.Equal("prefix …", BoardSuggestionExamplePreview.Create("prefix " + oversizedGrapheme + " continuation"));
+    }
+
+    [Fact]
+    public void LongExampleRendersABoundedPreviewWithItsFullTooltipAndAccessibleName() => Run(() =>
+    {
+        string title = string.Concat(Enumerable.Repeat("Long example 👩‍💻 ", 200));
+        var history = new BoardTitleSuggestions(5, Now, [new(Rpt, 5, Now, Now, TimeSpan.Zero, title)]);
+        using var dialog = NewDialog(_ => BoardAdmissionPolicy.All, (_, _) => Task.FromResult(Preview(BoardAdmissionPolicy.All)),
+            suggest: (_, _) => Task.FromResult(history));
+        dialog.Show();
+        try
+        {
+            Layout(dialog);
+            var check = Find<CheckBox>(dialog, "BoardAdmissionSuggestion." + Rpt);
+            var example = Assert.Single(check.GetLogicalDescendants().OfType<TextBlock>(),
+                text => Equals(ToolTip.GetTip(text), title));
+
+            Assert.Equal(2, example.MaxLines);
+            Assert.Equal(BoardSuggestionExamplePreview.Create(title), example.Text);
+            Assert.EndsWith("…", example.Text);
+            Assert.True(example.Text!.Length < title.Length);
+            Assert.Equal(Rpt + " · " + title, AutomationProperties.GetName(check));
+        }
+        finally { dialog.Close(); }
+    });
+
     [Fact]
     public async Task HostReadsFiveThousandRecentTitlesLocallyAndUsesFirstSightForRhythm()
     {
