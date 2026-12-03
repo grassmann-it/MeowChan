@@ -1357,6 +1357,8 @@
     "gallery.context": "Postagem",
     "gallery.noPost": "Nenhuma postagem capturada está associada a esta imagem.",
     "gallery.fit": "Ajustar",
+    "gallery.fitLimit": "Limitar ampliação",
+    "gallery.fitLimit.help": "Limita a ampliação automática ao ajustar a imagem, a largura ou a altura.",
     "gallery.fitMode.position": "Posição de rolagem {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "Carregando imagem salva…",

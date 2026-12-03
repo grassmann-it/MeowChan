@@ -1567,6 +1567,8 @@
     "gallery.context": "게시물",
     "gallery.noPost": "이 이미지에 연결된 캡처 게시물이 없습니다.",
     "gallery.fit": "맞춤",
+    "gallery.fitLimit": "확대 제한",
+    "gallery.fitLimit.help": "전체 맞춤, 너비 맞춤, 높이 맞춤에서 자동 확대를 제한합니다.",
     "gallery.fitMode.position": "스크롤 위치 {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "저장된 이미지를 불러오는 중…",

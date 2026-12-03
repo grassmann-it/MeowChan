@@ -1373,6 +1373,8 @@
     "gallery.context": "Příspěvek",
     "gallery.noPost": "K tomuto obrázku není přiřazen žádný zachycený příspěvek.",
     "gallery.fit": "Přizpůsobit",
+    "gallery.fitLimit": "Omezit zvětšení",
+    "gallery.fitLimit.help": "Omezí automatické zvětšení při přizpůsobení celého obrázku, jeho šířky nebo výšky.",
     "gallery.fitMode.position": "Poloha posunu {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "Načítá se uložený obrázek…",

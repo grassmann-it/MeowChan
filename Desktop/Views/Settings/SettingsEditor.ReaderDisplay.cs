@@ -601,6 +601,14 @@ public partial class SettingsEditor
         candidate.GalleryFitUpscaleLimited = IsGalleryFitLimited;
     }
 
+    internal void RefreshConfirmedGalleryFitEnlargement()
+    {
+        if (_isClosed) return;
+        SelectedGalleryFitUpscale = Choice(GalleryFitUpscaleChoices, _config.GalleryFitUpscaleLimited ? "Limited" : "Unlimited");
+        GalleryFitMaxUpscalePercent = _config.GalleryFitMaxUpscalePercent;
+        ResetNumber(GalleryFitMaxUpscalePercentInput, _config.GalleryFitMaxUpscalePercent);
+    }
+
     private int CaptureGalleryFitCap()
     {
         // Hidden malformed text must not block an unrelated save, but Value may

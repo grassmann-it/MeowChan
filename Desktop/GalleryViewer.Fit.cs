@@ -25,6 +25,17 @@ internal sealed partial class GalleryViewer
     private double _fitScrollPosition;
 
     internal event Action<GalleryFitMode>? FitModeChanged;
+    internal event Action<bool, int>? FitEnlargementChanged;
+
+    private void SelectFitEnlargement(bool limited, int percent)
+    {
+        if (!CanSelectImageFitMode || EffectiveFitMode == GalleryFitMode.Fill) return;
+        GalleryFitPreferences next = _fitPreferences with { Limit = limited, MaxUpscalePercent = percent };
+        if (next == _fitPreferences) return;
+        ConfigureFit(next);
+        if (!_manualZoom) AnnounceView(zoom: true);
+        FitEnlargementChanged?.Invoke(limited, _fitPreferences.MaxUpscalePercent);
+    }
 
     /// <summary>Applies the saved image fit mode and enlargement limit.</summary>
     internal void ConfigureFit(GalleryFitPreferences preferences)

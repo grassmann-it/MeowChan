@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.LogicalTree;
 using MeowChan.Desktop;
@@ -194,6 +195,36 @@ public sealed class GalleryFitModeTests
         Assert.True(bounded.Width > 6000);
     }
 
+    [Fact]
+    public void FitLimitControlsApplyImmediatelyAndKeepTheLastPercentWhenTurnedOff() => WithTallImage((viewer, _, _) =>
+    {
+        viewer.ConfigureFit(new GalleryFitPreferences());
+        var toggle = Assert.IsAssignableFrom<ToggleButton>(
+            Assert.Single(viewer.OverflowItems, button => AutomationProperties.GetAutomationId(button) == "gallery.fit-limit"));
+        var number = Assert.Single(viewer.OverflowMenuContent.GetLogicalDescendants().OfType<NumericUpDown>(),
+            control => AutomationProperties.GetAutomationId(control) == "gallery.fit-limit-percent");
+        var changes = new List<(bool Limited, int Percent)>();
+        viewer.FitEnlargementChanged += (limited, percent) => changes.Add((limited, percent));
+
+        double uncapped = viewer.ViewZoom;
+        Assert.True(uncapped > 2);
+        Assert.False(number.IsVisible);
+        ClickToggle();
+        Assert.True(toggle.IsChecked);
+        Assert.True(number.IsVisible);
+        Assert.Equal(2, viewer.ViewZoom);
+
+        number.Value = 100;
+        Assert.Equal(1, viewer.ViewZoom);
+        ClickToggle();
+        Assert.False(number.IsVisible);
+        Assert.Equal(uncapped, viewer.ViewZoom);
+        Assert.Equal(new[] { (true, 200), (true, 100), (false, 100) }, changes);
+
+        void ClickToggle() => typeof(Button).GetMethod("OnClick",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(toggle, null);
+    }, imageWidth: 32, imageHeight: 64);
+
     [Theory]
     [InlineData(1200, 3600, 0, 1)]
     [InlineData(3600, 1200, 0, 0.75)]
@@ -284,7 +315,7 @@ public sealed class GalleryFitModeTests
     private static void WithTallImage(Action<GalleryViewer, Grid> test) =>
         WithTallImage((viewer, viewport, _) => test(viewer, viewport));
 
-    private static void WithTallImage(Action<GalleryViewer, Grid, GalleryEntry> test) => BooruComponentDispatcher.Run(() =>
+    private static void WithTallImage(Action<GalleryViewer, Grid, GalleryEntry> test, int imageWidth = 640, int imageHeight = 1280) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory directory = new();
@@ -296,7 +327,7 @@ public sealed class GalleryFitModeTests
         {
             const string file = "tall.png";
             string path = Path.Combine(directory.Path, file);
-            using SKBitmap picture = new(640, 1280);
+            using SKBitmap picture = new(imageWidth, imageHeight);
             picture.Erase(SKColors.Red);
             using SKData png = picture.Encode(SKEncodedImageFormat.Png, 100);
             byte[] bytes = png.ToArray();

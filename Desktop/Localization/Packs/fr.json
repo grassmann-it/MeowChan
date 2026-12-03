@@ -1633,6 +1633,8 @@
     "gallery.context": "Message",
     "gallery.noPost": "Aucun message capturé n’est associé à cette image.",
     "gallery.fit": "Ajuster",
+    "gallery.fitLimit": "Limiter l’agrandissement",
+    "gallery.fitLimit.help": "Limite l’agrandissement automatique lors de l’ajustement de l’image, de sa largeur ou de sa hauteur.",
     "gallery.fitMode.position": "Position de défilement {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "Chargement de l’image enregistrée…",

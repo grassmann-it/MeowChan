@@ -1633,6 +1633,8 @@
     "gallery.context": "Publicación",
     "gallery.noPost": "No hay ninguna publicación capturada asociada a esta imagen.",
     "gallery.fit": "Ajustar",
+    "gallery.fitLimit": "Limitar la ampliación",
+    "gallery.fitLimit.help": "Limita la ampliación automática al ajustar la imagen, su anchura o su altura.",
     "gallery.fitMode.position": "Posición de desplazamiento {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "Cargando imagen guardada…",

@@ -1567,6 +1567,8 @@
     "gallery.context": "投稿",
     "gallery.noPost": "この画像に関連付けられた取得済みの投稿はありません。",
     "gallery.fit": "全体表示",
+    "gallery.fitLimit": "拡大率を制限",
+    "gallery.fitLimit.help": "全体、幅、高さに合わせるときの自動拡大を制限します。",
     "gallery.fitMode.position": "スクロール位置 {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "保存済みの画像を読み込んでいます…",

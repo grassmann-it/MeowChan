@@ -1372,6 +1372,8 @@
     "gallery.context": "Post",
     "gallery.noPost": "Z tym obrazem nie jest powiązany żaden przechwycony post.",
     "gallery.fit": "Dopasuj",
+    "gallery.fitLimit": "Ogranicz powiększenie",
+    "gallery.fitLimit.help": "Ogranicza automatyczne powiększanie podczas dopasowania obrazu, szerokości lub wysokości.",
     "gallery.fitMode.position": "Pozycja przewijania {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "Wczytywanie zapisanego obrazu…",

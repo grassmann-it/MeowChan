@@ -21,6 +21,8 @@ public partial class MainWindow
     private int? _desiredGalleryVolume;
     private GalleryFitMode? _pendingGalleryFitMode;
     private GalleryFitMode? _desiredGalleryFitMode;
+    private (bool Limited, int Percent)? _pendingGalleryFitEnlargement;
+    private (bool Limited, int Percent)? _desiredGalleryFitEnlargement;
     private GalleryPlaybackPreferences? _pendingGalleryPlayback;
     private GalleryPlaybackPreferences? _pendingGalleryPlaybackBaseline;
     private GalleryPlaybackPreferences? _desiredGalleryPlayback;
@@ -40,10 +42,10 @@ public partial class MainWindow
             _config.VideoAutoplay, _config.VideoStartMuted, _desiredGalleryVolume ?? _config.VideoVolume);
         _presentedGalleryPlayback = _desiredGalleryPlayback ?? GalleryPlaybackPreferences.FromConfig(_config);
         _gallery?.ConfigurePlayback(_presentedGalleryPlayback);
-        _gallery?.ConfigureFit(ReaderSettingsPreferences.Gallery(_config) with
-        {
-            Mode = _desiredGalleryFitMode ?? GalleryFitPreferences.ParseMode(_config.GalleryFitMode)
-        });
+        GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
+        if (_desiredGalleryFitEnlargement is { } enlargement)
+            fit = fit with { Limit = enlargement.Limited, MaxUpscalePercent = enlargement.Percent };
+        _gallery?.ConfigureFit(fit with { Mode = _desiredGalleryFitMode ?? GalleryFitPreferences.ParseMode(_config.GalleryFitMode) });
         _gallery?.ConfigureZoomLimits(_config.GalleryMaxZoomPercent);
         _gallery?.ConfigureWheelMode(_config.GalleryWheelMode);
         _gallery?.ConfigureBackground(_config.GalleryBackground);
@@ -95,6 +97,12 @@ public partial class MainWindow
         QueueGalleryPreference(null, null);
     }
 
+    private void QueueGalleryFitEnlargement(bool limited, int percent)
+    {
+        _pendingGalleryFitEnlargement = _desiredGalleryFitEnlargement = (limited, percent);
+        QueueGalleryPreference(null, null);
+    }
+
     private void QueueGalleryThreadDock(bool expanded)
     {
         _pendingGalleryThreadDock = _desiredGalleryThreadDock = expanded;
@@ -130,15 +138,17 @@ public partial class MainWindow
         bool? threadDock = _pendingGalleryThreadDock;
         int? volume = _pendingGalleryVolume;
         GalleryFitMode? fitMode = _pendingGalleryFitMode;
+        var fitEnlargement = _pendingGalleryFitEnlargement;
         GalleryPlaybackPreferences? playback = _pendingGalleryPlayback;
         GalleryPlaybackPreferences? baseline = _pendingGalleryPlaybackBaseline;
         GalleryLayoutChoice? layoutView = _pendingGalleryLayoutView, layoutTag = _pendingGalleryLayoutTag;
         _pendingGalleryContext = null; _pendingGalleryVolume = null;
         _pendingGalleryThreadDock = null;
         _pendingGalleryFitMode = null;
+        _pendingGalleryFitEnlargement = null;
         _pendingGalleryPlayback = null; _pendingGalleryPlaybackBaseline = null;
         _pendingGalleryLayoutView = null; _pendingGalleryLayoutTag = null;
-        if (!context.HasValue && !threadDock.HasValue && !volume.HasValue && !fitMode.HasValue && playback == null && layoutView == null && layoutTag == null)
+        if (!context.HasValue && !threadDock.HasValue && !volume.HasValue && !fitMode.HasValue && !fitEnlargement.HasValue && playback == null && layoutView == null && layoutTag == null)
         {
             // A later explicit Settings/Close flush may retry a retained failed
             // host draft. Do not permanently chain the earlier faulted observer.
@@ -158,6 +168,11 @@ public partial class MainWindow
                 if (threadDock.HasValue) current.GalleryThreadDockExpanded = threadDock.Value;
                 if (volume.HasValue) current.VideoVolume = volume.Value;
                 if (fitMode.HasValue) current.GalleryFitMode = fitMode.Value.ToString();
+                if (fitEnlargement is { } enlargement)
+                {
+                    current.GalleryFitUpscaleLimited = enlargement.Limited;
+                    current.GalleryFitMaxUpscalePercent = enlargement.Percent;
+                }
                 if (playback != null && baseline != null) playback.ApplyChangesTo(current, baseline);
                 ApplyGalleryLayoutChanges(current, layoutView, layoutTag);
             });
@@ -168,6 +183,7 @@ public partial class MainWindow
             _pendingGalleryThreadDock ??= threadDock;
             _pendingGalleryVolume ??= volume;
             _pendingGalleryFitMode ??= fitMode;
+            _pendingGalleryFitEnlargement ??= fitEnlargement;
             _pendingGalleryPlayback ??= playback;
             _pendingGalleryPlaybackBaseline ??= baseline;
             _pendingGalleryLayoutView ??= layoutView;
@@ -198,6 +214,16 @@ public partial class MainWindow
             if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryFitMode == null
                 && _desiredGalleryFitMode == GalleryFitPreferences.ParseMode(_config.GalleryFitMode))
                 _desiredGalleryFitMode = null;
+            if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryFitEnlargement == null
+                && _desiredGalleryFitEnlargement == (_config.GalleryFitUpscaleLimited, _config.GalleryFitMaxUpscalePercent))
+            {
+                _desiredGalleryFitEnlargement = null;
+                if (!_isClosing)
+                {
+                    if (_archivePage != null) _archivePage.ReaderMediaSidebarFit = ReaderSettingsPreferences.Gallery(_config);
+                    _settingsEditor?.RefreshConfirmedGalleryFitEnlargement();
+                }
+            }
             if (ReferenceEquals(write, _galleryPreferenceWrite) && _pendingGalleryPlayback == null)
                 _desiredGalleryPlayback = null;
             if (ReferenceEquals(write, _galleryPreferenceWrite) && !GalleryLayoutPending)

@@ -48,6 +48,8 @@ internal static class GalleryActionsCatalog
         ("gallery.toolbar.label.edit", "Edit", "Bearbeiten"),
         ("gallery.toolbar.label.help", "Help", "Hilfe"),
         ("gallery.overflow.label", "More gallery actions", "Weitere Galerieaktionen"),
+        ("gallery.fitLimit", "Limit enlargement", "Vergrößerung begrenzen"),
+        ("gallery.fitLimit.help", "Limit automatic enlargement in Fit, Fit to width and Fit to height.", "Begrenzt die automatische Vergrößerung beim Einpassen sowie beim Anpassen an Breite oder Höhe."),
         ("gallery.fitMode.position", "Scroll position {0}", "Scrollposition {0}"),
         ("gallery.background.black", "Black", "Schwarz"),
         ("gallery.background.theme", "Theme", "Design"),

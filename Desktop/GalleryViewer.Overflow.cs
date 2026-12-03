@@ -74,6 +74,11 @@ internal sealed partial class GalleryViewer
     internal IReadOnlyList<Button> OverflowItems => _overflowButtons;
     internal Control OverflowMenuContent => _overflowPanel;
     private readonly List<(GalleryFitMode Mode, RadioButton Button)> _fitModeRows = new();
+    private readonly ToggleButton _fitLimitToggle = new() { Name = "GalleryFitLimit" };
+    private readonly AccessibleNumberInput _fitLimitPercent = GalleryMenuNumber("GalleryFitLimitPercent",
+        GalleryFitPreferences.MaxUpscalePercentMinimum, GalleryFitPreferences.MaxUpscalePercentMaximum, increment: 25);
+    private readonly TextBlock _fitLimitCaption = new();
+    private Grid? _fitLimitNumberRow;
 
     private sealed class FitModeButton : RadioButton
     {
@@ -105,6 +110,19 @@ internal sealed partial class GalleryViewer
             button.Click += (_, _) => SelectFitMode(mode);
             _fitModeRows.Add((mode, button));
         }
+        AddOverflowItem(_fitLimitToggle, "gallery.fit-limit", check: true, keepOpen: true,
+            label: () => Texts.T("gallery.fitLimit"), iconKey: "zoom-in");
+        _overflowPanel.Children.Move(_overflowPanel.Children.IndexOf(_fitLimitToggle), insertAt++);
+        _fitLimitToggle.Click += (_, _) => SelectFitEnlargement(!_fitPreferences.Limit, _fitPreferences.MaxUpscalePercent);
+        _fitLimitNumberRow = MenuLayout.CreateFlyoutSetting(_fitLimitPercent, _fitLimitCaption, "zoom-in");
+        _overflowPanel.Children.Insert(insertAt, _fitLimitNumberRow);
+        AutomationProperties.SetAutomationId(_fitLimitPercent, "gallery.fit-limit-percent");
+        AutomationProperties.SetLabeledBy(_fitLimitPercent, _fitLimitCaption);
+        _fitLimitPercent.ValueChanged += (_, e) =>
+        {
+            if (_fitPreferences.Limit && e.NewValue is decimal value && value >= _fitLimitPercent.Minimum && value <= _fitLimitPercent.Maximum)
+                SelectFitEnlargement(true, decimal.ToInt32(decimal.Round(value)));
+        };
     }
 
     private void RefreshFitModeRows()
@@ -116,6 +134,14 @@ internal sealed partial class GalleryViewer
                 ? _fit.IsEnabled || _fitPreferences.Mode != GalleryFitMode.Fit
                 : CanSelectImageFitMode;
         }
+        if (_fitLimitNumberRow == null) return;
+        bool editable = CanSelectImageFitMode && EffectiveFitMode != GalleryFitMode.Fill;
+        _fitLimitToggle.IsChecked = _fitPreferences.Limit;
+        _fitLimitToggle.IsEnabled = editable;
+        _fitLimitNumberRow.IsVisible = _fitLimitPercent.IsVisible = _fitPreferences.Limit;
+        _fitLimitPercent.IsEnabled = editable;
+        if (_fitLimitPercent.Value != _fitPreferences.MaxUpscalePercent && (_fitLimitPercent.Value.HasValue || !_fitLimitPercent.IsKeyboardFocusWithin))
+            _fitLimitPercent.Value = _fitPreferences.MaxUpscalePercent;
     }
 
     /// <summary>Opens or closes the "⋯" menu without a pointer or key (smokes and tests).</summary>
@@ -289,6 +315,14 @@ internal sealed partial class GalleryViewer
         }
         RefreshFrameCommands(); // the moment-dependent rows are enabled exactly while they can act
         RefreshFitModeRows();
+        string fitHelp = Texts.T("gallery.fitLimit.help");
+        ToolTip.SetTip(_fitLimitToggle, fitHelp);
+        AutomationProperties.SetHelpText(_fitLimitToggle, fitHelp);
+        SetSettingLabel(_fitLimitCaption, Texts.T("settings.gallery.fitUpscalePercent"));
+        AutomationProperties.SetName(_fitLimitPercent, _fitLimitCaption.Text);
+        string capRange = Texts.T("settings.reader.range", GalleryFitPreferences.MaxUpscalePercentMinimum, GalleryFitPreferences.MaxUpscalePercentMaximum);
+        ToolTip.SetTip(_fitLimitPercent, capRange);
+        AutomationProperties.SetHelpText(_fitLimitPercent, capRange);
         _flipHorizontal.IsEnabled = CanFlipView;
         _playbackHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.playback");
         _viewHeading.Text = GalleryPlaybackCatalog.Get("viewer.playback.group.view");

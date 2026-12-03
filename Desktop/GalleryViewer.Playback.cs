@@ -49,15 +49,15 @@ internal sealed partial class GalleryViewer
     private long _playbackMenuCloseRevision;
     // How long each image stays in the slideshow (1–300 s, typed or stepped ±1, PageUp/PageDown ±10); shown only in slideshow
     // mode, written through the same preferences as the settings page.
-    private readonly AccessibleNumberInput _slideshowSeconds = SlideshowNumber("GallerySlideshowSecondsInput",
+    private readonly AccessibleNumberInput _slideshowSeconds = GalleryMenuNumber("GallerySlideshowSecondsInput",
         GalleryPlaybackPreferences.ImageSecondsMinimum, GalleryPlaybackPreferences.ImageSecondsMaximum);
     // "Repeat video" for the shown video outside a slideshow; the transport's loop button writes the same preference.
     private readonly ToggleButton _videoRepeatToggle = new() { Name = "GalleryVideoRepeatToggle" };
     // What a running slideshow does with a video, and the number its rule needs (seconds or passes).
     private readonly ComboBox _videoRule = new() { Name = "GallerySlideshowVideoRuleSelector", MinWidth = 120, IsVisible = false };
-    private readonly AccessibleNumberInput _videoSeconds = SlideshowNumber("GallerySlideshowVideoSecondsInput",
+    private readonly AccessibleNumberInput _videoSeconds = GalleryMenuNumber("GallerySlideshowVideoSecondsInput",
         Config.GallerySlideshowVideoSecondsMinimum, Config.GallerySlideshowVideoSecondsMaximum);
-    private readonly AccessibleNumberInput _videoRepeats = SlideshowNumber("GallerySlideshowVideoRepeatsInput",
+    private readonly AccessibleNumberInput _videoRepeats = GalleryMenuNumber("GallerySlideshowVideoRepeatsInput",
         Config.GallerySlideshowVideoRepeatsMinimum, Config.GallerySlideshowVideoRepeatsMaximum);
     private readonly TextBlock _videoRuleCaption = new();
     private readonly TextBlock _videoSecondsCaption = new();
@@ -431,11 +431,11 @@ internal sealed partial class GalleryViewer
         ToolTip.SetTip(button, label);
     }
 
-    private static AccessibleNumberInput SlideshowNumber(string name, int minimum, int maximum)
+    private static AccessibleNumberInput GalleryMenuNumber(string name, int minimum, int maximum, int increment = 1)
     {
         AccessibleNumberInput input = new()
         {
-            Name = name, Minimum = minimum, Maximum = maximum, Increment = 1, FormatString = "0",
+            Name = name, Minimum = minimum, Maximum = maximum, Increment = increment, FormatString = "0",
             ParsingNumberStyle = System.Globalization.NumberStyles.Integer, ClipValueToMinMax = true, IsVisible = false, MinWidth = 120
         };
         // The menu reserves plain Up/Down for navigation. Alt+Up/Down still step the number there.
@@ -443,10 +443,10 @@ internal sealed partial class GalleryViewer
         {
             int step = (e.KeyModifiers, e.Key) switch
             {
-                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Up) => 1,
-                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Down) => -1,
-                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageUp) => 10,
-                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageDown) => -10,
+                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Up) => increment,
+                (Avalonia.Input.KeyModifiers.Alt, Avalonia.Input.Key.Down) => -increment,
+                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageUp) => increment * 10,
+                (Avalonia.Input.KeyModifiers.None, Avalonia.Input.Key.PageDown) => -increment * 10,
                 _ => 0
             };
             if (step == 0) return;

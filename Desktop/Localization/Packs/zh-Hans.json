@@ -1567,6 +1567,8 @@
     "gallery.context": "帖子",
     "gallery.noPost": "没有与此图片关联的已抓取帖子。",
     "gallery.fit": "适应窗口",
+    "gallery.fitLimit": "限制放大",
+    "gallery.fitLimit.help": "限制适应整个图像、宽度或高度时的自动放大。",
     "gallery.fitMode.position": "滚动位置 {0}",
     "gallery.actual": "1:1",
     "gallery.loading": "正在加载已保存的图片…",
