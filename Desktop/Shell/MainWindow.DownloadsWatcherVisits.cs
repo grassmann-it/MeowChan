@@ -33,6 +33,7 @@ public partial class MainWindow
         internal DownloadsWatcherFindings? Presented { get; set; }
         internal DownloadsWatcherFindings? Projected { get; set; }
         internal DownloadsWatcherFinding[] NewRows { get; set; } = [];
+        internal DownloadsWatcherFinding[] OrderedRows { get; set; } = [];
         internal HashSet<string> QueuedPostIds { get; } = new(StringComparer.Ordinal);
 
         internal bool IsNew(DownloadsWatcherFinding finding) =>
@@ -94,6 +95,8 @@ public partial class MainWindow
         {
             visit.Projected = findings;
             visit.NewRows = baseline?.HasVisited == true ? findings.Rows.Where(visit.IsNew).ToArray() : [];
+            visit.OrderedRows = visit.NewRows.Length == 0 ? findings.Rows
+                : [.. visit.NewRows, .. findings.Rows.Where(finding => !visit.IsNew(finding))];
         }
         if (baseline?.HasVisited == true)
         {
@@ -105,7 +108,7 @@ public partial class MainWindow
             DownloadsWatcherNoNewFindings.IsVisible = visit.OnlyNew && visit.NewRows.Length == 0;
         }
         QueueDownloadsWatcherVisitCheck();
-        return visit.OnlyNew ? visit.NewRows : findings.Rows;
+        return visit.OnlyNew ? visit.NewRows : visit.OrderedRows;
     }
 
     private bool MatchesDownloadsWatcherVisit(DownloadsWatcherFindingsVisit visit, WatcherRow target) =>

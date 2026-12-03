@@ -1561,8 +1561,8 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         {
             if (TryBeginLinkAction(out long revision)) SetLinkNote(("booru.ui.status.unavailable", string.Empty, true), revision);
         }
-        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.openSearch",
-            "downloads.watcher.openSearchFor", watcher.Query, BooruWatcherBlock.None, null, async () =>
+        Button openSearch = WatcherButton(WatcherSearchPrefix + watcher.WatcherId, "downloads.watcher.runSearch",
+            "downloads.watcher.runSearchFor", watcher.Query, BooruWatcherBlock.None, null, async () =>
             {
                 if (!Current()) return;
                 if (CanNavigate()) await OpenExactInputAsync(binding.Source, BooruInputMode.Tags, watcher.Query);
@@ -1570,14 +1570,14 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
             }, "search");
         actions.Children.Add(openSearch);
         if (ShowWatcherFindings is { } showFindings)
-            actions.Children.Add(WatcherButton(WatcherFindingsPrefix + watcher.WatcherId, "downloads.watcher.findings",
-                "downloads.watcher.findingsFor", watcher.Query, BooruWatcherBlock.None, null, () =>
+            actions.Children.Add(WatcherButton(WatcherFindingsPrefix + watcher.WatcherId, "downloads.watcher.viewFindings",
+                "downloads.watcher.viewFindingsFor", watcher.Query, BooruWatcherBlock.None, null, () =>
                 {
                     if (Current() && (!CanNavigate() || !showFindings(binding.Source, watcher.WatcherId))) ReportUnavailable();
                     return Task.CompletedTask;
                 }, "list", ghost: true));
         BooruWatcherBlock checkBlock = model.CheckBlock(row);
-        Button check = WatcherButton(CheckPrefix + watcher.WatcherId, "booru.ui.watcher.checkNow", "booru.ui.watcher.checkNowFor",
+        Button check = WatcherButton(CheckPrefix + watcher.WatcherId, BooruText.WatcherCheckLabel(watcher), BooruText.WatcherCheckName(watcher),
             watcher.Query, checkBlock, cooling, async () => await model.CheckNowAsync(watcher.WatcherId), CommandCatalog.Get("watch.check").Icon);
         RegisterWorkViewAction(check, "booru.watcher.check-now", _watcherWorkViewActions);
         actions.Children.Add(check);
@@ -1652,7 +1652,7 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
     {
         Button button = new() { Name = name, Content = Texts.T(labelKey), IsEnabled = block == BooruWatcherBlock.None };
         CommandBindings.EnsureIconBeforeText(button, icon);
-        // Check now and Open search in MeowChan keep their outlines. Remove has its own danger style.
+        // Check and Run search keep their outlines. Remove has its own danger style.
         if (ghost) button.Classes.Add("ghost");
         string accessible = Texts.T(nameKey, query);
         AutomationProperties.SetAutomationId(button, name);

@@ -217,6 +217,12 @@ internal static class BooruText
         ? Texts.T(Prefix + "watcher.status.CooldownOver")
         : Texts.T(Prefix + "watcher.status." + row.Watcher.Status);
 
+    internal static string WatcherCheckLabel(BooruWatcherView watcher) => watcher.Status == BooruWatcherStatus.Paused
+        ? "downloads.watcher.checkWhilePaused" : "booru.ui.watcher.checkNow";
+
+    internal static string WatcherCheckName(BooruWatcherView watcher) => watcher.Status == BooruWatcherStatus.Paused
+        ? "downloads.watcher.checkWhilePausedFor" : "booru.ui.watcher.checkNowFor";
+
     internal static string WatcherBlock(BooruWatcherBlock block, DateTimeOffset? cooldownUntil) => block switch
     {
         BooruWatcherBlock.None => string.Empty,

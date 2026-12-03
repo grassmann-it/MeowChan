@@ -234,6 +234,11 @@ public sealed class DownloadsBooruWatcherTests
         watchers.SelectedIndex = 0;
         await BooruTestSupport.WaitAsync(() => findings.ItemCount == 2, "both visible findings of the exact instance");
         Assert.Equal("42", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+        window.UpdateLayout();
+        ListBoxItem olderFinding = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(1));
+        olderFinding.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        Assert.Equal("41", Assert.IsType<DownloadsWatcherFinding>(findings.SelectedItem).Post.PostId);
+        Assert.Equal(0, search.Requests);
 
         content.Publish(Rules(BooruPostClaimRating.General, 2));
         await BooruTestSupport.WaitAsync(() => findings.ItemCount == 1, "the open list narrowed by the new rules");
@@ -308,6 +313,7 @@ public sealed class DownloadsBooruWatcherTests
                 && label.Text == Texts.T("downloads.watcher.visit.onlyNew", 1) && next.IsEffectivelyEnabled,
                 "only the newly observed opaque post is new after reopening");
             Assert.False(onlyNew.IsChecked ?? false);
+            Assert.Equal("8", Assert.IsType<DownloadsWatcherFinding>(findings.Items[0]).Post.PostId);
             next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Contains(findings.Items.Cast<DownloadsWatcherFinding>(), row => row.Post.PostId == "10");
 
@@ -438,11 +444,22 @@ public sealed class DownloadsBooruWatcherTests
         Assert.Equal(Texts.T("downloads.watcher.counts", 2, 2, 0, 0),
             window.FindControl<TextBlock>("DownloadsWatcherCounts")!.Text);
 
-        window.FindControl<Button>("DownloadsWatcherOpenBooru")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Button openBooru = window.FindControl<Button>("DownloadsWatcherOpenBooru")!;
+        Assert.Equal(Texts.T("downloads.watcher.returnToCard"), openBooru.Content);
+        Button downloadsCheck = window.FindControl<Button>("DownloadsWatcherCheck")!;
+        Assert.Equal(Texts.T("downloads.watcher.checkWhilePaused"), downloadsCheck.Content);
+        openBooru.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Button? Copy() => window.BooruPageForTests?.GetVisualDescendants().OfType<Button>()
             .FirstOrDefault(button => button.Name == BooruWorkbenchView.WatcherCopyPrefix + watcherId && button.IsEffectivelyVisible);
         await BooruTestSupport.WaitAsync(() => Copy() is not null, "the scoped watcher card to offer its latest link");
         BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
+        Button CardAction(string prefix) => Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+            button => button.Name == prefix + watcherId && button.IsEffectivelyVisible);
+        Button booruCheck = CardAction(BooruWorkbenchView.CheckPrefix);
+        Assert.Equal(downloadsCheck.Content, booruCheck.Content);
+        Assert.Equal(AutomationProperties.GetName(downloadsCheck), AutomationProperties.GetName(booruCheck));
+        Assert.Equal(Texts.T("downloads.watcher.runSearch"), CardAction(BooruWorkbenchView.WatcherSearchPrefix).Content);
+        Assert.Equal(Texts.T("downloads.watcher.viewFindings"), CardAction(BooruWorkbenchView.WatcherFindingsPrefix).Content);
         TextBlock footer = Assert.Single(page.GetVisualDescendants().OfType<TextBlock>(),
             item => item.Name == BooruWorkbenchView.LinkNoteName);
         Button copy = Assert.IsType<Button>(Copy());
@@ -631,7 +648,7 @@ public sealed class DownloadsBooruWatcherTests
             Assert.Contains(expectedNotice, stateText.Text);
             Assert.DoesNotContain(Texts.T("downloads.watcher.empty"), stateText.Text);
             Assert.True(contentRules.IsVisible && contentRules.IsEnabled);
-            Assert.False(browse.IsVisible);
+            Assert.True(browse.IsVisible);
 
             // Crash-left Checking watcher must recover in-memory to Paused, never appear as Checking before start.
             var filter = window.FindControl<ComboBox>("DownloadsWatcherFilterPicker")!;
@@ -898,6 +915,63 @@ public sealed class DownloadsBooruWatcherTests
             Assert.False(check.IsEnabled);
         }
         Assert.DoesNotContain("check:w-paused", harness.Watchers.Calls);
+    });
+
+    [Fact]
+    public void WatcherSetupFromEmptyAndPopulatedDownloadsReturnsToTheExistingSearch() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.Initialize();
+        Texts.SetLanguage("en");
+        using TempDirectory profile = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "media"), FirstRunSetupVersion = 1, WorkspaceMode = "Advanced",
+            ShowBooruTools = true, AutomaticUpdateChecks = false
+        }.SaveConfig(profile.Path);
+        await using DesktopSessionHost session = new(profile.Path, [],
+            updateSessionFactory: (directory, config) => new UpdateSession(directory, config, disableEnvironment: () => "1"));
+        BooruUiHarness harness = new();
+        session.BooruServices = harness.Services;
+        await using MainWindow window = new(session) { Width = 1440, Height = 850, Classes = { MotionPolicy.OffClass } };
+        window.Show();
+        window.PlatformImpl!.Activated?.Invoke();
+        await window.StartupTimingRestoreTask;
+
+        TabControl tabs = window.FindControl<TabControl>("DownloadsTabs")!;
+        TabItem watchersTab = window.FindControl<TabItem>("BooruWatchersTab")!;
+        tabs.SelectedItem = watchersTab;
+        Button setup = window.FindControl<Button>("DownloadsWatcherBrowse")!;
+        TextBlock listState = window.FindControl<TextBlock>("DownloadsWatcherListState")!;
+        await BooruTestSupport.WaitAsync(() => listState.Text == Texts.T("downloads.watcher.empty"), "empty watcher guidance");
+        Assert.True(setup.IsEffectivelyVisible);
+        Assert.Equal(Texts.T("downloads.watcher.setup"), setup.Content);
+        setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(SearchFocused, "search focus from empty Downloads");
+
+        BooruPage page = Assert.IsType<BooruPage>(window.BooruPageForTests);
+        int? searchTab = page.View.SearchTabs.ActiveId;
+        Assert.NotNull(searchTab);
+        page.Model.Search.SetInput("existing draft");
+        harness.Watchers.Seed(BooruUiFixtures.Watcher("w-active", "cat", clock: harness.Clock));
+        await page.Model.Watchers.RefreshAsync();
+        Assert.True(await page.View.ShowWatcherAsync(harness.Search, "w-active", () => true));
+        Assert.Equal(Texts.T("booru.ui.watcher.checkNow"),
+            Assert.Single(page.GetVisualDescendants().OfType<Button>(), button => button.Name == BooruWorkbenchView.CheckPrefix + "w-active").Content);
+
+        window.FindControl<Button>("DownloadsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        tabs.SelectedItem = watchersTab;
+        ListBox list = window.FindControl<ListBox>("DownloadsWatcherList")!;
+        await BooruTestSupport.WaitAsync(() => list.ItemCount == 1 && setup.IsEffectivelyVisible, "setup beside an existing watcher");
+        list.SelectedIndex = 0;
+        Assert.Equal(Texts.T("booru.ui.watcher.checkNow"), window.FindControl<Button>("DownloadsWatcherCheck")!.Content);
+        setup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await BooruTestSupport.WaitAsync(SearchFocused, "search focus from populated Downloads");
+        Assert.Equal(searchTab, page.View.SearchTabs.ActiveId);
+        Assert.Equal("existing draft", page.Model.Search.View.Input);
+        Assert.Equal(0, harness.ProviderRequests);
+
+        bool SearchFocused() => window.FocusManager?.GetFocusedElement() is Control { Name: BooruWorkbenchView.InputName };
     });
 
     [Fact]

@@ -437,6 +437,13 @@ internal sealed partial class BooruWorkbenchView
     private BooruWorkbenchModel.WatcherBinding DisplayedWatcherBinding => _model.WatchersFor(_watchersSource);
     private BooruWatcherListModel DisplayedWatchers => DisplayedWatcherBinding.List;
 
+    internal void ShowSearchForWatcherSetup()
+    {
+        if (_closed || _searchTabs is null) return;
+        _tabs.SelectedItem = ActiveSearchItem;
+        QueueSearchInputFocus(SearchTabs.ActiveId);
+    }
+
     internal void ShowWatchers(IBooruSearchPort? source = null)
     {
         if (_closed || _searchTabs is null) return;
