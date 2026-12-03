@@ -1,9 +1,17 @@
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.DesktopTests;
 
@@ -13,11 +21,10 @@ namespace MeowChan.DesktopTests;
 /// [Review bundled repairs] [?]") took the whole width, so the title column of the "*,Auto" grid was 0 dip wide and the title block (MinWidth 200)
 /// was centred on it: pushed out of the window to the left, the start of every line cut off. The shared <see cref="PageHeader"/> measures the
 /// action row and stacks it under the title when the title would get less than its room. Layout runs without an Avalonia application (plain
-/// borders with fixed widths stand for the texts, as in <see cref="HeaderBarContractTests"/>); the pages are checked in their XAML.
-/// A generic headless guard over the real pages (every visible TextBlock inside its parent or trimming/wrapping) is not possible here: the
-/// pages need the platform's text shaping and their services to lay out. The per-page captures at the shell minimum (640 and 760 dip, en and
-/// de) run centrally instead.
+/// borders with fixed widths stand for the texts, as in <see cref="HeaderBarContractTests"/>). The XAML pages are checked in their markup;
+/// the code-built Media and Tagging headers are checked in a headless window with the workspace styles and text shaper.
 /// </summary>
+[Collection("Avalonia global state")]
 public sealed class PageHeaderContractTests
 {
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
@@ -252,16 +259,123 @@ public sealed class PageHeaderContractTests
         Assert.Contains("ArchivePageHeader.IsVisible = !(_showReader && narrow);", code);
     }
 
-    // The Media and Tagging pages build their heads in code. Tagging wraps whole action groups beside the title.
     [Theory]
-    [InlineData("Desktop/Views/Media/MediaPage.cs", "StackPanel header = new()", "header.Children.Add(_title); header.Children.Add(_headerBody);")]
-    [InlineData("Desktop/Views/Tagging/TaggingPage.cs", "return new TaggingHeader(walk,", "Children = { _title, _start, _progress }")]
-    public void TheMediaAndTaggingTitlesUseLayoutsThatCanFitOrWrapTheirContents(string file, string layout, string titlePlacement)
+    [InlineData(760)]
+    [InlineData(640)]
+    public void TheMediaTitleAndManagedImagesFitAboveTheCompactToolbar(double width) => BooruComponentDispatcher.Run(() =>
     {
-        string code = File.ReadAllText(Root(file));
-        Assert.Contains(layout, code);
-        Assert.Contains(titlePlacement, code);
-        Assert.DoesNotContain("PageHeader.SetRole", code);
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        Texts.SetLanguage("de");
+        MediaPage page = new(_ => throw new InvalidOperationException("The header does not need archive data."));
+        Window window = new() { Width = width, Height = 640, Content = page };
+        int openings = 0;
+        page.AttachManagedImages(() => { openings++; return Task.CompletedTask; },
+            (_, _, _) => throw new InvalidOperationException("This test only opens the manager."));
+        try
+        {
+            page.IsAvailable = true;
+            ShowAtWidth(window, page, width);
+            Grid toolbar = page.ToolbarRow;
+            StackPanel header = Assert.Single(toolbar.GetVisualAncestors().OfType<StackPanel>(), panel => panel.Classes.Contains("workspace-page-header"));
+            Assert.Equal(Orientation.Vertical, header.Orientation);
+            Visual[] contents = header.GetVisualDescendants().ToArray();
+            TextBlock title = Assert.Single(contents.OfType<TextBlock>(), text => text.Classes.Contains("page-title"));
+            Button open = Assert.Single(contents.OfType<Button>(), button => AutomationProperties.GetAutomationId(button) == "MediaManagedImages");
+            Assert.Equal(new Visual[] { title, open, toolbar }, contents.Where(item => item == title || item == open || item == toolbar));
+            Assert.Equal(Texts.T("media.title"), title.Text);
+            Assert.Equal("Verwaltete Bilder", AutomationProperties.GetName(open));
+            TextBlock label = Assert.Single(open.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Verwaltete Bilder");
+
+            BoundsWithin(header, page);
+            Rect titleBounds = BoundsWithin(title, header), openBounds = BoundsWithin(open, header);
+            Assert.InRange(titleBounds.Left, 0, 1);
+            AssertTextFits(title, titleBounds);
+            AssertTextFits(label, BoundsWithin(label, open));
+            Assert.True(titleBounds.Right <= openBounds.Left + 0.5);
+            Assert.InRange(openBounds.Right, header.Bounds.Width - 1, header.Bounds.Width + 1);
+            Assert.True(BoundsWithin(toolbar, header).Top >= Math.Max(titleBounds.Bottom, openBounds.Bottom) - 0.5);
+            Assert.Equal(MediaToolbarLayout.Level.Compact, page.ToolbarLevel);
+            Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaMore" }
+                .Select(name => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name)).ToArray();
+            Rect[] slots = tools.Select(tool => BoundsWithin(tool, toolbar)).ToArray();
+            foreach ((Rect before, Rect after) in slots.Zip(slots.Skip(1)))
+                Assert.True(before.Right <= after.Left + 0.5, $"Media toolbar controls overlap at {width} DIP: {before}, {after}.");
+
+            window.Activate();
+            Assert.True(open.Focus(NavigationMethod.Tab));
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Assert.Equal(1, openings);
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
+    [Theory]
+    [InlineData(1920, false)]
+    [InlineData(760, true)]
+    [InlineData(640, true)]
+    public void TheTaggingTitlePrecedesStartAndProgressAndTheToolbarWrapsWhenNarrow(double width, bool wraps) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using TempDirectory profile = new();
+        DesktopSessionHost host = new(profile.Path, []);
+        TaggingPage page = new(host);
+        Window window = new() { Width = width, Height = 640, Content = page };
+        try
+        {
+            ShowAtWidth(window, page, width);
+            TaggingHeader header = page.Header;
+            Grid walk = Assert.IsType<Grid>(header.Children[0]);
+            Assert.Equal(new[] { "TaggingTitle", "TaggingStart", "TaggingProgress" }, walk.Children.Select(child => child.Name));
+            TextBlock title = Assert.IsType<TextBlock>(walk.Children[0]);
+            Rect titleBounds = BoundsWithin(title, walk);
+            Rect start = BoundsWithin(page.StartButton, walk), progress = BoundsWithin(walk.Children[2], walk);
+            AssertTextFits(title, titleBounds);
+            Assert.True(titleBounds.Right <= start.Left + 0.5 && start.Right <= progress.Left + 0.5);
+
+            BoundsWithin(header, page);
+            Control presentation = Assert.Single(header.Children, group => group.Name == "TaggingListPresentation");
+            Rect last = BoundsWithin(presentation, header);
+            Assert.Equal(wraps, last.Top >= walk.Bounds.Bottom - 0.5);
+            Rect[] groups = header.Children.Where(group => group.IsVisible).Select(group => BoundsWithin(group, header)).ToArray();
+            foreach ((Rect before, Rect after) in groups.Zip(groups.Skip(1)))
+                Assert.True(after.Top >= before.Bottom - 0.5 || (after.Bottom > before.Top && after.Left >= before.Right - 0.5),
+                    $"Tagging groups overlap or are out of order at {width} DIP: {before}, {after}.");
+        }
+        finally
+        {
+            window.Close();
+            page.End();
+            BooruComponentDispatcher.Wait(host.DisposeAsync().AsTask());
+        }
+    });
+
+    private static void ShowAtWidth(Window window, Control page, double width)
+    {
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.InRange(page.Bounds.Width, width - 0.5, width + 0.5);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<Control>(), child => child.IsSet(PageHeader.RoleProperty));
+    }
+
+    private static Rect BoundsWithin(Control control, Control parent)
+    {
+        Assert.True(control.IsEffectivelyVisible, $"{control.Name ?? control.GetType().Name} is hidden.");
+        Rect bounds = new(control.TranslatePoint(default, parent)!.Value, control.Bounds.Size);
+        Assert.True(bounds.Width > 0 && bounds.Height > 0 && new Rect(parent.Bounds.Size).Inflate(1).Contains(bounds),
+            $"{control.Name ?? control.GetType().Name} {bounds} does not fit in {parent.Bounds.Size}.");
+        return bounds;
+    }
+
+    private static void AssertTextFits(TextBlock text, Rect bounds)
+    {
+        Assert.InRange(text.TextLayout.WidthIncludingTrailingWhitespace, 1, bounds.Width + 1);
+        Assert.DoesNotContain(text.TextLayout.TextLines, line => line.HasCollapsed);
     }
 
     // The bug class itself: a page title in a Grid whose column definitions are "*,Auto" (the Auto column is measured at infinity). A page
