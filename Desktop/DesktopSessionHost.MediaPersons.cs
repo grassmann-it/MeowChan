@@ -50,7 +50,9 @@ internal sealed partial class DesktopSessionHost
 
     internal MediaPersonSnapshot? GetPublishedMediaPersonSnapshot() => Volatile.Read(ref _publishedMediaPersons);
 
-    internal MediaPersonSnapshot? GetMediaPersonSnapshot()
+    internal MediaPersonSnapshot? GetMediaPersonSnapshot() => ReadAndPublishMediaPersons(notify: true);
+
+    private MediaPersonSnapshot? ReadAndPublishMediaPersons(bool notify)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         bool changed = false;
@@ -65,7 +67,7 @@ internal sealed partial class DesktopSessionHost
             Volatile.Write(ref _publishedMediaPersons, read);
             return read;
         });
-        if (changed) SignalChanged();
+        if (changed && notify) SignalChanged();
         return snapshot;
     }
 
@@ -166,7 +168,7 @@ internal sealed partial class DesktopSessionHost
             foreach (string directory in directories.Distinct(StringComparer.Ordinal))
                 manifests.Add(await OpenMediaManifestAsync(directory, token).ConfigureAwait(false));
 
-            var gallery = GallerySelection.Build(thread, manifests, allSavedVersions: true, includeOtherMedia: true);
+            var gallery = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true, token);
             foreach (MediaPersonOccurrence occurrence in group)
             {
                 GalleryEntry[] matches = gallery.Entries.Where(occurrence.Matches).Take(2).ToArray();

@@ -33,7 +33,7 @@ internal sealed partial class DesktopSessionHost
         }
         // Passive first view for the archive; a damaged index publishes Unavailable, never an empty list.
         GetPrivateTagSnapshot();
-        GetMediaPersonSnapshot();
+        ReadAndPublishMediaPersons(notify: false);
     }
 
     private static bool MetadataReadError(Exception error)
