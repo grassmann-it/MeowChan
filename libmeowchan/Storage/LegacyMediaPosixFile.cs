@@ -106,6 +106,10 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
 
     public LegacyTrashNativeResult RenameNoReplace(LegacyTrashLocation target,
         Action<LegacyTrashEntryObservation> recordDisplaced, CancellationToken token)
+        => RenameNoReplace(target, recordDisplaced, token, beforeRename: null);
+
+    internal LegacyTrashNativeResult RenameNoReplace(LegacyTrashLocation target,
+        Action<LegacyTrashEntryObservation> recordDisplaced, CancellationToken token, Action? beforeRename)
     {
         ArgumentNullException.ThrowIfNull(recordDisplaced);
         RequireName(target.Name);
@@ -127,6 +131,8 @@ internal sealed class LegacyMediaPosixFile : ILegacyTrashFile
         if (ReadAt(_directory, _original.Name) != ReadHandle(_file.SafeFileHandle))
             return new(LegacyTrashNativeOutcome.NotMoved);
 
+        // A per-call test callback can deterministically exercise the remaining source-name race.
+        beforeRename?.Invoke();
         bool moved = Rename(_directory, _original.Name, destination, target.Name);
         PosixStatus? captured = null;
         try

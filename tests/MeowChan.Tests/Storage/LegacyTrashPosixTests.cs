@@ -1,0 +1,392 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using MeowChan.Persistence;
+using MeowChan.Storage;
+using MeowChan.Tests.Transfer;
+
+namespace MeowChan.Tests.Storage;
+
+public sealed class LegacyTrashPosixTests
+{
+    private const string BeforeMove = "parking-before-native-move";
+    private const string AfterMove = "parking-after-native-move";
+    private const string AfterDisplacement = "parking-after-durable-displacement";
+
+    [LegacyTrashPosixFact]
+    public void ParkAndRestoreMoveTheAcceptedInodeAndPreserveAnOccupiedOriginal()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease);
+        LegacyTrashSnapshot approved = files.Prepare(service);
+
+        LegacyTrashEntry parked = service.Park(approved, "owner", ["archive/media"], () => { }, admission, default);
+
+        Assert.Equal(LegacyTrashPhase.Parked, parked.Phase);
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(approved.Original).Kind);
+        Assert.Equal(approved.Evidence, EvidenceAt(parked.Payload));
+
+        LegacyTrashFileEvidence occupant = files.OccupyOriginal();
+        bool authorized = false;
+        Assert.Throws<LegacyTrashNameConflictException>(() => service.Restore(parked.Id, _ => authorized = true, admission, default));
+        Assert.False(authorized);
+        Assert.Equal(occupant, EvidenceAt(approved.Original));
+        Assert.Equal(approved.Evidence, EvidenceAt(parked.Payload));
+
+        File.Move(files.OriginalPath, files.SavedOccupantPath);
+        service.Restore(parked.Id, _ => { }, admission, default);
+
+        Assert.Empty(service.Read());
+        Assert.Equal(approved.Evidence, EvidenceAt(approved.Original));
+        Assert.Equal(occupant, EvidenceAt(files.At(files.SavedOccupantPath)));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(parked.Payload).Kind);
+    }
+
+    [LegacyTrashPosixFact]
+    public void IdenticalBytesFromAnotherInodeAreReturnedAfterTheLastSourceCheck()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease, backend: new PosixBackend(beforeRename: files.SwapOriginalForRival));
+        LegacyTrashSnapshot approved = files.Prepare(service);
+        LegacyTrashFileEvidence rival = EvidenceAt(files.At(files.RivalPath));
+        Assert.Equal(approved.Evidence.Sha256, rival.Sha256);
+        Assert.NotEqual(approved.Evidence.Identity, rival.Identity);
+
+        Assert.Throws<LegacyTrashRecoveryRequiredException>(() => Park(service, approved, admission));
+
+        LegacyTrashEntry conflict = Assert.Single(service.Read());
+        Assert.Equal(LegacyTrashPhase.RecoveryRequired, conflict.Phase);
+        Assert.Equal(LegacyTrashRecoveryReason.MismatchReturned, conflict.RecoveryReason);
+        Assert.Equal(rival.Identity, conflict.Displaced?.Identity);
+        Assert.Equal(rival, EvidenceAt(approved.Original));
+        Assert.Equal(approved.Evidence, EvidenceAt(files.At(files.SavedOriginalPath)));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(conflict.Payload).Kind);
+    }
+
+    [LegacyTrashPosixFact]
+    public void ANewOccupantBlocksCompensationAndTheExactDisplacedInodeCanBeReturnedToAnotherName()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        LegacyTrashFileEvidence rival = EvidenceAt(files.At(files.RivalPath));
+        LegacyTrashFileEvidence? occupant = null;
+        Guid recoveryId;
+        LegacyTrashFileEvidence original;
+        using (ProfileLease lease = ProfileLease.Acquire(files.Profile))
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+        {
+            LegacyTrashService journal = new(lease);
+            PosixBackend racingBackend = new(beforeRename: files.SwapOriginalForRival, afterDisplacement: _ =>
+            {
+                LegacyTrashEntry recorded = Assert.Single(journal.Read());
+                Assert.Equal(LegacyTrashRecoveryReason.Displacement, recorded.RecoveryReason);
+                Assert.Equal(rival.Identity, recorded.Displaced?.Identity);
+                occupant = files.OccupyOriginal();
+            });
+            LegacyTrashService service = new(lease, backend: racingBackend);
+            LegacyTrashSnapshot approved = files.Prepare(service);
+            original = approved.Evidence;
+
+            Assert.Throws<LegacyTrashRecoveryRequiredException>(() => Park(service, approved, admission));
+
+            LegacyTrashEntry blocked = Assert.Single(service.Read());
+            Assert.Equal(LegacyTrashPhase.RecoveryRequired, blocked.Phase);
+            Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, blocked.RecoveryReason);
+            Assert.True(blocked.CanReturn);
+            recoveryId = blocked.Id;
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken recoveredAdmission = reopened.Admission.EnterStoreWriter();
+        LegacyTrashService fresh = new(reopened);
+        LegacyTrashEntry conflict = Assert.Single(fresh.Recover(recoveredAdmission, default));
+        Assert.Equal(recoveryId, conflict.Id);
+        Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, conflict.RecoveryReason);
+        Assert.Equal(rival, EvidenceAt(conflict.Payload));
+        Assert.Equal(occupant, EvidenceAt(files.At(files.OriginalPath)));
+        Assert.Equal(original, EvidenceAt(files.At(files.SavedOriginalPath)));
+        Assert.Throws<PlatformNotSupportedException>(() => fresh.Purge(conflict.Id, _ => throw new InvalidOperationException(), recoveredAdmission, default));
+
+        const string alternateName = "returned-rival.bin";
+        Assert.Throws<LegacyTrashReturnNameException>(() => fresh.PrepareReturn(conflict.Id, conflict.RecoveryRevision,
+            Path.GetFileName(files.OriginalPath), default));
+        LegacyTrashReturnPreview preview = fresh.PrepareReturn(conflict.Id, conflict.RecoveryRevision, alternateName, default);
+        Assert.Equal(rival, preview.Evidence);
+        const string savedAlternateName = "saved-alternate-occupant.bin";
+        File.WriteAllBytes(preview.TargetPath, MediaFiles.NewOccupant);
+        LegacyTrashFileEvidence alternateOccupant = EvidenceAt(preview.Target);
+        Assert.Throws<LegacyTrashNameConflictException>(() => fresh.Return(preview, _ => throw new InvalidOperationException(),
+            recoveredAdmission, default));
+        Assert.Equal(alternateOccupant, EvidenceAt(preview.Target));
+        Assert.Equal(rival, EvidenceAt(conflict.Payload));
+        string savedAlternate = Path.Combine(preview.Target.AbsoluteDirectory, savedAlternateName);
+        File.Move(preview.TargetPath, savedAlternate);
+        fresh.Return(preview, _ => { }, recoveredAdmission, default);
+
+        LegacyTrashEntry returned = Assert.Single(fresh.Read());
+        Assert.Equal(LegacyTrashPhase.RecoveryRequired, returned.Phase);
+        Assert.Equal(LegacyTrashRecoveryReason.Returned, returned.RecoveryReason);
+        Assert.False(returned.CanReturn);
+        Assert.Equal(preview.TargetPath, returned.DisplacedPath);
+        Assert.Equal(rival, EvidenceAt(preview.Target));
+        Assert.Equal(alternateOccupant, EvidenceAt(files.At(savedAlternate)));
+        Assert.Equal(occupant, EvidenceAt(files.At(files.OriginalPath)));
+        Assert.Equal(original, EvidenceAt(files.At(files.SavedOriginalPath)));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(conflict.Payload).Kind);
+    }
+
+    [LegacyTrashPosixFact]
+    public void AVerifiedParkedFileCannotBePermanentlyDeleted()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease);
+        LegacyTrashSnapshot approved = files.Prepare(service);
+        LegacyTrashEntry parked = Park(service, approved, admission);
+
+        Assert.False(service.CanPurge);
+        Assert.Throws<PlatformNotSupportedException>(() => service.Purge(parked.Id, _ => throw new InvalidOperationException(), admission, default));
+        using ILegacyTrashFile payload = Assert.IsType<LegacyMediaPosixFile>(LegacyMediaPosixFile.OpenVerified(parked.Payload, approved.Evidence, default));
+        Assert.Throws<PlatformNotSupportedException>(payload.Purge);
+
+        Assert.Equal(LegacyTrashPhase.Parked, Assert.Single(service.Read()).Phase);
+        Assert.Equal(approved.Evidence, EvidenceAt(parked.Payload));
+        Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(approved.Original).Kind);
+    }
+
+    [LegacyTrashPosixFact]
+    public void ACompletedNativeMoveWithoutFinalJournalUpdateIsRecoveredWhenTheLeaseReopens()
+    {
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        LegacyTrashFileEvidence accepted = EvidenceAt(files.At(files.OriginalPath));
+        using (ProfileLease lease = ProfileLease.Acquire(files.Profile))
+        using (ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter())
+        {
+            LegacyTrashService service = new(lease, backend: new PosixBackend(afterRename: result =>
+            {
+                Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, result.Outcome);
+                throw new InterruptedOperationException();
+            }));
+            LegacyTrashSnapshot approved = files.Prepare(service);
+            Assert.Throws<InterruptedOperationException>(() => Park(service, approved, admission));
+            Assert.Equal(LegacyTrashPhase.Parking, Assert.Single(service.Read()).Phase);
+        }
+
+        AssertRecovered(temp.Path, AfterMove);
+        Assert.Equal(accepted, EvidenceAt(files.At(files.OriginalPath)));
+    }
+
+    [LegacyTrashPosixCrashTheory]
+    [InlineData(BeforeMove)]
+    [InlineData(AfterMove)]
+    [InlineData(AfterDisplacement)]
+    public async Task KillingTheProcessAtAParkingCheckpointPreservesTheCorrectInodes(string checkpoint)
+    {
+        string child = nameof(LegacyTrashPosixTests) + "." + nameof(ChildParksUntilTheCheckpointAndWaits);
+        string root = await NativeV2ImportCrashTests.KillAtCheckpointAsync(child, checkpoint);
+
+        try { AssertRecovered(root, checkpoint); }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [CrashChildFact]
+    public void ChildParksUntilTheCheckpointAndWaits()
+    {
+        string checkpoint = Environment.GetEnvironmentVariable("MEOWCHAN_CRASH_CHILD")!;
+        using TempDirectory temp = new();
+        MediaFiles files = new(temp.Path);
+        files.Seed();
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        PosixBackend backend = new(
+            beforeRename: () =>
+            {
+                if (checkpoint == BeforeMove) NativeV2ImportCrashTests.HoldAtCheckpoint(temp.Path);
+                if (checkpoint == AfterDisplacement) files.SwapOriginalForRival();
+            },
+            afterDisplacement: _ =>
+            {
+                if (checkpoint != AfterDisplacement) return;
+                files.OccupyOriginal();
+                NativeV2ImportCrashTests.HoldAtCheckpoint(temp.Path);
+            },
+            afterRename: result =>
+            {
+                if (checkpoint != AfterMove) return;
+                Assert.Equal(LegacyTrashNativeOutcome.VerifiedMoved, result.Outcome);
+                NativeV2ImportCrashTests.HoldAtCheckpoint(temp.Path);
+            });
+        LegacyTrashService service = new(lease, backend: backend);
+
+        Park(service, files.Prepare(service), admission);
+        throw new InvalidOperationException("The selected POSIX parking checkpoint was not reached.");
+    }
+
+    private static void AssertRecovered(string root, string checkpoint)
+    {
+        MediaFiles files = new(root);
+        using ProfileLease lease = ProfileLease.Acquire(files.Profile);
+        using ProfileAdmissionToken admission = lease.Admission.EnterStoreWriter();
+        LegacyTrashService service = new(lease);
+        LegacyTrashEntry recorded = Assert.Single(service.Read());
+        LegacyTrashFileEvidence accepted = recorded.Snapshot.Evidence;
+        IReadOnlyList<LegacyTrashEntry> recovered = service.Recover(admission, default);
+
+        if (checkpoint == BeforeMove)
+        {
+            Assert.Equal(LegacyTrashPhase.Parking, recorded.Phase);
+            Assert.Empty(recovered);
+            Assert.Equal(accepted, EvidenceAt(files.At(files.OriginalPath)));
+            Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(recorded.Payload).Kind);
+            return;
+        }
+
+        LegacyTrashEntry remaining = Assert.Single(recovered);
+        if (checkpoint == AfterMove)
+        {
+            Assert.Equal(LegacyTrashPhase.Parking, recorded.Phase);
+            Assert.Equal(LegacyTrashPhase.Parked, remaining.Phase);
+            Assert.Equal(accepted, EvidenceAt(remaining.Payload));
+            Assert.Equal(LegacyTrashEntryKind.Missing, LegacyMediaPosixFile.Inspect(recorded.Snapshot.Original).Kind);
+            service.Restore(remaining.Id, _ => { }, admission, default);
+            Assert.Equal(accepted, EvidenceAt(files.At(files.OriginalPath)));
+            return;
+        }
+
+        Assert.Equal(LegacyTrashPhase.RecoveryRequired, remaining.Phase);
+        Assert.Equal(LegacyTrashRecoveryReason.Displacement, remaining.RecoveryReason);
+        Assert.True(remaining.CanReturn);
+        LegacyTrashFileEvidence captured = EvidenceAt(remaining.Payload);
+        Assert.Equal(remaining.Displaced?.Identity, captured.Identity);
+        Assert.Equal(accepted.Sha256, captured.Sha256);
+        Assert.NotEqual(accepted.Identity, captured.Identity);
+        Assert.Equal(accepted, EvidenceAt(files.At(files.SavedOriginalPath)));
+        Assert.Equal(MediaFiles.NewOccupant, File.ReadAllBytes(files.OriginalPath));
+    }
+
+    private static LegacyTrashEntry Park(LegacyTrashService service, LegacyTrashSnapshot original, ProfileAdmissionToken admission)
+        => service.Park(original, "owner", ["archive/media"], () => { }, admission, default);
+
+    private static LegacyTrashFileEvidence EvidenceAt(LegacyTrashLocation location)
+    {
+        using ILegacyTrashFile file = Assert.IsType<LegacyMediaPosixFile>(LegacyMediaPosixFile.OpenVerified(location, null, default));
+        return file.Evidence;
+    }
+
+    private sealed class MediaFiles(string root)
+    {
+        private static readonly byte[] Accepted = [1, 3, 5, 7];
+        internal static readonly byte[] NewOccupant = [2, 4, 6, 8, 10];
+        private string RegisteredRoot => Path.Combine(root, "legacy");
+        private string OriginalDirectory => Path.Combine(RegisteredRoot, "thread");
+        internal string Profile => Path.Combine(root, "profile");
+        internal string OriginalPath => Path.Combine(OriginalDirectory, "original.bin");
+        internal string RivalPath => Path.Combine(OriginalDirectory, "rival.bin");
+        internal string SavedOriginalPath => Path.Combine(OriginalDirectory, "saved-original.bin");
+        internal string SavedOccupantPath => Path.Combine(OriginalDirectory, "saved-occupant.bin");
+
+        internal void Seed()
+        {
+            Directory.CreateDirectory(Profile);
+            Directory.CreateDirectory(OriginalDirectory);
+            File.WriteAllBytes(OriginalPath, Accepted);
+            File.WriteAllBytes(RivalPath, Accepted);
+        }
+
+        internal LegacyTrashSnapshot Prepare(LegacyTrashService service) =>
+            service.Prepare(RegisteredRoot, OriginalPath, Convert.ToHexString(SHA256.HashData(Accepted)), Accepted.Length, default);
+
+        internal LegacyTrashLocation At(string path)
+        {
+            string parent = Path.GetDirectoryName(path)!;
+            return new(parent, LegacyMediaPosixFile.CaptureDirectoryToken(parent), Path.GetFileName(path));
+        }
+
+        internal void SwapOriginalForRival()
+        {
+            File.Move(OriginalPath, SavedOriginalPath);
+            File.Move(RivalPath, OriginalPath);
+        }
+
+        internal LegacyTrashFileEvidence OccupyOriginal()
+        {
+            using (FileStream file = new(OriginalPath, FileMode.CreateNew, FileAccess.Write))
+                file.Write(NewOccupant);
+            return EvidenceAt(At(OriginalPath));
+        }
+    }
+
+    private sealed class PosixBackend(
+        Action? beforeRename = null,
+        Action<LegacyTrashEntryObservation>? afterDisplacement = null,
+        Action<LegacyTrashNativeResult>? afterRename = null) : ILegacyTrashBackend
+    {
+        public bool CanPurge => false;
+        public string CaptureDirectoryToken(string directory) => LegacyMediaPosixFile.CaptureDirectoryToken(directory);
+        public string CreateStageDirectory(string directory, string token, string name) =>
+            LegacyMediaPosixFile.CreateStageDirectory(directory, token, name);
+        public LegacyTrashEntryObservation Inspect(LegacyTrashLocation location) => LegacyMediaPosixFile.Inspect(location);
+        public ILegacyTrashFile? OpenVerified(LegacyTrashLocation location, LegacyTrashFileEvidence? expected, CancellationToken token)
+        {
+            ILegacyTrashFile? opened = LegacyMediaPosixFile.OpenVerified(location, expected, token);
+            return opened is LegacyMediaPosixFile file ? new ObservedFile(file, beforeRename, afterDisplacement, afterRename) : opened;
+        }
+
+        private sealed class ObservedFile(LegacyMediaPosixFile file, Action? beforeRename,
+            Action<LegacyTrashEntryObservation>? afterDisplacement, Action<LegacyTrashNativeResult>? afterRename) : ILegacyTrashFile
+        {
+            public LegacyTrashFileEvidence Evidence => file.Evidence;
+            public void Purge() => file.Purge();
+            public void Dispose() => file.Dispose();
+
+            public LegacyTrashNativeResult RenameNoReplace(LegacyTrashLocation target,
+                Action<LegacyTrashEntryObservation> recordDisplaced, CancellationToken token)
+            {
+                LegacyTrashNativeResult result = file.RenameNoReplace(target, displaced =>
+                {
+                    recordDisplaced(displaced);
+                    afterDisplacement?.Invoke(displaced);
+                }, token, beforeRename);
+                afterRename?.Invoke(result);
+                return result;
+            }
+        }
+    }
+
+    private sealed class InterruptedOperationException : Exception { }
+}
+
+public sealed class LegacyTrashPosixFactAttribute : FactAttribute
+{
+    public LegacyTrashPosixFactAttribute()
+    {
+        if (!IsSupported) Skip = "The native POSIX backend supports Linux and macOS on x64 and arm64.";
+    }
+
+    internal static bool IsSupported => (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+        && RuntimeInformation.ProcessArchitecture is Architecture.X64 or Architecture.Arm64;
+}
+
+public sealed class LegacyTrashPosixCrashTheoryAttribute : TheoryAttribute
+{
+    public LegacyTrashPosixCrashTheoryAttribute()
+    {
+        if (!LegacyTrashPosixFactAttribute.IsSupported)
+            Skip = "The native POSIX backend supports Linux and macOS on x64 and arm64.";
+        else if (Environment.GetEnvironmentVariable("MEOWCHAN_CRASH_RUN") != "1")
+            Skip = "Real SIGKILL runs spawn test hosts; opt in with MEOWCHAN_CRASH_RUN=1.";
+    }
+}
