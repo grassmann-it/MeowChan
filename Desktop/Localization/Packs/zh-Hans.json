@@ -2959,6 +2959,7 @@
     "reader.live.stateOn": "正在自动显示新帖子",
     "reader.newPostsCount": "{0} 个新保存的帖子",
     "reader.changes.title": "查看改动…",
+    "reader.changes.unavailable": "当前阅读器视图无法查看改动。",
     "reader.changes.dialog": "打开后的改动",
     "reader.changes.empty": "自打开此串以来，没有保存新帖子，也没有确认文字改动。",
     "reader.changes.new": "新保存的帖子 #{0}",
