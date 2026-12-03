@@ -10,6 +10,7 @@ using Avalonia.Media;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 
 namespace MeowChan;
 
@@ -28,6 +29,7 @@ public sealed partial class MediaPage
         string[] columns = ["filename", "bytes", "stars", "color"];
         string[] headings = columns.Select(column => Texts.T("media.selection.copyTable." + column)).ToArray();
         string text = SelectionTableText(headings, rows);
+        long query = _queryVersion, boundary = _stampBoundaryVersion;
 
         Control? origin = owner.FocusManager?.GetFocusedElement() as Control;
         Button cancel = new() { Content = Texts.T("action.cancel") };
@@ -51,6 +53,12 @@ public sealed partial class MediaPage
         copy.Click += async (_, _) =>
         {
             if (_lifetime.IsCancellationRequested || !dialog.IsVisible || !copy.IsEnabled) return;
+            if (query != _queryVersion || boundary != _stampBoundaryVersion || !MatchProjectionReady
+                || !SelectionTableAllowed(rows))
+            {
+                dialog.Close();
+                return;
+            }
             copy.IsEnabled = false;
             if (await MenuClipboard.CopyAsync(dialog, text, message =>
                 { failure.Text = message; failure.IsVisible = true; }))
@@ -66,6 +74,14 @@ public sealed partial class MediaPage
             _selectionTableDialog = null;
             if (!_lifetime.IsCancellationRequested) RestoreMediaMenuActionFocus(origin, () => !OwnedWindowOpen());
         }
+    }
+
+    private bool SelectionTableAllowed(IReadOnlyList<MediaLibraryTileRow> rows)
+    {
+        if (!rows.Any(row => row.Entry.BooruPostId != null)) return true;
+        if (MediaContentBoundary.RatingFilter(ReadContentProfile?.Invoke()) is not { } filter) return true;
+        MediaContentBoundary current = new(filter, ReadBooruCatalog);
+        return rows.All(row => current.Allows(row.Entry.Thread));
     }
 
     internal static string SelectionTableText(IReadOnlyList<string> headings, IEnumerable<MediaLibraryTileRow> rows)
