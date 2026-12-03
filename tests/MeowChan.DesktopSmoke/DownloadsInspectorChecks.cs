@@ -336,10 +336,13 @@ internal static class DownloadsInspectorChecks
     private static void Press(Control control, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
         control.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = control });
 
-    private static void Tap(Control target, bool twice = false) =>
+    private static void Tap(Control target, bool twice = false)
+    {
+        using Pointer pointer = new(0, PointerType.Mouse, true);
         target.RaiseEvent(new TappedEventArgs(twice ? InputElement.DoubleTappedEvent : InputElement.TappedEvent,
-            new PointerEventArgs(InputElement.PointerReleasedEvent, target, new Pointer(0, PointerType.Mouse, true),
+            new PointerEventArgs(InputElement.PointerReleasedEvent, target, pointer,
                 null, default, 0, PointerPointProperties.None, KeyModifiers.None)));
+    }
 
     private static T Part<T>(Control row, string name) where T : Control =>
         row.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
