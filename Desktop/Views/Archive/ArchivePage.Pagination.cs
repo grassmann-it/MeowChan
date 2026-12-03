@@ -127,8 +127,7 @@ public partial class ArchivePage
                 if (focused != null && !ReferenceEquals(focused, origin.Source)) return;
                 if (navigation.IsEffectivelyVisible)
                     navigation.GetVisualDescendants().OfType<PaginationButton>().FirstOrDefault(button =>
-                        button.Page == _listOffset / PageSize + 1 && !button.Classes.Contains(PaginationButton.PC_Left)
-                        && !button.Classes.Contains(PaginationButton.PC_Right))?.Focus();
+                        button.IsEffectivelyVisible && button.Page == _listOffset / PageSize + 1)?.Focus();
                 else ArchiveScopedBox.Focus();
             }, DispatcherPriority.Loaded);
             return success;
@@ -149,19 +148,8 @@ public partial class ArchivePage
             pagination.PageSize = PageSize;
             pagination.CurrentPage = _listTotal > 0 ? _listOffset / PageSize + 1 : null;
             pagination.IsVisible = _listLoaded && ResultsPageCount(_listTotal) > 1;
-            // A new result total may choose a one-line footer again; paging within it keeps the layout.
-            ArchiveResultsRange.LayoutKey = _listTotal;
             pagination.IsEnabled = ready;
-            foreach (PaginationButton button in pagination.GetVisualDescendants().OfType<PaginationButton>())
-            {
-                string label = button.Name == Pagination.PART_PreviousButton ? Texts.T("archive.previous")
-                    : button.Name == Pagination.PART_NextButton ? Texts.T("archive.next")
-                    : button.Classes.Contains(PaginationButton.PC_Left) ? Texts.T("archive.jumpBackward")
-                    : button.Classes.Contains(PaginationButton.PC_Right) ? Texts.T("archive.jumpForward")
-                    : Texts.T("archive.pageAction", button.Page, ResultsPageCount(_listTotal))
-                        + (button.Page == _listOffset / PageSize + 1 ? " · " + Texts.T("archive.currentPage") : "");
-                AutomationProperties.SetName(button, label);
-            }
+            pagination.GetVisualDescendants().OfType<ArchivePagerPanel>().FirstOrDefault()?.RefreshButtonNames();
             AutomationProperties.SetName(pagination, Texts.T("archive.pageAction", _listTotal > 0 ? _listOffset / PageSize + 1 : 0, ResultsPageCount(_listTotal)));
         }
         finally { _updatingPagination = false; }

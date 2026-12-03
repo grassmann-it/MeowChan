@@ -517,8 +517,8 @@ internal static class ReaderUxChecks
             .Single(button => AutomationProperties.GetAutomationId(button) == "ArchiveResultsGallery");
         Click(page.FindControl<Button>("NextThreadsButton")!);
         await Program.WaitUntilAsync(() => !page.IsBusy && results.ItemCount == 2);
-        TextBlock pager = page.FindControl<TextBlock>("ArchiveThreadPage")!;
-        string? listPage = pager.Text;
+        Ursa.Controls.Pagination pager = page.FindControl<Ursa.Controls.Pagination>("ArchiveResultsPagination")!;
+        int? listPage = pager.CurrentPage;
         double? originalSplit = page.ArchiveSplitPreference;
         try
         {
@@ -571,7 +571,7 @@ internal static class ReaderUxChecks
                 await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
 
                 // Release plan §1 P2: result actions return to the selected row or the results list.
-                Require(!reader.IsVisible && !gallery.IsVisible && pager.Text == listPage && search.Text == "Reader UX",
+                Require(!reader.IsVisible && !gallery.IsVisible && pager.CurrentPage == listPage && search.Text == "Reader UX",
                     "List-origin gallery close lost the search or page.");
                 Require(results.SelectedItems!.OfType<ArchiveThreadRow>().Select(row => row.Summary.Id).SequenceEqual([selected.Summary.Id]),
                     "List-origin gallery close changed the selected result.");
@@ -867,25 +867,22 @@ internal static class ReaderUxChecks
                     TraceNext("readiness-timeout");
                     throw;
                 }
-                TextBlock label = page.FindControl<TextBlock>("ArchiveThreadPage")!;
                 Grid listPane = page.FindControl<Grid>("ArchiveListPane")!;
                 Grid readerPane = page.FindControl<Grid>("ArchiveReaderPane")!;
                 Control activeList = layout == "Table" ? page.FindControl<DataGrid>("ArchiveThreadTable")!
                     : page.FindControl<ListBox>("ArchiveThreads")!;
                 Rect left = Bounds(results), right = Bounds(reader), footerBox = Bounds(footer);
-                Rect pageBox = Bounds(pagination), labelBox = Bounds(label), listBox = Bounds(activeList);
+                Rect pageBox = Bounds(pagination), listBox = Bounds(activeList);
                 Console.WriteLine("SMOKE embedded archive footer: " + JsonSerializer.Serialize(new
                 {
                     layout, language = Texts.Language, theme = window.ActualThemeVariant.ToString(), scale = window.RenderScaling,
                     client = window.ClientSize.ToString(), results = left.ToString(), reader = right.ToString(),
-                    footer = footerBox.ToString(), pagination = pageBox.ToString(), label = labelBox.ToString(),
-                    range = label.Text, list = listBox.ToString(),
+                    footer = footerBox.ToString(), pagination = pageBox.ToString(), list = listBox.ToString(),
                     listRows = listPane.RowDefinitions.Count, readerRows = readerPane.RowDefinitions.Count,
                     statusStripHeight = page.FindControl<Grid>("ArchiveRoot")!.RowDefinitions[2].ActualHeight,
                     blankBelowFooter = Bounds(page).Bottom - footerBox.Bottom,
                     blankBelowResults = Bounds(page).Bottom - left.Bottom,
-                    blankBelowReader = Bounds(page).Bottom - right.Bottom,
-                    footerInline = page.FindControl<ArchiveFooterLayout>("ArchiveResultsRange")!.IsInline
+                    blankBelowReader = Bounds(page).Bottom - right.Bottom
                 }));
                 Require(results.IsEffectivelyVisible && reader.IsEffectivelyVisible
                     && Math.Abs(left.Bottom - right.Bottom) <= 1,
@@ -898,21 +895,13 @@ internal static class ReaderUxChecks
                     && bar.GetVisualAncestors().Contains(results)
                     && listPane.RowDefinitions.Count == 2 && readerPane.RowDefinitions.Count == 2,
                     "Archive pagination is not docked in its result border, or a pane keeps a footer row.");
-                Require(footer.IsEffectivelyVisible && pagination.IsEffectivelyVisible && label.IsEffectivelyVisible
-                    && !string.IsNullOrWhiteSpace(label.Text) && label.DesiredSize.Width <= label.Bounds.Width + 1
-                    && Contains(footerBox, pageBox) && Contains(footerBox, labelBox)
+                Require(footer.IsEffectivelyVisible && pagination.IsEffectivelyVisible
+                    && page.FindControl<TextBlock>("ArchiveThreadPage") == null
+                    && Contains(footerBox, pageBox) && Math.Abs(footerBox.Width - pageBox.Width) <= 1
                     && Contains(left, barBox) && Contains(new Rect(default(Point), window.ClientSize), footerBox)
                     && listBox.Bottom <= barBox.Top + 1 && barBox.Top - listBox.Bottom <= 3
                     && left.Bottom - barBox.Bottom <= 3,
-                    "Archive pagination/range is clipped, covers the list, or leaves unused space in the result border.");
-                // ARCH-DENSE-01: one line when pager and range fit, otherwise range below pager; never overlapping.
-                ArchiveFooterLayout range = page.FindControl<ArchiveFooterLayout>("ArchiveResultsRange")!;
-                bool besidePager = pageBox.Right + ArchiveFooterLayout.InlineGap - 1 <= labelBox.Left
-                    && labelBox.Top >= pageBox.Top - 1 && labelBox.Bottom <= pageBox.Bottom + 1;
-                Require(range.IsInline ? besidePager : pageBox.Bottom <= labelBox.Top,
-                    "Archive pager and range label overlap or do not match the chosen footer arrangement.");
-                Require(layout != "List" || range.IsInline,
-                    "Archive pager and range label still use two lines although both fit the default list pane.");
+                    "Archive pagination does not fill the results footer or the footer covers the list.");
                 // ARCH-DENSE-01 (user decision 11.11.2026): status and loading messages are an
                 // overlay; without an error the status row reserves nothing and both boxes end
                 // at the page margin. Showing a message must not move list, pager or reader.

@@ -797,7 +797,6 @@ public partial class ArchivePage : UserControl
         ArchiveOpenGallery.IsEnabled = ready && _selectedThread != null;
         ArchiveReadPosts.IsEnabled = CanExpandReader;
         ArchiveResultsGallery.IsEnabled = ready && _listTotal > 0;
-        ArchiveThreadPage.Text = PageLabel(_listOffset, _listTotal);
         RefreshArchiveResultActions();
         ApplyReaderWorkView();
     }
