@@ -104,13 +104,13 @@ internal sealed class MediaManifestCache
 
     /// <summary>The page's own use (thumbnails, sound check, menus): kept until it is no longer valid.</summary>
     internal async Task<MediaAssetSnapshot> OpenAsync(string directory, CancellationToken cancellationToken = default) =>
-        (await GetAsync(directory, keep: true).WaitAsync(cancellationToken).ConfigureAwait(false)).Snapshot;
+        (await GetAsync(directory, keep: true, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)).Snapshot;
 
     /// <summary>The index build's use: a valid kept view or a fresh read, which is not kept.</summary>
     internal Task<MediaManifestRead> ReadAsync(string directory, CancellationToken cancellationToken = default) =>
         GetAsync(directory, keep: false, cancellationToken).WaitAsync(cancellationToken);
 
-    private Task<MediaManifestRead> GetAsync(string directory, bool keep, CancellationToken cancellationToken = default)
+    private Task<MediaManifestRead> GetAsync(string directory, bool keep, CancellationToken cancellationToken)
     {
         lock (_slots)
         {
