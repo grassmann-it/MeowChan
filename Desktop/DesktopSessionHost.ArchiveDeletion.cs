@@ -17,7 +17,7 @@ internal sealed record ArchivePermanentDeletionPlan(ArchiveDeletionPlan Catalog,
 
 internal sealed record ArchivePermanentDeletionResult(IReadOnlyList<ResourceId> DeletedThreads,
     IReadOnlyList<string> Errors, ArchiveFilesResult? Files, IReadOnlyList<ResourceId>? RatingCleanupThreads = null,
-    IReadOnlyList<ResourceId>? TagCleanupThreads = null);
+    IReadOnlyList<ResourceId>? TagCleanupThreads = null, IReadOnlyList<ResourceId>? GalleryMetadataCleanupThreads = null);
 
 internal sealed partial class DesktopSessionHost
 {
@@ -74,6 +74,7 @@ internal sealed partial class DesktopSessionHost
             List<string> errors = new();
             IReadOnlyList<ResourceId>? ratingCleanupThreads = null;
             IReadOnlyList<ResourceId>? tagCleanupThreads = null;
+            IReadOnlyList<ResourceId>? galleryMetadataCleanupThreads = null;
             List<ResourceId> deleted = new();
             HashSet<string> evictedPosters = new(StringComparer.Ordinal);
             ArchiveFilesResult? files = null;
@@ -236,9 +237,12 @@ internal sealed partial class DesktopSessionHost
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException)
                     { errors.Add($"The archive was deleted, but favorites could not be updated: {exception.Message}"); }
-                    try { GalleryFileMetadata.RemoveDeletedThreadsAdmitted(deleted, admission); }
+                    try { await CleanupDeletedGalleryMetadataAsync(deleted, admission, CancellationToken.None).ConfigureAwait(false); }
                     catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
-                    { errors.Add($"The archive was deleted, but gallery rotation and time marks could not be updated: {exception.Message}"); }
+                    {
+                        galleryMetadataCleanupThreads = Array.AsReadOnly(deleted.ToArray());
+                        errors.Add(Texts.T("archive.delete.galleryMetadataCleanupFailed", exception.Message));
+                    }
                     // Own tags of a permanently deleted thread go with it, like favorites and ratings.
                     try { CleanupPrivateTags(deleted, admission); }
                     catch (Exception exception) when (exception is not OperationCanceledException)
@@ -250,7 +254,7 @@ internal sealed partial class DesktopSessionHost
                 }
                 SignalChanged();
                 return new ArchivePermanentDeletionResult(Array.AsReadOnly(deleted.ToArray()),
-                    Array.AsReadOnly(errors.ToArray()), files, ratingCleanupThreads, tagCleanupThreads);
+                    Array.AsReadOnly(errors.ToArray()), files, ratingCleanupThreads, tagCleanupThreads, galleryMetadataCleanupThreads);
             }
             finally
             {
@@ -260,6 +264,40 @@ internal sealed partial class DesktopSessionHost
         }
         finally { _commands.Release(); }
     }
+
+    internal Task<int> RetryGalleryMetadataCleanupAsync(IReadOnlyCollection<ResourceId> frozenIds, CancellationToken token = default)
+    {
+        ResourceId[] frozen = frozenIds.Distinct().ToArray();
+        return RunInteractiveWithAdmissionAsync(nameof(RetryGalleryMetadataCleanupAsync), "profile", async admission =>
+        {
+            await _commands.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                EnsureReady();
+                return await CleanupDeletedGalleryMetadataAsync(frozen, admission, token).ConfigureAwait(false);
+            }
+            finally { _commands.Release(); }
+        });
+    }
+
+    private Task<int> CleanupDeletedGalleryMetadataAsync(
+        IReadOnlyCollection<ResourceId> ids, ProfileAdmissionToken admission, CancellationToken token) =>
+        _content.Catalog.ReadAsync(connection =>
+        {
+            // The catalog read and metadata write share the profile monitor. A reimport cannot
+            // commit between the presence check and the synchronous metadata update.
+            using var transaction = connection.BeginTransaction(deferred: true);
+            List<ResourceId> absent = new();
+            foreach (ResourceId id in ids)
+            {
+                token.ThrowIfCancellationRequested();
+                if (ArchiveSql.ReadSummary(connection, transaction, id) == null) absent.Add(id);
+            }
+            transaction.Commit();
+            token.ThrowIfCancellationRequested();
+            GalleryFileMetadata.RemoveDeletedThreadsAdmitted(absent, admission);
+            return ids.Count - absent.Count;
+        });
 
     private async Task<ArchiveDeletionStorage> ReadArchiveDeletionStorageAsync(ArchiveDeletionPlan catalog, CancellationToken token)
     {

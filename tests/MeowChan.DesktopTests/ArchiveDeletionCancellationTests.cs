@@ -143,6 +143,66 @@ public sealed class ArchiveDeletionCancellationTests
             GalleryFile(temp.Path, id, Path.Combine(temp.Path, "missing"), "image.png"), CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GalleryRetryUsesConfirmedIdsAndKeepsAReimportedThread(bool reimport)
+    {
+        using TempDirectory temp = new();
+        new Config().SaveConfig(temp.Path);
+        ResourceId deleted = new("4chan", "g", "997");
+        ResourceId sibling = new("4chan", "g", "998");
+        string targetDirectory = Path.Combine(temp.Path, "missing-" + deleted.Thread);
+        string siblingDirectory = Path.Combine(temp.Path, "missing-" + sibling.Thread);
+        ArchiveThreadRegistration registration = new(deleted, "https://boards.4chan.org/g/thread/997", "997", targetDirectory, true);
+        GalleryEntry image = GalleryFile(temp.Path, deleted, targetDirectory, "image.png");
+        GalleryEntry video = GalleryFile(temp.Path, deleted, targetDirectory, "clip.webm");
+        GalleryEntry keptVideo = GalleryFile(temp.Path, sibling, siblingDirectory, "clip.webm");
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, lease))
+        {
+            await catalog.RegisterThreadAsync(registration);
+            await catalog.RegisterThreadAsync(new(sibling, "https://boards.4chan.org/g/thread/998", "998", siblingDirectory, true));
+            GalleryFileMetadataStore store = new(lease);
+            await store.SetRotationAsync(image, 90, CancellationToken.None);
+            await store.AddVideoMarkAsync(video, 84_001, "Old mark", CancellationToken.None);
+            await store.AddVideoMarkAsync(keptVideo, 84_001, "Sibling mark", CancellationToken.None);
+        }
+
+        await using DesktopSessionHost host = new(temp.Path, Array.Empty<IImageBoard>());
+        await host.StartAsync();
+        ArchivePermanentDeletionPlan plan = await host.PrepareArchiveDeletionAsync([deleted]);
+        string stage = Path.Combine(temp.Path, "." + ProfileSnapshot.GalleryFileMetadataName + ".tmp");
+        // A directory at the atomic staging pathname fails the write while keeping the original document readable.
+        host.AfterArchiveDeletionFilesForTests = _ => Directory.CreateDirectory(stage);
+        ArchivePermanentDeletionResult result = await host.DeleteArchivePermanentlyAsync(plan);
+        Assert.Equal(deleted, Assert.Single(result.DeletedThreads));
+        Assert.NotNull(result.GalleryMetadataCleanupThreads);
+        Assert.Equal(deleted, Assert.Single(result.GalleryMetadataCleanupThreads));
+        Assert.NotEmpty(result.Errors);
+        Assert.Equal("Old mark", Assert.Single(await host.GalleryFileMetadata.ReadVideoMarksAsync(video, CancellationToken.None)).Name);
+        Exception? retryError = await Record.ExceptionAsync(() => host.RetryGalleryMetadataCleanupAsync(result.GalleryMetadataCleanupThreads));
+        Assert.True(retryError is IOException or UnauthorizedAccessException, retryError?.ToString());
+        Directory.Delete(stage);
+
+        if (reimport)
+        {
+            await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(temp.Path, host.ProfileLeaseForTests);
+            await catalog.RegisterThreadAsync(registration);
+            await host.GalleryFileMetadata.AddVideoMarkAsync(video, 84_002, "Reimported mark", CancellationToken.None);
+        }
+
+        Assert.Equal(reimport ? 1 : 0, await host.RetryGalleryMetadataCleanupAsync(result.GalleryMetadataCleanupThreads));
+        Assert.Equal(reimport ? 1 : 0, await host.RetryGalleryMetadataCleanupAsync(result.GalleryMetadataCleanupThreads));
+        await host.DisposeAsync();
+        using ProfileLease reopened = ProfileLease.Acquire(temp.Path);
+        GalleryFileMetadataStore saved = new(reopened);
+        Assert.Equal(reimport ? 90 : 0, await saved.ReadRotationAsync(image, CancellationToken.None));
+        Assert.Equal(reimport ? new[] { "Old mark", "Reimported mark" } : Array.Empty<string>(),
+            (await saved.ReadVideoMarksAsync(video, CancellationToken.None)).Select(mark => mark.Name));
+        Assert.Equal("Sibling mark", Assert.Single(await saved.ReadVideoMarksAsync(keptVideo, CancellationToken.None)).Name);
+    }
+
     internal static GalleryEntry GalleryFile(string profile, ResourceId id, string directory, string name)
     {
         // The metadata identity and digests can be identical even when the archive owners differ.
