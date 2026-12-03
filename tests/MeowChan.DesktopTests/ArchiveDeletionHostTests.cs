@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
 using MeowChan.Archive;
@@ -9,6 +10,7 @@ using MeowChan.Favorites;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace MeowChan.DesktopTests;
 
@@ -224,9 +226,10 @@ public sealed class ArchiveDeletionHostTests
     }.SaveConfig(profile);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task EndedWatchKeepsOriginalMediaWitnessAcrossDeletionRetries(bool replacement)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task EndedWatchKeepsOriginalMediaWitnessAcrossDeletionRetries(bool replacement, bool alreadyPruned)
     {
         using TempDirectory folder = new();
         string profile = Path.Combine(folder.Path, "profile");
@@ -261,10 +264,37 @@ public sealed class ArchiveDeletionHostTests
             Assert.Empty(journal.LoadMedia(watch.Url, removed.Generation));
             Assert.Single(journal.ReadCompletedArchiveReceipts(watch.Url, default));
         }
+        if (alreadyPruned)
+        {
+            // Model a profile whose previous version already discarded the
+            // old executable work without retaining its storage evidence.
+            using SqliteConnection db = new(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(profile, "work-state.sqlite"), Mode = SqliteOpenMode.ReadWrite, Pooling = false
+            }.ToString());
+            db.Open();
+            using SqliteCommand prune = db.CreateCommand();
+            prune.CommandText = "DELETE FROM work_media WHERE resource_url=$url AND generation=1";
+            prune.Parameters.AddWithValue("$url", registration.Url);
+            Assert.Equal(1, prune.ExecuteNonQuery());
+        }
         if (!replacement) Directory.Move(media, detached);
 
         await using DesktopSessionHost host = OwnedUiDispatcher.CreateHost(() => new(profile, Array.Empty<IImageBoard>()));
         await host.StartAsync().WaitAsync(Timeout);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        Registry registry = Assert.IsType<Registry>(typeof(DesktopSessionHost)
+            .GetField("_registry", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(host));
+        WorkStateStore activeJournal = Assert.IsType<WorkStateStore>(registry.StorageRelocationWorkStore);
+        Assert.Empty(activeJournal.LoadMedia(registration.Url, 1));
+        Assert.Empty(activeJournal.LoadMedia(registration.Url, 2));
+        Assert.Empty(activeJournal.ReadCompletedArchiveReceipts(registration.Url, default));
+        var archiveStorage = activeJournal.ReadArchivedMediaStorage(registration.Url, id, default);
+        if (alreadyPruned) Assert.Empty(archiveStorage);
+        else Assert.Equal(new ArchivedMediaStorage(media, replacement ? "fixture:detached-volume" : volume),
+            Assert.Single(archiveStorage));
+        Assert.Empty(host.GetView().Threads);
+
         ArchivePermanentDeletionPlan blocked = await host.PrepareArchiveDeletionAsync([id]);
         Assert.True(blocked.Files.HasBlockers);
         Assert.Empty((await host.DeleteArchivePermanentlyAsync(blocked)).DeletedThreads);

@@ -471,7 +471,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             // IMMEDIATE: the reserved lock admits readers (the copy below) but no other writer,
             // so the copy and the deletion see the same rows. Disposal without commit rolls back.
             using SqliteTransaction transaction = db.BeginTransaction();
-            List<(string Url, long Generation)> owners = new();
+            List<(string Url, long Generation, bool IsThread)> owners = new();
             using (SqliteCommand command = db.CreateCommand())
             {
                 command.Transaction = transaction;
@@ -483,7 +483,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                     try
                     {
                         WorkResource resource = Read<WorkResource>(reader.GetString(1));
-                        if (resource.Url == url) owners.Add((url, resource.Generation));
+                        if (resource.Url == url) owners.Add((url, resource.Generation, resource.IsThread));
                     }
                     catch (Exception exception) when (exception is InvalidDataException or JsonException) { }
                 }
@@ -494,7 +494,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 count.Transaction = transaction;
                 count.CommandText = "SELECT COUNT(*) FROM work_media WHERE resource_url=$url AND generation<$generation";
                 SqliteParameter url = count.Parameters.Add("$url", SqliteType.Text), generation = count.Parameters.Add("$generation", SqliteType.Integer);
-                foreach ((string Url, long Generation) owner in owners)
+                foreach (var owner in owners)
                 {
                     url.Value = owner.Url; generation.Value = owner.Generation;
                     superseded += (long)count.ExecuteScalar()!;
@@ -544,8 +544,9 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
                 delete.CommandText = "DELETE FROM work_media WHERE resource_url=$url AND generation<$generation";
                 SqliteParameter url = delete.Parameters.Add("$url", SqliteType.Text), generation = delete.Parameters.Add("$generation", SqliteType.Integer);
                 int processed = 0;
-                foreach ((string Url, long Generation) owner in owners)
+                foreach (var owner in owners)
                 {
+                    if (owner.IsThread) RememberArchiveMediaStorage(db, transaction, owner.Url, owner.Generation);
                     url.Value = owner.Url; generation.Value = owner.Generation;
                     removed += delete.ExecuteNonQuery();
                     PruneDeleteObserver?.Invoke(++processed);
@@ -558,7 +559,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
             PerformanceDiagnostics.Record("work.sql", "media-prune", value: removed);
             return new WorkJournalPrune(removed, null);
         }
-        catch (SqliteException exception)
+        catch (Exception exception) when (exception is SqliteException or InvalidDataException or JsonException)
         {
             // The transaction rolled back: every row is still in place.
             PerformanceDiagnostics.Record("work.sql", "media-prune-failed", value: 0);
@@ -681,7 +682,7 @@ public sealed partial class WorkStateStore : IWorkStateStore, IConditionalWorkSt
         command.CommandText = "CREATE TABLE IF NOT EXISTS work_resources(url TEXT PRIMARY KEY,payload TEXT NOT NULL); " +
             "CREATE TABLE IF NOT EXISTS work_media(resource_url TEXT NOT NULL,generation INTEGER NOT NULL,media_id TEXT NOT NULL," +
             "variant TEXT NOT NULL DEFAULT 'original',target TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(resource_url,generation,media_id,variant,target));"
-            + BooruWatcherVisitTables;
+            + BooruWatcherVisitTables + ArchiveDeletionStorageSchema;
         command.ExecuteNonQuery();
         command.CommandText = "PRAGMA table_info(work_media)";
         bool hasVariant = false;

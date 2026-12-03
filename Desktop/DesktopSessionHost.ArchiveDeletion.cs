@@ -263,6 +263,7 @@ internal sealed partial class DesktopSessionHost
         var registered = await _content.Catalog.ReadDeletionDirectoryRegistrationsAsync(
             catalog.Threads.Select(thread => thread.Summary.Id).ToArray(), token).ConfigureAwait(false);
         HashSet<string> materialized = new(DeletionPathComparer);
+        HashSet<string> previouslyWatched = new(DeletionPathComparer);
         Dictionary<string, HashSet<string>> volumes = new(DeletionPathComparer);
         if (_registry.StorageRelocationWorkStore is { } work)
         {
@@ -272,7 +273,17 @@ internal sealed partial class DesktopSessionHost
                 token.ThrowIfCancellationRequested();
                 string url = thread.Summary.Url;
                 var directories = thread.MediaDirectories.Select(DeletionPath).ToHashSet(DeletionPathComparer);
-                IReadOnlyList<MediaWork> current = access.FindResource(url) is { } resource ? work.LoadMedia(url, resource.Generation) : [];
+                WorkResource? resource = access.FindResource(url);
+                // Older versions pruned without retaining a storage receipt.
+                // A newly confirmed root cannot stand in for that missing evidence.
+                if (resource is { IsThread: true, Generation: > 1 }) previouslyWatched.UnionWith(directories);
+                foreach (ArchivedMediaStorage saved in work.ReadArchivedMediaStorage(url, thread.Summary.Id, token))
+                {
+                    if (!directories.Contains(saved.Directory)) continue;
+                    materialized.Add(saved.Directory);
+                    if (saved.Volume != null) AddVolume(saved.Directory, saved.Volume);
+                }
+                IReadOnlyList<MediaWork> current = resource != null ? work.LoadMedia(url, resource.Generation) : [];
                 // Removing a watch advances its generation. Completed receipts
                 // still describe archived bytes and the original target volume.
                 foreach (MediaWork media in current.Concat(work.ReadCompletedArchiveReceipts(url, token)))
@@ -291,14 +302,19 @@ internal sealed partial class DesktopSessionHost
                     }
                     if (media.Status != MediaWorkStatus.Succeeded || !directories.Contains(target)
                         || media.TargetVolume is not { Length: > 0 } volume) continue;
-                    if (!volumes.TryGetValue(target, out HashSet<string>? known))
-                        volumes.Add(target, known = new(StringComparer.Ordinal));
-                    known.Add(volume);
+                    AddVolume(target, volume);
                 }
             }
         }
         Config settings = Volatile.Read(ref _confirmedConfig) ?? Config;
-        return new(settings.CanonicalDownloadPath, settings.ConfirmedDownloadRoot, registered, materialized, volumes);
+        return new(settings.CanonicalDownloadPath, settings.ConfirmedDownloadRoot, registered, materialized, volumes, previouslyWatched);
+
+        void AddVolume(string target, string volume)
+        {
+            if (!volumes.TryGetValue(target, out HashSet<string>? known))
+                volumes.Add(target, known = new(StringComparer.Ordinal));
+            known.Add(volume);
+        }
     }
 
     private static readonly StringComparer DeletionPathComparer = OperatingSystem.IsWindows()

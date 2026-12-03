@@ -46,7 +46,7 @@ internal sealed record ArchiveDeletionLocation(string Anchor, string Identity, s
 
 internal sealed record ArchiveDeletionStorage(string ConfiguredRoot, DownloadRootBinding? Root,
     IReadOnlyDictionary<string, string> RegisteredDirectories, IReadOnlySet<string> PreviouslyMaterialized,
-    IReadOnlyDictionary<string, HashSet<string>> ExpectedVolumes);
+    IReadOnlyDictionary<string, HashSet<string>> ExpectedVolumes, IReadOnlySet<string>? PreviouslyWatched = null);
 
 internal sealed record ArchiveOwnedFile(string Name, long Length, DateTime LastWriteUtc);
 
@@ -307,7 +307,9 @@ internal static class ArchiveDeletionFiles
             || !identity.MatchesRelocationToken(registered, knownTargetVolume || confirmedRootVolume)))
             throw StorageUnavailable();
         bool previouslyMaterialized = storage?.PreviouslyMaterialized.Contains(full) == true;
-        bool hasStorageEvidence = confirmedRootVolume && !previouslyMaterialized || knownTargetVolume || hasRegistration
+        bool previouslyWatched = storage?.PreviouslyWatched?.Contains(full) == true;
+        bool hasStorageEvidence = confirmedRootVolume && !previouslyMaterialized && !previouslyWatched
+            || knownTargetVolume || hasRegistration
             || AtOrBelow(anchor, profile)
             && identity.Key.Device == ProfileDirectoryIdentity.Capture(profile).Key.Device;
         if (!hasStorageEvidence || missing && previouslyMaterialized)

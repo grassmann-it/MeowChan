@@ -16,27 +16,36 @@ public sealed partial class WorkStateStore
             _lease.EnsureDirectoryIdentity();
             ProfileSnapshot.CheckProfileEntry(_databasePath);
             using SqliteConnection db = OpenReadOnly();
-            using SqliteCommand command = db.CreateCommand();
-            command.CommandText = """
-                SELECT generation,media_id,variant,target,payload FROM work_media
-                WHERE resource_url=$url AND json_extract(payload,'$.status')=$succeeded
-                    AND json_extract(payload,'$.committedAssetId') IS NOT NULL
-                ORDER BY generation,media_id,variant,target
-                """;
-            command.Parameters.AddWithValue("$url", url);
-            command.Parameters.AddWithValue("$succeeded", (int)MediaWorkStatus.Succeeded);
-            using SqliteDataReader reader = command.ExecuteReader();
-            List<MediaWork> result = new();
-            while (reader.Read())
-            {
-                token.ThrowIfCancellationRequested();
-                MediaWork media = Read<MediaWork>(reader.GetString(4));
-                if (media.ResourceUrl != url || media.Generation != reader.GetInt64(0)
-                    || media.MediaIdentifier != reader.GetString(1) || media.Variant != reader.GetString(2)
-                    || media.DestinationPath != reader.GetString(3))
-                    throw new InvalidDataException("Media work key differs from its payload.");
-                result.Add(media);
-            }
-            return result.AsReadOnly();
+            return ReadCompletedArchiveReceipts(db, null, url, null, token);
         });
+
+    private static IReadOnlyList<MediaWork> ReadCompletedArchiveReceipts(SqliteConnection db, SqliteTransaction? transaction,
+        string url, long? beforeGeneration, CancellationToken token)
+    {
+        using SqliteCommand command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT generation,media_id,variant,target,payload FROM work_media
+            WHERE resource_url=$url AND ($before IS NULL OR generation<$before)
+                AND json_extract(payload,'$.status')=$succeeded
+                AND json_extract(payload,'$.committedAssetId') IS NOT NULL
+            ORDER BY generation,media_id,variant,target
+            """;
+        command.Parameters.AddWithValue("$url", url);
+        command.Parameters.AddWithValue("$before", (object?)beforeGeneration ?? System.DBNull.Value);
+        command.Parameters.AddWithValue("$succeeded", (int)MediaWorkStatus.Succeeded);
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<MediaWork> result = new();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            MediaWork media = Read<MediaWork>(reader.GetString(4));
+            if (media.ResourceUrl != url || media.Generation != reader.GetInt64(0)
+                || media.MediaIdentifier != reader.GetString(1) || media.Variant != reader.GetString(2)
+                || media.DestinationPath != reader.GetString(3))
+                throw new InvalidDataException("Media work key differs from its payload.");
+            result.Add(media);
+        }
+        return result.AsReadOnly();
+    }
 }
