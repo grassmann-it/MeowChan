@@ -53,7 +53,7 @@ public partial class PluginsPage
         // Both menu buttons are the "⋯" overflow of the shell header: the catalog's more-horizontal icon, the label
         // "Actions" as tooltip and (with the plugin's name) as accessible name. The menus and their commands are unchanged.
         Button more = C<Button>("PluginMoreActions");
-        PopupToggle.Prepare(more);
+        WorkViewMoreSurface.PrepareKeyboardToggle(more);
         PopupToggle.Prepare(C<Button>("PluginWatches"));
         Button headerMore = C<Button>("PluginsMoreButton");
         PopupToggle.Prepare(headerMore);

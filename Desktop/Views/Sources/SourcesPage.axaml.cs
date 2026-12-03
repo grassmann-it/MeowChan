@@ -14,6 +14,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Plugins;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
 using Ursa.Controls;
 
@@ -65,6 +66,7 @@ public partial class SourcesPage : UserControl
         // default that a saved binding took away only elsewhere (a partial yield) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _pageKeyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "sources");
         InitializeComponent(); InitializeContextMenus(); InitializeMergedSources(); InstallWatchEnter();
+        WorkViewMoreSurface.PrepareKeyboardToggle(SourcesMoreButton);
         _wideColumnSpacing = this.FindControl<Grid>("SourcesSplit")!.ColumnSpacing;
         AddHandler(GotFocusEvent, (_, _) =>
         {

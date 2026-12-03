@@ -10,6 +10,7 @@ using Avalonia.LogicalTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.WorkViews;
 using MeowChan.Interfaces;
 
 namespace MeowChan;
@@ -46,6 +47,7 @@ public sealed partial class DiagnosticsPage : UserControl, IDisposable
         // elsewhere (a partial yield, Shift+F10 after a saved archive command) stays active here (EffectiveShortcutBindings.EnterKeyContext).
         _keyContext = MeowChan.Desktop.Controls.KeyContextHost.Install(this, _ => "diagnostics");
         InitializeComponent(); InitializeContextMenu(); InitializeRowInteraction(); InitializeDiagnosticGroups(); _diagnosticFiltersReady = true;
+        WorkViewMoreSurface.PrepareKeyboardToggle(MoreButton);
         // A page that is shown before its first session refresh still carries its labels and headers.
         ApplyStaticLabels();
         RefreshSelection();
