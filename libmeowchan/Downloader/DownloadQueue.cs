@@ -1645,7 +1645,13 @@ public partial class DownloadQueue
     private async Task CarryMediaTagsAsync(DownloadItem item, MediaCommitResult? committed, ProfileAdmissionToken? admission)
     {
         if (admission == null || item.AttachmentReferences.Count == 0) return;
-        ProfileLease? lease = ResolveExecutionProfileLease(item);
+        ProfileLease? lease;
+        try { lease = ResolveExecutionProfileLease(item); }
+        catch (Exception failure)
+        {
+            _logger.Warning(failure, "Could not open the profile for media assignment carry-over.");
+            return;
+        }
         if (lease == null) return;
         ResourceId thread = item.AttachmentReferences[0].Resource;
         bool reconcile = _tagReconciledThreads.TryAdd(thread, 0);
