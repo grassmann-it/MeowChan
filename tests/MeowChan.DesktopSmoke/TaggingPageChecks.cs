@@ -724,9 +724,17 @@ internal static class TaggingPageChecks
                         await PresentationChecks.SwitchModeAsync(window, view.ToString());
                         foreach (int width in new[] { 1440, 1100, 760 })
                         {
-                            tagging.FocusContent();
-                            await ResizeAsync(window, width);
                             string stage = $"{view}/{language}/{theme}/{width}";
+                            TagQueueKey focusKey = selected[1]; // A fallback to the first selected row must be observable.
+                            TaggingQueueRow target = tagging.Rows.Single(row => row.Key == focusKey);
+                            tagging.ShownList.ScrollIntoView(target);
+                            await Program.WaitUntilAsync(() => tagging.ShownList.ContainerFromItem(target) is ListBoxItem { IsEffectivelyVisible: true },
+                                () => $"{stage}: waiting for queue row {focusKey} before resizing.");
+                            tagging.FocusContent(focusKey);
+                            Require(FocusedQueueKey(window, tagging) == focusKey,
+                                $"{stage}: could not establish focus on queue row {focusKey} before resizing (focus: {window.FocusManager?.GetFocusedElement()}).");
+                            CheckSelection(tagging, selected, stage + " before resize");
+                            await ResizeAsync(window, width);
                             CheckHeaderGeometry(tagging, width == 1440 ? 1 : 2, stage);
                             CheckProgress(tagging, open: 201, finished: 0);
                             Require(AutomationProperties.GetName(tagging.StartButton) == Texts.T("tagging.page.continue", 38),
@@ -742,11 +750,17 @@ internal static class TaggingPageChecks
                             CheckSelection(tagging, selected, stage);
                             CheckSelectionAction(tagging.SelectionTagButton, tagging.SelectionDoneButton);
                             CheckSelectionAction(tagging.SelectionDoneButton, tagging.SelectionMoreButton);
-                            Require(QueueRowHasFocus(window, tagging), "Resizing lost focus in the queue.");
+                            Require(FocusedQueueKey(window, tagging) == focusKey,
+                                $"{stage}: resizing lost queue row {focusKey} (focus: {window.FocusManager?.GetFocusedElement()}).");
+                            TaggingQueueRowView focusedView = tagging.ShownList.GetVisualDescendants().OfType<TaggingQueueRowView>()
+                                .Single(row => row.IsEffectivelyVisible && row.Row?.Key == focusKey);
+                            Require(focusedView.ColumnDefinitions[3].MinWidth == tagging.ColumnHeader.ColumnDefinitions[3].MinWidth,
+                                stage + ": the focused row did not adopt the header's file-column width.");
                             CheckSelectionAction(tagging.SelectionMoreButton, tagging.SelectionClearButton);
                             CheckSegments(tagging, SegmentLabelsVisible(tagging));
                             Program.CaptureWindow(window, $"smoke-tagging-{view}-{language}-{theme}-{width}.png");
-                            Console.WriteLine($"SMOKE tagging geometry: {stage}, track {ProgressTrack(tagging).Bounds.Width} DIP.");
+                            Console.WriteLine($"SMOKE tagging geometry: {stage}, track {ProgressTrack(tagging).Bounds.Width} DIP, " +
+                                $"focus on queue row {target.Index + 1} before and after resize, {tagging.SelectedCount} selected.");
                         }
                     }
                 }
@@ -1459,8 +1473,15 @@ internal static class TaggingPageChecks
     private static void Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
 
-    private static bool QueueRowHasFocus(MainWindow window, TaggingPage tagging) =>
-        tagging.ShownList.IsKeyboardFocusWithin && window.FocusManager?.GetFocusedElement() is Control { DataContext: TaggingQueueRow };
+    private static bool QueueRowHasFocus(MainWindow window, TaggingPage tagging) => FocusedQueueKey(window, tagging) != null;
+
+    private static TagQueueKey? FocusedQueueKey(MainWindow window, TaggingPage tagging)
+    {
+        if (window.FocusManager?.GetFocusedElement() is not Visual focused ||
+            focused.FindAncestorOfType<ListBoxItem>(includeSelf: true) is not { } item ||
+            !ReferenceEquals(ItemsControl.ItemsControlFromItemContainer(item), tagging.ShownList)) return null;
+        return (tagging.ShownList.ItemFromContainer(item) as TaggingQueueRow)?.Key;
+    }
 
     private static void PressStampShortcut(TaggingPage tagging, MainWindow window)
     {

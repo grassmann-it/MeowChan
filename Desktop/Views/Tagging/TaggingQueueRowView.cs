@@ -18,6 +18,9 @@ namespace MeowChan.Desktop;
 /// </summary>
 internal sealed class TaggingQueueRowView : Grid
 {
+    internal static readonly AttachedProperty<bool> CompactColumnsProperty =
+        AvaloniaProperty.RegisterAttached<TaggingQueueRowView, Control, bool>("CompactColumns", inherits: true);
+
     /// <summary>The gap between two columns, in the header and in every row, with or without the preview column.</summary>
     internal const double ColumnGap = 12;
     /// <summary>Layout limits of the table's columns (the file and source widths stand in a 3 : 2 ratio between them).</summary>
@@ -174,6 +177,13 @@ internal sealed class TaggingQueueRowView : Grid
     {
         base.OnDataContextChanged(e);
         Show(DataContext as TaggingQueueRow);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == CompactColumnsProperty)
+            ColumnDefinitions = BuildColumns(_preview.IsVisible, change.GetNewValue<bool>(), _kind.IsVisible, _group.IsVisible);
     }
 
     internal void Show(TaggingQueueRow? row)

@@ -320,7 +320,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         bool compact = TaggingQueueRowView.UseCompactColumns(listWidth);
         if (compact == _compactTable) return;
         _compactTable = compact;
-        _list.ItemTemplate = RowTemplate();
+        // Replacing ItemTemplate resets the virtualizing panel and discards the keyboard-focused ListBoxItem.
+        // Only the widths change here. Existing and newly realized rows inherit the same column geometry.
+        _list.SetValue(TaggingQueueRowView.CompactColumnsProperty, compact);
         LocalizeColumns();
     }
 
@@ -426,8 +428,16 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         }
         TaggingQueueRow row = _rows.FirstOrDefault(result => result.Key == preferred)
             ?? Lead ?? _rows.FirstOrDefault(result => result.Next) ?? _rows[0];
-        ActiveList.ScrollIntoView(row);
-        (ActiveList.ContainerFromItem(row) ?? ActiveList).Focus();
+        ListBox list = ActiveList;
+        if (list.ContainerFromItem(row) == null) list.UpdateLayout();
+        list.ScrollIntoView(row);
+        Control? target = list.ContainerFromItem(row);
+        if (target == null)
+        {
+            list.UpdateLayout();
+            target = list.ContainerFromItem(row);
+        }
+        target?.Focus();
     }
 
     internal Action CaptureFocusWalkReturn(Func<bool> isCurrent)
