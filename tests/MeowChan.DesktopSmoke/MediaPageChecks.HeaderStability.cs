@@ -30,7 +30,7 @@ namespace MeowChan.DesktopSmoke;
 //      to 1920 in all 12 languages, (c) the buttons of the selection line keep their x with and without the "index is being built" reason,
 //  (d) a re-present caused by data (own state, a rebuilt index) keeps the scroll anchor, the selected tile's place on screen and the
 //      thumbnails it already shows (no "Loading image…" over a cached preview).
-// MEOWCHAN_MEDIA_HEADER_CAPTURES=<directory> runs only this check and writes the header images (Light/Dark, EN/DE, 760 to 1920 dip) and a
+// MEOWCHAN_MEDIA_HEADER_CAPTURES=<directory> runs the header and filtered gallery checks and writes the header images (Light/Dark, EN/DE, 760 to 1920 dip) and a
 // bounds table there (evidence for the review); without it the check runs in the journey with its assertions only.
 internal static partial class MediaPageChecks
 {
@@ -399,6 +399,109 @@ internal static partial class MediaPageChecks
                 page.NameFilter.FlushQuery();
                 await page.PresentTask.WaitAsync(Deadline);
             }
+
+            async Task NarrowSelectionQueueAsync()
+            {
+                const string locale = "es", queueAction = "media.selection.queue";
+                Require(Texts.Languages.Any(language => language.Code == locale), "The narrow selection fixture requires the bundled Spanish pack.");
+                Texts.SetLanguage(locale);
+                page.ApplyLayout(originalLayout with
+                {
+                    TagList = true, Panel = true, TagListWidth = Config.MediaTagListWidthMaximum, PanelWidth = Config.MediaPanelWidthMaximum
+                }, save: false);
+                await SetWindowWidthAsync(760);
+                Button queue = buttons[0];
+                string? localizedQueue = Texts.Own("media.selection.queue");
+                Require(localizedQueue != null && localizedQueue.Length > "Add to tagging queue".Length,
+                    "The Spanish queue label must exercise a longer translation.");
+                await UntilAsync(() => Equals(queue.Content, localizedQueue));
+                page.NameFilter.Text = "st-1000-";
+                page.NameFilter.FlushQuery();
+                await page.PresentTask.WaitAsync(Deadline);
+                await SettleAsync();
+                Require(Same(window.ClientSize.Width, 760) && page.ToolbarLevel == MediaToolbarLayout.Level.Compact
+                    && page.Tiles.Count == StabilityFilesPerThread && page.Grid.Selection.Count == 0,
+                    "The Spanish selection fixture must start at 760 DIP with a compact, filtered grid and no selection.");
+
+                int[] picked = [0, 2, 4];
+                TagQueueKey[] expected = picked.Select(index => TagQueueKeys.Of(page.Tiles[index].Entry)
+                    ?? throw new InvalidOperationException("The selected fixture tile needs a queue key.")).ToArray();
+                Require(expected.Distinct().Count() == picked.Length && (host.GetTagQueue()?.Count ?? 0) == 0,
+                    "The fixture needs three distinct saved occurrences and an empty queue.");
+                foreach (int index in picked) page.Grid.Selection.Select(index);
+                await SettleAsync();
+                Control frame = C<Control>(page, "MediaSelectionEndFrame");
+                bool inlineQueue = queue.IsEffectivelyVisible;
+                double centerWidth = selectionRow.Bounds.Width;
+                Require(ReferenceEquals(selectionCount.Parent, selectionEnd) && ReferenceEquals(clear.Parent, selectionEnd)
+                    && ReferenceEquals(frame.Parent, selectionEnd) && frame.IsEffectivelyVisible
+                    && selectionCount.Text == MediaLibraryCatalog.SelectionCount(picked.Length)
+                    && Equals(clear.Content, Texts.Own("media.selection.clear.short"))
+                    && AutomationName(clear) == Texts.Own("media.selection.clear")
+                    && X(actions, selectionRow) + actions.Bounds.Width <= X(selectionEnd, selectionRow) + 0.5
+                    && X(selectionCount, selectionRow) + selectionCount.Bounds.Width <= X(clear, selectionRow) + 0.5
+                    && Same(X(clear, selectionRow) + clear.Bounds.Width, selectionRow.Bounds.Width)
+                    && VisibleSelectionControls().Select(control => Math.Round(control.TranslatePoint(new Point(0, control.Bounds.Height / 2), selectionRow)!.Value.Y)).Distinct().Count() == 1,
+                    "The Spanish counter and Clear must share a frame at the right edge, beside a single row of selection actions.");
+                Capture("selection-es-760-queue");
+
+                page.AddToTagQueue = entries => TagQueueActions.AddAsync(host, entries);
+                if (inlineQueue)
+                {
+                    Require(ReferenceEquals(actions.Children.First(control => control.IsEffectivelyVisible), queue) && Same(X(queue, selectionRow), 0),
+                        "The inline queue must begin at the left edge.");
+                    if (native != null) await native.ClickAsync(queue);
+                    else ClickRaise(queue);
+                }
+                else
+                {
+                    Require(page.SelectionMoreIds.Contains(queueAction) && selectionMore.Focus(NavigationMethod.Tab),
+                        "The queue must remain reachable through selection More when moved by width.");
+                    MenuFlyout menu = (MenuFlyout)selectionMore.Flyout!;
+                    if (native != null) await native.KeyAsync(MediaNativeInput.Enter);
+                    else menu.ShowAt(selectionMore);
+                    await UntilAsync(() => menu.IsOpen);
+                    MenuItem queueItem = menu.Items.OfType<MenuItem>().Single(item => item.Tag as string == queueAction);
+                    Require(queueItem.IsEnabled, "The queue entry in selection More must be enabled.");
+                    if (native != null) await native.ClickAsync(queueItem);
+                    else
+                    {
+                        queueItem.Command!.Execute(queueItem.CommandParameter);
+                        menu.Hide();
+                    }
+                    await UntilAsync(() => !menu.IsOpen);
+                }
+                await UntilAsync(() => host.GetTagQueue() is { Count: > 0 } && queue.IsEnabled);
+                Require(host.GetTagQueue()!.Items.Select(item => item.Key).SequenceEqual(expected) && page.Grid.Selection.Count == picked.Length,
+                    "Queue must commit exactly the three selected occurrence keys in grid order and preserve the selection.");
+
+                if (native != null)
+                {
+                    Control lastAction = actions.Children.Last(control => control.IsEffectivelyVisible && control.IsEnabled);
+                    Require(lastAction.Focus(NavigationMethod.Tab), "The last selection action must be keyboard reachable.");
+                    await native.KeyAsync(MediaNativeInput.Tab);
+                    await UntilAsync(() => clear.IsFocused);
+                    await native.KeyAsync(MediaNativeInput.Enter);
+                }
+                else
+                {
+                    Require(clear.Focus(NavigationMethod.Tab), "Clear must be focusable.");
+                    ClickRaise(clear);
+                }
+                await UntilAsync(() => page.Grid.Selection.Count == 0 && page.Grid.IsKeyboardFocusWithin
+                    && window.FocusManager?.GetFocusedElement() is ListBoxItem { DataContext: MediaLibraryTileRow { Index: 0 } });
+                Require(host.GetTagQueue()!.Items.Select(item => item.Key).SequenceEqual(expected), "Clear must preserve the committed queue.");
+                string queued = string.Join(", ", expected.Select(key => key.AssetId));
+                Console.WriteLine($"SMOKE media selection queue {locale}: 760 DIP client, {F(centerWidth)} DIP selection row, {native?.Backend ?? "managed input"}, "
+                    + $"inline={inlineQueue}, queued assets [{queued}] in grid order, Clear preserved the queue and returned focus to the first tile.");
+
+                page.AddToTagQueue = _ => Task.FromResult(string.Empty);
+                page.NameFilter.Text = string.Empty;
+                page.NameFilter.FlushQuery();
+                await page.PresentTask.WaitAsync(Deadline);
+            }
+
+            await NarrowSelectionQueueAsync();
             page.NameFilter.Debounce = originalDebounce;
             page.ApplyLayout(originalLayout, save: false);
             await SettleAsync();

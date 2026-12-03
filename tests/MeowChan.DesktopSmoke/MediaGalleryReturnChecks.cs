@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -7,6 +8,7 @@ using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 
@@ -20,7 +22,7 @@ namespace MeowChan.DesktopSmoke;
 // Each origin is restored once and in order: the gallery's own first, then the Medien return it had only hidden.
 internal static partial class MediaPageChecks
 {
-    private static async Task GalleryReturnPathAsync(MainWindow owner, string profile)
+    private static async Task GalleryReturnPathAsync(MainWindow owner, string profile, string? filteredCaptures = null)
     {
         new Config { DownloadsPaused = true, SaveUrlsOnExit = false, CloseToTray = false, MinimizeToTray = false, WorkspaceMode = "Simple" }.SaveConfig(profile);
         await SeedReturnAsync(profile);
@@ -104,6 +106,83 @@ internal static partial class MediaPageChecks
                 await UntilAsync(() => !galleryHost.IsVisible);
                 await shell.GalleryCleanupTask.WaitAsync(Deadline);
             }
+
+            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1")
+            {
+                using MediaNativeInput native = new(shell);
+                TextBox nameFilter = C<TextBox>(page, "MediaNameFilter");
+                nameFilter.Text = "r-";
+                await UntilAsync(() => page.Tiles.Count == ReturnThreads);
+                MediaTilePanel panel = page.Grid.GetVisualDescendants().OfType<MediaTilePanel>().Single();
+                await UntilAsync(() => panel.Columns > 1 && panel.Columns + 1 < page.Tiles.Count);
+                int nextRow = panel.Columns;
+                MediaLibraryEntry[] results = page.Tiles.Select(tile => tile.Entry).ToArray();
+                MediaLibraryTileKey origin = MediaLibraryTileKey.Of(results[nextRow]);
+                await ShowTileAsync(page, nextRow - 1);
+                Control endOfRow = Tile(nextRow - 1);
+                await native.ClickAsync(endOfRow, new Point(endOfRow.Bounds.Width / 2, 55));
+                await UntilAsync(() => FocusOn(nextRow - 1) && page.Grid.SelectedIndex == nextRow - 1);
+                await native.KeyAsync(MediaNativeInput.Right);
+                await UntilAsync(() => FocusOn(nextRow) && page.Grid.SelectedIndex == nextRow);
+                await native.KeyAsync(MediaNativeInput.Left);
+                await UntilAsync(() => FocusOn(nextRow - 1) && page.Grid.SelectedIndex == nextRow - 1);
+                await native.KeyAsync(MediaNativeInput.Right);
+                await UntilAsync(() => FocusOn(nextRow) && page.Grid.SelectedIndex == nextRow);
+                await native.KeyAsync(MediaNativeInput.Enter);
+                GalleryViewer filtered = await GalleryAsync(results[nextRow].PostId!);
+                await UntilAsync(() => filtered.IsFilmstripVisible && filtered.Filmstrip.Count == results.Length
+                    && filtered.Filmstrip.CurrentIndex == nextRow);
+                Require(Enumerable.Range(0, results.Length).All(index => filtered.Filmstrip.EntryAt(index)?.Post?.PostId == results[index].PostId),
+                    "The gallery filmstrip must contain the filtered media in grid order, with no excluded results.");
+                if (filteredCaptures != null)
+                    Program.CaptureWindow(shell, "gallery-filtered-filmstrip.png", filteredCaptures);
+                await native.KeyAsync(MediaNativeInput.Left);
+                await UntilAsync(() => filtered.CurrentEntry?.Post?.PostId == results[nextRow - 1].PostId && filtered.Filmstrip.CurrentIndex == nextRow - 1);
+                await native.KeyAsync(MediaNativeInput.Right);
+                await UntilAsync(() => filtered.CurrentEntry?.Post?.PostId == results[nextRow].PostId && filtered.Filmstrip.CurrentIndex == nextRow);
+                await native.KeyAsync(MediaNativeInput.Right);
+                await UntilAsync(() => filtered.CurrentEntry?.Post?.PostId == results[nextRow + 1].PostId && filtered.Filmstrip.CurrentIndex == nextRow + 1);
+                await native.KeyAsync(MediaNativeInput.Escape);
+                await UntilAsync(() => !galleryHost.IsVisible && mediaHost.IsVisible);
+                await shell.GalleryCleanupTask.WaitAsync(Deadline);
+                await shell.MediaReturnTask.WaitAsync(Deadline);
+                await UntilAsync(() => FocusOn(nextRow) && page.Grid.SelectedItem is MediaLibraryTileRow row && MediaLibraryTileKey.Of(row.Entry) == origin);
+                Require(nameFilter.Text == "r-" && page.Tiles.Count == results.Length,
+                    "Closing the filtered gallery must keep the original filter and focus the original result, even after moving in the filmstrip.");
+                Console.WriteLine($"SMOKE media gallery filtered return: X11 filter={nameFilter.Text} results={results.Length}; row wrap both ways; filmstrip result order and navigation; Escape to focused post {results[nextRow].PostId}, asset {results[nextRow].AssetId}.");
+
+                if (filteredCaptures != null)
+                    Program.CaptureWindow(shell, "gallery-filtered-grid-return.png", filteredCaptures);
+
+                nameFilter.Text = "dup-700";
+                await UntilAsync(() => page.Tiles.Count == 1 && page.Tiles[0].Entry.PostId == "700");
+                Require(page.Tiles[0].Occurrences.Count == 2, "The filtered duplicate must keep both occurrences available to the media page.");
+                MediaLibraryEntry occurrence = page.Tiles[0].Entry;
+                await ShowTileAsync(page, 0);
+                Control duplicate = Tile(0);
+                await native.ClickAsync(duplicate, new Point(duplicate.Bounds.Width / 2, 55));
+                await UntilAsync(() => FocusOn(0) && page.Grid.SelectedIndex == 0);
+                await native.KeyAsync(MediaNativeInput.Enter);
+                GalleryViewer oneMatch = await GalleryAsync("700");
+                await UntilAsync(() => oneMatch.IsFilmstripVisible && oneMatch.Filmstrip.Count == 1
+                    && oneMatch.Filmstrip.EntryAt(0)?.EntryKey == oneMatch.CurrentEntry?.EntryKey);
+                Require(oneMatch.Filmstrip.EntryAt(0)?.Key.AssetId == occurrence.AssetId,
+                    "The filmstrip must show the matching occurrence, not its filtered-out duplicate.");
+                await native.KeyAsync(MediaNativeInput.Escape);
+                await UntilAsync(() => !galleryHost.IsVisible && mediaHost.IsVisible);
+                await shell.GalleryCleanupTask.WaitAsync(Deadline);
+                await shell.MediaReturnTask.WaitAsync(Deadline);
+                await UntilAsync(() => FocusOn(0) && page.Grid.SelectedItem is MediaLibraryTileRow row && row.Entry == occurrence);
+                Console.WriteLine($"SMOKE media gallery filtered occurrence: X11 filter={nameFilter.Text}; one filmstrip entry for post {occurrence.PostId}, asset {occurrence.AssetId}; Escape returned to the same focused occurrence.");
+                if (filteredCaptures == null)
+                {
+                    page.ResetFilters();
+                    await UntilAsync(() => page.Tiles.Count == ReturnThreads + 2);
+                }
+            }
+            else Console.WriteLine("SMOKE media gallery filtered return: X11 input unavailable; skipped the native filtered gallery checks.");
+
+            if (filteredCaptures != null) return;
 
             // (a) Medien -> gallery -> show in thread -> back to the gallery -> Escape -> the Medien tile.
             int viaGallery = IndexOf("r-612.png");

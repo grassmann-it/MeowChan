@@ -895,12 +895,20 @@ internal static class TaggingPageChecks
             await Program.WaitUntilAsync(() => tagging.Queue.Count == 201 && tagging.Queue.Cursor == 1 && tagging.StartButton.IsEffectivelyEnabled);
             CheckProgress(tagging, open: 201, finished: 0);
             tagging.ShownList.SelectedItem = tagging.Rows.Single(row => row.Key == a.Key);
-            GalleryViewer viewer = await StartWalkAsync();
+            using MediaNativeInput? native = OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("MEOWCHAN_DESKTOP_SMOKE_XVFB") == "1"
+                ? new(window) : null;
+            GalleryViewer viewer = await StartWalkAsync(native);
             CheckPosition(viewer, a, 2, 201);
+            Require(ReferenceEquals(window.FocusManager?.GetFocusedElement(), viewer),
+                "Starting the queue with Space must give keyboard focus to the gallery stage.");
             Program.CaptureWindow(window, "smoke-tagging-queue-position.png");
-            GalleryViewerChecksAccess.Click(viewer, "GalleryNext");
+            if (native != null) await native.KeyAsync(MediaNativeInput.Right);
+            else Press(viewer, Key.Right);
             await Program.WaitUntilAsync(() => viewer.TagPanelController?.Entry.Post?.PostId == b.PostId);
             CheckPosition(viewer, b, 3, 201);
+            Require(State(a) == TagQueueState.Open && State(b) == TagQueueState.Open, "The first Right after queue start must only navigate.");
+            string inputBackend = native == null ? "managed" : "X11";
+            Console.WriteLine($"SMOKE tagging page queue start: {inputBackend} Space opens the focused stage on post {a.PostId}; first Right moves to post {b.PostId} without deciding.");
             await ReturnAsync(viewer, a.Key);
             await Program.WaitUntilAsync(() => tagging.Queue.Cursor == 2);
             CheckProgress(tagging, open: 201, finished: 0);
@@ -972,10 +980,11 @@ internal static class TaggingPageChecks
         TagQueueState? State(TagQueueItem item) =>
             session.GetTagQueue()?.Items.FirstOrDefault(entry => entry.Key == item.Key)?.State;
 
-        async Task<GalleryViewer> StartWalkAsync()
+        async Task<GalleryViewer> StartWalkAsync(MediaNativeInput? input = null)
         {
             Require(tagging.StartButton.Focus(NavigationMethod.Tab), "The Start button could not take focus.");
-            PressSpace(tagging.StartButton);
+            if (input != null) await input.KeyAsync(MediaNativeInput.Space);
+            else PressSpace(tagging.StartButton);
             await Program.WaitUntilAsync(() => host.IsVisible && window.GalleryTagging != null);
             await GalleryViewerChecksAccess.WaitForLayoutAsync(window);
             return (GalleryViewer)host.Content!;
