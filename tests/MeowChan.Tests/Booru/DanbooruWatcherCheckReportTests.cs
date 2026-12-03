@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using MeowChan.Archive;
 using MeowChan.Booru;
 using MeowChan.Persistence;
@@ -33,7 +36,7 @@ public sealed class DanbooruWatcherCheckReportTests
         {
             await using DanbooruWatcherScheduler scheduler = CreateScheduler(profile, search, admission, clock);
             scheduler.AddWatcher("cat");
-            Assert.Null(Assert.Single(profile.Catalog.Read().Watchers).LastCheckReport);
+            Assert.Null(ReadWatcher(profile.Catalog).LastCheckReport);
 
             Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
             BooruWatcherCheckReport baseline = ReadReport(profile);
@@ -144,11 +147,174 @@ public sealed class DanbooruWatcherCheckReportTests
                "highWaterMark":"100","nextPage":0,"baselineEstablished":true,"knownPostIds":["100"]}]}
             """);
 
-        BooruWatcherRecord watcher = Assert.Single(new BooruCatalogStore(directory.Path, lease).Read().Watchers);
+        BooruWatcherRecord watcher = ReadWatcher(new BooruCatalogStore(directory.Path, lease));
         Assert.Equal("legacy", watcher.WatcherId);
         Assert.Equal(Start + Interval, watcher.LastCheckedAtUtc);
         Assert.Null(watcher.LastCheckReport);
     }
+
+    [Fact]
+    public async Task StrictLegacyReaderCanReadMainCatalogAfterReportIsWritten()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        await RunCheckWithFindingAsync(profile);
+        Assert.Equal("101", Assert.Single(ReadReport(profile).Posts).PostId);
+        Assert.Null(Assert.Single(profile.Catalog.Read().Watchers).LastCheckReport);
+
+        using FileStream stream = File.OpenRead(Path.Combine(profile.ProfileDirectory, BooruCatalogStore.FileName));
+        LegacyCatalog snapshot = Assert.IsType<LegacyCatalog>(JsonSerializer.Deserialize<LegacyCatalog>(stream, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            AllowDuplicateProperties = false,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            RespectRequiredConstructorParameters = true
+        }));
+
+        Assert.Equal(1, snapshot.SchemaVersion);
+        LegacyWatcher watcher = Assert.Single(snapshot.Watchers);
+        Assert.Equal(nameof(DanbooruWatcherState.Active), watcher.State);
+        Assert.Equal("101", watcher.HighWaterMark);
+        Assert.Equal(Start + Interval, watcher.LastCheckedAtUtc);
+    }
+
+    [Fact]
+    public async Task DamagedReportLeavesCatalogAndSchedulerReadableAfterRestart()
+    {
+        using TempDirectory directory = new();
+        await using (SchedulerProfile profile = new(directory.Path))
+        {
+            await RunCheckWithFindingAsync(profile);
+            Assert.Equal("101", Assert.Single(ReadReport(profile).Posts).PostId);
+            File.WriteAllText(Path.Combine(profile.ProfileDirectory, BooruWatcherCheckReportStore.TemporaryFileName), "{");
+            Assert.Equal("101", Assert.Single(ReadReport(profile).Posts).PostId);
+            File.WriteAllText(ReportPath(profile), "{");
+        }
+
+        await using SchedulerProfile restarted = new(directory.Path);
+        Assert.Null(ReadWatcher(restarted.Catalog).LastCheckReport);
+
+        SchedulerClock clock = new(Start + Interval);
+        await using DanbooruWatcherScheduler scheduler = CreateScheduler(restarted, new FakeDanbooruSearch(clock),
+            new Admission(_ => DanbooruWatcherAdmissionResult.Queued), clock);
+        DanbooruWatcherSchedulerSnapshot snapshot = scheduler.GetSnapshot();
+        Assert.Null(snapshot.FaultCode);
+        DanbooruWatcherStatus watcher = Assert.Single(snapshot.Watchers);
+        Assert.Equal(DanbooruWatcherState.Active, watcher.State);
+        Assert.Equal(DanbooruWatcherActivity.Scheduled, watcher.Activity);
+    }
+
+    [Fact]
+    public async Task ReportFromOldCheckpointIsIgnoredAfterCatalogChanges()
+    {
+        using TempDirectory directory = new();
+        DateTimeOffset laterCheck = Start + Interval + Interval;
+        await using (SchedulerProfile profile = new(directory.Path))
+        {
+            await RunCheckWithFindingAsync(profile);
+            BooruWatcherRecord checkpoint = Assert.Single(profile.Catalog.Read().Watchers);
+            Assert.NotNull(ReadWatcher(profile.Catalog).LastCheckReport);
+            byte[] previousReport = File.ReadAllBytes(ReportPath(profile));
+
+            profile.Catalog.UpsertWatcher(checkpoint with { LastCheckedAtUtc = laterCheck });
+            File.WriteAllBytes(ReportPath(profile), previousReport);
+        }
+
+        await using SchedulerProfile restarted = new(directory.Path);
+        BooruWatcherRecord watcher = ReadWatcher(restarted.Catalog);
+        Assert.Equal(laterCheck, watcher.LastCheckedAtUtc);
+        Assert.Null(watcher.LastCheckReport);
+    }
+
+    [Fact]
+    public async Task ReportFromAnotherProfileIsIgnoredEvenWithIdenticalWatcherCheckpoint()
+    {
+        using TempDirectory donorDirectory = new();
+        using TempDirectory recipientDirectory = new();
+        await using SchedulerProfile donor = new(donorDirectory.Path);
+        await RunCheckWithFindingAsync(donor);
+        Assert.NotNull(ReadWatcher(donor.Catalog).LastCheckReport);
+
+        await using SchedulerProfile recipient = new(recipientDirectory.Path);
+        BooruWatcherRecord checkpoint = Assert.Single(donor.Catalog.Read().Watchers);
+        recipient.Catalog.UpsertWatcher(checkpoint);
+        ProfileInstanceIdentity.ReadOrCreate(recipient.Catalog.ProfileLease);
+        File.Copy(ReportPath(donor), ReportPath(recipient), overwrite: true);
+
+        BooruWatcherRecord watcher = ReadWatcher(recipient.Catalog);
+        Assert.Equal(checkpoint.WatcherId, watcher.WatcherId);
+        Assert.Equal(checkpoint.LastCheckedAtUtc, watcher.LastCheckedAtUtc);
+        Assert.Null(watcher.LastCheckReport);
+    }
+
+    [Fact]
+    public async Task ReportIdentityCannotMoveToAnotherWatcherWithTheSameTraversal()
+    {
+        using TempDirectory directory = new();
+        await using SchedulerProfile profile = new(directory.Path);
+        await RunCheckWithFindingAsync(profile);
+        BooruWatcherRecord original = Assert.Single(profile.Catalog.Read().Watchers);
+        Assert.NotNull(ReadWatcher(profile.Catalog).LastCheckReport);
+
+        const string second = "another-watcher";
+        profile.Catalog.UpsertWatcher(original with { WatcherId = second });
+        JsonObject document = Assert.IsType<JsonObject>(JsonNode.Parse(File.ReadAllText(ReportPath(profile))));
+        JsonArray entries = Assert.IsType<JsonArray>(document["entries"]);
+        JsonObject entry = Assert.IsType<JsonObject>(Assert.Single(entries));
+        entry["watcherId"] = second;
+        File.WriteAllText(ReportPath(profile), document.ToJsonString());
+
+        BooruWatcherRecord assigned = Assert.Single(BooruWatcherCheckReportStore.ReadCatalog(profile.Catalog).Watchers,
+            watcher => watcher.WatcherId == second);
+        Assert.Null(assigned.LastCheckReport);
+    }
+
+    private static async Task RunCheckWithFindingAsync(SchedulerProfile profile)
+    {
+        SchedulerClock clock = new(Start);
+        FakeDanbooruSearch search = new(clock);
+        search.Publish("cat", 100);
+
+        await using DanbooruWatcherScheduler scheduler = CreateScheduler(profile, search,
+            new Admission(_ => DanbooruWatcherAdmissionResult.Queued), clock);
+        Assert.True(scheduler.AddWatcher("cat").Accepted);
+        Assert.Equal(DanbooruWatcherCheckKind.BaselineEstablished, (await scheduler.RunNextAsync())!.Kind);
+
+        search.Publish("cat", 101);
+        clock.Advance(Interval);
+        Assert.Equal(DanbooruWatcherCheckKind.Completed, (await scheduler.RunNextAsync())!.Kind);
+    }
+
+    private static BooruWatcherRecord ReadWatcher(BooruCatalogStore catalog) =>
+        Assert.Single(BooruWatcherCheckReportStore.ReadCatalog(catalog).Watchers);
+
+    private static string ReportPath(SchedulerProfile profile) =>
+        Path.Combine(profile.ProfileDirectory, BooruWatcherCheckReportStore.FileName);
+
+    private sealed record LegacyCatalog(int SchemaVersion, IReadOnlyList<JsonElement> Posts, IReadOnlyList<LegacyWatcher> Watchers);
+
+    // Keep this DTO at the watcher wire format before check reports were introduced.
+    private sealed record LegacyWatcher(
+        string WatcherId,
+        string SourceId,
+        string Query,
+        string State,
+        DateTimeOffset CreatedAtUtc,
+        DateTimeOffset? LastCheckedAtUtc = null,
+        DateTimeOffset? CooldownUntilUtc = null,
+        string? ErrorCode = null,
+        [property: JsonRequired] string? HighWaterMark = null,
+        [property: JsonRequired] int NextPage = 0,
+        [property: JsonRequired] bool BaselineEstablished = false,
+        [property: JsonRequired] IReadOnlyList<string>? KnownPostIds = null,
+        string? CursorBeforePostId = null,
+        string? CheckStartHighWaterMark = null,
+        bool CheckStartHighWaterMarkCaptured = false,
+        string? ResumeState = null,
+        int? PageSize = null,
+        int? PageBudget = null,
+        int PagesCheckedInRun = 0,
+        bool BudgetLimited = false);
 
     private static DanbooruWatcherScheduler CreateScheduler(SchedulerProfile profile, FakeDanbooruSearch search,
         Admission admission, SchedulerClock clock)
@@ -160,7 +326,7 @@ public sealed class DanbooruWatcherCheckReportTests
     }
 
     private static BooruWatcherCheckReport ReadReport(SchedulerProfile profile) =>
-        Assert.IsType<BooruWatcherCheckReport>(Assert.Single(profile.Catalog.Read().Watchers).LastCheckReport);
+        Assert.IsType<BooruWatcherCheckReport>(ReadWatcher(profile.Catalog).LastCheckReport);
 
     private sealed class Admission(Func<string, DanbooruWatcherAdmissionResult> result) : IDanbooruWatcherAdmissionPort
     {

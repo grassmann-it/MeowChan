@@ -415,7 +415,8 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
             {
                 try
                 {
-                    foreach (BooruWatcherView stored in BooruCatalogReadMapper.Watchers(_catalog.Read(), _sourceId, filter))
+                    BooruCatalogSnapshot catalog = BooruWatcherCheckReportStore.ReadCatalog(_catalog);
+                    foreach (BooruWatcherView stored in BooruCatalogReadMapper.Watchers(catalog, _sourceId, filter))
                         counts[stored.WatcherId] = stored;
                 }
                 catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
@@ -465,7 +466,7 @@ internal sealed class BooruSchedulerWatcherPort : IBooruWatcherPort, IDisposable
     {
         if (_catalog is null) return [];
         BooruCatalogSnapshot catalog;
-        try { catalog = _catalog.Read(); }
+        try { catalog = BooruWatcherCheckReportStore.ReadCatalog(_catalog); }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or ObjectDisposedException)
         {

@@ -237,9 +237,9 @@ internal sealed record BooruWatcherRecord(
     [JsonRequired]
     public IReadOnlyList<string> KnownPostIds { get; init; } = KnownPostIds ?? Array.Empty<string>();
 
-    // Written independently from scheduling state. Catalogs created before check reports omit this property.
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public BooruWatcherCheckReport? LastCheckReport { get; init; }
+    // Desktop-only projection from the independently committed watcher report store.
+    [JsonIgnore]
+    internal BooruWatcherCheckReport? LastCheckReport { get; init; }
 }
 
 internal readonly record struct BooruWatcherFindings(int Hits, int Loaded, string? LatestPostId, bool LatestPostSaved);
@@ -782,38 +782,8 @@ internal sealed class BooruCatalogStore
                 Cache cache = LoadLocked();
                 BooruWatcherRecord canonical = FreezeWatcher(watcher);
                 int index = cache.Watchers.TryGetValue(canonical.WatcherId, out int found) ? found : -1;
-                if (index >= 0)
-                {
-                    BooruWatcherRecord current = cache.Snapshot.Watchers[index];
-                    EnsureWatcherSuccessor(current, canonical);
-                    canonical = canonical with { LastCheckReport = canonical.State == "Removed" ? null : current.LastCheckReport };
-                }
+                if (index >= 0) EnsureWatcherSuccessor(cache.Snapshot.Watchers[index], canonical);
                 return WriteWatcherLocked(cache, index, canonical, admission, cancellationToken);
-            }
-        });
-    }
-
-    /// <summary>Stores an observed check without advancing or restoring scheduling state.</summary>
-    internal void RecordWatcherCheckReport(string sourceId, string watcherId, BooruWatcherCheckReport report,
-        ProfileAdmissionToken? admission)
-    {
-        ValidateWatcherCheckReport(report);
-        using ProfileAdmissionToken? writer = admission is null ? _lease.Admission.EnterStoreWriter() : null;
-        ProfileAdmissionToken token = admission ?? writer!;
-        _lease.RunStoreWrite(token, () =>
-        {
-            lock (_sync)
-            {
-                Cache cache = LoadLocked();
-                if (!cache.Watchers.TryGetValue(watcherId, out int index)) return false;
-                BooruWatcherRecord current = cache.Snapshot.Watchers[index];
-                if (current.SourceId != sourceId || current.State == nameof(DanbooruWatcherState.Removed)) return false;
-                BooruWatcherRecord updated = current with
-                {
-                    LastCheckReport = report with { Posts = Array.AsReadOnly(report.Posts.ToArray()) }
-                };
-                WriteWatcherLocked(cache, index, updated, token, CancellationToken.None);
-                return true;
             }
         });
     }
@@ -849,8 +819,7 @@ internal sealed class BooruCatalogStore
                     CheckStartHighWaterMark = null,
                     CheckStartHighWaterMarkCaptured = false,
                     PagesCheckedInRun = 0,
-                    BudgetLimited = false,
-                    LastCheckReport = null
+                    BudgetLimited = false
                 });
                 WriteWatcherLocked(cache, index, removed, admission, cancellationToken);
                 return true;
@@ -1426,7 +1395,6 @@ internal sealed class BooruCatalogStore
             throw new ArgumentException("The Booru watcher record is invalid.", nameof(watcher));
         ValidateWatcherObservationState(watcher, CanonicalIds(watcher.KnownPostIds));
         ValidateWatcherRestartState(watcher, state);
-        if (watcher.LastCheckReport is { } report) ValidateWatcherCheckReport(report);
         if (state == DanbooruWatcherState.Cooldown && watcher.CooldownUntilUtc is null
             || state != DanbooruWatcherState.Cooldown && watcher.CooldownUntilUtc is not null)
             throw new ArgumentException("The Booru watcher cooldown state is invalid.", nameof(watcher));
@@ -1435,22 +1403,6 @@ internal sealed class BooruCatalogStore
             || state is not (DanbooruWatcherState.Error or DanbooruWatcherState.Cooldown)
             && watcher.ErrorCode is not null)
             throw new ArgumentException("The Booru watcher error state is invalid.", nameof(watcher));
-    }
-
-    private static void ValidateWatcherCheckReport(BooruWatcherCheckReport report)
-    {
-        ArgumentNullException.ThrowIfNull(report);
-        if (!Enum.IsDefined(report.Kind) || report.Kind == DanbooruWatcherCheckKind.Rejected
-            || report.Posts is null || report.Posts.Count > BooruWatcherCheckReport.MaximumPosts)
-            throw new ArgumentException("The Booru watcher check report is invalid.", nameof(report));
-        HashSet<string> ids = new(StringComparer.Ordinal);
-        foreach (BooruWatcherCheckPost? post in report.Posts)
-        {
-            if (post is null || !IsValidPostId(post.PostId) || !ids.Add(post.PostId)
-                || !Enum.IsDefined(post.Admission)
-                || post.Admission is DanbooruWatcherAdmissionResult.ContentBlocked or DanbooruWatcherAdmissionResult.SourceUnavailable)
-                throw new ArgumentException("The Booru watcher check post is invalid.", nameof(report));
-        }
     }
 
     /// <summary>
@@ -1726,10 +1678,7 @@ internal sealed class BooruCatalogStore
 
     private static BooruWatcherRecord FreezeWatcher(BooruWatcherRecord watcher) => watcher with
     {
-        KnownPostIds = Array.AsReadOnly(CanonicalIds(watcher.KnownPostIds)),
-        LastCheckReport = watcher.LastCheckReport is { } report
-            ? report with { Posts = Array.AsReadOnly(report.Posts.ToArray()) }
-            : null
+        KnownPostIds = Array.AsReadOnly(CanonicalIds(watcher.KnownPostIds))
     };
 
     private static IReadOnlyList<BooruWatcherRecord> FreezeWatchers(IEnumerable<BooruWatcherRecord> watchers) =>

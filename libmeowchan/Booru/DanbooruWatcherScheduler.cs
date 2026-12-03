@@ -1335,10 +1335,9 @@ internal sealed class DanbooruWatcherScheduler : IAsyncDisposable
                     Comparer<string>.Create(DanbooruPostReference.ComparePostIds)).ToArray());
             try
             {
-                _catalog.RecordWatcherCheckReport(_sourceId, watcherId, report, running.Use?.Admission);
+                BooruWatcherCheckReportStore.Record(_catalog, _sourceId, watcherId, report, running.Use?.Admission);
             }
-            catch (Exception exception) when (exception is OperationCanceledException
-                || BooruCatalogPersistenceException.IsStoreWriteFailure(exception))
+            catch (Exception exception) when (BooruWatcherCheckReportStore.IsStoreError(exception))
             {
                 // Reporting is observational. A full or unavailable catalog must not change the result
                 // of a check whose scheduling state has already been persisted.
