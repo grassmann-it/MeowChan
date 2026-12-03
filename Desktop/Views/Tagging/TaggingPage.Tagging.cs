@@ -88,6 +88,7 @@ public sealed partial class TaggingPage
         TagContext context = TagContextFor(taggable.Contains(lead) ? lead : taggable[0], selection: together);
         QuickTagPopoverOptions options = TagPopoverOptions?.Invoke(context) ?? QuickTagPopoverOptions.Defaults(context);
         options = options with { Stamp = _queueWork.StampForActiveScope() };
+        Func<bool> personScope = CaptureTaggingPersonScope(token);
         int selectedCount = rows.Count;
         string label = tiles.Count < selectedCount ? Texts.T("tagging.page.selection.editable", tiles.Count, selectedCount)
             : together ? Texts.T("media.selection.count", tiles.Count) : taggable[0].Name;
@@ -138,7 +139,9 @@ public sealed partial class TaggingPage
         if ((reason is QuickTagPopoverCloseReason.Advanced or QuickTagPopoverCloseReason.Performers) && !_queueWork.Ended && !token.IsCancellationRequested)
         {
             bool performersOnly = reason == QuickTagPopoverCloseReason.Performers;
-            await TagRowsDialogAsync(token.CanBeCanceled || performersOnly ? rows : Selected, performersOnly, token, focusAfterClose ?? lead.Key);
+            if (performersOnly && !personScope()) return;
+            await TagRowsDialogAsync(token.CanBeCanceled || performersOnly ? rows : Selected, performersOnly, token,
+                focusAfterClose ?? lead.Key, personScope);
         }
     }
 
@@ -176,17 +179,26 @@ public sealed partial class TaggingPage
     /// <summary>Adds or removes an own tag on the occurrences of the selection; the dialog lists them and tags all by default.</summary>
     internal Task TagSelectionDialogAsync() => TagRowsDialogAsync(Selected);
 
+    private Func<bool> CaptureTaggingPersonScope(CancellationToken token)
+    {
+        var scope = (Filter, _selectedGroupId, _ungroupedSelected, Scope);
+        HashSet<TagQueueKey>? selection = token.CanBeCanceled ? null : Selected.Select(row => row.Key).ToHashSet();
+        return () => !_queueWork.Ended && IsEffectivelyVisible && !token.IsCancellationRequested
+            && scope == (Filter, _selectedGroupId, _ungroupedSelected, Scope)
+            && (selection == null || selection.SetEquals(Selected.Select(row => row.Key)));
+    }
+
     private async Task TagRowsDialogAsync(IReadOnlyList<TaggingQueueRow> rows, bool performersOnly = false,
-        CancellationToken scope = default, TagQueueKey? returnTo = null)
+        CancellationToken scope = default, TagQueueKey? returnTo = null, Func<bool>? personCurrent = null)
     {
         if (!CanTag || TopLevel.GetTopLevel(this) is not Window owner) return;
         IReadOnlyList<TaggingQueueRow> taggable = TaggingRowCommands.Taggable(rows);
         if (NewTagSession(taggable, out IReadOnlyList<MediaLibraryTile> tiles) is not { } session) return;
         DesktopSessionHost? host = TagServices?.Persons;
         using CancellationTokenSource lifetime = CancellationTokenSource.CreateLinkedTokenSource(scope, _lifetime.Token);
-        bool Current() => !_queueWork.Ended && IsEffectivelyVisible && !lifetime.IsCancellationRequested;
+        Func<bool> current = personCurrent ?? CaptureTaggingPersonScope(scope);
         Task ShowPerformers(Window parent) => MediaPersonEditor.ShowAsync(parent, host!,
-            MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), Current, lifetime.Token);
+            MediaPersonEditor.RowsOf(session, MediaSelectionTagDialog.Describe), current, lifetime.Token);
         _tagBusy = true;
         UpdateActions();
         try

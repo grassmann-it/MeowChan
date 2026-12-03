@@ -267,7 +267,8 @@ internal sealed class QuickTagPopover
                 NavigationEnabled = false
             };
             surface = createdSurface;
-            surface.UseWrappingActions();
+            Button? performers = options.PerformersAvailable ? new Button { Name = options.Name + "Performers" } : null;
+            surface.UseWrappingActions(performers);
             if (TopLevel.GetTopLevel(anchor) is MainWindow window) surface.FilterMediaByTag = window.FilterFromOwnedTag;
             creationProbe?.Invoke();
             if (options.Suggestions is { } source)

@@ -440,11 +440,13 @@ public partial class MainWindow
 
     private async Task EditMediaLibraryTagsForMenuAsync(MediaLibraryEntry indexed, Func<bool> presentationCurrent,
         GalleryEntry? alreadyResolved = null, Control? returnTo = null, CancellationToken sidebarToken = default,
-        bool performersOnly = false)
+        bool performersOnly = false, Func<bool>? personCurrent = null)
     {
         Func<bool> hostCurrent = CaptureMediaPageMenuGuard();
         bool Current() => !sidebarToken.IsCancellationRequested && hostCurrent() && presentationCurrent();
         if (!Current() || _mediaTagDialogOpen) return;
+        Func<bool> personScope = personCurrent ?? _mediaPage!.CaptureMediaPersonScope(trackSelection: !sidebarToken.CanBeCanceled);
+        bool PersonCurrent() => !sidebarToken.IsCancellationRequested && hostCurrent() && personScope();
         _mediaTagDialogOpen = true;
         Control? origin = returnTo ?? FocusManager?.GetFocusedElement() as Control;
         try
@@ -465,7 +467,7 @@ public partial class MainWindow
             }
             string label = match.Asset.OriginalFileName ?? Path.GetFileName(match.Asset.Path);
             MediaPersonEditorRow personRow = MediaPersonEditor.RowOf(match, target, label);
-            Task ShowPerformers(Window owner) => MediaPersonEditor.ShowAsync(owner, _session, [personRow], Current, sidebarToken, showOccurrences: false);
+            Task ShowPerformers(Window owner) => MediaPersonEditor.ShowAsync(owner, _session, [personRow], PersonCurrent, sidebarToken, showOccurrences: false);
             if (performersOnly) { await ShowPerformers(this); return; }
 
             MediaTagSession session = NewPopoverTagSession(target, Current, sidebarToken);
@@ -489,7 +491,7 @@ public partial class MainWindow
         {
             MediaPageTagWindow = null;
             _mediaTagDialogOpen = false;
-            RefreshMediaPageAfterMenuAction(origin, hostCurrent, presentationCurrent);
+            RefreshMediaPageAfterMenuAction(origin, hostCurrent, performersOnly ? PersonCurrent : presentationCurrent);
         }
     }
 
