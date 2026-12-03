@@ -42,7 +42,8 @@ internal enum LegacyTrashPhase { Preparing, Parking, Parked, Restoring, Purging,
 
 internal enum LegacyTrashRecoveryReason { None, AmbiguousLocation, Displacement, MismatchReturned, ReturnConflict, PurgeUncertain, Returned }
 
-internal sealed record LegacyTrashDisplacement(LegacyTrashLocation Location, LegacyTrashEntryObservation Observation);
+internal sealed record LegacyTrashDisplacement(LegacyTrashLocation Location, LegacyTrashEntryObservation Observation,
+    LegacyTrashLocation? From = null);
 
 internal sealed record LegacyTrashReturnPreview(Guid Id, long RecoveryRevision, LegacyTrashLocation Source,
     LegacyTrashLocation Target, LegacyTrashFileEvidence Evidence)
@@ -56,7 +57,7 @@ internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, s
     LegacyTrashPhase Phase, LegacyTrashRecoveryReason RecoveryReason = LegacyTrashRecoveryReason.None,
     LegacyTrashEntryObservation? Displaced = null, LegacyTrashLocation? DisplacedLocation = null,
     long RecoveryRevision = 0, LegacyTrashReturnPreview? ReturnIntent = null,
-    ImmutableArray<LegacyTrashDisplacement>? PreviousDisplacements = null)
+    ImmutableArray<LegacyTrashDisplacement>? PreviousDisplacements = null, LegacyTrashLocation? DisplacedFrom = null)
 {
     internal const string StageNamePrefix = ".meowchan-trash-v1-";
     internal string OriginalPath => Snapshot.OriginalPath;
@@ -68,7 +69,15 @@ internal sealed record LegacyTrashEntry(Guid Id, LegacyTrashSnapshot Snapshot, s
         && RecoveryReason is LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict
         && Displaced is { Kind: LegacyTrashEntryKind.Regular, Identity: { } identity }
         && identity != Snapshot.Evidence.Identity && DisplacedLocation.HasValue;
-    internal string? DisplacedPath => DisplacedLocation is { } location ? Path.Combine(location.AbsoluteDirectory, location.Name) : null;
+    internal string? DisplacedPath
+    {
+        get
+        {
+            LegacyTrashLocation? location = RecoveryReason == LegacyTrashRecoveryReason.MismatchReturned
+                ? DisplacedFrom ?? DisplacedLocation : DisplacedLocation;
+            return location is { } current ? Path.Combine(current.AbsoluteDirectory, current.Name) : null;
+        }
+    }
 }
 
 internal sealed class LegacyTrashNameConflictException() : IOException("The destination name is occupied.");

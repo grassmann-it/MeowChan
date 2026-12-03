@@ -77,7 +77,7 @@ internal sealed class LegacyTrashService
         string stageIdentity = _backend.CreateStageDirectory(approved.Root, approved.RootIdentity, entry.StageName);
         LegacyTrashEntry parking = entry with { StageIdentity = stageIdentity, Phase = LegacyTrashPhase.Parking };
         _store.Update(entry, parking);
-        LegacyTrashEntry current = Move(original, parking.Payload, parking);
+        LegacyTrashEntry current = Move(original, approved.Original, parking.Payload, parking);
         LegacyTrashEntry parked = current with { Phase = LegacyTrashPhase.Parked };
         _store.Update(current, parked);
         return parked;
@@ -98,7 +98,7 @@ internal sealed class LegacyTrashService
         token.ThrowIfCancellationRequested();
         LegacyTrashEntry restoring = parked with { Phase = LegacyTrashPhase.Restoring };
         _store.Update(parked, restoring);
-        LegacyTrashEntry current = Move(payload, parked.Snapshot.Original, restoring);
+        LegacyTrashEntry current = Move(payload, parked.Payload, parked.Snapshot.Original, restoring);
         _store.Remove(current);
         return true;
     });
@@ -161,7 +161,7 @@ internal sealed class LegacyTrashService
         token.ThrowIfCancellationRequested();
         LegacyTrashEntry returning = entry with { Phase = LegacyTrashPhase.Returning, ReturnIntent = approved };
         _store.Update(entry, returning);
-        LegacyTrashEntry current = Move(source, approved.Target, returning);
+        LegacyTrashEntry current = Move(source, approved.Source, approved.Target, returning);
         FinishReturn(current, approved);
         return true;
     });
@@ -172,7 +172,8 @@ internal sealed class LegacyTrashService
         foreach (LegacyTrashEntry entry in _store.Read())
         {
             token.ThrowIfCancellationRequested();
-            if (entry.Phase is LegacyTrashPhase.Parked or LegacyTrashPhase.RecoveryRequired) continue;
+            if (entry.Phase == LegacyTrashPhase.Parked || entry.Phase == LegacyTrashPhase.RecoveryRequired
+                && entry.RecoveryReason is not (LegacyTrashRecoveryReason.Displacement or LegacyTrashRecoveryReason.ReturnConflict)) continue;
             try { Reconcile(entry, token); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
             {
@@ -182,28 +183,27 @@ internal sealed class LegacyTrashService
         return _store.Read();
     });
 
-    private LegacyTrashEntry Move(ILegacyTrashFile source, LegacyTrashLocation target, LegacyTrashEntry entry)
+    private LegacyTrashEntry Move(ILegacyTrashFile source, LegacyTrashLocation from, LegacyTrashLocation target, LegacyTrashEntry entry)
     {
         LegacyTrashEntry current = entry;
         LegacyTrashNativeResult result = source.RenameNoReplace(target, displaced =>
         {
             ImmutableArray<LegacyTrashDisplacement>? previous = current.PreviousDisplacements;
             if (current.DisplacedLocation is { } location && current.Displaced is { } prior)
-                previous = (previous ?? ImmutableArray<LegacyTrashDisplacement>.Empty).Add(new(location, prior));
+                previous = (previous ?? ImmutableArray<LegacyTrashDisplacement>.Empty).Add(new(location, prior, current.DisplacedFrom));
             LegacyTrashEntry recovery = current with { Phase = LegacyTrashPhase.RecoveryRequired,
-                RecoveryReason = LegacyTrashRecoveryReason.Displacement, Displaced = displaced, DisplacedLocation = target,
+                RecoveryReason = LegacyTrashRecoveryReason.Displacement, Displaced = displaced, DisplacedLocation = target, DisplacedFrom = from,
                 RecoveryRevision = checked(current.RecoveryRevision + 1), ReturnIntent = null, PreviousDisplacements = previous };
             _store.Update(current, recovery);
             current = recovery;
         }, CancellationToken.None);
         if (result.Outcome == LegacyTrashNativeOutcome.VerifiedMoved && current.Phase == entry.Phase) return current;
-        if (result.Outcome is LegacyTrashNativeOutcome.MismatchReturned or LegacyTrashNativeOutcome.ReturnConflict)
+        // Only the native hook that durably recorded a precisely observed object can create an actionable return.
+        if (current.Phase == LegacyTrashPhase.RecoveryRequired)
         {
-            LegacyTrashRecoveryReason reason = result.Outcome == LegacyTrashNativeOutcome.ReturnConflict
-                ? LegacyTrashRecoveryReason.ReturnConflict : LegacyTrashRecoveryReason.MismatchReturned;
-            // Only the native hook that durably recorded a precisely observed object can create an actionable return.
-            if (current.Phase == LegacyTrashPhase.RecoveryRequired)
-                _store.Update(current, current with { RecoveryReason = reason });
+            if (result.Outcome == LegacyTrashNativeOutcome.MismatchReturned) MarkCompensated(current);
+            else if (result.Outcome == LegacyTrashNativeOutcome.ReturnConflict)
+                _store.Update(current, current with { RecoveryReason = LegacyTrashRecoveryReason.ReturnConflict });
         }
         throw new LegacyTrashRecoveryRequiredException();
     }
@@ -211,6 +211,11 @@ internal sealed class LegacyTrashService
     private void Reconcile(LegacyTrashEntry entry, CancellationToken token)
     {
         RequireRoot(entry.Snapshot);
+        if (entry.Phase == LegacyTrashPhase.RecoveryRequired)
+        {
+            ReconcileCompensation(entry);
+            return;
+        }
         if (entry.Phase == LegacyTrashPhase.Returning)
         {
             ReconcileReturn(entry, token);
@@ -235,7 +240,7 @@ internal sealed class LegacyTrashService
                 RecoveryReason = LegacyTrashRecoveryReason.PurgeUncertain });
             return;
         }
-        if (IsAbsentOrDifferent(originalObservation, entry.Snapshot.Evidence)
+        if (IsAbsentOrDifferent(originalObservation, entry.Snapshot.Evidence.Identity)
             && IsExact(payload, payloadObservation, entry.Snapshot.Evidence, token))
         {
             _store.Update(entry, entry with { Phase = LegacyTrashPhase.Parked });
@@ -248,14 +253,33 @@ internal sealed class LegacyTrashService
         }
     }
 
+    private void ReconcileCompensation(LegacyTrashEntry entry)
+    {
+        if (entry.DisplacedFrom is not { } from || entry.DisplacedLocation is not { } target
+            || entry.Displaced is not { Kind: not LegacyTrashEntryKind.Missing, Identity: { } identity } displaced)
+            return;
+
+        // A crash can separate a successful native compensation from its final journal update. Look only at the two
+        // pinned names. An unknown observation or a second link to the same object cannot confirm the return.
+        if (_backend.Inspect(from) != displaced) return;
+        LegacyTrashEntryObservation remaining = _backend.Inspect(target);
+        if (IsAbsentOrDifferent(remaining, identity) && _backend.Inspect(from) == displaced) MarkCompensated(entry);
+    }
+
+    private void MarkCompensated(LegacyTrashEntry entry) => _store.Update(entry, entry with
+    {
+        RecoveryReason = LegacyTrashRecoveryReason.MismatchReturned,
+        RecoveryRevision = checked(entry.RecoveryRevision + 1)
+    });
+
     private void ReconcileReturn(LegacyTrashEntry entry, CancellationToken token)
     {
         LegacyTrashReturnPreview intent = entry.ReturnIntent ?? throw new LegacyTrashRecoveryRequiredException();
         LegacyTrashEntryObservation source = _backend.Inspect(intent.Source);
         LegacyTrashEntryObservation target = _backend.Inspect(intent.Target);
-        if (IsAbsentOrDifferent(source, intent.Evidence) && IsExact(intent.Target, target, intent.Evidence, token))
+        if (IsAbsentOrDifferent(source, intent.Evidence.Identity) && IsExact(intent.Target, target, intent.Evidence, token))
             FinishReturn(entry, intent);
-        else if (IsAbsentOrDifferent(target, intent.Evidence) && IsExact(intent.Source, source, intent.Evidence, token))
+        else if (IsAbsentOrDifferent(target, intent.Evidence.Identity) && IsExact(intent.Source, source, intent.Evidence, token))
             _store.Update(entry, entry with { Phase = LegacyTrashPhase.RecoveryRequired,
                 RecoveryReason = LegacyTrashRecoveryReason.ReturnConflict, ReturnIntent = null,
                 RecoveryRevision = checked(entry.RecoveryRevision + 1) });
@@ -263,10 +287,11 @@ internal sealed class LegacyTrashService
 
     private void FinishReturn(LegacyTrashEntry entry, LegacyTrashReturnPreview intent) =>
         _store.Update(entry, entry with { Phase = LegacyTrashPhase.RecoveryRequired, RecoveryReason = LegacyTrashRecoveryReason.Returned,
-            DisplacedLocation = intent.Target, ReturnIntent = null, RecoveryRevision = checked(entry.RecoveryRevision + 1) });
+            DisplacedLocation = intent.Target, DisplacedFrom = intent.Source, ReturnIntent = null,
+            RecoveryRevision = checked(entry.RecoveryRevision + 1) });
 
-    private static bool IsAbsentOrDifferent(LegacyTrashEntryObservation observation, LegacyTrashFileEvidence evidence) =>
-        observation.Kind == LegacyTrashEntryKind.Missing || observation.Identity is { } identity && identity != evidence.Identity;
+    private static bool IsAbsentOrDifferent(LegacyTrashEntryObservation observation, LegacyTrashObjectId expected) =>
+        observation.Kind == LegacyTrashEntryKind.Missing || observation.Identity is { } identity && identity != expected;
 
     private LegacyTrashEntry RequireParked(Guid id) => _store.Read().FirstOrDefault(entry => entry.Id == id && entry.Phase == LegacyTrashPhase.Parked)
         ?? throw new LegacyTrashRecoveryRequiredException();
@@ -325,11 +350,13 @@ internal sealed class LegacyTrashService
     internal static void ValidateRecovery(LegacyTrashEntry entry)
     {
         if (entry.RecoveryRevision < 0 || (entry.Phase == LegacyTrashPhase.Returning) != (entry.ReturnIntent != null)
-            || entry.DisplacedLocation is { } location && (!SafeRecoverySource(entry, location) || entry.Displaced == null || entry.RecoveryRevision == 0))
+            || entry.DisplacedLocation is { } location && (!SafeRecoverySource(entry, location) || entry.Displaced == null || entry.RecoveryRevision == 0)
+            || entry.DisplacedFrom is { } from && (!SafeRecoverySource(entry, from) || entry.DisplacedLocation == null || from == entry.DisplacedLocation))
             throw new InvalidDataException("Invalid legacy trash recovery coordinates.");
         if (entry.PreviousDisplacements is { IsDefault: false } history)
             foreach (LegacyTrashDisplacement previous in history)
-                if (!SafeRecoverySource(entry, previous.Location)) throw new InvalidDataException("Invalid earlier legacy recovery coordinates.");
+                if (!SafeRecoverySource(entry, previous.Location) || (previous.From is { } priorSource && !SafeRecoverySource(entry, priorSource)))
+                    throw new InvalidDataException("Invalid earlier legacy recovery coordinates.");
         if (entry.ReturnIntent is { } intent) ValidateReturn(entry, intent);
     }
 

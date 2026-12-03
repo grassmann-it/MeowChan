@@ -50,6 +50,55 @@ public sealed class LegacyTrashServiceTests
         Assert.Equal(Replacement, backend.Get(Path.Combine(row.Payload.AbsoluteDirectory, row.Payload.Name)));
     });
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ShowsTheActualReturnedNameEvenIfCompensationInterruptedBeforeJournalUpdate(bool interrupted, bool targetReoccupied)
+        => WithFixture((service, backend, admission) =>
+    {
+        backend.RenameBehavior = interrupted ? RenameBehavior.CompensateThenInterrupt : RenameBehavior.Compensate;
+        LegacyTrashSnapshot approved = Prepare(service, backend);
+        if (interrupted) Assert.Throws<IOException>(() => Park(service, approved, admission));
+        else Assert.Throws<LegacyTrashRecoveryRequiredException>(() => Park(service, approved, admission));
+        LegacyTrashEntry pending = Assert.Single(service.Read());
+        Assert.Equal(interrupted ? LegacyTrashRecoveryReason.Displacement : LegacyTrashRecoveryReason.MismatchReturned, pending.RecoveryReason);
+        string payload = Path.Combine(pending.Payload.AbsoluteDirectory, pending.Payload.Name);
+        if (targetReoccupied) backend.Set(payload, OtherOccupant);
+
+        LegacyTrashEntry returned = Assert.Single(service.Recover(admission, default));
+        Assert.Equal(LegacyTrashPhase.RecoveryRequired, returned.Phase);
+        Assert.Equal(LegacyTrashRecoveryReason.MismatchReturned, returned.RecoveryReason);
+        Assert.False(returned.CanReturn);
+        Assert.Equal(backend.OriginalPath, returned.DisplacedPath);
+        Assert.Equal(Replacement, backend.Get(backend.OriginalPath));
+        Assert.Equal(targetReoccupied ? OtherOccupant : null, backend.Get(payload));
+        Assert.Equal(1, backend.MoveCalls);
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CompensationCannotBeInferredWhenPayloadIsStillLinkedOrItsIdentityIsUnknown(bool unknown)
+        => WithFixture((service, backend, admission) =>
+    {
+        backend.RenameBehavior = RenameBehavior.CompensateThenInterrupt;
+        Assert.Throws<IOException>(() => Park(service, Prepare(service, backend), admission));
+        LegacyTrashEntry pending = Assert.Single(service.Read());
+        string payload = Path.Combine(pending.Payload.AbsoluteDirectory, pending.Payload.Name);
+        backend.Set(payload, Replacement);
+        if (unknown) backend.UnknownIdentityPath = payload;
+
+        LegacyTrashEntry retained = Assert.Single(service.Recover(admission, default));
+        Assert.Equal(LegacyTrashRecoveryReason.Displacement, retained.RecoveryReason);
+        Assert.Equal(pending.RecoveryRevision, retained.RecoveryRevision);
+        Assert.Equal(Replacement, backend.Get(backend.OriginalPath));
+        Assert.Equal(Replacement, backend.Get(payload));
+        Assert.Equal(1, backend.MoveCalls);
+        Assert.Equal(0, backend.PurgeCalls);
+    });
+
     [Fact]
     public void ReturnsOnlyTheConfirmedDisplacedObjectToAnAlternateName() => WithFixture((service, backend, admission) =>
     {
@@ -103,7 +152,8 @@ public sealed class LegacyTrashServiceTests
         Assert.Equal(LegacyTrashRecoveryReason.ReturnConflict, repeated.RecoveryReason);
         Assert.Equal(AdditionalDisplaced.Identity, repeated.Displaced?.Identity);
         Assert.Equal(approved.TargetPath, repeated.DisplacedPath);
-        Assert.Equal(new LegacyTrashDisplacement(approved.Source, conflict.Displaced!), Assert.Single(repeated.PreviousDisplacements!.Value));
+        Assert.Equal(new LegacyTrashDisplacement(approved.Source, conflict.Displaced!, conflict.DisplacedFrom),
+            Assert.Single(repeated.PreviousDisplacements!.Value));
         Assert.Equal(OtherOccupant, backend.Get(backend.OriginalPath));
         Assert.Equal(Replacement, backend.Get(approved.SourcePath + ".elsewhere"));
         Assert.Throws<LegacyTrashRecoveryRequiredException>(() => service.Purge(repeated.Id, _ => { }, admission, default));
@@ -205,7 +255,7 @@ public sealed class LegacyTrashServiceTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
-    private enum RenameBehavior { Normal, InterruptBeforeMove, InterruptAfterMove, Displace }
+    private enum RenameBehavior { Normal, InterruptBeforeMove, InterruptAfterMove, Displace, Compensate, CompensateThenInterrupt }
 
     private sealed class FakeBackend : ILegacyTrashBackend
     {
@@ -214,6 +264,7 @@ public sealed class LegacyTrashServiceTests
         internal string Root { get; }
         internal string OriginalPath { get; }
         internal RenameBehavior RenameBehavior { get; set; }
+        internal string? UnknownIdentityPath { get; set; }
         internal int MoveCalls { get; private set; }
         internal int PurgeCalls { get; private set; }
 
@@ -245,7 +296,7 @@ public sealed class LegacyTrashServiceTests
         public LegacyTrashEntryObservation Inspect(LegacyTrashLocation location)
         {
             string path = VerifiedPath(location);
-            if (Get(path) is { } file) return new(LegacyTrashEntryKind.Regular, file.Identity);
+            if (Get(path) is { } file) return new(LegacyTrashEntryKind.Regular, path == UnknownIdentityPath ? null : file.Identity);
             return new(_directories.ContainsKey(path) ? LegacyTrashEntryKind.Directory : LegacyTrashEntryKind.Missing, null);
         }
 
@@ -273,15 +324,22 @@ public sealed class LegacyTrashServiceTests
                 if (owner.RenameBehavior == RenameBehavior.InterruptBeforeMove) throw new IOException("Simulated interruption.");
                 if (owner.Get(destination) != null) return new(LegacyTrashNativeOutcome.NotMoved);
                 owner.Remove(path);
-                if (owner.RenameBehavior == RenameBehavior.Displace)
+                if (owner.RenameBehavior is RenameBehavior.Displace or RenameBehavior.Compensate or RenameBehavior.CompensateThenInterrupt)
                 {
                     LegacyTrashFileEvidence different = evidence == Original ? Replacement : AdditionalDisplaced;
                     owner.Set(path + ".elsewhere", evidence);
-                    owner.Set(path, OtherOccupant);
                     owner.Set(destination, different);
                     LegacyTrashEntryObservation displaced = new(LegacyTrashEntryKind.Regular, different.Identity);
                     recordDisplaced(displaced);
-                    return new(LegacyTrashNativeOutcome.ReturnConflict, displaced);
+                    if (owner.RenameBehavior == RenameBehavior.Displace)
+                    {
+                        owner.Set(path, OtherOccupant);
+                        return new(LegacyTrashNativeOutcome.ReturnConflict, displaced);
+                    }
+                    owner.Remove(destination);
+                    owner.Set(path, different);
+                    if (owner.RenameBehavior == RenameBehavior.CompensateThenInterrupt) throw new IOException("Simulated post-return interruption.");
+                    return new(LegacyTrashNativeOutcome.MismatchReturned, displaced);
                 }
                 owner.Set(destination, evidence);
                 if (owner.RenameBehavior == RenameBehavior.InterruptAfterMove) throw new IOException("Simulated interruption.");
