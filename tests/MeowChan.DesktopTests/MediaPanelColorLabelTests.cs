@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -25,8 +26,12 @@ public sealed class MediaPanelColorLabelTests
             MediaLibraryEntry second = Assert.Single(tile.Occurrences, entry => entry.Thread != first.Thread);
             FavoriteAssetKey firstKey = MediaLibraryFilterEngine.AssetKey(first)!;
             FavoriteAssetKey secondKey = MediaLibraryFilterEngine.AssetKey(second)!;
+            Assert.Empty(session.GetMediaLabels());
             await session.SetMediaRatingAsync(firstKey, 4);
+            page.RefreshUserData();
+            await page.PresentTask;
 
+            BooruReviewTestPlatform.Resize(window, 1440);
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
             await WaitForEditorAsync(first);
             MediaColorLabelEditor editor = Assert.IsType<MediaColorLabelEditor>(page.Panel?.ColorLabelEditor);
@@ -76,12 +81,22 @@ public sealed class MediaPanelColorLabelTests
                 "the label of the new preview occurrence");
             Assert.Null(session.GetMediaLabel(firstKey));
 
-            Task WaitForEditorAsync(MediaLibraryEntry entry) => BooruTestSupport.WaitAsync(() =>
+            async Task WaitForEditorAsync(MediaLibraryEntry entry)
+            {
+                await WaitAsync(() => page.IsPanelShown, "the wide Media sidebar");
+                await WaitAsync(() => page.PanelRow?.Entry.Thread == entry.Thread, "the intended occurrence in the sidebar");
+                await WaitAsync(() => page.Panel is { CanUseMediaActions: true, Load.ShownSource: { } source }
+                    && source == new PixelSize(17, 11), "the verified 17×11 preview");
+                Assert.True(page.PanelRow?.State?.LabelKnown == true);
+                await WaitAsync(() => page.Panel?.ColorLabelEditor is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
+                    "the enabled color label editor");
+            }
+
+            Task WaitAsync(Func<bool> condition, string expected) => BooruTestSupport.WaitAsync(() =>
             {
                 window.UpdateLayout();
-                return page.PanelRow?.Entry.Thread == entry.Thread && page.Panel?.ColorLabelEditor is
-                    { IsEffectivelyVisible: true, IsEffectivelyEnabled: true };
-            }, "a verified preview with its color label editor");
+                return condition();
+            }, expected);
         }, duplicateBytes: true);
     [Theory]
     [InlineData(false)]
@@ -89,9 +104,11 @@ public sealed class MediaPanelColorLabelTests
     public void TheNarrowRateAndTagPopoverTabsThroughStarsAndTheRepresentativeLabel(bool grouped) =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page, session) =>
         {
-            window.Width = 760;
+            BooruReviewTestPlatform.Resize(window, 760);
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
             window.UpdateLayout();
+            Assert.Equal(760d, window.ClientSize.Width);
+            Assert.True(page.IsPanelCollapsedByWidth);
             Assert.False(page.IsPanelShown);
             Assert.True(page.Grid.Focus());
 

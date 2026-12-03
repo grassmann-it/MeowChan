@@ -55,6 +55,14 @@ public sealed class MediaRatingStore
     internal IReadOnlyList<MediaLabelEntry> ListLabels() => _lease.RunExclusive(() =>
         (IReadOnlyList<MediaLabelEntry>)Array.AsReadOnly((Read().Labels ?? new()).ToArray()));
 
+    /// <summary>Reads both indexes from the same validated profile document.</summary>
+    internal (IReadOnlyList<MediaRatingEntry> Ratings, IReadOnlyList<MediaLabelEntry> Labels) ReadIndexes() =>
+        _lease.RunExclusive<(IReadOnlyList<MediaRatingEntry>, IReadOnlyList<MediaLabelEntry>)>(() =>
+        {
+            Document document = Read();
+            return (document.Entries.AsReadOnly(), document.Labels is { } labels ? labels.AsReadOnly() : Array.Empty<MediaLabelEntry>());
+        });
+
     /// <summary>Sets (or with null removes) the colour label of a media identity. One label per identity; ratings are untouched.</summary>
     internal MediaLabelCommit SetLabel(FavoriteAssetKey key, string? color, CancellationToken token = default)
     {

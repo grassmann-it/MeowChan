@@ -156,12 +156,18 @@ internal sealed partial class DesktopSessionHost
         try
         {
             _ratingsStore = new(_profileLease.ProfileDirectory, _profileLease);
-            PublishMediaRatings(_ratingsStore.List());
-            PublishMediaLabels(_ratingsStore.ListLabels());
+            PublishMediaRatingIndexes(_ratingsStore);
         }
         catch (Exception error) when (error is System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException or ArgumentException)
         { _ratingLoadError = error; throw; }
     }
+    private void PublishMediaRatingIndexes(MediaRatingStore store)
+    {
+        var (ratings, labels) = store.ReadIndexes();
+        PublishMediaLabels(labels);
+        PublishMediaRatings(ratings);
+    }
+
     private void PublishMediaRatings(IEnumerable<MediaRatingEntry> entries)
     {
         var snapshot = Array.AsReadOnly(entries.ToArray());

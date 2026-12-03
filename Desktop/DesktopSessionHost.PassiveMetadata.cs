@@ -21,7 +21,7 @@ internal sealed partial class DesktopSessionHost
             lock (_ratingsSync)
             {
                 _ratingsStore = new(_profileLease.ProfileDirectory, _profileLease);
-                PublishMediaRatings(_ratingsStore.List());
+                PublishMediaRatingIndexes(_ratingsStore);
             }
         }
         catch (Exception error) when (MetadataReadError(error))
