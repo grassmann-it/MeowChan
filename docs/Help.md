@@ -2303,6 +2303,19 @@ rather than silently skipping files. Video autoplay also applies to the first or
 manually selected video with saved Slideshow mode, without starting automatic next.
 Seeking and volume changes preserve whether the video was playing or paused.
 
+In the gallery’s slideshow settings, **Order** offers **As in the view**,
+**Reverse** and **Shuffle**. Shuffle starts with the current item and plays
+each loaded item once. Enable **Picture only**, then start the slideshow to
+hide the panels, controls and pointer. Press **Esc** or click the picture to
+pause and bring the controls back.
+
+In den Diashow-Einstellungen der Galerie bietet **Reihenfolge** die Auswahl
+**Wie in der Ansicht**, **Rückwärts** und **Zufällig**. Die zufällige Wiedergabe
+beginnt beim aktuellen Medium und spielt jedes geladene Medium einmal. Aktiviere
+**Nur Bild** und starte die Diashow, um Seitenleisten, Bedienelemente und
+Mauszeiger auszublenden. **Esc** oder ein Klick aufs Bild pausiert die Diashow
+und bringt die Bedienelemente zurück.
+
 **Auto-hide controls overlay** is one paired option, independent of media focus.
 It reveals controls from the bottom edge and collapses them after the pointer
 leaves their panel. The former separate auto-hide command remains a compatibility
