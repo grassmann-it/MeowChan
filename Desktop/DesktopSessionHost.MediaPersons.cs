@@ -213,6 +213,8 @@ internal sealed partial class DesktopSessionHost
 
             var gallery = GallerySelection.BuildCancellable(thread, manifests, allSavedVersions: true, includeOtherMedia: true, token);
             bool incomplete = manifests.Any(item => item.Status != MediaManifestStatus.Available);
+            if (evidence != null)
+                await IncludeConventionalPersonProofManifestAsync(group.Key, manifests, token).ConfigureAwait(false);
             HashSet<(string Directory, string AssetId)> verifiedAssets = new();
             foreach (MediaPersonOccurrence occurrence in group)
             {
@@ -230,6 +232,18 @@ internal sealed partial class DesktopSessionHost
                 }
             }
         }
+    }
+
+    private async Task IncludeConventionalPersonProofManifestAsync(ResourceId thread, List<MediaAssetSnapshot> manifests,
+        CancellationToken token)
+    {
+        // Startup reconciliation also reads this location for older captures.
+        string directory;
+        try { directory = StorageLayout.GetThreadDirectory(Config.DownloadPath, thread.Source, thread.Board, thread.Thread!); }
+        catch (ArgumentException) { return; }
+        if (manifests.Any(manifest => string.Equals(manifest.Directory, directory, StringComparison.Ordinal))) return;
+        MediaAssetSnapshot snapshot = await OpenMediaManifestAsync(directory, token).ConfigureAwait(false);
+        if (snapshot.Status == MediaManifestStatus.Available) manifests.Add(snapshot);
     }
 
     private static async Task CollectPersonHandoversAsync(IReadOnlyList<MediaAssetSnapshot> manifests, MediaAttachmentBinding selected,
