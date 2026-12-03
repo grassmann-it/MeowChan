@@ -20,6 +20,7 @@ public partial class MainWindow
             using var dialog = new LegacyTrashWindow(new LegacyTrashWindow.Actions(_session.ReadLegacyTrashAsync,
                 _session.RecoverLegacyTrashAsync, _session.RestoreLegacyTrashAsync, _session.PurgeLegacyTrashAsync,
                 _session.PrepareLegacyTrashReturnAsync, _session.ReturnLegacyTrashConflictAsync,
+                _session.PrepareLegacyTrashReleaseOriginalAsync, _session.ReleaseLegacyTrashOriginalAsync,
                 _session.CanPurgeLegacyTrash));
             _legacyTrashDialog = dialog;
             try { await dialog.ShowDialog(dialogOwner); }

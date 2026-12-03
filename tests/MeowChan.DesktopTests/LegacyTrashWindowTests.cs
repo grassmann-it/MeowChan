@@ -29,6 +29,7 @@ public sealed class LegacyTrashWindowTests
             Assert.Equal(Texts.T("legacyTrash.title"), dialog.Title);
             Assert.False(Find<Button>(dialog, "LegacyTrashRestore").IsVisible);
             Assert.False(Find<Button>(dialog, "LegacyTrashReturn").IsVisible);
+            Assert.False(Find<Button>(dialog, "LegacyTrashRelease").IsVisible);
             Assert.False(Find<Button>(dialog, "LegacyTrashPurge").IsEnabled);
             Escape(dialog);
             await shown;
@@ -274,6 +275,88 @@ public sealed class LegacyTrashWindowTests
         return new(Guid.NewGuid(), snapshot, "stage-id", "owner-revision", [], DateTimeOffset.UtcNow, phase);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ReleaseOriginalRequiresFreshProofAndExplicitConfirmation(bool verificationFails, bool revalidationFails) => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        LegacyTrashEntry settled = Entry("original.bin", LegacyTrashPhase.RecoveryRequired);
+        settled = settled with
+        {
+            RecoveryReason = LegacyTrashRecoveryReason.Returned,
+            RecoveryRevision = 7,
+            Displaced = new(LegacyTrashEntryKind.Regular, new("vol-1", "other-file", "other-creation")),
+            DisplacedLocation = settled.Snapshot.Original with { Name = "alternate.bin" },
+            DisplacedFrom = settled.Payload
+        };
+        var preview = new LegacyTrashReleasePreview(settled.Id, settled.RecoveryRevision, settled.Snapshot, settled.StageIdentity!);
+        LegacyTrashReleasePreview? submitted = null;
+        bool released = false;
+        int checks = 0;
+        var actions = ReadOnly(() => released ? [] : [settled]) with
+        {
+            PrepareReleaseOriginal = (entry, _) =>
+            {
+                Assert.Same(settled, entry);
+                checks++;
+                if (verificationFails) throw new LegacyTrashRecoveryRequiredException();
+                return Task.FromResult(preview);
+            },
+            ReleaseOriginal = (approval, _) =>
+            {
+                submitted = approval;
+                if (revalidationFails) throw new LegacyTrashRecoveryRequiredException();
+                released = true;
+                return Task.CompletedTask;
+            }
+        };
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(actions) { Classes = { MotionPolicy.OffClass } };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            Button release = Find<Button>(dialog, "LegacyTrashRelease");
+            await BooruTestSupport.WaitAsync(() => release.IsVisible && release.IsEffectivelyEnabled, "original path may be checked for release");
+            Assert.Equal(0, checks);
+            Click(release);
+            if (verificationFails)
+            {
+                TextBlock error = Find<TextBlock>(dialog, "LegacyTrashError");
+                await BooruTestSupport.WaitAsync(() => error.IsVisible, "unverified original path shown as an error");
+                Assert.Equal(1, checks);
+                Assert.Equal(Texts.T("legacyTrash.releaseUnverified"), error.Text);
+                Assert.Empty(dialog.OwnedWindows);
+                Assert.Null(submitted);
+            }
+            else
+            {
+                Window prompt = await PromptAsync(dialog, "LegacyTrashReleaseConfirm");
+                Assert.Equal(1, checks);
+                Assert.Equal(settled.OriginalPath, Find<SelectableTextBlock>(prompt, "LegacyTrashReleasePath").Text);
+                Assert.Contains(settled.Snapshot.Evidence.Identity.FileId, Find<SelectableTextBlock>(prompt, "LegacyTrashReleaseIdentity").Text);
+                Escape(prompt);
+                await BooruTestSupport.WaitAsync(() => release.IsEffectivelyEnabled, "release cancelled");
+                Assert.Null(submitted);
+
+                Click(release);
+                prompt = await PromptAsync(dialog, "LegacyTrashReleaseConfirm");
+                Click(Find<Button>(prompt, "LegacyTrashReleaseAccept"));
+                Button close = Find<Button>(dialog, "LegacyTrashClose");
+                await BooruTestSupport.WaitAsync(() => close.IsEffectivelyEnabled && submitted != null, "release result and refreshed journal");
+                Assert.Equal(2, checks);
+                Assert.Same(preview, submitted);
+                Assert.Equal(!revalidationFails, Find<TextBlock>(dialog, "LegacyTrashEmpty").IsVisible);
+                if (revalidationFails)
+                    Assert.Equal(Texts.T("legacyTrash.releaseUnverified"), Find<TextBlock>(dialog, "LegacyTrashError").Text);
+            }
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
     private static LegacyTrashWindow.Actions ReadOnly(Func<IReadOnlyList<LegacyTrashEntry>> read) => new(
         _ => Task.FromResult(read()),
         _ => throw new Xunit.Sdk.XunitException("Unexpected recovery."),
@@ -281,6 +364,8 @@ public sealed class LegacyTrashWindowTests
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected purge."),
         (_, _, _) => throw new Xunit.Sdk.XunitException("Unexpected return preview."),
         (_, _) => throw new Xunit.Sdk.XunitException("Unexpected return."),
+        (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release preview."),
+        (_, _) => throw new Xunit.Sdk.XunitException("Unexpected original release."),
         CanPurge: true);
 
     private static Window OpenOwner()

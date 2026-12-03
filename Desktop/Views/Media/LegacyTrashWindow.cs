@@ -26,6 +26,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         Func<LegacyTrashEntry, CancellationToken, Task> Purge,
         Func<LegacyTrashEntry, string, CancellationToken, Task<LegacyTrashReturnPreview>> PrepareReturn,
         Func<LegacyTrashReturnPreview, CancellationToken, Task> Return,
+        Func<LegacyTrashEntry, CancellationToken, Task<LegacyTrashReleasePreview>> PrepareReleaseOriginal,
+        Func<LegacyTrashReleasePreview, CancellationToken, Task> ReleaseOriginal,
         bool CanPurge);
 
     private readonly Actions _actions;
@@ -39,6 +41,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
     private readonly Button _refresh = Button("LegacyTrashRefresh", "legacyTrash.refresh");
     private readonly Button _recheck = Button("LegacyTrashRecheck", "legacyTrash.recheck");
     private readonly Button _return = Button("LegacyTrashReturn", "legacyTrash.returnChoose");
+    private readonly Button _release = Button("LegacyTrashRelease", "legacyTrash.releaseCheck");
     private readonly Button _restore = Button("LegacyTrashRestore", "legacyTrash.restore");
     private readonly Button _emptyBin = Button("LegacyTrashPurge", "legacyTrash.emptyBin");
     private readonly Button _close = Button("LegacyTrashClose", "action.close");
@@ -69,6 +72,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _refresh.Click += (_, _) => OpenActions.Start(() => RunAsync(RefreshAsync), "legacy-trash.refresh");
         _recheck.Click += (_, _) => OpenActions.Start(() => RunAsync(RecheckAsync), "legacy-trash.recheck");
         _return.Click += (_, _) => OpenActions.Start(() => RunAsync(ReturnConflictAsync), "legacy-trash.return");
+        _release.Click += (_, _) => OpenActions.Start(() => RunAsync(ReleaseOriginalAsync), "legacy-trash.release-original");
         _restore.Click += (_, _) => OpenActions.Start(() => RunAsync(RestoreAsync), "legacy-trash.restore");
         _emptyBin.Click += (_, _) => OpenActions.Start(() => RunAsync(PurgeAsync), "legacy-trash.purge");
         _close.Click += (_, _) => Close();
@@ -79,7 +83,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
             Orientation = Orientation.Horizontal,
             ItemSpacing = 8,
             LineSpacing = 8,
-            Children = { _recheck, _return, _restore }
+            Children = { _recheck, _return, _restore, _release }
         };
         var body = new StackPanel
         {
@@ -136,6 +140,8 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         _recheck.IsEnabled = !_busy && _recheck.IsVisible;
         _return.IsVisible = entry is { CanReturn: true };
         _return.IsEnabled = !_busy;
+        _release.IsVisible = entry is { CanReleaseOriginal: true };
+        _release.IsEnabled = !_busy && _release.IsVisible;
         _emptyBin.IsVisible = _actions.CanPurge;
         _emptyBin.IsEnabled = !_busy && _shown.Any(row => row.Phase == LegacyTrashPhase.Parked);
     }
@@ -256,6 +262,33 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         return ConfirmAsync("LegacyTrashReturn", "legacyTrash.returnTitle", "legacyTrash.returnTitle", fields, danger: false);
     }
 
+    private async Task ReleaseOriginalAsync(CancellationToken token)
+    {
+        if (Selected is not { CanReleaseOriginal: true } entry) return;
+        LegacyTrashReleasePreview preview;
+        try { preview = await _actions.PrepareReleaseOriginal(entry, token); }
+        catch (LegacyTrashRecoveryRequiredException error)
+        {
+            ReportError(error, "legacyTrash.releaseUnverified");
+            return;
+        }
+        if (_closed) return;
+
+        var fields = new StackPanel
+        {
+            Spacing = 12,
+            Margin = new Thickness(16, 0, 16, 16),
+            Children =
+            {
+                Line(text: Texts.T("legacyTrash.releaseExplain")),
+                Value("legacyTrash.originalPath", preview.OriginalPath, "LegacyTrashReleasePath"),
+                Value("legacyTrash.returnIdentity", DescribeIdentity(preview.Evidence.Identity), "LegacyTrashReleaseIdentity")
+            }
+        };
+        if (!await ConfirmAsync("LegacyTrashRelease", "legacyTrash.releaseOriginal", "legacyTrash.releaseOriginal", fields, danger: false)) return;
+        await MutateAndRefreshAsync(ct => _actions.ReleaseOriginal(preview, ct), token, "legacyTrash.releaseUnverified");
+    }
+
     private async Task PurgeAsync(CancellationToken token)
     {
         if (!_actions.CanPurge) return;
@@ -307,12 +340,12 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         return prompt.ShowDialog<bool>(this);
     }
 
-    private async Task MutateAndRefreshAsync(Func<CancellationToken, Task> execute, CancellationToken token)
+    private async Task MutateAndRefreshAsync(Func<CancellationToken, Task> execute, CancellationToken token, string? recoveryErrorKey = null)
     {
         try { await execute(token); }
         catch (Exception error) when (IsOperationError(error))
         {
-            ReportError(error);
+            ReportError(error, recoveryErrorKey);
         }
 
         // Even a refused operation can have advanced the journal to an interrupted state.
@@ -357,7 +390,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         error is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException
             or NotSupportedException or ArgumentException;
 
-    private void ReportError(Exception error)
+    private void ReportError(Exception error, string? recoveryErrorKey = null)
     {
         if (_closed) return;
         Log.Warning("Legacy recycle bin command failed ({FailureType})", error.GetType().Name);
@@ -365,7 +398,7 @@ internal sealed class LegacyTrashWindow : Window, IDisposable
         {
             LegacyTrashReturnNameException => "legacyTrash.returnInvalidName",
             LegacyTrashNameConflictException => "legacyTrash.nameConflict",
-            LegacyTrashRecoveryRequiredException => "legacyTrash.recoveryRequired",
+            LegacyTrashRecoveryRequiredException => recoveryErrorKey ?? "legacyTrash.recoveryRequired",
             _ => "legacyTrash.failed"
         }));
     }
