@@ -34,6 +34,26 @@ public sealed class ReaderThreadInfoTests
     }
 
     [Fact]
+    public void SeparatesUtcTimestampsAtLocalMidnight()
+    {
+        DateTime midnight = new(2026, 12, 4);
+        DateTimeOffset before = Stamp(midnight.AddMinutes(-1));
+        DateTimeOffset after = Stamp(midnight.AddMinutes(1));
+        ReaderPostProjection projection = ReaderPostProjection.Identity(View(
+            new("100", 100, PostFieldPresence.All, before),
+            new("101", 101, PostFieldPresence.All, after)));
+
+        ReaderThreadInfo info = Create(projection);
+
+        Assert.Collection(info.Days,
+            day => Assert.Equal(new ReaderThreadDay(new DateOnly(2026, 12, 3), 1, "100"), day),
+            day => Assert.Equal(new ReaderThreadDay(new DateOnly(2026, 12, 4), 1, "101"), day));
+
+        static DateTimeOffset Stamp(DateTime local) =>
+            new(TimeZoneInfo.ConvertTimeToUtc(local, TimeZoneInfo.Local));
+    }
+
+    [Fact]
     public void GroupsReaderLinksByUrlAndDoesNotExposeHiddenSpoilers()
     {
         ReaderPostProjection projection = ReaderPostProjection.Identity(View(
