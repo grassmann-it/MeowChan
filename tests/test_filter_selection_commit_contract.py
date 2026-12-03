@@ -181,18 +181,22 @@ class FilterSelectionCommitContractTests(unittest.TestCase):
         self.assertNotIn("ApplySearchAsync", commit)
 
     def test_identity_escape_dismisses_without_accepting(self):
-        # TP1 shared control is read-only here; keep its existing explicit-accept boundary.
         box = source("Desktop/IdentitySuggestionBox.cs")
         keys = section(box, "private void OnInputKey(", "private IdentitySuggestion[] ShownCandidates()")
-        escape = section(keys, "if (e.Key == Key.Escape)", "if (e.Key == Key.Tab)")
-        self.assert_ordered(escape, "bool listWasOpen = IsDropDownOpen;", "Dismiss();",
+        # Escape belongs to the field while an explicit request is pending, even before its popup opens.
+        self.assertIn("HasSuggestionList => IsDropDownOpen || _explicitListPending;", box)
+        toggle = section(box, "internal void ToggleExplicitList()", "private bool ClearItems()")
+        self.assert_ordered(toggle, "_explicitListPending = true;", "int revision = _revision;",
+                            "if (_ended || !_explicitListPending || revision != _revision) return;", "StartPopulate();")
+        escape = section(keys, "if (e.Key == Key.Escape)\n", "if (e.Key == Key.Tab)")
+        self.assert_ordered(escape, "bool listWasOpen = HasSuggestionList;", "Dismiss();",
                             "if (listWasOpen || !ReleaseEscape) e.Handled = true;", "return;")
         self.assertNotIn("AcceptCandidate", escape)
         self.assertNotIn("Complete(", escape)
         self.assertNotIn("SetCurrentValue", escape)
         self.assertIn("internal bool ReleaseEscape { get; set; }", box)  # opt-in; default still consumes Escape
         dismiss = section(box, "internal void Dismiss()", "internal void InvalidateIdentityContext()")
-        self.assert_ordered(dismiss, "++_revision; _suppressed = true;", "CancelPointerGesture();",
+        self.assert_ordered(dismiss, "++_revision; _suppressed = true;", "_explicitListPending = false;", "CancelPointerGesture();",
                             "_request?.Cancel();", "IsDropDownOpen = false;")
         self.assertNotIn("AcceptCandidate", dismiss)
         self.assertNotIn("SetCurrentValue", dismiss)
